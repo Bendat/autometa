@@ -267,7 +267,7 @@ export interface RunnerBuilder<
 	 */
 	extendWorld<ExtensionWorld = Record<string, unknown>>(
 		value?: Partial<ExtensionWorld> | WorldFactory<ExtensionWorld>
-	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, DefaultEnsureFacets>;
+	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, Facets>;
 
 	/**
 	 * Extends application configuration while preserving the existing app factory.
@@ -277,7 +277,7 @@ export interface RunnerBuilder<
 	 */
 	extendApp<App>(
 		app: AppFactoryInput<World, App>
-	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, DefaultEnsureFacets>;
+	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, Facets>;
 
 	configure(
 		update:
@@ -445,7 +445,7 @@ class RunnerBuilderImpl<
 
 	extendWorld<ExtensionWorld = Record<string, unknown>>(
 		value?: Partial<ExtensionWorld> | WorldFactory<ExtensionWorld>
-	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, DefaultEnsureFacets> {
+	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, Facets> {
 		const baseFactory = this.state.worldFactory as WorldFactory<World> | undefined;
 		const extensionFactory: WorldFactory<ExtensionWorld> =
 			typeof value === "function"
@@ -491,22 +491,21 @@ class RunnerBuilderImpl<
 		}
 
 		this.state.worldFactory = merged as unknown as WorldFactory<unknown>;
-		clearEnsureFactory(this.state);
 		invalidateCaches(this.state);
 		return new RunnerBuilderImpl<
 			World & ExtensionWorld,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>(this.state) as unknown as RunnerBuilder<
 			World & ExtensionWorld,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>;
 	}
 
 	extendApp<App>(
 		app: AppFactoryInput<World, App>
-	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, DefaultEnsureFacets> {
+	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, Facets> {
 		const next = normalizeAppFactory<World, App>(app) as AppFactory<unknown, unknown>;
 		const previous = this.state.appFactory;
 
@@ -547,16 +546,15 @@ class RunnerBuilderImpl<
 		};
 
 		this.state.appFactory = chained;
-		clearEnsureFactory(this.state);
 		invalidateCaches(this.state);
 		return new RunnerBuilderImpl<
 			WorldWithApp<World, App>,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>(this.state) as unknown as RunnerBuilder<
 			WorldWithApp<World, App>,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>;
 	}
 
