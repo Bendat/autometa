@@ -438,7 +438,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       const skipDueToFocus = hasFocusedBlock && !focusBranch && node.mode !== "only";
       const shouldSkip = skipBranch || node.mode === "skip" || skipDueToFocus;
 
-      if (options.dryRun) {
+      if (options.dryRun && (shouldSkip || !node.handler)) {
         await record({
           status: "pending",
           name: node.title,
@@ -468,12 +468,15 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           await (result as Promise<unknown>);
         }
         const duration = clock.now() - startedAt;
+        // In a dry run the registered handler only resolves steps (it never invokes step
+        // handlers or hooks), so returning cleanly means every step resolved.
         await record({
-          status: "passed",
+          status: options.dryRun ? "pending" : "passed",
           name: node.title,
           fullName,
           path: suitePath,
           durationMs: duration,
+          ...(options.dryRun ? { reason: "dry run" } : {}),
         });
       } catch (error) {
         const duration = clock.now() - startedAt;

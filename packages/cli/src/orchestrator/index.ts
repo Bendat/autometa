@@ -16,11 +16,36 @@ export interface OrchestratorOptions {
    * Intended for runner-specific flags like Jest `-t` or Vitest `--testNamePattern`.
    */
   readonly runnerArgs?: readonly string[];
+  /**
+   * Resolve steps without executing them. Propagated to the native runner as `AUTOMETA_DRY_RUN=1`
+   * so the executor skips step handlers, hooks and lifecycle events.
+   */
   readonly dryRun?: boolean;
+  /**
+   * Tag expression override. Propagated to the native runner as `AUTOMETA_TAGS`, which
+   * `@autometa/config` applies over `test.tagFilter` where config is resolved.
+   */
+  readonly tags?: string;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   readonly groups: readonly string[] | undefined;
   readonly modules: readonly string[] | undefined;
+}
+
+/**
+ * Environment variables forwarded to the spawned native runner so that the vitest plugin,
+ * jest transformer and playwright loader (which resolve config themselves) see CLI overrides.
+ */
+export function buildRunnerEnv(options: {
+  readonly dryRun?: boolean;
+  readonly tags?: string;
+}): NodeJS.ProcessEnv {
+  return {
+    ...(options.dryRun ? { AUTOMETA_DRY_RUN: "1" } : {}),
+    ...(options.tags && options.tags.trim().length > 0
+      ? { AUTOMETA_TAGS: options.tags.trim() }
+      : {}),
+  };
 }
 
 export interface OrchestratorResult {
@@ -201,7 +226,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
  * and we intelligently delegate to Vitest, Jest, or our standalone runtime.
  */
 export async function orchestrate(options: OrchestratorOptions): Promise<OrchestratorResult> {
-  const { cwd, config, patterns = [], runnerArgs = [], dryRun = false, watch = false, verbose = false, groups, modules } = options;
+  const { cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, watch = false, verbose = false, groups, modules } = options;
   const runner = detectRunner(config, cwd);
 
   if (verbose) {
@@ -220,11 +245,11 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
 
   switch (runner) {
     case "vitest":
-      return spawnVitest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, watch, verbose });
+      return spawnVitest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), watch, verbose });
     case "jest":
-      return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, watch, verbose });
+      return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), watch, verbose });
     case "playwright":
-      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, watch, verbose });
+      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), watch, verbose });
     case "default":
       // Return indicator that we should use the standalone runtime
       return { success: true, exitCode: 0, runner: "default" };
@@ -236,6 +261,7 @@ interface SpawnRunnerOptions {
   readonly patterns: readonly string[];
   readonly runnerArgs: readonly string[];
   readonly dryRun: boolean;
+  readonly tags?: string;
   readonly watch: boolean;
   readonly verbose: boolean;
 }
@@ -244,7 +270,7 @@ interface SpawnRunnerOptions {
  * Spawns Vitest with the autometa plugin.
  */
 async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, watch, verbose } = options;
 
   const args: string[] = [];
   
@@ -261,11 +287,6 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
     args.push(...(expanded.length > 0 ? expanded : patterns));
   }
 
-  // Dry run mode (vitest doesn't have native dry-run, but we can use --passWithNoTests)
-  if (dryRun) {
-    args.push("--passWithNoTests");
-  }
-
   if (runnerArgs.length > 0) {
     args.push(...runnerArgs);
   }
@@ -274,7 +295,9 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
     console.log(`[autometa] Running: vitest ${args.join(" ")}`);
   }
 
-  const result = await spawnRunner("vitest", args, { cwd });
+  // Dry run is implemented by the executor (AUTOMETA_DRY_RUN): scenarios are registered and
+  // every step is resolved, but no step handler or hook runs.
+  const result = await spawnRunner("vitest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}) }) });
   return { ...result, runner: "vitest" };
 }
 
@@ -282,7 +305,7 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
  * Spawns Jest with the autometa transformer.
  */
 async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, watch, verbose } = options;
 
   const args: string[] = [];
 
@@ -296,11 +319,6 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
     args.push(...patterns);
   }
 
-  // Dry run mode - Jest uses --listTests
-  if (dryRun) {
-    args.push("--listTests");
-  }
-
   if (runnerArgs.length > 0) {
     args.push(...runnerArgs);
   }
@@ -309,7 +327,7 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
     console.log(`[autometa] Running: jest ${args.join(" ")}`);
   }
 
-  const result = await spawnRunner("jest", args, { cwd });
+  const result = await spawnRunner("jest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}) }) });
   return { ...result, runner: "jest" };
 }
 
@@ -320,7 +338,7 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
  * We use `npx playwright test` with appropriate flags.
  */
 async function spawnPlaywright(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, watch, verbose } = options;
 
   const args: string[] = ["test"];
 
@@ -328,11 +346,6 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
   if (patterns.length > 0) {
     // Playwright accepts file patterns directly after 'test'
     args.push(...patterns);
-  }
-
-  // Dry run mode - Playwright uses --list to list tests
-  if (dryRun) {
-    args.push("--list");
   }
 
   // Watch mode - Playwright uses --ui for interactive mode
@@ -361,6 +374,7 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
     cwd,
     env: {
       NODE_OPTIONS: nodeOptions,
+      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}) }),
     },
   });
   return { ...result, runner: "playwright" };
