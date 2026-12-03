@@ -164,6 +164,12 @@ export interface HookDefinition<World> {
 
 export type HookRegistration<World> = HookDefinition<World> & {
   order: (order: number) => HookRegistration<World>;
+  /**
+   * Restrict the hook to scenarios (or feature/rule scopes) whose effective tags
+   * match. Each argument is a tag expression such as `@a` or `@a and not @b`;
+   * the hook runs when any argument matches. Calls append to existing tags.
+   */
+  tags: (...tags: readonly StepTagInput[]) => HookRegistration<World>;
 };
 
 export interface StepOptions {

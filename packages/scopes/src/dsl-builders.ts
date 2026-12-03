@@ -663,6 +663,15 @@ function withHookOrder<World>(definition: HookDefinition<World>): HookRegistrati
     return registration;
   }
 
+  registration.tags = (...inputs: readonly StepTagInput[]) => {
+    const additions = normalizeTagInputs(inputs);
+    if (additions.length > 0) {
+      const mutable = registration.options as unknown as { tags: readonly string[] };
+      mutable.tags = Array.from(new Set([...mutable.tags, ...additions]));
+    }
+    return registration;
+  };
+
   registration.order = (order: number) => {
     if (!Number.isFinite(order)) {
       throw new TypeError("Hook order must be a finite number");
