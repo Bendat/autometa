@@ -4,6 +4,7 @@ export {
 	HTTPError,
 	HTTPTransportError,
 	HTTPSchemaValidationError,
+	HTTPPollTimeoutError,
 } from "./http";
 export {
 	HTTPRequest,
@@ -79,6 +80,9 @@ export type {
 	ResponseHook,
 	StatusCode,
 	HTTPRetryOptions,
+	HTTPRetryBackoff,
+	HTTPPollOptions,
+	HTTPPollContext,
 	HTTPRetryPredicate,
 	HTTPRetryContext,
 } from "./types";
