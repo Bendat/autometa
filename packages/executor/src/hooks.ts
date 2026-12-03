@@ -6,6 +6,8 @@ import type {
 } from "@autometa/scopes";
 import type { ScenarioExecution } from "@autometa/test-builder";
 
+import { hookMatchesTags } from "./hook-tags";
+
 export interface ResolvedHook<World> {
   readonly hook: HookDefinition<World>;
   readonly scope: ScopeNode<World>;
@@ -59,8 +61,14 @@ export function collectScenarioHooks<World>(
     afterStep: [],
   };
 
+  // execution.tags already merges feature, rule, outline/scenario and example tags.
+  const effectiveTags = execution.tags;
+
   for (const scope of scopes) {
     for (const hook of scope.hooks) {
+      if (!hookMatchesTags(hook, effectiveTags)) {
+        continue;
+      }
       addHookToBuckets(buckets, hook, scope);
     }
   }

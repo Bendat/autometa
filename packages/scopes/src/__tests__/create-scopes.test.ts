@@ -188,6 +188,17 @@ describe("createScopes DSL", () => {
     expect(scopes.plan().root.hooks[0]?.options.order).toBe(0);
   });
 
+  it("supports hook tag filters via fluent .tags()", () => {
+    const scopes = createScopes<TestWorld>();
+
+    const registered = scopes
+      .beforeScenario((_ctx: HookContext<TestWorld>) => undefined, { tags: ["@base"] })
+      .tags("@a", ["@b", "@a"], "");
+
+    expectTypeOf(registered.tags).toBeFunction();
+    expect(scopes.plan().root.hooks[0]?.options.tags).toEqual(["@base", "@a", "@b"]);
+  });
+
   it("treats empty tag calls as passthrough and deduplicates tag inputs", () => {
     const scopes = createScopes<TestWorld>();
 

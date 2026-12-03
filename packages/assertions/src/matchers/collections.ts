@@ -9,11 +9,39 @@ export function assertObjectContaining<T>(
   ctx: MatcherContext<T>,
   shape: Record<PropertyKey, unknown>
 ): void {
+  assertSubsetMatch(ctx, "toBeObjectContaining", shape);
+}
+
+/**
+ * Jest-compatible `toMatchObject`. Uses the same recursive subset comparison
+ * as `toBeObjectContaining` (so the two agree on every input), but accepts
+ * arrays as the expected value (each element is subset-matched, lengths must
+ * agree) and reports failures under its own matcher name.
+ */
+export function assertToMatchObject<T>(ctx: MatcherContext<T>, expected: object): void {
+  if (!isRecord(expected)) {
+    ctx.fail("toMatchObject", {
+      message: buildFailureMessage(
+        "toMatchObject",
+        "Expected value passed to toMatchObject must be an object or array",
+        { actual: expected }
+      ),
+      actual: expected,
+    });
+  }
+  assertSubsetMatch(ctx, "toMatchObject", expected);
+}
+
+function assertSubsetMatch<T>(
+  ctx: MatcherContext<T>,
+  matcher: string,
+  shape: Record<PropertyKey, unknown>
+): void {
   const isObject = isRecord(ctx.value);
   if (!isObject) {
     if (!ctx.negated) {
-      ctx.fail("toBeObjectContaining", {
-        message: buildFailureMessage("toBeObjectContaining", "Expected value to be an object", {
+      ctx.fail(matcher, {
+        message: buildFailureMessage(matcher, "Expected value to be an object", {
           actual: ctx.value,
         }),
         actual: ctx.value,
@@ -27,8 +55,8 @@ export function assertObjectContaining<T>(
     const baseMessage = ctx.negated
       ? "Expected object not to match the provided subset"
       : "Object does not match the provided subset";
-    ctx.fail("toBeObjectContaining", {
-      message: buildFailureMessage("toBeObjectContaining", baseMessage, {
+    ctx.fail(matcher, {
+      message: buildFailureMessage(matcher, baseMessage, {
         expected: shape,
         actual: ctx.value,
         diff: formatDiff(shape, ctx.value),

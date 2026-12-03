@@ -45,6 +45,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
@@ -124,7 +125,12 @@ export async function runScenarioExecution<World>(
           parameterRegistry,
           world
         );
-        await step.handler(world, ...args);
+        await withTimeout(
+          "step",
+          describeStep(step, gherkinStep),
+          timeoutToMilliseconds(step.options.timeout),
+          () => step.handler(world, ...args)
+        );
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {
         if (isScenarioPendingError(error)) {
@@ -188,6 +194,16 @@ export async function runScenarioExecution<World>(
     execution.markFailed(error);
     throw error;
   }
+}
+
+function describeStep<World>(
+  definition: StepDefinition<World>,
+  gherkinStep: SimpleStep | undefined
+): string {
+  if (gherkinStep) {
+    return `"${gherkinStep.keyword.trim()} ${gherkinStep.text}"`;
+  }
+  return `${definition.keyword} ${String(definition.expression)}`;
 }
 
 function resolveStepArguments<World>(
