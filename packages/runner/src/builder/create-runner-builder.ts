@@ -55,6 +55,7 @@ import {
 	type CoordinateRunnerFeatureOptions,
 } from "../runtime/coordinate-runner-feature";
 import { WORLD_TOKEN } from "../tokens";
+import { composeInheritedPlan } from "./inherit-plan";
 
 type Mutable<T> = {
 	-readonly [K in keyof T]: T[K];
@@ -369,6 +370,11 @@ interface BuilderState {
 	bindingsTSCache?: BindingsTSCache;
 	featureRegistry?: FeatureRegistry;
 	derivedBuilders?: Map<string, BuilderState>;
+	/**
+	 * Set on group states only. The steps environment of a group layers the
+	 * root-level steps and hooks of this state's environment into its plan.
+	 */
+	inheritFrom?: BuilderState;
 }
 
 interface StepsCache {
@@ -439,6 +445,7 @@ class RunnerBuilderImpl<
 		}
 		const derived = cloneBuilderState(this.state);
 		derived.stepsEnvironmentMeta = { kind: "group", group: trimmed };
+		derived.inheritFrom = this.state;
 		this.state.derivedBuilders.set(trimmed, derived);
 		return new RunnerBuilderImpl<World, ExpressionTypes, Facets>(derived);
 	}
@@ -918,6 +925,7 @@ function ensureSteps<
 		const environment = createRunner<World, ExpressionTypes>(options);
 		const globals = createGlobalRunner<World, ExpressionTypes>();
 		globals.useEnvironment(environment);
+		attachParentPlanInheritance(state, environment);
 		const ensureFactory = resolveEnsureFactory<World, Facets>(state);
 		const surface = attachStepsHelpers(
 			state,
@@ -954,6 +962,35 @@ function ensureSteps<
 		state.stepsCache = cache;
 	}
 	return cache.surface as RunnerStepsSurface<World, ExpressionTypes, Facets>;
+}
+
+/**
+ * Group environments inherit the root-level steps and hooks of the environment
+ * they were derived from. The merge happens when the plan is read (see
+ * `composeInheritedPlan`), so it always reflects the parent's current
+ * registrations. Hook and step definitions are shared by reference, never
+ * re-registered, so hooks run once and each definition keeps its `source`.
+ */
+function attachParentPlanInheritance<World, ExpressionTypes extends CucumberExpressionTypeMap>(
+	state: BuilderState,
+	environment: RunnerEnvironment<World, ExpressionTypes>
+): void {
+	const parentState = state.inheritFrom;
+	if (!parentState) {
+		return;
+	}
+	const ownPlan = environment.getPlan;
+	const getPlan = () => {
+		const parent = ensureSteps<World, ExpressionTypes, DefaultEnsureFacets>(parentState);
+		return composeInheritedPlan(ownPlan(), parent.getPlan());
+	};
+	for (const key of ["getPlan", "plan"] as const) {
+		Object.defineProperty(environment, key, {
+			value: getPlan,
+			enumerable: true,
+			configurable: true,
+		});
+	}
 }
 
 function ensureDecorators<
