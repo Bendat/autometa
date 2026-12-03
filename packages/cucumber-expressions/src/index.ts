@@ -21,4 +21,16 @@ export {
 
 export type { ParameterRuntime, ParameterTransformFn } from "./extensions";
 
+export {
+	autometaParameterTypes,
+	booleanParameterType,
+	boolParameterType,
+	primitiveParameterType,
+	dateParameterType,
+	ordinalParameterType,
+	textParameterType,
+	anyParameterType,
+	unknownParameterType,
+} from "./autometa-parameter-types";
+
 export type { CachedStep, StepDiff, StepDiffList, LimitedStepDiffs } from "./types";
