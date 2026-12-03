@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "type-check": {
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "test:integration": {
+      "inputs": ["$TURBO_DEFAULT$"]
+    }
+  }
+}

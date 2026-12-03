@@ -6,6 +6,7 @@
   "scripts": {
     "demo": "tsx src/index.ts",
     "features": "vitest run --config reporting/vitest.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "type-check": "tsc --project tsconfig.json --noEmit",
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
