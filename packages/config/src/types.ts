@@ -61,6 +61,12 @@ export interface ResolveOptions {
 	 * Groups are configured in config.modules.groups via their keys (friendly names).
 	 */
 	groups?: readonly string[];
+	/**
+	 * Tag expression that overrides `test.tagFilter`.
+	 * When omitted, the `AUTOMETA_TAGS` then `CUCUMBER_FILTER_TAGS` environment
+	 * variables are consulted before falling back to the configured `test.tagFilter`.
+	 */
+	tags?: string;
 }
 
 export interface ResolvedConfig {

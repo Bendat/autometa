@@ -38,9 +38,14 @@ export class Config {
     const merged = mergeExecutorConfig(this.definition.default, override);
     const validated = ExecutorConfigSchema.parse(merged);
     const expanded = expandModules(validated, options.modules, options.groups);
+    const tagOverride = resolveTagFilterOverride(options.tags);
+    const withTags =
+      tagOverride === undefined
+        ? expanded
+        : applyTagFilterOverride(expanded, tagOverride);
     return {
       environment,
-      config: deepFreeze(expanded),
+      config: deepFreeze(withTags),
     };
   }
 
@@ -157,6 +162,55 @@ const mergeExecutorConfig = (
 
   return result;
 };
+/**
+ * Environment variables consulted (in order) for a runtime tag filter override.
+ * `CUCUMBER_FILTER_TAGS` is accepted for parity with v0 and other Cucumber tooling.
+ */
+export const TAG_FILTER_ENV_VARS = [
+  "AUTOMETA_TAGS",
+  "CUCUMBER_FILTER_TAGS",
+] as const;
+
+const normalizeTagExpression = (
+  value: string | undefined | null
+): string | undefined => {
+  if (value == null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
+};
+
+/**
+ * Resolves the runtime tag filter override.
+ * Precedence: explicit `tags` option, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`.
+ * Returns undefined when nothing is set so `test.tagFilter` from config applies.
+ */
+export const resolveTagFilterOverride = (
+  explicit?: string,
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined => {
+  const fromOption = normalizeTagExpression(explicit);
+  if (fromOption !== undefined) {
+    return fromOption;
+  }
+  for (const name of TAG_FILTER_ENV_VARS) {
+    const value = normalizeTagExpression(env[name]);
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+const applyTagFilterOverride = (
+  config: ExecutorConfig,
+  tagFilter: string
+): ExecutorConfig => ({
+  ...config,
+  test: { ...(config.test ?? {}), tagFilter },
+});
+
 const expandModules = (
   config: ExecutorConfig,
   moduleFilters: readonly string[] | undefined,
