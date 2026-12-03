@@ -31,7 +31,9 @@ const runner = CucumberRunner.builder()
   // ...
 ```
 
-`autometaParameterTypes` is a `ParameterTypeDefinition[]` (usable for any world type), so it can be combined with your own definitions: `.parameterTypes([...autometaParameterTypes, ...myParameterTypes])`. The individual definitions (`booleanParameterType`, `dateParameterType`, and so on) are exported too, if you only want some of them. Registering a type whose name is already taken (for example your own `{date}`) throws, so pick one or the other.
+`autometaParameterTypes` is a `ParameterTypeDefinition[]` (usable for any world type), so it can be combined with your own definitions: `.parameterTypes([...autometaParameterTypes, ...myParameterTypes])`. The individual definitions (`booleanParameterType`, `dateParameterType`, and so on) are exported too, if you only want some of them. Registering a type whose name is already taken (for example your own `{date}`) throws when the runner's steps are created (`.steps()`), whatever the order of registration, so pick one or the other: to replace a single preset type, filter it out, for example `[...autometaParameterTypes.filter((type) => type.name !== "date"), myDateType]`.
+
+Step handler arguments are typed through `.expressionMap<...>()` (for example `{ date: Date; ordinal: number; boolean: boolean; bool: boolean; text: string }`); without it, preset parameters are typed as `unknown`.
 
 | Type | Matches | Output |
 | --- | --- | --- |
@@ -52,6 +54,8 @@ Use `{int}`, `{float}`, `{string}`, `{word}`, `{date}` or `{boolean}` instead, o
 Differences from v0 for the types that are included: patterns use non-capturing groups only (they match the same text), and the preset has no `{number}` because v1 already registers `{number}` by default.
 
 These types are excluded from snippet generation (`useForSnippets: false`) so adding the preset does not change generated step suggestions.
+
+The [`parameter-types-preset` example](https://github.com/Bendat/autometa/tree/main/examples/parameter-types-preset) is a runnable playbook for all of the above, including the migration away from `{primitive}`. Its feature files run under both Vitest and Jest.
 
 ## Custom Parameter Types
 
