@@ -87,3 +87,48 @@ type NegatedLengthRetains = EnsureNegatedChain<string | number> extends {
   ? true
   : false;
 export type _negatedLengthRetains = Assert<NegatedLengthRetains>;
+
+// toBe accepts the widened primitive of a literal union, but not other types
+type StatusLiteral = "running" | "completed";
+type ToBeAcceptsString = EnsureChain<StatusLiteral> extends {
+  toBe(expected: string): unknown;
+}
+  ? true
+  : false;
+export type _toBeAcceptsWidenedString = Assert<ToBeAcceptsString>;
+
+type ToBeAcceptsNumber = EnsureChain<200 | 201 | 404> extends {
+  toBe(expected: number): unknown;
+}
+  ? true
+  : false;
+export type _toBeAcceptsWidenedNumber = Assert<ToBeAcceptsNumber>;
+
+type ToBeRejectsWrongPrimitive = EnsureChain<StatusLiteral> extends {
+  toBe(expected: number): unknown;
+}
+  ? false
+  : true;
+export type _toBeRejectsWrongPrimitive = Assert<ToBeRejectsWrongPrimitive>;
+
+type ToBeKeepsObjectChecking = EnsureChain<{ id: number }> extends {
+  toBe(expected: { id: string }): unknown;
+}
+  ? false
+  : true;
+export type _toBeKeepsObjectChecking = Assert<ToBeKeepsObjectChecking>;
+
+// toBeTruthy narrows away falsy members when positive
+type TruthyValue = ReturnType<EnsureChain<string | null | undefined>["toBeTruthy"]>["value"];
+export type _truthyNarrows = Assert<[TruthyValue] extends [string] ? true : false>;
+
+type NegatedTruthyValue = ReturnType<
+  EnsureNegatedChain<string | null | undefined>["toBeTruthy"]
+>["value"];
+export type _negatedTruthyRetains = Assert<
+  [string | null | undefined] extends [NegatedTruthyValue] ? true : false
+>;
+
+// toMatch narrows to string
+type MatchValue = ReturnType<EnsureChain<string | number>["toMatch"]>["value"];
+export type _matchNarrows = Assert<[MatchValue] extends [string] ? true : false>;
