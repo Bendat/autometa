@@ -551,18 +551,18 @@ describe("createRunnerBuilder", () => {
 		for (const name of [
 			"boolean",
 			"bool",
-			"primitive",
 			"date",
 			"ordinal",
 			"text",
-			"any",
-			"unknown",
 		]) {
 			expect(steps.lookupParameterType(name), name).toBeDefined();
 		}
+		for (const name of ["primitive", "any", "unknown"]) {
+			expect(steps.lookupParameterType(name), name).toBeUndefined();
+		}
 
 		const plain = createRunnerBuilder<BaseWorld>().steps();
-		expect(plain.lookupParameterType("primitive")).toBeUndefined();
+		expect(plain.lookupParameterType("date")).toBeUndefined();
 		expect(plain.lookupParameterType("boolean")).toBeUndefined();
 	});
 

@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  CucumberExpression,
-  ParameterTypeRegistry,
-  RegularExpression,
-} from "@cucumber/cucumber-expressions";
+import { CucumberExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import {
-  autometaParameterTypes,
-  booleanParameterType,
-  primitiveParameterType,
-} from "../autometa-parameter-types";
+import { autometaParameterTypes, booleanParameterType } from "../autometa-parameter-types";
 import {
   createDefaultParameterTypes,
   createParameterTypes,
@@ -29,23 +21,14 @@ function values(expression: string, text: string): unknown[] | null {
   return match ? match.map((argument) => argument.getValue({})) : null;
 }
 
-function value(text: string, expression = "value {primitive}"): unknown {
-  const result = values(expression, `value ${text}`);
-  expect(result, `"${text}" should match ${expression}`).not.toBeNull();
-  return result?.[0];
-}
-
 describe("autometaParameterTypes preset", () => {
   it("contains the v0 parameter type names", () => {
     expect(autometaParameterTypes.map((definition) => definition.name)).toEqual([
       "boolean",
       "bool",
-      "primitive",
       "date",
       "ordinal",
       "text",
-      "any",
-      "unknown",
     ]);
   });
 
@@ -60,7 +43,7 @@ describe("autometaParameterTypes preset", () => {
   it("is opt-in: the default registry does not know these types", () => {
     const registry = new ParameterTypeRegistry();
     createDefaultParameterTypes()(registry);
-    for (const name of ["boolean", "bool", "primitive", "date", "ordinal", "text", "any", "unknown"]) {
+    for (const name of ["boolean", "bool", "date", "ordinal", "text"]) {
       expect(registry.lookupByTypeName(name), name).toBeUndefined();
     }
   });
@@ -68,8 +51,16 @@ describe("autometaParameterTypes preset", () => {
   it("registers alongside the default parameter types without conflicts", () => {
     const registry = createRegistry();
     expect(registry.lookupByTypeName("int")).toBeDefined();
-    expect(registry.lookupByTypeName("primitive")).toBeDefined();
-    expect(values("I add {int} of {primitive}", "I add 3 of true")).toEqual([3, true]);
+    expect(registry.lookupByTypeName("boolean")).toBeDefined();
+    expect(values("I add {int} of {boolean}", "I add 3 of true")).toEqual([3, true]);
+  });
+
+  it("intentionally does not provide the v0 primitive, any and unknown types", () => {
+    const registry = createRegistry();
+    for (const name of ["primitive", "any", "unknown"]) {
+      expect(registry.lookupByTypeName(name), name).toBeUndefined();
+    }
+    expect(() => values("value {primitive}", "value 1")).toThrow();
   });
 
   it("does not use capturing groups, so each parameter yields a single raw value", () => {
@@ -102,82 +93,6 @@ describe("{boolean} and {bool}", () => {
   it("does not match other words", () => {
     expect(values("flag is {boolean}", "flag is yes")).toBeNull();
     expect(booleanParameterType.name).toBe("boolean");
-  });
-});
-
-describe("{primitive}", () => {
-  it.each([
-    ["null", null],
-    ["undefined", undefined],
-    ["missing", undefined],
-    ["true", true],
-    ["false", false],
-    ["enabled", true],
-    ["disabled", false],
-    ["active", true],
-    ["inactive", false],
-    ["Infinity", Number.POSITIVE_INFINITY],
-    ["-Infinity", Number.NEGATIVE_INFINITY],
-    ["empty", "empty"],
-  ])("keyword %s", (text, expected) => {
-    expect(value(text)).toBe(expected);
-  });
-
-  it("parses NaN", () => {
-    expect(value("NaN")).toBeNaN();
-  });
-
-  it.each([
-    ["12", 12],
-    ["-12", -12],
-    ["1.5", 1.5],
-    [".5", 0.5],
-    ["-0.25", -0.25],
-    ["1,000", 1000],
-    ["1,000.50", 1000.5],
-    ["1,234,567", 1234567],
-    ["1.000,50", 1000.5],
-    ["1,5", 1.5],
-  ])("number %s", (text, expected) => {
-    expect(value(text)).toBe(expected);
-  });
-
-  it("parses ISO date-times and short dates into Dates", () => {
-    const iso = value("2023-04-05T06:07:08.123Z");
-    expect(iso).toBeInstanceOf(Date);
-    expect((iso as Date).toISOString()).toBe("2023-04-05T06:07:08.123Z");
-
-    const noMillis = value("2023-04-05T06:07:08+02:00");
-    expect((noMillis as Date).toISOString()).toBe("2023-04-05T04:07:08.000Z");
-
-    const short = value("2023-04-05");
-    expect(short).toBeInstanceOf(Date);
-    expect((short as Date).toISOString()).toBe("2023-04-05T00:00:00.000Z");
-  });
-
-  it("keeps quoted values as strings without the quotes", () => {
-    expect(value('"hello world"')).toBe("hello world");
-    expect(value("'hello'")).toBe("hello");
-    expect(value('"123"')).toBe("123");
-    expect(value('"true"')).toBe("true");
-    expect(value('"2023-04-05"')).toBe("2023-04-05");
-    expect(value('""')).toBe("");
-  });
-
-  it("does not match arbitrary unquoted words", () => {
-    expect(values("value {primitive}", "value banana")).toBeNull();
-  });
-
-  it("works in the middle of an expression and with several primitives", () => {
-    expect(values("{primitive} plus {primitive} is {primitive}", "1 plus 2 is 3")).toEqual([1, 2, 3]);
-    expect(values("set {primitive} to {primitive}", 'set "name" to null')).toEqual(["name", null]);
-  });
-
-  it("matches in regular expressions through the registry", () => {
-    const registry = createRegistry();
-    const expression = new RegularExpression(/^price is (.*)$/, registry);
-    expect(expression.match("price is 3")?.[0]?.getValue({})).toBe("3");
-    expect(primitiveParameterType.pattern).toBeInstanceOf(Array);
   });
 });
 
@@ -226,16 +141,5 @@ describe("{text}", () => {
 
   it("requires quotes", () => {
     expect(values("say {text}", "say hello")).toBeNull();
-  });
-});
-
-describe("{any} and {unknown}", () => {
-  it("capture the raw text", () => {
-    expect(values("note: {any}", "note: some free text 123")).toEqual(["some free text 123"]);
-    expect(values("note: {unknown}", "note: ???")).toEqual(["???"]);
-  });
-
-  it("can be used as a trailing wildcard", () => {
-    expect(values("user {word} said {any}", "user bob said hello, world!")).toEqual(["bob", "hello, world!"]);
   });
 });
