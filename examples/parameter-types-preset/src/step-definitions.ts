@@ -7,3 +7,4 @@ import "./steps/dates.steps";
 import "./steps/ordinals.steps";
 import "./steps/text.steps";
 import "./steps/matching.steps";
+import "./steps/isolated-runner.steps";
