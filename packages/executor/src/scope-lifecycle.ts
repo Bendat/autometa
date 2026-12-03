@@ -816,9 +816,18 @@ export class ScopeLifecycle<World> {
     hooks: readonly ResolvedHook<World>[],
     direction: HookDirection
   ): ResolvedHook<World>[] {
+    // Ties (same `order`, same depth) keep the position the hook has in its
+    // scope, which is registration order, and for a group environment puts the
+    // inherited parent hooks first. Hook ids are not a usable tie-breaker:
+    // they are "hook-<n>" strings, so "hook-10" sorts before "hook-9", and a
+    // group's own hook may have a smaller id than an inherited parent hook.
     return hooks
-      .slice()
-      .sort((a, b) => this.compareHooks(a, b, direction));
+      .map((entry, index) => ({ entry, index }))
+      .sort(
+        (a, b) =>
+          this.compareHooks(a.entry, b.entry, direction) || a.index - b.index
+      )
+      .map(({ entry }) => entry);
   }
 
   private compareHooks(
@@ -841,7 +850,7 @@ export class ScopeLifecycle<World> {
       return direction === "asc" ? depthB - depthA : depthA - depthB;
     }
 
-    return a.hook.id.localeCompare(b.hook.id);
+    return 0;
   }
 
   private buildDepthMap(node: ScopeNode<World>, depth: number): void {
