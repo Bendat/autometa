@@ -58,7 +58,8 @@ Common commands:
 ```bash
 pnpm autometa run                     # run everything listed under roots.features
 pnpm autometa run "features/**/*.feature"   # limit to specific globs
-pnpm autometa run --dry-run           # compile steps without executing
+pnpm autometa run --dry-run           # resolve steps (reports undefined/ambiguous) without executing
+pnpm autometa run --tags "@smoke"     # run only scenarios matching a tag expression
 pnpm autometa run --watch             # watch mode (Vitest/Jest only)
 pnpm autometa run --standalone        # force the built-in runtime
 ```

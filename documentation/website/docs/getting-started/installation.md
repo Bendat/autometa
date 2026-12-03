@@ -219,7 +219,8 @@ Regardless of the runner you pick, `@autometa/cli` keeps the entry point identic
 ```bash
 pnpm autometa run             # respects the feature roots from autometa.config.ts
 pnpm autometa run --watch     # delegates to the native runner when available
-pnpm autometa run --dry-run   # compile scenarios without exercising steps
+pnpm autometa run --dry-run   # resolve every step without running steps or hooks; fails on undefined/ambiguous steps
+pnpm autometa run --tags "@smoke and not @slow"   # run only matching scenarios
 pnpm autometa run --standalone # force the built-in runtime if you want to bypass Jest/Vitest
 ```
 

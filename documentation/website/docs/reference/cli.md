@@ -26,12 +26,47 @@ autometa run [options] [patterns...]
 | `-e, --environment <environment>` | Select a named environment from `environments` in your config. |
 | `-g, --group <group>` | Filter module groups to include (affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
-| `--dry-run` | Compiles the features and steps but does not execute the scenarios. Useful for checking for undefined steps. |
+| `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
+| `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. |
 | `--verbose` | Enables verbose logging. |
 | `--cache-dir <dir>` | Directory for the Autometa cache (defaults to `node_modules/.cache/autometa` when available). |
 | `--handover` | Pass args after `--` directly to the detected native runner (vitest/jest/playwright). |
+
+### Tag filtering
+
+Select scenarios with a [Cucumber tag expression](https://cucumber.io/docs/cucumber/api/#tag-expressions):
+
+```bash
+autometa run --tags "@smoke and not @slow"
+autometa run -t "(@api or @contract) and not @wip"
+```
+
+The expression is resolved with this precedence (highest first):
+
+1. `--tags` / `-t`
+2. `AUTOMETA_TAGS` environment variable
+3. `CUCUMBER_FILTER_TAGS` environment variable (accepted for parity with v0 and other Cucumber tooling)
+4. `test.tagFilter` from `autometa.config.ts`
+
+Blank values are ignored. The override is applied where the configuration is resolved (`@autometa/config`), so it works the same in the standalone runtime and in the Vitest, Jest and Playwright integrations. The CLI forwards `--tags` to the spawned native runner as `AUTOMETA_TAGS`; you can also set the environment variable yourself and invoke `vitest`, `jest` or `playwright` directly. Scenarios that do not match are skipped.
+
+:::note
+When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `AUTOMETA_DRY_RUN`, so changing them does not reuse stale compiled features.
+:::
+
+### Dry run
+
+`autometa run --dry-run` loads your configuration, steps, parameter types and features exactly like a normal run, then resolves every step of every scenario (respecting the tag filter) **without invoking any step handler, hook or lifecycle event**. No worlds are created and no application code runs.
+
+- Steps with no matching definition are reported as `Undefined step at features/login.feature:12:5`, with the closest registered expressions ("Did you mean").
+- Steps matched by more than one definition are reported as `Ambiguous step ...`, listing every candidate and where it is defined.
+- The exit code is non-zero when any undefined or ambiguous step is found.
+
+It works with the standalone runtime and with the Vitest, Jest and Playwright integrations. For native runners the CLI sets `AUTOMETA_DRY_RUN=1` for the spawned process; the executor reads it when registering scenarios. Because resolution happens inside the runner, a dry run still starts the runner (it just never executes scenarios). In the standalone summary, scenarios that resolve cleanly are counted as pending with the reason "dry run".
+
+The normal runtime "No step definition matched" error also lists the closest registered expressions.
 
 ### Groups & Modules
 
@@ -75,6 +110,17 @@ autometa run --watch
 Force standalone mode:
 ```bash
 autometa run --standalone
+```
+
+Run only scenarios matching a tag expression:
+```bash
+autometa run --tags "@smoke and not @slow"
+CUCUMBER_FILTER_TAGS="@smoke" autometa run
+```
+
+Check every step resolves without running anything:
+```bash
+autometa run --dry-run
 ```
 
 Select an environment:
