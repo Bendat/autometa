@@ -1,10 +1,9 @@
 import { AutomationError } from "@autometa/errors";
-import {
-  isValidDate,
-  isValidISODateString,
-  isValidTime,
-  isValidYearMonth,
-} from "iso-datestring-validator";
+// CommonJS package flagged `__esModule` with no default export. Named ESM
+// imports fail under plain Node (only `module.exports` is exposed, as the
+// default), while the bundled CJS output has no `default` at all. Import the
+// namespace and resolve whichever shape the loader gives us.
+import * as isoDatestringValidatorNamespace from "iso-datestring-validator";
 import type { Clock } from "./clock.js";
 import { cloneDate, systemClock } from "./clock.js";
 import {
@@ -12,6 +11,16 @@ import {
   type StandardTimeUnit,
 } from "./time-units.js";
 import { normalizeToken, toCamelKey } from "../shared/phrases.js";
+
+type IsoDatestringValidator = typeof isoDatestringValidatorNamespace;
+const isoDatestringValidator: IsoDatestringValidator =
+  (
+    isoDatestringValidatorNamespace as IsoDatestringValidator & {
+      default?: IsoDatestringValidator;
+    }
+  ).default ?? isoDatestringValidatorNamespace;
+const { isValidDate, isValidISODateString, isValidTime, isValidYearMonth } =
+  isoDatestringValidator;
 
 export type DateShortcut =
   | "now"
