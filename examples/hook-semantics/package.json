@@ -6,6 +6,7 @@
   "scripts": {
     "features": "vitest run --config vitest.config.ts",
     "features:jest": "HOOK_SEMANTICS_RUNNER=jest jest --config jest.config.cjs --no-cache",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": [
+    "//"
+  ],
+  "tasks": {
+    "test:integration": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "features/**/*.feature",
+        "integration/**/*.ts",
+        "src/**/*.ts",
+        "autometa.config.ts",
+        "vitest.config.ts",
+        "vitest.integration.config.ts",
+        "jest.config.cjs",
+        "package.json"
+      ],
+      "env": [
+        "HOOK_SEMANTICS_JOURNAL",
+        "HOOK_SEMANTICS_RUNNER"
+      ]
+    }
+  }
+}
