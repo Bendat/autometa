@@ -201,6 +201,11 @@ BeforeScenario(({ world }) => world.cache.warm()).tags("@cache", ["@perf"]);
 
 Scenario selection itself is still controlled via `test.tagFilter` in `autometa.config.ts`.
 
+## Hook Failures
+
+- **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase (and the scenario body) are skipped.
+- **After hooks always all run.** `AfterStep`, `AfterScenario`, `AfterScenarioOutline`, `AfterRule` and `AfterFeature` hooks each run even when an earlier hook in the same phase threw, so cleanup is never skipped by an unrelated failing cleanup. A single failure is rethrown as-is; several failures are combined into one error whose `cause` is the array of individual errors. Teardown errors are also reported alongside a failure from the scenario itself.
+
 ## Global Hooks
 
 Autometa does not provide a runner-agnostic `BeforeAll`/`AfterAll` hook surface from `stepsEnvironment`. For “run once” setup, use one of these patterns:

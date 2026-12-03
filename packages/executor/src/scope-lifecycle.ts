@@ -39,6 +39,8 @@ const AFTER_HOOK_TYPES: Record<ScopeKind, HookType | undefined> = {
   scenarioOutline: "afterScenarioOutline",
 };
 
+const isTeardownHook = (type: HookType): boolean => type.startsWith("after");
+
 interface ScopeState<World> {
   readonly scope: ScopeNode<World>;
   readonly world: World;
@@ -340,13 +342,16 @@ export class ScopeLifecycle<World> {
       return;
     }
 
-    if (!state.afterExecuted) {
-      await this.runScopeHooks(scope, "after", state.world);
-      state.afterExecuted = true;
+    try {
+      if (!state.afterExecuted) {
+        state.afterExecuted = true;
+        await this.runScopeHooks(scope, "after", state.world);
+      }
+    } finally {
+      // Always release the scope world, even when a teardown hook failed.
+      this.states.delete(scope.id);
+      await state.dispose();
     }
-
-    await state.dispose();
-    this.states.delete(scope.id);
   }
 
   private async ensureAncestorStates(scope: ScopeNode<World>): Promise<void> {
@@ -493,6 +498,9 @@ export class ScopeLifecycle<World> {
     const sorted = this.sortHooks(hooks, params.direction ?? "asc");
     const eventEmitter = getEventEmitter();
     const pickle = params.events?.pickle;
+    // Teardown hooks must all run even if one fails, so errors are collected
+    // and thrown together afterwards. Setup hooks stay fail-fast.
+    const teardownErrors: unknown[] = [];
 
     for (const entry of sorted) {
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
@@ -541,13 +549,24 @@ export class ScopeLifecycle<World> {
           ...(pickle ? { pickle } : {}),
           metadata: { hook: hookDescriptor, hookId: entry.hook.id },
         });
-        throw error;
+        if (!isTeardownHook(entry.hook.type)) {
+          throw error;
+        }
+        teardownErrors.push(error);
       } finally {
         await eventEmitter.hookCompleted({
           hook: hookDescriptor,
           metadata: { hookId: entry.hook.id },
         });
       }
+    }
+
+    if (teardownErrors.length === 1) {
+      throw teardownErrors[0];
+    }
+
+    if (teardownErrors.length > 1) {
+      throw combineErrors(teardownErrors, "Multiple errors occurred while running teardown hooks");
     }
   }
 
