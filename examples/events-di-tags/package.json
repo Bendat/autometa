@@ -5,17 +5,26 @@
   "type": "module",
   "scripts": {
     "demo": "tsx src/index.ts",
+    "features": "vitest run --config reporting/vitest.config.ts",
     "type-check": "tsc --project tsconfig.json --noEmit",
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
   "dependencies": {
+    "@autometa/core": "workspace:*",
+    "@autometa/cucumber-expressions": "workspace:*",
     "@autometa/events": "workspace:*",
+    "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
-    "@autometa/injection": "workspace:*"
+    "@autometa/injection": "workspace:*",
+    "@autometa/runner": "workspace:*",
+    "@autometa/vitest-executor": "workspace:*",
+    "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "18.19.24",
     "tsx": "^4.20.6",
-    "typescript": "5.4.5"
+    "typescript": "5.4.5",
+    "vite": "^5.0.0",
+    "vitest": "1.4.0"
   }
 }
