@@ -20,7 +20,9 @@ import type {
   ScenarioLifecycleEvent,
   ScenarioOutlineLifecycleEvent,
   StatusEvent,
+  ScenarioEventMetadata,
   StepEvent,
+  StepEventMetadata,
 } from "./types.js";
 import type { TestStatus } from "./status.js";
 
@@ -57,6 +59,7 @@ export interface RuleLifecycleOptions extends FeatureLifecycleOptions {
 }
 
 export interface ScenarioLifecycleOptions extends BaseEmitOptions {
+  metadata?: ScenarioEventMetadata;
   feature: SimplePickleFeatureRef;
   scenario: SimplePickleScenarioRef;
   pickle: SimplePickle;
@@ -70,6 +73,7 @@ export interface ScenarioOutlineLifecycleOptions extends BaseEmitOptions {
 }
 
 export interface ExampleLifecycleOptions extends BaseEmitOptions {
+  metadata?: ScenarioEventMetadata;
   feature: SimplePickleFeatureRef;
   scenarioOutline: SimpleScenarioOutline;
   example: SimpleExampleGroup;
@@ -84,7 +88,9 @@ export interface BackgroundLifecycleOptions extends BaseEmitOptions {
   rule?: SimplePickleRuleRef;
 }
 
-export interface StepLifecycleOptions extends ScenarioLifecycleOptions {
+export interface StepLifecycleOptions
+  extends Omit<ScenarioLifecycleOptions, "metadata"> {
+  metadata?: StepEventMetadata;
   step: SimplePickleStep;
 }
 
@@ -93,6 +99,7 @@ export interface HookEmitOptions extends BaseEmitOptions {
 }
 
 export interface StatusEmitOptions extends BaseEmitOptions {
+  metadata?: ScenarioEventMetadata;
   status: TestStatus;
   previousStatus?: TestStatus;
   feature?: SimplePickleFeatureRef;
