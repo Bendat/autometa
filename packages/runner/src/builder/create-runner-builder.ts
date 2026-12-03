@@ -169,12 +169,18 @@ export const App = {
 	): AppFactoryInput<World, InstanceType<Ctor>> {
 		return async (context) => {
 			const { setup, ...registration } = options ?? {};
+			const readRegisteredApp = (): unknown =>
+				(context as unknown as { getRegisteredApp?: () => unknown }).getRegisteredApp?.();
+			// An earlier factory in an extendApp chain (e.g. a base `.app(...)`) may
+			// already have registered an app on this context. Only an app registered
+			// *during this composition's setup* counts as the setup's result; the
+			// earlier one is stale and must not be returned for this root.
+			const registeredBefore = readRegisteredApp();
 			if (setup) {
 				await setup(context);
 			}
-			const registered =
-				(context as unknown as { getRegisteredApp?: () => unknown }).getRegisteredApp?.();
-			if (registered !== undefined) {
+			const registered = readRegisteredApp();
+			if (registered !== undefined && registered !== registeredBefore) {
 				return registered as InstanceType<Ctor>;
 			}
 
