@@ -213,7 +213,8 @@ function discoverPackages() {
 // ---------------------------------------------------------------------------
 
 async function fetchPackument(registry, name) {
-  const url = `${registry}/${name.replace("/", "%2f")}`;
+  // Scoped names keep the leading @ but the slash must be encoded: @scope%2fname.
+  const url = `${registry}/${encodeURIComponent(name).replace(/^%40/, "@")}`;
   const response = await fetch(url, {
     headers: { accept: "application/vnd.npm.install-v1+json" },
   });
@@ -286,7 +287,8 @@ function textTable(rows) {
 
 function markdownTable(rows) {
   const COLUMNS = columnsFor(rows);
-  const escape = (cell) => (cell === "" ? " " : `\`${cell}\``.replace(/\|/g, "\\|"));
+  // Backslash-escape backslashes and anything that would break or format a table cell.
+  const escape = (cell) => (cell === "" ? " " : cell.replace(/[\\|`*_<>[\]]/g, "\\$&"));
   return [
     `| ${COLUMNS.join(" | ")} |`,
     `| ${COLUMNS.map(() => "---").join(" | ")} |`,
