@@ -11,6 +11,7 @@
     "@autometa/documentation",
     "@autometa/examples-api",
     "@autometa/examples-events-di-tags",
+    "@autometa/examples-hook-semantics",
     "@autometa/examples-jest-functions",
     "@autometa/examples-modules-optional-roots",
     "@autometa/examples-playwright-functions",
