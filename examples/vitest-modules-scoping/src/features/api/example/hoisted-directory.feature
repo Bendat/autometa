@@ -1,5 +1,7 @@
 Feature: Hoisted feature using directory scoping
 
   Scenario: Uses module steps via directory scoping
-    Given the api example module step is visible
+    Given a root step exists
+    And the root hook ran once
+    And the api example module step is visible
 

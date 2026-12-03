@@ -1,4 +1,3 @@
-import { installCommonSteps } from "../../autometa/common.steps";
 import { baseRunner, type BaseWorld } from "../../autometa/base-runner";
 import { App } from "@autometa/runner";
 
@@ -26,7 +25,6 @@ const runner = baseRunner
   );
 
 export const stepsEnvironment = runner.steps();
-installCommonSteps(stepsEnvironment);
 
 export const { Given, When, Then, And, But, ensure } = stepsEnvironment;
 

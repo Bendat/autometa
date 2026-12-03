@@ -1,4 +1,3 @@
-import { installCommonSteps } from "../../autometa/common.steps";
 import { baseRunner, type BaseWorld } from "../../autometa/base-runner";
 import type { BackofficeWorld } from "./world";
 
@@ -11,7 +10,6 @@ const runner = baseRunner.group("backoffice").extendWorld<BackofficeWorld>({
 });
 
 export const stepsEnvironment = runner.steps();
-installCommonSteps(stepsEnvironment);
 
 export const { Given, When, Then, And, But, ensure } = stepsEnvironment;
 

@@ -38,9 +38,10 @@ If you intentionally want a hoisted feature file to behave as-if it belongs to a
   - `src/groups/brew-buddy/autometa.steps.ts`
   - `src/groups/backoffice/autometa.steps.ts`
 
-Common steps are registered via an installer:
+Common steps and hooks are registered once on the base runner's own environment and
+inherited natively by every `baseRunner.group(...)` environment:
 
-- `src/autometa/common.steps.ts` (installed into each environment)
+- `src/autometa/common.steps.ts` (a shared step and a `BeforeScenario` hook; no installer needed)
 - Group roots:
   - `src/groups/brew-buddy/*`
   - `src/groups/backoffice/*`
