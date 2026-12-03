@@ -1,6 +1,8 @@
 import type { StepRuntimeHelpers } from "@autometa/executor";
 import type { RunnerStepsSurface } from "@autometa/runner";
 
+import type { JsonLiteral } from "./parameter-types";
+
 /** What an isolated runner probe reports back (see `support/isolated-runner.ts`). */
 export interface ProbeOutcome {
   readonly status: string;
@@ -19,8 +21,20 @@ export interface IsolatedRunnerState {
   outcome?: ProbeOutcome;
 }
 
+export interface Order {
+  quantity?: number;
+  unitPrice?: number;
+  customer?: string;
+  status?: string;
+  giftWrap?: boolean;
+  due?: Date;
+  trackingCode?: string;
+}
+
 export interface PlaybookWorld {
   readonly flags: Map<string, boolean>;
+  readonly settings: Map<string, JsonLiteral>;
+  readonly order: Order;
   releaseDate?: Date;
   queuePosition?: number;
   banner?: string;
@@ -31,5 +45,7 @@ export interface PlaybookWorld {
 export function createPlaybookWorld(): Omit<PlaybookWorld, "runtime"> {
   return {
     flags: new Map(),
+    settings: new Map(),
+    order: {},
   };
 }

@@ -6,5 +6,6 @@ import "./steps/booleans.steps";
 import "./steps/dates.steps";
 import "./steps/ordinals.steps";
 import "./steps/text.steps";
+import "./steps/migration.steps";
 import "./steps/matching.steps";
 import "./steps/isolated-runner.steps";

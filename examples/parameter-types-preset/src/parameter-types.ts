@@ -4,7 +4,7 @@ import type { ParameterTypeDefinition } from "@autometa/cucumber-expressions";
  * Project-specific parameter types that sit next to the preset.
  *
  * They are deliberately narrow: each one matches a small, explicit pattern and
- * returns a well-typed value.
+ * returns a well-typed value, which is what the v0 `{primitive}` type did not do.
  */
 
 // Parameter types here do not read the world, so they work with any world type.
@@ -16,6 +16,25 @@ function rawText(value: unknown): string {
   const first = Array.isArray(value) ? (value[0] as unknown) : value;
   return String(first ?? "");
 }
+
+export type JsonLiteral = null | boolean | number | string;
+
+/**
+ * `{jsonLiteral}`: a strict replacement for v0 `{primitive}` when a step really
+ * accepts mixed values. Only JSON literals match (`null`, `true`, `false`, a JSON
+ * number or a double-quoted JSON string), and `JSON.parse` decides the value, so
+ * nothing is guessed: `active`, `missing`, `1,000` or `1,5` simply do not match.
+ */
+export const jsonLiteralParameterType: ParameterTypeDefinition<
+  AnyWorld,
+  JsonLiteral
+> = {
+  name: "jsonLiteral",
+  pattern:
+    /null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"/,
+  transform: (value) => JSON.parse(rawText(value)) as JsonLiteral,
+  useForSnippets: false,
+};
 
 export type Priority = "LOW" | "MEDIUM" | "HIGH";
 
