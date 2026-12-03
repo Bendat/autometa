@@ -174,17 +174,32 @@ AfterScenario(({ world }) => {
 });
 ```
 
-## Hook Tags (Metadata)
+## Hook Tags (Filtering)
 
-Hooks can be tagged for metadata/debugging purposes.
+A hook with `tags` only runs when the effective tags of the thing it is running for match. Hooks without tags run every time.
 
 ```ts
 BeforeScenario(({ world }) => {
   world.db.seed();
 }, { tags: ["@database"] });
+
+AfterScenario(({ world }) => {
+  world.db.cleanup();
+}, { tags: ["@database and not @readonly"] });
+
+// Equivalent to passing `tags` in the options; arguments are appended.
+BeforeScenario(({ world }) => world.cache.warm()).tags("@cache", ["@perf"]);
 ```
 
-Scenario selection is controlled via `test.tagFilter` in `autometa.config.ts`.
+**Semantics**
+
+- Each entry in `tags` is a [Cucumber tag expression](https://github.com/cucumber/tag-expressions): `@a`, `not @a`, `@a and not @b`, `(@a or @b) and @c`.
+- Entries are combined with **OR**: the hook runs if any entry matches. Use `and` inside a single expression when all tags are required.
+- For scenario and step hooks (`BeforeScenario`, `AfterScenario`, `BeforeStep`, `AfterStep`) the effective tags are the feature, rule, scenario or outline, and example tags merged, including tags written in the `.feature` file and tags set on the scope in code.
+- For `BeforeFeature`/`AfterFeature`, `BeforeRule`/`AfterRule` and `BeforeScenarioOutline`/`AfterScenarioOutline`, the hook is matched against the tags of that scope and its ancestors (a rule inherits the feature's tags).
+- Blank entries are ignored.
+
+Scenario selection itself is still controlled via `test.tagFilter` in `autometa.config.ts`.
 
 ## Global Hooks
 

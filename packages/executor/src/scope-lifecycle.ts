@@ -16,7 +16,7 @@ import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./
 import type { ExecutorRuntime } from "./types";
 import { WorldContext } from "./async-context";
 import { findPickleStep } from "./events";
-
+import { hookMatchesTags } from "./hook-tags";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
   "rule",
@@ -143,6 +143,12 @@ export interface ScopeLifecycleOptions {
   readonly hookLogger?: HookLogListener;
   readonly featureLanguage?: string;
   readonly scopeKeywords?: ReadonlyMap<string, string>;
+  /**
+   * Tags declared on a scope (Gherkin tags merged with scope metadata tags),
+   * keyed by scope id. Used to evaluate tag filters on feature, rule and
+   * outline hooks. Tags are inherited down the scope chain.
+   */
+  readonly scopeTags?: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface ScenarioEventContext {
@@ -190,6 +196,7 @@ export class ScopeLifecycle<World> {
   private readonly hookLogger?: HookLogListener;
   private readonly featureLanguage: string | undefined;
   private readonly scopeKeywords: ReadonlyMap<string, string>;
+  private readonly scopeTags: ReadonlyMap<string, readonly string[]>;
 
   constructor(
     private readonly adapter: ScopeExecutionAdapter<World>,
@@ -202,6 +209,7 @@ export class ScopeLifecycle<World> {
     }
     this.featureLanguage = options.featureLanguage;
     this.scopeKeywords = options.scopeKeywords ?? new Map<string, string>();
+    this.scopeTags = options.scopeTags ?? new Map<string, readonly string[]>();
   }
 
   configurePersistentScope(scope: ScopeNode<World>, runtime: ExecutorRuntime): void {
@@ -592,16 +600,27 @@ export class ScopeLifecycle<World> {
   ): ResolvedHook<World>[] {
     const chain = this.buildChain(scope);
     const collected: ResolvedHook<World>[] = [];
+    const effectiveTags = this.resolveScopeTags(chain);
 
     for (const candidate of chain) {
       for (const hook of candidate.hooks) {
-        if (hook.type === type) {
+        if (hook.type === type && hookMatchesTags(hook, effectiveTags)) {
           collected.push({ hook, scope: candidate });
         }
       }
     }
 
     return collected;
+  }
+
+  private resolveScopeTags(chain: readonly ScopeNode<World>[]): string[] {
+    const tags = new Set<string>();
+    for (const node of chain) {
+      for (const tag of this.scopeTags.get(node.id) ?? node.tags ?? []) {
+        tags.add(tag);
+      }
+    }
+    return [...tags];
   }
 
   private buildChain(scope: ScopeNode<World>): ScopeNode<World>[] {
