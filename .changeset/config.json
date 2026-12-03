@@ -10,6 +10,7 @@
   "ignore": [
     "@autometa/documentation",
     "@autometa/examples-api",
+    "@autometa/examples-cli-tags-dry-run",
     "@autometa/examples-events-di-tags",
     "@autometa/examples-jest-functions",
     "@autometa/examples-modules-optional-roots",
