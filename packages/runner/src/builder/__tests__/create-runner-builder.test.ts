@@ -11,6 +11,7 @@ import type { ExecutorRuntime } from "@autometa/executor";
 import type { CoordinateFeatureResult } from "@autometa/coordinator";
 import type { TestPlan } from "@autometa/test-builder";
 import { Scope } from "@autometa/injection";
+import { autometaParameterTypes } from "@autometa/cucumber-expressions";
 
 import { WORLD_TOKEN } from "../../tokens";
 
@@ -539,6 +540,30 @@ describe("createRunnerBuilder", () => {
 
 		const plan = decorators.environment.buildPlan();
 		expect(plan.root.children.length).toBe(0);
+	});
+
+	it("registers the opt-in autometaParameterTypes preset through parameterTypes()", () => {
+		const builder = createRunnerBuilder<BaseWorld>().parameterTypes(
+			autometaParameterTypes
+		);
+		const steps = builder.steps();
+
+		for (const name of [
+			"boolean",
+			"bool",
+			"primitive",
+			"date",
+			"ordinal",
+			"text",
+			"any",
+			"unknown",
+		]) {
+			expect(steps.lookupParameterType(name), name).toBeDefined();
+		}
+
+		const plain = createRunnerBuilder<BaseWorld>().steps();
+		expect(plain.lookupParameterType("primitive")).toBeUndefined();
+		expect(plain.lookupParameterType("boolean")).toBeUndefined();
 	});
 
 	it("allows decorator plans to create worlds with app", async () => {
