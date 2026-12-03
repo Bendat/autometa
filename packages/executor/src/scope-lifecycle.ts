@@ -1,4 +1,5 @@
 import type {
+  HookDefinition,
   HookType,
   ParameterRegistryLike,
   ScopeExecutionAdapter,
@@ -17,6 +18,7 @@ import type { ExecutorRuntime } from "./types";
 import { WorldContext } from "./async-context";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
+import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
   "rule",
@@ -37,6 +39,11 @@ const AFTER_HOOK_TYPES: Record<ScopeKind, HookType | undefined> = {
   rule: "afterRule",
   scenario: "afterScenario",
   scenarioOutline: "afterScenarioOutline",
+};
+
+const describeHook = (hook: Pick<HookDefinition<unknown>, "type" | "description">, source: string | undefined): string => {
+  const name = hook.description ? `${hook.type} "${hook.description}"` : hook.type;
+  return source ? `${name} (${source})` : name;
 };
 
 const isTeardownHook = (type: HookType): boolean => type.startsWith("after");
@@ -538,7 +545,12 @@ export class ScopeLifecycle<World> {
 
       try {
         // eslint-disable-next-line no-await-in-loop
-        await entry.hook.handler(context);
+        await withTimeout(
+          "hook",
+          describeHook(entry.hook, source),
+          timeoutToMilliseconds(entry.hook.options.timeout),
+          () => entry.hook.handler(context)
+        );
       } catch (error) {
         await eventEmitter.errorRaised({
           error,
