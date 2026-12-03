@@ -19,6 +19,7 @@ import { runScenarioExecution } from "./scenario-runner";
 import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
 import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
+import { isDryRunEnabled, runScenarioDryRun } from "./dry-run";
 
 export interface ExecuteFeatureOptions<World> {
   readonly plan: TestPlan<World>;
@@ -26,6 +27,12 @@ export interface ExecuteFeatureOptions<World> {
   readonly runtime: ExecutorRuntime;
   readonly config: ExecutorConfig;
   readonly hookLogger?: HookLogListener;
+  /**
+   * Resolve every step without invoking step handlers, hooks or lifecycle events.
+   * Undefined and ambiguous steps fail the scenario. Defaults to the `AUTOMETA_DRY_RUN`
+   * environment variable so spawned native runners (vitest/jest/playwright) honour `--dry-run`.
+   */
+  readonly dryRun?: boolean;
 }
 
 type SuiteMetadata = {
@@ -93,6 +100,7 @@ function formatExamplesGroupTitle(
 
 export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>): void {
   const { plan, runtime, adapter, config, hookLogger } = options;
+  const dryRun = options.dryRun ?? isDryRunEnabled();
   const feature = plan.feature;
   const tagFilter = createTagFilter(config.test?.tagFilter);
   const scopeKeywords = collectScopeKeywords(feature);
@@ -102,6 +110,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     ...(hookLogger ? { hookLogger } : {}),
     featureLanguage: feature.feature.language,
     scopeKeywords,
+    dryRun,
   });
 
   const featureTags = [
@@ -117,12 +126,14 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     { kind: "feature", keyword: feature.keyword },
     feature.name,
     () => {
-      runtime.beforeAll(async () => {
-        await eventEmitter.featureStarted({ feature: featureRef });
-      });
-      runtime.afterAll(async () => {
-        await eventEmitter.featureCompleted({ feature: featureRef });
-      });
+      if (!dryRun) {
+        runtime.beforeAll(async () => {
+          await eventEmitter.featureStarted({ feature: featureRef });
+        });
+        runtime.afterAll(async () => {
+          await eventEmitter.featureCompleted({ feature: featureRef });
+        });
+      }
       lifecycle.configurePersistentScope(feature.scope, runtime);
       registerScenarios(feature.scenarios, runtime, config, tagFilter, lifecycle, feature.feature);
       registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature.feature, featureRef);
@@ -188,12 +199,14 @@ function registerRules<World>(
         { kind: "rule", keyword: rule.keyword },
         rule.name,
         () => {
-          runtime.beforeAll(async () => {
-            await eventEmitter.ruleStarted({ feature: featureRef, rule: ruleRef });
-          });
-          runtime.afterAll(async () => {
-            await eventEmitter.ruleCompleted({ feature: featureRef, rule: ruleRef });
-          });
+          if (!lifecycle.dryRun) {
+            runtime.beforeAll(async () => {
+              await eventEmitter.ruleStarted({ feature: featureRef, rule: ruleRef });
+            });
+            runtime.afterAll(async () => {
+              await eventEmitter.ruleCompleted({ feature: featureRef, rule: ruleRef });
+            });
+          }
           lifecycle.configurePersistentScope(rule.scope, runtime);
           registerScenarios(rule.scenarios, runtime, config, tagFilter, lifecycle, feature);
           registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature, featureRef);
@@ -223,20 +236,22 @@ function registerScenarioOutlines<World>(
       outline.name,
       () => {
         const firstRule = outline.examples[0]?.rule?.rule;
-        runtime.beforeAll(async () => {
-          await eventEmitter.scenarioOutlineStarted({
-            feature: featureRef,
-            scenarioOutline: outline.outline,
-            ...(firstRule ? { rule: createRuleRef(firstRule) } : {}),
+        if (!lifecycle.dryRun) {
+          runtime.beforeAll(async () => {
+            await eventEmitter.scenarioOutlineStarted({
+              feature: featureRef,
+              scenarioOutline: outline.outline,
+              ...(firstRule ? { rule: createRuleRef(firstRule) } : {}),
+            });
           });
-        });
-        runtime.afterAll(async () => {
-          await eventEmitter.scenarioOutlineCompleted({
-            feature: featureRef,
-            scenarioOutline: outline.outline,
-            ...(firstRule ? { rule: createRuleRef(firstRule) } : {}),
+          runtime.afterAll(async () => {
+            await eventEmitter.scenarioOutlineCompleted({
+              feature: featureRef,
+              scenarioOutline: outline.outline,
+              ...(firstRule ? { rule: createRuleRef(firstRule) } : {}),
+            });
           });
-        });
+        }
         lifecycle.configurePersistentScope(outline.scope, runtime);
         registerScenarioExecutions(outline.examples, runtime, config, tagFilter, lifecycle, feature);
       },
@@ -365,6 +380,11 @@ function scheduleScenario<World>(
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
 
   testFn(title, async () => {
+    if (lifecycle.dryRun) {
+      runScenarioDryRun(execution);
+      return;
+    }
+
     const hooks = lifecycle.collectScenarioHooks(execution);
     const pickle = requirePickle(feature, execution.gherkin.id);
     const scenarioScope = pickle.scenario;

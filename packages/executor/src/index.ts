@@ -5,6 +5,13 @@ export type { HookCollection, ResolvedHook } from "./hooks";
 export { runScenarioExecution } from "./scenario-runner";
 export type { ScenarioRunContext } from "./scenario-runner";
 export { registerFeaturePlan } from "./execute-plan";
+export {
+	DRY_RUN_ENV_VAR,
+	DryRunStepResolutionError,
+	formatStepResolutionIssues,
+	isDryRunEnabled,
+	runScenarioDryRun,
+} from "./dry-run";
 export type { ExecuteFeatureOptions } from "./execute-plan";
 export {
 	ScopeLifecycle,

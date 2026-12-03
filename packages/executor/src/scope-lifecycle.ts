@@ -143,6 +143,11 @@ export interface ScopeLifecycleOptions {
   readonly hookLogger?: HookLogListener;
   readonly featureLanguage?: string;
   readonly scopeKeywords?: ReadonlyMap<string, string>;
+  /**
+   * When true no persistent scope worlds or hooks are materialised (see `dryRun` on
+   * `registerFeaturePlan`).
+   */
+  readonly dryRun?: boolean;
 }
 
 export interface ScenarioEventContext {
@@ -190,6 +195,7 @@ export class ScopeLifecycle<World> {
   private readonly hookLogger?: HookLogListener;
   private readonly featureLanguage: string | undefined;
   private readonly scopeKeywords: ReadonlyMap<string, string>;
+  readonly dryRun: boolean;
 
   constructor(
     private readonly adapter: ScopeExecutionAdapter<World>,
@@ -202,10 +208,11 @@ export class ScopeLifecycle<World> {
     }
     this.featureLanguage = options.featureLanguage;
     this.scopeKeywords = options.scopeKeywords ?? new Map<string, string>();
+    this.dryRun = options.dryRun ?? false;
   }
 
   configurePersistentScope(scope: ScopeNode<World>, runtime: ExecutorRuntime): void {
-    if (!this.isPersistentScope(scope)) {
+    if (this.dryRun || !this.isPersistentScope(scope)) {
       return;
     }
 
