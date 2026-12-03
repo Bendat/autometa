@@ -546,6 +546,10 @@ const mergeLogging = (
     result.http = override.http;
   }
 
+  if (override.groupSteps !== undefined) {
+    result.groupSteps = override.groupSteps;
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -782,6 +786,9 @@ const cloneLogging = (
   const clone: LoggingConfigValue = {};
   if (logging.http !== undefined) {
     clone.http = logging.http;
+  }
+  if (logging.groupSteps !== undefined) {
+    clone.groupSteps = logging.groupSteps;
   }
   return clone;
 };
