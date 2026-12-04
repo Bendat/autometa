@@ -35,3 +35,7 @@ Feature: Every After hook runs, and every failure is reported
   Scenario: Every AfterStep hook runs when one of them fails
     Given a resource is acquired
     Then this step is never reached
+
+  @expected-failure @failing-step-and-hook
+  Scenario: A failing AfterStep hook does not hide the step's own error
+    Then this step fails and its AfterStep hook fails too

@@ -18,6 +18,7 @@ const EXPECTED_FAILURES = [
   "Several failing After hooks are reported together",
   "A failing Before hook stops the scenario but not its teardown",
   "Every AfterStep hook runs when one of them fails",
+  "A failing AfterStep hook does not hide the step's own error",
   "A step that overruns its own timeout fails and is named",
   "The scenario timeout bounds a step without a timeout of its own",
   "A step timeout longer than the scenario timeout does not extend it",
@@ -59,7 +60,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
     }, 300_000);
 
     it("runs every scenario, and only the @expected-failure ones fail", () => {
-      expect(run.scenarios).toHaveLength(43);
+      expect(run.scenarios).toHaveLength(44);
       const failed = run.scenarios
         .filter((outcome) => outcome.status === "failed")
         .map((outcome) => outcome.title)
@@ -196,6 +197,16 @@ export function describeHookSemantics(runner: FixtureRunner): void {
           "release resource",
         ]);
         expect(failureOf(run, title)).toContain("flaky step cleanup failed: socket closed");
+      });
+    });
+
+    describe("a failing step and a failing AfterStep hook", () => {
+      it("reports the step's error first and the hook's error with it", () => {
+        const title = "A failing AfterStep hook does not hide the step's own error";
+        const failure = failureOf(run, title);
+        expect(failure).toContain("handler failed: order 42 not found");
+        expect(failure).toContain("cleanup after the step failed: connection reset");
+        expect(failure.indexOf("handler failed")).toBeLessThan(failure.indexOf("cleanup after the step failed"));
       });
     });
 

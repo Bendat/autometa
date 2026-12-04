@@ -641,12 +641,14 @@ function combineStepAndHookErrors(handlerError: unknown, hookError: unknown): Er
   if (handler.stack) {
     // Keep the handler's frames but head the stack with the combined message, so a reporter that
     // prints `error.stack` (the CLI's does) shows both failures.
-    const frames = handler.stack.search(/\n\s+at /u);
+    const lines = handler.stack.split("\n");
+    const firstFrame = lines.findIndex((line) => line.trimStart().startsWith("at "));
+    const frames = firstFrame >= 0 ? `\n${lines.slice(firstFrame).join("\n")}` : "";
     Object.defineProperty(combined, "stack", {
       configurable: true,
       enumerable: false,
       writable: true,
-      value: `${combined.name}: ${combined.message}${frames >= 0 ? handler.stack.slice(frames) : ""}`,
+      value: `${combined.name}: ${combined.message}${frames}`,
     });
   }
   Object.defineProperty(combined, "cause", {
