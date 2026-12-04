@@ -219,7 +219,7 @@ async function runEventually(
   );
 
   if (result.done) {
-    return collectingChain(host.chainOf(result.value, false, options.label), {
+    return collectingChain(host.chainOf(result.value, negated, options.label), {
       sink: host.sink ?? HARD_SINK,
       exposeValue: false,
       isChain: host.isChain,
@@ -246,7 +246,7 @@ async function runEventually(
   host.sink.record(error);
   // Collected, not thrown: carry on with the last value when there was one to check.
   return last.kind === "value"
-    ? collectingChain(host.chainOf(last.value, false, options.label), {
+    ? collectingChain(host.chainOf(last.value, negated, options.label), {
         sink: host.sink,
         exposeValue: false,
         isChain: host.isChain,

@@ -37,13 +37,23 @@ export async function resolveCliCacheDir(projectRoot: string): Promise<string> {
   // lets the bundled modules resolve the project's dependencies from the cache folder.
   const nodeModules = await findNearestNodeModules(projectRoot);
   if (nodeModules) {
-    return join(nodeModules, ".cache", "autometa");
+    const cacheDir = join(nodeModules, ".cache", "autometa");
+    // A node_modules above the project (a monorepo's shared one) is used by every package in it,
+    // so each project gets its own folder: the compiler writes fixed file names and clears its
+    // output folder, and two runs in one shared cache would clobber each other.
+    if (dirname(nodeModules) === resolvePath(projectRoot)) {
+      return cacheDir;
+    }
+    return join(cacheDir, projectHash(projectRoot).slice(0, 16));
   }
 
   // Otherwise, fall back to an OS-level cache dir (or tmp as a last resort).
   const osBase = resolveOsCacheBase();
-  const projectKey = createHash("sha1").update(resolvePath(projectRoot)).digest("hex");
-  return join(osBase, projectKey, "cache");
+  return join(osBase, projectHash(projectRoot), "cache");
+}
+
+function projectHash(projectRoot: string): string {
+  return createHash("sha1").update(resolvePath(projectRoot)).digest("hex");
 }
 
 /** The nearest `node_modules` folder in `start` or any folder above it. */
