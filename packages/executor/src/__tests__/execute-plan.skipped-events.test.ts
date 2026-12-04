@@ -50,6 +50,11 @@ interface HostOptions {
   readonly reportsSkippedFeatures?: boolean;
   /** Offer `runtime.onCollected`, as the standalone runtime does. */
   readonly collected: boolean;
+  /**
+   * Jest: a focused suite focuses the run only through a test that will run. Otherwise (Vitest,
+   * Playwright, the standalone runtime) the suite itself focuses it, even when all its tests are skipped.
+   */
+  readonly focusRequiresRunnableTest: boolean;
 }
 
 /**
@@ -62,6 +67,7 @@ function createHost(options: Partial<HostOptions> = {}) {
     collectSkippedSuiteBodies: true,
     track: false,
     collected: false,
+    focusRequiresRunnableTest: false,
     ...options,
   };
   const collectedCallbacks: Array<(info: { focused: boolean }) => void | Promise<void>> = [];
@@ -127,16 +133,29 @@ function createHost(options: Partial<HostOptions> = {}) {
     ...(settings.collected
       ? { onCollected: (callback: (info: { focused: boolean }) => void | Promise<void>) => void collectedCallbacks.push(callback) }
       : {}),
+    ...(settings.focusRequiresRunnableTest ? { focusRequiresRunnableTest: true } : {}),
     ...(settings.reportsSkippedFeatures !== undefined
       ? { reportsSkippedFeatures: () => settings.reportsSkippedFeatures as boolean }
       : {}),
   } as unknown as ExecutorRuntime;
 
   const errors: unknown[] = [];
+  const ranTitles: string[] = [];
 
   // Like every host, once anything is focused only focused tests (or tests in a focused suite) run.
-  const anyFocus = (suite: HostSuite): boolean =>
-    suite.only || suite.children.some((child) => ("children" in child ? anyFocus(child) : child.only));
+  const anyFocus = (suite: HostSuite, parentFocused = false): boolean => {
+    const focused = parentFocused || suite.only;
+    return (
+      (!settings.focusRequiresRunnableTest && suite.only) ||
+      suite.children.some((child) =>
+        "children" in child
+          ? anyFocus(child, focused)
+          : settings.focusRequiresRunnableTest
+            ? !child.skipped && child.handler !== undefined && (focused || child.only)
+            : child.only
+      )
+    );
+  };
 
   const willRun = (test: HostTest, skipped: boolean, focused: boolean, focusActive: boolean) =>
     !skipped && !test.skipped && test.handler !== undefined && (!focusActive || focused || test.only);
@@ -169,6 +188,7 @@ function createHost(options: Partial<HostOptions> = {}) {
       if ("children" in child) {
         await runSuite(child, skipped, focused, focusActive);
       } else if (willRun(child, skipped, focused, focusActive)) {
+        ranTitles.push(child.title);
         try {
           await child.handler?.();
         } catch (error) {
@@ -184,6 +204,8 @@ function createHost(options: Partial<HostOptions> = {}) {
   return {
     runtime,
     errors,
+    /** Titles of the tests the host ran, in order. */
+    ran: () => [...ranTitles],
     /** What a runtime that waits for collection does before it runs anything. */
     collected: async (focused: boolean) => {
       for (const callback of collectedCallbacks) await callback({ focused });
@@ -1041,6 +1063,121 @@ Feature: Focus
         "C is focused",
         "E is excluded",
       ]);
+    });
+
+    describe("a focused suite whose scenarios are all excluded", () => {
+      const source = `
+Feature: Focus
+  Scenario: A runs normally
+    Given a step
+
+  Rule: Focused
+    @wip
+    Scenario: D is excluded
+      Given a step
+
+    @wip
+    Scenario: E is excluded
+      Given a step
+`;
+      const modes: Modes = { Focused: "only" };
+
+      it("is reported as a feature where nothing runs when the host focuses on the suite", async () => {
+        // Vitest, Playwright and the standalone runtime: the `.only` rule makes the host skip A,
+        // and the rule runs no test, so no hook runs and nothing inside can report.
+        const host = await setup(source, { tagFilter: "not @wip", modes, host: { track: true } });
+        await host.run();
+        await host.settle();
+
+        expect(host.ran()).toEqual([]);
+        expect(lifecycle(events)).toEqual([
+          "feature.started:Focus",
+          "scenario.started:D is excluded",
+          "scenario.completed:D is excluded",
+          "scenario.started:E is excluded",
+          "scenario.completed:E is excluded",
+          "feature.completed:Focus",
+        ]);
+        expect(completions(events)).toEqual([
+          ["D is excluded", "skipped", "tag-filter"],
+          ["E is excluded", "skipped", "tag-filter"],
+        ]);
+      });
+
+      it("is reported through the scenario that runs when the host needs a runnable test to focus", async () => {
+        // Jest: a `describe.only` of skipped tests focuses nothing, so A still runs.
+        const host = await setup(source, {
+          tagFilter: "not @wip",
+          modes,
+          host: { focusRequiresRunnableTest: true },
+        });
+        await host.run();
+
+        expect(host.ran()).toEqual(["A runs normally"]);
+        expect(completions(events)).toEqual([
+          ["A runs normally", "passed", undefined],
+          ["D is excluded", "skipped", "tag-filter"],
+          ["E is excluded", "skipped", "tag-filter"],
+        ]);
+        expect(lifecycle(events)[0]).toBe("feature.started:Focus");
+        expect(lifecycle(events).at(-1)).toBe("feature.completed:Focus");
+      });
+
+      it("is reported when the focused suite is a scenario outline", async () => {
+        const host = await setup(
+          `
+Feature: Focus
+  Scenario: A runs normally
+    Given a step
+
+  @wip
+  Scenario Outline: Focused outline
+    Given a step
+
+    Examples:
+      | n |
+      | 1 |
+      | 2 |
+`,
+          { tagFilter: "not @wip", modes: { "Focused outline": "only" }, host: { track: true } }
+        );
+        await host.run();
+        await host.settle();
+
+        expect(host.ran()).toEqual([]);
+        expect(completions(events).map(([, status, reason]) => `${status}:${reason}`)).toEqual([
+          "skipped:tag-filter",
+          "skipped:tag-filter",
+        ]);
+        expect(lifecycle(events)[0]).toBe("feature.started:Focus");
+        expect(lifecycle(events).at(-1)).toBe("feature.completed:Focus");
+      });
+
+      it("leaves a focused suite that has a scenario to run alone", async () => {
+        const host = await setup(
+          `
+Feature: Focus
+  Scenario: A runs normally
+    Given a step
+
+  Rule: Focused
+    Scenario: C runs in the focused rule
+      Given a step
+
+    @wip
+    Scenario: D is excluded
+      Given a step
+`,
+          { tagFilter: "not @wip", modes }
+        );
+        await host.run();
+
+        expect(host.ran()).toEqual(["C runs in the focused rule"]);
+        expect(completions(events)).toEqual([
+          ["C runs in the focused rule", "passed", undefined],
+          ["D is excluded", "skipped", "tag-filter"],
+        ]);
+      });
     });
 
     it("reports a feature as skipped when the runtime says another feature is focused", async () => {

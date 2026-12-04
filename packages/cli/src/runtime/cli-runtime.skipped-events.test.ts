@@ -152,6 +152,64 @@ Feature: Focus
   });
 });
 
+describe("skipped scenario events when a focused suite has no scenario that runs (standalone runtime)", () => {
+  const focusedRuleAllExcluded = `
+Feature: Focused rule
+  Scenario: A is outside the rule
+    Given a step
+
+  Rule: Focused
+    @wip
+    Scenario: D is excluded
+      Given a step
+
+    @wip
+    Scenario: E is excluded
+      Given a step
+`;
+  const plain = `
+Feature: Plain
+  Scenario: P runs normally
+    Given a step
+
+  @wip
+  Scenario: Q is excluded
+    Given a step
+`;
+
+  it("reports the feature as one where nothing runs, since the focused rule still skips the rest", async () => {
+    const seen = await run(focusedRuleAllExcluded, { Focused: "only" }, "not @wip");
+
+    expect(seen).toEqual([
+      "feature.started",
+      "D is excluded: skipped (tag-filter)",
+      "E is excluded: skipped (tag-filter)",
+      "feature.completed",
+    ]);
+  });
+
+  it("also reports the feature it skips, in another feature", async () => {
+    const seen = await runFeatures(
+      [
+        { source: plain, modes: {} },
+        { source: focusedRuleAllExcluded, modes: { Focused: "only" } },
+      ],
+      "not @wip"
+    );
+
+    // Neither feature runs a scenario: the focused rule skips every other scenario of the run.
+    expect(seen).toEqual([
+      "feature.started:Plain",
+      "Q is excluded: skipped (tag-filter)",
+      "feature.completed:Plain",
+      "feature.started:Focused rule",
+      "D is excluded: skipped (tag-filter)",
+      "E is excluded: skipped (tag-filter)",
+      "feature.completed:Focused rule",
+    ]);
+  });
+});
+
 describe("skipped scenario events when another feature is focused (standalone runtime)", () => {
   const plain = `
 Feature: Plain

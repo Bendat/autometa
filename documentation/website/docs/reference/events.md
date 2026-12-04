@@ -214,6 +214,14 @@ How it is delivered:
   just before the run starts. On Vitest and Jest focus applies within one file, and Playwright's focus across files
   is not visible to a feature, so a skipped scenario in a feature that Playwright's `.only` skips entirely is not
   reported.
+- **A focused suite whose scenarios are all excluded still counts as focus, where the host says so.** Vitest,
+  Playwright and the standalone runtime focus on the suite itself: a `Rule.only` (or a focused Feature or Scenario
+  Outline) whose scenarios are all excluded by the tag filter or in skip mode still makes the host skip every scenario
+  outside it, and since nothing runs no hook runs either. Autometa then reports the feature as one where nothing runs
+  (below): `feature.started`, the excluded scenarios and `feature.completed`, while the file is collected. Jest does
+  not focus on a `describe.only` of skipped tests, so there the scenarios outside it run, and one of them reports the
+  excluded ones as usual. A runtime states which it is with the optional `ExecutorRuntime.focusRequiresRunnableTest`
+  (`true` for Jest, absent for the others).
 - **A feature where nothing runs is reported when it is collected.** When every scenario of a feature is skipped,
   no host runner runs the feature's own hooks, so `feature.started`, every skipped scenario and `feature.completed`
   are emitted while the feature file is loaded. Vitest and Jest load each file once, in the process that runs it.

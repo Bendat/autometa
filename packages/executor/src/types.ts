@@ -54,6 +54,14 @@ export interface ExecutorRuntime {
    * runner process and again in every worker).
    */
   reportsSkippedFeatures?(): boolean;
+  /**
+   * Whether a focused suite (`.only`) focuses the run only when one of its tests will run.
+   * Optional, `false` when absent: Vitest, Playwright and the standalone runtime focus on the
+   * suite itself, so a `.only` suite whose scenarios are all excluded still makes them skip
+   * everything outside it. Jest does not (a `describe.only` of skipped tests focuses nothing).
+   * The executor uses it to tell which scenarios of a feature the host will actually run.
+   */
+  readonly focusRequiresRunnableTest?: boolean;
   warn?(message: string): void;
   logError?(error: Error): void;
 }

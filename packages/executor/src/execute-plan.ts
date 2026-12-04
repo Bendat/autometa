@@ -222,7 +222,8 @@ function buildSkipPlan<World>(
   node: FeatureNode<World>,
   featureRef: ReturnType<typeof createFeatureRef>,
   tagFilter: ReturnType<typeof createTagFilter>,
-  featureMode: ExecutionMode
+  featureMode: ExecutionMode,
+  suiteFocusCounts: boolean
 ): SkipPlan<World> {
   const plan = new SkipPlan<World>(node.feature, featureRef);
   const classified: Array<{
@@ -255,11 +256,21 @@ function buildSkipPlan<World>(
     }
   };
 
+  // A focused suite (`.only`) that is not itself inside a skipped suite.
+  let focusedSuite = false;
+  const noteSuite = (mode: ExecutionMode, inSkippedSuite: boolean) => {
+    if (mode === "only" && !inSkippedSuite) {
+      focusedSuite = true;
+    }
+  };
+
   const featureSkipped = featureMode === "skip";
   const featureFocused = featureMode === "only";
+  noteSuite(featureMode, false);
   visit(node.scenarios, [], featureSkipped, featureFocused);
   for (const outline of node.scenarioOutlines) {
     const mode = resolveOutlineMode(outline, node.feature);
+    noteSuite(mode, featureSkipped);
     visit(
       outline.examples,
       [outline.scope.id],
@@ -271,9 +282,11 @@ function buildSkipPlan<World>(
     const ruleMode = resolveRuleMode(rule, node.feature);
     const ruleSkipped = featureSkipped || ruleMode === "skip";
     const ruleFocused = featureFocused || ruleMode === "only";
+    noteSuite(ruleMode, featureSkipped);
     visit(rule.scenarios, [rule.scope.id], ruleSkipped, ruleFocused);
     for (const outline of rule.scenarioOutlines) {
       const mode = resolveOutlineMode(outline, node.feature);
+      noteSuite(mode, ruleSkipped);
       visit(
         outline.examples,
         [outline.scope.id, rule.scope.id],
@@ -285,7 +298,12 @@ function buildSkipPlan<World>(
 
   // The host runs only the focused scenarios once anything in the file is focused. A scenario
   // it will not run cannot report its skipped neighbours, so it is not a candidate reporter.
-  const anyFocused = classified.some((entry) => entry.state === "run" && entry.focused);
+  // Most hosts focus on the suite itself: a `.only` suite whose scenarios are all excluded still
+  // makes the host skip everything outside it (Vitest, Playwright, the standalone runtime). Jest
+  // does not: it focuses only when a test is itself focused (`suiteFocusCounts` is false there).
+  const anyFocused =
+    classified.some((entry) => entry.state === "run" && entry.focused) ||
+    (suiteFocusCounts && focusedSuite);
   if (anyFocused) {
     plan.markFocused();
   }
@@ -326,7 +344,13 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   });
   const featureTimeout = resolveTimeout(feature.scope.timeout, config);
   const featureSuite = selectSuiteByMode(runtime.suite, featureMode);
-  const skips = buildSkipPlan(feature, featureRef, tagFilter, featureMode);
+  const skips = buildSkipPlan(
+    feature,
+    featureRef,
+    tagFilter,
+    featureMode,
+    !runtime.focusRequiresRunnableTest
+  );
 
   runSuiteWithMetadata(
     featureSuite,
