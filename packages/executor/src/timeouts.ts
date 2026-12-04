@@ -81,3 +81,58 @@ export const chooseTimeout = (
 
   return resolveTimeout(primary, config, "scenario");
 };
+
+/**
+ * Converts an explicit timeout spec to milliseconds. Returns `undefined` when
+ * no (or a non-positive) timeout is configured.
+ */
+export const timeoutToMilliseconds = (spec: TimeoutSpec | undefined): number | undefined =>
+  normalizeSpec(spec);
+
+export type TimeoutSubject = "hook" | "step";
+
+/** Raised when a hook or step handler exceeds its configured timeout. */
+export class ExecutionTimeoutError extends Error {
+  readonly subject: TimeoutSubject;
+  readonly label: string;
+  readonly timeoutMs: number;
+
+  constructor(subject: TimeoutSubject, label: string, timeoutMs: number) {
+    super(`${subject === "hook" ? "Hook" : "Step"} ${label} timed out after ${timeoutMs}ms`);
+    this.name = "ExecutionTimeoutError";
+    this.subject = subject;
+    this.label = label;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/**
+ * Runs `fn`, rejecting with an {@link ExecutionTimeoutError} if it does not
+ * settle within `timeoutMs`. Without a timeout the function is simply awaited.
+ * The handler itself cannot be cancelled; only its result is abandoned.
+ */
+export async function withTimeout<T>(
+  subject: TimeoutSubject,
+  label: string,
+  timeoutMs: number | undefined,
+  fn: () => T | Promise<T>
+): Promise<T> {
+  if (timeoutMs === undefined) {
+    return await fn();
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new ExecutionTimeoutError(subject, label, timeoutMs));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([Promise.resolve().then(fn), timeout]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import type {
+  HookDefinition,
   HookType,
   ParameterRegistryLike,
   ScopeExecutionAdapter,
@@ -16,7 +17,8 @@ import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./
 import type { ExecutorRuntime } from "./types";
 import { WorldContext } from "./async-context";
 import { findPickleStep } from "./events";
-
+import { hookMatchesTags } from "./hook-tags";
+import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
   "rule",
@@ -38,6 +40,13 @@ const AFTER_HOOK_TYPES: Record<ScopeKind, HookType | undefined> = {
   scenario: "afterScenario",
   scenarioOutline: "afterScenarioOutline",
 };
+
+const describeHook = (hook: Pick<HookDefinition<unknown>, "type" | "description">, source: string | undefined): string => {
+  const name = hook.description ? `${hook.type} "${hook.description}"` : hook.type;
+  return source ? `${name} (${source})` : name;
+};
+
+const isTeardownHook = (type: HookType): boolean => type.startsWith("after");
 
 interface ScopeState<World> {
   readonly scope: ScopeNode<World>;
@@ -143,6 +152,12 @@ export interface ScopeLifecycleOptions {
   readonly hookLogger?: HookLogListener;
   readonly featureLanguage?: string;
   readonly scopeKeywords?: ReadonlyMap<string, string>;
+  /**
+   * Tags declared on a scope (Gherkin tags merged with scope metadata tags),
+   * keyed by scope id. Used to evaluate tag filters on feature, rule and
+   * outline hooks. Tags are inherited down the scope chain.
+   */
+  readonly scopeTags?: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface ScenarioEventContext {
@@ -192,6 +207,7 @@ export class ScopeLifecycle<World> {
   private readonly hookLogger?: HookLogListener;
   private readonly featureLanguage: string | undefined;
   private readonly scopeKeywords: ReadonlyMap<string, string>;
+  private readonly scopeTags: ReadonlyMap<string, readonly string[]>;
 
   constructor(
     private readonly adapter: ScopeExecutionAdapter<World>,
@@ -204,6 +220,7 @@ export class ScopeLifecycle<World> {
     }
     this.featureLanguage = options.featureLanguage;
     this.scopeKeywords = options.scopeKeywords ?? new Map<string, string>();
+    this.scopeTags = options.scopeTags ?? new Map<string, readonly string[]>();
   }
 
   configurePersistentScope(scope: ScopeNode<World>, runtime: ExecutorRuntime): void {
@@ -338,13 +355,16 @@ export class ScopeLifecycle<World> {
       return;
     }
 
-    if (!state.afterExecuted) {
-      await this.runScopeHooks(scope, "after", state.world);
-      state.afterExecuted = true;
+    try {
+      if (!state.afterExecuted) {
+        state.afterExecuted = true;
+        await this.runScopeHooks(scope, "after", state.world);
+      }
+    } finally {
+      // Always release the scope world, even when a teardown hook failed.
+      this.states.delete(scope.id);
+      await state.dispose();
     }
-
-    await state.dispose();
-    this.states.delete(scope.id);
   }
 
   private async ensureAncestorStates(scope: ScopeNode<World>): Promise<void> {
@@ -491,6 +511,9 @@ export class ScopeLifecycle<World> {
     const sorted = this.sortHooks(hooks, params.direction ?? "asc");
     const eventEmitter = getEventEmitter();
     const pickle = params.events?.pickle;
+    // Teardown hooks must all run even if one fails, so errors are collected
+    // and thrown together afterwards. Setup hooks stay fail-fast.
+    const teardownErrors: unknown[] = [];
 
     for (const entry of sorted) {
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
@@ -528,7 +551,12 @@ export class ScopeLifecycle<World> {
 
       try {
         // eslint-disable-next-line no-await-in-loop
-        await entry.hook.handler(context);
+        await withTimeout(
+          "hook",
+          describeHook(entry.hook, source),
+          timeoutToMilliseconds(entry.hook.options.timeout),
+          () => entry.hook.handler(context)
+        );
       } catch (error) {
         await eventEmitter.errorRaised({
           error,
@@ -539,13 +567,24 @@ export class ScopeLifecycle<World> {
           ...(pickle ? { pickle } : {}),
           metadata: { hook: hookDescriptor, hookId: entry.hook.id },
         });
-        throw error;
+        if (!isTeardownHook(entry.hook.type)) {
+          throw error;
+        }
+        teardownErrors.push(error);
       } finally {
         await eventEmitter.hookCompleted({
           hook: hookDescriptor,
           metadata: { hookId: entry.hook.id },
         });
       }
+    }
+
+    if (teardownErrors.length === 1) {
+      throw teardownErrors[0];
+    }
+
+    if (teardownErrors.length > 1) {
+      throw combineErrors(teardownErrors, "Multiple errors occurred while running teardown hooks");
     }
   }
 
@@ -598,16 +637,27 @@ export class ScopeLifecycle<World> {
   ): ResolvedHook<World>[] {
     const chain = this.buildChain(scope);
     const collected: ResolvedHook<World>[] = [];
+    const effectiveTags = this.resolveScopeTags(chain);
 
     for (const candidate of chain) {
       for (const hook of candidate.hooks) {
-        if (hook.type === type) {
+        if (hook.type === type && hookMatchesTags(hook, effectiveTags)) {
           collected.push({ hook, scope: candidate });
         }
       }
     }
 
     return collected;
+  }
+
+  private resolveScopeTags(chain: readonly ScopeNode<World>[]): string[] {
+    const tags = new Set<string>();
+    for (const node of chain) {
+      for (const tag of this.scopeTags.get(node.id) ?? node.tags ?? []) {
+        tags.add(tag);
+      }
+    }
+    return [...tags];
   }
 
   private buildChain(scope: ScopeNode<World>): ScopeNode<World>[] {

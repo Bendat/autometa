@@ -102,6 +102,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     ...(hookLogger ? { hookLogger } : {}),
     featureLanguage: feature.feature.language,
     scopeKeywords,
+    scopeTags: collectScopeTags(feature),
   });
 
   const featureTags = [
@@ -162,6 +163,30 @@ function collectScopeKeywords<World>(feature: TestPlan<World>["feature"]): Reado
   }
 
   return new Map(entries);
+}
+
+function collectScopeTags<World>(
+  feature: TestPlan<World>["feature"]
+): ReadonlyMap<string, readonly string[]> {
+  const entries = new Map<string, readonly string[]>();
+  const merge = (...sources: ReadonlyArray<readonly string[] | undefined>) => [
+    ...new Set(sources.flatMap((source) => source ?? [])),
+  ];
+
+  entries.set(feature.scope.id, merge(feature.feature.tags, feature.scope.tags));
+
+  for (const outline of feature.scenarioOutlines) {
+    entries.set(outline.scope.id, merge(outline.tags, outline.scope.tags));
+  }
+
+  for (const rule of feature.rules) {
+    entries.set(rule.scope.id, merge(rule.rule.tags, rule.scope.tags));
+    for (const outline of rule.scenarioOutlines) {
+      entries.set(outline.scope.id, merge(outline.tags, outline.scope.tags));
+    }
+  }
+
+  return entries;
 }
 
 function registerRules<World>(
