@@ -35,7 +35,8 @@
     "local:unpublish": "pnpm unpublish --registry http://localhost:4873/ --force",
     "local:publish": "pnpm publish --registry http://localhost:4873/ --force",
     "update:references": "node scripts/update-ts-references.mjs",
-    "verify:packages": "turbo run verify:packages"
+    "verify:entrypoints": "node scripts/verify-package-entrypoints.mjs",
+    "verify:packages": "turbo run verify:packages && pnpm run verify:entrypoints"
   },
   "devDependencies": {
     "@changesets/cli": "^2.26.2",
