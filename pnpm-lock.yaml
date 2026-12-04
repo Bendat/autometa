@@ -2146,6 +2146,9 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@cucumber/tag-expressions':
+        specifier: ^5.0.1
+        version: 5.0.1
       closest-match:
         specifier: ^1.3.3
         version: 1.3.3

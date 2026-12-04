@@ -1,0 +1,310 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  deriveScenarioId,
+  deriveStepId,
+  explain,
+  formatExplanation,
+  resolveProject,
+  type ProjectInput,
+  type StepInput,
+} from "../pure";
+
+const step = (source: string, file?: string, keyword: StepInput["keyword"] = "Given"): StepInput => ({
+  keyword,
+  expression: { kind: "cucumber", source },
+  ...(file ? { source: { file, line: 3 } } : {}),
+});
+
+const input: ProjectInput = {
+  root: "/work/project",
+  config: {
+    roots: { features: ["features", "src"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: {
+        "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+        shop: { root: "src/groups/shop", modules: ["cart"] },
+      },
+    },
+  },
+  configFile: { path: "autometa.config.ts", hash: "abc" },
+  features: [
+    {
+      uri: "src/groups/admin-api/contract-repair/repair.feature",
+      name: "Repair",
+      tags: ["@api"],
+      scenarios: [
+        { id: "s1", name: "Fast repair", line: 4, kind: "scenario", tags: ["@smoke"] },
+        { id: "s2", name: "Slow repair", line: 9, kind: "outline", rule: "Slow ones", ruleTags: ["@slow"], examples: 3 },
+      ],
+    },
+    {
+      uri: "src/groups/shop/cart/cart.feature",
+      name: "Cart",
+      scenarios: [{ id: "s1", name: "Add", line: 3, kind: "scenario", tags: ["@smoke"] }],
+    },
+    { uri: "features/health.feature", name: "Health", scenarios: [{ id: "s1", name: "Up", line: 2, kind: "scenario" }] },
+    { uri: "features/tagged.feature", name: "Tagged", tags: ["@scope(shop)"], scenarios: [] },
+  ],
+  steps: [
+    step("the service is up", "src/steps/root.ts"),
+    step("an admin signs in", "src/groups/admin-api/admin.ts"),
+    step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.ts", "When"),
+    step("the shopper pays", "src/groups/shop/shop.ts"),
+    step("the service is up", "src/groups/admin-api/contract-repair/again.ts"),
+  ],
+};
+
+const model = resolveProject(input);
+const featureOf = (uri: string) => model.features.find((feature) => feature.uri === uri);
+
+describe("resolveProject", () => {
+  it("lists nodes with the parent first and records folders", () => {
+    expect(model.nodes.map((node) => [node.id, node.kind, node.parent, node.dir])).toEqual([
+      ["root", "root", undefined, undefined],
+      ["admin-api", "group", "root", "src/groups/admin-api"],
+      ["admin-api/contract-repair", "module", "admin-api", "src/groups/admin-api/contract-repair"],
+      ["shop", "group", "root", "src/groups/shop"],
+      ["shop/cart", "module", "shop", "src/groups/shop/cart"],
+    ]);
+  });
+
+  it("places every feature and records the rule that decided", () => {
+    expect(featureOf("src/groups/admin-api/contract-repair/repair.feature")).toMatchObject({
+      node: "admin-api/contract-repair",
+      nodeOrigin: "path",
+    });
+    expect(featureOf("features/health.feature")).toMatchObject({ node: "root", nodeOrigin: "root" });
+    expect(featureOf("features/tagged.feature")).toMatchObject({ node: "shop", nodeOrigin: "scope-tag" });
+  });
+
+  it("lists each node's features and step files", () => {
+    const node = model.nodes.find((candidate) => candidate.id === "admin-api/contract-repair");
+    expect(node?.files).toEqual({
+      steps: ["src/groups/admin-api/contract-repair/repair.ts", "src/groups/admin-api/contract-repair/again.ts"],
+      features: ["src/groups/admin-api/contract-repair/repair.feature"],
+    });
+  });
+
+  it("derives step ids from node, keyword and expression, and numbers repeats within a node", () => {
+    const ids = Object.keys(model.steps);
+    expect(ids[0]).toBe(deriveStepId("root", "Given", { kind: "cucumber", source: "the service is up" }));
+    // The same text on another node is a different step.
+    expect(ids[4]).toBe(deriveStepId("admin-api/contract-repair", "Given", { kind: "cucumber", source: "the service is up" }));
+    expect(ids[0]).not.toBe(ids[4]);
+
+    const twice = resolveProject({
+      ...input,
+      steps: [step("same", "src/a.ts"), step("same", "src/b.ts"), step("same", "src/c.ts")],
+    });
+    const [first, second, third] = Object.keys(twice.steps);
+    expect(second).toBe(`${first}-2`);
+    expect(third).toBe(`${first}-3`);
+  });
+
+  it("gives the same ids however the steps are spread over files", () => {
+    const moved = resolveProject({
+      ...input,
+      steps: input.steps.map((entry) => ({ ...entry, source: { ...entry.source, line: 99 } })),
+    });
+    expect(Object.keys(moved.steps)).toEqual(Object.keys(model.steps));
+  });
+
+  it("derives scenario ids from the uri and the parser's id", () => {
+    const scenarios = featureOf("src/groups/admin-api/contract-repair/repair.feature")?.scenarios ?? [];
+    expect(scenarios[0]?.id).toBe(deriveScenarioId("src/groups/admin-api/contract-repair/repair.feature", "s1"));
+    expect(scenarios[0]?.id).not.toBe(featureOf("src/groups/shop/cart/cart.feature")?.scenarios[0]?.id);
+  });
+
+  it("combines feature, rule and scenario tags", () => {
+    const scenarios = featureOf("src/groups/admin-api/contract-repair/repair.feature")?.scenarios ?? [];
+    expect(scenarios[0]?.tags).toEqual(["@api", "@smoke"]);
+    expect(scenarios[1]).toMatchObject({ tags: ["@api", "@slow"], rule: "Slow ones", examples: 3, kind: "outline" });
+  });
+
+  it("gives each node its visible steps, most specific first", () => {
+    const visible = (id: string) => {
+      const node = model.nodes.find((candidate) => candidate.id === id);
+      return node?.visible.steps.map((stepId) => model.steps[stepId]?.expression.source);
+    };
+    expect(visible("root")).toEqual(["the service is up"]);
+    expect(visible("admin-api")).toEqual(["an admin signs in", "the service is up"]);
+    expect(visible("admin-api/contract-repair")).toEqual([
+      "a contract needs repair",
+      "the service is up",
+      "an admin signs in",
+      "the service is up",
+    ]);
+    expect(visible("shop")).toEqual(["the shopper pays", "the service is up"]);
+  });
+
+  it("lists every step on every node under global scoping, in registration order", () => {
+    const global = resolveProject({
+      ...input,
+      config: { ...input.config, modules: { ...input.config.modules, stepScoping: "global" } },
+    });
+    expect(global.scoping).toBe("global");
+    for (const node of global.nodes) {
+      expect(node.visible.steps).toEqual(Object.keys(global.steps));
+    }
+  });
+
+  it("marks everything selected when nothing is asked for", () => {
+    expect(model.diagnostics).toEqual([]);
+    expect(model.nodes.every((node) => node.selected)).toBe(true);
+    expect(model.features.filter((feature) => feature.scenarios.length > 0).every((feature) => feature.selected)).toBe(true);
+  });
+
+  it("marks nodes, features and scenarios selected or not, and removes nothing", () => {
+    const narrowed = resolveProject(input, { groups: ["shop"] });
+    expect(narrowed.features).toHaveLength(4);
+    expect(narrowed.nodes.map((node) => [node.id, node.selected])).toEqual([
+      ["root", false],
+      ["admin-api", false],
+      ["admin-api/contract-repair", false],
+      ["shop", true],
+      ["shop/cart", true],
+    ]);
+    expect(narrowed.features.map((feature) => [feature.uri, feature.selected])).toEqual([
+      ["src/groups/admin-api/contract-repair/repair.feature", false],
+      ["src/groups/shop/cart/cart.feature", true],
+      ["features/health.feature", false],
+      ["features/tagged.feature", true],
+    ]);
+    expect(narrowed.selection).toEqual({ groups: ["shop"], modules: [], paths: [] });
+  });
+
+  it("narrows scenarios by tag expression using the combined tags", () => {
+    const slow = resolveProject(input, { tags: "@slow and @api" });
+    const scenarios = slow.features.flatMap((feature) => feature.scenarios.map((s) => [s.name, s.selected]));
+    expect(scenarios).toEqual([
+      ["Fast repair", false],
+      ["Slow repair", true],
+      ["Add", false],
+      ["Up", false],
+    ]);
+    expect(slow.features[0]?.selected).toBe(true);
+    expect(slow.features[1]?.selected).toBe(false);
+    expect(slow.selection.tags).toBe("@slow and @api");
+  });
+
+  it("treats paths and the node selection as an intersection", () => {
+    const both = resolveProject(input, { groups: ["shop"], paths: ["src/groups/shop/cart"] });
+    expect(both.features.filter((f) => f.selected).map((f) => f.uri)).toEqual(["src/groups/shop/cart/cart.feature"]);
+    const byFile = resolveProject(input, { paths: ["src/groups/shop/cart/cart.feature"] });
+    expect(byFile.features.filter((f) => f.selected).map((f) => f.uri)).toEqual(["src/groups/shop/cart/cart.feature"]);
+    expect(byFile.diagnostics).toEqual([]);
+  });
+
+  it("reports selection errors without throwing", () => {
+    const bad = resolveProject(input, { groups: ["ghost"], modules: ["nope"] });
+    expect(bad.diagnostics.map((d) => d.code)).toEqual(["AM1201", "AM1202", "AM1205"]);
+    expect(bad.features.some((feature) => feature.selected)).toBe(false);
+  });
+
+  it("warns with AM1204 when an explicit path is entirely outside the selection", () => {
+    const outside = resolveProject(input, { groups: ["shop"], paths: ["src/groups/admin-api/contract-repair/repair.feature"] });
+    expect(outside.diagnostics.map((d) => [d.code, d.severity])).toEqual([
+      ["AM1204", "warning"],
+      ["AM1205", "warning"],
+    ]);
+    expect(outside.diagnostics[0]?.uri).toBe("src/groups/admin-api/contract-repair/repair.feature");
+  });
+
+  it("does not warn with AM1204 for a path that holds the selected nodes, or when nothing is selected", () => {
+    expect(resolveProject(input, { groups: ["shop"], paths: ["src/groups"] }).diagnostics).toEqual([]);
+    expect(resolveProject(input, { paths: ["src/groups/admin-api"] }).diagnostics).toEqual([]);
+  });
+
+  it("warns with AM1205 when the selection matches no scenarios", () => {
+    const none = resolveProject(input, { tags: "@nothing" });
+    expect(none.diagnostics.map((d) => d.code)).toEqual(["AM1205"]);
+  });
+
+  it("falls back to the nearest declared node for a @scope tag that names an undeclared one, with AM2108", () => {
+    const tagged = resolveProject({
+      ...input,
+      features: [
+        { uri: "features/a.feature", name: "A", tags: ["@scope(shop:wishlist)"] },
+        { uri: "features/b.feature", name: "B", tags: ["@scope(ghost)"] },
+        { uri: "features/c.feature", name: "C", tags: ["@scope(admin-api:contract-repair:deep)"] },
+      ],
+    });
+    expect(tagged.features.map((f) => f.node)).toEqual(["shop", "root", "admin-api/contract-repair"]);
+    expect(tagged.diagnostics.map((d) => [d.code, d.severity, d.uri])).toEqual([
+      ["AM2108", "warning", "features/a.feature"],
+      ["AM2108", "error", "features/b.feature"],
+      ["AM2108", "warning", "features/c.feature"],
+    ]);
+  });
+
+  it("has a rev that follows the content and not the root folder", () => {
+    expect(resolveProject(input).rev).toBe(model.rev);
+    expect(resolveProject({ ...input, root: "/elsewhere" }).rev).toBe(model.rev);
+    expect(resolveProject(input, { groups: ["shop"] }).rev).not.toBe(model.rev);
+    expect(resolveProject({ ...input, configFile: { path: "autometa.config.ts", hash: "def" } }).rev).not.toBe(model.rev);
+    expect(resolveProject({ ...input, features: input.features.slice(1) }).rev).not.toBe(model.rev);
+  });
+
+  it("is plain data that survives JSON", () => {
+    expect(JSON.parse(JSON.stringify(model))).toEqual(model);
+  });
+
+  it("throws the parser's error for a tag expression that does not parse", () => {
+    expect(() => resolveProject(input, { tags: "@a and (" })).toThrow();
+  });
+});
+
+describe("explain", () => {
+  it("says which rule decided the node and lists visible and hidden steps", () => {
+    const explanation = explain(model, "src/groups/admin-api/contract-repair/repair.feature");
+    expect(explanation).toMatchObject({
+      node: { id: "admin-api/contract-repair", kind: "module" },
+      nodeOrigin: "path",
+      scoping: "scoped",
+    });
+    expect(explanation?.reason).toContain('"src/groups/admin-api/contract-repair"');
+    expect(explanation?.visible.map((s) => s.expression.source)).toEqual([
+      "a contract needs repair",
+      "the service is up",
+      "an admin signs in",
+      "the service is up",
+    ]);
+    expect(explanation?.hidden.map((h) => [h.step.expression.source, h.definedOn])).toEqual([["the shopper pays", "shop"]]);
+  });
+
+  it("explains a @scope tag", () => {
+    expect(explain(model, "features/tagged.feature")?.reason).toBe('Its @scope tag names group "shop".');
+  });
+
+  it("explains a root feature and carries AM2108 findings", () => {
+    expect(explain(model, "features/health.feature")?.reason).toContain("runs on the root");
+    const ghost = resolveProject({
+      ...input,
+      features: [{ uri: "features/b.feature", name: "B", tags: ["@scope(ghost)"] }],
+    });
+    expect(explain(ghost, "features/b.feature")?.diagnostics.map((d) => d.code)).toEqual(["AM2108"]);
+  });
+
+  it("has nothing hidden under global scoping", () => {
+    const global = resolveProject({
+      ...input,
+      config: { ...input.config, modules: { ...input.config.modules, stepScoping: "global" } },
+    });
+    expect(explain(global, "src/groups/shop/cart/cart.feature")?.hidden).toEqual([]);
+  });
+
+  it("returns undefined for a feature the model does not hold", () => {
+    expect(explain(model, "features/missing.feature")).toBeUndefined();
+  });
+
+  it("formats an explanation as plain text", () => {
+    const text = formatExplanation(explain(model, "src/groups/shop/cart/cart.feature") as never);
+    expect(text).toContain('src/groups/shop/cart/cart.feature runs on module "shop/cart".');
+    expect(text).toContain("Step scoping is on");
+    expect(text).toContain('Given "the shopper pays"  [shop]  (src/groups/shop/shop.ts:3)');
+    expect(text).toContain("Steps it does not see (3):");
+    expect(text).toContain('Defined on "admin-api", which a feature on "shop/cart" does not see.');
+  });
+});
