@@ -287,8 +287,9 @@ Feature: Tag-filtered hooks
 Every scenario passes. `announce the feature` runs once for this feature (it is tagged `@hook-tags`), and
 `load billing fixtures` runs once, for the `@billing` rule only.
 
-Hook tags only decide whether a hook runs. Which scenarios run is decided separately, by `test.tagFilter` in
-`autometa.config.ts`.
+Hook tags only decide whether a hook runs. Which scenarios run is decided separately: by `test.tagFilter` in
+`autometa.config.ts`, which can be overridden at run time with `--tags` / `-t` or the `AUTOMETA_TAGS` and
+`CUCUMBER_FILTER_TAGS` environment variables (see [CLI: Tag filtering](../reference/cli.md#tag-filtering)).
 
 ## Hook Failures
 
