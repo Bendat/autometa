@@ -382,4 +382,92 @@ describe("listener isolation", () => {
       expect(warn.mock.calls[0]?.[0]).toContain("not an Error");
     });
   });
+
+  describe("warning text", () => {
+    function failingDispatcher(name: string) {
+      const dispatcher = new EventDispatcher();
+      dispatcher.subscribe(
+        "scenario.started",
+        () => {
+          throw new Error("boom");
+        },
+        { name }
+      );
+      return dispatcher;
+    }
+
+    const scenario = { id: "s", name: "Pays by card" };
+    const pickle = { id: "p", name: "Pays by card (pickle)" };
+
+    it("names the scenario from the pickle and the feature", async () => {
+      const dispatcher = failingDispatcher("a");
+      const emitter = new EventEmitter(dispatcher, { createId: () => "id", now: () => 1 });
+
+      await emitter.scenarioStarted({ feature, scenario, pickle } as never);
+
+      expect(warn.mock.calls[0]?.[0]).toContain(
+        'in scenario "Pays by card (pickle)" of feature "Checkout" (features/checkout.feature)'
+      );
+    });
+
+    it("falls back to the scenario name when the pickle has none", async () => {
+      const dispatcher = failingDispatcher("b");
+      const emitter = new EventEmitter(dispatcher, { createId: () => "id", now: () => 1 });
+
+      await emitter.scenarioStarted({
+        feature: { ...feature, uri: undefined },
+        scenario,
+        pickle: {},
+      } as never);
+
+      const message = warn.mock.calls[0]?.[0] as string;
+      expect(message).toContain('in scenario "Pays by card" of feature "Checkout":');
+      expect(message).not.toContain("features/checkout.feature");
+    });
+
+    it("omits the location when the event names neither", async () => {
+      const dispatcher = new EventDispatcher();
+      dispatcher.subscribe(
+        "feature.started",
+        () => {
+          throw new Error("boom");
+        },
+        { name: "c" }
+      );
+
+      await dispatcher.dispatch({
+        type: "feature.started",
+        id: "e",
+        timestamp: 1,
+        feature: { ...feature, name: "" },
+      } as never);
+
+      expect(warn.mock.calls[0]?.[0]).toContain('"feature.started": boom.');
+    });
+
+    it("falls back to console.warn when process.emitWarning is unavailable", async () => {
+      vi.spyOn(process, "emitWarning", "get").mockReturnValue(
+        undefined as unknown as typeof process.emitWarning
+      );
+      const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const dispatcher = new EventDispatcher();
+      dispatcher.subscribe(
+        "feature.started",
+        () => {
+          throw new Error("boom");
+        },
+        { name: "d" }
+      );
+
+      await dispatcher.dispatch({
+        type: "feature.started",
+        id: "e",
+        timestamp: 1,
+        feature,
+      } as never);
+
+      expect(consoleWarn).toHaveBeenCalledTimes(1);
+      expect(consoleWarn.mock.calls[0]?.[0]).toMatch(/^AUTOMETA_LISTENER_FAILED: Listener d threw/);
+    });
+  });
 });
