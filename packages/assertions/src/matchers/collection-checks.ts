@@ -541,10 +541,11 @@ export function assertToBeSorted<T>(ctx: MatcherContext<T>, options: SortedOptio
         actual: received,
       });
     }
+    // Keep scanning after the first out-of-order pair, so that every pair is checked for
+    // comparability: an incomparable pair later in the array fails whatever the `.not`.
     const wrong = order === "asc" ? (comparison as number) > 0 : (comparison as number) < 0;
-    if (wrong) {
+    if (wrong && outOfOrder === -1) {
       outOfOrder = index;
-      break;
     }
   }
 

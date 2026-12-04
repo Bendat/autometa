@@ -254,6 +254,24 @@ describe("toBeSorted", () => {
     expect(() => ensure([1, "a"]).not.toBeSorted()).toThrow("Cannot compare");
   });
 
+  it("checks comparability past the first out-of-order pair, plain or negated", () => {
+    // [2, 1] is out of order, but 1 and "a" cannot be compared: that must fail, not pass the .not
+    expect(() => ensure([2, 1, "a"]).toBeSorted()).toThrow("Cannot compare received[1] with received[2]");
+    expect(() => ensure([2, 1, "a"]).not.toBeSorted()).toThrow(
+      "Cannot compare received[1] with received[2]: one is a number, the other a string."
+    );
+    expect(() => ensure([3, 1, 2, undefined]).not.toBeSorted()).toThrow("undefined is not a number");
+    expect(() => ensure([{ n: 2 }, { n: 1 }, { n: "x" }]).toBeSorted({ by: "n" })).toThrow("Cannot compare");
+    expect(() => ensure([{ n: 2 }, { n: 1 }, { n: "x" }]).not.toBeSorted({ by: "n" })).toThrow("Cannot compare");
+    expect(() => ensure([2, 1, 3]).not.toBeSorted()).not.toThrow();
+  });
+
+  it("still reports the first out-of-order pair when everything is comparable", () => {
+    const message = plain(failureOf(() => ensure([1, 3, 2, 0]).toBeSorted()).message);
+    expect(message).toContain("The first pair out of order is received[1] and received[2]");
+    expect(() => ensure([3, 2, 1]).not.toBeSorted()).not.toThrow();
+  });
+
   it("works with .not", () => {
     ensure([2, 1]).not.toBeSorted();
     expect(plain(failureOf(() => ensure([1, 2]).not.toBeSorted()).message)).toContain(
