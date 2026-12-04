@@ -141,7 +141,10 @@ Scenario: Declined card shows an error
 import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
-  test: { tagFilter: "not @known-failure" },
+  default: {
+    runner: "vitest",
+    test: { tagFilter: "not @known-failure" },
+  },
 });
 ```
 
