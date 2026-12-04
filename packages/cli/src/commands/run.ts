@@ -740,6 +740,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
       ...(options.tags ? { tags: options.tags } : {}),
+      ...(typeof options.environment === "string" && options.environment.trim().length > 0
+        ? { environment: options.environment }
+        : {}),
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
       ...(options.verbose !== undefined ? { verbose: options.verbose } : {}),
       groups: options.groups,
