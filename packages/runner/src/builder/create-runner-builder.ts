@@ -55,6 +55,7 @@ import {
 	type CoordinateRunnerFeatureOptions,
 } from "../runtime/coordinate-runner-feature";
 import { WORLD_TOKEN } from "../tokens";
+import { composeInheritedPlan } from "./inherit-plan";
 
 type Mutable<T> = {
 	-readonly [K in keyof T]: T[K];
@@ -169,12 +170,18 @@ export const App = {
 	): AppFactoryInput<World, InstanceType<Ctor>> {
 		return async (context) => {
 			const { setup, ...registration } = options ?? {};
+			const readRegisteredApp = (): unknown =>
+				(context as unknown as { getRegisteredApp?: () => unknown }).getRegisteredApp?.();
+			// An earlier factory in an extendApp chain (e.g. a base `.app(...)`) may
+			// already have registered an app on this context. Only an app registered
+			// *during this composition's setup* counts as the setup's result; the
+			// earlier one is stale and must not be returned for this root.
+			const registeredBefore = readRegisteredApp();
 			if (setup) {
 				await setup(context);
 			}
-			const registered =
-				(context as unknown as { getRegisteredApp?: () => unknown }).getRegisteredApp?.();
-			if (registered !== undefined) {
+			const registered = readRegisteredApp();
+			if (registered !== undefined && registered !== registeredBefore) {
 				return registered as InstanceType<Ctor>;
 			}
 
@@ -261,7 +268,7 @@ export interface RunnerBuilder<
 	 */
 	extendWorld<ExtensionWorld = Record<string, unknown>>(
 		value?: Partial<ExtensionWorld> | WorldFactory<ExtensionWorld>
-	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, DefaultEnsureFacets>;
+	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, Facets>;
 
 	/**
 	 * Extends application configuration while preserving the existing app factory.
@@ -271,7 +278,7 @@ export interface RunnerBuilder<
 	 */
 	extendApp<App>(
 		app: AppFactoryInput<World, App>
-	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, DefaultEnsureFacets>;
+	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, Facets>;
 
 	configure(
 		update:
@@ -363,6 +370,11 @@ interface BuilderState {
 	bindingsTSCache?: BindingsTSCache;
 	featureRegistry?: FeatureRegistry;
 	derivedBuilders?: Map<string, BuilderState>;
+	/**
+	 * Set on group states only. The steps environment of a group layers the
+	 * root-level steps and hooks of this state's environment into its plan.
+	 */
+	inheritFrom?: BuilderState;
 }
 
 interface StepsCache {
@@ -433,13 +445,14 @@ class RunnerBuilderImpl<
 		}
 		const derived = cloneBuilderState(this.state);
 		derived.stepsEnvironmentMeta = { kind: "group", group: trimmed };
+		derived.inheritFrom = this.state;
 		this.state.derivedBuilders.set(trimmed, derived);
 		return new RunnerBuilderImpl<World, ExpressionTypes, Facets>(derived);
 	}
 
 	extendWorld<ExtensionWorld = Record<string, unknown>>(
 		value?: Partial<ExtensionWorld> | WorldFactory<ExtensionWorld>
-	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, DefaultEnsureFacets> {
+	): RunnerBuilder<World & ExtensionWorld, ExpressionTypes, Facets> {
 		const baseFactory = this.state.worldFactory as WorldFactory<World> | undefined;
 		const extensionFactory: WorldFactory<ExtensionWorld> =
 			typeof value === "function"
@@ -485,22 +498,21 @@ class RunnerBuilderImpl<
 		}
 
 		this.state.worldFactory = merged as unknown as WorldFactory<unknown>;
-		clearEnsureFactory(this.state);
 		invalidateCaches(this.state);
 		return new RunnerBuilderImpl<
 			World & ExtensionWorld,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>(this.state) as unknown as RunnerBuilder<
 			World & ExtensionWorld,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>;
 	}
 
 	extendApp<App>(
 		app: AppFactoryInput<World, App>
-	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, DefaultEnsureFacets> {
+	): RunnerBuilder<WorldWithApp<World, App>, ExpressionTypes, Facets> {
 		const next = normalizeAppFactory<World, App>(app) as AppFactory<unknown, unknown>;
 		const previous = this.state.appFactory;
 
@@ -541,16 +553,15 @@ class RunnerBuilderImpl<
 		};
 
 		this.state.appFactory = chained;
-		clearEnsureFactory(this.state);
 		invalidateCaches(this.state);
 		return new RunnerBuilderImpl<
 			WorldWithApp<World, App>,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>(this.state) as unknown as RunnerBuilder<
 			WorldWithApp<World, App>,
 			ExpressionTypes,
-			DefaultEnsureFacets
+			Facets
 		>;
 	}
 
@@ -914,6 +925,7 @@ function ensureSteps<
 		const environment = createRunner<World, ExpressionTypes>(options);
 		const globals = createGlobalRunner<World, ExpressionTypes>();
 		globals.useEnvironment(environment);
+		attachParentPlanInheritance(state, environment);
 		const ensureFactory = resolveEnsureFactory<World, Facets>(state);
 		const surface = attachStepsHelpers(
 			state,
@@ -950,6 +962,35 @@ function ensureSteps<
 		state.stepsCache = cache;
 	}
 	return cache.surface as RunnerStepsSurface<World, ExpressionTypes, Facets>;
+}
+
+/**
+ * Group environments inherit the root-level steps and hooks of the environment
+ * they were derived from. The merge happens when the plan is read (see
+ * `composeInheritedPlan`), so it always reflects the parent's current
+ * registrations. Hook and step definitions are shared by reference, never
+ * re-registered, so hooks run once and each definition keeps its `source`.
+ */
+function attachParentPlanInheritance<World, ExpressionTypes extends CucumberExpressionTypeMap>(
+	state: BuilderState,
+	environment: RunnerEnvironment<World, ExpressionTypes>
+): void {
+	const parentState = state.inheritFrom;
+	if (!parentState) {
+		return;
+	}
+	const ownPlan = environment.getPlan;
+	const getPlan = () => {
+		const parent = ensureSteps<World, ExpressionTypes, DefaultEnsureFacets>(parentState);
+		return composeInheritedPlan(ownPlan(), parent.getPlan());
+	};
+	for (const key of ["getPlan", "plan"] as const) {
+		Object.defineProperty(environment, key, {
+			value: getPlan,
+			enumerable: true,
+			configurable: true,
+		});
+	}
 }
 
 function ensureDecorators<

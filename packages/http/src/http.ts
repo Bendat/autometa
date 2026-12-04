@@ -15,6 +15,7 @@ import type { HTTPTransport } from "./transport";
 import type {
   HTTPAdditionalOptions,
   HTTPMethod,
+  HTTPPollOptions,
   HTTPRetryOptions,
   QueryParamSerializationOptions,
   RequestHook,
@@ -67,6 +68,42 @@ export class HTTPServerError extends HTTPError {
   constructor(request: HTTPRequest<unknown>, response: HTTPResponse<unknown>) {
     super(`Server responded with status ${response.status}`, request, response);
     this.name = "HTTPServerError";
+  }
+}
+
+/**
+ * Thrown by {@link HTTP.poll} when the `until` predicate never passed within the
+ * configured `timeout` / `attempts`. The last response received is available as
+ * {@link HTTPPollTimeoutError.response}.
+ */
+export class HTTPPollTimeoutError extends HTTPError {
+  readonly attempts: number;
+  readonly elapsedMs: number;
+  readonly reason: "timeout" | "attempts";
+
+  constructor(
+    request: HTTPRequest<unknown>,
+    response: HTTPResponse<unknown>,
+    details: {
+      attempts: number;
+      elapsedMs: number;
+      reason: "timeout" | "attempts";
+    }
+  ) {
+    const budget =
+      details.reason === "timeout"
+        ? "the timeout was reached"
+        : "the maximum number of attempts was reached";
+    super(
+      `Polling condition was not met after ${details.attempts} attempt(s) over ${details.elapsedMs}ms: ${budget}. ` +
+        `Last response status: ${response.status}`,
+      request,
+      response
+    );
+    this.name = "HTTPPollTimeoutError";
+    this.attempts = details.attempts;
+    this.elapsedMs = details.elapsedMs;
+    this.reason = details.reason;
   }
 }
 
@@ -630,6 +667,84 @@ export class HTTP {
     return this.execute<TResponse>("CONNECT", options);
   }
 
+  /**
+   * Re-sends the same request until `until(response)` returns `true`, then
+   * resolves with that response. Unlike {@link HTTP.retry}, which only re-sends
+   * when a request throws, polling is driven by the response itself (for example
+   * a job status in the body), and waits a fixed `interval` between requests.
+   *
+   * At least one of `timeout` (ms, overall) or `attempts` (max requests) is
+   * required. When the budget is exhausted an {@link HTTPPollTimeoutError} is
+   * thrown with the last response attached. Errors thrown by an individual
+   * request (after any configured `retry` policy) or by `until` are propagated
+   * unchanged.
+   *
+   * @example
+   * const done = await http
+   *   .route("jobs", id)
+   *   .poll<{ status: string }>({
+   *     until: (res) => res.data.status !== "running",
+   *     interval: 500,
+   *     timeout: 30_000,
+   *   });
+   */
+  async poll<TResponse>(
+    options: HTTPPollOptions<TResponse>
+  ): Promise<HTTPResponse<TResponse>> {
+    const { until, timeout, attempts, method = "GET", requestOptions } = options;
+    const hasTimeout = timeout !== undefined;
+    const hasAttempts = attempts !== undefined;
+
+    if (!hasTimeout && !hasAttempts) {
+      throw new AutomationError(
+        "HTTP.poll requires at least one of `timeout` or `attempts` so that polling cannot run forever"
+      );
+    }
+    if (hasTimeout && !(timeout > 0)) {
+      throw new AutomationError("HTTP.poll `timeout` must be a positive number of milliseconds");
+    }
+    if (hasAttempts && !(Number.isInteger(attempts) && attempts >= 1)) {
+      throw new AutomationError("HTTP.poll `attempts` must be an integer of at least 1");
+    }
+
+    const startedAt = Date.now();
+    for (let attempt = 1; ; attempt += 1) {
+      const response = await this.execute<TResponse>(method, requestOptions);
+      const elapsedBeforeCheck = Date.now() - startedAt;
+      if (await until(response, { attempt, elapsedMs: elapsedBeforeCheck })) {
+        return response;
+      }
+
+      const elapsedMs = Date.now() - startedAt;
+      const outOfAttempts = hasAttempts && attempt >= attempts;
+      const outOfTime = hasTimeout && elapsedMs >= timeout;
+      if (outOfAttempts || outOfTime) {
+        throw new HTTPPollTimeoutError(response.request, response, {
+          attempts: attempt,
+          elapsedMs,
+          reason: outOfTime ? "timeout" : "attempts",
+        });
+      }
+
+      let wait = this.pollInterval(options.interval, attempt);
+      if (hasTimeout) {
+        // Never sleep past the deadline: send one last request right at it.
+        wait = Math.min(wait, timeout - elapsedMs);
+      }
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+  }
+
+  private pollInterval(
+    interval: HTTPPollOptions["interval"],
+    attempt: number
+  ): number {
+    const value = typeof interval === "function" ? interval(attempt) : interval ?? 1000;
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+
   private async execute<TResponse>(
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
@@ -896,10 +1011,18 @@ export class HTTP {
     let duration: number | undefined;
     if (typeof delay === "function") {
       duration = await delay(attempt);
-    } else if (typeof delay === "number") {
-      duration = delay * attempt;
     } else {
-      duration = attempt * 100;
+      const base = typeof delay === "number" ? delay : 100;
+      switch (policy.backoff ?? "linear") {
+        case "fixed":
+          duration = base;
+          break;
+        case "exponential":
+          duration = base * 2 ** (attempt - 1);
+          break;
+        default:
+          duration = base * attempt;
+      }
     }
 
     if (!duration || duration <= 0) {

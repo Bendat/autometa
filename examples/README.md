@@ -11,6 +11,7 @@ examples/
   events-di-tags/     # Event listeners with DI resolve() + tags; step reporter playbook (vitest)
   jest-functions/     # Jest-based step definitions using functional style
   jest-decorators/    # Jest-based step definitions using decorator APIs
+  parameter-types-preset/ # Opt-in v0 parameter type preset, run under Vitest and Jest (self-contained)
   runner-composition/ # Runner + DI composition patterns (no test framework glue)
   vitest-functions/   # Vitest step definitions using functional style
   vitest-decorators/  # Vitest step definitions using decorator APIs

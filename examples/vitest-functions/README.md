@@ -17,6 +17,38 @@ This package demonstrates how to exercise the Brew Buddy feature catalogue with 
 
 Use `pnpm run features` inside this package for a shorthand command.
 
+## What this demonstrates: waiting for asynchronous work with `poll`
+
+`../.features/orders/order-readiness.feature` drives the Brew Buddy brewing endpoint, which accepts an order at once (`202`, status `brewing`) and only reports its final status after a number of status checks. The steps live in `src/steps/order-readiness.ts`; the whole recipe is `waitForOrderStatus`.
+
+| Scenario | Behaviour it pins down |
+|----------|------------------------|
+| An order eventually becomes ready | `poll` re-sends `GET /orders/:ticket` every `interval` until `until` returns `true`, then resolves with that response. One request per poll attempt. |
+| A cancelled order fails fast instead of waiting for the timeout | Throwing from `until` stops polling immediately and the error propagates unchanged, so a terminal failure does not wait for the whole budget. |
+| Give up with a clear error when the order is not ready in time | When `attempts` (or `timeout`) is spent, `poll` throws `HTTPPollTimeoutError` with `reason`, `attempts` and the last `response` attached. |
+| Ride out a temporary status outage while waiting | With `throwOnServerError(true)` and `retry({ backoff: "exponential" })`, a `503` is re-sent inside the same poll attempt: 2 poll attempts, 4 HTTP requests. |
+
+Minimal adoption code:
+
+```ts
+const order = await http
+  .route("orders", ticket)
+  // optional: re-send transient 5xx responses inside a poll attempt
+  .throwOnServerError(true)
+  .retry({ attempts: 3, delay: 50, backoff: "exponential" })
+  .poll<Order>({
+    until: (res) => {
+      if (res.data.status === "cancelled") throw new Error("order was cancelled"); // fail fast
+      return res.data.status === "ready";
+    },
+    interval: 100, // fixed wait between requests, never multiplied
+    timeout: 10_000, // and/or attempts: 20; at least one is required
+  });
+// When the budget runs out: HTTPPollTimeoutError { reason, attempts, elapsedMs, response }
+```
+
+`.route(...)`, `.retry(...)` and the other non-`shared*` methods return a derived copy, so the shared client used by other steps is not changed. Lower-level behaviour (interval timing, deadline clamping, `.timeout(ms)` for hung requests, shared vs derived configuration, backoff strategies) is covered by the integration tests in `packages/http/integration`.
+
 ## Architecture Notes
 
 ### World State & Services

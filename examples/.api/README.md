@@ -18,6 +18,8 @@ This service powers the living documentation scenarios under `examples/.features
 | `/menu/prices` | PATCH | Bulk price updates. |
 | `/orders` | POST    | Create orders. |
 | `/orders/{id}` | GET | Retrieve order details. |
+| `/orders/{id}/brew` | POST | Start brewing asynchronously (202). The order reaches its final status after a number of status checks, so clients poll `GET /orders/{id}`. |
+| `/admin/orders/{ticket}/status-outage` | POST | Make the next N status lookups answer 503, to exercise retries while polling. |
 | `/inventory/{item}` | PATCH/DELETE | Manage stock levels. |
 | `/recipes` | POST/GET | Register recipes and tasting notes. |
 | `/loyalty/{email}` | GET/PATCH | Manage loyalty points. |

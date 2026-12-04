@@ -4,5 +4,6 @@ import "./requests";
 import "./debug";
 import "./recipes";
 import "./orders";
+import "./order-readiness";
 import "./tags";
 import "./lifecycle";

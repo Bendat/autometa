@@ -1,0 +1,13 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test:integration": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "features/**/*.feature",
+        "autometa.config.ts"
+      ]
+    }
+  }
+}

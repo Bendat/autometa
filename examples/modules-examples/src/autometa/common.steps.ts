@@ -1,18 +1,35 @@
-import type { RunnerStepsSurface } from "@autometa/runner";
-
-import type { BaseWorld } from "./base-runner";
+import { baseRunner, type BaseWorld } from "./base-runner";
+import { recordLifecycle } from "./lifecycle";
 
 /**
- * Common steps that are intended to be available in every derived environment.
+ * Common steps and hooks, available in every derived (group) environment.
  *
- * This is an "installer" to avoid relying on global registries.
+ * They are registered once on the base runner's own steps environment. Group
+ * environments created with `baseRunner.group("<name>")` inherit them natively
+ * (no per-group installer), and each definition keeps this file as its source,
+ * so with `modules.stepScoping: "scoped"` they stay visible to every feature.
+ *
+ * Note: this module has to be loaded (it is imported by `root.steps.ts`, which
+ * is listed in `roots.steps`) for the registrations to happen.
  */
-export function installCommonSteps<World extends BaseWorld>(
-  env: RunnerStepsSurface<World>
-): void {
-  const { Given } = env;
+const { Given, Then, BeforeScenario, AfterScenario, ensure } = baseRunner.steps();
 
-  Given("the common steps are loaded", function (this: World) {
-    this.state["common:loaded"] = true;
-  });
-}
+// Runs once per scenario in every group. With the default `order` (5), an
+// inherited hook runs before a group hook of the same type and order.
+BeforeScenario("record root setup", (context) => {
+  recordLifecycle(context, "root:before");
+});
+
+AfterScenario("record root teardown", (context) => {
+  recordLifecycle(context, "root:after");
+});
+
+Given("the common steps are loaded", function (this: BaseWorld) {
+  this.state["common:loaded"] = true;
+});
+
+// `{trail}` comes from the base runner's `.parameterTypes(...)`;
+// `ensure.lifecycle` from its `.assertionPlugins(...)`.
+Then("the lifecycle so far is {trail}", function (this: BaseWorld, expected: string[]) {
+  ensure.lifecycle.is(expected);
+});
