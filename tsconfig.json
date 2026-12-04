@@ -86,6 +86,9 @@
       "path": "packages/config/tsconfig.types.json"
     },
     {
+      "path": "packages/codemod/tsconfig.types.json"
+    },
+    {
       "path": "packages/cli/tsconfig.types.json"
     },
     {
