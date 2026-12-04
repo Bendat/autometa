@@ -23,7 +23,7 @@ autometa run [options] [patterns...]
 | Option | Description |
 | --- | --- |
 | `--config <path>` | Path to the configuration file (overrides discovery). |
-| `-e, --environment <environment>` | Select a named environment from `environments` in your config. |
+| `-e, --environment <environment>` | Select a named environment (profile) from `environments` in your config. The selection also reaches the Vitest, Jest or Playwright process the CLI starts, through `AUTOMETA_ENVIRONMENT`. See [Environments (profiles)](#environments-profiles). |
 | `-g, --group <group>` | Filter module groups to include (affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
@@ -272,7 +272,7 @@ CUCUMBER_FILTER_TAGS=@smoke pnpm playwright test
 ```
 
 :::note
-When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `AUTOMETA_DRY_RUN`, so changing them does not reuse stale compiled features.
+When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `AUTOMETA_DRY_RUN` and `AUTOMETA_ENVIRONMENT`, so changing them does not reuse stale compiled features.
 :::
 
 ### Dry run
@@ -398,6 +398,93 @@ AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run
 
 The normal runtime "No step definition matched" error also lists the closest registered expressions, so an undefined step found during a real run gets the same suggestions.
 
+### Environments (profiles)
+
+`environments` in `autometa.config.ts` holds named overrides that are merged over `default`. `-e, --environment <name>` selects one for the run. The CLI resolves it for the standalone runtime and also hands it to the native runner it starts, by setting `AUTOMETA_ENVIRONMENT` in that process. Before this variable existed, the Vitest plugin, the Jest transformer and the Playwright loader rediscovered the config on their own and always used the default profile, so `-e` only took effect in the CLI process.
+
+Given this config:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["./src/steps"] },
+    test: { tagFilter: "not @wip" },
+  },
+  environments: {
+    smoke: { test: { tagFilter: "@smoke" } },
+    ci: { roots: { features: ["features"], steps: ["./src/steps", "./src/ci-steps"] } },
+  },
+});
+```
+
+`-e` works the same with each runner. The runner comes from `runner` in the config, or from the config file the CLI finds in the project (`vitest.config.*`, `jest.config.*`, `playwright.config.*`):
+
+```bash
+# runner: "vitest". The Vitest plugin resolves the "smoke" profile inside the Vitest process.
+autometa run -e smoke
+
+# runner: "jest". The Jest transformer resolves the "smoke" profile.
+autometa run -e smoke
+
+# runner: "playwright". The Playwright loader resolves the "smoke" profile.
+autometa run -e smoke
+
+# Standalone runtime: resolved in the CLI process itself.
+autometa run --standalone -e smoke
+```
+
+Pass runner flags after `--` with `--handover` as usual, for example `autometa run -e smoke --handover -- --project=api` for Playwright.
+
+The CLI starts the native runner with `AUTOMETA_ENVIRONMENT=smoke` in each case. You can set the variable yourself and skip the CLI:
+
+```bash
+AUTOMETA_ENVIRONMENT=smoke pnpm vitest run
+AUTOMETA_ENVIRONMENT=smoke pnpm jest
+AUTOMETA_ENVIRONMENT=smoke pnpm playwright test
+```
+
+In CI it works like the tag variables:
+
+```yaml
+env:
+  AUTOMETA_ENVIRONMENT: ci
+```
+
+#### Precedence
+
+The environment name is chosen by the first of these that is set (`@autometa/config`, `Config.resolve()`):
+
+1. An explicit `environment` resolve option. This is what `-e` passes inside the CLI process, and what `config.resolve({ environment })` passes in code.
+2. The `AUTOMETA_ENVIRONMENT` environment variable. The CLI sets it for spawned runners from `-e`, replacing any value already in your shell. Blank values are ignored.
+3. The detectors in the config's own `environment(selector)` callback (for example `selector.byEnvironmentVariable("AUTOMETA_ENV")`).
+4. `default`.
+
+This is the same order for every runner, because all of them resolve the config through `Config.resolve()`. It also matches the tag filter: an explicit CLI value beats the environment variable, which beats what the config says. A name that is not defined in `environments` stops the run with `Environment "x" is not defined. Available environments: ...`.
+
+```bash
+AUTOMETA_ENVIRONMENT=ci autometa run -e smoke   # smoke (-e wins in the CLI, and is forwarded)
+AUTOMETA_ENVIRONMENT=ci pnpm vitest run         # ci (no CLI, the variable selects it)
+AUTOMETA_ENVIRONMENT=nope pnpm vitest run       # error: Environment "nope" is not defined
+```
+
+Profiles combine with the other options. `--tags` still replaces `test.tagFilter` from whichever profile is selected:
+
+```bash
+autometa run -e smoke --tags "@loyalty"   # loyalty scenarios, smoke profile for everything else
+autometa run -e ci --dry-run              # resolve every step with the ci step roots
+```
+
+:::note
+`-c, --config <path>` is not forwarded to native runners. The Vitest plugin, Jest transformer and Playwright loader still look for `autometa.config.*` upward from the project root (Jest also accepts `transformerConfig.configPath` in its transformer options). If you keep the config in a non-standard place, make sure the runner can discover it.
+:::
+
+When using Jest, the transformer cache key includes `AUTOMETA_ENVIRONMENT`, so switching profiles does not reuse features compiled for another one.
+
+The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) defines `smoke` and `payments` profiles and checks `-e` and `AUTOMETA_ENVIRONMENT` against Vitest in its integration tests.
+
 ### Groups & Modules
 
 Autometa can model monorepo-style suites using **groups** (e.g. apps) and **modules** (e.g. use-cases/bounded contexts).
@@ -453,7 +540,7 @@ Check every step resolves without running anything:
 autometa run --dry-run
 ```
 
-Select an environment:
+Select an environment (also forwarded to Vitest, Jest and Playwright):
 ```bash
 autometa run -e staging
 ```
@@ -518,6 +605,7 @@ You can override via environment variables:
 | --- | --- |
 | `AUTOMETA_TAGS` | Tag expression that overrides `test.tagFilter`. `--tags` takes precedence over it. See [Tag filtering](#tag-filtering). |
 | `CUCUMBER_FILTER_TAGS` | Same as `AUTOMETA_TAGS`, at lower precedence. Kept for parity with v0 and other Cucumber tooling. |
+| `AUTOMETA_ENVIRONMENT` | Selects the config environment (profile). Wins over the config's own `environment(selector)` and loses to an explicit `environment` option. `-e` sets it for spawned native runners. See [Environments (profiles)](#environments-profiles). |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |

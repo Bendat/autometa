@@ -118,6 +118,20 @@ export default defineConfig({
 </TabItem>
 </Tabs>
 
+### Selecting a config environment
+
+Each runner resolves `autometa.config.ts` itself, so the profile it uses is chosen by `AUTOMETA_ENVIRONMENT` (or by `-e` when you start through the CLI, which sets the variable for you):
+
+```bash
+autometa run -e ci                         # any runner
+AUTOMETA_ENVIRONMENT=ci pnpm vitest run
+AUTOMETA_ENVIRONMENT=ci pnpm jest
+AUTOMETA_ENVIRONMENT=ci pnpm playwright test
+```
+
+Precedence and more examples are in the [CLI reference](../reference/cli#environments-profiles).
+
+
 ## What the loader does
 
 Regardless of runner, the loader is responsible for:
