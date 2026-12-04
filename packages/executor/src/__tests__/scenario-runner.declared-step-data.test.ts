@@ -124,10 +124,33 @@ function registry(): ParameterTypeRegistry {
       return text;
     })
   );
+  parameterTypes.defineParameterType(
+    new ParameterType<Promise<string> | string>("gated", /.*/, null, function (this: unknown, text: string) {
+      gate.calls.push(text);
+      gate.worldsSeen.push(this);
+      if (gate.calls.length === 1) {
+        return new Promise<string>((resolve) => {
+          gate.release = () => resolve(text);
+        });
+      }
+      return text;
+    })
+  );
   return parameterTypes;
 }
 
 const onConversionFinalizer = vi.fn();
+
+/** A "gated" cell type: the first cell waits for `release()`, later ones are recorded. */
+const gate = {
+  calls: [] as string[],
+  worldsSeen: [] as unknown[],
+  release: (() => undefined) as () => void,
+  reset(): void {
+    this.calls = [];
+    this.worldsSeen = [];
+  },
+};
 
 function contextFor(world: unknown): ScenarioRunContext<unknown> {
   return {
@@ -953,5 +976,147 @@ Feature: Teardown
     expect(error).toBeInstanceOf(Error);
     expect(world.table).toBe("world's own table");
     expect(world.docString).toBe("world's own doc string");
+  });
+});
+
+describe("conversion stops when the step has ended", () => {
+  function tableOfRows(count: number): string {
+    const rows = Array.from({ length: count }, (_, index) => `      | row${index + 1} |`).join("\n");
+    return `
+Feature: Cancel
+  Scenario: The first converter outlives the step
+    Given a table
+      | drink |
+${rows}
+`;
+  }
+
+  async function runTimedOut(source: string, options: Record<string, unknown>, world: unknown) {
+    gate.reset();
+    return runScenarioExecution(
+      executionFor(source, [{ handler: vi.fn(), options: { ...options, timeout: "20ms" } as never }]),
+      contextFor(world)
+    ).then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error
+    );
+  }
+
+  /** Lets the abandoned conversion run on, as a real one would when its work finishes late. */
+  async function releaseAndSettle(): Promise<void> {
+    gate.release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  it("does not call the converter for the second row once the step has timed out", async () => {
+    const world: Record<string, unknown> = {};
+    const error = await runTimedOut(tableOfRows(2), { table: tableOf({ drink: "gated" }) }, world);
+    expect(error?.message).toMatch(/timed out after 20ms/);
+    expect(gate.calls).toEqual(["row1"]);
+    await releaseAndSettle();
+    expect(gate.calls).toEqual(["row1"]);
+    expect("table" in world).toBe(false);
+  });
+
+  it("stops a many-row table at the first converter, and every column after it", async () => {
+    const world: Record<string, unknown> = {};
+    const error = await runTimedOut(tableOfRows(50), { table: tableOf({ drink: "gated" }) }, world);
+    expect(error?.message).toMatch(/timed out after 20ms/);
+    await releaseAndSettle();
+    expect(gate.calls).toEqual(["row1"]);
+    expect("table" in world).toBe(false);
+  });
+
+  it("does not run a row-type or table-type converter after the timeout", async () => {
+    const converted: string[] = [];
+    const lines = defineTableType({
+      name: "gatedLines",
+      columns: { drink: "gated" },
+      entry: (row) => {
+        converted.push(row.drink);
+        return row.drink;
+      },
+    });
+    const world: Record<string, unknown> = {};
+    await runTimedOut(tableOfRows(3), { table: lines }, world);
+    await releaseAndSettle();
+    // the first cell never finished before the timeout, so no entry converter ran at all
+    expect(gate.calls).toEqual(["row1"]);
+    expect(converted).toEqual([]);
+    expect("table" in world).toBe(false);
+  });
+
+  it("does not run the row-type converter for later rows", async () => {
+    let release: () => void = () => undefined;
+    const calls: string[][] = [];
+    const rows = defineTableType({
+      name: "slowRows",
+      row: (cells) => {
+        calls.push(cells);
+        if (calls.length === 1) {
+          return new Promise<string>((resolve) => {
+            release = () => resolve("first");
+          });
+        }
+        return "later";
+      },
+    });
+    const world: Record<string, unknown> = {};
+    await expect(
+      runScenarioExecution(
+        executionFor(tableOfRows(3), [{ handler: vi.fn(), options: { table: rows, timeout: "20ms" } as never }]),
+        contextFor(world)
+      )
+    ).rejects.toThrow(/timed out/);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls).toHaveLength(1);
+    expect("table" in world).toBe(false);
+  });
+
+  it("does not run a doc-string transformer after the table converter outlived the timeout", async () => {
+    const transformed: string[] = [];
+    const note = defineDocStringType({
+      name: "note",
+      transformer: (text) => {
+        transformed.push(text);
+        return text;
+      },
+    });
+    const source = `
+Feature: Cancel
+  Scenario: A table and a doc string
+    Given a table and a doc string
+      | drink |
+      | row1  |
+      | row2  |
+      """
+      note
+      """
+`;
+    const world: Record<string, unknown> = {};
+    await runTimedOut(source, { table: tableOf({ drink: "gated" }), docString: note }, world);
+    await releaseAndSettle();
+    expect(gate.calls).toEqual(["row1"]);
+    expect(transformed).toEqual([]);
+    expect("table" in world).toBe(false);
+    expect("docString" in world).toBe(false);
+  });
+
+  it("does not report the cancelled conversion as a second failure", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const error = await runTimedOut(tableOfRows(2), { table: tableOf({ drink: "gated" }) }, {});
+      expect(error?.message).toMatch(/timed out after 20ms/);
+      await releaseAndSettle();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
   });
 });

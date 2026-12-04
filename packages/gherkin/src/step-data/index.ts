@@ -11,6 +11,8 @@ export {
 } from "./standard-schema";
 export {
   StepDataError,
+  StepDataCancelledError,
+  throwIfCancelled,
   STEP_DATA_ERROR_CODES,
   type StepDataErrorCode,
   type StepDataErrorOptions,

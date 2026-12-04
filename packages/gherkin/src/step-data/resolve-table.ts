@@ -3,8 +3,10 @@ import { defaultHeaderNormalizer } from "../tables/record-mapper";
 import {
   combineStepDataErrors,
   describeError,
+  rethrowIfCancelled,
   StepDataError,
   STEP_DATA_ERROR_CODES,
+  throwIfCancelled,
 } from "./errors";
 import {
   describeIssues,
@@ -52,6 +54,12 @@ export interface ResolveTableContext {
   readonly cellTypes: CellTypeResolver;
   /** Transpose the table first: for a vertical (key/value) table. */
   readonly transpose?: boolean;
+  /**
+   * Aborted when the step ends (it timed out, or was abandoned). Checked before every converter:
+   * once it is aborted, no further cell, schema or table-type converter runs against the world,
+   * and reading stops with a {@link StepDataCancelledError}.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export type ResolvedTable = DataTable | TypedTable<unknown> | ConvertedTable<unknown, unknown>;
@@ -104,9 +112,11 @@ export async function resolveTable(
       const data = await readColumns(internals, table, context);
       const value: unknown[] = [];
       for (const [index, row] of data.rows.entries()) {
+        throwIfCancelled(context.signal);
         try {
           value.push(await (internals.entry as (this: unknown, row: unknown) => unknown).call(context.world, row));
         } catch (error) {
+          rethrowIfCancelled(error, context.signal);
           throw new StepDataError(
             STEP_DATA_ERROR_CODES.typeTransformerFailed,
             `The table type '${internals.name ?? "(unnamed)"}' failed to convert row ${
@@ -121,9 +131,11 @@ export async function resolveTable(
     case "row": {
       const value: unknown[] = [];
       for (const [index, cells] of table.raw().entries()) {
+        throwIfCancelled(context.signal);
         try {
           value.push(await internals.rowFn?.call(context.world, cells));
         } catch (error) {
+          rethrowIfCancelled(error, context.signal);
           throw new StepDataError(
             STEP_DATA_ERROR_CODES.typeTransformerFailed,
             `The table type '${internals.name ?? "(unnamed)"}' failed to convert row ${index}${where(
@@ -136,9 +148,11 @@ export async function resolveTable(
       return withValue(table, value);
     }
     default: {
+      throwIfCancelled(context.signal);
       try {
         return withValue(table, await internals.tableFn?.call(context.world, table));
       } catch (error) {
+        rethrowIfCancelled(error, context.signal);
         throw new StepDataError(
           STEP_DATA_ERROR_CODES.typeTransformerFailed,
           `The table type '${internals.name ?? "(unnamed)"}' failed to convert the table: ${describeError(
@@ -316,6 +330,7 @@ async function readCell(
     context.transpose === true ? ", after transposing" : ""
   })`;
 
+  throwIfCancelled(context.signal);
   if (isSchemaType(type)) {
     const outcome = validateSchemaSync(type, cell);
     if (outcome.ok === "async") {
@@ -352,6 +367,7 @@ async function readCell(
       return { value: result.value };
     }
   } catch (error) {
+    rethrowIfCancelled(error, context.signal);
     return {
       problem: new StepDataError(
         STEP_DATA_ERROR_CODES.transformerFailed,
@@ -461,6 +477,7 @@ function readRowSchema(
     keyOf.forEach((key, index) => {
       input[key] = cells[index] as string;
     });
+    throwIfCancelled(context.signal);
     const outcome = validateSchemaSync(schema, input);
     if (outcome.ok === "async") {
       throw new StepDataError(

@@ -141,6 +141,7 @@ export async function runScenarioExecution<World>(
       let stepError: unknown;
       let skipRemaining = false;
       let stepEnded = false;
+      const cancelDeclaredData = new AbortController();
       const handlerStartedAt = performance.now();
       const groupLabel = groupStepLogging
         ? formatStepGroupLabel(gherkinStep)
@@ -163,6 +164,8 @@ export async function runScenarioExecution<World>(
               // still running in the background must not touch the world.
               tryGetStepScope()?.onStepEnd(() => {
                 stepEnded = true;
+                // Stops the conversion loop: no later cell, row or doc-string converter runs.
+                cancelDeclaredData.abort();
               });
               // Conversion runs in the step scope: a transformer may register step-end
               // finalizers, and a transformer that stalls hits the step timeout. A failure
@@ -171,7 +174,8 @@ export async function runScenarioExecution<World>(
                 step.options,
                 gherkinStep,
                 parameterRegistry,
-                world
+                world,
+                cancelDeclaredData.signal
               );
               // A conversion that outlived a timed-out step must not touch the world later.
               if (stepEnded) {
@@ -219,6 +223,7 @@ export async function runScenarioExecution<World>(
         throw enrichStepError(error, metadata, stepSummaries);
       } finally {
         stepEnded = true;
+        cancelDeclaredData.abort();
         const durationMs = performance.now() - handlerStartedAt;
         if (groupLabel !== undefined) {
           console.groupEnd();

@@ -4,6 +4,7 @@ import {
   isTableSpec,
   resolveDocString,
   resolveTable,
+  throwIfCancelled,
   type CellTypeResolver,
   type ConvertedDocString,
   type DocString,
@@ -79,13 +80,15 @@ export function declaresStepData(options: NormalizedStepOptions): boolean {
 /**
  * Reads the feature step's table and doc string through the step's declarations. Each is checked
  * on its own, and the order they are written in the feature does not matter. Throws
- * {@link StepDataError} when one does not fit.
+ * {@link StepDataError} when one does not fit. When `signal` aborts (the step has ended), no
+ * further converter runs and it throws a `StepDataCancelledError`.
  */
 export async function resolveDeclaredStepData(
   options: NormalizedStepOptions,
   gherkinStep: SimpleStep | undefined,
   registry: ParameterTypeRegistry,
-  world: unknown
+  world: unknown,
+  signal?: AbortSignal
 ): Promise<DeclaredStepData> {
   const data: { table?: ResolvedTable | undefined; docString?: DeclaredStepData["docString"] } = {};
 
@@ -99,6 +102,7 @@ export async function resolveDeclaredStepData(
       world,
       cellTypes: createCellTypeResolver(registry, world),
       ...(options.transpose === true ? { transpose: true } : {}),
+      ...(signal === undefined ? {} : { signal }),
     });
   }
 
@@ -108,13 +112,14 @@ export async function resolveDeclaredStepData(
         "A step's docString option must come from docStringOf(...), docStringOf.json(...) or defineDocStringType(...)."
       );
     }
+    throwIfCancelled(signal);
     const docString = gherkinStep?.docString;
     data.docString = await resolveDocString(
       options.docString,
       docString === undefined
         ? undefined
         : { content: docString.content, contentType: docString.mediaType },
-      { world }
+      { world, ...(signal === undefined ? {} : { signal }) }
     );
   }
 

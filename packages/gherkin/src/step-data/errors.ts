@@ -85,3 +85,30 @@ export function combineStepDataErrors(
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * Thrown to stop reading a table or doc string once the step that asked for it has ended (it
+ * timed out, or was abandoned). It is not a failure of the data and carries no code: the step
+ * already has its outcome, so nobody reports this.
+ */
+export class StepDataCancelledError extends Error {
+  constructor() {
+    super("Reading the step's table or doc string was cancelled because the step has ended.");
+    this.name = "StepDataCancelledError";
+  }
+}
+
+/** Stops reading when the step has ended. Call it before every converter. */
+export function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) {
+    throw new StepDataCancelledError();
+  }
+}
+
+/** In a catch block: a converter that failed after the step ended is a cancellation, not a failure. */
+export function rethrowIfCancelled(error: unknown, signal: AbortSignal | undefined): void {
+  if (error instanceof StepDataCancelledError) {
+    throw error;
+  }
+  throwIfCancelled(signal);
+}

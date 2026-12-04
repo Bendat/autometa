@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   defineDocStringType,
@@ -6,6 +6,7 @@ import {
   docStringOf,
   resolveDocString,
   resolveTable,
+  StepDataCancelledError,
   StepDataError,
   tableOf,
   type CellTypeResolver,
@@ -708,5 +709,86 @@ describe("docStringOf (DT12)", () => {
     expect(() => defineDocStringType({ name: "" } as never)).toThrow(/non-empty name/);
     expect(() => defineDocStringType({ name: "x" } as never)).toThrow(/exactly one of transformer or schema/);
     expect(() => docStringOf.json({} as never)).toThrow(/needs a Standard Schema/);
+  });
+});
+
+describe("cancellation when the step has ended", () => {
+  it("checks the signal before every cell converter and stops with a cancellation", async () => {
+    const controller = new AbortController();
+    const parsed: string[] = [];
+    const resolver: CellTypeResolver = () => ({
+      label: "{gated}",
+      parse: (cell) => {
+        parsed.push(cell);
+        controller.abort();
+        return { matched: true, value: cell };
+      },
+    });
+    await expect(
+      resolveTable(tableOf({ a: "gated", b: "gated" }), [["a", "b"], ["1", "2"], ["3", "4"]], {
+        world: {},
+        cellTypes: resolver,
+        signal: controller.signal,
+      })
+    ).rejects.toBeInstanceOf(StepDataCancelledError);
+    expect(parsed).toEqual(["1"]);
+  });
+
+  it("stops before the schema column, the row schema, and the table-type converters", async () => {
+    const aborted = AbortSignal.abort();
+    const validate = vi.fn((value: unknown) => ({ value }));
+    const schema = { "~standard": { version: 1, vendor: "test", validate } } as StandardSchemaV1;
+    const entry = vi.fn((row: unknown) => row);
+    const rowFn = vi.fn((cells: string[]) => cells);
+    const tableFn = vi.fn((table: unknown) => table);
+    const cases = [
+      tableOf({ a: schema }),
+      tableOf.schema(schema),
+      defineTableType({ name: "e", columns: { a: "string" }, entry }),
+      defineTableType({ name: "r", row: rowFn }),
+      defineTableType({ name: "t", table: tableFn }),
+    ];
+    for (const spec of cases) {
+      await expect(read(spec, [["a"], ["x"]])).resolves.toBeDefined();
+    }
+    for (const spec of cases) {
+      await expect(
+        resolveTable(spec, [["a"], ["x"]], { world: {}, cellTypes, signal: aborted })
+      ).rejects.toBeInstanceOf(StepDataCancelledError);
+    }
+    // each ran once in the first (not aborted) pass and never in the second
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(entry).toHaveBeenCalledTimes(1);
+    expect(rowFn).toHaveBeenCalledTimes(2);
+    expect(tableFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wrap a converter that fails after the step ended as AM3301 or AM3302", async () => {
+    const controller = new AbortController();
+    const failing = defineTableType({
+      name: "failing",
+      table: () => {
+        controller.abort();
+        throw new Error("the world was disposed");
+      },
+    });
+    await expect(
+      resolveTable(failing, [["a"], ["x"]], { world: {}, cellTypes, signal: controller.signal })
+    ).rejects.toBeInstanceOf(StepDataCancelledError);
+  });
+
+  it("checks the signal before a doc-string transformer, schema and JSON read", async () => {
+    const transformer = vi.fn((text: string) => text);
+    const type = defineDocStringType({ name: "t", transformer });
+    const aborted = AbortSignal.abort();
+    for (const spec of [type, docStringOf(), docStringOf.json(), docStringOf.json(schemaOf((v) => v))]) {
+      await expect(
+        resolveDocString(spec, { content: "{}", contentType: undefined }, { world: {}, signal: aborted })
+      ).rejects.toBeInstanceOf(StepDataCancelledError);
+    }
+    expect(transformer).not.toHaveBeenCalled();
+    await expect(
+      resolveDocString(type, { content: "{}", contentType: undefined }, { world: {} })
+    ).resolves.toMatchObject({ value: "{}" });
   });
 });

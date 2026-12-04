@@ -1,4 +1,10 @@
-import { describeError, StepDataError, STEP_DATA_ERROR_CODES } from "./errors";
+import {
+  describeError,
+  rethrowIfCancelled,
+  StepDataError,
+  STEP_DATA_ERROR_CODES,
+  throwIfCancelled,
+} from "./errors";
 import {
   describeIssues,
   isStandardSchema,
@@ -235,6 +241,11 @@ export interface DocStringInput {
 export interface ResolveDocStringContext {
   /** The world, which a registered type's transformer receives as `this`. */
   readonly world: unknown;
+  /**
+   * Aborted when the step ends. Checked before the JSON parse, the schema and the transformer;
+   * once it is aborted reading stops with a {@link StepDataCancelledError}.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -283,6 +294,7 @@ export async function resolveDocString(
     contentType: contentType === undefined || contentType === "" ? undefined : contentType,
   };
 
+  throwIfCancelled(context.signal);
   switch (internals.kind) {
     case "text":
       return Object.freeze(docString);
@@ -300,6 +312,7 @@ export async function resolveDocString(
       if (internals.schema === undefined) {
         return Object.freeze({ ...docString, value: parsed });
       }
+      throwIfCancelled(context.signal);
       const outcome = validateSchemaSync(internals.schema, parsed);
       if (outcome.ok === "async") {
         throw new StepDataError(
@@ -324,6 +337,7 @@ export async function resolveDocString(
         const value = await transformer.call(context.world, input.content);
         return Object.freeze({ ...docString, value });
       } catch (error) {
+        rethrowIfCancelled(error, context.signal);
         throw new StepDataError(
           STEP_DATA_ERROR_CODES.typeTransformerFailed,
           `The doc string type '${internals.name ?? "(unnamed)"}' failed to convert the doc string: ${describeError(error)}`,
