@@ -53,6 +53,47 @@ describe("relativePath and isPathUnder", () => {
     }
   });
 
+  it.each([
+    // `from` climbs above the base and `to` does not share that `..`: no relative route, so `to` comes back.
+    ["..", "src", "src"],
+    ["../x", "src", "src"],
+    ["../../x", "../y", "../y"],
+    ["../x", "y/z", "y/z"],
+    // `to` shares the leading `..` of `from`: the route is known.
+    ["..", "..", ""],
+    ["../x", "../y", "../y"],
+    ["../x", "../../y", "../../y"],
+    ["../../x", "../../y", "../y"],
+    // `..` in `to` after a known start: it is an ordinary climb, as posix.relative gives it.
+    ["src", "../x", "../../x"],
+    ["x", "../y", "../../y"],
+    ["src/a", "../src/a", "../../../src/a"],
+  ])("relative(%s, %s) with leading .. = %s", (from, to, expected) => {
+    expect(relativePath(from, to)).toBe(expected);
+  });
+
+  it.each([
+    ["../x", "../y"],
+    ["../x", "../../y"],
+    ["../../x", "../../y"],
+    ["x", "../y"],
+    ["src", "../x"],
+    ["src/a", "../src/a"],
+    ["a/b", "c/../d"],
+  ])("relative(%s, %s) agrees with posix.relative when a route exists", (from, to) => {
+    // Anchor both at a folder three levels deep, so every leading `..` has something to climb.
+    const base = "/r/s/t";
+    expect(relativePath(from, to)).toBe(posix.relative(posix.join(base, from), posix.join(base, to)));
+  });
+
+  it("depends on the base when `from` climbs past what `to` shares, so `to` comes back", () => {
+    // `..` climbs above a base whose name is not known: from /r/s/t/.. and /r/s/q/.. differ.
+    expect(posix.relative(posix.join("/r/s/t", "../x"), posix.join("/r/s/t", "src"))).not.toBe(
+      posix.relative(posix.join("/r/s/q", "../x"), posix.join("/r/s/q", "src"))
+    );
+    expect(relativePath("../x", "src")).toBe("src");
+  });
+
   it("returns the target when one side is absolute or the drives differ", () => {
     expect(relativePath("a", "/b")).toBe("/b");
     expect(relativePath("C:/a", "D:/b")).toBe("D:/b");
@@ -64,6 +105,14 @@ describe("relativePath and isPathUnder", () => {
     expect(isPathUnder("src2/a.ts", "src")).toBe(false);
     expect(isPathUnder("a.ts", "")).toBe(true);
     expect(isPathUnder("../a.ts", "")).toBe(false);
+    // No relative route between the two: not under, rather than the target mistaken for a route.
+    expect(isPathUnder("src/a.ts", "../other")).toBe(false);
+    expect(isPathUnder("a.ts", "/b")).toBe(false);
+    expect(isPathUnder("D:/repo/a.ts", "C:/repo")).toBe(false);
+    // A shared leading `..` is still a route.
+    expect(isPathUnder("../other/a.ts", "../other")).toBe(true);
+    // A name that only starts with two dots is an ordinary folder.
+    expect(isPathUnder("..cache/a.ts", "")).toBe(true);
   });
 });
 

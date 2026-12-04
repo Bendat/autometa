@@ -661,14 +661,21 @@ A range without `min` or `max`, a negative or fractional bound, or `min` above `
 range, so a typo in the test cannot read as a passing check.
 
 `toBeEmpty()` accepts a string with no characters, an array, `Map`, `Set` or other iterable with no entries, or a
-plain object with no own enumerable properties (a `length` property on an object is just a property). The failure says how much there is (`but it has 3 items`, `2 characters`,
-`1 property`). `ensure(errors).not.toBeEmpty()` is the way to say "at least one".
+plain object with no own enumerable properties. Symbol keys count as properties too: an object with an enumerable
+symbol key is not empty, and a non-enumerable one is ignored. A `length` property on an object is just a property. The
+failure says how much there is (`but it has 3 items`, `2 characters`, `1 property`, `1 property` for a symbol key).
+`ensure(errors).not.toBeEmpty()` is the way to say "at least one".
 
 ```ts
 ensure(errors).toBeEmpty();
 ensure("").toBeEmpty();
 ensure(new Set()).toBeEmpty();
 ensure(response.data).not.toBeEmpty();
+
+// an object with an enumerable symbol key has one property, so it is not empty
+const tag = Symbol("tag");
+ensure({ [tag]: "draft" }).not.toBeEmpty();
+ensure({ [tag]: "draft" }).toBeEmpty(); // fails: but it has 1 property
 ```
 
 #### Keep going after a failing element

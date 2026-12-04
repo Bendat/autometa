@@ -47,6 +47,19 @@ describe("Windows paths", () => {
     }
   });
 
+  it("gives a root-relative path the drive of a Windows base", () => {
+    expect(absolutePath("C:/repo", "/repo/src/shop")).toBe("C:/repo/src/shop");
+    expect(absolutePath("C:\\repo", "\\repo\\src\\shop")).toBe("C:/repo/src/shop");
+    expect(absolutePath("c:/repo", "/repo/../other/x.ts")).toBe("c:/other/x.ts");
+    expect(absolutePath("C:/repo", "D:/other/x.ts")).toBe("D:/other/x.ts");
+    expect(absolutePath("C:/repo", "src/shop")).toBe("C:/repo/src/shop");
+  });
+
+  it("leaves a root-relative path alone when the base has no drive", () => {
+    expect(absolutePath("/repo", "/other/x.ts")).toBe("/other/x.ts");
+    expect(absolutePath("", "/repo/src")).toBe("/repo/src");
+  });
+
   it("compares case only when asked", () => {
     expect(isPathUnder("C:/repo/src/a.ts", "c:/repo/src", ci)).toBe(true);
     expect(isPathUnder("C:/repo/src/a.ts", "c:/repo/src", { caseInsensitive: false })).toBe(false);
@@ -73,6 +86,24 @@ describe("scope rules on Windows", () => {
     expect(nodeIdOf(nodeForFile(index, "src/shop/billing/invoices/x.ts"))).toBe("shop/billing/invoices");
     expect(nodeIdOf(nodeForFile(index, "C:\\repo\\src\\shop\\cart\\a.ts"))).toBe("shop/cart");
     expect(nodeIdOf(nodeForFile(index, "src/other/a.ts"))).toBe("root");
+  });
+
+  it("selects a group whose root is written root-relative, through the project's drive", () => {
+    const rooted = createScopeIndex({
+      platform: "win32",
+      root: "C:\\repo",
+      modules: {
+        stepScoping: "scoped",
+        groups: {
+          shop: { root: "/repo/src/shop", modules: ["cart"] },
+          billing: { root: "\\repo\\src\\billing" },
+        },
+      },
+    });
+    expect(nodeIdOf(nodeForFile(rooted, "src/shop/cart/a.feature"))).toBe("shop/cart");
+    expect(nodeIdOf(nodeForFile(rooted, "C:\\repo\\src\\shop\\cart\\a.ts"))).toBe("shop/cart");
+    expect(nodeIdOf(nodeForFile(rooted, "src/billing/a.ts"))).toBe("billing");
+    expect(nodeIdOf(nodeForFile(rooted, "src/other/a.ts"))).toBe("root");
   });
 
   it("keeps module names case-sensitive, as the old code did", () => {

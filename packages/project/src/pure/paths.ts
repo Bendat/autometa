@@ -72,9 +72,19 @@ const fold = (segment: string, options: PathOptions | undefined): string =>
  * An absolute, normalised path. `path` is resolved against `base`, which must itself be absolute,
  * unless it is absolute already. This is how a leading `..` gets a meaning: `absolutePath("/repo/app", "..")`
  * is `/repo`.
+ *
+ * A root-relative path (`/repo/src`, or `\repo\src`) that has no drive takes the drive of a Windows
+ * `base`: `absolutePath("C:/repo", "/repo/src")` is `C:/repo/src`. Without that, it would never match
+ * a path under `C:/repo`.
  */
-export const absolutePath = (base: string, path: string): string =>
-  normalizePath(isAbsolutePath(path) ? path : `${base}/${path}`);
+export const absolutePath = (base: string, path: string): string => {
+  const posix = toPosix(path);
+  const baseDrive = WINDOWS_DRIVE.test(toPosix(base)) ? toPosix(base).slice(0, 2) : undefined;
+  if (baseDrive !== undefined && posix.startsWith("/") && !posix.startsWith("//")) {
+    return normalizePath(`${baseDrive}${posix}`);
+  }
+  return normalizePath(isAbsolutePath(path) ? path : `${base}/${path}`);
+};
 
 /** The non-empty segments of a path, for example `"a/b/c.ts"` gives `["a", "b", "c.ts"]`. */
 export const pathSegments = (input: string): string[] =>
@@ -89,11 +99,15 @@ export const pathSegments = (input: string): string[] =>
  * route and `to` comes back unchanged. Names are compared ignoring case when `options.caseInsensitive`
  * is set (Windows).
  */
-export const relativePath = (from: string, to: string, options?: PathOptions): string => {
+export const relativePath = (from: string, to: string, options?: PathOptions): string =>
+  relativeRoute(from, to, options) ?? normalizePath(to);
+
+/** The route from `from` to `to`, or `undefined` when there is none (see `relativePath`). */
+const relativeRoute = (from: string, to: string, options?: PathOptions): string | undefined => {
   const a = normalizePath(from);
   const b = normalizePath(to);
   if (isAbsolutePath(a) !== isAbsolutePath(b)) {
-    return b;
+    return undefined;
   }
   const fromSegments = pathSegments(a);
   const toSegments = pathSegments(b);
@@ -101,7 +115,7 @@ export const relativePath = (from: string, to: string, options?: PathOptions): s
     WINDOWS_DRIVE.test(a) &&
     fold(fromSegments[0] ?? "", options) !== fold(toSegments[0] ?? "", options)
   ) {
-    return b;
+    return undefined;
   }
 
   let shared = 0;
@@ -112,20 +126,36 @@ export const relativePath = (from: string, to: string, options?: PathOptions): s
   ) {
     shared += 1;
   }
+
+  // A leading `..` in `from` climbs above a base whose name is unknown. Unless `to` shares that
+  // `..`, the route depends on what the base is called, so there is no relative answer.
+  let fromClimbs = 0;
+  while (fromSegments[fromClimbs] === "..") {
+    fromClimbs += 1;
+  }
+  if (shared < fromClimbs) {
+    return undefined;
+  }
+
   const up = fromSegments.slice(shared).map(() => "..");
   return [...up, ...toSegments.slice(shared)].join("/");
 };
 
 /**
  * True when `file` is `root` or sits below it. An empty `root` is the base folder itself, so any
- * path that stays inside the base is below it.
+ * path that stays inside the base is below it. When there is no relative route between the two
+ * (one absolute and one relative, different drives, or a `root` that climbs above the base with
+ * `..`), `file` is not under `root`.
  */
 export const isPathUnder = (file: string, root: string, options?: PathOptions): boolean => {
-  const rel = relativePath(root, file, options);
+  const rel = relativeRoute(root, file, options);
+  if (rel === undefined) {
+    return false;
+  }
   if (rel === "") {
     return true;
   }
-  return !rel.startsWith("..") && !isAbsolutePath(rel);
+  return rel !== ".." && !rel.startsWith("../") && !isAbsolutePath(rel);
 };
 
 /** The last segment's extension including the dot, or an empty string. */

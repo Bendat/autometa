@@ -254,6 +254,24 @@ describe("toBeSorted", () => {
     expect(() => ensure([1, "a"]).not.toBeSorted()).toThrow("Cannot compare");
   });
 
+  it("checks comparability past the first out-of-order pair, plain or negated", () => {
+    // [2, 1] is out of order, but 1 and "a" cannot be compared: that must fail, not pass the .not
+    expect(() => ensure([2, 1, "a"]).toBeSorted()).toThrow("Cannot compare received[1] with received[2]");
+    expect(() => ensure([2, 1, "a"]).not.toBeSorted()).toThrow(
+      "Cannot compare received[1] with received[2]: one is a number, the other a string."
+    );
+    expect(() => ensure([3, 1, 2, undefined]).not.toBeSorted()).toThrow("undefined is not a number");
+    expect(() => ensure([{ n: 2 }, { n: 1 }, { n: "x" }]).toBeSorted({ by: "n" })).toThrow("Cannot compare");
+    expect(() => ensure([{ n: 2 }, { n: 1 }, { n: "x" }]).not.toBeSorted({ by: "n" })).toThrow("Cannot compare");
+    expect(() => ensure([2, 1, 3]).not.toBeSorted()).not.toThrow();
+  });
+
+  it("still reports the first out-of-order pair when everything is comparable", () => {
+    const message = plain(failureOf(() => ensure([1, 3, 2, 0]).toBeSorted()).message);
+    expect(message).toContain("The first pair out of order is received[1] and received[2]");
+    expect(() => ensure([3, 2, 1]).not.toBeSorted()).not.toThrow();
+  });
+
   it("works with .not", () => {
     ensure([2, 1]).not.toBeSorted();
     expect(plain(failureOf(() => ensure([1, 2]).not.toBeSorted()).message)).toContain(
@@ -406,6 +424,17 @@ describe("toBeEmpty on a plain object", () => {
     expect(() => ensure({ length: 0 }).toBeEmpty()).toThrow("but it has 1 property");
     ensure({ length: 3 }).not.toBeEmpty();
     ensure({}).toBeEmpty();
+  });
+
+  it("counts own enumerable symbol keys as properties", () => {
+    const data = Symbol("data");
+    expect(() => ensure({ [data]: 1 }).toBeEmpty()).toThrow("but it has 1 property");
+    expect(() => ensure({ a: 1, [data]: 1 }).toBeEmpty()).toThrow("but it has 2 properties");
+    ensure({ [data]: 1 }).not.toBeEmpty();
+    expect(plain(failureOf(() => ensure({ [data]: 1 }).toBeEmpty()).message)).toContain("but it has 1 property");
+    // a symbol key that is not enumerable is not a property of the object's contents
+    const hidden = Object.defineProperty({}, Symbol("hidden"), { value: 1, enumerable: false });
+    ensure(hidden).toBeEmpty();
   });
 
   it("still reads typed arrays, array-likes the platform defines, Maps and Sets by size", () => {
