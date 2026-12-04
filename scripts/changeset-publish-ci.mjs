@@ -14,7 +14,7 @@
  * lands on `rc`; every later rc moves `latest` and leaves `rc` stale.
  * `changeset publish --tag rc` is not an option either: the CLI refuses a
  * custom tag in pre mode. So in pre mode we publish unpublished versions
- * ourselves and let `changeset tag` create the git tags.
+ * ourselves, then confirm the dist-tags and tag only what this run published.
  *
  * Usage: node scripts/changeset-publish-ci.mjs [--dry-run]
  */
@@ -53,8 +53,11 @@ function listPublishablePackages(cwd) {
   return found;
 }
 
-function npmView(spec, field) {
-  const result = spawnSync("npm", ["view", spec, field, "--json"], {
+function npmView(spec, field, { fresh = false } = {}) {
+  const args = ["view", spec, field, "--json"];
+  // Skip npm's local metadata cache; the registry itself may still lag.
+  if (fresh) args.push("--prefer-online");
+  const result = spawnSync("npm", args, {
     encoding: "utf8",
     env: process.env,
   });
@@ -113,6 +116,69 @@ function checkProvenanceMetadata(packages) {
     );
 }
 
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Waits between dist-tag reads; the registry can serve stale metadata for a while after a publish. */
+const DIST_TAG_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 30_000, 30_000];
+
+/**
+ * Confirms each published version carries `preTag` and that `latest` did not
+ * move. Right after a publish the registry often still returns the previous
+ * dist-tags, so a mismatch is retried with backoff and only reported once the
+ * retries run out. Returns the packages whose dist-tags are still wrong.
+ */
+function verifyDistTags(published, preTag) {
+  let pending = [...published];
+  const problems = new Map();
+  for (let attempt = 0; pending.length > 0; attempt++) {
+    problems.clear();
+    for (const pkg of pending) {
+      const tags = npmView(pkg.name, "dist-tags", { fresh: true }) ?? {};
+      if (tags[preTag] !== pkg.version) {
+        problems.set(pkg, `dist-tag ${preTag} is ${tags[preTag]}, expected ${pkg.version}`);
+      } else if (pkg.latestBefore !== undefined && tags.latest !== pkg.latestBefore) {
+        // A package's very first publish may be assigned `latest` by the registry.
+        problems.set(
+          pkg,
+          `latest moved from ${pkg.latestBefore} to ${tags.latest}; ` +
+            `restore with: npm dist-tag add ${pkg.name}@${pkg.latestBefore} latest`
+        );
+      }
+    }
+    pending = [...problems.keys()];
+    if (pending.length === 0 || attempt >= DIST_TAG_RETRY_DELAYS_MS.length) break;
+    const delay = DIST_TAG_RETRY_DELAYS_MS[attempt];
+    console.log(`dist-tags not settled for ${pending.length} package(s); checking again in ${delay / 1000}s`);
+    sleep(delay);
+  }
+  for (const [pkg, problem] of problems) console.error(`::error::${pkg.name}: ${problem}`);
+  return pending;
+}
+
+function gitTagExists(tag) {
+  return spawnSync("git", ["rev-parse", "--quiet", "--verify", `refs/tags/${tag}`], { cwd: root }).status === 0;
+}
+
+/**
+ * Creates an annotated `<name>@<version>` tag for each version this run
+ * published, and nothing else. (`changeset tag` would tag every workspace
+ * package, including private examples and tooling that are never published.)
+ */
+function tagPublished(published) {
+  let ok = true;
+  for (const pkg of published) {
+    const tag = `${pkg.name}@${pkg.version}`;
+    if (!dryRun && gitTagExists(tag)) {
+      console.log(`tag ${tag} already exists`);
+      continue;
+    }
+    if (run("git", ["tag", "-a", tag, "-m", tag], { cwd: root }) !== 0) ok = false;
+  }
+  return ok;
+}
+
 function publishPrerelease(preTag) {
   const packages = listPublishablePackages(root);
   const problems = checkProvenanceMetadata(packages);
@@ -143,34 +209,19 @@ function publishPrerelease(preTag) {
     published.push({ ...pkg, latestBefore });
   }
 
-  if (!dryRun) {
-    for (const pkg of published) {
-      const tags = npmView(pkg.name, "dist-tags") ?? {};
-      if (tags[preTag] !== pkg.version) {
-        console.error(`::error::${pkg.name}: dist-tag ${preTag} is ${tags[preTag]}, expected ${pkg.version}`);
-        failed.push(pkg);
-      }
-      // A package's very first publish may be assigned `latest` by the registry.
-      if (pkg.latestBefore !== undefined && tags.latest !== pkg.latestBefore) {
-        console.error(
-          `::error::${pkg.name}: latest moved from ${pkg.latestBefore} to ${tags.latest}; ` +
-            `restore with: npm dist-tag add ${pkg.name}@${pkg.latestBefore} latest`
-        );
-        failed.push(pkg);
-      }
-    }
+  if (!dryRun && published.length > 0) {
+    failed.push(...verifyDistTags(published, preTag));
   }
 
   if (published.length > 0) {
-    // Creates `<name>@<version>` git tags for everything just published.
-    const tagStatus = run("pnpm", ["changeset", "tag"]);
-    if (tagStatus !== 0) failed.push({ name: "changeset tag", version: "" });
+    // Tag what reached npm, even if its dist-tags still need repairing.
+    if (!tagPublished(published)) failed.push({ name: "git tag", version: "" });
   } else if (failed.length === 0) {
     console.log("No unpublished package versions found.");
   }
 
   if (failed.length > 0) {
-    console.error(`::error::Failed to publish: ${failed.map((pkg) => pkg.name).join(", ")}`);
+    console.error(`::error::Failed: ${failed.map((pkg) => pkg.name).join(", ")}`);
   }
 
   return failed.length === 0 ? 0 : 1;
