@@ -53,7 +53,9 @@ describe("pollUntil", () => {
     expect(result.done).toBe(false);
     // slept for what was left, made one last attempt right at the deadline, then stopped
     expect(Date.now() - started).toBeLessThan(500);
-    expect(result.attempts).toBe(2);
+    // Timer granularity (Windows is ~15ms) can allow one more attempt, never a 10s sleep
+    expect(result.attempts).toBeGreaterThanOrEqual(2);
+    expect(result.attempts).toBeLessThanOrEqual(3);
   });
 
   it("asks an interval function for each wait, with the attempt that just ended", async () => {
