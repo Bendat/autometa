@@ -1,0 +1,79 @@
+import type { NodeOrigin } from "../pure";
+
+/** The kit's groups of cases (design 6.3). */
+export type ConformanceGroup = "resolution" | "scope" | "hooks" | "behaviour";
+
+/** A host the kit runs projects through. */
+export type HostName = "vitest" | "jest" | "playwright" | "standalone";
+
+/** One scenario's expected outcome. `file` is the feature's uri, relative to the project root. */
+export interface ExpectedScenario {
+  readonly file: string;
+  readonly title: string;
+  readonly status: "passed" | "failed";
+}
+
+/** What `resolveProject` must say about a project (adapter-free, checked by hand once). */
+export interface ExpectedModel {
+  /** The node and the rule that placed each feature. */
+  readonly features: Readonly<Record<string, { readonly node: string; readonly origin: NodeOrigin }>>;
+  /**
+   * The expression of each step a node can use, most specific first. Needs the project loaded with
+   * definitions, so a static load skips it.
+   */
+  readonly visible?: Readonly<Record<string, readonly string[]>>;
+  /** The codes `diagnostics` must hold, sorted. Defaults to none. */
+  readonly diagnostics?: readonly string[];
+  /** The profile the project resolves under. */
+  readonly profile?: string;
+}
+
+/**
+ * A small project that isolates one behaviour, with the expected outcome stored beside it. The
+ * files are host-neutral (config, features, steps); a host adds its own runner config.
+ *
+ * Step handlers call `trace("label")` from `support/trace.ts`, which appends the label to the file
+ * named by `AUTOMETA_KIT_TRACE`. The labels that ran, as a sorted list, say which definition won
+ * where two could match.
+ */
+export interface ConformanceProject {
+  /** `group/case`, for example `scope/scoped-groups`. */
+  readonly name: string;
+  readonly group: ConformanceGroup;
+  readonly summary: string;
+  /** Files by project-relative path with forward slashes. */
+  readonly files: Readonly<Record<string, string>>;
+  /** Environment variables to run with, such as `AUTOMETA_ENVIRONMENT`. */
+  readonly env?: Readonly<Record<string, string>>;
+  readonly expect: {
+    readonly model: ExpectedModel;
+    /** What the host must report for each scenario, sorted by file then title. */
+    readonly scenarios: readonly ExpectedScenario[];
+    /** The labels the handlers must trace, sorted, repeats kept. */
+    readonly trace: readonly string[];
+  };
+  /**
+   * Hosts known to disagree with `expect`, with the reason. A known failure is shown as such in the
+   * parity table and does not fail CI; an unexpected pass of a known case does, so the entry is
+   * removed when the phase that fixes it lands.
+   */
+  readonly known?: Readonly<Partial<Record<HostName, string>>>;
+}
+
+/** What a host reported after running a project. */
+export interface HostRun {
+  readonly scenarios: readonly ExpectedScenario[];
+  /** Every label the handlers traced, in any order. */
+  readonly trace: readonly string[];
+}
+
+/** One cell of the parity table. */
+export interface ParityCell {
+  readonly project: string;
+  readonly host: HostName;
+  /** How the host was driven: with a manifest, without one, or through the legacy path. */
+  readonly mode: string;
+  readonly outcome: "pass" | "fail" | "known" | "n/a";
+  /** The problems found, or the known reason. */
+  readonly detail?: readonly string[];
+}
