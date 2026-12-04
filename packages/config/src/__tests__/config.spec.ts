@@ -555,4 +555,22 @@ describe("defineConfig", () => {
     const defaultResolved = config.resolve({ environment: "default" });
     expect(defaultResolved.config.reporting?.hierarchical?.bufferOutput).toBe(true);
   });
+  it("merges logging.groupSteps alongside logging.http", () => {
+    const config = defineConfig({
+      default: {
+        ...createDefaultConfig(),
+        logging: { http: true, groupSteps: false },
+      },
+      environments: {
+        ci: { logging: { groupSteps: true } },
+      },
+      environment: (env) => env.byLiteral("ci"),
+    });
+
+    const ci = config.resolve();
+    expect(ci.config.logging).toEqual({ http: true, groupSteps: true });
+
+    const base = config.resolve({ environment: "default" });
+    expect(base.config.logging?.groupSteps).toBe(false);
+  });
 });

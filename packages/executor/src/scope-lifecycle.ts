@@ -170,6 +170,8 @@ export interface ScenarioRunContext<World> {
   readonly beforeStepHooks: readonly ResolvedHook<World>[];
   readonly afterStepHooks: readonly ResolvedHook<World>[];
   readonly events?: ScenarioEventContext;
+  /** When true, each step's console output is wrapped in `console.group`. */
+  readonly groupStepLogging?: boolean;
   invokeHooks: HookInvoker<World>;
 }
 
@@ -250,7 +252,10 @@ export class ScopeLifecycle<World> {
     execution: ScenarioExecution<World>,
     hooks: HookCollection<World>,
     runner: (world: World, context: ScenarioRunContext<World>) => Promise<void>,
-    options: { readonly events?: ScenarioEventContext } = {}
+    options: {
+      readonly events?: ScenarioEventContext;
+      readonly groupStepLogging?: boolean;
+    } = {}
   ): Promise<void> {
     const parentWorld = await this.resolveParentWorldForScenario(execution);
     const world = await this.adapter.createWorld(execution.scope, parentWorld);
@@ -263,6 +268,7 @@ export class ScopeLifecycle<World> {
       beforeStepHooks: hooks.beforeStep,
       afterStepHooks: hooks.afterStep,
       ...(options.events ? { events: options.events } : {}),
+      ...(options.groupStepLogging ? { groupStepLogging: true } : {}),
       invokeHooks,
     };
 

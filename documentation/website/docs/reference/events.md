@@ -63,6 +63,60 @@ Autometa emits these event types:
 
 All events are delivered as an `EventEnvelope` with a monotonically increasing `sequence` field.
 
+## Step and scenario payloads
+
+The executor attaches typed `metadata` to step and scenario events. Listener handlers registered with `registerTestListener` receive these types, so no casts are needed. Every key is optional in the type (other producers and custom keys stay valid), but the executor always sets the keys listed below.
+
+### Step events
+
+| Key | Event | Description |
+| --- | --- | --- |
+| `index` | started, completed | Zero-based index of the step within the scenario. |
+| `args` | started, completed | Arguments resolved from the step expression (after parameter-type transforms), exactly as passed to the handler. `[]` for steps without parameters and for skipped steps. |
+| `status` | completed | `"passed"`, `"failed"` or `"skipped"`. |
+| `durationMs` | completed | Time spent in the step handler in milliseconds. Before/after step hooks are not included. `0` for skipped steps. |
+| `error` | completed | The thrown error. Only present when `status` is `"failed"`. |
+
+If the step text does not match its definition, `step.started` is still emitted (with `args: []`) followed by a failed `step.completed` carrying the error.
+
+When a step fails, or goes pending, the remaining steps of the scenario never run. Each of them still receives a `step.started` / `step.completed` pair, with `status: "skipped"`, `durationMs: 0` and `args: []`. These events are emitted after the `step.completed` of the step that caused them.
+
+```ts
+registerTestListener({
+  onStepCompleted({ event }) {
+    const { status, durationMs, args, error } = event.metadata ?? {};
+    report(event.step.text, status, durationMs, args, error);
+  },
+});
+```
+
+### Scenario events
+
+`scenario.completed`, `example.completed` and `status.changed` carry:
+
+| Key | Description |
+| --- | --- |
+| `status` | `"passed"`, `"failed"`, `"skipped"` or `"pending"`. |
+| `durationMs` | Wall-clock duration of the scenario, hooks included. |
+| `error` | The error that failed the scenario. Only present on failure. |
+| `result` | The raw execution result. Kept for backwards compatibility. |
+
+## Step-grouped console output
+
+Set `logging.groupSteps` to wrap every step in `console.group` so anything logged by a step handler is indented under the step's keyword and text:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    logging: { groupSteps: true },
+  },
+});
+```
+
+The group is opened immediately before the step handler runs and closed afterwards, including when the step fails. Hooks run outside the group. The option is off by default.
+
 ## Dependency injection in listeners
 
 Event handlers receive a `resolve` function that provides access to the DI container. This allows listeners to use shared services without manual wiring.
@@ -86,7 +140,7 @@ registerTestListener({
 
   onStepCompleted({ event, resolve }) {
     const metrics = resolve(MetricsToken);
-    metrics.timing("step.duration", event.metadata?.duration ?? 0);
+    metrics.timing("step.duration", event.metadata?.durationMs ?? 0);
   },
 
   onError({ event, resolve }) {

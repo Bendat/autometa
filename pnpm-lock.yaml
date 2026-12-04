@@ -161,15 +161,33 @@ importers:
 
   examples/events-di-tags:
     dependencies:
+      '@autometa/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@autometa/cucumber-expressions':
+        specifier: workspace:*
+        version: link:../../packages/cucumber-expressions
       '@autometa/events':
         specifier: workspace:*
         version: link:../../packages/events
+      '@autometa/executor':
+        specifier: workspace:*
+        version: link:../../packages/executor
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../../packages/gherkin
       '@autometa/injection':
         specifier: workspace:*
         version: link:../../packages/injection
+      '@autometa/runner':
+        specifier: workspace:*
+        version: link:../../packages/runner
+      '@autometa/vitest-executor':
+        specifier: workspace:*
+        version: link:../../packages/vitest-executor
+      '@autometa/vitest-plugins':
+        specifier: workspace:*
+        version: link:../../packages/vitest-plugins
     devDependencies:
       '@types/node':
         specifier: 18.19.24
@@ -180,6 +198,12 @@ importers:
       typescript:
         specifier: 5.4.5
         version: 5.4.5
+      vite:
+        specifier: ^5.0.0
+        version: 5.1.6(@types/node@18.19.24)(terser@5.16.6)
+      vitest:
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
 
   examples/hook-semantics:
     dependencies:

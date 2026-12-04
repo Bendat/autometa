@@ -4,14 +4,17 @@ import type {
   BackgroundLifecycleEvent,
   ErrorEvent,
   EventEnvelope,
-  ExampleLifecycleEvent,
+  ExampleCompletedEvent,
+  ExampleStartedEvent,
   FeatureLifecycleEvent,
   HookEvent,
   RuleLifecycleEvent,
-  ScenarioLifecycleEvent,
+  ScenarioCompletedEvent,
+  ScenarioStartedEvent,
   ScenarioOutlineLifecycleEvent,
   StatusEvent,
-  StepEvent,
+  StepCompletedEvent,
+  StepStartedEvent,
   TestEvent,
 } from "./types.js";
 
@@ -21,20 +24,20 @@ export interface TestListener {
   onFeatureCompleted?(envelope: EventEnvelope<FeatureLifecycleEvent>): void | Promise<void>;
   onRuleStarted?(envelope: EventEnvelope<RuleLifecycleEvent>): void | Promise<void>;
   onRuleCompleted?(envelope: EventEnvelope<RuleLifecycleEvent>): void | Promise<void>;
-  onScenarioStarted?(envelope: EventEnvelope<ScenarioLifecycleEvent>): void | Promise<void>;
-  onScenarioCompleted?(envelope: EventEnvelope<ScenarioLifecycleEvent>): void | Promise<void>;
+  onScenarioStarted?(envelope: EventEnvelope<ScenarioStartedEvent>): void | Promise<void>;
+  onScenarioCompleted?(envelope: EventEnvelope<ScenarioCompletedEvent>): void | Promise<void>;
   onScenarioOutlineStarted?(
     envelope: EventEnvelope<ScenarioOutlineLifecycleEvent>
   ): void | Promise<void>;
   onScenarioOutlineCompleted?(
     envelope: EventEnvelope<ScenarioOutlineLifecycleEvent>
   ): void | Promise<void>;
-  onExampleStarted?(envelope: EventEnvelope<ExampleLifecycleEvent>): void | Promise<void>;
-  onExampleCompleted?(envelope: EventEnvelope<ExampleLifecycleEvent>): void | Promise<void>;
+  onExampleStarted?(envelope: EventEnvelope<ExampleStartedEvent>): void | Promise<void>;
+  onExampleCompleted?(envelope: EventEnvelope<ExampleCompletedEvent>): void | Promise<void>;
   onBackgroundStarted?(envelope: EventEnvelope<BackgroundLifecycleEvent>): void | Promise<void>;
   onBackgroundCompleted?(envelope: EventEnvelope<BackgroundLifecycleEvent>): void | Promise<void>;
-  onStepStarted?(envelope: EventEnvelope<StepEvent>): void | Promise<void>;
-  onStepCompleted?(envelope: EventEnvelope<StepEvent>): void | Promise<void>;
+  onStepStarted?(envelope: EventEnvelope<StepStartedEvent>): void | Promise<void>;
+  onStepCompleted?(envelope: EventEnvelope<StepCompletedEvent>): void | Promise<void>;
   onHookStarted?(envelope: EventEnvelope<HookEvent>): void | Promise<void>;
   onHookCompleted?(envelope: EventEnvelope<HookEvent>): void | Promise<void>;
   onStatusChanged?(envelope: EventEnvelope<StatusEvent>): void | Promise<void>;
@@ -72,8 +75,8 @@ export function registerTestListener(
   subscribe<FeatureLifecycleEvent>("feature.completed", listener.onFeatureCompleted);
   subscribe<RuleLifecycleEvent>("rule.started", listener.onRuleStarted);
   subscribe<RuleLifecycleEvent>("rule.completed", listener.onRuleCompleted);
-  subscribe<ScenarioLifecycleEvent>("scenario.started", listener.onScenarioStarted);
-  subscribe<ScenarioLifecycleEvent>("scenario.completed", listener.onScenarioCompleted);
+  subscribe<ScenarioStartedEvent>("scenario.started", listener.onScenarioStarted);
+  subscribe<ScenarioCompletedEvent>("scenario.completed", listener.onScenarioCompleted);
   subscribe<ScenarioOutlineLifecycleEvent>(
     "scenarioOutline.started",
     listener.onScenarioOutlineStarted
@@ -82,12 +85,12 @@ export function registerTestListener(
     "scenarioOutline.completed",
     listener.onScenarioOutlineCompleted
   );
-  subscribe<ExampleLifecycleEvent>("example.started", listener.onExampleStarted);
-  subscribe<ExampleLifecycleEvent>("example.completed", listener.onExampleCompleted);
+  subscribe<ExampleStartedEvent>("example.started", listener.onExampleStarted);
+  subscribe<ExampleCompletedEvent>("example.completed", listener.onExampleCompleted);
   subscribe<BackgroundLifecycleEvent>("background.started", listener.onBackgroundStarted);
   subscribe<BackgroundLifecycleEvent>("background.completed", listener.onBackgroundCompleted);
-  subscribe<StepEvent>("step.started", listener.onStepStarted);
-  subscribe<StepEvent>("step.completed", listener.onStepCompleted);
+  subscribe<StepStartedEvent>("step.started", listener.onStepStarted);
+  subscribe<StepCompletedEvent>("step.completed", listener.onStepCompleted);
   subscribe<HookEvent>("hook.started", listener.onHookStarted);
   subscribe<HookEvent>("hook.completed", listener.onHookCompleted);
   subscribe<StatusEvent>("status.changed", listener.onStatusChanged);
