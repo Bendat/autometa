@@ -3,6 +3,12 @@ export { HorizontalTable } from "./horizontal-table";
 export { VerticalTable } from "./vertical-table";
 export { MatrixTable } from "./matrix-table";
 export { createTable, type TableInstance } from "./create-table";
+export {
+  DataTable,
+  createDataTable,
+  type DataTableInstanceOptions,
+  type DataTableOptions,
+} from "./data-table";
 export type {
   TableShape,
   TableValue,
