@@ -15,7 +15,14 @@ import { requirePickle } from "./events";
  */
 export const SKIPPED_EVENTS_FAILED_CODE = "AUTOMETA_SKIPPED_EVENTS_FAILED";
 
-export type SlotState = "run" | "pending" | "skipped";
+/**
+ * - `run`: the scenario will run.
+ * - `skipped`: the executor skips it and reports it (see `ScenarioEventMetadata.reason`).
+ * - `pending`: pending in the plan; the host reports it as todo and nothing is emitted.
+ * - `unfocused`: it would run, but another scenario or suite of the feature is focused
+ *   (`.only`), so the host skips it. Not reported, and it cannot report anything.
+ */
+export type SlotState = "run" | "pending" | "skipped" | "unfocused";
 
 /**
  * One scenario or outline example of a feature, in the order the host runner
@@ -209,9 +216,9 @@ export class SkipPlan<World> {
     const { execution, reason } = slot;
     const emitter = getEventEmitter();
     const pickle = requirePickle(this.feature, execution.gherkin.id);
-    execution.markSkipped(reason);
+    // The execution's own result stays "pending" (never run): reporting must not change the plan.
     const metadata: ScenarioEventMetadata = {
-      result: execution.result,
+      result: { status: "skipped", ...(reason !== undefined ? { reason } : {}) },
       status: "skipped",
       ...(reason !== undefined ? { reason } : {}),
       durationMs: 0,
