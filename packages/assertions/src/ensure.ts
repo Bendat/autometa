@@ -33,7 +33,14 @@ import { assertTableMatches } from "./matchers/table";
 import { assertToBeTypeOf } from "./matchers/type-of";
 import type { DeepPartialExpected } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
-import { all, hardSink, softSink } from "./soft/scope";
+import { all, hardSink, softSink, type FailureSink } from "./soft/scope";
+import {
+  createEventuallyChain,
+  type EventuallyHost,
+  type EventuallyOptions,
+} from "./async/eventually";
+import { createResolvesView, NOT_ASYNC_MATCHERS } from "./async/resolves";
+import { trackAsync } from "./async/tracking";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
 
 export interface EnsureOptions {
@@ -145,6 +152,84 @@ export interface EnsureRejectsInternal<T, Negated extends boolean, Soft extends 
     matcher: Ctor
   ): Promise<Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>>;
 }
+
+/**
+ * The matchers of a chain that `resolves` and `ensure.eventually` offer, each returning a
+ * promise of the chain. Navigation (`map`, `prop`, `each`, ...) and `tap` stay on the
+ * synchronous chain: await the value first, then walk it.
+ */
+type AsyncMatcherName = Exclude<
+  keyof ChainMethods<unknown, false, false>,
+  "not" | "tap" | "map" | "each" | "pluck" | "prop" | "rejects" | "resolves"
+>;
+
+type AsyncOf<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<R> : never;
+
+/**
+ * Matchers with their own type parameters or overloads: written out, so that what they prove
+ * still narrows (`infer` would erase the type parameters and keep only the last overload).
+ */
+interface GenericAsyncMatchers<T, Negated extends boolean, Soft extends boolean> {
+  toBeTypeOf<Expected extends EnsureTypeOf>(
+    expected: Expected
+  ): Promise<Next<T, Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated, Soft>>;
+  toEqual<Expected = unknown>(expected: Expected): Promise<ChainOf<T, Negated, Soft>>;
+  toStrictEqual<Expected = unknown>(expected: Expected): Promise<ChainOf<T, Negated, Soft>>;
+  toBeObjectContaining<Shape extends Record<PropertyKey, unknown>>(
+    shape: Shape
+  ): Promise<ChainOf<T, Negated, Soft>>;
+  toMatchObject<Expected extends object>(expected: Expected): Promise<ChainOf<T, Negated, Soft>>;
+  toBeInstanceOf(
+    ctor: ArrayConstructor
+  ): Promise<Next<T, Negated extends true ? T : NarrowToArray<T>, Negated, Soft>>;
+  toBeInstanceOf<Ctor extends abstract new (...args: never[]) => unknown>(
+    ctor: Ctor
+  ): Promise<Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>>;
+  toThrow(
+    matcher?: Error | string | RegExp
+  ): Promise<Next<T, Negated extends true ? T : unknown, Negated, Soft>>;
+  toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
+    matcher: Ctor
+  ): Promise<Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>>;
+}
+
+/** Every matcher of a chain over `T`, awaited: the matchers `resolves` and `eventually` share. */
+export type AsyncMatchers<T, Negated extends boolean, Soft extends boolean> = Omit<
+  { [K in AsyncMatcherName]: AsyncOf<ChainMethods<T, Negated, Soft>[K]> },
+  keyof GenericAsyncMatchers<T, Negated, Soft>
+> &
+  GenericAsyncMatchers<T, Negated, Soft>;
+
+type ResolvedValue<T> = T extends (...args: never[]) => infer R ? Awaited<R> : Awaited<T>;
+
+/**
+ * `ensure(promise).resolves`: awaits the promise, then checks its value with any matcher. A
+ * promise that rejects fails the check, with or without `.not`.
+ */
+export type ResolvesChain<V, Negated extends boolean, Soft extends boolean = false> = AsyncMatchers<
+  V,
+  Negated,
+  Soft
+> & { readonly not: ResolvesChain<V, Toggle<Negated>, Soft> };
+
+type ResolvesOf<T, Negated extends boolean, Soft extends boolean> = unknown extends T
+  ? ResolvesChain<unknown, Negated, Soft>
+  : [T] extends [PromiseLike<unknown> | ((...args: never[]) => unknown)]
+    ? ResolvesChain<ResolvedValue<T>, Negated, Soft>
+    : "resolves needs a promise, or a function returning one, as the subject";
+
+/**
+ * What `ensure.eventually(producer, options)` returns: every matcher, retried until it passes.
+ * A failure is collected by `ensure.soft.eventually` and by an enclosing `ensure.all`. Like a
+ * soft chain it has no `.value`.
+ */
+export type EventuallyChain<T, Negated extends boolean = false> = AsyncMatchers<
+  T,
+  Negated,
+  true
+> & { readonly not: EventuallyChain<T, Toggle<Negated>> };
+
+export type EventuallyProducer<T> = () => T | PromiseLike<T>;
 
 type ChainOf<T, Negated extends boolean, Soft extends boolean> = Soft extends true
   ? SoftChainInternal<T, Negated>
@@ -276,8 +361,14 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
   toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
     matcher: Ctor
   ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
-  /** Async throw assertions for promises (or functions returning promises). */
+  /** Async throw assertions for promises (or functions returning promises). Await the result. */
   readonly rejects: EnsureRejectsInternal<T, Negated, Soft>;
+  /**
+   * Awaits a promise (or a function returning one), then checks what it resolved to with any
+   * matcher: `await ensure(promise).resolves.toEqual(value)`. A promise that rejects fails the
+   * check. Await the result: inside a step, one that is not awaited fails the step (`AM5001`).
+   */
+  readonly resolves: ResolvesOf<T, Negated, Soft>;
   toBeArrayContaining(expected: readonly unknown[]): Next<
     T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
@@ -353,7 +444,25 @@ export interface EnsureStatics {
    *
    * Soft chains have no `.value`.
    */
-  soft<T>(subject: T, options?: EnsureOptions): SoftChain<T>;
+  readonly soft: SoftStatics;
+  /**
+   * Retries `producer` until the matcher passes, or the budget is spent:
+   *
+   * ```ts
+   * await ensure.eventually(() => jobs.find(id), { timeout: '30s', interval: '500ms' })
+   *   .toMatchObject({ status: 'completed' });
+   * ```
+   *
+   * - `timeout` and `interval` are milliseconds or strings such as `'500ms'` and `'30s'`;
+   *   `attempts` caps the tries. At least one of `timeout` and `attempts` is required.
+   * - A producer that throws counts as a failed attempt.
+   * - The final failure shows the last value or error, the attempt count and the elapsed time.
+   * - Hard, unless it is inside `ensure.all(...)`, which collects the failure. For a soft
+   *   check use `ensure.soft.eventually(...)`.
+   * - Await it. Inside a step, one that is not awaited fails the step (`AM5001`).
+   * - It has no `.value`.
+   */
+  eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T>;
   /**
    * Block form: every failed assertion inside `callback`, hard `ensure(...)` and soft alike, is
    * collected, and at the end of the block one `EnsureAggregateError` lists them all in order.
@@ -361,6 +470,13 @@ export interface EnsureStatics {
    */
   all<R>(callback: () => Promise<R>): Promise<R>;
   all<R>(callback: () => R): R;
+}
+
+/** `ensure.soft`: callable, with the soft form of `eventually` beside it. */
+export interface SoftStatics {
+  <T>(subject: T, options?: EnsureOptions): SoftChain<T>;
+  /** Like `ensure.eventually`, but a failure is collected into the step (or `ensure.all` block). */
+  eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T>;
 }
 
 export type Ensure = (<T>(value: T, options?: EnsureOptions) => EnsureChain<T>) & EnsureStatics;
@@ -394,7 +510,54 @@ function softCall<T>(subject: T, options: EnsureOptions = {}): SoftChain<T> {
   }) as SoftChain<T>;
 }
 
-export const ensure: Ensure = Object.assign(ensureCall, { soft: softCall, all });
+const hardChainOf = (value: unknown, negated: boolean, label: string | undefined) =>
+  new EnsureChainImpl<unknown, boolean>({
+    value,
+    negated,
+    ...(label !== undefined ? { label } : {}),
+  });
+
+const NON_MATCHERS = new Set([
+  "constructor",
+  "createContext",
+  "rewrap",
+  "buildEachLabel",
+  "fail",
+  ...NOT_ASYNC_MATCHERS,
+]);
+
+/** A name a chain offers as a matcher. Read from the class, so a new matcher is picked up. */
+function isMatcherName(name: string): boolean {
+  if (NON_MATCHERS.has(name)) {
+    return false;
+  }
+  return typeof Object.getOwnPropertyDescriptor(EnsureChainImpl.prototype, name)?.value === "function";
+}
+
+function eventuallyWith(sink: () => FailureSink | undefined) {
+  return function eventually<T>(
+    producer: EventuallyProducer<T>,
+    options: EventuallyOptions
+  ): EventuallyChain<T> {
+    const host: EventuallyHost = {
+      chainOf: hardChainOf,
+      isChain,
+      isMatcher: isMatcherName,
+      sink: sink(),
+    };
+    return createEventuallyChain(producer, options, host) as EventuallyChain<T>;
+  };
+}
+
+const softStatics: SoftStatics = Object.assign(softCall, {
+  eventually: eventuallyWith(softSink),
+});
+
+export const ensure: Ensure = Object.assign(ensureCall, {
+  soft: softStatics,
+  eventually: eventuallyWith(hardSink),
+  all,
+});
 
 class EnsureChainImpl<T, Negated extends boolean>
   implements EnsureChainInternal<T, Negated> {
@@ -772,11 +935,28 @@ class EnsureChainImpl<T, Negated extends boolean>
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const chain = this;
     return {
-      async toThrow(matcher?: ThrowMatcher) {
-        const reason = await assertRejectsToThrow(chain.createContext(), matcher);
-        return chain.state.negated ? chain : chain.rewrap(reason);
+      // A named function, so it can say which function the user called, without `this`.
+      toThrow: function toThrow(matcher?: ThrowMatcher): Promise<unknown> {
+        return trackAsync(
+          "rejects.toThrow",
+          async () => {
+            const reason = await assertRejectsToThrow(chain.createContext(), matcher);
+            return chain.state.negated ? chain : chain.rewrap(reason);
+          },
+          toThrow
+        );
       },
     } as EnsureRejectsInternal<T, Negated>;
+  }
+
+  public get resolves(): ResolvesOf<T, Negated, false> {
+    return createResolvesView({
+      subject: this.state.value,
+      negated: this.state.negated,
+      chainOf: (value, negated) => hardChainOf(value, negated, this.state.label),
+      isMatcher: isMatcherName,
+      fail: (matcher, details) => this.fail(matcher, details),
+    }) as ResolvesOf<T, Negated, false>;
   }
 
   public toBeArrayContaining(

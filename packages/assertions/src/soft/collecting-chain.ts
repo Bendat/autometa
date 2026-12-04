@@ -1,4 +1,6 @@
 import { EnsureError } from "../assertion-error";
+import { resolvedChainAtFailure } from "../async/resolves";
+import { trackAsync } from "../async/tracking";
 import type { FailureSink } from "./scope";
 
 export interface CollectingChainOptions {
@@ -34,6 +36,47 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
     return options.isChain(result) ? wrap(result as object) : result;
   };
 
+  // `rejects` and `resolves`: the hard chain does the awaiting and the matching, this view
+  // turns a failed matcher into a collected failure. The promise it returns is tracked, so a
+  // forgotten `await` fails the step.
+  const asyncView = (kind: "rejects" | "resolves", source: object): object =>
+    new Proxy(
+      {},
+      {
+        get(_target, name) {
+          if (typeof name === "symbol" || name === "then") {
+            return undefined;
+          }
+          if (kind === "resolves" && name === "not") {
+            return asyncView(kind, (source as { not: object }).not);
+          }
+          const method: unknown = Reflect.get(source, name);
+          if (typeof method !== "function") {
+            return undefined;
+          }
+          const call = (...args: unknown[]): Promise<unknown> =>
+            trackAsync(
+              `${kind}.${name}`,
+              async () => {
+                try {
+                  const next = await (method as AnyFunction).apply(source, args);
+                  return settle(next, proxy);
+                } catch (error) {
+                  if (kind === "resolves") {
+                    // Carry on with the resolved value when there was one, else with nothing.
+                    const resolved = resolvedChainAtFailure(error);
+                    return recordOrThrow(error, options.sink, resolved ? wrap(resolved) : dead());
+                  }
+                  return recordOrThrow(error, options.sink, proxy);
+                }
+              },
+              call
+            );
+          return call;
+        },
+      }
+    );
+
   const proxy: object = new Proxy(
     {},
     {
@@ -44,19 +87,8 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
         if (property === "not") {
           return wrap((hard as { not: object }).not);
         }
-        if (property === "rejects") {
-          return {
-            toThrow: async (...args: unknown[]) => {
-              try {
-                const next = await (
-                  hard as { rejects: { toThrow: AnyFunction } }
-                ).rejects.toThrow(...args);
-                return settle(next, proxy);
-              } catch (error) {
-                return recordOrThrow(error, options.sink, proxy);
-              }
-            },
-          };
+        if (property === "rejects" || property === "resolves") {
+          return asyncView(property, (hard as Record<string, object>)[property] as object);
         }
 
         const member: unknown = Reflect.get(hard, property);
@@ -108,7 +140,7 @@ function recordOrThrow<Next>(error: unknown, sink: FailureSink, next: Next): Nex
  * a non-array). The failure that explains it is already recorded, so every further call is a
  * no-op that returns the same chain instead of piling up failures about a missing value.
  */
-function deadChain(): object {
+export function deadChain(): object {
   const self: object = new Proxy(
     {},
     {
@@ -119,8 +151,11 @@ function deadChain(): object {
         if (property === "not") {
           return self;
         }
-        if (property === "rejects") {
-          return new Proxy({}, { get: () => async () => self });
+        if (property === "rejects" || property === "resolves") {
+          return new Proxy(
+            {},
+            { get: (_view, name) => (name === "then" ? undefined : name === "not" ? self : async () => self) }
+          );
         }
         return () => self;
       },

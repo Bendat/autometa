@@ -194,6 +194,31 @@ describe("HTTP.poll", () => {
     expect(waits.every((ms) => ms <= 40)).toBe(true);
   });
 
+  it("reads string durations for the timeout and the interval", async () => {
+    const waits: number[] = [];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      fn();
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout);
+
+    const transport = scriptedTransport([
+      { data: { status: "running" } },
+      { data: { status: "completed" } },
+    ]);
+    const client = HTTP.create({ transport }).url("https://example.com");
+    await client.poll<Job>({
+      until: (res) => res.data.status === "completed",
+      interval: "250ms",
+      timeout: "30s",
+    });
+    expect(waits).toEqual([250]);
+
+    await expect(
+      client.poll({ until: () => true, timeout: "30 seconds" as never })
+    ).rejects.toThrow(/HTTP.poll `timeout` "30 seconds" is not a duration/);
+  });
+
   it("requires a timeout or attempts budget", async () => {
     const client = HTTP.create({ transport: scriptedTransport([{ data: {} }]) }).url(
       "https://example.com"

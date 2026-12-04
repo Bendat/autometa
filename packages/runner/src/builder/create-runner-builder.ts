@@ -1580,8 +1580,9 @@ function createImplicitEnsureProxy<World, Facets extends Record<string, unknown>
 				const facade = factory(world);
 				return Reflect.get(facade, prop, receiver);
 			}
-			// ensure.soft / ensure.all do not depend on the world: they also work outside a step.
-			if (prop === "soft" || prop === "all") {
+			// ensure.soft / ensure.all / ensure.eventually do not depend on the world: they
+			// also work outside a step.
+			if (prop === "soft" || prop === "all" || prop === "eventually") {
 				return Reflect.get(baseEnsure, prop);
 			}
 			return Reflect.get(target, prop, receiver);

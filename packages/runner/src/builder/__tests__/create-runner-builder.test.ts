@@ -358,6 +358,25 @@ describe("createRunnerBuilder", () => {
 		).toThrow("2 assertions failed");
 	});
 
+	it("exposes ensure.eventually and ensure.soft.eventually on the steps surface", async () => {
+		const { ensure } = createRunnerBuilder<BaseWorld>().steps();
+		let calls = 0;
+		const produce = () => ++calls;
+
+		await ensure.eventually(produce, { timeout: "1s", interval: "1ms" }).toBeGreaterThanOrEqual(3);
+		expect(calls).toBe(3);
+
+		// Outside a step there is no scope to collect into: the soft form throws like a hard one.
+		await expect(
+			ensure.soft.eventually(() => 1, { attempts: 1 }).toBe(2)
+		).rejects.toThrow("ensure.eventually: toBe did not pass after 1 attempt");
+
+		// The world-bound facade has it too.
+		const bound = ensure({ value: 1 });
+		await bound.eventually(() => "done", { attempts: 1 }).toBe("done");
+		await bound.soft.eventually(() => "done", { attempts: 1 }).toBe("done");
+	});
+
 	it("extendWorld composes base + extension (extension wins)", async () => {
 		interface Base extends BaseWorld {
 			readonly baseOnly: string;

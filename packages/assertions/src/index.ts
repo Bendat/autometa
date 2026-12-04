@@ -13,7 +13,33 @@ export {
   type EnsureTapContext,
   type SoftChain,
   type SoftNegatedChain,
+  type SoftStatics,
+  type AsyncMatchers,
+  type ResolvesChain,
+  type EventuallyChain,
+  type EventuallyProducer,
 } from "./ensure";
+export {
+  EventuallyError,
+  type EventuallyOptions,
+} from "./async/eventually";
+export {
+  UnawaitedAssertionError,
+  UNAWAITED_ASSERTION_CODE,
+  type UnawaitedAssertion,
+} from "./async/tracking";
+export {
+  pollUntil,
+  toMilliseconds,
+  type Duration,
+  type DurationUnit,
+  type PollBudget,
+  type PollContext,
+  type PollOptions,
+  type PollResult,
+  type PollStopReason,
+  type PollVerdict,
+} from "./poll";
 export {
   is,
   type AnyInstance,

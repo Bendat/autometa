@@ -248,8 +248,8 @@ const job = await http
 	.route("jobs", jobId)
 	.poll<{ status: "running" | "completed" | "failed" }>({
 		until: (response) => response.data.status !== "running",
-		interval: 500, // fixed wait between requests, in ms (default 1000)
-		timeout: 30_000, // overall budget in ms
+		interval: 500, // fixed wait between requests, in ms (default 1000); '500ms' works too
+		timeout: 30_000, // overall budget in ms; '30s' works too
 		// attempts: 20,  // and/or a maximum number of requests
 	});
 ```
@@ -262,11 +262,15 @@ const job = await http
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `until` | `(response: HTTPResponse<T>, context: { attempt, elapsedMs }) => boolean \| Promise<boolean>` | (required) | Called with every response. Return `true` to stop polling and resolve with that response. Throw to stop polling with your own error. |
-| `interval` | `number \| (attempt: number) => number` | `1000` | Wait in ms between requests. Never multiplied: there is no backoff. A function receives the 1-based attempt that was just evaluated. |
-| `timeout` | `number` | none | Overall time budget in ms. |
+| `interval` | `Duration \| (attempt: number) => Duration` | `1000` | Wait between requests: milliseconds, or a string such as `'500ms'`. Never multiplied: there is no backoff. A function receives the 1-based attempt that was just evaluated. |
+| `timeout` | `Duration` | none | Overall time budget: milliseconds, or a string such as `'30s'`, `'2m'`. |
 | `attempts` | `number` | none | Maximum number of requests (an integer of at least 1). |
 | `method` | `HTTPMethod` | `"GET"` | The HTTP method to poll with. |
 | `requestOptions` | `HTTPAdditionalOptions` | none | Extra transport options for each request. |
+
+A `Duration` is milliseconds as a number, or a string with a unit (`'500ms'`, `'30s'`, `'2m'`, `'1h'`). `poll` runs on
+the same retry loop as [`ensure.eventually`](./assertions.md#ensureeventually), which waits for any value rather than
+for a response; see [how the two relate](./assertions.md#how-this-relates-to-httppoll).
 
 At least one of `timeout` or `attempts` is required, so a poll can never run forever. Calling `poll` without either
 throws `HTTP.poll requires at least one of \`timeout\` or \`attempts\` so that polling cannot run forever` before any

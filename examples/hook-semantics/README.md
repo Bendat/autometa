@@ -35,6 +35,14 @@ It needs no API or network access.
 | An error that is not an assertion (a precondition) is listed last | `soft-assertions.feature`: "A precondition error in the step is listed after the soft failures" | |
 | `ensure.all(() => ...)` collects hard assertions and throws one aggregated error at the end of the block | `soft-assertions.feature`: "A block of hard assertions inside ensure.all is collected and reported once" | |
 | Matcher values (`is.*`) print readably, and a matched one is not a difference in the diff | `soft-assertions.feature`: "Matcher values stand in for the parts of the order that vary", "A failed matcher value prints readably in the step failure" | |
+| `ensure.eventually` retries a producer until the matcher passes, here a job that completes on its 3rd check | `async-assertions.feature`: "A repair job that completes after a few checks passes eventually" | `src/async-assertions.steps.ts` |
+| A producer that throws counts as a failed attempt | `async-assertions.feature`: "A status check that fails now and then does not fail the step" | |
+| `ensure(promise).resolves` checks a resolved value with any matcher, with `.not` | `async-assertions.feature`: "What a promise resolves to is checked with the usual matchers" | |
+| A timed-out `eventually` shows the last value, the attempt count and the elapsed time | `async-assertions.feature`: "A repair job that never completes fails with its last status and the attempt count", "A status check that keeps failing is reported with its last error" | |
+| `ensure.soft.eventually` failures are collected with the step's other soft checks | `async-assertions.feature`: "A soft eventually failure is collected with the other soft checks" | |
+| A promise that rejects fails `resolves` | `async-assertions.feature`: "A promise that rejects fails resolves and names the rejection" | |
+| An async assertion that is not awaited fails the step with `AM5001`, naming the matcher and the line | `async-assertions.feature`: "A forgotten await fails the step, naming the matcher and the line", "A forgotten resolves is caught even when the check would have failed" | |
+| A check that is awaited and whose failure the step handles is not flagged | `async-assertions.feature`: "A rejection that the step handles is not a forgotten await" | |
 
 Scenarios tagged `@expected-failure` fail on purpose. Running the features
 directly (`pnpm run features`) shows them as failures; the integration test
@@ -138,6 +146,51 @@ not an assertion (a precondition such as an HTTP status check) also ends the
 step; both are listed after the soft failures that came before them. Use
 `ensure.all(() => { ... })` to collect a block of ordinary `ensure(...)`
 assertions the same way.
+
+## Async assertions: wait for the system, and never forget an await
+
+`ensure.eventually(producer, { timeout, interval })` runs the producer again
+until the matcher passes. Here a step waits for a repair job to complete, with
+no sleep. The producer returns the job, so the matcher compares the job's own
+fields.
+
+```ts
+Then(
+  "the repair job eventually completes within {int} milliseconds",
+  async (timeout: number, world) => {
+    const service = serviceOf(world.scenario);
+    await ensure
+      .eventually(() => service.status(), { timeout, interval: 20 })
+      .toMatchObject({ status: "completed" });
+  }
+);
+```
+
+A producer that throws counts as a failed attempt. When the time is up, the step
+fails with the last value (or error), the attempt count and the elapsed time:
+
+```text
+ensure.eventually: toMatchObject did not pass after 12 attempts over 251ms (the 250ms timeout was reached)
+
+Last value: { id: 'job-1', status: 'running', totals: { chunks: 4 } }
+
+The matcher failed on it with:
+  ...
+
+Matcher: eventually.toMatchObject
+```
+
+`ensure(promise).resolves` checks what a promise resolved to, and
+`ensure.soft.eventually(...)` collects its failure like any soft check.
+
+An async assertion must be awaited. One that is not can never fail the step, so
+the runner fails the step when it ends, naming the matcher and the line:
+
+```text
+AM5001: un-awaited assertion 'eventually.toMatchObject' at src/async-assertions.steps.ts:135
+  it had not finished when the step ended
+An async assertion can only fail the step when it is awaited: add `await` before it (or return it from the step).
+```
 
 ## How the integration test works
 
