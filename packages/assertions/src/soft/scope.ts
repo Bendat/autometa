@@ -1,0 +1,237 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { EnsureError } from "../assertion-error";
+import {
+  EnsureAggregateError,
+  pendingFailuresOf,
+  toPendingFailure,
+  type PendingSoftFailure,
+  type SoftFailure,
+} from "./failures";
+
+/**
+ * Where a collecting chain sends the failures it catches.
+ */
+export interface FailureSink {
+  /**
+   * Takes ownership of `error`. A sink that cannot hold it (its scope already ended,
+   * or there is no scope) throws it instead, so a failure is never dropped.
+   */
+  record(error: EnsureError): void;
+}
+
+/** A sink for code that runs outside every scope: the failure is simply thrown. */
+export const HARD_SINK: FailureSink = {
+  record(error) {
+    throw error;
+  },
+};
+
+/**
+ * Collects the failures of one scope: an `ensure.all` block or a step.
+ */
+export class Collector implements FailureSink {
+  private readonly entries: SoftFailure[] = [];
+  private open = true;
+
+  public get failures(): readonly SoftFailure[] {
+    return this.entries;
+  }
+
+  public get isOpen(): boolean {
+    return this.open;
+  }
+
+  public close(): void {
+    this.open = false;
+  }
+
+  public record(error: EnsureError): void {
+    if (!this.open) {
+      throw error;
+    }
+    this.add(toPendingFailure(error));
+  }
+
+  public add(failure: PendingSoftFailure): void {
+    this.entries.push({ ...failure, index: this.entries.length });
+  }
+}
+
+interface AllFrame {
+  readonly collector: Collector;
+  readonly parent: AllFrame | undefined;
+}
+
+const ALL_SCOPE_KEY = "__AUTOMETA_ASSERTIONS_ALL_SCOPE__";
+
+type GlobalWithAllScope = typeof globalThis & {
+  [ALL_SCOPE_KEY]?: AsyncLocalStorage<AllFrame>;
+};
+
+function allStorage(): AsyncLocalStorage<AllFrame> {
+  const target = globalThis as GlobalWithAllScope;
+  const existing = target[ALL_SCOPE_KEY];
+  if (existing) {
+    return existing;
+  }
+  const created = new AsyncLocalStorage<AllFrame>();
+  target[ALL_SCOPE_KEY] = created;
+  return created;
+}
+
+/** The innermost `ensure.all` block that is still running, if any. */
+export function currentAllCollector(): Collector | undefined {
+  return openCollectorFrom(allStorage().getStore());
+}
+
+/**
+ * What the executor installs for each step (`@autometa/executor` `runInStepScope`). Declared
+ * here, not imported, so `@autometa/assertions` stays usable on its own: the two packages meet
+ * only at a well-known key on `globalThis`.
+ */
+export interface StepScopeLike {
+  onStepEnd(
+    finalizer: (outcome: { readonly threw: boolean; readonly error?: unknown }) => unknown
+  ): void;
+}
+
+const STEP_SCOPE_KEY = "__AUTOMETA_EXECUTOR_STEP_SCOPE__";
+
+function currentStepScope(): StepScopeLike | undefined {
+  const storage = (globalThis as { [STEP_SCOPE_KEY]?: AsyncLocalStorage<StepScopeLike> })[
+    STEP_SCOPE_KEY
+  ];
+  return storage?.getStore();
+}
+
+const stepCollectors = new WeakMap<StepScopeLike, Collector>();
+
+function currentStepCollector(): Collector | undefined {
+  const scope = currentStepScope();
+  if (!scope) {
+    return undefined;
+  }
+  const existing = stepCollectors.get(scope);
+  if (existing) {
+    return existing.isOpen ? existing : undefined;
+  }
+  const collector = new Collector();
+  stepCollectors.set(scope, collector);
+  scope.onStepEnd((outcome) => {
+    collector.close();
+    if (collector.failures.length === 0) {
+      return undefined;
+    }
+    const failures = [...collector.failures];
+    if (outcome.threw) {
+      for (const failure of pendingFailuresOf(outcome.error)) {
+        failures.push({ ...failure, index: failures.length });
+      }
+    }
+    return new EnsureAggregateError(failures, outcome.threw ? { cause: outcome.error } : {});
+  });
+  return collector;
+}
+
+/**
+ * The sink `ensure.soft(...)` uses: the enclosing `ensure.all` block, else the running
+ * step, else (standalone, no scope at all) a hard sink that throws at once.
+ */
+export function softSink(): FailureSink {
+  return currentAllCollector() ?? currentStepCollector() ?? HARD_SINK;
+}
+
+/**
+ * The sink plain `ensure(...)` uses: only an enclosing `ensure.all` block collects hard
+ * assertions. Steps stay hard by default.
+ */
+export function hardSink(): FailureSink | undefined {
+  return currentAllCollector();
+}
+
+function isThenable(candidate: unknown): candidate is PromiseLike<unknown> {
+  return (
+    (typeof candidate === "object" || typeof candidate === "function") &&
+    candidate !== null &&
+    typeof (candidate as { then?: unknown }).then === "function"
+  );
+}
+
+/**
+ * Block form: runs `callback`, collecting every failed assertion inside it (hard `ensure(...)`
+ * chains as well as `ensure.soft(...)`) instead of stopping at the first. At the end of the
+ * block it throws one `EnsureAggregateError` listing every failure in order. When nothing
+ * failed it returns the callback's value. A callback that returns a promise gives a promise.
+ *
+ * - An error that is not an assertion ends the block at once. With nothing collected it is
+ *   rethrown as is; otherwise it is listed last in the aggregated error (`kind: "error"`).
+ * - Inside another `ensure.all`, a block does not throw: its failures join the outer block's
+ *   list and it returns its value, so the outer block reports everything once.
+ */
+export function all<R>(callback: () => Promise<R>): Promise<R>;
+export function all<R>(callback: () => R): R;
+export function all<R>(callback: () => R | Promise<R>): R | Promise<R> {
+  const storage = allStorage();
+  const parent = storage.getStore();
+  const collector = new Collector();
+  const frame: AllFrame = { collector, parent };
+
+  const finish = (outcome: { threw: false; value: R } | { threw: true; error: unknown }): R => {
+    collector.close();
+    const outer = openCollectorFrom(parent);
+
+    if (!outcome.threw) {
+      const failures = collector.failures;
+      if (failures.length === 0) {
+        return outcome.value;
+      }
+      if (outer) {
+        // Nested in another block: report through it, once, at its end.
+        failures.forEach((failure) => outer.add(failure));
+        return outcome.value;
+      }
+      throw new EnsureAggregateError(failures);
+    }
+
+    const { error } = outcome;
+    const crash = !isAssertionFailure(error);
+    if (outer) {
+      // The thrown error ends this block. Hand over what was collected before it and let the
+      // error propagate: the outer block lists it itself.
+      collector.failures.forEach((failure) => outer.add(failure));
+      throw error;
+    }
+    if (crash && collector.failures.length === 0) {
+      throw error;
+    }
+    pendingFailuresOf(error).forEach((failure) => collector.add(failure));
+    throw new EnsureAggregateError(collector.failures, crash ? { cause: error } : {});
+  };
+
+  let result: R | Promise<R>;
+  try {
+    result = storage.run(frame, callback);
+  } catch (error) {
+    return finish({ threw: true, error });
+  }
+  if (isThenable(result)) {
+    return Promise.resolve(result).then(
+      (value) => finish({ threw: false, value }),
+      (error: unknown) => finish({ threw: true, error })
+    ) as Promise<R>;
+  }
+  return finish({ threw: false, value: result });
+}
+
+function isAssertionFailure(error: unknown): boolean {
+  return error instanceof EnsureError || error instanceof EnsureAggregateError;
+}
+
+function openCollectorFrom(start: AllFrame | undefined): Collector | undefined {
+  let frame = start;
+  while (frame && !frame.collector.isOpen) {
+    frame = frame.parent;
+  }
+  return frame?.collector;
+}
