@@ -31,7 +31,12 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM2xxx` | Discovery, steps and plan-time checks |
 | `AM21xx` | Step resolution and feature placement |
 | `AM22xx` | Scaffolding |
+| `AM23xx` | Step data: declared tables and doc strings |
+| `AM24xx` | Tags and modes |
 | `AM3xxx` | Execution |
+| `AM31xx` | Events and listeners |
+| `AM32xx` | Decorators and DTOs |
+| `AM33xx` | Step data conversion |
 | `AM4xxx` | HTTP |
 | `AM5xxx` | Assertions and test quality |
 | `AM6xxx` | Lint |
@@ -39,7 +44,7 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. Other numbers inside a range are assigned when a diagnostic is added.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added.
 
 ## Exit codes
 
@@ -59,7 +64,7 @@ One table for every command. It documents the intent. The last column says what 
 | `78` | Env unavailable | No |
 | `130` | Interrupted | No. The CLI installs no signal handler of its own. |
 
-Warnings never change the exit code.
+Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`.
 
 ## Code index
 
@@ -78,6 +83,19 @@ Warnings never change the exit code.
 | [`AM2103`](#am2103) | error | not assigned | planned |
 | [`AM2108`](#am2108) | error, warning | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
+| [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
+| [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
+| [`AM2304`](#am2304) | error | `@autometa/gherkin` | emitted |
+| [`AM2305`](#am2305) | error | `@autometa/gherkin` | emitted |
+| [`AM2306`](#am2306) | error | `@autometa/gherkin` | emitted |
+| [`AM2307`](#am2307) | error | `@autometa/gherkin` | emitted |
+| [`AM2308`](#am2308) | error | `@autometa/gherkin` | emitted |
+| [`AM2309`](#am2309) | error | `@autometa/gherkin` | emitted |
+| [`AM2310`](#am2310) | error | `@autometa/gherkin` | emitted |
+| [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
+| [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
+| [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
+| [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 
 ## Descriptive codes
@@ -86,10 +104,11 @@ These codes predate the registry. They are kept as they are in the RC line. The 
 
 | Code | Package | Status | Planned AM code |
 | --- | --- | --- | --- |
-| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | emitted | `AM2301` (plan-time check) |
+| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | emitted | `AM2401` (tags and modes) |
 | [`AUTOMETA_INVALID_DURATION`](#autometa_invalid_duration) | `@autometa/executor` | emitted | `AM1007` (config and manifest) |
-| [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | pending PR 567 | `AM3101` (execution) |
-| [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | pending PR 567 | `AM3102` (execution) |
+| [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
+| [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
+| [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
 | [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
 | [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
 | [An invalid tag expression](#invalid-tag-expression) | `@autometa/executor`, `@autometa/project` | emitted, no code | `AM1206` (selection) |
@@ -366,6 +385,337 @@ src/features/ghost/get-ghost.feature     # config declares no group named "ghost
 
 **Fix.** Implement the step, or delete the scaffold.
 
+## AM23xx: step data (tables and doc strings)
+
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+
+### `AM2301` {#am2301}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2301`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The step declares a table (not optional), and the feature step has none.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:8`; raised at `packages/gherkin/src/step-data/resolve-table.ts:94`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2301: The step declares a table, but this step has none. Put the table under the step in the feature file, or make it optional: tableOf(...).optional()
+```
+
+**Triggered by.**
+
+```ts
+When("I place these orders", handler, { table: tableOf({ drink: "string" }) });
+```
+
+```gherkin
+When I place these orders   # no table under the step
+```
+
+**Fix.** Put the table under the step, or declare it optional with `.optional()`.
+
+### `AM2303` {#am2303}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2303`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A column the step declares has no matching header in the table. Headers match a key as written or in camelCase (`Reports To` reads as `reportsTo`).
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:10`; raised at `packages/gherkin/src/step-data/resolve-table.ts:258`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2303: Column 'shots' is missing: the step declares 'drink', 'size', 'shots', and the table has 'drink', 'size', 'shot'. Did you mean 'shots' for 'shot'?
+```
+
+**Triggered by.**
+
+```ts
+{ table: tableOf({ drink: "string", size: "word", shots: "int" }) }
+```
+
+```gherkin
+| drink | size | shot |
+```
+
+**Fix.** Add or rename the header (the message suggests the likely one), or declare the column optional: `{ type: "int", optional: true }`. Several problems in one table are combined into one error, one line each.
+
+### `AM2304` {#am2304}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2304`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A header matches no column the step declares, and `extraColumns` is `"error"` (the default).
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:12`; raised at `packages/gherkin/src/step-data/resolve-table.ts:275`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2304: Column 'shot' is not one of the columns the step declares ('drink', 'size', 'shots'). Did you mean 'shots'? Declare it, or allow extra columns: tableOf(columns, { extraColumns: "ignore" }).
+```
+
+**Triggered by.**
+
+```gherkin
+| drink | size | shots | shot |
+```
+
+**Fix.** Remove or rename the header, declare the column, or allow extra columns on purpose with `tableOf({ ... }, { extraColumns: "ignore" })`.
+
+### `AM2305` {#am2305}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2305`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A cell does not match its column's parameter type (the whole cell has to match the pattern), or the column's type is not known to the runner.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:14`; raised at `packages/gherkin/src/step-data/resolve-table.ts:359` (unknown type) and `:391` (cell does not match)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2305: Cell 'XL' in column 'size' (row 1) does not match {drinkSize}; a cell is matched as a whole.
+AM2305: Unknown parameter type {drinkSiz} in column 'size': register it with the runner's parameter types.
+```
+
+**Triggered by.**
+
+```ts
+// drinkSize: { pattern: /S|M|L/ }
+{ table: tableOf({ size: "drinkSize" }) }
+```
+
+```gherkin
+| size |
+| XL   |
+```
+
+**Fix.** Fix the cell, widen the parameter type's pattern, or register the type (and fix a misspelt type name in the declaration).
+
+### `AM2306` {#am2306}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2306`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A required typed cell is empty. `int` cannot be empty, and an error is better than `NaN`.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:16`; raised at `packages/gherkin/src/step-data/resolve-table.ts:382`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2306: Cell '' in column 'shots' (row 2) is empty, and the column is required. Fill it in, or declare the column optional: shots: { type: "int", optional: true }
+```
+
+**Triggered by.**
+
+```gherkin
+| drink | shots |
+| latte |       |
+```
+
+**Fix.** Fill the cell, or declare the column optional. An empty `string` or `word` cell is `""`, not an error.
+
+### `AM2307` {#am2307}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2307`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A column schema, or the row schema (`tableOf.schema`), rejects a value. The message names the row and the schema's issues.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:18`; raised at `packages/gherkin/src/step-data/resolve-table.ts:347` (column) and `:491` (row)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2307: Cell '12' in column 'age' (row 1) does not match its schema: <the schema's issues>
+AM2307: Row 2 does not match the row schema: <the schema's issues>
+```
+
+**Triggered by.**
+
+```ts
+{ table: tableOf.schema(z.object({ age: z.coerce.number().min(18) })) }
+```
+
+```gherkin
+| age |
+| 12  |
+```
+
+**Fix.** Correct the data named in the message, or relax the schema.
+
+### `AM2308` {#am2308}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2308`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A table or doc-string schema validates asynchronously. Schemas must validate synchronously.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:20`; raised at `packages/gherkin/src/step-data/resolve-table.ts:340`, `:485`, and `packages/gherkin/src/step-data/doc-string.ts:319`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2308: The row schema is asynchronous; table schemas must validate synchronously.
+```
+
+**Triggered by.**
+
+```ts
+{ table: tableOf.schema(asyncSchema) }   // validate() returns a promise
+```
+
+**Fix.** Use a schema whose `~standard.validate` returns a result, not a promise. Do asynchronous checks in the step.
+
+### `AM2309` {#am2309}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2309`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The step declares a doc string (not optional), and the feature step has none.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:22`; raised at `packages/gherkin/src/step-data/doc-string.ts:272`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2309: The step declares a doc string, but this step has none. Put the doc string under the step in the feature file, or make it optional: docStringOf(...).optional()
+```
+
+**Triggered by.**
+
+```ts
+When("I post this note", handler, { docString: docStringOf() });
+```
+
+```gherkin
+When I post this note   # no """ block
+```
+
+**Fix.** Add the doc string under the step, or declare it `.optional()`.
+
+### `AM2310` {#am2310}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2310`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The doc string's content type (the text after the opening `"""`) differs from the one the step declares.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:24`; raised at `packages/gherkin/src/step-data/doc-string.ts:287`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2310: The step's doc string is "xml", but the step expects "json".
+```
+
+**Triggered by.**
+
+```ts
+{ docString: docStringOf.json() }
+```
+
+````gherkin
+When I post this payload
+  """xml
+  <a/>
+  """
+````
+
+**Fix.** Use the declared content type in the feature, or change the declaration.
+
+### `AM2311` {#am2311}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2311`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The doc string is not valid JSON, or fails its schema.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:26`; raised at `packages/gherkin/src/step-data/doc-string.ts:307` (not JSON) and `:325` (schema)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2311: The step's doc string is not valid JSON: Unexpected token } in JSON at position 12
+```
+
+**Triggered by.**
+
+```ts
+{ docString: docStringOf.json() }
+```
+
+````gherkin
+"""json
+{ "id": 1, }
+"""
+````
+
+**Fix.** Fix the JSON, or the data the schema rejects (the message names the issues).
+
+### `AM2312` {#am2312}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2312`). **Exit code:** 1 (the step fails).
+
+**Meaning.** Two headers read as the same key (for example `first name` and `firstName`).
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:28`; raised at `packages/gherkin/src/step-data/resolve-table.ts:240` and `:465`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2312: Two headers read as the same key ('first name', 'firstName'); rename one, or map them with the headers option.
+```
+
+**Triggered by.**
+
+```gherkin
+| first name | firstName |
+```
+
+**Fix.** Rename one header, or map them with the `headers` option.
+
+## AM33xx: step data conversion
+
+### `AM3301` {#am3301}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM3301`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A parameter type's transformer threw while converting a cell. The message names the cell.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:30`; raised at `packages/gherkin/src/step-data/resolve-table.ts:373`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM3301: Cell 'M' in column 'size' (row 1): the {drinkSize} transformer failed: unsupported size
+```
+
+**Triggered by.**
+
+```ts
+{ name: "drinkSize", pattern: /S|M|L/, transform: () => { throw new Error("unsupported size"); } }
+```
+
+**Fix.** Fix the transformer, or the cell it cannot convert.
+
+### `AM3302` {#am3302}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM3302`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The converter of a registered table or doc-string type (`defineTableType`, a doc-string type) threw. The message names the type and, for tables, the row.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:32`; raised at `packages/gherkin/src/step-data/resolve-table.ts:121`, `:140`, `:157` (tables) and `packages/gherkin/src/step-data/doc-string.ts:342` (doc strings)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM3302: The table type 'strict' failed to convert row 1: at most 3 shots
+```
+
+**Triggered by.**
+
+```ts
+const strict = defineTableType({ name: "strict", row: () => { throw new Error("at most 3 shots"); } });
+```
+
+**Fix.** Fix the converter, or the row it rejects.
+
 ## AM5xxx: assertions and test quality
 
 ### `AM5001` {#am5001}
@@ -396,7 +746,7 @@ Then("the repair is recorded", async () => {
 
 ### `AUTOMETA_DEPRECATED_TAG_*` {#autometa_deprecated_tag}
 
-**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Planned AM code:** `AM2301`.
+**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Planned AM code:** `AM2401`.
 
 **Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The code is `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`, once per tag per process.
 
@@ -446,11 +796,11 @@ The same error comes from a scenario or hook timeout, or from `test.timeout` whe
 
 ### `AUTOMETA_LISTENER_FAILED` {#autometa_listener_failed}
 
-**Status:** pending PR 567. **Severity:** warning (a Node warning, once per listener). **Planned AM code:** `AM3101`.
+**Status:** emitted. **Severity:** warning (a Node warning, once per listener). **Planned AM code:** `AM3101`.
 
 **Meaning.** A test listener threw or rejected while handling an event. The error is isolated: the hook or test that emitted the event does not fail, the other listeners still run, and the failure is also published as an `error` event.
 
-**Emitted by.** `@autometa/events` (in PR 567: `packages/events/src/dispatcher.ts`, `LISTENER_FAILED_WARNING_CODE`). Not on `main` yet.
+**Emitted by.** `@autometa/events` (`packages/events/src/dispatcher.ts:24` for `LISTENER_FAILED_WARNING_CODE`, `:238` for the warning).
 
 **Message.**
 
@@ -472,11 +822,11 @@ registerTestListener({
 
 ### `AUTOMETA_SKIPPED_EVENTS_FAILED` {#autometa_skipped_events_failed}
 
-**Status:** pending PR 567. **Severity:** warning. **Planned AM code:** `AM3102`.
+**Status:** emitted. **Severity:** warning. **Planned AM code:** `AM3102`.
 
 **Meaning.** The events of a feature in which no scenario runs could not be delivered (for example a listener's `strict` error). The feature is skipped as before; only the events are lost.
 
-**Emitted by.** `@autometa/executor` (in PR 567: `packages/executor/src/skipped-events.ts`, `SKIPPED_EVENTS_FAILED_CODE`). Not on `main` yet.
+**Emitted by.** `@autometa/executor` (`packages/executor/src/skipped-events.ts:16` for `SKIPPED_EVENTS_FAILED_CODE`, `:56` for the warning).
 
 **Message.**
 
@@ -487,6 +837,24 @@ registerTestListener({
 **Triggered by.** Skip every scenario of a feature (for example `--tags "@nothing"`) while a `{ strict: true }` listener throws on the feature events.
 
 **Fix.** Fix the listener that threw; the message ends with its error.
+
+### `AUTOMETA_COLLECTION_REPORT_FAILED` {#autometa_collection_report_failed}
+
+**Status:** emitted. **Severity:** warning (a Node warning). **Planned AM code:** `AM3103`.
+
+**Meaning.** The standalone runtime reports each feature while features are collected. A callback registered with `onCollected` rejected or threw. The run continues; the events of that feature may be missing.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/cli-runtime.ts:29` for `COLLECTION_REPORT_FAILED_CODE`, `:40` for the warning). The CLI exports the constant.
+
+**Message.**
+
+```text
+(node:1234) [AUTOMETA_COLLECTION_REPORT_FAILED] Warning: The report of feature "Cart" (features/cart.feature) failed while features were collected: boom. The run continues, but the events of that feature may be missing.
+```
+
+**Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
+
+**Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
 
 ### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
 
