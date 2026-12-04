@@ -163,4 +163,32 @@ describe("runScenarioExecution step scope", () => {
     expect(finalizer).toHaveBeenCalledWith({ threw: false });
     expect(markPassed).toHaveBeenCalledTimes(1);
   });
+
+  it("runs step-end finalizers when a step times out, which stops its polls", async () => {
+    const poll = new AbortController();
+    const finalizer = vi.fn(() => {
+      poll.abort();
+    });
+    const { execution, context, markFailed } = setup([
+      {
+        ...stepDefinition("hangs", () => {
+          tryGetStepScope()?.onStepEnd(finalizer);
+          return new Promise<void>(() => undefined);
+        }),
+        options: { tags: [], mode: "default", timeout: "20ms" },
+      },
+    ]);
+
+    let thrown: unknown;
+    await runScenarioExecution(execution, context).catch((error: unknown) => {
+      thrown = error;
+    });
+
+    expect(finalizer).toHaveBeenCalledWith(
+      expect.objectContaining({ threw: true, error: expect.objectContaining({ name: "ExecutionTimeoutError" }) })
+    );
+    expect(poll.signal.aborted).toBe(true);
+    expect((thrown as Error).message).toMatch(/timed out after 20ms/);
+    expect(markFailed).toHaveBeenCalledTimes(1);
+  });
 });

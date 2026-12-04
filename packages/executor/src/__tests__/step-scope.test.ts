@@ -137,3 +137,58 @@ describe("runInStepScope", () => {
     });
   });
 });
+
+describe("runInStepScope with a timeout", () => {
+  const timeoutError = () => new Error("step timed out");
+
+  it("runs finalizers when the step times out and fails with the timeout error", async () => {
+    const aborted = new AbortController();
+    const finalizer = vi.fn((outcome: { threw: boolean; error?: unknown }) => {
+      aborted.abort();
+      expect(outcome.threw).toBe(true);
+      expect((outcome.error as Error).message).toBe("step timed out");
+    });
+    const failure = runInStepScope(
+      () => {
+        tryGetStepScope()?.onStepEnd(finalizer);
+        return new Promise<void>(() => undefined);
+      },
+      { milliseconds: 10, createError: timeoutError }
+    );
+    await expect(failure).rejects.toThrow("step timed out");
+    expect(finalizer).toHaveBeenCalledTimes(1);
+    expect(aborted.signal.aborted).toBe(true);
+  });
+
+  it("keeps the timeout as the primary error and attaches a finalizer error as its cause", async () => {
+    const collected = new Error("soft failures");
+    const failure = await runInStepScope(
+      () => {
+        tryGetStepScope()?.onStepEnd(() => collected);
+        return new Promise<void>(() => undefined);
+      },
+      { milliseconds: 10, createError: timeoutError }
+    ).catch((error: unknown) => error as Error);
+    expect(failure.message).toBe("step timed out");
+    expect(failure.cause).toBe(collected);
+  });
+
+  it("does not time out a handler that finishes in time, and clears the timer", async () => {
+    await expect(
+      runInStepScope(async () => "ok", { milliseconds: 50, createError: timeoutError })
+    ).resolves.toBe("ok");
+  });
+
+  it("ignores a late rejection from the abandoned handler", async () => {
+    await expect(
+      runInStepScope(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            setTimeout(() => reject(new Error("late")), 30);
+          }),
+        { milliseconds: 5, createError: timeoutError }
+      )
+    ).rejects.toThrow("step timed out");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+});

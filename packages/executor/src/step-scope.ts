@@ -56,13 +56,29 @@ export function tryGetStepScope(): StepScope | undefined {
   return stepScopeStorage.getStore();
 }
 
+/** Optional step time limit for {@link runInStepScope}. */
+export interface StepScopeTimeout {
+  /** Milliseconds the handler may run before the step is abandoned. */
+  readonly milliseconds: number;
+  /** Builds the error the step fails with when the limit is reached. */
+  readonly createError: () => Error;
+}
+
 /**
  * Runs `handler` as one step: it executes inside a fresh {@link StepScope}, and when it
  * ends (returns, throws or rejects) the registered finalizers run. A finalizer that returns
  * an error fails the step with that error. Otherwise the handler's result is returned, or
  * its error rethrown.
+ *
+ * With `timeout`, a handler that outlives the limit is abandoned (it cannot be cancelled) but
+ * the step still ends normally: finalizers run, so polls are aborted and collected failures
+ * are reported. The step then fails with the timeout error as the primary error; an error
+ * from the finalizers is attached to it as its `cause` (unless it already has one).
  */
-export async function runInStepScope<T>(handler: () => T | Promise<T>): Promise<T> {
+export async function runInStepScope<T>(
+  handler: () => T | Promise<T>,
+  timeout?: StepScopeTimeout
+): Promise<T> {
   const finalizers: StepFinalizer[] = [];
   let ended = false;
   const scope: StepScope = {
@@ -76,11 +92,30 @@ export async function runInStepScope<T>(handler: () => T | Promise<T>): Promise<
 
   let outcome: StepOutcome;
   let result: T | undefined;
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    result = await stepScopeStorage.run(scope, handler);
+    const running = (async () => stepScopeStorage.run(scope, handler))();
+    if (timeout === undefined) {
+      result = await running;
+    } else {
+      const limit = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(timeout.createError());
+        }, timeout.milliseconds);
+      });
+      // The abandoned handler may still reject later; that must not be an unhandled rejection.
+      running.catch(() => undefined);
+      result = await Promise.race([running, limit]);
+    }
     outcome = { threw: false };
   } catch (error) {
     outcome = { threw: true, error };
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
   }
   ended = true;
 
@@ -97,6 +132,18 @@ export async function runInStepScope<T>(handler: () => T | Promise<T>): Promise<
     }
   }
 
+  if (timedOut) {
+    const timeoutError = outcome.error;
+    if (
+      failure &&
+      timeoutError instanceof Error &&
+      !("cause" in timeoutError) &&
+      failure.error !== timeoutError
+    ) {
+      (timeoutError as { cause?: unknown }).cause = failure.error;
+    }
+    throw timeoutError;
+  }
   if (failure) {
     throw failure.error;
   }
