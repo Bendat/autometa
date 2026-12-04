@@ -1,4 +1,9 @@
-export { Config, defineConfig } from "./config";
+export {
+  Config,
+  defineConfig,
+  resolveTagFilterOverride,
+  TAG_FILTER_ENV_VARS,
+} from "./config";
 export { EnvironmentSelector } from "./environment-selector";
 export {
   ExecutorConfigSchema,

@@ -124,6 +124,10 @@ export function autometa(): Plugin {
       });
 
       const featureFile = cleanId;
+      // Relative feature path used for diagnostics (dry-run file:line output, pickle uri).
+      const featureUri = normalizeSlashes(
+        isAbsolute(featureFile) ? relative(rootDir, featureFile) : featureFile
+      );
 
       return {
         code: String.raw`
@@ -739,6 +743,9 @@ export function autometa(): Plugin {
 
             const gherkin = ${JSON.stringify(code)};
             const feature = parseGherkin(gherkin);
+            if (!feature.uri) {
+              feature.uri = ${JSON.stringify(featureUri)};
+            }
             const environments = collectStepsEnvironments(stepModules);
             const steps = selectStepsEnvironment(environments, feature);
 

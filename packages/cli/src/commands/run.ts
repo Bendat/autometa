@@ -43,7 +43,16 @@ export interface RunCommandOptions {
    * Only used when mode is not "standalone".
    */
   readonly runnerArgs?: readonly string[];
+  /**
+   * Resolve every step without invoking step handlers or hooks. Undefined and ambiguous steps
+   * are reported with file:line and make the run fail.
+   */
   readonly dryRun?: boolean;
+  /**
+   * Tag expression that overrides `test.tagFilter` from config and the
+   * `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables.
+   */
+  readonly tags?: string;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   readonly reporters?: readonly RuntimeReporter[];
@@ -440,7 +449,14 @@ export function registerRunCommand(program: Command): Command {
       "--cache-dir <dir>",
       "Directory for Autometa CLI cache (defaults to node_modules/.cache/autometa when available)"
     )
-    .option("--dry-run", "Collect scenarios without executing steps")
+    .option(
+      "--dry-run",
+      "Resolve every step without running steps or hooks; reports undefined/ambiguous steps and fails if any are found"
+    )
+    .option(
+      "-t, --tags <expression>",
+      "Tag expression selecting scenarios to run (e.g. \"@smoke and not @slow\"). Overrides test.tagFilter and the AUTOMETA_TAGS / CUCUMBER_FILTER_TAGS environment variables"
+    )
     .option("--watch", "Run in watch mode (vitest/jest only)")
     .option("--verbose", "Show detailed output including runner detection")
     .option("--standalone", "Force standalone runtime instead of native runner")
@@ -465,6 +481,7 @@ export function registerRunCommand(program: Command): Command {
         cacheDir?: string;
         config?: string;
         dryRun?: boolean;
+        tags?: string;
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
@@ -489,6 +506,9 @@ export function registerRunCommand(program: Command): Command {
           ...(split.patterns.length > 0 ? { patterns: split.patterns } : {}),
           ...(split.runnerArgs.length > 0 ? { runnerArgs: split.runnerArgs } : {}),
           ...(typeof flags?.dryRun === "boolean" ? { dryRun: flags.dryRun } : {}),
+          ...(typeof flags?.tags === "string" && flags.tags.trim().length > 0
+            ? { tags: flags.tags.trim() }
+            : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
@@ -703,6 +723,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       : {}),
     ...(options.modules ? { modules: [...options.modules] } : {}),
     ...(options.groups ? { groups: [...options.groups] } : {}),
+    ...(options.tags ? { tags: options.tags } : {}),
   });
   const executorConfig = resolved.config;
 
@@ -718,6 +739,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.patterns ? { patterns: options.patterns } : {}),
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
+      ...(options.tags ? { tags: options.tags } : {}),
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
       ...(options.verbose !== undefined ? { verbose: options.verbose } : {}),
       groups: options.groups,
@@ -864,37 +886,51 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const environmentIndex = indexStepsEnvironments(stepsEnvironments, cwd, groupIndex);
   const hoistedFeatureRootsAbs = inferFeatureRootDirectories(executorConfig.roots.features, cwd);
 
-  for (const featurePath of featureFiles) {
-    const feature = await readFeatureFile(featurePath, cwd);
-    const featureAbsPath = resolvePath(cwd, featurePath);
-    const selectedStepsEnvironment = resolveFeatureStepsEnvironment(
-      featureAbsPath,
-      feature,
-      environmentIndex,
-      groupIndex,
-      executorConfig,
-      hoistedFeatureRootsAbs
-    );
+  // The executor reads AUTOMETA_DRY_RUN while registering feature plans. Scope it to registration
+  // so a standalone dry run does not leak the flag into the caller's process.
+  const previousDryRun = process.env.AUTOMETA_DRY_RUN;
+  if (options.dryRun) {
+    process.env.AUTOMETA_DRY_RUN = "1";
+  }
+  try {
+    for (const featurePath of featureFiles) {
+      const feature = await readFeatureFile(featurePath, cwd);
+      const featureAbsPath = resolvePath(cwd, featurePath);
+      const selectedStepsEnvironment = resolveFeatureStepsEnvironment(
+        featureAbsPath,
+        feature,
+        environmentIndex,
+        groupIndex,
+        executorConfig,
+        hoistedFeatureRootsAbs
+      );
 
-    // Keep legacy compatibility for any code that relies on CucumberRunner.steps().
-    CucumberRunner.setSteps(selectedStepsEnvironment);
+      // Keep legacy compatibility for any code that relies on CucumberRunner.steps().
+      CucumberRunner.setSteps(selectedStepsEnvironment);
 
-    const basePlan = selectedStepsEnvironment.getPlan();
-    const scopePlan = createFeatureScopePlan(feature, basePlan, {
-      featureAbsPath,
-      cwd,
-      config: executorConfig,
-      groupIndex,
-      hoistedFeatureRootsAbs,
-    });
-    const coordinated = selectedStepsEnvironment.coordinateFeature({
-      feature,
-      plan: scopePlan,
-      config: executorConfig,
-      runtime,
-      hookLogger,
-    });
-    coordinated.register(runtime);
+      const basePlan = selectedStepsEnvironment.getPlan();
+      const scopePlan = createFeatureScopePlan(feature, basePlan, {
+        featureAbsPath,
+        cwd,
+        config: executorConfig,
+        groupIndex,
+        hoistedFeatureRootsAbs,
+      });
+      const coordinated = selectedStepsEnvironment.coordinateFeature({
+        feature,
+        plan: scopePlan,
+        config: executorConfig,
+        runtime,
+        hookLogger,
+      });
+      coordinated.register(runtime);
+    }
+  } finally {
+    if (previousDryRun === undefined) {
+      delete process.env.AUTOMETA_DRY_RUN;
+    } else {
+      process.env.AUTOMETA_DRY_RUN = previousDryRun;
+    }
   }
 
   const summary = await execute();

@@ -596,6 +596,54 @@ describe("runFeatures", () => {
     );
   });
 
+  it("forwards tags and dry run to the config loader and the native orchestrator", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: {
+        features: ["features"],
+        steps: ["steps"],
+      },
+    };
+
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+    orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+
+    await runFeatures({ cwd, tags: "@smoke and not @slow", dryRun: true });
+
+    expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {
+      cacheDir,
+      tags: "@smoke and not @slow",
+    });
+    expect(orchestrateMock.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ tags: "@smoke and not @slow", dryRun: true })
+    );
+  });
+
+  it("scopes AUTOMETA_DRY_RUN to feature registration in standalone dry runs", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+    };
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+    expandFilePatternsMock.mockResolvedValue([]);
+
+    delete process.env.AUTOMETA_DRY_RUN;
+    // No feature files are found, so the run throws, but the env flag must not leak.
+    await expect(runFeatures({ cwd, mode: "standalone", dryRun: true })).rejects.toThrowError(
+      "No feature files found"
+    );
+    expect(process.env.AUTOMETA_DRY_RUN).toBeUndefined();
+    expect(createCliRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true }));
+  });
+
   it("configures reporter buffering from executor config", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",

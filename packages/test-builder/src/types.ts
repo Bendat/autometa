@@ -41,6 +41,30 @@ export interface QualifiedPathSegment {
   readonly suffix?: string;
 }
 
+/**
+ * A problem found while resolving Gherkin steps against registered step definitions.
+ */
+export interface StepResolutionIssue {
+  /** "undefined": no definition matched. "ambiguous": more than one definition matched. */
+  readonly kind: "undefined" | "ambiguous";
+  /** Index of the step within `gherkinSteps` (background steps included). */
+  readonly index: number;
+  readonly keyword?: string;
+  readonly text: string;
+  /** Location of the step in the feature file (1-based). */
+  readonly line?: number;
+  readonly column?: number;
+  /** Human readable explanation, including closest-match suggestions when available. */
+  readonly message: string;
+  /** Closest registered expressions (undefined steps only). */
+  readonly suggestions: {
+    readonly sameType: readonly string[];
+    readonly differentType: readonly string[];
+  };
+  /** Competing definitions, with their source location when known (ambiguous steps only). */
+  readonly candidates: readonly string[];
+}
+
 export interface ScenarioExecution<World> {
   readonly id: string;
   readonly type: "scenario" | "example";
@@ -63,6 +87,11 @@ export interface ScenarioExecution<World> {
   readonly steps: readonly StepDefinition<World>[];
   readonly ancestors: readonly ScopeNode<World>[];
   readonly result: ScenarioResult;
+  /**
+   * Resolves every step against all visible definitions without invoking any handler and
+   * reports undefined and ambiguous steps. Evaluated lazily (used by dry runs).
+   */
+  analyzeSteps?(): readonly StepResolutionIssue[];
   markPassed(): void;
   markFailed(error: unknown): void;
   markSkipped(reason?: string): void;
