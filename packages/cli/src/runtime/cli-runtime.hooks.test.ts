@@ -135,34 +135,58 @@ describe("createCliRuntime suite hooks", () => {
   });
 });
 
-describe("createCliRuntime track", () => {
-  it("waits for tracked work before running the suites", async () => {
+describe("createCliRuntime onCollected", () => {
+  it("waits for each callback, one at a time and in registration order, before running the suites", async () => {
     const calls: string[] = [];
     const { runtime, execute } = createCliRuntime({ reporters: [] });
 
-    runtime.track?.(
-      new Promise<void>((resolve) => {
-        setTimeout(() => {
-          calls.push("tracked work");
-          resolve();
-        }, 10);
-      })
+    runtime.onCollected?.(
+      () =>
+        new Promise<void>((resolve) => {
+          calls.push("first starts");
+          setTimeout(() => {
+            calls.push("first ends");
+            resolve();
+          }, 20);
+        })
     );
+    runtime.onCollected?.(() => {
+      calls.push("second");
+    });
     runtime.suite("feature", () => {
       runtime.test("one", () => void calls.push("one"));
     });
 
     await execute();
 
-    expect(calls).toEqual(["tracked work", "one"]);
+    expect(calls).toEqual(["first starts", "first ends", "second", "one"]);
   });
 
-  it("does not fail the run when tracked work rejects", async () => {
+  it("tells the callbacks whether anything is focused", async () => {
+    const seen: boolean[] = [];
     const { runtime, execute } = createCliRuntime({ reporters: [] });
-    runtime.track?.(Promise.reject(new Error("listener failed")));
+    runtime.onCollected?.(({ focused }) => void seen.push(focused));
+    runtime.suite.only("focused", () => {
+      runtime.test("one", () => undefined);
+    });
+
+    await execute();
+
+    expect(seen).toEqual([true]);
+  });
+
+  it("does not fail the run when a callback rejects, and still runs the later ones", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const calls: string[] = [];
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    runtime.onCollected?.(() => Promise.reject(new Error("listener failed")));
+    runtime.onCollected?.(() => void calls.push("second"));
 
     const summary = await execute();
 
     expect(summary.success).toBe(true);
+    expect(calls).toEqual(["second"]);
+    expect(warn.mock.calls[0]?.[0]).toContain("listener failed");
+    warn.mockRestore();
   });
 });

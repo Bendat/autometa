@@ -226,10 +226,15 @@ How it is delivered:
   no host runner runs the feature's own hooks, so `feature.started`, every skipped scenario and `feature.completed`
   are emitted while the feature file is loaded. Vitest and Jest load each file once, in the process that runs it.
   Playwright loads files in its runner process and again in each worker, so Autometa reports such a feature from the
-  runner process only. The standalone runtime (`autometa run --standalone`) waits for that work before it starts the
-  run; Vitest, Jest and Playwright do not wait, so keep listener work for these features short (a file write, a
+  runner process only. The standalone runtime (`autometa run --standalone`) reports these features one at a time,
+  in the order the features were registered, and waits for each before it starts the run, so their events come out in a
+  defined order; Vitest, Jest and Playwright do not wait, so keep listener work for these features short (a file write, a
   queued post), or report from a run that has at least one scenario to run. A command that only lists tests, such as
   `playwright test --list`, still loads the files, so it can report these features too.
+- **A strict listener keeps failing a test that is retried.** A skipped scenario counts as reported only once every
+  listener has handled it. If a strict listener throws while the test that reports it runs, that test fails, and when
+  the host retries the test the scenario is reported again, so the failure repeats on every attempt instead of
+  passing on the retry.
 - **A strict listener cannot fail a feature that has nothing to fail.** If a [`strict`](#listener-errors) listener
   throws while such a feature is reported, there is no test to fail, so Autometa emits a warning with the code
   `AUTOMETA_SKIPPED_EVENTS_FAILED` instead.

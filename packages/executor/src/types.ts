@@ -30,18 +30,15 @@ export interface ExecutorRuntime {
   currentTestName(): string | undefined;
   retry?(count: number): void;
   /**
-   * Hand the runtime work that was started while a feature was being collected
-   * (the events of a feature none of whose scenarios run) so it can wait for it
-   * before the run ends. Optional: when absent the work is not awaited, which is
-   * fine for listeners that finish synchronously.
-   */
-  track?(work: Promise<unknown>): void;
-  /**
    * Call `callback` once every feature has been registered and before any test runs, and
    * wait for it. Optional: only a runtime that registers all features in one process before
-   * running any can offer it (the standalone runtime). `focused` says whether anything
+   * running any can offer it (the standalone runtime); a host that cannot gets the events of a
+   * feature where nothing runs while the feature file is collected, without waiting.
+   * Callbacks run one at a time, in the order they were registered (so, features in the order
+   * they were registered), each awaited before the next. `focused` says whether anything
    * registered is focused (`.only`), in which case the runtime skips every test that is not.
-   * The executor uses it to report a feature that focus in another feature skips entirely.
+   * The executor uses it to report a feature where nothing runs, and a feature that focus in
+   * another feature skips entirely.
    */
   onCollected?(
     callback: (info: { readonly focused: boolean }) => void | Promise<void>

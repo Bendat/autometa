@@ -377,18 +377,24 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   // nothing registered above can report the feature or its skipped scenarios. Do it here.
   const reportsHere = runtime.reportsSkippedFeatures?.() ?? true;
   if (!dryRun && skips.skippedCount > 0 && reportsHere) {
-    if (!skips.hasRunnable) {
-      skips.emitWholeFeature(runtime.track ? (work) => runtime.track?.(work) : undefined);
-    } else if (!skips.hasFocusedScenario && runtime.onCollected) {
-      // A runtime that registers every feature before it runs any can tell, afterwards, that
-      // something in another feature is focused. Then it skips this feature's scenarios too, so
-      // none of them can report their skipped neighbours: report the feature as one where
-      // nothing runs.
-      runtime.onCollected(async ({ focused }) => {
-        if (focused) {
-          await skips.reportWholeFeature();
-        }
-      });
+    if (runtime.onCollected) {
+      // A runtime that registers every feature before it runs any calls back once all are
+      // registered, one feature at a time in registration order, and waits for each. Reporting
+      // from there gives the events of these features a defined order. It also tells whether
+      // something in another feature is focused: the runtime then skips this feature's scenarios
+      // too, so none of them can report their skipped neighbours, and the feature is reported
+      // as one where nothing runs.
+      if (!skips.hasRunnable) {
+        runtime.onCollected(() => skips.reportWholeFeature());
+      } else if (!skips.hasFocusedScenario) {
+        runtime.onCollected(async ({ focused }) => {
+          if (focused) {
+            await skips.reportWholeFeature();
+          }
+        });
+      }
+    } else if (!skips.hasRunnable) {
+      skips.emitWholeFeature();
     }
   }
 }

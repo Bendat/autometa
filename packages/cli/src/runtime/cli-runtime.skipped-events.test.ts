@@ -210,6 +210,61 @@ Feature: Plain
   });
 });
 
+describe("order of the events of features where nothing runs (standalone runtime)", () => {
+  const parked = (name: string) => `
+Feature: ${name}
+  @wip
+  Scenario: ${name} one
+    Given a step
+`;
+
+  it("follows the order the features were registered in, whatever each one is", async () => {
+    const focusedRule = `
+Feature: Focused rule
+  Scenario: A is outside the rule
+    Given a step
+
+  Rule: Focused
+    @wip
+    Scenario: D is excluded
+      Given a step
+`;
+    const plain = `
+Feature: Plain
+  Scenario: P runs normally
+    Given a step
+
+  @wip
+  Scenario: Q is excluded
+    Given a step
+`;
+    const seen = await runFeatures(
+      [
+        { source: parked("First"), modes: {} },
+        { source: plain, modes: {} },
+        { source: focusedRule, modes: { Focused: "only" } },
+        { source: parked("Last"), modes: {} },
+      ],
+      "not @wip"
+    );
+
+    expect(seen).toEqual([
+      "feature.started:First",
+      "First one: skipped (tag-filter)",
+      "feature.completed:First",
+      "feature.started:Plain",
+      "Q is excluded: skipped (tag-filter)",
+      "feature.completed:Plain",
+      "feature.started:Focused rule",
+      "D is excluded: skipped (tag-filter)",
+      "feature.completed:Focused rule",
+      "feature.started:Last",
+      "Last one: skipped (tag-filter)",
+      "feature.completed:Last",
+    ]);
+  });
+});
+
 describe("skipped scenario events when another feature is focused (standalone runtime)", () => {
   const plain = `
 Feature: Plain

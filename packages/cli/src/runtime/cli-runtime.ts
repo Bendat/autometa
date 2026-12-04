@@ -94,7 +94,6 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     beforeAll: [],
     afterAll: [],
   };
-  const trackedWork: Array<Promise<unknown>> = [];
   const collectedCallbacks: Array<
     (info: { readonly focused: boolean }) => void | Promise<void>
   > = [];
@@ -342,9 +341,6 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       invokeHook(handler);
     },
     currentTestName: () => currentTestName,
-    track(work: Promise<unknown>): void {
-      trackedWork.push(work);
-    },
     onCollected(callback): void {
       collectedCallbacks.push(callback);
     },
@@ -374,13 +370,19 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     await dispatchRunStart({ timestamp: startedAt });
 
     // Everything is registered now, so whether anything is focused is known. Callbacks are how
-    // the executor reports a feature that another feature's focus skips entirely.
+    // the executor reports a feature where nothing runs, and a feature that another feature's
+    // focus skips entirely. They run one at a time, in registration order, each awaited before
+    // the next, so the order of those events does not depend on timing. A callback that throws
+    // must not fail the run.
     for (const callback of collectedCallbacks) {
-      await callback({ focused: hasFocusedBlock });
+      try {
+        await callback({ focused: hasFocusedBlock });
+      } catch (error) {
+        console.warn(
+          `A callback failed while features were collected: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
     }
-
-    // Work started while features were collected (the events of features where nothing runs).
-    await Promise.allSettled(trackedWork);
 
     await runSuite(root, {
       skip: false,

@@ -44,11 +44,12 @@ interface HostSuite {
 interface HostOptions {
   /** Vitest and Jest collect the body of a skipped suite; the standalone runtime does not. */
   readonly collectSkippedSuiteBodies: boolean;
-  /** Offer `runtime.track`, as the standalone runtime does. */
-  readonly track: boolean;
   /** What `runtime.reportsSkippedFeatures()` answers; absent means the host does not say. */
   readonly reportsSkippedFeatures?: boolean;
-  /** Offer `runtime.onCollected`, as the standalone runtime does. */
+  /**
+   * Offer `runtime.onCollected`, as the standalone runtime does: callbacks run once, in
+   * registration order, before anything else runs ({@link createHost}'s `settle` and `run` do it).
+   */
   readonly collected: boolean;
   /**
    * Jest: a focused suite focuses the run only through a test that will run. Otherwise (Vitest,
@@ -65,7 +66,6 @@ interface HostOptions {
 function createHost(options: Partial<HostOptions> = {}) {
   const settings: HostOptions = {
     collectSkippedSuiteBodies: true,
-    track: false,
     collected: false,
     focusRequiresRunnableTest: false,
     ...options,
@@ -80,7 +80,6 @@ function createHost(options: Partial<HostOptions> = {}) {
     after: [],
   };
   let current = root;
-  const tracked: Array<Promise<unknown>> = [];
 
   const makeSuite = (skipped: boolean, only = false) => {
     const suite = (title: string, handler: () => void) => {
@@ -129,7 +128,6 @@ function createHost(options: Partial<HostOptions> = {}) {
     beforeEach: () => undefined,
     afterEach: () => undefined,
     currentTestName: () => undefined,
-    ...(settings.track ? { track: (work: Promise<unknown>) => void tracked.push(work) } : {}),
     ...(settings.collected
       ? { onCollected: (callback: (info: { focused: boolean }) => void | Promise<void>) => void collectedCallbacks.push(callback) }
       : {}),
@@ -201,20 +199,30 @@ function createHost(options: Partial<HostOptions> = {}) {
     }
   }
 
+  let flushed = false;
+  async function flushCollected(focused = anyFocus(root)): Promise<void> {
+    if (flushed) {
+      return;
+    }
+    flushed = true;
+    for (const callback of collectedCallbacks) await callback({ focused });
+  }
+
   return {
     runtime,
     errors,
     /** Titles of the tests the host ran, in order. */
     ran: () => [...ranTitles],
-    /** What a runtime that waits for collection does before it runs anything. */
-    collected: async (focused: boolean) => {
-      for (const callback of collectedCallbacks) await callback({ focused });
-    },
+    /** What a runtime that waits for collection does before it runs anything. Only once. */
+    collected: flushCollected,
     /** Run everything the host would run, in order. */
-    run: async () => runSuite(root, false, false, anyFocus(root)),
-    /** Wait for work handed to `runtime.track` and for the microtasks of un-tracked work. */
+    run: async () => {
+      await flushCollected();
+      await runSuite(root, false, false, anyFocus(root));
+    },
+    /** Wait for the collection callbacks, then for the microtasks of un-awaited work. */
     settle: async () => {
-      await Promise.all(tracked);
+      await flushCollected();
       await new Promise((resolve) => setTimeout(resolve, 5));
     },
     tests: () => {
@@ -675,7 +683,7 @@ Feature: Parked
 `;
 
     it("still reports feature.started and feature.completed, around the skipped scenarios", async () => {
-      const host = await setup(source, { tagFilter: "not @wip", host: { track: true } });
+      const host = await setup(source, { tagFilter: "not @wip", host: { collected: true } });
       await host.settle();
 
       expect(lifecycle(events)).toEqual([
@@ -703,7 +711,7 @@ Feature: Parked
       expect(events).toHaveLength(afterCollection);
     });
 
-    it("hands the work to runtime.track so the host can wait for it", async () => {
+    it("hands the work to onCollected so the runtime can wait for it", async () => {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {
         release = resolve;
@@ -713,7 +721,7 @@ Feature: Parked
           await gate;
         },
       });
-      const host = await setup(source, { tagFilter: "not @wip", host: { track: true } });
+      const host = await setup(source, { tagFilter: "not @wip", host: { collected: true } });
 
       let settled = false;
       const waiting = host.settle().then(() => {
@@ -738,7 +746,7 @@ Feature: Shelved
   Scenario: two
     Given a step
 `,
-          { modes: { Shelved: "skip" }, host: { collectSkippedSuiteBodies: collect, track: true } }
+          { modes: { Shelved: "skip" }, host: { collectSkippedSuiteBodies: collect, collected: true } }
         );
         await host.run();
         await host.settle();
@@ -774,7 +782,7 @@ Feature: Everything parked
         | n |
         | 1 |
 `,
-        { tagFilter: "not @wip", host: { track: true } }
+        { tagFilter: "not @wip", host: { collected: true } }
       );
       await host.settle();
 
@@ -796,7 +804,7 @@ Feature: Everything parked
     it("leaves the report to another process when the host says this one should not", async () => {
       const host = await setup(source, {
         tagFilter: "not @wip",
-        host: { track: true, reportsSkippedFeatures: false },
+        host: { collected: true, reportsSkippedFeatures: false },
       });
       await host.settle();
 
@@ -806,7 +814,7 @@ Feature: Everything parked
     it("still reports when the host says this process should", async () => {
       const host = await setup(source, {
         tagFilter: "not @wip",
-        host: { track: true, reportsSkippedFeatures: true },
+        host: { collected: true, reportsSkippedFeatures: true },
       });
       await host.settle();
 
@@ -823,7 +831,7 @@ Feature: Everything parked
         },
         { strict: true }
       );
-      const host = await setup(source, { tagFilter: "not @wip", host: { track: true } });
+      const host = await setup(source, { tagFilter: "not @wip", host: { collected: true } });
       await host.settle();
 
       expect(warn).toHaveBeenCalledTimes(1);
@@ -840,7 +848,7 @@ Feature: Pending only
   Scenario: unwritten
     Given an unfinished step
 `,
-        { host: { track: true } }
+        { host: { collected: true } }
       );
       await host.run();
       await host.settle();
@@ -944,6 +952,77 @@ Feature: Strict
 
       expect(host.errors).toHaveLength(1);
       expect((host.errors[0] as Error).message).toBe("skipped scenario rejected");
+    });
+  });
+
+  describe("a strict listener that throws while a skipped scenario is reported, and a retry", () => {
+    const retried = async (source: string) => {
+      let broken = true;
+      registerTestListener(
+        {
+          onScenarioCompleted({ event }) {
+            if (broken && event.metadata?.status === "skipped") {
+              throw new Error("skipped scenario rejected");
+            }
+          },
+        },
+        { strict: true }
+      );
+      const host = await setup(source, { tagFilter: "not @wip" });
+      const [runner] = host.tests().filter((test) => !test.skipped);
+      return { runner, fix: () => void (broken = false) };
+    };
+
+    it("fails on every attempt when the skipped scenario follows the reporter", async () => {
+      const { runner } = await retried(`
+Feature: Retry
+  Scenario: runs
+    Given a step
+
+  @wip
+  Scenario: filtered
+    Given a step
+`);
+
+      await expect(runner?.handler?.()).rejects.toThrow("skipped scenario rejected");
+      await expect(runner?.handler?.()).rejects.toThrow("skipped scenario rejected");
+      await expect(runner?.handler?.()).rejects.toThrow("skipped scenario rejected");
+    });
+
+    it("fails on every attempt when the skipped scenario precedes the reporter", async () => {
+      const { runner } = await retried(`
+Feature: Retry
+  @wip
+  Scenario: filtered
+    Given a step
+
+  Scenario: runs
+    Given a step
+`);
+
+      await expect(runner?.handler?.()).rejects.toThrow("skipped scenario rejected");
+      await expect(runner?.handler?.()).rejects.toThrow("skipped scenario rejected");
+    });
+
+    it("reports the scenario once it succeeds, and not again afterwards", async () => {
+      const { runner, fix } = await retried(`
+Feature: Retry
+  Scenario: runs
+    Given a step
+
+  @wip
+  Scenario: filtered
+    Given a step
+`);
+
+      await expect(runner?.handler?.()).rejects.toThrow("skipped scenario rejected");
+      fix();
+      await runner?.handler?.();
+      await runner?.handler?.();
+
+      // The failed attempt reported it before the listener threw, the first success reported it
+      // again, and nothing after that.
+      expect(completions(events).filter(([name]) => name === "filtered")).toHaveLength(2);
     });
   });
 
@@ -1085,7 +1164,7 @@ Feature: Focus
       it("is reported as a feature where nothing runs when the host focuses on the suite", async () => {
         // Vitest, Playwright and the standalone runtime: the `.only` rule makes the host skip A,
         // and the rule runs no test, so no hook runs and nothing inside can report.
-        const host = await setup(source, { tagFilter: "not @wip", modes, host: { track: true } });
+        const host = await setup(source, { tagFilter: "not @wip", modes, host: { collected: true } });
         await host.run();
         await host.settle();
 
@@ -1139,7 +1218,7 @@ Feature: Focus
       | 1 |
       | 2 |
 `,
-          { tagFilter: "not @wip", modes: { "Focused outline": "only" }, host: { track: true } }
+          { tagFilter: "not @wip", modes: { "Focused outline": "only" }, host: { collected: true } }
         );
         await host.run();
         await host.settle();
@@ -1252,7 +1331,7 @@ Feature: Dry
   Scenario: filtered
     Given a step
 `,
-        { tagFilter: "not @wip", dryRun: true, host: { track: true } }
+        { tagFilter: "not @wip", dryRun: true, host: { collected: true } }
       );
       await host.run();
       await host.settle();

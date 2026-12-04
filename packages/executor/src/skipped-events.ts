@@ -179,13 +179,12 @@ export class SkipPlan<World> {
 
   /**
    * Report a feature none of whose scenarios run: `feature.started`, every
-   * skipped scenario, `feature.completed`. The work starts immediately and is
-   * handed to `track` when the host can wait for it. Nothing here can fail a
+   * skipped scenario, `feature.completed`. The work starts immediately and is not
+   * awaited; use {@link reportWholeFeature} to wait. Nothing here can fail a
    * test (there is none), so an error from a strict listener becomes a warning.
    */
-  emitWholeFeature(track?: (work: Promise<unknown>) => void): void {
-    const work = this.reportWholeFeature();
-    track?.(work);
+  emitWholeFeature(): void {
+    void this.reportWholeFeature();
   }
 
   /**
@@ -218,12 +217,14 @@ export class SkipPlan<World> {
 
   private async emitAll(slots: readonly ScenarioSlot<World>[] | undefined): Promise<void> {
     for (const slot of slots ?? []) {
-      // A retried test must not report its skipped neighbours twice.
+      // A retried test must not report its skipped neighbours twice. A scenario counts as
+      // reported only once every listener has handled it: when a strict listener throws, the
+      // test fails, and the retry reports the scenario again, so it fails again.
       if (this.emitted.has(slot.execution)) {
         continue;
       }
-      this.emitted.add(slot.execution);
       await this.emitSkipped(slot);
+      this.emitted.add(slot.execution);
     }
   }
 
