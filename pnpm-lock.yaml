@@ -1511,6 +1511,9 @@ importers:
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/scopes':
         specifier: workspace:*
         version: link:../scopes
@@ -2165,9 +2168,6 @@ importers:
         specifier: ^1.21.0
         version: 1.21.7
     devDependencies:
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../runner
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

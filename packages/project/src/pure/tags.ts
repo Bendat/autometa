@@ -1,3 +1,4 @@
+import { TagExpressionError, type TagExpressionSource } from "./tag-expression-error";
 import * as TagExpressions from "@cucumber/tag-expressions";
 
 type TagExpressionParser = (expression: string) => { evaluate(tags: readonly string[]): boolean };
@@ -15,12 +16,21 @@ const resolveParser = (): TagExpressionParser => {
 
 /**
  * A predicate for a tag expression such as `@smoke and not @slow`. An empty expression matches
- * everything. An expression that does not parse throws the parser's error.
+ * everything. An expression that does not parse throws a `TagExpressionError` (AM1206) that
+ * quotes the expression and names its `source`.
  */
-export const createTagMatcher = (expression: string | undefined): ((tags: readonly string[]) => boolean) => {
+export const createTagMatcher = (
+  expression: string | undefined,
+  source: TagExpressionSource = "--tags"
+): ((tags: readonly string[]) => boolean) => {
   if (!expression || expression.trim().length === 0) {
     return () => true;
   }
-  const parsed = resolveParser()(expression);
+  let parsed: { evaluate(tags: readonly string[]): boolean };
+  try {
+    parsed = resolveParser()(expression);
+  } catch (error) {
+    throw new TagExpressionError(expression, source, error);
+  }
   return (tags) => parsed.evaluate(tags.map((tag) => tag.trim()));
 };

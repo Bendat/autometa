@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { isAbsolute, join, resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { constants as osConstants } from "node:os";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { expandFilePatterns } from "../utils/glob";
@@ -445,8 +446,11 @@ function spawnRunner(
 
     const child = spawn(actualCommand, args, spawnOptions);
 
-    child.on("close", (code) => {
-      const exitCode = code ?? 0;
+    child.on("close", (code, signal) => {
+      // A runner killed by a signal has no exit code; report it the shell way (128 + signal, so
+      // 130 for SIGINT) rather than as success.
+      const signalNumber = signal ? osConstants.signals[signal] : undefined;
+      const exitCode = code ?? (signalNumber !== undefined ? 128 + signalNumber : 1);
       resolve({
         success: exitCode === 0,
         exitCode,

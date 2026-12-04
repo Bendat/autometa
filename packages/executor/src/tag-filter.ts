@@ -1,3 +1,4 @@
+import { TagExpressionError, describeTagExpressionSource, type TagExpressionSource } from "@autometa/project/pure";
 import * as TagExpressions from "@cucumber/tag-expressions";
 
 export interface TagFilter {
@@ -29,12 +30,26 @@ const resolveParser = (): TagExpressionParser => {
 
 const parseExpression = resolveParser();
 
-export const createTagFilter = (expression: string | undefined): TagFilter => {
+/**
+ * Builds a filter from a tag expression. An expression that does not parse throws a
+ * `TagExpressionError` (AM1206) that quotes the expression and names its source. Without a
+ * `source` the source is worked out from the environment (`AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`)
+ * or taken to be `test.tagFilter` in the config.
+ */
+export const createTagFilter = (
+  expression: string | undefined,
+  source?: TagExpressionSource
+): TagFilter => {
   if (!expression || expression.trim().length === 0) {
     return ALWAYS_TRUE;
   }
 
-  const parsed = parseExpression(expression);
+  let parsed: ReturnType<TagExpressionParser>;
+  try {
+    parsed = parseExpression(expression);
+  } catch (error) {
+    throw new TagExpressionError(expression, source ?? describeTagExpressionSource(expression), error);
+  }
   return {
     evaluate(tags: readonly string[]) {
       return parsed.evaluate(tags.map((tag) => tag.trim()));
