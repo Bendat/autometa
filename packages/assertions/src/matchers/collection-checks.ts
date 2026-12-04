@@ -673,15 +673,19 @@ function measure(value: unknown): Measure | undefined {
     if (typeof (value as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
       return { size: Array.from(value as Iterable<unknown>).length, unit: "item" };
     }
-    return { size: Object.keys(value).length, unit: "property" };
+    // Own enumerable symbol keys are properties too: `{ [Symbol("data")]: 1 }` is not empty.
+    const symbols = Object.getOwnPropertySymbols(value).filter((key) =>
+      Object.prototype.propertyIsEnumerable.call(value, key)
+    );
+    return { size: Object.keys(value).length + symbols.length, unit: "property" };
   }
   return undefined;
 }
 
 /**
  * `toBeEmpty()`: a string with no characters, an array, typed array, Map, Set or other iterable
- * with no entries, or a plain object with no own enumerable properties (its `length`, if it
- * has one, is just a property). Anything else fails, with or
+ * with no entries, or a plain object with no own enumerable properties, string or symbol keys
+ * alike (its `length`, if it has one, is just a property). Anything else fails, with or
  * without `.not`.
  */
 export function assertToBeEmpty<T>(ctx: MatcherContext<T>): void {

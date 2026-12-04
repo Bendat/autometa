@@ -426,6 +426,17 @@ describe("toBeEmpty on a plain object", () => {
     ensure({}).toBeEmpty();
   });
 
+  it("counts own enumerable symbol keys as properties", () => {
+    const data = Symbol("data");
+    expect(() => ensure({ [data]: 1 }).toBeEmpty()).toThrow("but it has 1 property");
+    expect(() => ensure({ a: 1, [data]: 1 }).toBeEmpty()).toThrow("but it has 2 properties");
+    ensure({ [data]: 1 }).not.toBeEmpty();
+    expect(plain(failureOf(() => ensure({ [data]: 1 }).toBeEmpty()).message)).toContain("but it has 1 property");
+    // a symbol key that is not enumerable is not a property of the object's contents
+    const hidden = Object.defineProperty({}, Symbol("hidden"), { value: 1, enumerable: false });
+    ensure(hidden).toBeEmpty();
+  });
+
   it("still reads typed arrays, array-likes the platform defines, Maps and Sets by size", () => {
     ensure(new Uint8Array(0)).toBeEmpty();
     expect(() => ensure(new Uint8Array(2)).toBeEmpty()).toThrow("it has 2 items");
