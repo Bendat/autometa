@@ -41,8 +41,8 @@
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
     "@typescript-eslint/parser": "^5.54.1",
-    "@vitest/coverage-istanbul": "^1.4.0",
-    "@vitest/coverage-v8": "^1.4.0",
+    "@vitest/coverage-istanbul": "^2.1.9",
+    "@vitest/coverage-v8": "^2.1.9",
     "eslint": "^8.37.0",
     "eslint-config-custom": "workspace:*",
     "eslint-config-prettier": "^8.3.0",
@@ -51,8 +51,9 @@
     "tsconfig": "workspace:*",
     "tsup": "^7.2.0",
     "tsup-config": "workspace:*",
-    "typescript": "^4.9.5",
-    "vitest": "1.4.0"
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "2.1.9"
   },
   "dependencies": {
     "@autometa/injection": "workspace:^",

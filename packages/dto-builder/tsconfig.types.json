@@ -3,6 +3,7 @@
   "extends": "./tsconfig.build.json",
   "compilerOptions": {
     "composite": true,
+    "importHelpers": false,
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": true,
