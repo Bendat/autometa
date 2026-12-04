@@ -53,7 +53,7 @@ describe("buildRunnerEnv environment", () => {
 describe("buildRunnerEnv configPath", () => {
   it("sets AUTOMETA_CONFIG to an absolute path", () => {
     expect(buildRunnerEnv({ configPath: "/repo/app/autometa.config.ts" })).toEqual({
-      AUTOMETA_CONFIG: "/repo/app/autometa.config.ts",
+      AUTOMETA_CONFIG: resolve("/repo/app/autometa.config.ts"),
     });
     expect(buildRunnerEnv({ configPath: "autometa.config.ts" }).AUTOMETA_CONFIG).toBe(
       resolve("autometa.config.ts")
@@ -123,7 +123,7 @@ describe("orchestrate", () => {
         modules: undefined,
       });
 
-      expect(spawnEnv().AUTOMETA_CONFIG).toBe("/nonexistent-project/config/autometa.ci.config.ts");
+      expect(spawnEnv().AUTOMETA_CONFIG).toBe(resolve("/nonexistent-project/config/autometa.ci.config.ts"));
     });
   }
 
@@ -136,7 +136,7 @@ describe("orchestrate", () => {
       modules: undefined,
     });
 
-    expect(spawnArgs()).toContain("/repo/features");
+    expect(spawnArgs()).toContain(resolve("/repo/features"));
     expect(spawnMock.mock.calls[0]?.[2]?.cwd).toBe("/repo/app");
   });
 
