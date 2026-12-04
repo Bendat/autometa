@@ -569,7 +569,8 @@ To prevent coercion after transformation, either:
 ## Step timeouts
 
 A step definition accepts an options object as its third argument. `timeout` bounds the step handler: a number of
-milliseconds, or `{ duration, unit }` with a unit of `"ms"`, `"s"`, `"m"` or `"h"`.
+milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1h'`), or `{ duration, unit }` with a unit of `"ms"`,
+`"s"`, `"m"` or `"h"`.
 
 ```ts title="src/steps/reports.steps.ts"
 import { Given, When } from "../step-definitions";
@@ -580,7 +581,7 @@ When("the inventory service answers", async (world) => {
 
 Given("the nightly report is generated", async (world) => {
   await world.app.reports.waitForNightly();
-}, { timeout: { duration: 30, unit: "s" } });
+}, { timeout: "30s" }); // same as { duration: 30, unit: "s" }
 ```
 
 If the handler has not settled in time, the step fails with an `ExecutionTimeoutError` that names it:
@@ -590,7 +591,9 @@ ExecutionTimeoutError: Step "When the inventory service answers" timed out after
 ```
 
 The timeout covers the handler only (not `BeforeStep`/`AfterStep` hooks), cannot extend the scenario timeout from
-`test.timeout`, and does not cancel the handler. Hooks take the same option. See
+`test.timeout`, and does not cancel the handler. It does end the step: the step-end work still runs, so an
+`ensure.eventually` that was polling is stopped, and soft failures and un-awaited assertions from the step are
+reported (as the `cause` of the timeout error). Hooks take the same option. See
 [Hooks & Lifecycle: Hook and Step Timeouts](../architecture/hooks-lifecycle.md#hook-and-step-timeouts) for the full
 rules and a worked example.
 

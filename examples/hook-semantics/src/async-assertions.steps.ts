@@ -1,5 +1,5 @@
-import { record } from "./journal";
-import { Given, Then, ensure } from "./runner";
+import { record, sleep } from "./journal";
+import { AfterScenario, Given, Then, ensure } from "./runner";
 
 // ---------------------------------------------------------------------------
 // Async assertions (features/async-assertions.feature)
@@ -155,3 +155,28 @@ Then("a failing check is awaited and its failure is handled by the step", async 
   }
   throw new Error("the check was expected to fail");
 });
+
+// The step's own timeout (150ms) fires while the poll (5s budget, 20ms interval) is still
+// running. The timeout fails the step, and the step-end finalizers stop the poll.
+Then(
+  "the repair job is polled for up to 5 seconds inside a step with a 150ms timeout",
+  async (world) => {
+    const service = serviceOf(world.scenario);
+    await ensure
+      .eventually(() => service.status(), { timeout: "5s", interval: 20 })
+      .toMatchObject({ status: "completed" });
+  },
+  { timeout: "150ms" }
+);
+
+// Runs after the timed-out step: the job must not be asked again once the step is over.
+AfterScenario(
+  "check the poll stopped",
+  async ({ world }) => {
+    const service = serviceOf(world.scenario);
+    const checksAtTimeout = service.checks;
+    await sleep(150);
+    record(world.scenario, `poll stopped: ${service.checks === checksAtTimeout}`);
+  },
+  { tags: ["@async-assertions and @poll-timeout"] }
+);

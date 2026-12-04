@@ -47,7 +47,7 @@ import type {
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
 import { runInStepScope } from "./step-scope";
-import { timeoutToMilliseconds, withTimeout } from "./timeouts";
+import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
@@ -141,11 +141,18 @@ export async function runScenarioExecution<World>(
         if (argsError) {
           throw argsError.error;
         }
-        await withTimeout(
-          "step",
-          describeStep(step, gherkinStep),
-          timeoutToMilliseconds(step.options.timeout),
-          () => runInStepScope(() => step.handler(world, ...args))
+        const stepLabel = describeStep(step, gherkinStep);
+        const stepTimeoutMs = timeoutToMilliseconds(step.options.timeout, stepLabel);
+        // The timeout is applied inside the step scope so a timed-out step still runs its
+        // step-end finalizers (aborting polls, reporting soft failures).
+        await runInStepScope(
+          () => step.handler(world, ...args),
+          stepTimeoutMs === undefined
+            ? undefined
+            : {
+                milliseconds: stepTimeoutMs,
+                createError: () => new ExecutionTimeoutError("step", stepLabel, stepTimeoutMs),
+              }
         );
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {

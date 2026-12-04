@@ -955,7 +955,7 @@ const cloneTimeout = (
   if (timeout === undefined) {
     return undefined;
   }
-  if (typeof timeout === "number") {
+  if (typeof timeout === "number" || typeof timeout === "string") {
     return timeout;
   }
   if (Array.isArray(timeout)) {

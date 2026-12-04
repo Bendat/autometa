@@ -66,7 +66,7 @@ function createMetadata(partial?: ScopeMetadata): ScopeMetadata {
     ...(description !== undefined ? { description } : {}),
     ...(timeout !== undefined
       ? {
-          timeout: typeof timeout === "number" ? timeout : { ...timeout },
+          timeout: typeof timeout === "object" ? { ...timeout } : timeout,
         }
       : {}),
     ...(mode !== undefined ? { mode } : {}),

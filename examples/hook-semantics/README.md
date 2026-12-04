@@ -42,6 +42,7 @@ It needs no API or network access.
 | `ensure.soft.eventually` failures are collected with the step's other soft checks | `async-assertions.feature`: "A soft eventually failure is collected with the other soft checks" | |
 | A promise that rejects fails `resolves` | `async-assertions.feature`: "A promise that rejects fails resolves and names the rejection" | |
 | An async assertion that is not awaited fails the step with `AM5001`, naming the matcher and the line | `async-assertions.feature`: "A forgotten await fails the step, naming the matcher and the line", "A forgotten resolves is caught even when the check would have failed" | |
+| A step that times out runs its step-end finalizers: an `ensure.eventually` still polling is stopped, and the timeout is the step's error | `async-assertions.feature`: "A step that times out stops the eventually that was still polling" | `src/async-assertions.steps.ts` |
 | A check that is awaited and whose failure the step handles is not flagged | `async-assertions.feature`: "A rejection that the step handles is not a forgotten await" | |
 
 Scenarios tagged `@expected-failure` fail on purpose. Running the features

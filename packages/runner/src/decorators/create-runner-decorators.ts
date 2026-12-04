@@ -471,7 +471,7 @@ export function createRunnerDecorators<World>(
 			...(timeout !== undefined
 				? {
 					timeout:
-						typeof timeout === "number"
+						typeof timeout === "number" || typeof timeout === "string"
 							? timeout
 							: { ...timeout },
 				}
