@@ -531,6 +531,133 @@ describe("runFeatures", () => {
     expect(captured?.stepsById?.has("api-example-step")).toBe(true);
   });
 
+  it("keeps registration order for equal-rank steps past step-9 (step-10 is after step-9)", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: {
+        features: ["src/groups/**/*.feature"],
+        steps: ["src/groups/**/*.steps.ts"],
+      },
+      modules: {
+        stepScoping: "scoped",
+        hoistedFeatures: {
+          scope: "tag",
+        },
+        groups: {
+          api: {
+            root: "src/groups/api",
+            modules: ["example"],
+          },
+        },
+      },
+    };
+
+    const loadedConfig: LoadedExecutorConfig = {
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: {
+        environment: "default",
+        config: executorConfig,
+      },
+    };
+
+    loadExecutorConfigMock.mockResolvedValue(loadedConfig);
+
+    const featureAbs = join(cwd, "src", "groups", "api", "example", "features", "get-example.feature");
+    const stepAbs = join(cwd, "src", "groups", "api", "example", "steps", "example.steps.ts");
+    await fs.mkdir(dirname(featureAbs), { recursive: true });
+    await fs.mkdir(dirname(stepAbs), { recursive: true });
+    await fs.writeFile(featureAbs, "Feature: Example\n", "utf8");
+    await fs.writeFile(stepAbs, "export const noop = 1;\n", "utf8");
+
+    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
+      if (patterns.some((pattern) => String(pattern).includes(".feature"))) {
+        return [featureAbs];
+      }
+      return [stepAbs];
+    });
+
+    cucumberRunnerBuilderMock.mockReturnValue({
+      steps: () => ({
+        id: "fallback-env",
+        coordinateFeature: () => ({ register: vi.fn() }),
+        getPlan: () => ({
+          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
+          stepsById: new Map(),
+          hooksById: new Map(),
+          scopesById: new Map(),
+        }),
+        Given: vi.fn(),
+        When: vi.fn(),
+        Then: vi.fn(),
+      }),
+    });
+
+    await fs.writeFile(
+      bundlePath,
+      `
+        const META = Symbol.for("@autometa/runner:steps-environment-meta");
+        const makePlan = () => {
+          // Twelve equal-rank definitions with the counter-style ids the composer generates.
+          const stepsById = new Map(
+            Array.from({ length: 12 }, (_, i) => [
+              "step-" + (i + 1),
+              { id: "step-" + (i + 1), source: { file: ${JSON.stringify(stepAbs)} } },
+            ])
+          );
+          const root = {
+            id: "root",
+            kind: "root",
+            name: "root",
+            mode: "default",
+            tags: [],
+            steps: [],
+            hooks: [],
+            children: [],
+            pending: false,
+          };
+          const scopesById = new Map([["root", root]]);
+          return { root, stepsById, hooksById: new Map(), scopesById };
+        };
+        export const env = {
+          id: "api-env",
+          [META]: { kind: "group", group: "api" },
+          coordinateFeature: ({ plan }) => {
+            globalThis.__capturedPlan = plan;
+            return { register() {} };
+          },
+          getPlan: makePlan,
+          Given() {},
+          When() {},
+          Then() {},
+        };
+        export default [env];
+      `,
+      "utf8"
+    );
+
+    parseGherkinMock.mockReturnValue({
+      name: "Example",
+      tags: ["@scope(api)"],
+      elements: [],
+    });
+
+    // Ensure we're observing the plan after scoping is applied.
+    (globalThis as unknown as { __capturedPlan?: unknown }).__capturedPlan = undefined;
+
+    await runFeatures({ cwd, mode: "standalone" });
+
+    const captured = (
+      globalThis as unknown as {
+        __capturedPlan?: { root: { children: { steps: { id: string }[] }[] } };
+      }
+    ).__capturedPlan;
+    const featureScope = captured?.root.children.at(-1);
+    expect(featureScope?.steps.map((step) => step.id)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `step-${i + 1}`)
+    );
+  });
+
   it("warns when explicit patterns are combined with module selection", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
