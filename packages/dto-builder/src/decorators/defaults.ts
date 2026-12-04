@@ -1,5 +1,35 @@
 import type { ClassConstructor } from "../types";
-import { recordDecoratorDefault } from "../metadata/storage";
+import {
+  recordDecoratorDefault,
+  recordMetadataDefault,
+  type DecoratorDefaultValue,
+} from "../metadata/storage";
+
+/**
+ * The part of the standard decorator context (`ClassFieldDecoratorContext`)
+ * these decorators read. It is declared here instead of imported from the
+ * TypeScript lib so the published typings do not depend on a compiler version.
+ */
+export interface FieldDecoratorContext {
+  readonly kind: string;
+  readonly name: string | symbol;
+  readonly static: boolean;
+  readonly private: boolean;
+  readonly metadata?: object | undefined;
+}
+
+/**
+ * A decorator for a class field. It works under both decorator systems, picked
+ * by how the compiler calls it:
+ *
+ * - standard (TC39, TypeScript 5+, no `experimentalDecorators`):
+ *   `(undefined, context)`
+ * - legacy (`experimentalDecorators`): `(prototype, propertyKey)`
+ */
+export interface DefaultValueDecorator {
+  (value: undefined, context: FieldDecoratorContext): void;
+  (target: object, propertyKey: string | symbol): void;
+}
 
 function getConstructor(target: object): ClassConstructor<unknown> {
   if ("constructor" in target && target.constructor) {
@@ -8,46 +38,74 @@ function getConstructor(target: object): ClassConstructor<unknown> {
   throw new Error(`Unable to resolve constructor for decorated target: ${String(target)}`);
 }
 
+function isStandardContext(candidate: unknown): candidate is FieldDecoratorContext {
+  return "object" === typeof candidate && null !== candidate;
+}
+
+function recordStandard(context: FieldDecoratorContext, definition: DecoratorDefaultValue): void {
+  if ("field" !== context.kind) {
+    throw new TypeError(
+      `DTO default decorators can only decorate class fields, but "${String(
+        context.name
+      )}" is a ${context.kind}.`
+    );
+  }
+  if (context.static || context.private) {
+    throw new TypeError(
+      `DTO default decorators cannot decorate ${
+        context.static ? "static" : "private"
+      } field "${String(context.name)}". Builders only set public instance properties.`
+    );
+  }
+  if (!context.metadata) {
+    throw new Error(
+      `DTO default decorators need decorator metadata (context.metadata) to record "${String(
+        context.name
+      )}". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.`
+    );
+  }
+  recordMetadataDefault(context.metadata, context.name, definition);
+}
+
+function createFieldDecorator(definition: DecoratorDefaultValue): DefaultValueDecorator {
+  return ((targetOrUndefined: unknown, keyOrContext: unknown): void => {
+    if (isStandardContext(keyOrContext)) {
+      recordStandard(keyOrContext, definition);
+      return;
+    }
+    const ctor = getConstructor(targetOrUndefined as object);
+    recordDecoratorDefault(ctor, keyOrContext as string | symbol, definition);
+  }) as DefaultValueDecorator;
+}
+
 export interface DefaultValueDecoratorSuite {
-  value(value: unknown): PropertyDecorator;
-  factory(factory: (...args: unknown[]) => unknown): PropertyDecorator;
-  dto<T>(ctor: ClassConstructor<T>): PropertyDecorator;
-  date(stamp?: number | string): PropertyDecorator;
+  value(value: unknown): DefaultValueDecorator;
+  factory(factory: (...args: unknown[]) => unknown): DefaultValueDecorator;
+  dto<T>(ctor: ClassConstructor<T>): DefaultValueDecorator;
+  date(stamp?: number | string): DefaultValueDecorator;
 }
 
 export const DefaultValueDecorators: DefaultValueDecoratorSuite = {
-  value: (value: unknown): PropertyDecorator => {
-    return (target, propertyKey) => {
-      const ctor = getConstructor(target);
-      recordDecoratorDefault(ctor, propertyKey, { kind: "value", value });
-    };
+  value: (value: unknown): DefaultValueDecorator => {
+    return createFieldDecorator({ kind: "value", value });
   },
-  factory: (factory: (...args: unknown[]) => unknown): PropertyDecorator => {
-    return (target, propertyKey) => {
-      const ctor = getConstructor(target);
-      recordDecoratorDefault(ctor, propertyKey, { kind: "factory", factory });
-    };
+  factory: (factory: (...args: unknown[]) => unknown): DefaultValueDecorator => {
+    return createFieldDecorator({ kind: "factory", factory });
   },
-  dto: <T>(ctor: ClassConstructor<T>): PropertyDecorator => {
-    return (target, propertyKey) => {
-      const owner = getConstructor(target);
-      recordDecoratorDefault(owner, propertyKey, { kind: "dto", ctor });
-    };
+  dto: <T>(ctor: ClassConstructor<T>): DefaultValueDecorator => {
+    return createFieldDecorator({ kind: "dto", ctor: ctor as ClassConstructor<unknown> });
   },
-  date: (stamp?: number | string): PropertyDecorator => {
-    return (target, propertyKey) => {
-      const ctor = getConstructor(target);
-      const factory = () => {
-        if ("number" === typeof stamp) {
-          return new Date(stamp);
-        }
-        if ("string" === typeof stamp && stamp.length > 0) {
-          return new Date(stamp);
-        }
-        return new Date();
-      };
-      recordDecoratorDefault(ctor, propertyKey, { kind: "factory", factory });
+  date: (stamp?: number | string): DefaultValueDecorator => {
+    const factory = () => {
+      if ("number" === typeof stamp) {
+        return new Date(stamp);
+      }
+      if ("string" === typeof stamp && stamp.length > 0) {
+        return new Date(stamp);
+      }
+      return new Date();
     };
+    return createFieldDecorator({ kind: "factory", factory });
   },
 };
 
@@ -58,7 +116,7 @@ export const DTO = {
   date: DefaultValueDecorators.date,
 };
 
-export function Property(defaultOrFactory: unknown | (() => unknown)): PropertyDecorator {
+export function Property(defaultOrFactory: unknown | (() => unknown)): DefaultValueDecorator {
   if ("function" === typeof defaultOrFactory) {
     return DefaultValueDecorators.factory(defaultOrFactory as () => unknown);
   }
