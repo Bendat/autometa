@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "../modes";
+import { resetModeTagWarnings, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "../modes";
 import type { SuiteFn, TestFn } from "../types";
 
 describe("resolveModeFromTags", () => {
@@ -22,6 +22,68 @@ describe("resolveModeFromTags", () => {
   it("falls back to default when no known tags are present", () => {
     const mode = resolveModeFromTags("default", ["@fast"]);
     expect(mode).toBe("default");
+  });
+});
+
+describe("deprecated failing tags", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    resetModeTagWarnings();
+    warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  const origin = { uri: "features/pay.feature", feature: "Payments", scenario: "Declined card" };
+
+  it.each(["@failing", "@fails"])("warns once for %s and still resolves failing mode", (tag) => {
+    expect(resolveModeFromTags("default", [tag], origin)).toBe("failing");
+    expect(resolveModeFromTags("default", [tag], { feature: "Other", scenario: "Second" })).toBe(
+      "failing"
+    );
+    expect(resolveModeFromTags("default", [tag])).toBe("failing");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message, options] = warn.mock.calls[0] as [string, { type: string; code: string }];
+    expect(message).toContain(`@${tag.slice(1)} tag is deprecated`);
+    expect(message).toContain("future major");
+    expect(message).toContain('scenario "Declined card" in feature "Payments" (features/pay.feature)');
+    expect(message).toContain("not @known-failure");
+    expect(message).toContain("Pending(...)");
+    expect(options.type).toBe("DeprecationWarning");
+    expect(options.code).toBe(`AUTOMETA_DEPRECATED_TAG_${tag.slice(1).toUpperCase()}`);
+  });
+
+  it("warns separately for each tag", () => {
+    resolveModeFromTags("default", ["@failing"], origin);
+    resolveModeFromTags("default", ["@fails"], origin);
+    resolveModeFromTags("default", ["@Failing"], origin);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not warn for other mode tags", () => {
+    resolveModeFromTags("default", ["@concurrent", "@sequential"], origin);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps inverting results", async () => {
+    const handlers: Array<() => void | Promise<void>> = [];
+    const impl = vi.fn((_: string, handler: () => void | Promise<void>) => {
+      handlers.push(handler);
+    });
+    const test = impl as unknown as TestFn;
+    test.skip = impl as unknown as TestFn;
+    test.only = impl as unknown as TestFn;
+    const failing = selectTestByMode(test, resolveModeFromTags("default", ["@failing"], origin));
+    failing("passes", async () => undefined);
+    failing("throws", async () => {
+      throw new Error("boom");
+    });
+    await expect(handlers[0]()).rejects.toThrow(/expected scenario to fail/i);
+    await expect(handlers[1]()).resolves.toBeUndefined();
   });
 });
 

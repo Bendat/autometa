@@ -118,7 +118,10 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     ...(feature.feature.tags ?? []),
     ...(feature.scope.tags ?? []),
   ];
-  const featureMode = resolveModeFromTags(feature.scope.mode, featureTags);
+  const featureMode = resolveModeFromTags(feature.scope.mode, featureTags, {
+    uri: feature.feature.uri,
+    feature: feature.feature.name,
+  });
   const featureTimeout = resolveTimeout(feature.scope.timeout, config);
   const featureSuite = selectSuiteByMode(runtime.suite, featureMode);
 
@@ -216,7 +219,11 @@ function registerRules<World>(
       ...(rule.rule.tags ?? []),
       ...(rule.scope.tags ?? []),
     ];
-    const ruleMode = resolveModeFromTags(rule.scope.mode, ruleTags);
+    const ruleMode = resolveModeFromTags(rule.scope.mode, ruleTags, {
+      uri: feature.uri,
+      feature: feature.name,
+      rule: rule.rule.name,
+    });
     const suite = selectSuiteByMode(runtime.suite, ruleMode);
     const timeout = resolveTimeout(rule.scope.timeout, config);
       runSuiteWithMetadata(
@@ -252,7 +259,11 @@ function registerScenarioOutlines<World>(
 ): void {
   const eventEmitter = getEventEmitter();
   for (const outline of outlines) {
-    const outlineMode = resolveModeFromTags(outline.mode, outline.tags);
+    const outlineMode = resolveModeFromTags(outline.mode, outline.tags, {
+      uri: feature.uri,
+      feature: feature.name,
+      scenario: outline.name,
+    });
     const suite = selectSuiteByMode(runtime.suite, outlineMode);
     const timeout = resolveTimeout(outline.timeout, config);
     runSuiteWithMetadata(
@@ -400,7 +411,11 @@ function scheduleScenario<World>(
     return;
   }
 
-  const effectiveMode = resolveModeFromTags(execution.mode, execution.tags);
+  const effectiveMode = resolveModeFromTags(execution.mode, execution.tags, {
+    uri: feature.uri,
+    feature: feature.name,
+    scenario: execution.name,
+  });
   const testFn = selectTestByMode(runtime.test, effectiveMode);
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
 

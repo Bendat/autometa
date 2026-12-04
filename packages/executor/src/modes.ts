@@ -8,6 +8,57 @@ const MODE_TAG_ALIASES: Record<string, ExecutionMode> = {
   fails: "failing",
 };
 
+/**
+ * Where a mode tag was found, used to name the first use in the deprecation warning.
+ */
+export interface ModeTagOrigin {
+  /** Feature file URI, when known. */
+  readonly uri?: string | undefined;
+  readonly feature?: string | undefined;
+  readonly rule?: string | undefined;
+  readonly scenario?: string | undefined;
+}
+
+const DEPRECATED_MODE_TAGS: ReadonlySet<string> = new Set(["failing", "fails"]);
+const warnedDeprecatedTags = new Set<string>();
+
+/** Forget which deprecated tags were already reported. Intended for tests. */
+export function resetModeTagWarnings(): void {
+  warnedDeprecatedTags.clear();
+}
+
+function describeOrigin(origin: ModeTagOrigin | undefined): string {
+  if (!origin) {
+    return "an unknown location";
+  }
+  const parts: string[] = [];
+  if (origin.scenario) parts.push(`scenario "${origin.scenario}"`);
+  if (origin.rule) parts.push(`rule "${origin.rule}"`);
+  if (origin.feature) parts.push(`feature "${origin.feature}"`);
+  const where = parts.join(" in ");
+  if (origin.uri) {
+    return where ? `${where} (${origin.uri})` : origin.uri;
+  }
+  return where || "an unknown location";
+}
+
+function warnDeprecatedModeTag(tag: string, origin: ModeTagOrigin | undefined): void {
+  if (warnedDeprecatedTags.has(tag)) {
+    return;
+  }
+  warnedDeprecatedTags.add(tag);
+  process.emitWarning(
+    `The @${tag} tag is deprecated and will be removed in a future major release. ` +
+      `It reports a failing scenario as passed. First used by ${describeOrigin(origin)}. ` +
+      `Exclude known failures with a tag filter such as "not @known-failure" ` +
+      `(--tags or test.tagFilter), or mark the scenario unfinished with a Pending(...) step.`,
+    {
+      type: "DeprecationWarning",
+      code: `AUTOMETA_DEPRECATED_TAG_${tag.toUpperCase()}`,
+    }
+  );
+}
+
 function normalizeTagValue(tag: string): string {
   return tag.replace(/^@/, "").trim().toLowerCase();
 }
@@ -86,7 +137,8 @@ export const selectTestByMode = (test: TestFn, mode: ExecutionMode): TestFn => {
 
 export const resolveModeFromTags = (
   currentMode: ExecutionMode,
-  tags: readonly string[] | undefined
+  tags: readonly string[] | undefined,
+  origin?: ModeTagOrigin
 ): ExecutionMode => {
   if (currentMode !== "default") {
     return currentMode;
@@ -100,6 +152,9 @@ export const resolveModeFromTags = (
     const normalized = normalizeTagValue(tag);
     const derived = MODE_TAG_ALIASES[normalized];
     if (derived) {
+      if (DEPRECATED_MODE_TAGS.has(normalized)) {
+        warnDeprecatedModeTag(normalized, origin);
+      }
       return derived;
     }
   }
