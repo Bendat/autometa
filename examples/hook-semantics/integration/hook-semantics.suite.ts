@@ -23,6 +23,11 @@ const EXPECTED_FAILURES = [
   "A step timeout longer than the scenario timeout does not extend it",
   "A hook that overruns its own timeout fails and is named",
   "A timed-out After hook does not stop the hooks after it",
+  "A step with failing soft checks runs to its end and lists every failure",
+  "A hard assertion in the same step is listed after the soft failures",
+  "A precondition error in the step is listed after the soft failures",
+  "A block of hard assertions inside ensure.all is collected and reported once",
+  "A failed matcher value prints readably in the step failure",
 ].sort();
 
 // How each runner words its own (scenario-level) timeout.
@@ -47,7 +52,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
     }, 300_000);
 
     it("runs every scenario, and only the @expected-failure ones fail", () => {
-      expect(run.scenarios).toHaveLength(24);
+      expect(run.scenarios).toHaveLength(32);
       const failed = run.scenarios
         .filter((outcome) => outcome.status === "failed")
         .map((outcome) => outcome.title)
@@ -104,7 +109,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
       it("filters feature hooks by the feature's Gherkin tags", () => {
         expect(journalFor(run, TAG_FEATURE)).toEqual(["feature: always", "feature: hook-tags"]);
         expect(scopesThatRan(run, "feature: hook-tags")).toEqual([TAG_FEATURE]);
-        expect(scopesThatRan(run, "feature: always")).toHaveLength(4);
+        expect(scopesThatRan(run, "feature: always")).toHaveLength(5);
         expect(scopesThatRan(run, "feature: never")).toEqual([]);
       });
 
@@ -277,6 +282,73 @@ export function describeHookSemantics(runner: FixtureRunner): void {
           "flush metrics",
           "close session",
         ]);
+      });
+    });
+
+    describe("soft assertions and matcher values (features/soft-assertions.feature)", () => {
+      it.each([
+        "Soft checks that all pass leave the step green",
+        "A soft check of a throwing function",
+        "Matcher values stand in for the parts of the order that vary",
+      ])("passes: %s", (title) => {
+        expect(scenario(run, title).status).toBe("passed");
+      });
+
+      it("runs every soft check, fails the step at its end and lists each failure in order", () => {
+        const title = "A step with failing soft checks runs to its end and lists every failure";
+        const message = failureOf(run, title);
+        expect(message).toContain("2 assertions failed");
+        expect(message.indexOf("1) toBe [totals.issues]")).toBeGreaterThan(-1);
+        expect(message.indexOf("2) toBe [totals.chunks]")).toBeGreaterThan(
+          message.indexOf("1) toBe [totals.issues]")
+        );
+        expect(message).toContain("Expected: 9");
+        expect(message).toContain("Expected: 8");
+        // the soft check that passed is not listed
+        expect(message).not.toContain("totals.cities");
+        // the handler ran to its end, and the failure then stopped the scenario
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: soft checks reached the end",
+        ]);
+      });
+
+      it("lists a hard failure after the soft ones, and stops the step there", () => {
+        const title = "A hard assertion in the same step is listed after the soft failures";
+        const message = failureOf(run, title);
+        expect(message).toContain("2 assertions failed");
+        expect(message.indexOf("Expected: 0")).toBeGreaterThan(-1);
+        expect(message.indexOf("Expected: 7")).toBeGreaterThan(message.indexOf("Expected: 0"));
+        expect(journalFor(run, title)).toEqual(["always"]);
+      });
+
+      it("lists a precondition error that is not an assertion last", () => {
+        const title = "A precondition error in the step is listed after the soft failures";
+        const message = failureOf(run, title);
+        expect(message).toContain("2 assertions failed");
+        expect(message).toContain("1) toBe [totals.issues]");
+        expect(message).toContain("2) unexpected error");
+        expect(message).toContain("precondition: the order service answered 503");
+      });
+
+      it("collects the hard assertions inside ensure.all and reports them once", () => {
+        const title = "A block of hard assertions inside ensure.all is collected and reported once";
+        const message = failureOf(run, title);
+        expect(message).toContain("2 assertions failed");
+        expect(message).toContain("1) toBe [totals.issues]");
+        expect(message).toContain("2) toBe [totals.chunks]");
+        expect(message).not.toContain("totals.cities");
+        expect(journalFor(run, title)).toEqual(["always"]);
+      });
+
+      it("prints a failed matcher value the way Jest does, with only the real differences in the diff", () => {
+        const message = failureOf(run, "A failed matcher value prints readably in the step failure");
+        expect(message).toContain("StringMatching /^inv_/");
+        expect(message).toContain("NumberCloseTo 4.5 (2 digits)");
+        expect(message).toMatch(/^- +"ticket": StringMatching \/\^inv_\/,$/m);
+        expect(message).toMatch(/^\+ +"ticket": "ord_1042",$/m);
+        // the price matched its matcher value, so it is not a difference
+        expect(message).not.toMatch(/^[-+] +"price"/m);
       });
     });
   });

@@ -99,6 +99,46 @@ ensure(() => requireResponse(world)).toThrow("No HTTP response recorded");
 ensure(order.status).toBe(statusFromStep);
 ```
 
+## Playbook: matcher values, soft checks and ensure.all
+
+`features/assertions/ensure-matcher-values.feature` runs against the Brew Buddy
+API like the playbook above. The step code is in
+`src/steps/ensure-matcher-values.ts`.
+
+| Scenario | Behaviour |
+| --- | --- |
+| Matcher values describe the fields that change on every run | `is.stringMatching`, `is.any(Number)`, `is.stringContaining` stand in for the id, ticket, total and timestamp inside one `toMatchObject` |
+| Matcher values nest inside arrays and other matcher values | `is.arrayContaining([is.objectContaining({ ... })])`, `is.closeTo`, and a matcher value as the expected value of `toHaveProperty` |
+| A failed matcher value prints readably and shows only the real difference | The failure prints `StringMatching /^ORD-/` and `Any<Number>`; fields that matched do not appear as `-`/`+` lines |
+| ensure.soft checks every field of the order in one step | Three `ensure.soft(...)` checks in one Then step; if any failed, the step fails at its end listing each failure |
+| ensure.soft takes a function subject | `ensure.soft(() => requireResponse(world)).toThrow(...)` is a soft check of a throw |
+| ensure.all reports every failed assertion in the block at once | Hard assertions in the block are collected; the block throws one `EnsureAggregateError` listing each failure in order |
+
+A step with a failing soft check fails its scenario, so this playbook shows the
+passing form and captures the aggregated error from `ensure.all`.
+`examples/hook-semantics` (`features/soft-assertions.feature`) runs the failing
+forms on purpose and checks the step failure output.
+
+```ts
+import { is } from "@autometa/assertions";
+
+Then("the order matches the queued shape", (world) => {
+  ensure(world.app.lastResponseBody).toMatchObject({
+    id: is.stringMatching(/^[0-9a-f-]{36}$/),
+    ticket: is.stringMatching(/^TCK-\d+$/),
+    status: "queued",
+    total: is.any(Number),
+    items: is.arrayContaining([is.objectContaining({ name: "Flat White" })]),
+  });
+});
+
+Then("the order is checked softly", (world) => {
+  const order = world.app.lastResponseBody as Order;
+  ensure.soft(order.status, { label: "order.status" }).toBe("queued");
+  ensure.soft(order.items, { label: "order.items" }).toHaveLength(1);
+});
+```
+
 ## Architecture Notes
 
 ### World State & Services

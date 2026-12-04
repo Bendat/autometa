@@ -5,5 +5,6 @@ import "./hook-tags.steps";
 import "./after-hooks.steps";
 import "./scope-teardown.steps";
 import "./timeouts.steps";
+import "./soft-assertions.steps";
 
 export { stepsEnvironment } from "./runner";
