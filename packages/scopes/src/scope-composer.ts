@@ -40,6 +40,9 @@ function normalizeStepOptions(
     mode: options?.mode ?? fallbackMode,
     ...(options?.timeout !== undefined ? { timeout: options.timeout } : {}),
     ...(options?.data ? { data: { ...options.data } } : {}),
+    ...(options?.table !== undefined ? { table: options.table } : {}),
+    ...(options?.transpose !== undefined ? { transpose: options.transpose } : {}),
+    ...(options?.docString !== undefined ? { docString: options.docString } : {}),
   };
 }
 
