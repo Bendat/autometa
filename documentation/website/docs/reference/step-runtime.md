@@ -115,6 +115,14 @@ world.runtime.getDocstringTransformed({ fallback: "throw" });
 
 ## Data tables
 
+:::tip Prefer `DataTable`
+`world.runtime.requireDataTable()` returns the step's table as a `DataTable`: cucumber-js's `raw()`, `rows()`,
+`hashes()`, `rowsHash()` and `transpose()`, Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width` and
+`isEmpty`, plus `hashesBy()` and `requireDataTable({ transpose: true })` for vertical tables. Every cell is a
+string. See [Data tables](./data-tables.md), which also covers the `toMatchTable`, `toMatchTableInAnyOrder` and
+`toContainTableRows` matchers. The shapes below keep working.
+:::
+
 Tables are attached immediately under the step text:
 
 ```gherkin
@@ -173,6 +181,12 @@ And("the boarding zones are set", (world) => {
 
 ### Matrix tables (row + column headers)
 
+:::warning Deprecated
+The `matrix` shape, `MatrixTable` and `getCell(...)` / `getCellOrThrow(...)` on every shape are deprecated and go in the
+next major release. Use `requireDataTable().hashesBy()`: the example below becomes
+`world.runtime.requireDataTable().hashesBy()["2"]?.["B"]`. See [Data tables](./data-tables.md#coming-from-the-older-table-shapes).
+:::
+
 ```gherkin
 When the bay occupancy grid is updated
   | bay | A | B | C |
@@ -195,6 +209,7 @@ When("the bay occupancy grid is updated", (world) => {
 - `consumeTable(...)` reads and clears the table.
 - `requireTable(...)` reads and throws if no table is attached.
 - `getRawTable()` returns the raw `string[][]` table.
+- `getDataTable(options?)` returns the table as a `DataTable` without clearing it; `requireDataTable(options?)` throws if no table is attached. Neither one clears the table.
 
 ## Coercion and transformers
 

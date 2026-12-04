@@ -307,7 +307,24 @@ When the crew roster is loaded
   | Quinn | ops     |
 ```
 
-Then read them using a table shape:
+The simplest read is a `DataTable`, a grid of strings with
+cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()` plus Cucumber-JVM's `row`, `column`,
+`cell`, `subTable`, `height`, `width`, `isEmpty` and `hashesBy`:
+
+```ts title="src/steps/crew.steps.ts"
+import { When } from "../step-definitions";
+
+When("the crew roster is loaded", (world) => {
+  const crew = world.runtime.requireDataTable().hashes(); // [{ name: "Ada", role: "pilot" }, ...]
+  world.state.crew = crew;
+});
+```
+
+[Data tables](../reference/data-tables.md) documents every accessor with examples, vertical tables
+(`requireDataTable({ transpose: true })`), `hashesBy`, and the `toMatchTable` matchers. The table shapes below also
+work; the `matrix` shape and `getCell` are deprecated in favour of `hashesBy`.
+
+The older table shapes read the same table with coercion and shape-specific methods:
 
 ```ts title="src/steps/crew.steps.ts"
 import { When, ensure } from "../step-definitions";
@@ -370,7 +387,7 @@ And("the boarding zones are set", (world) => {
 });
 ```
 
-Matrix tables allow both row and column headers:
+Matrix tables allow both row and column headers. They are deprecated: `requireDataTable().hashesBy()` reads the same grid (`hashesBy()["2"]?.["B"]`).
 
 ```gherkin
 When the bay occupancy grid is updated
