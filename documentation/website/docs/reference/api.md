@@ -89,19 +89,28 @@ runner.assertionPlugins({
 
 #### `.parameterTypes(definitions)`
 
-Registers custom Cucumber parameter types.
+Registers Cucumber parameter types. Calls append, so you can call it more than once.
 
-- **definitions**: A function that receives a `defineParameterType` helper.
+- **definitions**: A `ParameterTypeDefinition[]` (each entry has a `name`, a `pattern` and an optional `transform`).
+- **Returns**: A new builder instance.
 
 ```ts
-runner.parameterTypes((define) => {
-  define({
-    name: "color",
-    regexp: /red|blue|green/,
-    transformer: (s) => s.toUpperCase(),
-  });
-});
+import { autometaParameterTypes } from "@autometa/cucumber-expressions";
+
+runner
+  .parameterTypes([
+    {
+      name: "color",
+      pattern: /red|blue|green/,
+      transform: (value) => String(value).toUpperCase(),
+    },
+  ])
+  // The opt-in v0 preset: {boolean}, {bool}, {date}, {ordinal}, {text}.
+  .parameterTypes(autometaParameterTypes);
 ```
+
+Type the handler arguments with `.expressionMap<{ color: string; date: Date }>()`. See
+[Cucumber Expressions](../getting-started/cucumber-expressions.md) for the built-in types and the preset.
 
 #### `.steps()`
 
