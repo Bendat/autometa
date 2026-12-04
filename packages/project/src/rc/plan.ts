@@ -1,0 +1,121 @@
+import type { SimpleFeature, SimpleRule } from "@autometa/gherkin";
+
+import type { RcPlan, RcScope, RcStep } from "./types";
+
+type Element = SimpleFeature["elements"][number];
+
+const isScenario = (element: Element): boolean =>
+  "steps" in element && !("exampleGroups" in element) && !("elements" in element);
+
+const isScenarioOutline = (element: Element): boolean => "steps" in element && "exampleGroups" in element;
+
+const isRule = (element: Element): element is SimpleRule =>
+  "elements" in element && Array.isArray((element as SimpleRule).elements);
+
+/**
+ * Builds the plan one feature runs against: the environment's own plan with the feature, its rules
+ * and its scenarios added as scopes, each seeing exactly `visible`.
+ *
+ * `visible` is the list of step definitions the feature may use, in the order they are tried;
+ * the caller decides it (the scope rules in `@autometa/project/pure`). When `restrictSteps` is
+ * set, `stepsById` is cut down to those definitions, so a lookup by id cannot reach a step the
+ * feature cannot see; otherwise the environment's steps stay as they were.
+ *
+ * Hooks stay on the plan as the environment holds them: the scopes this adds carry none.
+ */
+export const createFeatureScopePlan = <Plan extends RcPlan>(
+  feature: SimpleFeature,
+  basePlan: Plan,
+  options: { readonly visible: readonly RcStep[]; readonly restrictSteps: boolean }
+): Plan => {
+  const visible = options.visible;
+  const scopedStepsById = options.restrictSteps
+    ? (() => {
+        const allowed = new Set(visible.map((step) => step.id));
+        const next = new Map<string, RcStep>();
+        for (const [id, definition] of basePlan.stepsById.entries()) {
+          if (allowed.has(id)) {
+            next.set(id, definition);
+          }
+        }
+        return next;
+      })()
+    : basePlan.stepsById;
+
+  const scopesById = new Map<string, RcScope>(basePlan.scopesById);
+  const scenarioScope = (element: Element): RcScope => {
+    const scope: RcScope = {
+      id: element.id ?? element.name,
+      kind: isScenarioOutline(element) ? "scenarioOutline" : "scenario",
+      name: element.name,
+      mode: "default",
+      tags: element.tags ?? [],
+      steps: visible,
+      hooks: [],
+      children: [],
+      pending: false,
+    };
+    scopesById.set(scope.id, scope);
+    return scope;
+  };
+
+  const featureChildren: RcScope[] = [];
+  for (const element of feature.elements ?? []) {
+    if (isScenario(element) || isScenarioOutline(element)) {
+      featureChildren.push(scenarioScope(element));
+    } else if (isRule(element)) {
+      const ruleChildren: RcScope[] = [];
+      for (const ruleElement of element.elements ?? []) {
+        if (isScenario(ruleElement) || isScenarioOutline(ruleElement)) {
+          ruleChildren.push(scenarioScope(ruleElement));
+        }
+      }
+      const ruleScope: RcScope = {
+        id: element.id ?? element.name,
+        kind: "rule",
+        name: element.name,
+        mode: "default",
+        tags: element.tags ?? [],
+        steps: visible,
+        hooks: [],
+        children: ruleChildren,
+        pending: false,
+      };
+      featureChildren.push(ruleScope);
+      scopesById.set(ruleScope.id, ruleScope);
+    }
+  }
+
+  const featureScope: RcScope = {
+    id: feature.uri ?? feature.name,
+    kind: "feature",
+    name: feature.name,
+    mode: "default",
+    tags: feature.tags ?? [],
+    steps: visible,
+    hooks: [],
+    children: featureChildren,
+    pending: false,
+  };
+
+  const updatedRoot: RcScope = {
+    ...basePlan.root,
+    children: [...basePlan.root.children, featureScope],
+  };
+  scopesById.set(featureScope.id, featureScope);
+  scopesById.set(updatedRoot.id, updatedRoot);
+
+  const scopePlan: RcPlan & { worldFactory?: unknown; parameterRegistry?: unknown } = {
+    root: updatedRoot,
+    stepsById: scopedStepsById,
+    hooksById: basePlan.hooksById,
+    scopesById,
+  };
+  if (basePlan.worldFactory) {
+    scopePlan.worldFactory = basePlan.worldFactory;
+  }
+  if (basePlan.parameterRegistry) {
+    scopePlan.parameterRegistry = basePlan.parameterRegistry;
+  }
+  return scopePlan as Plan;
+};
