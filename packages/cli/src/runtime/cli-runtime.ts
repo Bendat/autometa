@@ -48,6 +48,10 @@ interface SuiteNode {
   readonly parent?: SuiteNode;
   readonly children: Array<SuiteChild>;
   readonly metadata?: SuiteMetadata;
+  /** `beforeAll` hooks, run before the first test of the suite when any test beneath it runs. */
+  readonly beforeAll: HookHandler[];
+  /** `afterAll` hooks, run after the last test of the suite when its `beforeAll` hooks ran. */
+  readonly afterAll: HookHandler[];
 }
 
 type SuiteChild =
@@ -87,7 +91,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     title: "(root)",
     mode: "default",
     children: [],
+    beforeAll: [],
+    afterAll: [],
   };
+  const trackedWork: Array<Promise<unknown>> = [];
   let currentSuite = root;
   let hasFocusedBlock = false;
   let currentTestName: string | undefined;
@@ -132,6 +139,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       ...(timeout !== undefined ? { timeout } : {}),
       ...(currentSuite === root ? {} : { parent: currentSuite }),
       children: [],
+      beforeAll: [],
+      afterAll: [],
       ...(metadata ? { metadata: { ...metadata } } : {}),
     };
 
@@ -318,10 +327,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     suite,
     test,
     beforeAll(handler: HookHandler): void {
-      invokeHook(handler);
+      currentSuite.beforeAll.push(handler);
     },
     afterAll(handler: HookHandler): void {
-      invokeHook(handler);
+      currentSuite.afterAll.push(handler);
     },
     beforeEach(handler: HookHandler): void {
       invokeHook(handler);
@@ -330,6 +339,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       invokeHook(handler);
     },
     currentTestName: () => currentTestName,
+    track(work: Promise<unknown>): void {
+      trackedWork.push(work);
+    },
   };
 
   const hookLogger: HookLogListener = (event) => {
@@ -354,6 +366,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     };
 
     await dispatchRunStart({ timestamp: startedAt });
+
+    // Work started while features were collected (the events of features where nothing runs).
+    await Promise.allSettled(trackedWork);
 
     await runSuite(root, {
       skip: false,
@@ -395,12 +410,23 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         });
       }
 
+      // Like the native runners, run a suite's hooks only when a test beneath it runs.
+      const runHooks = node.beforeAll.length + node.afterAll.length > 0 && hasRunnableTest(node, skip, focus);
+
+      if (runHooks) {
+        await invokeSuiteHooks(node.beforeAll);
+      }
+
       for (const child of node.children) {
         if (child.kind === "suite") {
           await runSuite(child.node, { skip, focus, path: suitePath });
           continue;
         }
         await runTest(child.node, suitePath, skip, focus);
+      }
+
+      if (runHooks) {
+        await invokeSuiteHooks(node.afterAll);
       }
 
       if (shouldTrack) {
@@ -412,6 +438,36 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           ...(node.metadata?.keyword ? { keyword: node.metadata.keyword } : {}),
         });
       }
+    }
+
+    /** Run hooks in registration order. A failing hook is logged and the run goes on. */
+    async function invokeSuiteHooks(hooks: readonly HookHandler[]): Promise<void> {
+      for (const hook of hooks) {
+        try {
+          await hook();
+        } catch (error) {
+          console.error(error);
+        }
+      }
+    }
+
+    /** True when `runTest` would run (not skip) at least one test beneath the suite. */
+    function hasRunnableTest(node: SuiteNode, skipBranch: boolean, focusBranch: boolean): boolean {
+      return node.children.some((child) => {
+        if (child.kind === "suite") {
+          return hasRunnableTest(
+            child.node,
+            skipBranch || child.node.mode === "skip",
+            focusBranch || child.node.mode === "only"
+          );
+        }
+        const test = child.node;
+        if (test.kind === "todo" || test.kind === "pending" || !test.handler) {
+          return false;
+        }
+        const skipDueToFocus = hasFocusedBlock && !focusBranch && test.mode !== "only";
+        return !(skipBranch || test.mode === "skip" || skipDueToFocus);
+      });
     }
 
     async function runTest(
