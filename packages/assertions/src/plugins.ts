@@ -118,9 +118,9 @@ export function createEnsureFactory<
       writable: false,
     });
 
-    // ensure.soft / ensure.all are not world-aware, but belong on the facade so
-    // `world.ensure.soft(...)` works. A plugin that already uses one of those names keeps it.
-    for (const name of ["soft", "all"] as const) {
+    // ensure.soft / ensure.all / ensure.eventually are not world-aware, but belong on the facade
+    // so `world.ensure.soft(...)` works. A plugin that already uses one of those names keeps it.
+    for (const name of ["soft", "all", "eventually"] as const) {
       if (!(name in plugins)) {
         Object.defineProperty(facade, name, {
           value: baseEnsure[name],
