@@ -208,8 +208,12 @@ How it is delivered:
   any other listener work.
 - **Focus (`.only`) is taken into account.** When a scenario or suite of the feature is focused, the host skips every
   scenario that is not, so only focused scenarios report their skipped neighbours. Scenarios the host skips because of
-  focus are not reported: they are not skipped for one of the three reasons above. Focus in another feature file is not
-  known to this feature.
+  focus are not reported: they are not skipped for one of the three reasons above. Focus in another feature file is
+  not known to a feature, except in the standalone runtime: it registers every feature before it runs any, so when
+  anything is focused it reports a feature that has no focused scenario as a feature where nothing runs (below),
+  just before the run starts. On Vitest and Jest focus applies within one file, and Playwright's focus across files
+  is not visible to a feature, so a skipped scenario in a feature that Playwright's `.only` skips entirely is not
+  reported.
 - **A feature where nothing runs is reported when it is collected.** When every scenario of a feature is skipped,
   no host runner runs the feature's own hooks, so `feature.started`, every skipped scenario and `feature.completed`
   are emitted while the feature file is loaded. Vitest and Jest load each file once, in the process that runs it.

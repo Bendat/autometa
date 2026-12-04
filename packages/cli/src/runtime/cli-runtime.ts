@@ -95,6 +95,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     afterAll: [],
   };
   const trackedWork: Array<Promise<unknown>> = [];
+  const collectedCallbacks: Array<
+    (info: { readonly focused: boolean }) => void | Promise<void>
+  > = [];
   let currentSuite = root;
   let hasFocusedBlock = false;
   let currentTestName: string | undefined;
@@ -342,6 +345,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     track(work: Promise<unknown>): void {
       trackedWork.push(work);
     },
+    onCollected(callback): void {
+      collectedCallbacks.push(callback);
+    },
   };
 
   const hookLogger: HookLogListener = (event) => {
@@ -366,6 +372,12 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     };
 
     await dispatchRunStart({ timestamp: startedAt });
+
+    // Everything is registered now, so whether anything is focused is known. Callbacks are how
+    // the executor reports a feature that another feature's focus skips entirely.
+    for (const callback of collectedCallbacks) {
+      await callback({ focused: hasFocusedBlock });
+    }
 
     // Work started while features were collected (the events of features where nothing runs).
     await Promise.allSettled(trackedWork);

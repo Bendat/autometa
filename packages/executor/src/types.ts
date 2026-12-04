@@ -37,6 +37,16 @@ export interface ExecutorRuntime {
    */
   track?(work: Promise<unknown>): void;
   /**
+   * Call `callback` once every feature has been registered and before any test runs, and
+   * wait for it. Optional: only a runtime that registers all features in one process before
+   * running any can offer it (the standalone runtime). `focused` says whether anything
+   * registered is focused (`.only`), in which case the runtime skips every test that is not.
+   * The executor uses it to report a feature that focus in another feature skips entirely.
+   */
+  onCollected?(
+    callback: (info: { readonly focused: boolean }) => void | Promise<void>
+  ): void;
+  /**
    * Whether this process should report a feature none of whose scenarios run while
    * the feature is collected. Optional, `true` when absent. A host that loads the
    * same test files in several processes returns `true` in one of them only, so the

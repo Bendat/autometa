@@ -48,6 +48,8 @@ interface HostOptions {
   readonly track: boolean;
   /** What `runtime.reportsSkippedFeatures()` answers; absent means the host does not say. */
   readonly reportsSkippedFeatures?: boolean;
+  /** Offer `runtime.onCollected`, as the standalone runtime does. */
+  readonly collected: boolean;
 }
 
 /**
@@ -56,7 +58,13 @@ interface HostOptions {
  * when at least one test beneath it runs.
  */
 function createHost(options: Partial<HostOptions> = {}) {
-  const settings: HostOptions = { collectSkippedSuiteBodies: true, track: false, ...options };
+  const settings: HostOptions = {
+    collectSkippedSuiteBodies: true,
+    track: false,
+    collected: false,
+    ...options,
+  };
+  const collectedCallbacks: Array<(info: { focused: boolean }) => void | Promise<void>> = [];
   const root: HostSuite = {
     title: "(file)",
     skipped: false,
@@ -116,6 +124,9 @@ function createHost(options: Partial<HostOptions> = {}) {
     afterEach: () => undefined,
     currentTestName: () => undefined,
     ...(settings.track ? { track: (work: Promise<unknown>) => void tracked.push(work) } : {}),
+    ...(settings.collected
+      ? { onCollected: (callback: (info: { focused: boolean }) => void | Promise<void>) => void collectedCallbacks.push(callback) }
+      : {}),
     ...(settings.reportsSkippedFeatures !== undefined
       ? { reportsSkippedFeatures: () => settings.reportsSkippedFeatures as boolean }
       : {}),
@@ -173,6 +184,10 @@ function createHost(options: Partial<HostOptions> = {}) {
   return {
     runtime,
     errors,
+    /** What a runtime that waits for collection does before it runs anything. */
+    collected: async (focused: boolean) => {
+      for (const callback of collectedCallbacks) await callback({ focused });
+    },
     /** Run everything the host would run, in order. */
     run: async () => runSuite(root, false, false, anyFocus(root)),
     /** Wait for work handed to `runtime.track` and for the microtasks of un-tracked work. */
@@ -1026,6 +1041,50 @@ Feature: Focus
         "C is focused",
         "E is excluded",
       ]);
+    });
+
+    it("reports a feature as skipped when the runtime says another feature is focused", async () => {
+      const host = await setup(
+        `
+Feature: Plain
+  Scenario: A runs normally
+    Given a step
+
+  @wip
+  Scenario: B is excluded
+    Given a step
+`,
+        { tagFilter: "not @wip", host: { collected: true } }
+      );
+
+      await host.collected(true);
+
+      expect(lifecycle(events)).toEqual([
+        "feature.started:Plain",
+        "scenario.started:B is excluded",
+        "scenario.completed:B is excluded",
+        "feature.completed:Plain",
+      ]);
+    });
+
+    it("waits for nothing when no feature is focused", async () => {
+      const host = await setup(
+        `
+Feature: Plain
+  Scenario: A runs normally
+    Given a step
+
+  @wip
+  Scenario: B is excluded
+    Given a step
+`,
+        { tagFilter: "not @wip", host: { collected: true } }
+      );
+
+      await host.collected(false);
+      expect(events).toEqual([]);
+      await host.run();
+      expect(completions(events).map(([name]) => name)).toEqual(["A runs normally", "B is excluded"]);
     });
 
     it("does not change anything when nothing is focused", async () => {

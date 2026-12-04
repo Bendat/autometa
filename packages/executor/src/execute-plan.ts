@@ -286,6 +286,9 @@ function buildSkipPlan<World>(
   // The host runs only the focused scenarios once anything in the file is focused. A scenario
   // it will not run cannot report its skipped neighbours, so it is not a candidate reporter.
   const anyFocused = classified.some((entry) => entry.state === "run" && entry.focused);
+  if (anyFocused) {
+    plan.markFocused();
+  }
   for (const { focused, ...slot } of classified) {
     plan.add({
       ...slot,
@@ -348,13 +351,21 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
 
   // When no scenario runs, the host runner never runs the feature's beforeAll and afterAll, so
   // nothing registered above can report the feature or its skipped scenarios. Do it here.
-  if (
-    !dryRun &&
-    skips.skippedCount > 0 &&
-    !skips.hasRunnable &&
-    (runtime.reportsSkippedFeatures?.() ?? true)
-  ) {
-    skips.emitWholeFeature(runtime.track ? (work) => runtime.track?.(work) : undefined);
+  const reportsHere = runtime.reportsSkippedFeatures?.() ?? true;
+  if (!dryRun && skips.skippedCount > 0 && reportsHere) {
+    if (!skips.hasRunnable) {
+      skips.emitWholeFeature(runtime.track ? (work) => runtime.track?.(work) : undefined);
+    } else if (!skips.hasFocusedScenario && runtime.onCollected) {
+      // A runtime that registers every feature before it runs any can tell, afterwards, that
+      // something in another feature is focused. Then it skips this feature's scenarios too, so
+      // none of them can report their skipped neighbours: report the feature as one where
+      // nothing runs.
+      runtime.onCollected(async ({ focused }) => {
+        if (focused) {
+          await skips.reportWholeFeature();
+        }
+      });
+    }
   }
 }
 

@@ -89,6 +89,7 @@ export class SkipPlan<World> {
   private readonly attachments = new Map<ScenarioExecution<World>, Attachment<World>>();
   private readonly emitted = new Set<ScenarioExecution<World>>();
   private finalized = false;
+  private focused = false;
 
   constructor(
     private readonly feature: SimpleFeature,
@@ -107,6 +108,16 @@ export class SkipPlan<World> {
 
   get skippedCount(): number {
     return this.slots.filter((slot) => slot.state === "skipped").length;
+  }
+
+  /** True when a scenario, or a suite around it, of this feature is focused (`.only`). */
+  get hasFocusedScenario(): boolean {
+    return this.focused;
+  }
+
+  /** Record that something in the feature is focused. Call before `finalize`. */
+  markFocused(): void {
+    this.focused = true;
   }
 
   /** True when at least one scenario of the feature will run. */
@@ -173,8 +184,17 @@ export class SkipPlan<World> {
    * test (there is none), so an error from a strict listener becomes a warning.
    */
   emitWholeFeature(track?: (work: Promise<unknown>) => void): void {
+    const work = this.reportWholeFeature();
+    track?.(work);
+  }
+
+  /**
+   * Same as {@link emitWholeFeature}, for a runtime that can wait: resolves when every
+   * listener has finished, and never rejects.
+   */
+  reportWholeFeature(): Promise<void> {
     const emitter = getEventEmitter();
-    const work = (async () => {
+    return (async () => {
       await emitter.featureStarted({ feature: this.featureRef });
       await this.emitAll(this.slots.filter((slot) => slot.state === "skipped"));
       await emitter.featureCompleted({ feature: this.featureRef });
@@ -185,7 +205,6 @@ export class SkipPlan<World> {
           `${error instanceof Error ? error.message : String(error)}`
       );
     });
-    track?.(work);
   }
 
   private attachmentOf(execution: ScenarioExecution<World>): Attachment<World> {
