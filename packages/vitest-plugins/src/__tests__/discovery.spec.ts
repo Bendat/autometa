@@ -56,11 +56,22 @@ describe("vitest plugin config discovery", () => {
 
     it("resolves group roots against the config folder, not the Vite root", async () => {
       const code = await transformFrom(viteRoot, join(viteRoot, "features", "root.feature"));
-      const match = /const __AUTOMETA_GROUP_INDEX = (.*);/u.exec(code);
-      expect(match).not.toBeNull();
-      const index = JSON.parse(match![1]!) as { groups: { group: string; rootAbs: string }[] };
-      expect(index.groups).toHaveLength(1);
-      expect(index.groups[0]!.rootAbs).toBe(join(project, "groups", "api"));
+      const json = /const __AUTOMETA_GROUP_INDEX = (.*);/u.exec(code)?.[1] ?? "null";
+      const index = JSON.parse(json) as { groups: { group: string; rootAbs: string }[] };
+      expect(index.groups.map((g) => g.rootAbs)).toEqual([join(project, "groups", "api")]);
+    });
+
+    it("emits step and event globs Vite can resolve from the importing module", async () => {
+      const code = await transformFrom(viteRoot, join(viteRoot, "features", "root.feature"));
+      // The feature lives in tests/features, so the project folders are two levels up. A leading
+      // slash would make Vite resolve against its own root (tests/), so none may appear.
+      expect(code).toMatch(/import\.meta\.glob\(\["\.\.\/\.\.\/steps\/[^"]*"\]/u);
+      expect(code).toMatch(/import\.meta\.glob\(\["\.\.\/\.\.\/events\/[^"]*"\]/u);
+      const globCalls = code.split("\n").filter((line) => line.includes("import.meta.glob("));
+      expect(globCalls).toHaveLength(2);
+      for (const line of globCalls) {
+        expect(line).not.toContain(project.replace(/\\/gu, "/"));
+      }
     });
   });
 });
