@@ -2,6 +2,8 @@ export {
   AM1001,
   AM1004,
   AM1006,
+  AM1010,
+  AM1011,
   AM1201,
   AM1202,
   AM1203,
@@ -9,6 +11,7 @@ export {
   AM1205,
   AM2108,
   CONFIG_ERROR_EXIT_CODE,
+  LOAD_ERROR_EXIT_CODE,
   ProjectError,
   formatDiagnostic,
   type DiagnosticSeverity,
@@ -27,6 +30,23 @@ export {
   type FindConfigOptions,
   type FoundConfig,
 } from "./find-config";
+export { CACHE_DIR_ENV_VAR, resolveProjectCacheDir } from "./cache-dir";
+export {
+  featureInputFor,
+  loadProject,
+  resolveLoadedProject,
+  type LoadProjectOptions,
+  type LoadedProject,
+} from "./load";
+export {
+  MANIFEST_ENV_VAR,
+  MANIFEST_SCHEMA,
+  manifestPathFor,
+  readManifest,
+  writeManifest,
+  type WriteManifestOptions,
+} from "./manifest";
+export { bind, type BindOptions, type BoundSteps, type LiveStep } from "./runtime/bind";
 export {
   checkUnknownKeys,
   suggestKey,
@@ -39,6 +59,7 @@ export {
   createTagMatcher,
   deriveScenarioId,
   deriveStepId,
+  deriveStepIds,
   explain,
   formatExplanation,
   isVisible,
@@ -58,6 +79,8 @@ export {
   type FeatureNode,
   type GroupIndexEntry,
   type HiddenStep,
+  type HookDef,
+  type HookInput,
   type ModuleDeclaration,
   type ModulesInput,
   type NodeId,
@@ -66,6 +89,8 @@ export {
   type NodeScope,
   type NodeSelection,
   type NodeSelectionRequest,
+  type ProfileModel,
+  type ProjectFiles,
   type ProjectInput,
   type ProjectModel,
   type RelPath,

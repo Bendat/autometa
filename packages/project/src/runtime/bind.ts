@@ -1,0 +1,101 @@
+import { AM1010, ProjectError } from "../diagnostics";
+import type { NodeId, ProjectModel, StepId } from "../pure";
+
+/** One step definition the running process registered, identified by its derived id. */
+export interface LiveStep<Definition> {
+  readonly id: StepId;
+  /** The node whose folder the step's file is in. */
+  readonly node: NodeId;
+  /** The step's file, relative to the project root with forward slashes; `undefined` when it has none. */
+  readonly file?: string | undefined;
+  readonly definition: Definition;
+}
+
+export interface BindOptions {
+  /**
+   * The files this process imported, relative to the project root. Only steps registered by these
+   * files are compared: a worker imports the files its feature's node can see, not every file.
+   * Omit it when the process imported them all.
+   */
+  readonly loadedFiles?: ReadonlySet<string> | undefined;
+  /** The manifest the model was read from, named in the error. */
+  readonly manifestPath?: string | undefined;
+}
+
+/** The live definitions, looked up by the ids the model uses. */
+export interface BoundSteps<Definition> {
+  readonly get: (id: StepId) => Definition | undefined;
+  readonly ids: readonly StepId[];
+}
+
+const unique = <T>(values: Iterable<T>): T[] => Array.from(new Set(values));
+
+/**
+ * Joins the live half of the project to the model: after a process imports a node's files and
+ * collects what they register, `bind` checks that it registered the same step definitions the
+ * model lists for the files it imported, and returns them keyed by id.
+ *
+ * The check is the staleness test (AM1010). It needs no hash of the step files: a file that changed
+ * since the manifest was written changes a step's node, keyword or expression, and so its id, and the
+ * set of ids stops matching. Moving a step within a file changes nothing that matters to a run and is
+ * not reported. A model written without definitions (a static load) has nothing to compare, so `bind`
+ * only builds the lookup.
+ *
+ * @throws ProjectError AM1010 (exit code 3), naming the files whose definitions differ.
+ */
+export const bind = <Definition>(
+  model: ProjectModel,
+  live: readonly LiveStep<Definition>[],
+  options: BindOptions = {}
+): BoundSteps<Definition> => {
+  const byId = new Map<StepId, Definition>();
+  for (const step of live) {
+    if (!byId.has(step.id)) {
+      byId.set(step.id, step.definition);
+    }
+  }
+
+  if (model.definitions === true) {
+    const loaded = options.loadedFiles;
+    const inScope = (file: string | undefined): file is string =>
+      file !== undefined && (loaded === undefined || loaded.has(file));
+
+    const expected = new Map<StepId, string>();
+    for (const [id, step] of Object.entries(model.steps)) {
+      if (inScope(step.source.file)) {
+        expected.set(id, step.source.file);
+      }
+    }
+    const registered = new Map<StepId, string>();
+    for (const step of live) {
+      if (inScope(step.file)) {
+        registered.set(step.id, step.file);
+      }
+    }
+
+    const missing = Array.from(expected.keys()).filter((id) => !registered.has(id));
+    const extra = Array.from(registered.keys()).filter((id) => !expected.has(id));
+    if (missing.length > 0 || extra.length > 0) {
+      const files = unique([
+        ...missing.map((id) => expected.get(id) as string),
+        ...extra.map((id) => registered.get(id) as string),
+      ]).sort();
+      const where = options.manifestPath ? `The manifest at "${options.manifestPath}"` : "The manifest";
+      throw new ProjectError([
+        {
+          code: AM1010,
+          severity: "error",
+          message:
+            `${where} is stale: ${missing.length} step definition${missing.length === 1 ? "" : "s"} it lists ` +
+            `${missing.length === 1 ? "was" : "were"} not registered, and ${extra.length} registered that it does not list. ` +
+            `These files changed since it was written: ${files.join(", ")}. ` +
+            `Run the command through \`autometa run\` again to write a new manifest.`,
+          files,
+          ...(options.manifestPath ? { manifestPath: options.manifestPath } : {}),
+        },
+      ]);
+    }
+  }
+
+  return { get: (id) => byId.get(id), ids: Array.from(byId.keys()) };
+};
