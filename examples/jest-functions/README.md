@@ -29,6 +29,18 @@ pnpm test
 3. **src/step-definitions.ts** - Contains step definitions using the fluent builder pattern
 4. **.features/** - Contains Gherkin feature files
 
+## Playbook: ensure matchers on API responses
+
+`features/assertions/ensure-matchers.feature` with steps in
+`src/steps/ensure-matchers.ts` is the Jest copy of the vitest-functions
+playbook. It runs the same scenarios against the Brew Buddy API:
+`toMatchObject` partial matches and diffs, `toHaveProperty` paths,
+`rejects.toThrow` on a 404 from the HTTP client, `toThrow` on a synchronous
+helper, and `toBe` comparing literal unions with plain step values. Failure
+scenarios capture the `EnsureError` with `src/utils/expect-failure.ts` and check
+the message. See `examples/vitest-functions/README.md` for the scenario to
+behaviour table and adoption code.
+
 ## Key Differences from Vitest
 
 - Uses CommonJS Jest config (`.cjs`) for compatibility
