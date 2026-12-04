@@ -121,6 +121,9 @@ function createPlaywrightRuntime(): ExecutorRuntime {
   return {
     suite,
     test: testFn,
+    // Playwright loads every spec file in its runner process and again in each worker that
+    // runs one of its tests. Report a feature where nothing runs from the runner process only.
+    reportsSkippedFeatures: () => process.env.TEST_WORKER_INDEX === undefined,
     beforeAll: (handler, timeout) => {
       test.beforeAll(async () => {
         if (timeout) {

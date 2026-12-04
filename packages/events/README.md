@@ -32,4 +32,26 @@ Legacy `beforeEach`/`afterEach` and `beforeAll`/`afterAll` handlers must be rema
 
 `registerTestListener(listener)` subscribes the `onFeatureStarted`, `onScenarioCompleted`, `onStepCompleted` (and so on) methods of a listener. Handlers are called with the listener as `this`, so a class instance with fields or `#private` state works without binding. Feature events carry the feature file path as `event.feature.uri`.
 
-Current limits: skipped scenarios emit no events, there is no run-level end event (use a host-runner reporter for run-wide work), and a throwing listener fails the hook it runs in, so guard network calls. Migrating a v0 `EventSubscriber`? See "Migrating a v0 event subscriber" in the Events reference of the documentation website.
+### Skipped scenarios
+
+A scenario that will not run (excluded by the tag filter, carrying `@skip` when the filter excludes it, or in skip mode) still emits `scenario.started` and `scenario.completed` (`example.*` for an outline row) with `metadata.status: "skipped"` and `metadata.reason`: `"tag-filter"`, `"skip-tag"` or `"skip-mode"` (type `ScenarioSkipReason`). `feature.started` and `feature.completed` fire even when every scenario of the feature is skipped. A listener that used to re-read the feature file, or run an end-of-run reporter, to find skipped work can use these events instead.
+
+```ts
+registerTestListener({
+  async onScenarioCompleted({ event }) {
+    if (event.metadata?.status === "skipped") {
+      await postSkip(event.pickle.name, event.metadata.reason);
+    }
+  },
+});
+```
+
+### Listener errors
+
+A listener that throws, or rejects, does not fail the hook or test that emitted the event, and the listeners after it still run. The first failure of each listener is warned about once (`process.emitWarning`, code `AUTOMETA_LISTENER_FAILED`, naming the listener, the event type and the error message), and every failure is published as an `error` event (`phase: "runner"`, `metadata.source: "listener"`). A failing `onError` listener is only warned about, so it cannot loop.
+
+- `registerTestListener(listener, { strict: true })` opts a listener back in to failing the run: its errors propagate into the emitting hook or test, as before.
+- `registerTestListener(listener, { name: "testrail" })` names the listener in the warning; the default is its constructor name.
+- `dispatcher.subscribe(type, subscriber, options)` isolates a raw subscriber the same way and takes the same `strict` and `name` options, plus `owner` to group subscriptions under one warning.
+
+There is no run-level end event (use a host-runner reporter for run-wide work). Migrating a v0 `EventSubscriber`? See "Migrating a v0 event subscriber" in the Events reference of the documentation website.

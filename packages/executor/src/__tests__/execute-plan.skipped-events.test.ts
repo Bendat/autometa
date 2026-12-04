@@ -44,6 +44,8 @@ interface HostOptions {
   readonly collectSkippedSuiteBodies: boolean;
   /** Offer `runtime.track`, as the standalone runtime does. */
   readonly track: boolean;
+  /** What `runtime.reportsSkippedFeatures()` answers; absent means the host does not say. */
+  readonly reportsSkippedFeatures?: boolean;
 }
 
 /**
@@ -102,6 +104,9 @@ function createHost(options: Partial<HostOptions> = {}) {
     afterEach: () => undefined,
     currentTestName: () => undefined,
     ...(settings.track ? { track: (work: Promise<unknown>) => void tracked.push(work) } : {}),
+    ...(settings.reportsSkippedFeatures !== undefined
+      ? { reportsSkippedFeatures: () => settings.reportsSkippedFeatures as boolean }
+      : {}),
   } as unknown as ExecutorRuntime;
 
   const hasRunnableTest = (suite: HostSuite, parentSkipped: boolean): boolean =>
@@ -717,6 +722,26 @@ Feature: Everything parked
         "example.completed",
         "feature.completed",
       ]);
+    });
+
+    it("leaves the report to another process when the host says this one should not", async () => {
+      const host = await setup(source, {
+        tagFilter: "not @wip",
+        host: { track: true, reportsSkippedFeatures: false },
+      });
+      await host.settle();
+
+      expect(events).toEqual([]);
+    });
+
+    it("still reports when the host says this process should", async () => {
+      const host = await setup(source, {
+        tagFilter: "not @wip",
+        host: { track: true, reportsSkippedFeatures: true },
+      });
+      await host.settle();
+
+      expect(lifecycle(events)).toContain("feature.completed:Parked");
     });
 
     it("warns with a stable code when a strict listener throws, since no test can fail", async () => {

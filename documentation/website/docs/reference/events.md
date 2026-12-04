@@ -49,6 +49,8 @@ registerTestListener({
 });
 ```
 
+A listener that throws does not fail the run. See [Listener errors](#listener-errors).
+
 ## Emitted events
 
 Autometa emits these event types:
@@ -108,10 +110,118 @@ Special cases:
 | `status` | `"passed" \| "failed" \| "skipped" \| "pending"` | Final status of the scenario. |
 | `durationMs` | `number` | Wall-clock duration of the scenario, hooks included. |
 | `error` | `unknown` | The error that failed the scenario. Only present on failure. |
+| `reason` | `"tag-filter" \| "skip-tag" \| "skip-mode"` | Why the scenario did not run. Only present on a scenario Autometa skipped without running it. See [Skipped scenarios](#skipped-scenarios). |
 | `result` | `unknown` | The raw execution result. Kept for backwards compatibility. |
 
 Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.completed` is followed by an
 `example.completed` with the same `status` and `durationMs`.
+
+## Skipped scenarios
+
+A scenario that will not run is still reported. Each one emits `scenario.started`, a `status.changed` and
+`scenario.completed` (an outline row also emits `example.started` before and `example.completed` after), with
+`metadata.status: "skipped"`, a `metadata.reason` and `durationMs: 0`. No step or hook events are emitted, because
+nothing ran.
+
+| `reason` | The scenario did not run because |
+| --- | --- |
+| `"tag-filter"` | The tag filter (`test.tagFilter`, `--tags`, `AUTOMETA_TAGS`) excluded it. |
+| `"skip-tag"` | The tag filter excluded it and it carries an `@skip` tag, for example with `not @skip`. Autometa gives `@skip` no meaning of its own: a `@skip` scenario that the tag filter does not exclude runs. |
+| `"skip-mode"` | It is in skip mode, or inside a Feature, Rule or Scenario Outline in skip mode (`Feature.skip`, `Scenario.skip` and so on). |
+
+When a scenario is excluded by the tag filter and is also in skip mode, the reason is the tag filter's. A scenario that
+ran and finished `"skipped"` or `"pending"` (a `Pending(...)` step) has no `reason`.
+
+Take this feature and a tag filter of `not @wip and not @skip`:
+
+```gherkin title="features/orders.feature"
+Feature: Orders
+
+  Scenario: Place an order
+    Given a basket with 2 items
+    Then the order is accepted
+
+  @wip
+  Scenario: Split payment
+    Given a basket with 2 items
+
+  @skip
+  Scenario: Gift wrapping
+    Given a basket with 2 items
+
+  Scenario: Cancel an order
+    Given a placed order
+    Then the order is cancelled
+```
+
+A listener sees the skipped scenarios in file order, between the ones that ran:
+
+```text
+feature.started    Orders
+scenario.started   Place an order
+scenario.completed Place an order    passed
+scenario.started   Split payment
+scenario.completed Split payment     skipped  tag-filter
+scenario.started   Gift wrapping
+scenario.completed Gift wrapping     skipped  skip-tag
+scenario.started   Cancel an order
+scenario.completed Cancel an order   passed
+feature.completed  Orders
+```
+
+A listener that posts the skipped cases to a test-management API, without reading the feature file again:
+
+```ts title="support/skipped-results.events.ts"
+import { registerTestListener } from "@autometa/events";
+
+registerTestListener(
+	{
+		async onScenarioCompleted({ event }) {
+			const { status, reason } = event.metadata ?? {};
+			const caseId = event.pickle.tags.find((tag) => tag.startsWith("@C"))?.slice(2);
+			if (!caseId) return;
+			await fetch("https://test-management.example.com/api/results", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					file: event.feature.uri,
+					caseId,
+					status, // "passed", "failed", "skipped" or "pending"
+					comment: status === "skipped" ? `Not run: ${reason ?? "skipped"}` : undefined,
+				}),
+			});
+		},
+	},
+	{ name: "test-management" }
+);
+```
+
+How it is delivered:
+
+- **Skipped scenarios are reported by a scenario that runs.** The host runner (Vitest, Jest, Playwright) registers a
+  skipped scenario as a skipped test and never runs it, so there is no moment of its own to emit from. The nearest
+  scenario that does run, before it in the same Rule or Scenario Outline when there is one, reports it right after its
+  own events. A skipped scenario with nothing before it is reported by the first scenario that runs, just before that
+  scenario's own events. The events therefore come out in the order the host runs the tests, inside the feature's
+  `feature.started` and `feature.completed`, and every skipped scenario is reported once, even when Playwright spreads
+  a feature's tests over several workers. Each skipped scenario is awaited as part of the test that reports it, like
+  any other listener work.
+- **A feature where nothing runs is reported when it is collected.** When every scenario of a feature is skipped,
+  no host runner runs the feature's own hooks, so `feature.started`, every skipped scenario and `feature.completed`
+  are emitted while the feature file is loaded. Vitest and Jest load each file once, in the process that runs it.
+  Playwright loads files in its runner process and again in each worker, so Autometa reports such a feature from the
+  runner process only. The standalone runtime (`autometa run --standalone`) waits for that work before it starts the
+  run; Vitest, Jest and Playwright do not wait, so keep listener work for these features short (a file write, a
+  queued post), or report from a run that has at least one scenario to run. A command that only lists tests, such as
+  `playwright test --list`, still loads the files, so it can report these features too.
+- **A strict listener cannot fail a feature that has nothing to fail.** If a [`strict`](#listener-errors) listener
+  throws while such a feature is reported, there is no test to fail, so Autometa emits a warning with the code
+  `AUTOMETA_SKIPPED_EVENTS_FAILED` instead.
+- **What is not reported:** `rule.*` and `scenarioOutline.*` events for a Rule or Scenario Outline none of whose
+  scenarios run (a skipped scenario inside still carries its `rule` and `event.pickle`), hooks, steps, and a scenario
+  that is pending in the plan before it starts (it keeps the host runner's own `todo` reporting). A dry run
+  (`--dry-run`) emits no events at all.
+- The host runner's own reporting does not change: the same tests are counted as skipped.
 
 ### Worked example: a step reporter
 
@@ -334,6 +444,9 @@ and private state works without `@Bind`.
 | `path` | `event.feature.uri` |
 | `status` | `event.metadata.status` (step: `passed`, `failed`, `skipped`; scenario: also `pending`) |
 | `error` | `event.metadata.error` (only present when `status` is `failed`) |
+| Skipped scenarios: re-read the feature file, post `Skip` | `onScenarioCompleted` with `event.metadata.status === "skipped"` and `event.metadata.reason` (see [Skipped scenarios](#skipped-scenarios)) |
+| Skipped features: a host-runner reporter at the end of the run | `onFeatureStarted` and `onFeatureCompleted` fire for a feature where every scenario is skipped |
+| `try`/`catch` around every handler body | Not needed: a throwing listener is isolated (see [Listener errors](#listener-errors)) |
 | `args` | `event.metadata.args`: the resolved arguments, so a `DataTable` instance is there when the step takes one |
 | `table.asJson()` | The `DataTable` instance from `event.metadata.args` (`table.hashes()` gives one object per row keyed by the header; `table.raw()` the grid), or the raw rows (`string[][]`) as `envelope.table`. The RC `DataTable` has no `asJson()` |
 
@@ -418,22 +531,19 @@ class ResultsListener implements TestListener {
 
 	async onScenarioCompleted({ event }: EventEnvelope<ScenarioCompletedEvent>) {
 		if (!this.#caseId) return;
-		try {
-			await fetch("https://test-management.example.com/api/results", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					file: event.feature.uri,
-					caseId: this.#caseId,
-					status: event.metadata?.status,
-					comment: event.metadata?.error instanceof Error ? event.metadata.error.message : undefined,
-					steps: this.#steps,
-				}),
-			});
-		} catch (error) {
-			// A reporting outage must not fail the scenario.
-			console.warn("could not post the result", error);
-		}
+		// If the API is down, this throws. The listener is isolated, so the scenario still passes and
+		// the run gets one AUTOMETA_LISTENER_FAILED warning.
+		await fetch("https://test-management.example.com/api/results", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				file: event.feature.uri,
+				caseId: this.#caseId,
+				status: event.metadata?.status,
+				comment: event.metadata?.error instanceof Error ? event.metadata.error.message : undefined,
+				steps: this.#steps,
+			}),
+		});
 	}
 }
 
@@ -442,6 +552,8 @@ registerTestListener(new ResultsListener());
 
 Notes on the port:
 
+- A scenario the tag filter excludes reaches `onScenarioCompleted` too, with `status: "skipped"` and a `reason`, so
+  the same listener can post the skipped cases. There is no need to re-read the feature file.
 - `event.feature.uri` is the feature file path, available on every event that carries a feature, so there is no need to
   remember it from a feature-start handler.
 - `onScenarioCompleted` is awaited inside the scenario's own test, so an async handler finishes before the worker moves
@@ -453,16 +565,76 @@ Notes on the port:
 
 These differ from what a v0 subscriber could rely on, or from what you might expect:
 
-- **Skipped scenarios emit no events.** A scenario excluded by the tag filter, or skipped by `@skip` or skip mode, is
-  registered as skipped with the host runner and never reaches a listener. If every scenario of a feature is skipped,
-  the feature's started and completed events do not fire either. Anything that must record skipped work still needs a
-  workaround, such as reading the feature file or a host-runner reporter.
 - **There is no run-level end event.** Listeners are loaded per worker and per feature file, so there is no single
   moment at which the whole run is complete. For run-wide work (one post for the whole plan, a summary), use a
   host-runner reporter such as a Vitest or Jest reporter's run-complete hook.
-- **A throwing listener fails the hook it runs in.** Events are dispatched in series and awaited. An exception from a
-  handler propagates into the hook or test that emitted the event, and the listeners registered after it do not run.
-  Guard network calls with `try`/`catch`, as the example above does, so a reporting outage cannot fail a green run.
+- **A feature where nothing runs is reported while it is collected**, not from a hook, so on Vitest, Jest and
+  Playwright the host does not wait for an async listener to finish. See [Skipped scenarios](#skipped-scenarios).
+
+## Listener errors
+
+A listener that throws, or returns a promise that rejects, does not fail the hook or test that emitted the event. The
+dispatcher catches the error and goes on with the other listeners, in the order they were registered. Reporting must not
+turn a green run red when the dashboard it posts to is down.
+
+For each failure Autometa:
+
+- emits a `process` warning with the code `AUTOMETA_LISTENER_FAILED`, **once per listener**. It names the listener, the
+  event type, the feature and scenario involved, and the error message. Later failures of the same listener are not
+  warned about again.
+- publishes an `error` event (`phase: "runner"`, `metadata.source: "listener"`, with the listener's name and the failed
+  event type in `metadata`), so an `onError` listener sees it. A listener that fails while handling an `error` event is
+  only warned about, so a broken `onError` listener cannot loop.
+
+```text
+(node:4127) [AUTOMETA_LISTENER_FAILED] Warning: Listener TestRailListener threw while handling
+"scenario.completed" in scenario "Place an order" of feature "Orders" (features/orders.feature):
+401 Unauthorized. The error was isolated and the run continues; further errors from this listener
+are not warned about again. Register it with { strict: true } to fail the run instead.
+```
+
+The name is the listener's constructor name (`anonymous listener` for a plain object). Pass `name` to choose it:
+
+```ts
+registerTestListener(new TestRailListener(), { name: "testrail" });
+```
+
+### Strict listeners
+
+A listener that asserts something about the run should fail it. Register it with `strict: true`: its errors propagate
+into the hook or test that emitted the event, as before, and the listeners registered after it do not run for that
+event. Other listeners stay isolated.
+
+```ts title="support/duration-budget.events.ts"
+import { registerTestListener } from "@autometa/events";
+
+const budgetMs = 5_000;
+
+registerTestListener(
+	{
+		onScenarioCompleted({ event }) {
+			const durationMs = event.metadata?.durationMs ?? 0;
+			if (durationMs > budgetMs) {
+				throw new Error(`"${event.scenario.name}" took ${Math.round(durationMs)} ms, over the ${budgetMs} ms budget`);
+			}
+		},
+	},
+	{ strict: true }
+);
+```
+
+### Raw dispatcher subscribers
+
+`dispatcher.subscribe(type, subscriber)` isolates a throwing subscriber in the same way, and takes the same options as a
+third argument: `{ strict: true }` to propagate errors, `{ name }` for the warning (it defaults to the function's name).
+Several subscriptions can share one warning with `owner`, which is how `registerTestListener` groups a listener's
+handlers.
+
+```ts
+import { getEventDispatcher } from "@autometa/events";
+
+getEventDispatcher().subscribe("feature.completed", flushMetrics, { name: "metrics" });
+```
 
 ## Step-grouped console output
 

@@ -24,7 +24,7 @@ You should see log lines produced by the listener.
 reporting/
   autometa.config.ts                    # events + logging.groupSteps (via the "grouped" environment)
   vitest.config.ts                      # the autometa() vitest plugin
-  features/                             # checkout, failures, background-failure
+  features/                             # checkout, failures, background-failure, skipped, parked
   steps/checkout.steps.ts               # steps, a {price} parameter type, a slow BeforeStep hook
   support/step-reporter.events.ts       # the reporter: typed listener -> JSON lines
   support/event-payload-types.test-d.ts # compile-time checks of the payload types
@@ -85,6 +85,8 @@ Each row is backed by a test in `integration/` that runs `reporting/` through th
 | A pending step marks the scenario pending and skips the rest (`failures.feature`) | The `Pending(...)` step and the steps after it are `skipped`, with no error. `scenario.completed` is `pending`, not `failed`. | `step-payloads` › pending steps |
 | An argument that cannot be converted fails the step before its handler runs (`failures.feature`) | `step.started` is still emitted, with `args: []`. Then a failed `step.completed` carries the parameter-type error, and the next step is skipped. | `step-payloads` › a step whose arguments cannot be converted |
 | An undefined step fails like any other step (`failures.feature`) | A step with no matching definition fails at run time. It gets `step.started` (`args: []`) and a failed `step.completed` whose error starts with `No step definition matched`. The steps after it are skipped. | `step-payloads` › an undefined step |
+| Excluded by the tag filter, Marked with the skip tag, Brewing Cold Brew, Excluded inside a rule (`skipped.feature`, `test.tagFilter: "not @wip and not @skip"`) | Each scenario the tag filter excludes still emits `scenario.started` and `scenario.completed` with `status: "skipped"`, a `reason` (`tag-filter`, or `skip-tag` when it carries `@skip`) and `durationMs: 0`, in file order between the scenarios that ran, and no step events. An Examples row also gets `example.completed`. Vitest still counts them as skipped. | `skipped-scenarios` › a feature that mixes scenarios that run with skipped ones |
+| Parked one, Parked two (`parked.feature`, every scenario excluded) | Vitest never runs the feature's hooks, yet `feature.started`, each skipped scenario and `feature.completed` are reported. | `skipped-scenarios` › a feature where every scenario is skipped |
 | All scenarios | Every step of every scenario is reported, including steps that never ran. Starts and completions pair up by index. Skipped steps appear only in scenarios that failed or went pending. | `step-payloads` › invariants across every scenario |
 | `AUTOMETA_ENV=grouped` (`logging.groupSteps: true`) | Each step prints a `<Keyword> <text>` label and its console output is indented under it. Outline labels use the row's values. Hook output stays unindented. The group is closed when a step fails. Reporter events are unchanged. | `group-steps` › logging.groupSteps: true |
 | Default config | Console output is printed as-is: no step labels, no indentation. | `group-steps` › logging.groupSteps unset |

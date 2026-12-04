@@ -36,6 +36,14 @@ export interface ExecutorRuntime {
    * fine for listeners that finish synchronously.
    */
   track?(work: Promise<unknown>): void;
+  /**
+   * Whether this process should report a feature none of whose scenarios run while
+   * the feature is collected. Optional, `true` when absent. A host that loads the
+   * same test files in several processes returns `true` in one of them only, so the
+   * feature is reported once, not once per process (Playwright loads files in its
+   * runner process and again in every worker).
+   */
+  reportsSkippedFeatures?(): boolean;
   warn?(message: string): void;
   logError?(error: Error): void;
 }

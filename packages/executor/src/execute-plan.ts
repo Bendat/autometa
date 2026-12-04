@@ -313,7 +313,12 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
 
   // When no scenario runs, the host runner never runs the feature's beforeAll and afterAll, so
   // nothing registered above can report the feature or its skipped scenarios. Do it here.
-  if (!dryRun && skips.skippedCount > 0 && !skips.hasRunnable) {
+  if (
+    !dryRun &&
+    skips.skippedCount > 0 &&
+    !skips.hasRunnable &&
+    (runtime.reportsSkippedFeatures?.() ?? true)
+  ) {
     skips.emitWholeFeature(runtime.track ? (work) => runtime.track?.(work) : undefined);
   }
 }
