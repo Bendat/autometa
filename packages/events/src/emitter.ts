@@ -25,18 +25,7 @@ import type {
   StepEventMetadata,
 } from "./types.js";
 import type { TestStatus } from "./status.js";
-
-const defaultIdFactory = (): string => {
-  const crypto = (
-    globalThis as typeof globalThis & {
-      crypto?: { randomUUID?: () => string };
-    }
-  ).crypto;
-  if (crypto && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-};
+import { defaultIdFactory } from "./ids.js";
 
 export interface EventEmitterOptions {
   createId?: () => string;
