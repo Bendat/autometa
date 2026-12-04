@@ -41,6 +41,9 @@
       "path": "../test-builder/tsconfig.types.json"
     },
     {
+      "path": "../events/tsconfig.types.json"
+    },
+    {
       "path": "../gherkin/tsconfig.types.json"
     }
   ]

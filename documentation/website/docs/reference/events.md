@@ -206,6 +206,10 @@ How it is delivered:
   `feature.started` and `feature.completed`, and every skipped scenario is reported once, even when Playwright spreads
   a feature's tests over several workers. Each skipped scenario is awaited as part of the test that reports it, like
   any other listener work.
+- **Focus (`.only`) is taken into account.** When a scenario or suite of the feature is focused, the host skips every
+  scenario that is not, so only focused scenarios report their skipped neighbours. Scenarios the host skips because of
+  focus are not reported: they are not skipped for one of the three reasons above. Focus in another feature file is not
+  known to this feature.
 - **A feature where nothing runs is reported when it is collected.** When every scenario of a feature is skipped,
   no host runner runs the feature's own hooks, so `feature.started`, every skipped scenario and `feature.completed`
   are emitted while the feature file is loaded. Vitest and Jest load each file once, in the process that runs it.

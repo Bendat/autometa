@@ -979,6 +979,9 @@ importers:
         specifier: ^0.5.21
         version: 0.5.21
     devDependencies:
+      '@autometa/events':
+        specifier: workspace:*
+        version: link:../events
       '@types/babel__code-frame':
         specifier: ^7.0.8
         version: 7.27.0
@@ -2508,6 +2511,9 @@ importers:
         specifier: workspace:*
         version: link:../test-builder
     devDependencies:
+      '@autometa/events':
+        specifier: workspace:*
+        version: link:../events
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin

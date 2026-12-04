@@ -29,11 +29,13 @@ type HostTest = {
   readonly title: string;
   readonly handler?: () => void | Promise<void>;
   readonly skipped: boolean;
+  readonly only: boolean;
 };
 
 interface HostSuite {
   readonly title: string;
   readonly skipped: boolean;
+  readonly only: boolean;
   readonly children: Array<HostSuite | HostTest>;
   readonly before: Array<() => void | Promise<void>>;
   readonly after: Array<() => void | Promise<void>>;
@@ -55,15 +57,23 @@ interface HostOptions {
  */
 function createHost(options: Partial<HostOptions> = {}) {
   const settings: HostOptions = { collectSkippedSuiteBodies: true, track: false, ...options };
-  const root: HostSuite = { title: "(file)", skipped: false, children: [], before: [], after: [] };
+  const root: HostSuite = {
+    title: "(file)",
+    skipped: false,
+    only: false,
+    children: [],
+    before: [],
+    after: [],
+  };
   let current = root;
   const tracked: Array<Promise<unknown>> = [];
 
-  const makeSuite = (skipped: boolean) => {
+  const makeSuite = (skipped: boolean, only = false) => {
     const suite = (title: string, handler: () => void) => {
       const node: HostSuite = {
         title,
         skipped: skipped || current.skipped,
+        only,
         children: [],
         before: [],
         after: [],
@@ -83,15 +93,17 @@ function createHost(options: Partial<HostOptions> = {}) {
     return suite;
   };
   const suiteSkip = makeSuite(true);
-  const suite = Object.assign(makeSuite(false), { skip: suiteSkip, only: makeSuite(false) });
+  const suite = Object.assign(makeSuite(false), { skip: suiteSkip, only: makeSuite(false, true) });
 
-  const makeTest = (skipped: boolean) => (title: string, handler?: () => void | Promise<void>) => {
-    current.children.push({ title, ...(handler ? { handler } : {}), skipped });
-  };
+  const makeTest =
+    (skipped: boolean, only = false) =>
+    (title: string, handler?: () => void | Promise<void>) => {
+      current.children.push({ title, ...(handler ? { handler } : {}), skipped, only });
+    };
   const testSkip = makeTest(true);
   const test = Object.assign(makeTest(false), {
     skip: testSkip,
-    only: makeTest(false),
+    only: makeTest(false, true),
     todo: (title: string) => testSkip(title),
   });
 
@@ -109,27 +121,45 @@ function createHost(options: Partial<HostOptions> = {}) {
       : {}),
   } as unknown as ExecutorRuntime;
 
-  const hasRunnableTest = (suite: HostSuite, parentSkipped: boolean): boolean =>
-    suite.children.some((child) =>
-      "children" in child
-        ? hasRunnableTest(child, parentSkipped || suite.skipped)
-        : !child.skipped && !parentSkipped && !suite.skipped && child.handler !== undefined
-    );
-
   const errors: unknown[] = [];
 
-  async function runSuite(suite: HostSuite, parentSkipped: boolean): Promise<void> {
+  // Like every host, once anything is focused only focused tests (or tests in a focused suite) run.
+  const anyFocus = (suite: HostSuite): boolean =>
+    suite.only || suite.children.some((child) => ("children" in child ? anyFocus(child) : child.only));
+
+  const willRun = (test: HostTest, skipped: boolean, focused: boolean, focusActive: boolean) =>
+    !skipped && !test.skipped && test.handler !== undefined && (!focusActive || focused || test.only);
+
+  const hasRunnableTest = (
+    suite: HostSuite,
+    skipped: boolean,
+    focused: boolean,
+    focusActive: boolean
+  ): boolean =>
+    suite.children.some((child) =>
+      "children" in child
+        ? hasRunnableTest(child, skipped || child.skipped, focused || child.only, focusActive)
+        : willRun(child, skipped, focused, focusActive)
+    );
+
+  async function runSuite(
+    suite: HostSuite,
+    parentSkipped: boolean,
+    parentFocused: boolean,
+    focusActive: boolean
+  ): Promise<void> {
     const skipped = parentSkipped || suite.skipped;
-    const active = !skipped && hasRunnableTest(suite, parentSkipped);
+    const focused = parentFocused || suite.only;
+    const active = hasRunnableTest(suite, skipped, focused, focusActive);
     if (active) {
       for (const hook of suite.before) await hook();
     }
     for (const child of suite.children) {
       if ("children" in child) {
-        await runSuite(child, skipped);
-      } else if (!skipped && !child.skipped && child.handler) {
+        await runSuite(child, skipped, focused, focusActive);
+      } else if (willRun(child, skipped, focused, focusActive)) {
         try {
-          await child.handler();
+          await child.handler?.();
         } catch (error) {
           errors.push(error);
         }
@@ -144,7 +174,7 @@ function createHost(options: Partial<HostOptions> = {}) {
     runtime,
     errors,
     /** Run everything the host would run, in order. */
-    run: async () => runSuite(root, false),
+    run: async () => runSuite(root, false, false, anyFocus(root)),
     /** Wait for work handed to `runtime.track` and for the microtasks of un-tracked work. */
     settle: async () => {
       await Promise.all(tracked);
@@ -160,7 +190,7 @@ function createHost(options: Partial<HostOptions> = {}) {
   };
 }
 
-type Modes = Partial<Record<string, "skip">>;
+type Modes = Partial<Record<string, "skip" | "only">>;
 
 /** Declares scopes for every element of the parsed feature, with generic step definitions. */
 function declareScopes(feature: SimpleFeature, modes: Modes = {}) {
@@ -176,13 +206,15 @@ function declareScopes(feature: SimpleFeature, modes: Modes = {}) {
   const declareScenario = (element: SimpleScenario | SimpleScenarioOutline) => {
     const isOutline = element.keyword.startsWith("Scenario Outline");
     const builder = isOutline ? scopes.scenarioOutline : scopes.scenario;
-    (modes[element.name] === "skip" ? builder.skip : builder)(element.name, steps);
+    const variant = modes[element.name] === "skip" ? builder.skip : modes[element.name] === "only" ? builder.only : builder;
+    variant(element.name, steps);
   };
   const declareFeature = () => {
     for (const element of feature.elements) {
       if (element.keyword.startsWith("Rule")) {
         const rule = element as SimpleRule;
-        (modes[rule.name] === "skip" ? scopes.rule.skip : scopes.rule)(rule.name, () => {
+        const ruleBuilder = modes[rule.name] === "skip" ? scopes.rule.skip : modes[rule.name] === "only" ? scopes.rule.only : scopes.rule;
+        ruleBuilder(rule.name, () => {
           for (const child of rule.elements) {
             declareScenario(child as SimpleScenario | SimpleScenarioOutline);
           }
@@ -875,6 +907,143 @@ Feature: Strict
 
       expect(host.errors).toHaveLength(1);
       expect((host.errors[0] as Error).message).toBe("skipped scenario rejected");
+    });
+  });
+
+  describe("focus (.only)", () => {
+    it("reports a skipped scenario through the focused scenario, not through one focus skips", async () => {
+      const host = await setup(
+        `
+Feature: Focus
+  Scenario: A runs normally
+    Given a step
+
+  @wip
+  Scenario: B is excluded
+    Given a step
+
+  Scenario: C is focused
+    Given a step
+`,
+        { tagFilter: "not @wip", modes: { "C is focused": "only" } }
+      );
+      await host.run();
+
+      expect(lifecycle(events)).toEqual([
+        "feature.started:Focus",
+        "scenario.started:B is excluded",
+        "scenario.completed:B is excluded",
+        "scenario.started:C is focused",
+        "scenario.completed:C is focused",
+        "feature.completed:Focus",
+      ]);
+      expect(completions(events)).toEqual([
+        ["B is excluded", "skipped", "tag-filter"],
+        ["C is focused", "passed", undefined],
+      ]);
+    });
+
+    it("reports scenarios skipped after the focused one through it as well", async () => {
+      const host = await setup(
+        `
+Feature: Focus
+  Scenario: A is focused
+    Given a step
+
+  @wip
+  Scenario: B is excluded
+    Given a step
+
+  Scenario: C runs normally
+    Given a step
+`,
+        { tagFilter: "not @wip", modes: { "A is focused": "only" } }
+      );
+      await host.run();
+
+      expect(completions(events)).toEqual([
+        ["A is focused", "passed", undefined],
+        ["B is excluded", "skipped", "tag-filter"],
+      ]);
+    });
+
+    it("reports through the scenarios of a focused suite", async () => {
+      const host = await setup(
+        `
+Feature: Focus
+  Scenario: A is outside the rule
+    Given a step
+
+  @wip
+  Scenario: B is excluded outside the rule
+    Given a step
+
+  Rule: Focused
+    Scenario: C is in the focused rule
+      Given a step
+
+    @wip
+    Scenario: D is excluded in the focused rule
+      Given a step
+`,
+        { tagFilter: "not @wip", modes: { Focused: "only" } }
+      );
+      await host.run();
+
+      expect(completions(events)).toEqual([
+        ["B is excluded outside the rule", "skipped", "tag-filter"],
+        ["C is in the focused rule", "passed", undefined],
+        ["D is excluded in the focused rule", "skipped", "tag-filter"],
+      ]);
+      expect(lifecycle(events)[0]).toBe("feature.started:Focus");
+      expect(lifecycle(events).at(-1)).toBe("feature.completed:Focus");
+    });
+
+    it("reports every skipped scenario when the focused scenario is the only one that runs", async () => {
+      const host = await setup(
+        `
+Feature: Focus
+  @wip
+  Scenario: B is excluded
+    Given a step
+
+  Scenario: C is focused
+    Given a step
+
+  Scenario: D is unfocused
+    Given a step
+
+  @wip
+  Scenario: E is excluded
+    Given a step
+`,
+        { tagFilter: "not @wip", modes: { "C is focused": "only" } }
+      );
+      await host.run();
+
+      expect(completions(events).map(([name]) => name)).toEqual([
+        "B is excluded",
+        "C is focused",
+        "E is excluded",
+      ]);
+    });
+
+    it("does not change anything when nothing is focused", async () => {
+      const host = await setup(
+        `
+Feature: Focus
+  Scenario: A
+    Given a step
+
+  @wip
+  Scenario: B
+    Given a step
+`,
+        { tagFilter: "not @wip" }
+      );
+      await host.run();
+
+      expect(completions(events).map(([name]) => name)).toEqual(["A", "B"]);
     });
   });
 

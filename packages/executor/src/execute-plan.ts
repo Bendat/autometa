@@ -183,14 +183,24 @@ function classifyExecution<World>(
   execution: ScenarioExecution<World>,
   tagFilter: ReturnType<typeof createTagFilter>,
   inSkippedSuite: boolean,
+  inFocusedSuite: boolean,
   feature: TestPlan<World>["feature"]["feature"]
-): { readonly state: SlotState; readonly reason?: ScenarioSkipReason } {
+): {
+  readonly state: SlotState;
+  readonly reason?: ScenarioSkipReason;
+  /** True when the scenario, or a suite around it, is focused (`.only`). */
+  readonly focused: boolean;
+} {
   // Same order as `scheduleScenario`: the tag filter, then pending, then the mode.
   if (!tagFilter.evaluate(execution.tags)) {
-    return { state: "skipped", reason: hasSkipTag(execution.tags) ? "skip-tag" : "tag-filter" };
+    return {
+      state: "skipped",
+      reason: hasSkipTag(execution.tags) ? "skip-tag" : "tag-filter",
+      focused: false,
+    };
   }
   if (execution.pending) {
-    return { state: "pending" };
+    return { state: "pending", focused: false };
   }
   const mode = resolveModeFromTags(execution.mode, execution.tags, {
     uri: feature.uri,
@@ -198,9 +208,9 @@ function classifyExecution<World>(
     scenario: execution.name,
   });
   if (inSkippedSuite || mode === "skip") {
-    return { state: "skipped", reason: "skip-mode" };
+    return { state: "skipped", reason: "skip-mode", focused: false };
   }
-  return { state: "run" };
+  return { state: "run", focused: inFocusedSuite || mode === "only" };
 }
 
 /**
@@ -215,11 +225,19 @@ function buildSkipPlan<World>(
   featureMode: ExecutionMode
 ): SkipPlan<World> {
   const plan = new SkipPlan<World>(node.feature, featureRef);
+  const classified: Array<{
+    readonly execution: ScenarioExecution<World>;
+    readonly containers: readonly string[];
+    readonly state: SlotState;
+    readonly reason?: ScenarioSkipReason;
+    readonly focused: boolean;
+  }> = [];
 
   const visit = (
     executions: readonly ScenarioExecution<World>[],
     containers: readonly string[],
-    inSkippedSuite: boolean
+    inSkippedSuite: boolean,
+    inFocusedSuite: boolean
   ) => {
     const { standalone, collections } = groupExecutions(executions);
     const ordered = [
@@ -229,33 +247,50 @@ function buildSkipPlan<World>(
       ),
     ];
     for (const execution of ordered) {
-      plan.add({
+      classified.push({
         execution,
         containers,
-        ...classifyExecution(execution, tagFilter, inSkippedSuite, node.feature),
+        ...classifyExecution(execution, tagFilter, inSkippedSuite, inFocusedSuite, node.feature),
       });
     }
   };
 
   const featureSkipped = featureMode === "skip";
-  visit(node.scenarios, [], featureSkipped);
+  const featureFocused = featureMode === "only";
+  visit(node.scenarios, [], featureSkipped, featureFocused);
   for (const outline of node.scenarioOutlines) {
+    const mode = resolveOutlineMode(outline, node.feature);
     visit(
       outline.examples,
       [outline.scope.id],
-      featureSkipped || resolveOutlineMode(outline, node.feature) === "skip"
+      featureSkipped || mode === "skip",
+      featureFocused || mode === "only"
     );
   }
   for (const rule of node.rules) {
-    const ruleSkipped = featureSkipped || resolveRuleMode(rule, node.feature) === "skip";
-    visit(rule.scenarios, [rule.scope.id], ruleSkipped);
+    const ruleMode = resolveRuleMode(rule, node.feature);
+    const ruleSkipped = featureSkipped || ruleMode === "skip";
+    const ruleFocused = featureFocused || ruleMode === "only";
+    visit(rule.scenarios, [rule.scope.id], ruleSkipped, ruleFocused);
     for (const outline of rule.scenarioOutlines) {
+      const mode = resolveOutlineMode(outline, node.feature);
       visit(
         outline.examples,
         [outline.scope.id, rule.scope.id],
-        ruleSkipped || resolveOutlineMode(outline, node.feature) === "skip"
+        ruleSkipped || mode === "skip",
+        ruleFocused || mode === "only"
       );
     }
+  }
+
+  // The host runs only the focused scenarios once anything in the file is focused. A scenario
+  // it will not run cannot report its skipped neighbours, so it is not a candidate reporter.
+  const anyFocused = classified.some((entry) => entry.state === "run" && entry.focused);
+  for (const { focused, ...slot } of classified) {
+    plan.add({
+      ...slot,
+      state: slot.state === "run" && anyFocused && !focused ? "unfocused" : slot.state,
+    });
   }
 
   plan.finalize();
