@@ -29,7 +29,11 @@ Give a new package the same field, with its own folder in `directory`. The publi
 ([`scripts/changeset-publish-ci.mjs`](scripts/changeset-publish-ci.mjs)) checks every package before
 publishing anything and fails the run, with nothing published, if one is missing or points elsewhere.
 
-After publishing, the workflow pushes a `<name>@<version>` git tag for each version that reached npm.
+After publishing, the script confirms that each new version carries the `rc` dist-tag and that `latest` did
+not move. The registry often serves the previous dist-tags for a short while after a publish, so the check
+retries with backoff (about two minutes in all) before it reports an error. It then creates a
+`<name>@<version>` git tag for each version this run published, and only those: private workspace packages
+(examples, tooling, the docs site) are never tagged. The workflow pushes the tags.
 
 ## Retrying a failed publish
 
