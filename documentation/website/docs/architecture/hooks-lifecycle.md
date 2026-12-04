@@ -176,54 +176,279 @@ AfterScenario(({ world }) => {
 
 ## Hook Tags (Filtering)
 
-A hook with `tags` only runs when the effective tags of the thing it is running for match. Hooks without tags run every time.
+A hook with `tags` only runs when the effective tags of the thing it is running for match. Hooks without tags run
+every time. Pass `tags` in the options object, or chain `.tags(...)`:
 
 ```ts
-BeforeScenario(({ world }) => {
-  world.db.seed();
+BeforeScenario("seed the database", ({ world }) => {
+	world.db.seed();
 }, { tags: ["@database"] });
 
-AfterScenario(({ world }) => {
-  world.db.cleanup();
+AfterScenario("clean the database", ({ world }) => {
+	world.db.cleanup();
 }, { tags: ["@database and not @readonly"] });
 
-// Equivalent to passing `tags` in the options; arguments are appended.
-BeforeScenario(({ world }) => world.cache.warm()).tags("@cache", ["@perf"]);
+// Equivalent to passing `tags` in the options. Each call appends.
+BeforeScenario("warm the cache", ({ world }) => world.cache.warm()).tags("@cache", ["@perf"]);
+
+// Tags and order can be chained together.
+AfterScenario("upload the report", ({ world }) => world.reports.upload())
+	.tags("@reporting")
+	.order(3);
 ```
 
 **Semantics**
 
-- Each entry in `tags` is a [Cucumber tag expression](https://github.com/cucumber/tag-expressions): `@a`, `not @a`, `@a and not @b`, `(@a or @b) and @c`.
-- Entries are combined with **OR**: the hook runs if any entry matches. Use `and` inside a single expression when all tags are required.
-- For scenario and step hooks (`BeforeScenario`, `AfterScenario`, `BeforeStep`, `AfterStep`) the effective tags are the feature, rule, scenario or outline, and example tags merged, including tags written in the `.feature` file and tags set on the scope in code.
-- For `BeforeFeature`/`AfterFeature`, `BeforeRule`/`AfterRule` and `BeforeScenarioOutline`/`AfterScenarioOutline`, the hook is matched against the tags of that scope and its ancestors (a rule inherits the feature's tags).
-- Blank entries are ignored.
+- Each entry in `tags` is a [Cucumber tag expression](https://github.com/cucumber/tag-expressions): `@a`, `not @a`,
+  `@a and not @b`, `(@a or @b) and @c`.
+- Entries are combined with **OR**: the hook runs if any entry matches. Use `and` inside a single expression when all
+  tags are required. `.tags("@admin", "@support")` runs for `@admin` **or** `@support` scenarios.
+- For scenario and step hooks (`BeforeScenario`, `AfterScenario`, `BeforeStep`, `AfterStep`) the effective tags are
+  the feature, rule, scenario or outline, and example tags merged, including tags written in the `.feature` file and
+  tags set on the scope in code.
+- For `BeforeFeature`/`AfterFeature`, `BeforeRule`/`AfterRule` and `BeforeScenarioOutline`/`AfterScenarioOutline`,
+  the hook is matched against the tags of that scope and its ancestors (a rule inherits the feature's tags).
+- Blank entries are ignored. A hook whose entries are all blank runs every time.
 
-Scenario selection itself is still controlled via `test.tagFilter` in `autometa.config.ts`.
+### Worked example
+
+```ts title="src/steps/hooks.steps.ts"
+import { BeforeFeature, BeforeRule, BeforeScenario, BeforeStep, Then } from "../step-definitions";
+
+BeforeScenario("always", ({ world }) => world.setupHooks.push("always"));
+BeforeScenario("seed", ({ world }) => world.setupHooks.push("seed")).tags("@seed");
+BeforeScenario("seed-writable", ({ world }) => world.setupHooks.push("seed-writable"), {
+	tags: ["@seed and not @readonly"],
+});
+BeforeScenario("staff", ({ world }) => world.setupHooks.push("staff")).tags("@admin", "@support");
+BeforeScenario("eu-only", ({ world }) => world.setupHooks.push("eu-only")).tags("@eu");
+BeforeScenario("billing", ({ world }) => world.setupHooks.push("billing")).tags("@billing");
+
+// Step hooks use the scenario's effective tags too.
+BeforeStep("trace", ({ world }) => {
+	world.traceCount += 1;
+}).tags("@trace");
+
+// Feature and rule hooks are matched against the feature's / rule's own tags.
+BeforeFeature("announce the feature", () => console.log("feature setup: hook-tags")).tags("@hook-tags");
+BeforeRule("load billing fixtures", () => console.log("rule setup: billing")).tags("@billing");
+
+Then("the setup hooks that ran were {string}", (expected: string, world) => {
+	const ran = [...world.setupHooks].sort().join(", ");
+	const wanted = expected.split(",").map((entry) => entry.trim()).sort().join(", ");
+	if (ran !== wanted) {
+		throw new Error(`Expected setup hooks [${wanted}] but these ran: [${ran}]`);
+	}
+});
+```
+
+```gherkin title="features/hook-tags.feature"
+@hook-tags
+Feature: Tag-filtered hooks
+
+  Scenario: An untagged scenario only gets the untagged hooks
+    Then the setup hooks that ran were "always"
+
+  @seed
+  Scenario: A scenario tag selects the hooks that ask for it
+    Then the setup hooks that ran were "always, seed, seed-writable"
+
+  @seed @readonly
+  Scenario: A tag expression can exclude a scenario
+    Then the setup hooks that ran were "always, seed"
+
+  @support
+  Scenario: Several tag entries mean any one of them
+    Then the setup hooks that ran were "always, staff"
+
+  Scenario Outline: Example tags select hooks per example row (<region>)
+    Then the setup hooks that ran were "<hooks>"
+
+    @eu
+    Examples: European rows
+      | region | hooks           |
+      | EU     | always, eu-only |
+
+    Examples: Other rows
+      | region | hooks  |
+      | US     | always |
+
+  @billing
+  Rule: Rule tags are inherited by the scenarios in the rule
+
+    Scenario: A scenario inside a tagged rule gets the rule's hooks
+      Then the setup hooks that ran were "always, billing"
+
+    @seed
+    Scenario: Rule and scenario tags combine
+      Then the setup hooks that ran were "always, billing, seed, seed-writable"
+```
+
+Every scenario passes. `announce the feature` runs once for this feature (it is tagged `@hook-tags`), and
+`load billing fixtures` runs once, for the `@billing` rule only.
+
+Hook tags only decide whether a hook runs. Which scenarios run is decided separately: by `test.tagFilter` in
+`autometa.config.ts`, which can be overridden at run time with `--tags` / `-t` or the `AUTOMETA_TAGS` and
+`CUCUMBER_FILTER_TAGS` environment variables (see [CLI: Tag filtering](../reference/cli.md#tag-filtering)).
 
 ## Hook Failures
 
-- **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase (and the scenario body) are skipped.
-- **After hooks always all run.** `AfterStep`, `AfterScenario`, `AfterScenarioOutline`, `AfterRule` and `AfterFeature` hooks each run even when an earlier hook in the same phase threw, so cleanup is never skipped by an unrelated failing cleanup. A single failure is rethrown as-is; several failures are combined into one error whose `cause` is the array of individual errors. Teardown errors are also reported alongside a failure from the scenario itself.
+- **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase and the
+  scenario's steps are skipped. The scenario's `After*` hooks still run.
+- **After hooks always all run.** `AfterStep`, `AfterScenario`, `AfterScenarioOutline`, `AfterRule` and
+  `AfterFeature` hooks each run even when an earlier hook in the same phase threw, so cleanup is never skipped by an
+  unrelated failing cleanup. A hook that times out counts as a failure like any other.
+- **World disposal still runs** after the `AfterScenario` hooks, even when they failed.
+
+### How failures are reported
+
+| What failed | Error the runner reports for the scenario |
+| --- | --- |
+| One `After*` hook | That hook's error, as thrown. |
+| Several `After*` hooks in the same phase | `Error: Multiple errors occurred while running teardown hooks`, with the individual errors as an array on its `cause`. |
+| A step (or `Before*` hook) **and** teardown (`AfterScenario` hooks or world disposal) | `Error: Multiple errors occurred during scenario execution`, with `cause` holding the step error first, then the teardown error (itself a combined error if several After hooks failed). |
+| `AfterRule` / `AfterFeature` hooks | Reported against the rule or feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed. |
+
+Every individual hook failure is also emitted as an `error` event with `phase: "hook"` while the hooks run, so a
+listener sees each failure on its own even when the runner only prints the combined message:
+
+```ts title="src/support/hook-errors.events.ts"
+import { registerTestListener } from "@autometa/events";
+
+registerTestListener({
+	onError({ event }) {
+		if (event.phase !== "hook") {
+			return;
+		}
+		const message = event.error instanceof Error ? event.error.message : String(event.error);
+		console.error(`[hook error] ${event.scenario?.name ?? "<no scenario>"}: ${message}`);
+	},
+});
+```
+
+A worked example:
+
+```ts title="src/steps/teardown.steps.ts"
+// After hooks run from the highest order to the lowest.
+AfterScenario("save screenshot", ({ world }) => world.browser.screenshot()).order(4);
+
+AfterScenario("upload report", () => {
+	throw new Error("upload report failed: storage unavailable");
+})
+	.tags("@broken-report")
+	.order(3);
+
+AfterScenario("flaky cleanup", () => {
+	throw new Error("flaky cleanup failed: database busy");
+})
+	.tags("@flaky-cleanup")
+	.order(2);
+
+AfterScenario("release resource", ({ world }) => world.resource.release()).order(1);
+```
+
+```gherkin title="features/teardown.feature"
+Feature: Teardown
+
+  @flaky-cleanup
+  Scenario: A failing After hook does not stop the hooks after it
+    Given a resource is acquired
+
+  @flaky-cleanup @broken-report
+  Scenario: Several failing After hooks are reported together
+    Given a resource is acquired
+```
+
+| Scenario | Hooks that ran, in order | Reported failure |
+| --- | --- | --- |
+| A failing After hook does not stop the hooks after it | save screenshot, flaky cleanup (threw), release resource | `Error: flaky cleanup failed: database busy` |
+| Several failing After hooks are reported together | save screenshot, upload report (threw), flaky cleanup (threw), release resource | `Error: Multiple errors occurred while running teardown hooks`; the listener above prints `upload report failed: storage unavailable` and `flaky cleanup failed: database busy` |
+
+To read the individual errors from a combined error in your own code (for example in a custom reporter), use its
+`cause`:
+
+```ts
+const causes = Array.isArray((error as Error).cause) ? ((error as Error).cause as Error[]) : [error];
+```
 
 ## Hook and Step Timeouts
 
-Hooks and steps accept a `timeout` option, either milliseconds or a `[value, unit]` tuple (`"ms"`, `"s"`, `"m"`, `"h"`).
+Hooks and steps accept a `timeout` option: a number of milliseconds, or `{ duration, unit }` with a unit of `"ms"`,
+`"s"`, `"m"` or `"h"`.
 
 ```ts
-BeforeScenario(async ({ world }) => {
-  await world.db.seed();
-}, { timeout: [10, "s"] });
+BeforeScenario("seed the database", async ({ world }) => {
+	await world.db.seed();
+}, { timeout: { duration: 10, unit: "s" } });
 
 Given("the report is generated", async (world) => {
-  await world.reports.waitForCompletion();
+	await world.reports.waitForCompletion();
 }, { timeout: 5_000 });
+
+// Hook options combine: tags, order and timeout.
+AfterScenario("flush metrics", async ({ world }) => {
+	await world.metrics.flush();
+}, { tags: ["@metrics"], timeout: 100, order: 2 });
 ```
 
-- If the handler has not settled when the timeout elapses, it fails with an `ExecutionTimeoutError` naming the hook (type, description and source) or the step (keyword and text), for example `Step "Given the report is generated" timed out after 5000ms`.
-- Handlers cannot be cancelled: the timed-out handler may keep running in the background, but its result is ignored.
-- A failed timeout in an After hook is treated like any other After hook failure: the remaining After hooks still run.
-- Hook and step timeouts apply on top of the scenario timeout (`test.timeout` or the scenario's own `timeout`), which still bounds the whole scenario including its hooks. Without a hook or step `timeout`, only the scenario timeout applies.
+When the handler has not settled within the timeout, it fails with an `ExecutionTimeoutError` (exported from
+`@autometa/executor` and `@autometa/core/executor`) that names the step (keyword and text) or the hook (type,
+description and source file, line and column):
+
+```text
+ExecutionTimeoutError: Step "When the inventory service answers after 800ms" timed out after 200ms
+ExecutionTimeoutError: Hook beforeScenario "warm cache" (/repo/src/steps/timeouts.steps.ts:42:1) timed out after 100ms
+ExecutionTimeoutError: Hook afterScenario "flush metrics" (/repo/src/steps/timeouts.steps.ts:50:1) timed out after 100ms
+```
+
+The error also has `subject` (`"step"` or `"hook"`), `label` and `timeoutMs` properties. A hook without a description
+is named by its type alone (`Hook beforeScenario (...) timed out after 100ms`).
+
+A worked example, with the scenario timeout set to 1.5 seconds in config:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+	default: {
+		runner: "vitest",
+		roots: { features: ["./features"], steps: ["./src/steps"] },
+		test: {
+			timeout: [1500, "ms"], // the scenario timeout: number | [value, unit] | { value, unit }
+		},
+	},
+});
+```
+
+```ts title="src/steps/timeouts.steps.ts"
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+When("the inventory service answers after {int}ms", (ms: number) => sleep(ms), { timeout: 200 });
+
+// No timeout of its own: only the scenario timeout applies.
+When("the report service answers after {int}ms", (ms: number) => sleep(ms));
+
+// Longer than the scenario timeout, so the scenario timeout fires first.
+When("the archive service answers after {int}ms", (ms: number) => sleep(ms), {
+	timeout: { duration: 5, unit: "s" },
+});
+```
+
+| Step text | Result |
+| --- | --- |
+| `When the inventory service answers after 20ms` | passes |
+| `When the inventory service answers after 800ms` | fails: `Step "When the inventory service answers after 800ms" timed out after 200ms` |
+| `When the report service answers after 400ms` | passes: no step timeout, and well inside the scenario timeout |
+| `When the report service answers after 3000ms` | fails with the runner's own scenario timeout (Vitest: `Test timed out in 1500ms`; Jest: `Exceeded timeout of 1500 ms for a test`) |
+| `When the archive service answers after 3000ms` | fails with the runner's scenario timeout: a step timeout cannot extend the scenario timeout |
+
+Things to know:
+
+- Handlers cannot be cancelled: a timed-out handler may keep running in the background, but its result is ignored.
+  Pass your own `AbortSignal` or client timeout when the work must actually stop.
+- A timed-out `After*` hook is treated like any other After hook failure: the remaining After hooks still run.
+- Hook and step timeouts apply on top of the scenario timeout (`test.timeout` in config, or the scenario's own
+  `timeout`), which still bounds the whole scenario including its hooks. Without a hook or step `timeout`, only the
+  scenario timeout applies.
+- A timeout of `0` or less means "no timeout".
 
 ## Global Hooks
 

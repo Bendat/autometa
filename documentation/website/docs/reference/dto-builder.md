@@ -314,7 +314,7 @@ const adminBuilder = userBuilder.extend({
 });
 ```
 
-You can also add **custom builder methods** (useful for compound operations and “domain helpers”):
+You can also add **custom builder methods**: domain helpers that wrap one or more field-level calls.
 
 ```ts
 const adminBuilder = userBuilder.extend({
@@ -331,31 +331,186 @@ const adminBuilder = userBuilder.extend({
 await adminBuilder.create().asAdmin().named("Alice").build();
 ```
 
-Custom methods are fully typed: `this` inside a method is the builder (including methods from earlier
-`extend()` calls), and every fluent call (`set`, `assign`, `append`, property setters, `derive`, ...) returns a
-builder that still has your custom methods, so chains such as
-`create().assign("id", 1).asAdmin().name("x").asAdmin()` need no casts. A method that returns the builder
-is typed as returning the full builder, so it can be chained into other custom methods.
+### Custom methods stay typed through fluent calls
+
+Custom methods are part of the builder type, and every fluent call returns a builder that still has them, so domain
+calls and field-level calls can be mixed in any order without casts:
+
+- Inside a method, `this` is the builder, including methods added by **earlier** `extend()` calls. Methods defined in
+  the same `methods` object are not typed on `this`, so call a sibling method from the step instead, or add it in a
+  later `extend()`.
+- Generated property setters (`.items(...)`, `.loyaltyEmail(...)`), helpers (`set`, `assign`, `update`, `append`,
+  `merge`, `attach`, `derive`) and your own methods all return the full builder.
+- A custom method that returns the builder (for example `return this.items(...)`) is typed as returning the full
+  builder, so its result can be chained into other custom methods. A method that returns something else keeps its
+  own return type.
+- Argument types are kept: a wrong value for a property or for a custom method's parameter is still a compile error,
+  before and after other calls.
+
+A worked example, building an API request body:
+
+```ts title="src/builders/order-request.builder.ts"
+import { DtoBuilder } from "@autometa/core/dto"; // or "@autometa/dto-builder"
+
+type PaymentMethod = "card" | "tap" | "cash";
+
+interface OrderItem {
+  name: string;
+  size?: string;
+  milk?: string;
+  shots?: number;
+}
+
+export interface OrderInput {
+  items: OrderItem[];
+  payment?: { method: PaymentMethod };
+  loyaltyEmail?: string | null;
+}
+
+export const orderRequest = DtoBuilder.forInterface<OrderInput>({
+  defaults: {
+    items: () => [{ name: "Espresso", size: "single" }],
+  },
+  validator: (order) => {
+    if (order.items.length === 0) {
+      throw new Error("An order request needs at least one item");
+    }
+  },
+}).extend({
+  methods: {
+    /** Replaces the items with a single drink. */
+    drink(name: string, details: Omit<OrderItem, "name"> = {}) {
+      return this.items([{ name, ...details }]);
+    },
+    /** Adds another drink. */
+    andDrink(name: string) {
+      return this.append("items", { name });
+    },
+    /** Applies a milk choice to every drink. */
+    withMilk(milk: string) {
+      return this.update("items", (items = []) => items.map((item) => ({ ...item, milk })));
+    },
+    paidBy(method: PaymentMethod) {
+      return this.payment({ method });
+    },
+  },
+});
+```
+
+```ts
+const body = orderRequest
+  .create()
+  .drink("Flat White", { size: "12oz" })        // custom
+  .loyaltyEmail("ada@example.com")              // generated setter
+  .andDrink("Espresso")                         // custom
+  .append("items", { name: "Espresso", shots: 2 }) // generated helper
+  .withMilk("whole")                            // custom, after generated calls
+  .paidBy("tap")                                // custom
+  .buildSync();                                 // OrderInput
+
+// body:
+// {
+//   items: [
+//     { name: "Flat White", size: "12oz", milk: "whole" },
+//     { name: "Espresso", milk: "whole" },
+//     { name: "Espresso", shots: 2, milk: "whole" },
+//   ],
+//   loyaltyEmail: "ada@example.com",
+//   payment: { method: "tap" },
+// }
+```
+
+What the compiler still rejects:
+
+```ts
+orderRequest.create().drink("Flat White").loyaltyEmail(42);     // error: loyaltyEmail is string | null | undefined
+orderRequest.create().withMilk("oat").set("items", "Flat White"); // error: set() checks the property type
+orderRequest.create().drink("Flat White").paidBy("cheque");     // error: not a PaymentMethod
+orderRequest.create().loyaltyEmail(null).withMilk(2);           // error: withMilk takes a string
+orderRequest.create().drink("Flat White").asAdmin();            // error: no such method
+```
+
+To name the builder type, for example in a helper's signature, use
+`type OrderRequestBuilder = ReturnType<typeof orderRequest.create>`.
+
+Calling `extend({ validator })` on a builder that has custom methods keeps those methods, and the new validator runs
+after the existing one.
 
 ## Synchronous builds
 
-`build()` returns `MaybePromise<T>` because a validator may be asynchronous, so it has to be awaited. When
-your defaults and validators are synchronous (the common case), use `buildSync()` to get `T` directly and
-avoid `await` in synchronous helpers and long builder chains:
+`build()` returns `MaybePromise<T>` because a validator may be asynchronous, so in general it has to be awaited.
+When your defaults and validators are synchronous (the common case), use `buildSync()` to get `T` directly. That
+removes `await` from synchronous helpers, synchronous steps and long builder chains:
+
+| Method | Returns | Use when |
+| --- | --- | --- |
+| `builder.build(options?)` | `MaybePromise<T>` | Any builder. Await it. Required when a validator is asynchronous. |
+| `builder.buildSync(options?)` | `T` | Defaults and validators are synchronous. |
+| `factory.default(options?)` | `MaybePromise<T>` | The defaults only, with no overrides. |
+| `factory.defaultSync(options?)` | `T` | Synchronous counterpart of `default()`. |
+
+`buildSync` accepts the same options as `build` (`{ skipValidation: true }`) and produces exactly the same value.
 
 ```ts
-const user = userBuilder.create().name("Alice").buildSync(); // User
-const defaults = userBuilder.defaultSync(); // User, synchronous counterpart of default()
+import { orderRequest, type OrderInput } from "./order-request.builder";
+
+// A plain function: no async, no await.
+export function oatFlatWhiteFor(email: string): OrderInput {
+  return orderRequest.create().drink("Flat White").withMilk("oat").loyaltyEmail(email).buildSync();
+}
+
+When("I place an oat flat white for {string}", async (email: string, world) => {
+  await world.api.route("orders").data(oatFlatWhiteFor(email)).post();
+});
+
+When("I place the default order", async (world) => {
+  await world.api.route("orders").data(orderRequest.defaultSync()).post();
+  // body: { items: [{ name: "Espresso", size: "single" }] }
+});
 ```
 
-`buildSync` accepts the same options as `build` (`{ skipValidation: true }`) and produces exactly the same
-value. It throws a `TypeError` with an explanatory message instead of silently returning a promise when:
+A synchronous validator's error is thrown straight from `buildSync()`:
 
-- a validator is asynchronous (it returned a promise, for example an `async` function), or
-- a default factory returned a promise.
+```ts
+orderRequest.create().items([]).buildSync();
+// Error: An order request needs at least one item
 
-Pass `{ skipValidation: true }` to build synchronously while bypassing an asynchronous validator, or switch that
-call to `await build()`.
+// skipValidation builds a deliberately invalid body, for testing the API's own validation.
+orderRequest.create().items([]).buildSync({ skipValidation: true }); // { items: [] }
+```
+
+### When `buildSync` refuses
+
+`buildSync` never silently returns a promise. It throws a `TypeError` when:
+
+- a validator is asynchronous (it returned a promise, for example an `async` function):
+  `buildSync() cannot be used because the validator returned a promise. Use build() and await the result, or pass { skipValidation: true }.`
+- a default factory returned a promise:
+  `buildSync() cannot be used because the default factory for "<property>" returned a promise. Use build() with a synchronous default, or resolve the value before building.`
+
+```ts
+// The same builder with an asynchronous validator that checks drinks against the live menu.
+const menuChecked = orderRequest.extend({
+  validator: async (order) => {
+    const menu = new Set((await loadMenu()).map((item) => item.name));
+    const unknown = order.items.filter((item) => !menu.has(item.name));
+    if (unknown.length > 0) {
+      throw new Error(`Not on the menu: ${unknown.map((item) => item.name).join(", ")}`);
+    }
+  },
+});
+
+await menuChecked.create().drink("Flat White").build();      // OrderInput, validated against the menu
+await menuChecked.create().drink("Unicorn Frappe").build();  // rejects: Error: Not on the menu: Unicorn Frappe
+
+menuChecked.create().drink("Flat White").buildSync();
+// TypeError: buildSync() cannot be used because the validator returned a promise. Use build() and await the result, or pass { skipValidation: true }.
+
+menuChecked.create().drink("Flat White").buildSync({ skipValidation: true }); // OK: the validator is not called
+```
+
+Switch such calls to `await build()`, or pass `{ skipValidation: true }` when you deliberately want to bypass the
+asynchronous validator.
 
 ## How it Works
 

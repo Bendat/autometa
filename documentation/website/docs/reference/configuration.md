@@ -80,6 +80,76 @@ If you don't need the extra separation, keep everything in `roots.steps`.
 
 The repository keeps one config file per runner (see `/examples/*/autometa.config.ts`). This keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need.
 
+## Logging
+
+`logging` controls console output that Autometa adds on top of your own logs. Both options are off by default and,
+like every other key, can be set in `default` or overridden per environment.
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+	default: {
+		runner: "vitest",
+		roots: { features: ["./features"], steps: ["./src/steps"] },
+		logging: {
+			groupSteps: true, // nest each step's console output under the step
+			http: true, // log requests and responses made with @autometa/http
+		},
+	},
+});
+```
+
+### `logging.groupSteps`
+
+When `true`, every step handler runs inside `console.group("<Keyword> <text>")`, so whatever the step logs is
+indented under the step that produced it. Given a step that logs `opening a basket for Ada`:
+
+```text
+# logging.groupSteps: true
+Given a basket for "Ada"
+  opening a basket for Ada
+When I add 2 "flat white" at £3.50
+  adding 2 x flat white
+Then the basket total is £7.00
+
+# default (off)
+opening a basket for Ada
+adding 2 x flat white
+```
+
+The group is closed when the step finishes, including when it fails. Hooks run outside the group, skipped steps print
+nothing, and the events delivered to listeners are unchanged. It applies to every runner, because grouping happens in
+the executor around the step handler. See [Events: step-grouped console output](./events#step-grouped-console-output)
+for a fuller example.
+
+To turn it on only while debugging, put it in an environment:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+	default: {
+		runner: "vitest",
+		roots: { features: ["./features"], steps: ["./src/steps"] },
+	},
+	environments: {
+		grouped: { logging: { groupSteps: true } },
+	},
+	environment: (env) => env.byEnvironmentVariable("AUTOMETA_ENV"),
+});
+```
+
+```bash
+AUTOMETA_ENV=grouped pnpm vitest run
+```
+
+### `logging.http`
+
+When `true`, a logging plugin is registered on the shared `@autometa/http` client and prints one line per request,
+response and error, for example `[HTTP 2026-12-04T10:00:00.000Z] → GET https://api.example.com/orders/42` and
+`[HTTP 2026-12-04T10:00:00.120Z] ← 200 https://api.example.com/orders/42`. This plugin is registered by `autometa run`.
+When you run features through the Vitest plugin or the Jest transformer directly, register the logging plugin yourself
+(see [HTTP logs + Autometa events](./http-client#http-logs--autometa-events)).
+
 ## Modules (monorepos)
 
 Use `modules` when you want:
