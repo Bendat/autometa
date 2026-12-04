@@ -551,6 +551,34 @@ To prevent coercion after transformation, either:
 - Return a non-string type from your transformer
 - Disable coercion: `coerce: false`
 
+## Step timeouts
+
+A step definition accepts an options object as its third argument. `timeout` bounds the step handler: a number of
+milliseconds, or `{ duration, unit }` with a unit of `"ms"`, `"s"`, `"m"` or `"h"`.
+
+```ts title="src/steps/reports.steps.ts"
+import { Given, When } from "../step-definitions";
+
+When("the inventory service answers", async (world) => {
+  world.state.inventory = await world.app.inventory.fetch();
+}, { timeout: 200 });
+
+Given("the nightly report is generated", async (world) => {
+  await world.app.reports.waitForNightly();
+}, { timeout: { duration: 30, unit: "s" } });
+```
+
+If the handler has not settled in time, the step fails with an `ExecutionTimeoutError` that names it:
+
+```text
+ExecutionTimeoutError: Step "When the inventory service answers" timed out after 200ms
+```
+
+The timeout covers the handler only (not `BeforeStep`/`AfterStep` hooks), cannot extend the scenario timeout from
+`test.timeout`, and does not cancel the handler. Hooks take the same option. See
+[Hooks & Lifecycle: Hook and Step Timeouts](../architecture/hooks-lifecycle.md#hook-and-step-timeouts) for the full
+rules and a worked example.
+
 ## Step metadata (source refs, definitions, outline examples)
 
 `world.runtime` exposes step metadata in two forms:
