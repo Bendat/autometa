@@ -685,6 +685,27 @@ autometa run -c configs/autometa.ci.config.ts   # features: /repo/features, step
 
 The CLI bundles the config from its own folder and, when you give no `--cache-dir`, puts its cache under the nearest `node_modules` at or above it.
 
+#### A config above the Vite root
+
+With the Vitest plugin the Vite root is often a subfolder of the project, for example `/repo/tests`, while the config sits in `/repo`. The plugin finds the config by searching upward, and everything in it still resolves against `/repo`: step and event roots, feature roots, and module group roots.
+
+```ts title="/repo/autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["tests/features"], steps: ["steps"] },
+    modules: { stepScoping: "scoped", groups: { api: { root: "groups/api", modules: ["orders"] } } },
+  },
+});
+```
+
+```bash
+cd /repo/tests
+pnpm vitest run     # steps: /repo/steps, group api: /repo/groups/api
+```
+
+Vite resolves a leading-slash glob against its own root, so the plugin does not hand it `/repo/steps/**`. For folders outside the Vite root it emits a path relative to the feature file (`../../steps/**` from `/repo/tests/features`). Folders inside the Vite root still use a root-relative glob.
+
 #### `-c` with each runner, and `AUTOMETA_CONFIG`
 
 The CLI always passes the absolute path of the config it loaded to the runner it starts, as `AUTOMETA_CONFIG`, so the runner cannot discover a different file than the CLI used. The runner still starts in the folder you ran from. When that differs from the project root, feature patterns taken from the config are passed to it as absolute paths; patterns you typed are passed as typed.
