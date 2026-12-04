@@ -414,3 +414,25 @@ describe("toBeEmpty on a plain object", () => {
     ensure(new Map()).toBeEmpty();
   });
 });
+
+describe("a callback that returns a promise", () => {
+  it("leaves no unhandled rejection behind when the promise rejects", async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", record);
+    try {
+      const rejecting = async (): Promise<void> => {
+        throw new Error("late failure");
+      };
+      expect(() => ensure([1]).toSatisfyAll(rejecting)).toThrow(/must be synchronous/);
+      expect(() => ensure([1]).toSatisfyAny(rejecting)).toThrow(/must be synchronous/);
+      // Unhandled rejections are reported once the microtask queue has drained and a tick passed.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off("unhandledRejection", record);
+    }
+    expect(unhandled).toEqual([]);
+  });
+});

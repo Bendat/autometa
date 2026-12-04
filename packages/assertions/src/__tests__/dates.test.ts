@@ -191,3 +191,24 @@ describe("impossible calendar dates", () => {
     expect(() => ensure("2100-02-29").toBeBefore("2200-01-01")).toThrow("not a real date");
   });
 });
+
+describe("years below 100", () => {
+  it("are not read as 19xx", () => {
+    expect(() => ensure("0001-01-01").toBeSameDay("1901-01-01")).toThrow("but it is");
+    expect(() => ensure("0099-12-31").toBeSameDay("1999-12-31")).toThrow("but it is");
+    ensure("0001-01-01").toBeSameDay("0001-01-01T23:59:59Z");
+    ensure("0001-01-01").toBeBefore("1901-01-01");
+    expect(() => ensure("0001-01-01").toBeWithin("1901-01-01", { minutes: 1 })).toThrow("earlier than allowed");
+  });
+
+  it("report the days apart correctly", () => {
+    const message = plain(failureOf(() => ensure("0050-03-01").toBeSameDay("0050-03-03")).message);
+    expect(message).toContain("2 days earlier");
+    expect(message).toContain("falls on 0050-03-01 and expected on 0050-03-03");
+  });
+
+  it("keep leap-day validation honest for years below 100", () => {
+    ensure("0004-02-29").toBeBefore("0004-03-01");
+    expect(() => ensure("0001-02-29").toBeBefore("0004-03-01")).toThrow("not a real date");
+  });
+});
