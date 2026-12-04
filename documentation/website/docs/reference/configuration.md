@@ -53,7 +53,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `roots.support` | Optional support modules loaded before `roots.steps` (helpers, shared setup, etc.). |
 | `roots.<anything>` | Extra root buckets are allowed; each is an array of module paths/globs that will be loaded for side effects. |
 | `test.timeout` | `[value, unit]` tuple that controls scenario timeout. Executors convert this to the host runner’s timeout format. |
-| `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. |
+| `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. Overridden at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)). |
 | `shim` | Optional module hooks/shims used by some runners (advanced). |
 | `events` | Optional event listener modules to load for side effects; see [Events](./events). |
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |

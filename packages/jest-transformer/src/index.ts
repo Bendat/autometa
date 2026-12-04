@@ -1,6 +1,7 @@
 import { resolve, isAbsolute, relative, dirname, extname } from "path";
 import { existsSync } from "fs";
 import type { Config } from "@autometa/config";
+import { createHash } from "crypto";
 import jiti from "jiti";
 
 const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
@@ -78,6 +79,10 @@ export function process(
   const stepRequires = generateStepRequires(stepRoots, configDir, projectRoot);
   const runtimeConfig = JSON.stringify(resolved.config);
   const gherkinContent = JSON.stringify(sourceText);
+  // Relative feature path used for diagnostics (dry-run file:line output, pickle uri).
+  const featureUri = JSON.stringify(
+    normalizeSlashes(isAbsolute(sourcePath) ? relative(projectRoot, sourcePath) : sourcePath)
+  );
 
   const code = `
 const { describe, beforeAll, afterAll, beforeEach, afterEach, it, expect } = require('@jest/globals');
@@ -293,6 +298,9 @@ function createFeatureScopePlan(feature, basePlan) {
 
 const gherkin = ${gherkinContent};
 const feature = parseGherkin(gherkin);
+if (!feature.uri) {
+  feature.uri = ${featureUri};
+}
 const steps = resolveStepsEnvironment(stepModules);
 
 if (!steps) {
@@ -557,9 +565,47 @@ function isConfig(config: unknown): config is Config {
 }
 
 /**
+ * Environment variables that change the generated test code (tag filter override and dry run).
+ * They are part of the cache key so Jest does not reuse output generated under different values.
+ */
+const CACHE_KEY_ENV_VARS = [
+  "AUTOMETA_TAGS",
+  "CUCUMBER_FILTER_TAGS",
+  "AUTOMETA_DRY_RUN",
+] as const;
+
+/**
+ * Jest cache key. Mirrors Jest's default inputs and adds the Autometa runtime environment overrides.
+ * Note: this module defines its own `process` export, so the global is reached via globalThis.
+ */
+export function getCacheKey(
+  sourceText: string,
+  sourcePath: string,
+  options: {
+    readonly configString?: string;
+    readonly config?: { readonly rootDir?: string };
+  }
+): string {
+  const env = globalThis.process.env;
+  const hash = createHash("sha1");
+  hash.update("autometa-jest-transformer");
+  for (const part of [
+    sourceText,
+    sourcePath,
+    options.configString ?? options.config?.rootDir ?? "",
+    ...CACHE_KEY_ENV_VARS.map((name) => `${name}=${env[name] ?? ""}`),
+  ]) {
+    hash.update("\0");
+    hash.update(part);
+  }
+  return hash.digest("hex");
+}
+
+/**
  * Default export for Jest transformer compatibility.
  * Jest expects the transformer to have a `process` method.
  */
 export default {
   process,
+  getCacheKey,
 };

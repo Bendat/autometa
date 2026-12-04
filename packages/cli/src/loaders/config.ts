@@ -20,6 +20,11 @@ export interface LoadExecutorConfigOptions {
   readonly modules?: readonly string[];
   readonly groups?: readonly string[];
   readonly environment?: string;
+  /**
+   * Tag expression from `autometa run --tags`. Passed to `Config.resolve()` so it overrides
+   * `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `test.tagFilter`.
+   */
+  readonly tags?: string;
 }
 
 const CONFIG_EXTENSIONS = ["ts", "mts", "cts", "js", "mjs", "cjs"] as const;
@@ -92,6 +97,7 @@ export async function loadExecutorConfig(
       : {}),
     ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
     ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
+    ...(options.tags && options.tags.trim().length > 0 ? { tags: options.tags } : {}),
   };
 
   const resolved = config.resolve(

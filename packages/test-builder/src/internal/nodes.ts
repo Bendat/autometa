@@ -22,6 +22,7 @@ import type {
   ScenarioOutlineExample,
   ScenarioOutlineNode,
   ScenarioResult,
+  StepResolutionIssue,
 } from "../types";
 import {
   cloneData,
@@ -68,6 +69,7 @@ export interface ScenarioExecutionInit<World, Gherkin extends SimpleScenario | S
   readonly ancestors: readonly ScopeNode<World>[];
   readonly exampleGroup?: SimpleExampleGroup;
   readonly exampleIndex?: number;
+  readonly analyzeSteps?: () => readonly StepResolutionIssue[];
 }
 
 export interface ScenarioOutlineExampleInit<World>
@@ -239,7 +241,12 @@ abstract class ScenarioExecutionBase<World, Gherkin extends SimpleScenario | Sim
     this.gherkinSteps = [...init.gherkinSteps];
     this.steps = [...init.steps];
     this.ancestors = [...init.ancestors];
+    if (init.analyzeSteps) {
+      this.analyzeSteps = init.analyzeSteps;
+    }
   }
+
+  analyzeSteps?: () => readonly StepResolutionIssue[];
 
   get result(): ScenarioResult {
     return this.resultState;

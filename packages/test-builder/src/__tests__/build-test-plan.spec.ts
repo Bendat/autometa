@@ -239,6 +239,59 @@ describe("buildTestPlan", () => {
     }
   });
 
+  it("analyzes steps lazily and reports undefined and ambiguous steps with locations", () => {
+    const noop = vi.fn();
+    const scopes = createScopes<TestWorld>();
+    const { feature, scenario, given, when } = scopes;
+
+    feature("Analysis feature", () => {
+      scenario("mixed steps", () => {
+        given("user clicks login", noop);
+        when("I add {int} items", noop);
+        when("I add {float} items", noop);
+      });
+    });
+
+    const adapter = createExecutionAdapter(scopes.plan());
+    const steps = [
+      { ...createStep("s1", "Given", "user clicks login"), location: { line: 3, column: 5 } },
+      { ...createStep("s2", "Given", "user cliks login"), location: { line: 4, column: 5 } },
+      { ...createStep("s3", "When", "I add 2 items"), location: { line: 5, column: 5 } },
+    ];
+    const featureNode: SimpleFeature = {
+      id: "feature-analysis",
+      keyword: "Feature",
+      language: "en",
+      name: "Analysis feature",
+      description: "",
+      tags: [],
+      elements: [createScenario("scenario-analysis", "mixed steps", steps)],
+      comments: [],
+      location: { line: 1, column: 1 },
+    };
+
+    const [execution] = buildTestPlan({ feature: featureNode, adapter }).listExecutables();
+    const issues = execution?.analyzeSteps?.() ?? [];
+
+    expect(issues).toHaveLength(2);
+
+    const [undefinedIssue, ambiguousIssue] = issues;
+    expect(undefinedIssue).toMatchObject({
+      kind: "undefined",
+      index: 1,
+      keyword: "Given",
+      text: "user cliks login",
+      line: 4,
+      column: 5,
+    });
+    expect(undefinedIssue?.suggestions.sameType).toEqual(["Given user clicks login"]);
+
+    expect(ambiguousIssue).toMatchObject({ kind: "ambiguous", index: 2, text: "I add 2 items", line: 5 });
+    expect(ambiguousIssue?.candidates).toHaveLength(2);
+    expect(ambiguousIssue?.candidates.join("\n")).toContain("I add {int} items");
+    expect(ambiguousIssue?.candidates.join("\n")).toContain("I add {float} items");
+  });
+
   it("compiles rule contained scenarios and outlines", () => {
     const noop = vi.fn();
     const scopes = createScopes<TestWorld>();

@@ -8,7 +8,7 @@
  * Playwright's test runner and Node.js module loader hooks.
  */
 
-import { dirname, extname, isAbsolute, resolve } from "node:path";
+import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Config } from "@autometa/config";
@@ -355,6 +355,9 @@ function createFeatureScopePlan(feature, basePlan) {
 
 const gherkin = ${JSON.stringify(featureContent)};
 const feature = parseGherkin(gherkin);
+if (!feature.uri) {
+  feature.uri = ${JSON.stringify(normalizeSlashes(isAbsolute(featurePath) ? relative(projectRoot, featurePath) : featurePath))};
+}
 await loadEventModules();
 const stepModules = await loadStepModules();
 const steps = resolveStepsEnvironment(stepModules);
@@ -376,11 +379,17 @@ debugLog("[Autometa Bridge] Steps environment found:", {
 
 CucumberRunner.setSteps(steps);
 
-const runtimeConfig = steps.getConfig?.() ?? {
+let runtimeConfig = steps.getConfig?.() ?? {
   test: {},
   shim: {},
   globals: {}
 };
+
+// Runtime tag filter override (same precedence as @autometa/config: AUTOMETA_TAGS, then CUCUMBER_FILTER_TAGS).
+const __autometaTagOverride = (process.env.AUTOMETA_TAGS || process.env.CUCUMBER_FILTER_TAGS || '').trim();
+if (__autometaTagOverride) {
+  runtimeConfig = { ...runtimeConfig, test: { ...(runtimeConfig.test ?? {}), tagFilter: __autometaTagOverride } };
+}
 
 // Debug: Check the plan
 const basePlan = steps.getPlan();
