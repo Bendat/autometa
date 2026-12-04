@@ -27,6 +27,7 @@ export {
 	type HookLifecycleTargetScopeMetadata,
 } from "./scope-lifecycle";
 export { selectSuiteByMode, selectTestByMode, resolveModeFromTags } from "./modes";
+export type { ModeTagOrigin } from "./modes";
 export { createTagFilter, type TagFilter } from "./tag-filter";
 export {
 	ScenarioPendingError,
