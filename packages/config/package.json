@@ -2,6 +2,11 @@
   "name": "@autometa/config",
   "version": "1.0.0-rc.4",
   "description": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/config"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

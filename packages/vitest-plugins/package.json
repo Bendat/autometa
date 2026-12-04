@@ -2,6 +2,11 @@
   "name": "@autometa/vitest-plugins",
   "version": "1.0.0-rc.6",
   "description": "Vitest plugin for Autometa - transforms .feature files into test suites",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/vitest-plugins"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

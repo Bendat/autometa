@@ -2,6 +2,11 @@
   "name": "@autometa/testrail-cucumber",
   "version": "1.0.0-rc.2",
   "description": "Upload Cucumber feature files to TestRail with separated steps and idempotent mapping",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/testrail-cucumber"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

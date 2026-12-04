@@ -2,6 +2,11 @@
   "name": "@autometa/app",
   "version": "1.0.0-rc.2",
   "description": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/app"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

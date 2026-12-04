@@ -2,6 +2,11 @@
   "name": "@autometa/playwright-executor",
   "version": "1.0.0-rc.5",
   "description": "Playwright executor for Autometa - provides runtime bindings for Playwright",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/playwright-executor"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

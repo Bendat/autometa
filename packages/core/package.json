@@ -2,6 +2,11 @@
   "name": "@autometa/core",
   "version": "1.0.0-rc.6",
   "description": "Unified core entrypoint for Autometa. Re-exports common APIs and provides the autometa CLI.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/core"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

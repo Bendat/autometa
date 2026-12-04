@@ -2,6 +2,11 @@
   "name": "@autometa/jest-transformer",
   "version": "1.0.0-rc.8",
   "description": "Jest transformer for Autometa - transforms .feature files into test suites",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/jest-transformer"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

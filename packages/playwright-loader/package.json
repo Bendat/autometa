@@ -2,6 +2,11 @@
   "name": "@autometa/playwright-loader",
   "version": "1.0.0-rc.6",
   "description": "Node.js loader for Autometa - transforms .feature files for Playwright",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/playwright-loader"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

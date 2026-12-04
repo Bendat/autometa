@@ -2,6 +2,11 @@
   "name": "@autometa/dto-builder",
   "version": "1.0.0-rc.3",
   "description": "Define DTOs and Entities and automatically create a builder class.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/dto-builder"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

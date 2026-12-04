@@ -2,6 +2,11 @@
   "name": "@autometa/gherkin",
   "version": "1.0.0-rc.2",
   "description": "Gherkin implementation for @autometa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/gherkin"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

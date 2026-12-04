@@ -2,6 +2,11 @@
   "name": "@autometa/errors",
   "version": "1.0.0-rc.2",
   "description": "Error utilities for Autometa runtimes.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/errors"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

@@ -2,6 +2,11 @@
   "name": "@autometa/datetime",
   "version": "1.0.0-rc.3",
   "description": "Date and time utilities for Autometa tests",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/datetime"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

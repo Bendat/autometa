@@ -2,6 +2,11 @@
   "name": "@autometa/status-codes",
   "version": "1.0.0-rc.1",
   "description": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/status-codes"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",
