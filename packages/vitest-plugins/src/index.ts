@@ -45,7 +45,7 @@ function flattenModuleDeclarations(
   return Array.from(unique.values()).sort((a, b) => b.length - a.length);
 }
 
-function buildStepScopingData(resolvedConfig: unknown, projectRoot: string): unknown {
+function buildStepScopingData(resolvedConfig: unknown, configDir: string): unknown {
   const groups = (resolvedConfig as { modules?: { groups?: unknown } } | null)?.modules?.groups;
   if (!groups || typeof groups !== "object") {
     return null;
@@ -54,7 +54,7 @@ function buildStepScopingData(resolvedConfig: unknown, projectRoot: string): unk
   const entries = Object.entries(groups as Record<string, unknown>).map(([group, groupConfig]) => {
     const configRecord =
       groupConfig && typeof groupConfig === "object" ? (groupConfig as Record<string, unknown>) : {};
-    const rootAbs = resolve(projectRoot, String(configRecord.root ?? ""));
+    const rootAbs = resolve(configDir, String(configRecord.root ?? ""));
     const modules = configRecord.modules;
     const modulePaths = Array.isArray(modules)
       ? flattenModuleDeclarations(modules as ModuleDeclaration[])
@@ -116,7 +116,7 @@ export function autometa(): Plugin {
 
       // Group/module index data is useful even when step scoping is disabled,
       // since we may need it to select the correct steps environment.
-      const groupIndexData = buildStepScopingData(resolved.config, rootDir);
+      const groupIndexData = buildStepScopingData(resolved.config, configDir);
       const stepScopingData = stepScopingMode === "scoped" ? groupIndexData : null;
       const featureRootDirs = buildFeatureRootDirs(resolved.config.roots.features, {
         configDir,
