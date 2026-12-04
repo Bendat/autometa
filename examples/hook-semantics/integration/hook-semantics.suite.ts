@@ -1,0 +1,283 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+import {
+  errorEvents,
+  failureOf,
+  journalFor,
+  runFixture,
+  scenario,
+  scopesThatRan,
+  type FixtureRun,
+  type FixtureRunner,
+} from "./run-fixture";
+
+// Scenarios that fail on purpose (tagged @expected-failure in the features).
+// Anything else that fails is a regression.
+const EXPECTED_FAILURES = [
+  "A failing After hook does not stop the hooks after it",
+  "Several failing After hooks are reported together",
+  "A failing Before hook stops the scenario but not its teardown",
+  "Every AfterStep hook runs when one of them fails",
+  "A step that overruns its own timeout fails and is named",
+  "The scenario timeout bounds a step without a timeout of its own",
+  "A step timeout longer than the scenario timeout does not extend it",
+  "A hook that overruns its own timeout fails and is named",
+  "A timed-out After hook does not stop the hooks after it",
+].sort();
+
+// How each runner words its own (scenario-level) timeout.
+const RUNNER_TIMEOUT_MESSAGE: Record<FixtureRunner, RegExp> = {
+  vitest: /Test timed out in 1500ms/,
+  jest: /Exceeded timeout of 1500 ms for a test/,
+};
+
+const TAG_FEATURE = "Tag-filtered hooks";
+const TEARDOWN_FEATURE = "Feature and rule teardown keeps going after a failure";
+
+/**
+ * Runs the fixture features once through `runner` and checks what users can
+ * observe: scenario status, error messages, and the order hooks ran in.
+ */
+export function describeHookSemantics(runner: FixtureRunner): void {
+  describe(`hook semantics through the ${runner} runner`, () => {
+    let run: FixtureRun;
+
+    beforeAll(async () => {
+      run = await runFixture(runner);
+    }, 300_000);
+
+    it("runs every scenario, and only the @expected-failure ones fail", () => {
+      expect(run.scenarios).toHaveLength(24);
+      const failed = run.scenarios
+        .filter((outcome) => outcome.status === "failed")
+        .map((outcome) => outcome.title)
+        .sort();
+      expect(failed).toEqual(EXPECTED_FAILURES);
+      expect(run.exitCode).not.toBe(0);
+    });
+
+    describe("tag-filtered hooks (features/hook-tags.feature)", () => {
+      // Each of these scenarios asserts, in its own Then step, exactly which
+      // BeforeScenario hooks ran. They pass only if the filtering is right.
+      it.each([
+        "An untagged scenario only gets the untagged hooks",
+        "A scenario tag selects the hooks that ask for it",
+        "A tag expression can exclude a scenario",
+        "Several tag entries mean any one of them",
+        "Step hooks are filtered by the same tags",
+        "Step hooks do not run for scenarios without their tag",
+        "Example tags select hooks per example row (EU)",
+        "Example tags select hooks per example row (US)",
+        "A scenario inside a tagged rule gets the rule's hooks",
+        "Rule and scenario tags combine",
+      ])("passes: %s", (title) => {
+        expect(scenario(run, title).status).toBe("passed");
+      });
+
+      it("never runs a tagged hook for a scenario without the tag", () => {
+        expect(journalFor(run, "An untagged scenario only gets the untagged hooks")).toEqual([
+          "always",
+        ]);
+        expect(scopesThatRan(run, "seed").sort()).toEqual([
+          "A scenario tag selects the hooks that ask for it",
+          "A tag expression can exclude a scenario",
+          "Rule and scenario tags combine",
+        ]);
+        expect(scopesThatRan(run, "seed-writable").sort()).toEqual([
+          "A scenario tag selects the hooks that ask for it",
+          "Rule and scenario tags combine",
+        ]);
+        expect(scopesThatRan(run, "staff")).toEqual(["Several tag entries mean any one of them"]);
+        expect(scopesThatRan(run, "eu-only")).toEqual([
+          "Example tags select hooks per example row (EU)",
+        ]);
+      });
+
+      it("runs an untagged hook for every scenario in every feature", () => {
+        expect(scopesThatRan(run, "always").sort()).toEqual(
+          run.scenarios
+            .map((outcome) => outcome.title.replace(/ \[Example .*\]$/, ""))
+            .sort()
+        );
+      });
+
+      it("filters feature hooks by the feature's Gherkin tags", () => {
+        expect(journalFor(run, TAG_FEATURE)).toEqual(["feature: always", "feature: hook-tags"]);
+        expect(scopesThatRan(run, "feature: hook-tags")).toEqual([TAG_FEATURE]);
+        expect(scopesThatRan(run, "feature: always")).toHaveLength(4);
+        expect(scopesThatRan(run, "feature: never")).toEqual([]);
+      });
+
+      it("filters rule hooks by the rule's Gherkin tags", () => {
+        expect(scopesThatRan(run, "rule: billing")).toEqual([
+          "Rule tags are inherited by the scenarios in the rule",
+        ]);
+        expect(scopesThatRan(run, "rule: never")).toEqual([]);
+      });
+    });
+
+    describe("After hooks (features/after-hooks.feature)", () => {
+      it("runs After hooks from the highest order to the lowest", () => {
+        const title = "Teardown runs from the highest order to the lowest";
+        expect(scenario(run, title).status).toBe("passed");
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: a resource is acquired",
+          "save screenshot",
+          "release resource",
+        ]);
+      });
+
+      it("keeps running After hooks when one throws, and reports that error as thrown", () => {
+        const title = "A failing After hook does not stop the hooks after it";
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: a resource is acquired",
+          "save screenshot",
+          "flaky cleanup (threw)",
+          "release resource",
+        ]);
+        expect(failureOf(run, title)).toContain("flaky cleanup failed: database busy");
+        expect(failureOf(run, title)).not.toContain("Multiple errors");
+      });
+
+      it("combines several After hook failures into one error", () => {
+        const title = "Several failing After hooks are reported together";
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: a resource is acquired",
+          "save screenshot",
+          "upload report (threw)",
+          "flaky cleanup (threw)",
+          "release resource",
+        ]);
+        expect(failureOf(run, title)).toContain(
+          "Multiple errors occurred while running teardown hooks"
+        );
+        // The runner prints only the combined message; each failure is still
+        // emitted as an error event (see src/hook-errors.events.ts).
+        expect(errorEvents(run, title)).toEqual([
+          "upload report failed: storage unavailable",
+          "flaky cleanup failed: database busy",
+        ]);
+      });
+
+      it("stops at the first failing Before hook but still runs the After hooks", () => {
+        const title = "A failing Before hook stops the scenario but not its teardown";
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "broken setup (threw)",
+          "save screenshot",
+          "release resource",
+        ]);
+        expect(failureOf(run, title)).toContain("broken setup failed: fixture missing");
+      });
+
+      it("runs every AfterStep hook when one throws", () => {
+        const title = "Every AfterStep hook runs when one of them fails";
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: a resource is acquired",
+          "flaky step cleanup (threw)",
+          "step audit",
+          "save screenshot",
+          "release resource",
+        ]);
+        expect(failureOf(run, title)).toContain("flaky step cleanup failed: socket closed");
+      });
+    });
+
+    describe("feature and rule teardown (features/scope-teardown.feature)", () => {
+      it("runs every AfterRule hook for each rule when one throws", () => {
+        for (const rule of ["Rule teardown", "Another rule"]) {
+          expect(journalFor(run, rule)).toEqual([
+            "rule: flaky teardown (threw)",
+            "rule: close connection",
+          ]);
+        }
+      });
+
+      it("runs every AfterFeature hook when one throws", () => {
+        expect(journalFor(run, TEARDOWN_FEATURE)).toEqual([
+          "feature: always",
+          "feature: flaky teardown (threw)",
+          "feature: close connection",
+        ]);
+      });
+
+      it("reports the teardown failures against the suite, not the scenarios", () => {
+        expect(scenario(run, "A scenario that passes before the rule is torn down").status).toBe(
+          "passed"
+        );
+        expect(scenario(run, "A scenario in a second rule").status).toBe("passed");
+
+        const suite = run.suites.find((candidate) => candidate.file === "scope-teardown.feature");
+        expect(suite?.status).toBe("failed");
+
+        const reported = `${run.output}\n${suite?.message ?? ""}`;
+        expect(reported).toContain('rule teardown failed for "Rule teardown"');
+        expect(reported).toContain('rule teardown failed for "Another rule"');
+        expect(reported).toContain(`feature teardown failed for "${TEARDOWN_FEATURE}"`);
+      });
+    });
+
+    describe("timeouts (features/timeouts.feature)", () => {
+      it("passes a step that finishes inside its own timeout", () => {
+        expect(scenario(run, "A step that finishes inside its own timeout passes").status).toBe(
+          "passed"
+        );
+      });
+
+      it("fails a step that overruns its own timeout, naming the step", () => {
+        const title = "A step that overruns its own timeout fails and is named";
+        expect(scenario(run, title).status).toBe("failed");
+        expect(failureOf(run, title)).toContain(
+          'Step "When the inventory service answers after 800ms" timed out after 200ms'
+        );
+        expect(journalFor(run, title)).not.toContain("step: this step is never reached");
+      });
+
+      it("lets a step without a timeout of its own run past another step's timeout", () => {
+        const title = "A step without a timeout of its own may take longer";
+        expect(scenario(run, title).status).toBe("passed");
+        expect(journalFor(run, title)).toContain("step: the scenario carries on");
+      });
+
+      it("bounds a step without a timeout of its own by the scenario timeout", () => {
+        const message = failureOf(run, "The scenario timeout bounds a step without a timeout of its own");
+        expect(message).toMatch(RUNNER_TIMEOUT_MESSAGE[runner]);
+        expect(message).not.toContain("ExecutionTimeoutError");
+      });
+
+      it("does not let a step timeout extend the scenario timeout", () => {
+        const message = failureOf(
+          run,
+          "A step timeout longer than the scenario timeout does not extend it"
+        );
+        expect(message).toMatch(RUNNER_TIMEOUT_MESSAGE[runner]);
+        expect(message).not.toContain("timed out after 5000ms");
+      });
+
+      it("fails a Before hook that overruns its own timeout, naming the hook and its source", () => {
+        const title = "A hook that overruns its own timeout fails and is named";
+        expect(failureOf(run, title)).toMatch(
+          /Hook beforeScenario "warm cache" \(.*timeouts\.steps\.ts:\d+:\d+\) timed out after 100ms/
+        );
+        expect(journalFor(run, title)).toEqual(["always"]);
+      });
+
+      it("keeps running After hooks when one times out", () => {
+        const title = "A timed-out After hook does not stop the hooks after it";
+        expect(failureOf(run, title)).toMatch(
+          /Hook afterScenario "flush metrics" \(.*timeouts\.steps\.ts:\d+:\d+\) timed out after 100ms/
+        );
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: the scenario carries on",
+          "flush metrics",
+          "close session",
+        ]);
+      });
+    });
+  });
+}
