@@ -13,13 +13,15 @@ permissions:
   packages: write
   id-token: write
 
-concurrency:
-  group: release-pr-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   prepare-release:
     runs-on: ubuntu-latest
+    # A newer push supersedes an in-flight release PR update. This is set on the
+    # job, not the workflow, so a later push to main cannot cancel a publish
+    # that is already running.
+    concurrency:
+      group: release-pr-${{ github.ref }}
+      cancel-in-progress: true
     outputs:
       has_changesets: ${{ steps.changesets.outputs.hasChangesets }}
       should_publish: ${{ steps.should_publish.outputs.value }}
@@ -105,6 +107,10 @@ jobs:
       needs.prepare-release.outputs.has_changesets == 'false' &&
       needs.prepare-release.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    # Never cancel a publish part-way through; a second one waits for the first.
+    concurrency:
+      group: release-publish-${{ github.ref }}
+      cancel-in-progress: false
     environment:
       name: release
     env:
