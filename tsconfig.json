@@ -26,6 +26,9 @@
       "path": "packages/runner/tsconfig.types.json"
     },
     {
+      "path": "packages/project/tsconfig.types.json"
+    },
+    {
       "path": "packages/playwright-loader/tsconfig.types.json"
     },
     {
