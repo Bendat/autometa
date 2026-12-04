@@ -21,3 +21,8 @@ export {
   type FindConfigOptions,
   type FoundConfig,
 } from "./find-config";
+export {
+  checkUnknownKeys,
+  suggestKey,
+  type CheckUnknownKeysOptions,
+} from "./unknown-keys";

@@ -49,3 +49,26 @@ Findings carry an `AM` code (`ProjectDiagnostic`). Errors are thrown as `Project
 | Code | Severity | Meaning |
 |---|---|---|
 | `AM1001` | error | No config found, or the file named by `-c` / `AUTOMETA_CONFIG` is missing. |
+| `AM1004` | error or warning | A key in `defineConfig` that the schema does not know. |
+| `AM1006` | warning | Temporary: a config path now resolves against the config's folder, not the working folder. Printed by the CLI. |
+
+## Unknown config keys
+
+The config schema drops keys it does not know, so a misspelt option used to do nothing, silently.
+`checkUnknownKeys` reads the raw `defineConfig` input (kept on `Config.source`) and reports each one.
+
+```ts
+import { checkUnknownKeys } from "@autometa/project";
+
+const findings = checkUnknownKeys(config, { strict: false, configPath: "/repo/autometa.config.ts" });
+// [{ code: "AM1004", severity: "error",
+//    message: 'Unknown config key "default.modules.stepScopping". Did you mean "default.modules.stepScoping"?',
+//    key: "default.modules.stepScopping", suggestion: "default.modules.stepScoping", ... }]
+```
+
+- A key close to a known key (case ignored; within a third of the longer name in edits, at most 3; or two
+  neighbouring letters swapped) is an **error** with a "did you mean" hint.
+- Any other unknown key is a **warning**: it is ignored, and may be deliberate.
+- With `strict: true` (the CLI's `--strict`) every unknown key is an error.
+
+`suggestKey(key, known)` exposes the matching rule on its own.

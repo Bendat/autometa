@@ -46,7 +46,8 @@
   "license": "MIT",
   "dependencies": {
     "@autometa/config": "workspace:*",
-    "@autometa/errors": "workspace:*"
+    "@autometa/errors": "workspace:*",
+    "closest-match": "^1.3.3"
   },
   "devDependencies": {
     "@types/node": "^18.11.18",
