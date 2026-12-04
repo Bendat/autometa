@@ -6,7 +6,12 @@ import {
   StepDataError,
   STEP_DATA_ERROR_CODES,
 } from "./errors";
-import { describeIssues, validateSchemaSync, type StandardSchemaV1 } from "./standard-schema";
+import {
+  describeIssues,
+  isStandardSchema,
+  validateSchemaSync,
+  type StandardSchemaV1,
+} from "./standard-schema";
 import {
   getTableSpec,
   type ColumnSpec,
@@ -281,11 +286,16 @@ function describeType(type: ColumnType): string {
   if (typeof type === "string") {
     return `{${type}}`;
   }
+  // A callable schema (ArkType) has a function `name`, which is not a parameter type's name.
+  if (isStandardSchema(type)) {
+    return "its schema";
+  }
   return "name" in type && typeof type.name === "string" ? `{${type.name}}` : "its schema";
 }
 
+/** The same test the declaration uses, so a callable schema is read as a schema, not a type. */
 function isSchemaType(type: ColumnType): type is StandardSchemaV1 {
-  return typeof type === "object" && "~standard" in type;
+  return isStandardSchema(type);
 }
 
 async function readCell(
@@ -522,6 +532,12 @@ function typedTable(
     }
     return table.column(keyOrIndex as never);
   });
+
+  // asInstances keeps its raw behaviour (D-27): it reads the grid as strings, with headerMap keyed
+  // by the original headers, not the typed rows hashes() now returns.
+  define("asInstances", (...args: Parameters<DataTable["asInstances"]>) =>
+    table.asInstances(...args)
+  );
 
   define("hashesBy", (keyColumn?: string | number) => {
     if (typeof keyColumn !== "string") {

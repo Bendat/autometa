@@ -250,6 +250,62 @@ describe("tableOf (DT4, DT5)", () => {
     expect(() => table.hashesBy("size")).toThrow(/this table has no column "size"/);
   });
 
+  it("reads a column typed by a callable Standard Schema as a schema (ArkType types are callable)", async () => {
+    const plain = schemaOf((value) => {
+      const text = String(value);
+      if (!/^\d+$/.test(text)) {
+        throw new Error("expected digits");
+      }
+      return Number(text);
+    });
+    // a function that carries `~standard`, named like a parameter type would not be
+    const callable = Object.assign((input: unknown) => input, {
+      "~standard": plain["~standard"],
+    });
+    const spec = tableOf({ drink: "string", shots: callable });
+    const table = await read(spec, [["drink", "shots"], ["Latte", "3"]]);
+    expect(table?.hashes()).toEqual([{ drink: "Latte", shots: 3 }]);
+    const error = await failureOf(read(spec, [["drink", "shots"], ["Latte", "x"]]));
+    expect(error.code).toBe("AM2307");
+    expect(error.message).toContain("expected digits");
+  });
+
+  it("keeps asInstances on the raw rows: strings, and headerMap keyed by the original headers", async () => {
+    class Line {
+      item = "";
+      count: unknown = "";
+    }
+    const table = (await read(tableOf({ Item: "string", Qty: "int" }), [
+      ["Item", "Qty"],
+      ["Beans", "12"],
+    ])) as unknown as {
+      hashes(): unknown;
+      asInstances(type: new () => Line, options?: { headerMap?: Record<string, string> }): Line[];
+    };
+    // hashes() is typed: Qty is a number ...
+    expect(table.hashes()).toEqual([{ Item: "Beans", Qty: 12 }]);
+    // ... but asInstances reads the grid: a string, and the headerMap entries still apply
+    const [line] = table.asInstances(Line, { headerMap: { Item: "item", Qty: "count" } });
+    expect(line).toEqual({ item: "Beans", count: "12" });
+    const [byDefault] = table.asInstances(Line, {});
+    expect(byDefault).toMatchObject({ item: "Beans", qty: "12" });
+  });
+
+  it("keeps asInstances raw when a header is matched through its alias", async () => {
+    class Line {
+      "Reports To" = "";
+      reportsTo = "";
+    }
+    const table = (await read(
+      tableOf({ reportsTo: { type: "string", header: "Reports To" }, n: "int" }),
+      [["Reports To", "n"], ["Sam", "2"]]
+    )) as unknown as {
+      asInstances(type: new () => Line, options?: { headerMap?: Record<string, string> }): Line[];
+    };
+    const [line] = table.asInstances(Line, { headerMap: { "Reports To": "reportsTo" } });
+    expect(line?.reportsTo).toBe("Sam");
+  });
+
   it("delegates numeric positions of hashesBy and column to the grid", async () => {
     const table = (await read(tableOf({ drink: "string", size: "drinkSize" }), [
       ["drink", "size"],
