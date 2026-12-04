@@ -130,6 +130,8 @@ Scenario: Declined card shows an error
 
 ```ts
 // autometa.config.ts
+import { defineConfig } from "@autometa/config";
+
 export default defineConfig({
   test: { tagFilter: "not @known-failure" },
 });
@@ -145,7 +147,7 @@ import { Pending } from "@autometa/executor";
 Given("the payment provider is stubbed", Pending("stub not written yet"));
 ```
 
-`ToDo` is an alias of `Pending`. See [Pending steps](../reference/events.md#special-cases) for how pending scenarios are reported.
+`ToDo` is an alias of `Pending`. See [Pending steps](../reference/events.md) for how pending scenarios are reported.
 
 ### When two step definitions match the same text
 
