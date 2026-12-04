@@ -625,14 +625,16 @@ export function autometa(): Plugin {
                       const scope = file ? resolveFileScope(file) : { kind: 'root' };
                       return isVisibleStepScope(scope, featureVisibilityScope);
                     })
-                    .sort((a, b) => {
-                      const aFile = a && a.source ? a.source.file : undefined;
-                      const bFile = b && b.source ? b.source.file : undefined;
-                      const aScope = aFile ? resolveFileScope(aFile) : { kind: 'root' };
-                      const bScope = bFile ? resolveFileScope(bFile) : { kind: 'root' };
-                      const delta = stepScopeRank(bScope) - stepScopeRank(aScope);
-                      return delta !== 0 ? delta : String(a.id).localeCompare(String(b.id));
+                    // Equal-rank definitions keep registration order (the order of
+                    // basePlan.stepsById). Ids are "step-<n>" strings, which do not compare
+                    // numerically: "step-10" sorts before "step-9".
+                    .map((definition, index) => {
+                      const file = definition && definition.source ? definition.source.file : undefined;
+                      const scope = file ? resolveFileScope(file) : { kind: 'root' };
+                      return { definition, index, rank: stepScopeRank(scope) };
                     })
+                    .sort((a, b) => b.rank - a.rank || a.index - b.index)
+                    .map((entry) => entry.definition)
                 : allSteps;
 
               const scopedStepsById = useScopedSteps
