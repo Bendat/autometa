@@ -7,7 +7,7 @@ const filterCache = new Map<string, TagFilter>();
 const getFilter = (expression: string): TagFilter => {
   let filter = filterCache.get(expression);
   if (!filter) {
-    filter = createTagFilter(expression);
+    filter = createTagFilter(expression, "a hook's tags option");
     filterCache.set(expression, filter);
   }
   return filter;
