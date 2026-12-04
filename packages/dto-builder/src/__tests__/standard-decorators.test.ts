@@ -108,7 +108,7 @@ describe("standard decorators", () => {
       const dto = await DtoBuilder.forClass(Event).default();
 
       expect(dto.at).toBeInstanceOf(Date);
-      expect(dto.at!.getTime()).toBeGreaterThanOrEqual(before);
+      expect(dto.at?.getTime() ?? 0).toBeGreaterThanOrEqual(before);
     });
 
     it("accepts a numeric timestamp", async () => {
