@@ -142,6 +142,12 @@ export default defineConfig({
 AUTOMETA_ENV=grouped pnpm vitest run
 ```
 
+You can also select the environment without a `selector` callback: `AUTOMETA_ENVIRONMENT=grouped pnpm vitest run`, or
+`autometa run -e grouped`, which sets that variable for the Vitest, Jest or Playwright process it starts. An explicit
+`environment` passed to `config.resolve({ environment })` wins over `AUTOMETA_ENVIRONMENT`, which wins over the
+`environment(selector)` callback, which wins over `default`. See [Environments (profiles)](./cli#environments-profiles)
+for examples with each runner.
+
 ### `logging.http`
 
 When `true`, a logging plugin is registered on the shared `@autometa/http` client and prints one line per request,

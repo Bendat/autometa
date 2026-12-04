@@ -86,6 +86,20 @@ Without `--standalone` the CLI spawns Vitest. It passes `--tags` as `AUTOMETA_TA
 | `AUTOMETA_TAGS=@smoke pnpm vitest run` | Running Vitest yourself: the same 4 `@smoke` scenarios. |
 | `AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run` | A dry run without the CLI: exit 1 with the same diagnostics. |
 
+### Environments (profiles) (`integration/vitest-runner.test.ts`)
+
+`autometa.config.ts` defines `smoke` (`test.tagFilter: "@smoke"`) and `payments` profiles. `-e` is
+forwarded to Vitest as `AUTOMETA_ENVIRONMENT`, so the profile applies inside the Vitest process.
+Precedence, highest first: `-e` (and the explicit option), `AUTOMETA_ENVIRONMENT`, the config's own
+selector, `default`.
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm autometa run -e smoke` | The 4 `@smoke` scenarios, selected inside Vitest. |
+| `pnpm autometa run --environment smoke --tags @loyalty` | `--tags` still replaces the profile's filter: `@loyalty`. |
+| `AUTOMETA_ENVIRONMENT=smoke pnpm autometa run -e payments` | `-e` replaces the shell variable: `@payments`. |
+| `AUTOMETA_ENVIRONMENT=smoke pnpm vitest run` | Running Vitest yourself: the 4 `@smoke` scenarios. |
+
 ## Running the playbook
 
 ```bash
