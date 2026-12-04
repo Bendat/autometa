@@ -1,0 +1,266 @@
+import type { SimpleFeature, SimplePickleFeatureRef } from "@autometa/gherkin";
+import type { ScenarioExecution, ScenarioOutlineExample } from "@autometa/test-builder";
+import {
+  getEventEmitter,
+  TestStatus,
+  type ScenarioEventMetadata,
+  type ScenarioSkipReason,
+} from "@autometa/events";
+
+import { requirePickle } from "./events";
+
+/**
+ * Stable code of the warning emitted when the events of a skipped feature could
+ * not be delivered.
+ */
+export const SKIPPED_EVENTS_FAILED_CODE = "AUTOMETA_SKIPPED_EVENTS_FAILED";
+
+export type SlotState = "run" | "pending" | "skipped";
+
+/**
+ * One scenario or outline example of a feature, in the order the host runner
+ * runs it, with what the executor decided to do with it.
+ */
+export interface ScenarioSlot<World> {
+  readonly execution: ScenarioExecution<World>;
+  /**
+   * Keys of the containers the scenario sits in, innermost first: its outline,
+   * then its rule. The feature itself is implied.
+   */
+  readonly containers: readonly string[];
+  readonly state: SlotState;
+  /** Set when `state` is `"skipped"`. */
+  readonly reason?: ScenarioSkipReason;
+}
+
+interface Attachment<World> {
+  readonly before: ScenarioSlot<World>[];
+  readonly after: ScenarioSlot<World>[];
+}
+
+function isExample<World>(
+  execution: ScenarioExecution<World>
+): execution is ScenarioOutlineExample<World> {
+  return execution.type === "example";
+}
+
+function warn(message: string): void {
+  if (typeof process !== "undefined" && typeof process.emitWarning === "function") {
+    process.emitWarning(message, { code: SKIPPED_EVENTS_FAILED_CODE });
+    return;
+  }
+  console.warn(`${SKIPPED_EVENTS_FAILED_CODE}: ${message}`);
+}
+
+/**
+ * What the executor does with every scenario of one feature, and who reports
+ * the ones that will not run.
+ *
+ * A host runner (Vitest, Jest, Playwright) registers a skipped scenario as a
+ * skipped test and never runs it, so there is no code of ours to emit its
+ * events from. A skipped scenario is therefore reported by a scenario that does
+ * run, as part of that test, which keeps it awaited and inside the host's own
+ * hook and timeout handling:
+ *
+ * - a skipped scenario is reported right after the nearest preceding scenario
+ *   that runs, in the same container (outline, then rule, then feature), so
+ *   events come out in the order the host runs the tests;
+ * - when nothing precedes it, the first scenario that runs reports it just
+ *   before its own events.
+ *
+ * Every skipped scenario has exactly one reporter, so nothing is emitted twice,
+ * even when the host spreads a feature's tests over several workers.
+ *
+ * When no scenario of the feature runs, the host never runs the feature's
+ * `beforeAll` / `afterAll` either, so {@link emitWholeFeature} reports the
+ * whole feature (started, every skipped scenario, completed) while the feature
+ * is being collected.
+ */
+export class SkipPlan<World> {
+  private readonly slots: ScenarioSlot<World>[] = [];
+  private readonly byExecution = new Map<ScenarioExecution<World>, ScenarioSlot<World>>();
+  private readonly attachments = new Map<ScenarioExecution<World>, Attachment<World>>();
+  private readonly emitted = new Set<ScenarioExecution<World>>();
+  private finalized = false;
+
+  constructor(
+    private readonly feature: SimpleFeature,
+    private readonly featureRef: SimplePickleFeatureRef
+  ) {}
+
+  add(slot: ScenarioSlot<World>): void {
+    this.slots.push(slot);
+    this.byExecution.set(slot.execution, slot);
+  }
+
+  /** What was decided for a scenario. */
+  slotFor(execution: ScenarioExecution<World>): ScenarioSlot<World> | undefined {
+    return this.byExecution.get(execution);
+  }
+
+  get skippedCount(): number {
+    return this.slots.filter((slot) => slot.state === "skipped").length;
+  }
+
+  /** True when at least one scenario of the feature will run. */
+  get hasRunnable(): boolean {
+    return this.slots.some((slot) => slot.state === "run");
+  }
+
+  /** Decide which scenario reports each skipped scenario. Call once, after every slot is added. */
+  finalize(): void {
+    if (this.finalized) {
+      return;
+    }
+    this.finalized = true;
+
+    const runners = this.slots
+      .map((slot, index) => ({ slot, index }))
+      .filter(({ slot }) => slot.state === "run");
+
+    this.slots.forEach((slot, index) => {
+      if (slot.state !== "skipped") {
+        return;
+      }
+      for (const container of [...slot.containers, "feature"]) {
+        const candidates = runners.filter(
+          (runner) => container === "feature" || runner.slot.containers.includes(container)
+        );
+        if (candidates.length === 0) {
+          continue;
+        }
+        const previous = [...candidates].reverse().find((runner) => runner.index < index);
+        if (previous) {
+          this.attachmentOf(previous.slot.execution).after.push(slot);
+          return;
+        }
+        const next = candidates.find((runner) => runner.index > index);
+        if (next) {
+          this.attachmentOf(next.slot.execution).before.push(slot);
+          return;
+        }
+      }
+    });
+  }
+
+  /**
+   * Report the skipped scenarios that come before `execution`. Call at the start
+   * of the test body of a scenario that runs.
+   */
+  async emitBefore(execution: ScenarioExecution<World>): Promise<void> {
+    await this.emitAll(this.attachments.get(execution)?.before);
+  }
+
+  /**
+   * Report the skipped scenarios that follow `execution`. Call after the
+   * scenario's own events.
+   */
+  async emitAfter(execution: ScenarioExecution<World>): Promise<void> {
+    await this.emitAll(this.attachments.get(execution)?.after);
+  }
+
+  /**
+   * Report a feature none of whose scenarios run: `feature.started`, every
+   * skipped scenario, `feature.completed`. The work starts immediately and is
+   * handed to `track` when the host can wait for it. Nothing here can fail a
+   * test (there is none), so an error from a strict listener becomes a warning.
+   */
+  emitWholeFeature(track?: (work: Promise<unknown>) => void): void {
+    const emitter = getEventEmitter();
+    const work = (async () => {
+      await emitter.featureStarted({ feature: this.featureRef });
+      await this.emitAll(this.slots.filter((slot) => slot.state === "skipped"));
+      await emitter.featureCompleted({ feature: this.featureRef });
+    })().catch((error: unknown) => {
+      warn(
+        `Could not deliver the events of feature "${this.featureRef.name}"` +
+          `${this.featureRef.uri ? ` (${this.featureRef.uri})` : ""}, which has no scenario that runs: ` +
+          `${error instanceof Error ? error.message : String(error)}`
+      );
+    });
+    track?.(work);
+  }
+
+  private attachmentOf(execution: ScenarioExecution<World>): Attachment<World> {
+    let attachment = this.attachments.get(execution);
+    if (!attachment) {
+      attachment = { before: [], after: [] };
+      this.attachments.set(execution, attachment);
+    }
+    return attachment;
+  }
+
+  private async emitAll(slots: readonly ScenarioSlot<World>[] | undefined): Promise<void> {
+    for (const slot of slots ?? []) {
+      // A retried test must not report its skipped neighbours twice.
+      if (this.emitted.has(slot.execution)) {
+        continue;
+      }
+      this.emitted.add(slot.execution);
+      await this.emitSkipped(slot);
+    }
+  }
+
+  /**
+   * Emit the events of one skipped scenario, in the order a scenario that ran
+   * reports them, without steps or hooks.
+   */
+  private async emitSkipped(slot: ScenarioSlot<World>): Promise<void> {
+    const { execution, reason } = slot;
+    const emitter = getEventEmitter();
+    const pickle = requirePickle(this.feature, execution.gherkin.id);
+    execution.markSkipped(reason);
+    const metadata: ScenarioEventMetadata = {
+      result: execution.result,
+      status: "skipped",
+      ...(reason !== undefined ? { reason } : {}),
+      durationMs: 0,
+    };
+    const rule = pickle.rule ? { rule: pickle.rule } : {};
+
+    if (isExample(execution)) {
+      await emitter.exampleStarted({
+        feature: pickle.feature,
+        scenarioOutline: execution.outline.outline,
+        example: execution.exampleGroup,
+        pickle,
+        ...rule,
+      });
+    }
+
+    await emitter.scenarioStarted({
+      feature: pickle.feature,
+      scenario: pickle.scenario,
+      pickle,
+      ...rule,
+    });
+
+    await emitter.statusChanged({
+      status: TestStatus.SKIPPED,
+      feature: pickle.feature,
+      scenario: pickle.scenario,
+      pickle,
+      ...rule,
+      metadata,
+    });
+
+    await emitter.scenarioCompleted({
+      feature: pickle.feature,
+      scenario: pickle.scenario,
+      pickle,
+      ...rule,
+      metadata,
+    });
+
+    if (isExample(execution)) {
+      await emitter.exampleCompleted({
+        feature: pickle.feature,
+        scenarioOutline: execution.outline.outline,
+        example: execution.exampleGroup,
+        pickle,
+        ...rule,
+        metadata,
+      });
+    }
+  }
+}

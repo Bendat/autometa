@@ -29,6 +29,13 @@ export interface ExecutorRuntime {
   afterEach(handler: HookHandler, timeout?: number): void;
   currentTestName(): string | undefined;
   retry?(count: number): void;
+  /**
+   * Hand the runtime work that was started while a feature was being collected
+   * (the events of a feature none of whose scenarios run) so it can wait for it
+   * before the run ends. Optional: when absent the work is not awaited, which is
+   * fine for listeners that finish synchronously.
+   */
+  track?(work: Promise<unknown>): void;
   warn?(message: string): void;
   logError?(error: Error): void;
 }

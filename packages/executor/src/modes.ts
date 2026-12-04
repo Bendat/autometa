@@ -63,6 +63,14 @@ function normalizeTagValue(tag: string): string {
   return tag.replace(/^@/, "").trim().toLowerCase();
 }
 
+/**
+ * True when one of the tags is `@skip`. The executor gives the tag no meaning of its own
+ * (a `@skip` scenario runs unless the tag filter excludes it, for example with
+ * `not @skip`); it is only used to name the reason on the skipped scenario's events.
+ */
+export const hasSkipTag = (tags: readonly string[] | undefined): boolean =>
+  tags?.some((tag) => normalizeTagValue(tag) === "skip") ?? false;
+
 function wrapFailingTest(test: TestFn): TestFn {
   const failing = ((title: string, handler: () => void | Promise<void>, timeout?: number) => {
     const wrapped = async () => {

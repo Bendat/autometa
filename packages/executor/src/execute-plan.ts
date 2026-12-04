@@ -1,6 +1,7 @@
 import type { ExecutorConfig } from "@autometa/config";
-import type { ScopeExecutionAdapter } from "@autometa/scopes";
+import type { ExecutionMode, ScopeExecutionAdapter } from "@autometa/scopes";
 import type {
+  FeatureNode,
   RuleNode,
   ScenarioExecution,
   ScenarioNode,
@@ -9,11 +10,12 @@ import type {
   TestPlan,
 } from "@autometa/test-builder";
 import { getEventEmitter, TestStatus } from "@autometa/events";
-import type { TestStatus as TestStatusValue } from "@autometa/events";
+import type { ScenarioSkipReason, TestStatus as TestStatusValue } from "@autometa/events";
 import { isGherkinStepError } from "@autometa/errors";
 
 import { createTagFilter } from "./tag-filter";
-import { resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
+import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
+import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout } from "./timeouts";
 import { runScenarioExecution } from "./scenario-runner";
 import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
@@ -98,6 +100,168 @@ function formatExamplesGroupTitle(
   return `Table #${index + 1}`;
 }
 
+type GroupedExecutions<World> = {
+  readonly standalone: ScenarioExecution<World>[];
+  readonly collections: OutlineExampleCollection<World>[];
+};
+
+/**
+ * Split executions into standalone scenarios and outline examples grouped by outline and
+ * Examples table, in the order they are registered with the host runner.
+ */
+function groupExecutions<World>(
+  executions: readonly ScenarioExecution<World>[]
+): GroupedExecutions<World> {
+  const standalone: ScenarioExecution<World>[] = [];
+  const outlineExamples = new Map<string, OutlineExampleCollection<World>>();
+
+  for (const execution of executions) {
+    if (isScenarioOutlineExample(execution)) {
+      const outlineId = execution.outline.scope.id;
+      let collection = outlineExamples.get(outlineId);
+      if (!collection) {
+        collection = {
+          outline: execution.outline,
+          order: [],
+          groups: new Map(),
+        } satisfies OutlineExampleCollection<World>;
+        outlineExamples.set(outlineId, collection);
+      }
+
+      const groupId = execution.exampleGroup.id;
+      let groupInfo = collection.groups.get(groupId);
+      if (!groupInfo) {
+        groupInfo = {
+          group: execution.exampleGroup,
+          examples: [],
+        } satisfies ScenarioOutlineExampleGroup<World>;
+        collection.groups.set(groupId, groupInfo);
+        collection.order.push(groupId);
+      }
+
+      groupInfo.examples.push(execution);
+      continue;
+    }
+
+    standalone.push(execution);
+  }
+
+  return { standalone, collections: [...outlineExamples.values()] };
+}
+
+function orderedGroups<World>(
+  collection: OutlineExampleCollection<World>
+): ScenarioOutlineExampleGroup<World>[] {
+  return collection.order
+    .map((id) => collection.groups.get(id))
+    .filter((info): info is ScenarioOutlineExampleGroup<World> => Boolean(info));
+}
+
+function resolveRuleMode<World>(
+  rule: RuleNode<World>,
+  feature: TestPlan<World>["feature"]["feature"]
+): ExecutionMode {
+  return resolveModeFromTags(
+    rule.scope.mode,
+    [...(rule.rule.tags ?? []), ...(rule.scope.tags ?? [])],
+    { uri: feature.uri, feature: feature.name, rule: rule.rule.name }
+  );
+}
+
+function resolveOutlineMode<World>(
+  outline: ScenarioOutlineNode<World>,
+  feature: TestPlan<World>["feature"]["feature"]
+): ExecutionMode {
+  return resolveModeFromTags(outline.mode, outline.tags, {
+    uri: feature.uri,
+    feature: feature.name,
+    scenario: outline.name,
+  });
+}
+
+function classifyExecution<World>(
+  execution: ScenarioExecution<World>,
+  tagFilter: ReturnType<typeof createTagFilter>,
+  inSkippedSuite: boolean,
+  feature: TestPlan<World>["feature"]["feature"]
+): { readonly state: SlotState; readonly reason?: ScenarioSkipReason } {
+  // Same order as `scheduleScenario`: the tag filter, then pending, then the mode.
+  if (!tagFilter.evaluate(execution.tags)) {
+    return { state: "skipped", reason: hasSkipTag(execution.tags) ? "skip-tag" : "tag-filter" };
+  }
+  if (execution.pending) {
+    return { state: "pending" };
+  }
+  const mode = resolveModeFromTags(execution.mode, execution.tags, {
+    uri: feature.uri,
+    feature: feature.name,
+    scenario: execution.name,
+  });
+  if (inSkippedSuite || mode === "skip") {
+    return { state: "skipped", reason: "skip-mode" };
+  }
+  return { state: "run" };
+}
+
+/**
+ * Decide, before anything is registered with the host runner, which scenarios of the feature
+ * run and which do not, in registration order. A skipped suite is walked here as well:
+ * not every host runs the body of a skipped suite (the standalone runtime does not).
+ */
+function buildSkipPlan<World>(
+  node: FeatureNode<World>,
+  featureRef: ReturnType<typeof createFeatureRef>,
+  tagFilter: ReturnType<typeof createTagFilter>,
+  featureMode: ExecutionMode
+): SkipPlan<World> {
+  const plan = new SkipPlan<World>(node.feature, featureRef);
+
+  const visit = (
+    executions: readonly ScenarioExecution<World>[],
+    containers: readonly string[],
+    inSkippedSuite: boolean
+  ) => {
+    const { standalone, collections } = groupExecutions(executions);
+    const ordered = [
+      ...standalone,
+      ...collections.flatMap((collection) =>
+        orderedGroups(collection).flatMap((group) => group.examples)
+      ),
+    ];
+    for (const execution of ordered) {
+      plan.add({
+        execution,
+        containers,
+        ...classifyExecution(execution, tagFilter, inSkippedSuite, node.feature),
+      });
+    }
+  };
+
+  const featureSkipped = featureMode === "skip";
+  visit(node.scenarios, [], featureSkipped);
+  for (const outline of node.scenarioOutlines) {
+    visit(
+      outline.examples,
+      [outline.scope.id],
+      featureSkipped || resolveOutlineMode(outline, node.feature) === "skip"
+    );
+  }
+  for (const rule of node.rules) {
+    const ruleSkipped = featureSkipped || resolveRuleMode(rule, node.feature) === "skip";
+    visit(rule.scenarios, [rule.scope.id], ruleSkipped);
+    for (const outline of rule.scenarioOutlines) {
+      visit(
+        outline.examples,
+        [outline.scope.id, rule.scope.id],
+        ruleSkipped || resolveOutlineMode(outline, node.feature) === "skip"
+      );
+    }
+  }
+
+  plan.finalize();
+  return plan;
+}
+
 export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>): void {
   const { plan, runtime, adapter, config, hookLogger } = options;
   const dryRun = options.dryRun ?? isDryRunEnabled();
@@ -124,6 +288,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   });
   const featureTimeout = resolveTimeout(feature.scope.timeout, config);
   const featureSuite = selectSuiteByMode(runtime.suite, featureMode);
+  const skips = buildSkipPlan(feature, featureRef, tagFilter, featureMode);
 
   runSuiteWithMetadata(
     featureSuite,
@@ -139,12 +304,18 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
         });
       }
       lifecycle.configurePersistentScope(feature.scope, runtime);
-      registerScenarios(feature.scenarios, runtime, config, tagFilter, lifecycle, feature.feature);
-      registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature.feature, featureRef);
-      registerRules(feature.rules, runtime, config, tagFilter, lifecycle, feature.feature, featureRef);
+      registerScenarios(feature.scenarios, runtime, config, tagFilter, lifecycle, feature.feature, skips);
+      registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips);
+      registerRules(feature.rules, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips);
     },
     featureTimeout.milliseconds
   );
+
+  // When no scenario runs, the host runner never runs the feature's beforeAll and afterAll, so
+  // nothing registered above can report the feature or its skipped scenarios. Do it here.
+  if (!dryRun && skips.skippedCount > 0 && !skips.hasRunnable) {
+    skips.emitWholeFeature(runtime.track ? (work) => runtime.track?.(work) : undefined);
+  }
 }
 
 function collectScopeKeywords<World>(feature: TestPlan<World>["feature"]): ReadonlyMap<string, string> {
@@ -210,20 +381,13 @@ function registerRules<World>(
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
-  featureRef: ReturnType<typeof createFeatureRef>
+  featureRef: ReturnType<typeof createFeatureRef>,
+  skips: SkipPlan<World>
 ): void {
   const eventEmitter = getEventEmitter();
   for (const rule of rules) {
     const ruleRef = createRuleRef(rule.rule);
-    const ruleTags = [
-      ...(rule.rule.tags ?? []),
-      ...(rule.scope.tags ?? []),
-    ];
-    const ruleMode = resolveModeFromTags(rule.scope.mode, ruleTags, {
-      uri: feature.uri,
-      feature: feature.name,
-      rule: rule.rule.name,
-    });
+    const ruleMode = resolveRuleMode(rule, feature);
     const suite = selectSuiteByMode(runtime.suite, ruleMode);
     const timeout = resolveTimeout(rule.scope.timeout, config);
       runSuiteWithMetadata(
@@ -240,8 +404,8 @@ function registerRules<World>(
             });
           }
           lifecycle.configurePersistentScope(rule.scope, runtime);
-          registerScenarios(rule.scenarios, runtime, config, tagFilter, lifecycle, feature);
-          registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature, featureRef);
+          registerScenarios(rule.scenarios, runtime, config, tagFilter, lifecycle, feature, skips);
+          registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature, featureRef, skips);
         },
         timeout.milliseconds
       );
@@ -255,15 +419,12 @@ function registerScenarioOutlines<World>(
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
-  featureRef: ReturnType<typeof createFeatureRef>
+  featureRef: ReturnType<typeof createFeatureRef>,
+  skips: SkipPlan<World>
 ): void {
   const eventEmitter = getEventEmitter();
   for (const outline of outlines) {
-    const outlineMode = resolveModeFromTags(outline.mode, outline.tags, {
-      uri: feature.uri,
-      feature: feature.name,
-      scenario: outline.name,
-    });
+    const outlineMode = resolveOutlineMode(outline, feature);
     const suite = selectSuiteByMode(runtime.suite, outlineMode);
     const timeout = resolveTimeout(outline.timeout, config);
     runSuiteWithMetadata(
@@ -289,7 +450,7 @@ function registerScenarioOutlines<World>(
           });
         }
         lifecycle.configurePersistentScope(outline.scope, runtime);
-        registerScenarioExecutions(outline.examples, runtime, config, tagFilter, lifecycle, feature);
+        registerScenarioExecutions(outline.examples, runtime, config, tagFilter, lifecycle, feature, skips);
       },
       timeout.milliseconds
     );
@@ -302,9 +463,10 @@ function registerScenarios<World>(
   config: ExecutorConfig,
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
-  feature: TestPlan<World>["feature"]["feature"]
+  feature: TestPlan<World>["feature"]["feature"],
+  skips: SkipPlan<World>
 ): void {
-  registerScenarioExecutions(scenarios, runtime, config, tagFilter, lifecycle, feature);
+  registerScenarioExecutions(scenarios, runtime, config, tagFilter, lifecycle, feature, skips);
 }
 
 function registerScenarioExecutions<World>(
@@ -313,79 +475,46 @@ function registerScenarioExecutions<World>(
   config: ExecutorConfig,
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
-  feature: TestPlan<World>["feature"]["feature"]
+  feature: TestPlan<World>["feature"]["feature"],
+  skips: SkipPlan<World>
 ): void {
-  const standaloneExecutions: ScenarioExecution<World>[] = [];
-  const outlineExamples = new Map<string, OutlineExampleCollection<World>>();
+  const { standalone, collections } = groupExecutions(executions);
 
-  for (const execution of executions) {
-    if (isScenarioOutlineExample(execution)) {
-      const outlineId = execution.outline.scope.id;
-      let collection = outlineExamples.get(outlineId);
-      if (!collection) {
-        collection = {
-          outline: execution.outline,
-          order: [],
-          groups: new Map(),
-        } satisfies OutlineExampleCollection<World>;
-        outlineExamples.set(outlineId, collection);
-      }
+  for (const execution of standalone) {
+    scheduleScenario(execution, runtime, config, tagFilter, lifecycle, feature, skips);
+  }
 
-      const groupId = execution.exampleGroup.id;
-      let groupInfo = collection.groups.get(groupId);
-      if (!groupInfo) {
-        groupInfo = {
-          group: execution.exampleGroup,
-          examples: [],
-        } satisfies ScenarioOutlineExampleGroup<World>;
-        collection.groups.set(groupId, groupInfo);
-        collection.order.push(groupId);
-      }
+  for (const collection of collections) {
+    const groups = orderedGroups(collection);
 
-      groupInfo.examples.push(execution);
+    if (groups.length === 0) {
       continue;
     }
 
-    standaloneExecutions.push(execution);
-  }
-
-  for (const execution of standaloneExecutions) {
-    scheduleScenario(execution, runtime, config, tagFilter, lifecycle, feature);
-  }
-
-  for (const collection of outlineExamples.values()) {
-    const orderedGroups = collection.order
-      .map((id) => collection.groups.get(id))
-      .filter((info): info is ScenarioOutlineExampleGroup<World> => Boolean(info));
-
-    if (orderedGroups.length === 0) {
-      continue;
-    }
-
-      if (orderedGroups.length === 1) {
-        const [singleGroup] = orderedGroups;
-        if (singleGroup && !shouldDisplayExamplesGroup(singleGroup.group, orderedGroups.length)) {
-          for (const example of singleGroup.examples) {
-            scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature);
-          }
-          continue;
+    if (groups.length === 1) {
+      const [singleGroup] = groups;
+      if (singleGroup && !shouldDisplayExamplesGroup(singleGroup.group, groups.length)) {
+        for (const example of singleGroup.examples) {
+          scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips);
         }
+        continue;
       }
+    }
 
-    orderedGroups.forEach((info, index) => {
+    groups.forEach((info, index) => {
       const title = formatExamplesGroupTitle(info.group, index);
       const keyword = (info.group.keyword ?? "Examples").trim() || "Examples";
       runSuiteWithMetadata(
         runtime.suite,
         { kind: "examples", keyword },
         title,
-          () => {
-            for (const example of info.examples) {
-              scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature);
-            }
+        () => {
+          for (const example of info.examples) {
+            scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips);
           }
-        );
-      });
+        }
+      );
+    });
   }
 }
 
@@ -395,7 +524,8 @@ function scheduleScenario<World>(
   config: ExecutorConfig,
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
-  feature: TestPlan<World>["feature"]["feature"]
+  feature: TestPlan<World>["feature"]["feature"],
+  skips: SkipPlan<World>
 ): void {
   const title = buildScenarioTitle(execution);
   const eventEmitter = getEventEmitter();
@@ -425,6 +555,9 @@ function scheduleScenario<World>(
       return;
     }
 
+    // Skipped scenarios that precede this one are reported by it (see `SkipPlan`).
+    await skips.emitBefore(execution);
+
     const hooks = lifecycle.collectScenarioHooks(execution);
     const pickle = requirePickle(feature, execution.gherkin.id);
     const scenarioScope = pickle.scenario;
@@ -449,6 +582,7 @@ function scheduleScenario<World>(
 
     let status: TestStatusValue | undefined;
     let scenarioError: unknown;
+    let followingError: { readonly error: unknown } | undefined;
     const scenarioStartedAt = performance.now();
     try {
       await lifecycle.runScenario(
@@ -523,6 +657,17 @@ function scheduleScenario<World>(
           metadata: completedMetadata,
         });
       }
+
+      // Skipped scenarios that follow this one. A listener failure here must not replace the
+      // scenario's own error, so it is held back and only thrown when the scenario did not throw.
+      followingError = await skips.emitAfter(execution).then(
+        () => undefined,
+        (error: unknown) => ({ error })
+      );
+    }
+
+    if (followingError) {
+      throw followingError.error;
     }
   }, scenarioTimeout.milliseconds);
 }
