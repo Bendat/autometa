@@ -242,4 +242,74 @@ export const fixtures: readonly DifferentialFixture[] = [
       { id: "step-3", file: "steps/own.ts", expression: "own" },
     ],
   },
+  {
+    name: "a group root that is an ancestor of the project root",
+    config: {
+      roots: { features: ["features"] },
+      modules: {
+        stepScoping: "scoped",
+        groups: { everything: { root: "..", modules: ["project", "sibling", { name: "project", submodules: ["steps"] }] } },
+      },
+    },
+    features: [
+      { uri: "features/a.feature" },
+      { uri: "steps/b.feature" },
+      { uri: "../sibling/c.feature" },
+      { uri: "../other.feature" },
+      { uri: "../../outside.feature" },
+    ],
+    steps: [
+      { id: "step-1", file: "steps/a.ts", expression: "inside the project" },
+      { id: "step-2", file: "../sibling/s.ts", expression: "in the sibling" },
+      { id: "step-3", file: "../top.ts", expression: "in the ancestor itself" },
+      { id: "step-4", file: "../../beyond.ts", expression: "above the ancestor" },
+      { id: "step-5", expression: "no source" },
+    ],
+  },
+  {
+    name: "a group root two levels above the project root, with a directory-mode feature root",
+    config: {
+      roots: { features: ["../../shared/features"] },
+      modules: {
+        stepScoping: "scoped",
+        hoistedFeatures: { scope: "directory", strict: false },
+        groups: { monorepo: { root: "../..", modules: ["work", { name: "extra", submodules: ["one"] }] } },
+      },
+    },
+    features: [
+      { uri: "src/a.feature" },
+      { uri: "../../shared/features/monorepo/b.feature" },
+      { uri: "../../extra/one/c.feature" },
+      { uri: "../../../elsewhere/d.feature" },
+    ],
+    steps: [
+      { id: "step-1", file: "src/a.ts", expression: "in the project" },
+      { id: "step-2", file: "../../extra/one/s.ts", expression: "in extra one" },
+      { id: "step-3", file: "../../extra/s.ts", expression: "in extra" },
+      { id: "step-4", file: "../../top.ts", expression: "in monorepo" },
+    ],
+  },
+  {
+    name: "a group root of dot: the group is the project root itself",
+    config: {
+      roots: { features: ["."] },
+      modules: {
+        stepScoping: "scoped",
+        groups: { app: { root: ".", modules: ["auth", { name: "billing", submodules: ["invoices"] }] } },
+      },
+    },
+    features: [
+      { uri: "x.feature" },
+      { uri: "auth/a.feature" },
+      { uri: "billing/invoices/b.feature" },
+      { uri: "elsewhere/c.feature" },
+      { uri: "../outside/d.feature" },
+    ],
+    steps: [
+      { id: "step-1", file: "steps.ts", expression: "in the group" },
+      { id: "step-2", file: "auth/steps.ts", expression: "in auth" },
+      { id: "step-3", file: "billing/invoices/steps.ts", expression: "in invoices" },
+      { id: "step-4", file: "../outside/steps.ts", expression: "outside the project" },
+    ],
+  },
 ];

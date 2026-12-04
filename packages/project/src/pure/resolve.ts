@@ -22,7 +22,7 @@ import {
   type NodeScope,
   type ScopeIndex,
 } from "./nodes";
-import { isPathUnder, normalizePath } from "./paths";
+import { absolutePath, isPathUnder, normalizePath, relativePath } from "./paths";
 import { selectNodes } from "./select";
 import { createTagMatcher } from "./tags";
 
@@ -72,7 +72,7 @@ const declareNodes = (index: ScopeIndex): DeclaredNode[] => {
           parentPath.length > 0
             ? nodeIdOf({ kind: "module", group: entry.group, modulePath: parentPath })
             : entry.group,
-        dir: normalizePath(`${entry.root}/${path.join("/")}`),
+        dir: relativePath(index.base, joinPath(entry.rootAbs, path.join("/"))),
         scope,
       });
     }
@@ -144,6 +144,10 @@ const declaredNodeFor = (
 
 const stripPath = (value: string): string => normalizePath(value);
 
+/** Joins two path pieces with exactly one slash, whatever either is (an empty piece adds none). */
+const joinPath = (first: string, second: string): string =>
+  first === "" ? second : second === "" ? first : `${first}/${second}`;
+
 const uniqueTags = (...lists: ReadonlyArray<readonly string[] | undefined>): string[] => {
   const seen = new Set<string>();
   for (const list of lists) {
@@ -169,7 +173,7 @@ const uniqueTags = (...lists: ReadonlyArray<readonly string[] | undefined>): str
  * expression that does not parse throws the parser's error.
  */
 export const resolveProject = (input: ProjectInput, selection: SelectionInput = {}): ProjectModel => {
-  const index = createScopeIndex(input.config);
+  const index = createScopeIndex({ ...input.config, root: input.root });
   const diagnostics: ProjectDiagnostic[] = [];
 
   const declaredList = declareNodes(index);
@@ -198,8 +202,9 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   // Features.
   const tagMatches = createTagMatcher(selection.tags);
   const selectionPaths = (selection.paths ?? []).map(stripPath).filter((path) => path.length > 0);
+  const abs = (path: string): string => absolutePath(index.base, path);
   const underAnyPath = (uri: string): boolean =>
-    selectionPaths.length === 0 || selectionPaths.some((path) => isPathUnder(uri, path));
+    selectionPaths.length === 0 || selectionPaths.some((path) => isPathUnder(abs(uri), abs(path)));
 
   const features: FeatureModel[] = input.features.map((feature) => {
     const tags = feature.tags ?? [];
@@ -280,7 +285,9 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       .filter((node) => node.selected && node.dir !== undefined)
       .map((node) => node.dir as string);
     for (const path of selectionPaths) {
-      const touches = selectedDirs.some((dir) => isPathUnder(path, dir) || isPathUnder(dir, path));
+      const touches = selectedDirs.some(
+        (dir) => isPathUnder(abs(path), abs(dir)) || isPathUnder(abs(dir), abs(path))
+      );
       if (!touches) {
         diagnostics.push({
           code: AM1204,

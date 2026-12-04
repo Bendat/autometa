@@ -256,6 +256,64 @@ describe("resolveProject", () => {
   });
 });
 
+describe("a group whose root is the project root", () => {
+  const dotted = resolveProject(
+    {
+      root: "/work/project",
+      config: { modules: { stepScoping: "scoped", groups: { app: { root: ".", modules: ["auth", { name: "billing", submodules: ["invoices"] }] } } } },
+      features: [
+        { uri: "auth/login.feature", name: "Login", scenarios: [{ id: "s1", name: "Log in", line: 2, kind: "scenario" as const }] },
+        { uri: "billing/invoices/pay.feature", name: "Pay", scenarios: [{ id: "s1", name: "Pay", line: 2, kind: "scenario" as const }] },
+      ],
+      steps: [step("in auth", "auth/steps.ts")],
+    },
+    { modules: ["auth"], paths: ["auth"] }
+  );
+
+  it("gives modules folders with no leading slash", () => {
+    expect(dotted.nodes.map((node) => [node.id, node.dir])).toEqual([
+      ["root", undefined],
+      ["app", ""],
+      ["app/auth", "auth"],
+      ["app/billing", "billing"],
+      ["app/billing/invoices", "billing/invoices"],
+    ]);
+  });
+
+  it("selects by path and explains without errors", () => {
+    expect(dotted.diagnostics).toEqual([]);
+    expect(dotted.features.map((f) => [f.uri, f.node, f.selected])).toEqual([
+      ["auth/login.feature", "app/auth", true],
+      ["billing/invoices/pay.feature", "app/billing/invoices", false],
+    ]);
+    expect(explain(dotted, "auth/login.feature")?.reason).toContain('"auth", the folder of module "app/auth"');
+  });
+});
+
+describe("a group whose root is an ancestor of the project root", () => {
+  const model = resolveProject(
+    {
+      root: "/work/project",
+      config: { modules: { stepScoping: "scoped", groups: { all: { root: "..", modules: ["project", "sibling"] } } } },
+      features: [
+        { uri: "features/a.feature", name: "A", scenarios: [{ id: "s1", name: "A", line: 2, kind: "scenario" as const }] },
+        { uri: "../sibling/b.feature", name: "B", scenarios: [{ id: "s1", name: "B", line: 2, kind: "scenario" as const }] },
+      ],
+      steps: [step("in the project", "steps/a.ts"), step("in the sibling", "../sibling/s.ts")],
+    },
+    { groups: ["all"], paths: ["features"] }
+  );
+
+  it("places project files inside the group and keeps the path overlap check working", () => {
+    expect(model.features.map((f) => [f.uri, f.node, f.selected])).toEqual([
+      ["features/a.feature", "all/project", true],
+      ["../sibling/b.feature", "all/sibling", false],
+    ]);
+    expect(model.nodes.map((node) => node.dir)).toEqual([undefined, "..", "", "../sibling"]);
+    expect(model.diagnostics).toEqual([]);
+  });
+});
+
 describe("explain", () => {
   it("says which rule decided the node and lists visible and hidden steps", () => {
     const explanation = explain(model, "src/groups/admin-api/contract-repair/repair.feature");

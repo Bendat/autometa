@@ -203,7 +203,7 @@ Steps it does not see (1):
 
 ## The scope rules, one at a time
 
-The functions `resolveProject` is built from are exported too. They take a **scope index**, made once from the config:
+The functions `resolveProject` is built from are exported too. They take a **scope index**, made once from the config. Pass the absolute project `root` (`resolveProject` does it for you): relative paths are measured from it, so a group root such as `..` or `../shared` that leaves the project still matches the files inside it.
 
 ```ts
 import {
@@ -218,6 +218,7 @@ import {
 } from "@autometa/project/pure";
 
 const index = createScopeIndex({
+  root: "/repo",   // the absolute project root: needed whenever a group root can leave the project
   roots: { features: ["features", "src/groups"] },
   modules: {
     stepScoping: "scoped",

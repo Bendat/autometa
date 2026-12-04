@@ -56,6 +56,14 @@ export const normalizePath = (input: string): string => {
   return `${prefix}${stack.join("/")}`;
 };
 
+/**
+ * An absolute, normalised path. `path` is resolved against `base`, which must itself be absolute,
+ * unless it is absolute already. This is how a leading `..` gets a meaning: `absolutePath("/repo/app", "..")`
+ * is `/repo`.
+ */
+export const absolutePath = (base: string, path: string): string =>
+  normalizePath(isAbsolutePath(path) ? path : `${base}/${path}`);
+
 /** The non-empty segments of a path, for example `"a/b/c.ts"` gives `["a", "b", "c.ts"]`. */
 export const pathSegments = (input: string): string[] =>
   toPosix(input)

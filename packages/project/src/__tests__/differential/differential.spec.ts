@@ -147,7 +147,18 @@ describe.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("diff
 
   it("gives every node the same visible steps as a probe feature in that node's folder", () => {
     for (const node of result.model.nodes) {
-      const uri = node.dir ? `${node.dir}/probe.feature` : "probe-outside-every-group.feature";
+      const uri =
+        node.id === "root"
+          ? "probe-outside-every-group.feature"
+          : node.dir === ""
+            ? "probe.feature"
+            : `${node.dir}/probe.feature`;
+      // A group root above the project can swallow the whole project, leaving no folder for the root
+      // node's probe. Then there is nothing to compare for the root.
+      if (legacyNodeId(result.legacyFeatureNode(uri, undefined)) !== node.id) {
+        expect(node.id).toBe("root");
+        continue;
+      }
       const legacy = legacyVisibleSteps(result.legacySteps, result.options(uri, undefined));
       expect(node.visible.steps, `node ${node.id}`).toEqual(toModelIds(fixture, result.stepIds, legacy));
     }

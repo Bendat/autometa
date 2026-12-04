@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import { extname, isAbsolute, relative, resolve as resolvePath } from "node:path";
+import { extname, relative, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Command } from "commander";
@@ -246,33 +246,15 @@ function toProjectPath(projectRoot: string, path: string): string {
   return relativePath.replace(/\\/g, "/");
 }
 
-/** An entry from the config as a project-relative path: absolute entries are made relative, others are kept. */
-function toProjectRelativeEntry(projectRoot: string, entry: string): string {
-  return isAbsolute(entry) ? toProjectPath(projectRoot, entry) : entry.replace(/\\/g, "/");
-}
-
-/** The scope rules' view of the config: group roots and feature roots relative to the project root. */
+/**
+ * The scope rules' view of the config. The project root goes in too, so a group root that leaves
+ * the project (`..`, `../shared`, an absolute path) is compared with the files inside it correctly.
+ */
 function createCliScopeIndex(config: ExecutorConfig, projectRoot: string): ScopeIndex {
-  const groups = config.modules?.groups;
   return createScopeIndex({
-    roots: { features: config.roots.features.map((entry) => toProjectRelativeEntry(projectRoot, entry)) },
-    ...(config.modules
-      ? {
-          modules: {
-            ...config.modules,
-            ...(groups
-              ? {
-                  groups: Object.fromEntries(
-                    Object.entries(groups).map(([name, groupConfig]) => [
-                      name,
-                      { ...groupConfig, root: toProjectRelativeEntry(projectRoot, groupConfig.root) },
-                    ])
-                  ),
-                }
-              : {}),
-          },
-        }
-      : {}),
+    root: projectRoot,
+    roots: { features: config.roots.features },
+    ...(config.modules ? { modules: config.modules } : {}),
   });
 }
 

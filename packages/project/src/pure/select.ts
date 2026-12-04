@@ -19,6 +19,19 @@ export interface NodeSelection {
 
 const normalizeSlashes = (value: string): string => value.replace(/\\/gu, "/");
 
+/** Removes leading and trailing slashes in one linear pass (a regex like `/\/+$/` backtracks on long runs). */
+const trimSlashes = (value: string): string => {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "/") {
+    start += 1;
+  }
+  while (end > start && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(start, end);
+};
+
 const nonEmpty = (values: readonly string[] | undefined): string[] =>
   (values ?? []).map((value) => normalizeSlashes(value.trim())).filter(Boolean);
 
@@ -37,7 +50,7 @@ const parseExactSelector = (
       .filter(Boolean);
     const group = parts[0];
     if (parts.length >= 2 && group && knownGroups.has(group)) {
-      const modulePath = normalizeSlashes(parts.slice(1).join("/")).replace(/^\/+|\/+$/gu, "");
+      const modulePath = trimSlashes(normalizeSlashes(parts.slice(1).join("/")));
       if (modulePath) {
         return { group, modulePath };
       }

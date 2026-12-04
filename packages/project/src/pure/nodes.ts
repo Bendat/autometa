@@ -1,11 +1,18 @@
 import { AM2108, type ProjectDiagnostic } from "./diagnostics";
 import {
+  absolutePath,
   featureRootDirectories,
   isPathUnder,
-  normalizePath,
   pathSegments,
   relativePath,
+  toPosix,
 } from "./paths";
+
+/**
+ * The folder paths are measured from when the caller gives no project root. It only needs to be
+ * absolute and deep enough that a group root of `..` has a parent to point at.
+ */
+const DEFAULT_BASE = "/__autometa_project__";
 
 /** A module as the config declares it: a name, or a name with submodules. */
 export type ModuleDeclaration =
@@ -33,6 +40,13 @@ export interface ModulesInput {
 
 /** The part of the resolved config the scope rules read. Paths are relative to the project root. */
 export interface ScopeConfigInput {
+  /**
+   * The absolute project root. Relative paths in the config, and the paths later given to the rules,
+   * are measured from it, so a group root that leaves the project (`..`, `../shared`) is compared
+   * correctly with files inside it. Without it the rules assume an imaginary root folder; pass the
+   * real one whenever a root can climb out of the project.
+   */
+  readonly root?: string | undefined;
   readonly modules?: ModulesInput | undefined;
   readonly roots?: { readonly features?: readonly string[] | undefined } | undefined;
 }
@@ -40,8 +54,10 @@ export interface ScopeConfigInput {
 /** One declared group: where it lives and which modules it declares, deepest path first. */
 export interface GroupIndexEntry {
   readonly group: string;
-  /** The group's folder, relative to the project root. */
+  /** The group's folder, relative to the project root (it may start with `..`). */
   readonly root: string;
+  /** The group's folder as an absolute path. */
+  readonly rootAbs: string;
   /** Every declared module path (submodules included), deepest first, for prefix matching. */
   readonly modulePaths: readonly (readonly string[])[];
   /** The same paths in declaration order, a parent before its submodules. */
@@ -53,8 +69,10 @@ export interface GroupIndexEntry {
  * with {@link createScopeIndex} and pass it to every rule.
  */
 export interface ScopeIndex {
+  /** The absolute project root, with forward slashes. */
+  readonly base: string;
   readonly groups: readonly GroupIndexEntry[];
-  /** The folders feature roots point at, longest first. */
+  /** The folders feature roots point at, longest first, as absolute paths. */
   readonly featureRoots: readonly string[];
   /** `modules.stepScoping`, `global` when unset. */
   readonly stepScoping: "scoped" | "global";
@@ -109,19 +127,25 @@ const flattenModuleDeclarations = (
 /** Reads the scope rules' inputs out of the config. */
 export const createScopeIndex = (config: ScopeConfigInput): ScopeIndex => {
   const modules = config.modules;
+  const base = config.root !== undefined ? absolutePath(DEFAULT_BASE, toPosix(config.root)) : DEFAULT_BASE;
   const groups = Object.entries(modules?.groups ?? {}).map(([group, groupConfig]) => {
     const declaredModulePaths = flattenModuleDeclarations(groupConfig.modules);
+    const rootAbs = absolutePath(base, groupConfig.root);
     return {
       group,
-      root: normalizePath(groupConfig.root),
+      root: relativePath(base, rootAbs),
+      rootAbs,
       modulePaths: [...declaredModulePaths].sort((a, b) => b.length - a.length),
       declaredModulePaths,
     } satisfies GroupIndexEntry;
   });
   const stepScoping = modules?.stepScoping ?? "global";
   return {
+    base,
     groups,
-    featureRoots: featureRootDirectories(config.roots?.features),
+    featureRoots: featureRootDirectories(config.roots?.features)
+      .map((root) => absolutePath(base, root))
+      .sort((a, b) => b.length - a.length),
     stepScoping,
     scoped: stepScoping === "scoped" && groups.length > 0,
     hoisted: {
@@ -165,12 +189,13 @@ export const nodeForFile = (index: ScopeIndex, file: string): NodeScope => {
     return ROOT;
   }
 
+  const fileAbs = absolutePath(index.base, file);
   for (const entry of index.groups) {
-    if (!isPathUnder(file, entry.root)) {
+    if (!isPathUnder(fileAbs, entry.rootAbs)) {
       continue;
     }
 
-    const segments = pathSegments(relativePath(entry.root, file));
+    const segments = pathSegments(relativePath(entry.rootAbs, fileAbs));
     for (const modulePath of entry.modulePaths) {
       if (startsWithSegments(segments, modulePath)) {
         return { kind: "module", group: entry.group, modulePath };
@@ -187,12 +212,14 @@ const hoistedDirectoryNode = (
   index: ScopeIndex,
   uri: string
 ): { readonly node: NodeScope; readonly problem?: string } => {
-  const root = index.featureRoots.find((candidate) => isPathUnder(uri, candidate));
-  if (root === undefined) {
+  const uriAbs = absolutePath(index.base, uri);
+  const rootAbs = index.featureRoots.find((candidate) => isPathUnder(uriAbs, candidate));
+  if (rootAbs === undefined) {
     return { node: ROOT };
   }
+  const root = relativePath(index.base, rootAbs) || ".";
 
-  const dirSegments = pathSegments(relativePath(root, uri)).slice(0, -1);
+  const dirSegments = pathSegments(relativePath(rootAbs, uriAbs)).slice(0, -1);
   const group = dirSegments[0];
   if (!group) {
     return { node: ROOT };

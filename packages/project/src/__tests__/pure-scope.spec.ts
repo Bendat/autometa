@@ -264,3 +264,47 @@ describe("selectNodes", () => {
     expect(selectNodes(index, { groups: [" "], modules: [""] }).active).toBe(false);
   });
 });
+
+describe("group roots that leave the project", () => {
+  const withRoot = (root: string) =>
+    createScopeIndex({
+      root: "/work/project",
+      modules: { stepScoping: "scoped", groups: { all: { root, modules: ["project", "auth"] } } },
+    });
+
+  it("puts a project file in a group whose root is an ancestor of the project", () => {
+    const index = withRoot("..");
+    expect(nodeIdOf(nodeForFile(index, "steps/a.ts"))).toBe("all/project");
+    expect(nodeIdOf(nodeForFile(index, "../auth/x.ts"))).toBe("all/auth");
+    expect(nodeIdOf(nodeForFile(index, "../top.ts"))).toBe("all");
+    expect(nodeIdOf(nodeForFile(index, "../../beyond.ts"))).toBe("root");
+  });
+
+  it("handles a group root of two levels up and an absolute group root", () => {
+    expect(nodeIdOf(nodeForFile(withRoot("../.."), "src/a.ts"))).toBe("all");
+    expect(nodeIdOf(nodeForFile(withRoot("/work"), "../other/a.ts"))).toBe("all");
+    expect(nodeIdOf(nodeForFile(withRoot("/work"), "x.ts"))).toBe("all/project");
+  });
+
+  it("treats a group root of dot as the project root", () => {
+    const index = withRoot(".");
+    expect(nodeIdOf(nodeForFile(index, "auth/a.ts"))).toBe("all/auth");
+    expect(nodeIdOf(nodeForFile(index, "a.ts"))).toBe("all");
+    expect(nodeIdOf(nodeForFile(index, "../a.ts"))).toBe("root");
+  });
+});
+
+describe("selectNodes on hostile input", () => {
+  const twin = createScopeIndex({ modules: { groups: { a: { root: "a", modules: ["m"] } } } });
+
+  it("finishes quickly on a very long run of slashes", () => {
+    const slashes = "/".repeat(200_000);
+    const started = Date.now();
+    selectNodes(twin, { modules: [`a:${slashes}m${slashes}`, `${slashes}x`, `a${slashes}`] });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("still finds a module named with extra slashes", () => {
+    expect(Array.from(selectNodes(twin, { modules: ["a://m//"] }).selected)).toEqual(["a/m"]);
+  });
+});
