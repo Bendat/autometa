@@ -49,6 +49,8 @@ describe("autometa run --dry-run (standalone)", () => {
 
     // A value the custom {drink} parameter type does not accept: undefined.
     expect(run.output).toContain(`Undefined step at ${location("I order 1 mocha")}`);
+    // Parameters cost nothing when ranking, so the {drink} expression is still suggested.
+    expect(run.output).toMatch(/When I order 1 mocha\s+Did you mean:\s+- When I order \{int\} \{drink\}\(s\)/);
 
     // Two definitions match ({int} and {float}): ambiguous, listing both.
     expect(run.output).toContain(`Ambiguous step at ${location("I leave a 2 EUR tip")}`);
