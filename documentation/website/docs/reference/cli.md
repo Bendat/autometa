@@ -788,6 +788,8 @@ Custom entries under `roots` (for example `roots.fixtures`) are valid and never 
 
 #### Errors and exit codes
 
+The full list of codes, the code ranges and the exit-code table (with what the CLI returns today) are in the [error-code registry](./error-codes.md).
+
 | Code | Severity | Raised when | Exit code |
 | --- | --- | --- | --- |
 | `AM1001` | error | No config was found, or the file named by `-c` or `AUTOMETA_CONFIG` does not exist. | 2 |

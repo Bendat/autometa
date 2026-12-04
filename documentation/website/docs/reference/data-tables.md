@@ -342,7 +342,7 @@ A declared doc string the feature does not supply is `AM2309` unless it is `.opt
 ### Error codes
 
 Every failure carries a stable code at the start of its message and is a `StepDataError`
-(`@autometa/gherkin`, `error.code`). The same codes are reserved for the plan-time version of each check.
+(`@autometa/gherkin`, `error.code`). The same codes are reserved for the plan-time version of each check. Each code has a section with a message, a trigger and a fix in the [error-code registry](./error-codes.md#am23xx-step-data-tables-and-doc-strings).
 
 | Code | When |
 | --- | --- |

@@ -1,0 +1,928 @@
+---
+sidebar_position: 4
+---
+
+# Error codes
+
+Autometa diagnostics carry a stable code, so you can search for it, match it in tooling and look it up here. Two families exist today:
+
+- **`AM####`** codes, from one registry with fixed ranges (below). New diagnostics get an `AM` code.
+- **Descriptive `AUTOMETA_*` codes**, from earlier RC releases. They stay as they are: renaming them would break code that matches them, and a breaking change belongs to the v1 line. The [planned AM code](#descriptive-codes) column shows the number each would get then.
+
+Every section on this page has a stable anchor, the code in lower case: `#am1001`, `#autometa_invalid_duration`. Each section says what the code means, which package emits it, what the message looks like, a short way to trigger it, and how to fix it.
+
+Each section carries a **Status**:
+
+- `emitted`: the source emits it today.
+- `planned`: reserved by the registry, not emitted yet. The section describes the intent and may change.
+- `pending`: implemented in an open pull request, not on `main` yet.
+
+A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a code in package source needs a section here, and a section marked `emitted` needs a code in the source.
+
+## Ranges
+
+| Range | Covers |
+| --- | --- |
+| `AM1xxx` | Config and project |
+| `AM10xx` | Config and manifest |
+| `AM11xx` | Introspection and load limits |
+| `AM12xx` | Selection (`-g`, `-m`, paths, tags) |
+| `AM13xx` | Environment requirements |
+| `AM2xxx` | Discovery, steps and plan-time checks |
+| `AM21xx` | Step resolution and feature placement |
+| `AM22xx` | Scaffolding |
+| `AM23xx` | Step data: declared tables and doc strings |
+| `AM24xx` | Tags and modes |
+| `AM3xxx` | Execution |
+| `AM31xx` | Events and listeners |
+| `AM32xx` | Decorators and DTOs |
+| `AM33xx` | Step data conversion |
+| `AM4xxx` | HTTP |
+| `AM5xxx` | Assertions and test quality |
+| `AM6xxx` | Lint |
+| `AM7xxx` | Test integrity under agents |
+| `AM8xxx` | AI runtime |
+| `AM9xxx` | Migration and codemod |
+
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added.
+
+## Exit codes
+
+One table for every command. It documents the intent. The last column says what the CLI returns today, checked against the source (`packages/cli/src/commands/run.ts`, `packages/project/src/diagnostics.ts`).
+
+| Exit code | Meaning | Returned today? |
+| --- | --- | --- |
+| `0` | Success | Yes |
+| `1` | Test failures | Yes. Also returned for any other unexpected error (an uncaught exception, a runner that could not start) and for a usage error that the argument parser reports (an unknown option). A native runner's own exit code is collapsed to `1`. |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)). Not yet for a usage error, which exits `1`. |
+| `3` | Load error | No |
+| `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
+| `5` | Infra or service setup failure | No |
+| `6` | AI decision under `--require-ai-free` | No |
+| `7` | Env check partial | No |
+| `8` | Report gate failed | No |
+| `78` | Env unavailable | No |
+| `130` | Interrupted | No. The CLI installs no signal handler of its own. |
+
+Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`.
+
+## Code index
+
+| Code | Severity | Package | Status |
+| --- | --- | --- | --- |
+| [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
+| [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
+| [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
+| [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
+| [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
+| [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
+| [`AM1204`](#am1204) | warning | `@autometa/project` | emitted |
+| [`AM1205`](#am1205) | warning | `@autometa/project` | emitted |
+| [`AM2101`](#am2101) | error | not assigned | planned |
+| [`AM2102`](#am2102) | error | not assigned | planned |
+| [`AM2103`](#am2103) | error | not assigned | planned |
+| [`AM2108`](#am2108) | error, warning | `@autometa/project` | emitted |
+| [`AM2201`](#am2201) | warning | not assigned | planned |
+| [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
+| [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
+| [`AM2304`](#am2304) | error | `@autometa/gherkin` | emitted |
+| [`AM2305`](#am2305) | error | `@autometa/gherkin` | emitted |
+| [`AM2306`](#am2306) | error | `@autometa/gherkin` | emitted |
+| [`AM2307`](#am2307) | error | `@autometa/gherkin` | emitted |
+| [`AM2308`](#am2308) | error | `@autometa/gherkin` | emitted |
+| [`AM2309`](#am2309) | error | `@autometa/gherkin` | emitted |
+| [`AM2310`](#am2310) | error | `@autometa/gherkin` | emitted |
+| [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
+| [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
+| [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
+| [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
+| [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
+
+## Descriptive codes
+
+These codes predate the registry. They are kept as they are in the RC line. The last column is a proposal for the v1 line, inside the registry's ranges, not a commitment.
+
+| Code | Package | Status | Planned AM code |
+| --- | --- | --- | --- |
+| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | emitted | `AM2401` (tags and modes) |
+| [`AUTOMETA_INVALID_DURATION`](#autometa_invalid_duration) | `@autometa/executor` | emitted | `AM1007` (config and manifest) |
+| [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
+| [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
+| [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
+| [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
+| [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
+| [An invalid tag expression](#invalid-tag-expression) | `@autometa/executor`, `@autometa/project` | emitted, no code | `AM1206` (selection) |
+
+Environment variables such as `AUTOMETA_CONFIG`, `AUTOMETA_TAGS` and `AUTOMETA_DRY_RUN` are not codes. They are described in the [CLI reference](./cli.md).
+
+## AM1xxx: config and project
+
+### `AM1001` {#am1001}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** No Autometa config was found, or the file named with `-c`/`--config` or `AUTOMETA_CONFIG` does not exist. An explicit path that is missing is an error; the search does not carry on.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/find-config.ts:124` for the search, `:154` for an explicit path). The CLI, the Vitest plugin and the Jest transformer stop with it. The Playwright loader falls back to default step roots when it finds no config.
+
+**Message.**
+
+```text
+AM1001 error: Config file not found at "/repo/configs/missing.config.ts" (from the config option).
+AM1001 error: No Autometa config file found, starting from "/tmp/empty" and searching up 3 folders (to "/"). Expected autometa.config.{ts,mts,cts,js,mjs,cjs} or autometa.<name>.config.{ts,mts,cts,js,mjs,cjs}. Pass a file with -c/--config or AUTOMETA_CONFIG.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run -c configs/missing.config.ts
+echo $?   # 2
+```
+
+**Fix.** Create `autometa.config.ts` at the project root, or pass the right file with `-c`. A `-c` path is relative to the folder you run from. See [Config discovery and the project root](./cli.md#config-discovery-and-the-project-root).
+
+### `AM1004` {#am1004}
+
+**Status:** emitted. **Severity:** error, or warning. **Exit code:** 2 for an error, 0 for a warning.
+
+**Meaning.** The config object passed to `defineConfig` has a key Autometa does not know. The schema drops such keys silently, so a misspelling does nothing. A key that looks like a misspelling of a known key is an error with a "did you mean" hint. Any other unknown key is a warning, or an error under `--strict`.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/unknown-keys.ts:93`), printed by `@autometa/cli`. The Vitest plugin, Jest transformer and Playwright loader do not report it.
+
+**Message.**
+
+```text
+AM1004 error: Unknown config key "default.modules.stepScopping". Did you mean "default.modules.stepScoping"?
+AM1004 warning: Unknown config key "default.experimental" is ignored.
+AM1004 error: Unknown config key "default.experimental" (--strict makes unknown keys errors).
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    modules: { stepScopping: "scoped" }, // misspelling of stepScoping
+  },
+});
+```
+
+**Fix.** Correct the key named in the message. If the key is deliberate (for a newer version, say), leave the warning in place and do not use `--strict`. Custom entries under `roots` are valid and never reported.
+
+### `AM1006` {#am1006}
+
+**Status:** emitted. **Severity:** warning (temporary). **Exit code:** 0.
+
+**Meaning.** A relative path in the config now resolves against the config file's folder (the project root), not the folder you ran from, and a different file or folder exists at the old place. One warning per run names the first path and says how many others moved.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/utils/root-transition.ts:112`); the code constant lives in `@autometa/project`. It is removed in a later minor release.
+
+**Message.**
+
+```text
+AM1006 warning: roots.features entry "features" now resolves against the config file's folder ("/repo"), not the working folder ("/repo/app"): it was "/repo/app/features" and is now "/repo/features". 1 other path changed the same way. Run from the config's folder or move the path. This warning is temporary.
+```
+
+**Triggered by.**
+
+```bash
+cd /repo/app          # has its own features/ folder
+pnpm exec autometa run   # config is in /repo, roots.features is "features"
+```
+
+**Fix.** Run from the config's folder, change the path in the config (`"app/features"`), or move the folder.
+
+### `AM1201` {#am1201}
+
+**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet (see the note below).
+
+**Meaning.** A group named with `-g` is not declared in `modules.groups`.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:104`), through `resolveProject` and `selectNodes`. `autometa run` does not print `AM1201` to `AM1205` yet; they are visible to code that calls the [project API](./project-api.md).
+
+**Message.**
+
+```text
+Unknown group "billing" in -g. Available groups: admin-api, public-api.
+```
+
+**Triggered by.**
+
+```ts
+// `input` is the ProjectInput built from your config, features and step files.
+const model = resolveProject(input, { groups: ["billing"] });
+model.diagnostics; // [{ code: "AM1201", severity: "error", ... }]
+```
+
+**Fix.** Use a group declared in `modules.groups`, or declare the group.
+
+### `AM1202` {#am1202}
+
+**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet.
+
+**Meaning.** A module named with `-m` matches no declared module (inside the selected groups).
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:171`).
+
+**Message.**
+
+```text
+Unknown module "orders" in -m. Available modules: admin-api/users, admin-api/roles.
+```
+
+**Triggered by.**
+
+```ts
+resolveProject(input, { modules: ["orders"] });
+```
+
+**Fix.** Use `<group>/<module>` or `<group>:<module>`, or an unambiguous suffix of a declared module.
+
+### `AM1203` {#am1203}
+
+**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet.
+
+**Meaning.** A module suffix given with `-m` matches more than one declared module.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:142`).
+
+**Message.**
+
+```text
+Module filter "users" is ambiguous. Candidates: admin-api/users, public-api/users. Use "<group>/<module>" or "<group>:<module>" to disambiguate.
+```
+
+**Triggered by.**
+
+```ts
+resolveProject(input, { modules: ["users"] }); // two groups declare "users"
+```
+
+**Fix.** Qualify the module: `-m admin-api/users` or `-m admin-api:users`.
+
+### `AM1204` {#am1204}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0.
+
+**Meaning.** A path given explicitly lies entirely outside the selected groups and modules, so it selects no features.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/resolve.ts:302`).
+
+**Message.**
+
+```text
+The path "features/public" is entirely outside the selected groups and modules, so it selects no features.
+```
+
+**Triggered by.**
+
+```ts
+resolveProject(input, { groups: ["admin-api"], paths: ["features/public"] });
+```
+
+**Fix.** Drop the path, or widen the group or module selection to include it.
+
+### `AM1205` {#am1205}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0.
+
+**Meaning.** A selection (groups, modules, paths or tags) was given and matches no scenarios.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/resolve.ts:316`).
+
+**Message.**
+
+```text
+The selection matches no scenarios.
+```
+
+**Triggered by.**
+
+```ts
+resolveProject(input, { tags: "@does-not-exist" });
+```
+
+**Fix.** Check the tag expression, group, module and path spelling against what the project declares.
+
+## AM2xxx: discovery, steps and plan-time checks
+
+### `AM2101` {#am2101}
+
+**Status:** planned. **Severity:** error.
+
+**Meaning.** A step in a scenario has no matching step definition (an undefined step).
+
+**Emitted by.** Not emitted yet. Today an undefined step fails the scenario, or the `--dry-run`, with a message that names `file:line` and suggestions but no code.
+
+**Message.** Not assigned.
+
+**Triggered by.** A `Given` line with no step definition, under `--dry-run`.
+
+**Fix.** Add the step definition, or fix the wording of the step.
+
+### `AM2102` {#am2102}
+
+**Status:** planned. **Severity:** error.
+
+**Meaning.** A step matches more than one step definition (an ambiguous step).
+
+**Emitted by.** Not emitted yet. Today the failure has no code.
+
+**Message.** Not assigned.
+
+**Triggered by.** Two step definitions whose patterns both match one step.
+
+**Fix.** Make the patterns distinct, or scope one of the definitions.
+
+### `AM2103` {#am2103}
+
+**Status:** planned. **Severity:** error.
+
+**Meaning.** A step matches a definition that is not in scope for the module the scenario runs on.
+
+**Emitted by.** Not emitted yet.
+
+**Message.** Not assigned.
+
+**Triggered by.** A scenario in one module using a step defined only in a sibling module.
+
+**Fix.** Move the definition up to a shared scope, or import it where it is needed.
+
+### `AM2108` {#am2108}
+
+**Status:** emitted. **Severity:** error, or warning. **Exit code:** 2 for an error, 0 for a warning.
+
+**Meaning.** A feature cannot be placed on the node (group or module) its directory or `@scope` tag names. An error when a directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or when a `@scope` tag names an undeclared group. A warning when a `@scope` tag names an undeclared module whose group or an ancestor module is declared; the feature runs on that ancestor.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/nodes.ts:342` for directories, `packages/project/src/pure/resolve.ts:109`, `:123` and `:137` for `@scope` tags). The CLI stops on an error before running anything.
+
+**Message.**
+
+```text
+AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/features" and implies group "ghost", but "ghost" is not declared in config.modules.groups.
+```
+
+**Triggered by.**
+
+```text
+src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
+```
+
+**Fix.** Declare the group or module in `modules.groups`, or move the feature. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed).
+
+### `AM2201` {#am2201}
+
+**Status:** planned. **Severity:** warning.
+
+**Meaning.** Scaffolding left behind: a generated step or placeholder that was never filled in.
+
+**Emitted by.** Not emitted yet.
+
+**Message.** Not assigned.
+
+**Triggered by.** A generated step definition body that still throws "not implemented".
+
+**Fix.** Implement the step, or delete the scaffold.
+
+## AM23xx: step data (tables and doc strings)
+
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+
+### `AM2301` {#am2301}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2301`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The step declares a table (not optional), and the feature step has none.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:8`; raised at `packages/gherkin/src/step-data/resolve-table.ts:94`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2301: The step declares a table, but this step has none. Put the table under the step in the feature file, or make it optional: tableOf(...).optional()
+```
+
+**Triggered by.**
+
+```ts
+When("I place these orders", handler, { table: tableOf({ drink: "string" }) });
+```
+
+```gherkin
+When I place these orders   # no table under the step
+```
+
+**Fix.** Put the table under the step, or declare it optional with `.optional()`.
+
+### `AM2303` {#am2303}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2303`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A column the step declares has no matching header in the table. Headers match a key as written or in camelCase (`Reports To` reads as `reportsTo`).
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:10`; raised at `packages/gherkin/src/step-data/resolve-table.ts:258`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2303: Column 'shots' is missing: the step declares 'drink', 'size', 'shots', and the table has 'drink', 'size', 'shot'. Did you mean 'shots' for 'shot'?
+```
+
+**Triggered by.**
+
+```ts
+{ table: tableOf({ drink: "string", size: "word", shots: "int" }) }
+```
+
+```gherkin
+| drink | size | shot |
+```
+
+**Fix.** Add or rename the header (the message suggests the likely one), or declare the column optional: `{ type: "int", optional: true }`. Several problems in one table are combined into one error, one line each.
+
+### `AM2304` {#am2304}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2304`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A header matches no column the step declares, and `extraColumns` is `"error"` (the default).
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:12`; raised at `packages/gherkin/src/step-data/resolve-table.ts:275`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2304: Column 'shot' is not one of the columns the step declares ('drink', 'size', 'shots'). Did you mean 'shots'? Declare it, or allow extra columns: tableOf(columns, { extraColumns: "ignore" }).
+```
+
+**Triggered by.**
+
+```gherkin
+| drink | size | shots | shot |
+```
+
+**Fix.** Remove or rename the header, declare the column, or allow extra columns on purpose with `tableOf({ ... }, { extraColumns: "ignore" })`.
+
+### `AM2305` {#am2305}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2305`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A cell does not match its column's parameter type (the whole cell has to match the pattern), or the column's type is not known to the runner.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:14`; raised at `packages/gherkin/src/step-data/resolve-table.ts:359` (unknown type) and `:391` (cell does not match)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2305: Cell 'XL' in column 'size' (row 1) does not match {drinkSize}; a cell is matched as a whole.
+AM2305: Unknown parameter type {drinkSiz} in column 'size': register it with the runner's parameter types.
+```
+
+**Triggered by.**
+
+```ts
+// drinkSize: { pattern: /S|M|L/ }
+{ table: tableOf({ size: "drinkSize" }) }
+```
+
+```gherkin
+| size |
+| XL   |
+```
+
+**Fix.** Fix the cell, widen the parameter type's pattern, or register the type (and fix a misspelt type name in the declaration).
+
+### `AM2306` {#am2306}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2306`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A required typed cell is empty. `int` cannot be empty, and an error is better than `NaN`.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:16`; raised at `packages/gherkin/src/step-data/resolve-table.ts:382`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2306: Cell '' in column 'shots' (row 2) is empty, and the column is required. Fill it in, or declare the column optional: shots: { type: "int", optional: true }
+```
+
+**Triggered by.**
+
+```gherkin
+| drink | shots |
+| latte |       |
+```
+
+**Fix.** Fill the cell, or declare the column optional. An empty `string` or `word` cell is `""`, not an error.
+
+### `AM2307` {#am2307}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2307`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A column schema, or the row schema (`tableOf.schema`), rejects a value. The message names the row and the schema's issues.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:18`; raised at `packages/gherkin/src/step-data/resolve-table.ts:347` (column) and `:491` (row)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2307: Cell '12' in column 'age' (row 1) does not match its schema: <the schema's issues>
+AM2307: Row 2 does not match the row schema: <the schema's issues>
+```
+
+**Triggered by.**
+
+```ts
+{ table: tableOf.schema(z.object({ age: z.coerce.number().min(18) })) }
+```
+
+```gherkin
+| age |
+| 12  |
+```
+
+**Fix.** Correct the data named in the message, or relax the schema.
+
+### `AM2308` {#am2308}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2308`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A table or doc-string schema validates asynchronously. Schemas must validate synchronously.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:20`; raised at `packages/gherkin/src/step-data/resolve-table.ts:340`, `:485`, and `packages/gherkin/src/step-data/doc-string.ts:319`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2308: The row schema is asynchronous; table schemas must validate synchronously.
+```
+
+**Triggered by.**
+
+```ts
+{ table: tableOf.schema(asyncSchema) }   // validate() returns a promise
+```
+
+**Fix.** Use a schema whose `~standard.validate` returns a result, not a promise. Do asynchronous checks in the step.
+
+### `AM2309` {#am2309}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2309`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The step declares a doc string (not optional), and the feature step has none.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:22`; raised at `packages/gherkin/src/step-data/doc-string.ts:272`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2309: The step declares a doc string, but this step has none. Put the doc string under the step in the feature file, or make it optional: docStringOf(...).optional()
+```
+
+**Triggered by.**
+
+```ts
+When("I post this note", handler, { docString: docStringOf() });
+```
+
+```gherkin
+When I post this note   # no """ block
+```
+
+**Fix.** Add the doc string under the step, or declare it `.optional()`.
+
+### `AM2310` {#am2310}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2310`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The doc string's content type (the text after the opening `"""`) differs from the one the step declares.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:24`; raised at `packages/gherkin/src/step-data/doc-string.ts:287`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2310: The step's doc string is "xml", but the step expects "json".
+```
+
+**Triggered by.**
+
+```ts
+{ docString: docStringOf.json() }
+```
+
+````gherkin
+When I post this payload
+  """xml
+  <a/>
+  """
+````
+
+**Fix.** Use the declared content type in the feature, or change the declaration.
+
+### `AM2311` {#am2311}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2311`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The doc string is not valid JSON, or fails its schema.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:26`; raised at `packages/gherkin/src/step-data/doc-string.ts:307` (not JSON) and `:325` (schema)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2311: The step's doc string is not valid JSON: Unexpected token } in JSON at position 12
+```
+
+**Triggered by.**
+
+```ts
+{ docString: docStringOf.json() }
+```
+
+````gherkin
+"""json
+{ "id": 1, }
+"""
+````
+
+**Fix.** Fix the JSON, or the data the schema rejects (the message names the issues).
+
+### `AM2312` {#am2312}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2312`). **Exit code:** 1 (the step fails).
+
+**Meaning.** Two headers read as the same key (for example `first name` and `firstName`).
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:28`; raised at `packages/gherkin/src/step-data/resolve-table.ts:240` and `:465`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM2312: Two headers read as the same key ('first name', 'firstName'); rename one, or map them with the headers option.
+```
+
+**Triggered by.**
+
+```gherkin
+| first name | firstName |
+```
+
+**Fix.** Rename one header, or map them with the `headers` option.
+
+## AM33xx: step data conversion
+
+### `AM3301` {#am3301}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM3301`). **Exit code:** 1 (the step fails).
+
+**Meaning.** A parameter type's transformer threw while converting a cell. The message names the cell.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:30`; raised at `packages/gherkin/src/step-data/resolve-table.ts:373`), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM3301: Cell 'M' in column 'size' (row 1): the {drinkSize} transformer failed: unsupported size
+```
+
+**Triggered by.**
+
+```ts
+{ name: "drinkSize", pattern: /S|M|L/, transform: () => { throw new Error("unsupported size"); } }
+```
+
+**Fix.** Fix the transformer, or the cell it cannot convert.
+
+### `AM3302` {#am3302}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM3302`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The converter of a registered table or doc-string type (`defineTableType`, a doc-string type) threw. The message names the type and, for tables, the row.
+
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:32`; raised at `packages/gherkin/src/step-data/resolve-table.ts:121`, `:140`, `:157` (tables) and `packages/gherkin/src/step-data/doc-string.ts:342` (doc strings)), when the step runs, before its handler.
+
+**Message.**
+
+```text
+AM3302: The table type 'strict' failed to convert row 1: at most 3 shots
+```
+
+**Triggered by.**
+
+```ts
+const strict = defineTableType({ name: "strict", row: () => { throw new Error("at most 3 shots"); } });
+```
+
+**Fix.** Fix the converter, or the row it rejects.
+
+## AM5xxx: assertions and test quality
+
+### `AM5001` {#am5001}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (the step fails).
+
+**Meaning.** An async assertion (`resolves`, `rejects` or `eventually`) was created but not awaited. It could not fail the step, so the step fails for it instead of passing silently.
+
+**Emitted by.** `@autometa/assertions` (the code is `UNAWAITED_ASSERTION_CODE`, `packages/assertions/src/async/tracking.ts:8`, carried by `UnawaitedAssertionError` at `:26`).
+
+**Message.**
+
+```text
+UnawaitedAssertionError: AM5001: un-awaited assertion 'eventually.toMatchObject' at src/steps/repair.steps.ts:42
+```
+
+**Triggered by.**
+
+```ts
+Then("the repair is recorded", async () => {
+  ensure(repairs.latest()).eventually.toMatchObject({ status: "done" }); // not awaited
+});
+```
+
+**Fix.** Await it: `await ensure(...).eventually.toMatchObject(...)`. See [Async assertions](./assertions.md).
+
+## Descriptive codes, in detail
+
+### `AUTOMETA_DEPRECATED_TAG_*` {#autometa_deprecated_tag}
+
+**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Planned AM code:** `AM2401`.
+
+**Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The code is `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`, once per tag per process.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/modes.ts:57`).
+
+**Message.**
+
+```text
+(node:1234) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or mark the scenario unfinished with a Pending(...) step.
+```
+
+**Triggered by.**
+
+```gherkin
+@failing
+Scenario: Checkout
+  Given a full cart
+```
+
+**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or mark the scenario with a `Pending(...)` step.
+
+### `AUTOMETA_INVALID_DURATION` {#autometa_invalid_duration}
+
+**Status:** emitted. **Severity:** error. **Planned AM code:** `AM1007`.
+
+**Meaning.** A timeout given as a string is not a duration. Accepted forms are a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts:18`, class `InvalidDurationError`, a `TypeError` with a `code` property).
+
+**Message.**
+
+```text
+Timeout "30sec" of "Given the nightly report is generated" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
+```
+
+**Triggered by.**
+
+```ts title="src/steps/reports.steps.ts"
+import { Given } from "../step-definitions";
+
+Given("the nightly report is generated", async (world) => {
+  await world.app.reports.waitForNightly();
+}, { timeout: "30sec" }); // the step fails when it runs: "30sec" is not a duration
+```
+
+Use `"30s"` (or `30_000`, or `{ duration: 30, unit: "s" }`) instead. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, with `code === "AUTOMETA_INVALID_DURATION"`.
+
+The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
+
+**Fix.** Use a unit the grammar accepts: `ms`, `s`, `m` or `h`, for example `"30s"`.
+
+### `AUTOMETA_LISTENER_FAILED` {#autometa_listener_failed}
+
+**Status:** emitted. **Severity:** warning (a Node warning, once per listener). **Planned AM code:** `AM3101`.
+
+**Meaning.** A test listener threw or rejected while handling an event. The error is isolated: the hook or test that emitted the event does not fail, the other listeners still run, and the failure is also published as an `error` event.
+
+**Emitted by.** `@autometa/events` (`packages/events/src/dispatcher.ts:24` for `LISTENER_FAILED_WARNING_CODE`, `:238` for the warning).
+
+**Message.**
+
+```text
+(node:1234) [AUTOMETA_LISTENER_FAILED] Warning: Listener testrail threw while handling "scenario.completed" in scenario "Checkout" of feature "Cart" (features/cart.feature): connect ECONNREFUSED. The error was isolated and the run continues; further errors from this listener are not warned about again. Register it with { strict: true } to fail the run instead.
+```
+
+**Triggered by.**
+
+```ts
+registerTestListener({
+  onScenarioCompleted() {
+    throw new Error("boom");
+  },
+});
+```
+
+**Fix.** Fix the listener. To make its errors fail the run, register it with `{ strict: true }`. Give it a `name` to identify it in the warning.
+
+### `AUTOMETA_SKIPPED_EVENTS_FAILED` {#autometa_skipped_events_failed}
+
+**Status:** emitted. **Severity:** warning. **Planned AM code:** `AM3102`.
+
+**Meaning.** The events of a feature in which no scenario runs could not be delivered (for example a listener's `strict` error). The feature is skipped as before; only the events are lost.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/skipped-events.ts:16` for `SKIPPED_EVENTS_FAILED_CODE`, `:56` for the warning).
+
+**Message.**
+
+```text
+(node:1234) [AUTOMETA_SKIPPED_EVENTS_FAILED] Warning: Could not deliver the events of feature "Cart" (features/cart.feature), which has no scenario that runs: boom
+```
+
+**Triggered by.** Skip every scenario of a feature (for example `--tags "@nothing"`) while a `{ strict: true }` listener throws on the feature events.
+
+**Fix.** Fix the listener that threw; the message ends with its error.
+
+### `AUTOMETA_COLLECTION_REPORT_FAILED` {#autometa_collection_report_failed}
+
+**Status:** emitted. **Severity:** warning (a Node warning). **Planned AM code:** `AM3103`.
+
+**Meaning.** The standalone runtime reports each feature while features are collected. A callback registered with `onCollected` rejected or threw. The run continues; the events of that feature may be missing.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/cli-runtime.ts:29` for `COLLECTION_REPORT_FAILED_CODE`, `:40` for the warning). The CLI exports the constant.
+
+**Message.**
+
+```text
+(node:1234) [AUTOMETA_COLLECTION_REPORT_FAILED] Warning: The report of feature "Cart" (features/cart.feature) failed while features were collected: boom. The run continues, but the events of that feature may be missing.
+```
+
+**Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
+
+**Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
+
+### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
+
+**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `TypeError`). **Planned AM code:** `AM3201`.
+
+**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts:66` and `:74`).
+
+**Message.**
+
+```text
+DTO default decorators cannot decorate static field "count". Builders only set public instance properties.
+```
+
+**Triggered by.**
+
+```ts
+class Customer {
+  @DefaultValueDecorators.value(0) static count: number; // static
+}
+```
+
+**Fix.** Decorate public instance fields only.
+
+### `AUTOMETA_DTO_DECORATOR_METADATA_MISSING` {#autometa_dto_decorator_metadata_missing}
+
+**Status:** emitted. **Severity:** error (a `DtoDecoratorError`). **Planned AM code:** `AM3202`.
+
+**Meaning.** A standard decorator ran without `context.metadata`, so the default cannot be recorded. The toolchain does not support decorator metadata.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts:82`).
+
+**Message.**
+
+```text
+DTO default decorators need decorator metadata (context.metadata) to record "name". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.
+```
+
+**Triggered by.** A standard (non-`experimentalDecorators`) decorator compiled by esbuild older than 0.21.
+
+**Fix.** Use TypeScript 5.2+, esbuild 0.21+ (Vitest 2+), or turn on `experimentalDecorators`.
+
+### An invalid tag expression {#invalid-tag-expression}
+
+**Status:** emitted, with no code of its own. **Planned AM code:** `AM1206`.
+
+**Meaning.** The expression given to `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` does not parse. Both the executor and the project model hand it to `@cucumber/tag-expressions` and let the parser's error escape unchanged, so the error has no Autometa code and the CLI exits `1`, not `2`.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/tag-filter.ts:37`) and `@autometa/project` (`packages/project/src/pure/tags.ts:24`); the message is the parser's.
+
+**Message.**
+
+```text
+Tag expression "@a @b" could not be parsed because of syntax error: Expected operator.
+Tag expression "(@a or @b" could not be parsed because of syntax error: Unmatched (.
+```
+
+Some malformed expressions (`"@a and"`, `"not"`) give only `empty stack`.
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --tags "@smoke @slow"
+```
+
+**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`.
