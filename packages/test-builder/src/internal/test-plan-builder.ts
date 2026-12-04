@@ -59,6 +59,7 @@ import {
   isScenarioOutline,
 } from "./utils";
 import { findChildScope } from "./scope-resolution";
+import { scoreStepAgainstExpression } from "./step-similarity";
 
 const FEATURE_SEGMENT_KEY = "feature";
 const RULE_SEGMENT_KEY = "rule";
@@ -712,6 +713,20 @@ export class TestPlanBuilder<World> {
       return lines.join("\n");
     }
 
+    if (suggestions.weakMatch) {
+      lines.push("", "No close matches were found.", "", "Closest step (weak match):");
+      for (const suggestion of suggestions.sameType) {
+        lines.push(`  - ${suggestion}`);
+      }
+      if (suggestions.differentType.length > 0) {
+        lines.push("  Close matches with different step type:");
+        for (const suggestion of suggestions.differentType) {
+          lines.push(`  - ${suggestion}`);
+        }
+      }
+      return lines.join("\n");
+    }
+
     lines.push("", "Some close matches were found:");
 
     if (suggestions.sameType.length > 0) {
@@ -810,138 +825,63 @@ export class TestPlanBuilder<World> {
   private resolveClosestStepDefinitionSuggestions(
     step: SimpleStep,
     definitions: readonly StepDefinition<World>[]
-  ): { sameType: string[]; differentType: string[] } {
+  ): StepResolutionIssue["suggestions"] {
     if (definitions.length === 0) {
       return { sameType: [], differentType: [] };
     }
 
     const desiredKeyword = this.tryNormalizeKeyword(step.keyword);
-    const target = this.normalizeForDistance(step.text);
 
     const candidates = definitions
-      .map((definition) => {
-        const candidateText = this.normalizeForDistance(
-          formatExpression(definition.expression)
-        );
-        const distance = this.computeEditDistance(target, candidateText);
-        const similarity = this.computeSimilarity(target, candidateText, distance);
-        return {
-          definition,
-          description: this.describeStepDefinition(definition),
-          distance,
-          similarity,
-        };
-      });
-
-    candidates.sort((a, b) => a.distance - b.distance);
+      .map((definition) => ({
+        definition,
+        description: this.describeStepDefinition(definition),
+        ...scoreStepAgainstExpression(step.text, definition.expression),
+      }))
+      .sort(
+        (a, b) =>
+          b.similarity - a.similarity ||
+          b.specificity - a.specificity ||
+          a.distance - b.distance ||
+          a.description.localeCompare(b.description)
+      );
 
     const sameType: string[] = [];
     const differentType: string[] = [];
+    let bestSameType: string | undefined;
 
     for (const candidate of candidates) {
       const isSameType =
         !desiredKeyword || candidate.definition.keyword === desiredKeyword;
 
       if (isSameType) {
+        bestSameType ??= candidate.description;
         if (
-          candidate.similarity <
-          TestPlanBuilder.SUGGESTION_MIN_SIMILARITY_SAME_TYPE
+          candidate.similarity >=
+            TestPlanBuilder.SUGGESTION_MIN_SIMILARITY_SAME_TYPE &&
+          sameType.length < TestPlanBuilder.SUGGESTION_LIMIT_PER_GROUP
         ) {
-          continue;
-        }
-        if (sameType.length < TestPlanBuilder.SUGGESTION_LIMIT_PER_GROUP) {
           sameType.push(candidate.description);
         }
         continue;
       }
 
       if (
-        candidate.similarity <
-        TestPlanBuilder.SUGGESTION_MIN_SIMILARITY_DIFFERENT_TYPE
+        candidate.similarity >=
+          TestPlanBuilder.SUGGESTION_MIN_SIMILARITY_DIFFERENT_TYPE &&
+        differentType.length < TestPlanBuilder.SUGGESTION_LIMIT_PER_GROUP
       ) {
-        continue;
-      }
-      if (differentType.length < TestPlanBuilder.SUGGESTION_LIMIT_PER_GROUP) {
         differentType.push(candidate.description);
       }
+    }
 
-      if (
-        sameType.length >= TestPlanBuilder.SUGGESTION_LIMIT_PER_GROUP &&
-        differentType.length >= TestPlanBuilder.SUGGESTION_LIMIT_PER_GROUP
-      ) {
-        break;
-      }
+    // Never leave the user empty-handed: surface the best same-keyword candidate
+    // even when it is below the similarity threshold, and say so.
+    if (sameType.length === 0 && bestSameType !== undefined) {
+      return { sameType: [bestSameType], differentType, weakMatch: true };
     }
 
     return { sameType, differentType };
-  }
-
-  private normalizeForDistance(value: string): string {
-    return value
-      .toLowerCase()
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  private computeSimilarity(a: string, b: string, distance: number): number {
-    const maxLen = Math.max(a.length, b.length);
-    if (maxLen === 0) {
-      return 1;
-    }
-    const normalized = 1 - distance / maxLen;
-    return Math.max(0, Math.min(1, normalized));
-  }
-
-  private computeEditDistance(a: string, b: string): number {
-    if (a === b) {
-      return 0;
-    }
-
-    const rows = a.length + 1;
-    const cols = b.length + 1;
-    const matrix: number[][] = Array.from({ length: rows }, () => Array<number>(cols).fill(0));
-
-    for (let i = 0; i < rows; i++) {
-      const row = matrix[i];
-      if (!row) {
-        throw new Error("Internal error: matrix row missing");
-      }
-      row[0] = i;
-    }
-
-    const row0 = matrix[0];
-    if (!row0) {
-      throw new Error("Internal error: matrix[0] missing");
-    }
-    for (let j = 0; j < cols; j++) {
-      row0[j] = j;
-    }
-
-    for (let i = 1; i < rows; i++) {
-      const row = matrix[i];
-      const prevRow = matrix[i - 1];
-      if (!row || !prevRow) {
-        throw new Error("Internal error: matrix row missing");
-      }
-
-      for (let j = 1; j < cols; j++) {
-        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-        const deletion = (prevRow[j] ?? 0) + 1;
-        const insertion = (row[j - 1] ?? 0) + 1;
-        const substitution = (prevRow[j - 1] ?? 0) + cost;
-        row[j] = Math.min(deletion, insertion, substitution);
-      }
-    }
-
-    const lastRow = matrix[rows - 1];
-    if (!lastRow) {
-      throw new Error("Internal error: last matrix row missing");
-    }
-    const result = lastRow[cols - 1];
-    if (result === undefined) {
-      throw new Error("Internal error: matrix result missing");
-    }
-    return result;
   }
 
   private tryNormalizeKeyword(keyword: string | undefined): StepKeyword | undefined {
