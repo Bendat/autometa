@@ -56,6 +56,21 @@ export function tryGetStepScope(): StepScope | undefined {
   return stepScopeStorage.getStore();
 }
 
+/** Removes any link in `error`'s cause chain that points at `target`, so `target` can wrap it. */
+function unlinkCause(error: unknown, target: unknown): void {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current instanceof Error && !seen.has(current)) {
+    seen.add(current);
+    const next = (current as { cause?: unknown }).cause;
+    if (next === target) {
+      delete (current as { cause?: unknown }).cause;
+      return;
+    }
+    current = next;
+  }
+}
+
 /** Optional step time limit for {@link runInStepScope}. */
 export interface StepScopeTimeout {
   /** Milliseconds the handler may run before the step is abandoned. */
@@ -144,6 +159,11 @@ export async function runInStepScope<T>(
       !("cause" in timeoutError) &&
       failure.error !== timeoutError
     ) {
+      // Finalizers such as soft-failure collection build their error with the step's error
+      // (here the timeout) as its cause. Cut that link before pointing the timeout at the
+      // finalizer error, or the chain would loop. The finalizer error's own message already
+      // names the timeout, so nothing is lost.
+      unlinkCause(failure.error, timeoutError);
       (timeoutError as { cause?: unknown }).cause = failure.error;
     }
     throw timeoutError;

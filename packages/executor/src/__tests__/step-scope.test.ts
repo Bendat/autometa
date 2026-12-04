@@ -173,6 +173,24 @@ describe("runInStepScope with a timeout", () => {
     expect(failure.cause).toBe(collected);
   });
 
+  it("never makes the cause chain circular when a finalizer wraps the timeout error", async () => {
+    const failure = await runInStepScope(
+      () => {
+        tryGetStepScope()?.onStepEnd((outcome) =>
+          Object.assign(new Error("2 soft failures: totals.chunks, status"), {
+            cause: outcome.error,
+          })
+        );
+        return new Promise<void>(() => undefined);
+      },
+      { milliseconds: 10, createError: timeoutError }
+    ).catch((error: unknown) => error as Error);
+    expect(failure.message).toBe("step timed out");
+    expect((failure.cause as Error).message).toContain("2 soft failures");
+    expect(() => JSON.stringify(failure)).not.toThrow();
+    expect(JSON.stringify(failure)).toContain("2 soft failures");
+  });
+
   it("counts synchronous work before the first await towards the timeout", async () => {
     const finalizer = vi.fn();
     const startedAt = Date.now();
