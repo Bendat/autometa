@@ -36,21 +36,240 @@ autometa run [options] [patterns...]
 
 ### Tag filtering
 
-Select scenarios with a [Cucumber tag expression](https://cucumber.io/docs/cucumber/api/#tag-expressions):
+Tags let you pick which scenarios run without editing feature files or config. Pass a [Cucumber tag expression](https://cucumber.io/docs/cucumber/api/#tag-expressions) with `--tags` (short form `-t`):
 
 ```bash
-autometa run --tags "@smoke and not @slow"
-autometa run -t "(@api or @contract) and not @wip"
+autometa run --tags @smoke
+autometa run -t "@orders and not @slow"
 ```
 
-The expression is resolved with this precedence (highest first):
+Quote the expression whenever it contains spaces or parentheses, so your shell passes it as one argument. If you pass `--tags` more than once, only the last value is used.
+
+#### Tag expression syntax
+
+| Expression | Selects scenarios that... |
+| --- | --- |
+| `@smoke` | have the `@smoke` tag |
+| `not @wip` | do not have `@wip` |
+| `@orders and @smoke` | have both tags |
+| `@seasonal or @cash` | have at least one of the tags |
+| `@orders and not @slow` | have `@orders` but not `@slow` |
+| `(@smoke or @loyalty) and not @payments` | combine groups with parentheses |
+
+`not` binds tightest, then `and`, then `or`. Use parentheses when in doubt. Tag names are case-sensitive: `@Smoke` and `@smoke` are different tags.
+
+#### Which tags a scenario has
+
+A scenario matches using its own tags plus every tag it inherits:
+
+- tags on the `Feature`
+- tags on the `Rule` that contains it
+- for a `Scenario Outline`, tags on the outline and on the `Examples` block that produced the row, so each `Examples` block can be selected on its own
+
+`Background` steps run with whichever scenarios are selected; a `Background` cannot be tagged.
+
+#### Worked example
+
+These feature files come from the `examples/cli-tags-dry-run` project in the repository:
+
+```gherkin title="features/orders.feature"
+@orders
+Feature: Ordering coffee
+
+  Background:
+    Given the coffee bar is open
+
+  @smoke
+  Scenario: Order a single espresso
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+
+  @slow
+  Scenario: Order a round for the whole office
+    When I order 12 flat whites
+    Then the order total is 42.00 EUR
+
+  Scenario Outline: Order a <size> latte
+    When I order 1 <size> latte
+    Then the order total is <total> EUR
+
+    @smoke
+    Examples: Everyday sizes
+      | size  | total |
+      | small | 3.00  |
+
+    @seasonal
+    Examples: Holiday sizes
+      | size  | total |
+      | giant | 5.50  |
+
+  @loyalty
+  Rule: Loyalty members get ten percent off
+
+    Scenario: A member orders an espresso
+      Given I am a loyalty member
+      When I order 1 espresso
+      Then the order total is 2.25 EUR
+
+    @smoke
+    Scenario: A member orders a medium latte
+      Given I am a loyalty member
+      When I order 1 medium latte
+      Then the order total is 3.15 EUR
+```
+
+```gherkin title="features/payments.feature"
+@payments
+Feature: Paying for coffee
+
+  Background:
+    Given the coffee bar is open
+    And I order 1 espresso
+
+  @smoke
+  Scenario: Pay by card
+    When I pay by card
+    Then the payment is accepted
+
+  @slow @cash
+  Scenario: Pay with exact cash
+    When I pay by cash
+    Then the payment is accepted
+```
+
+```gherkin title="features/menu-wip.feature"
+@wip
+Feature: Upcoming menu changes
+
+  @typo
+  Scenario: A typo in a step
+    Given the coffee bar is opne
+    When I order 1 espresso
+
+  @unknown-drink
+  Scenario: A drink the bar does not serve yet
+    Given the coffee bar is open
+    When I order 1 mocha
+
+  @ambiguous
+  Scenario: Two step files define the same tip step
+    Given the coffee bar is open
+    When I leave a 2 EUR tip
+```
+
+The project's config excludes work in progress by default:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["features"],
+      steps: ["./src/steps", "./src/step-definitions.ts"],
+    },
+    test: {
+      tagFilter: "not @wip",
+    },
+  },
+});
+```
+
+What runs for each command:
+
+| Command | Scenarios that run |
+| --- | --- |
+| `autometa run` | All 8 scenarios in `orders.feature` and `payments.feature`. The 3 `@wip` scenarios are skipped by `test.tagFilter`. |
+| `autometa run --tags @smoke` | Order a single espresso, Order a small latte (from the `@smoke` Examples), A member orders a medium latte (inside the Rule), Pay by card |
+| `autometa run -t "@orders and not @slow"` | Every scenario in `orders.feature` except "Order a round for the whole office" (5 scenarios). The feature's `@orders` tag is inherited. |
+| `autometa run --tags @loyalty` | Both scenarios in the `@loyalty` Rule |
+| `autometa run --tags "@seasonal or @cash"` | Order a giant latte (from the `@seasonal` Examples), Pay with exact cash |
+| `autometa run --tags "(@smoke or @loyalty) and not @payments"` | Order a single espresso, Order a small latte, A member orders an espresso, A member orders a medium latte |
+| `autometa run --tags "not @wip and not @slow"` | The 6 scenarios that are neither `@wip` nor `@slow` |
+| `autometa run --tags @smoke features/payments.feature` | Pay by card (tags and file patterns both apply) |
+| `autometa run --tags @wip` | The 3 `@wip` scenarios: `--tags` replaces `test.tagFilter`, so `not @wip` no longer applies |
+
+Scenarios that do not match are reported as skipped. They are never started, so no hook or step runs for them. In the standalone runtime the summary line shows the counts:
+
+```text
+autometa run --standalone --tags @smoke
+...
+Environment: default | Total: 11 | Passed: 4 | Skipped: 7 | Duration: 9 ms
+```
+
+Under Vitest the same run reports `Tests  4 passed | 7 skipped (11)`.
+
+#### How runtime tags combine with config tags
+
+A runtime expression **replaces** `test.tagFilter`; the two are not combined. If you want to keep the config's exclusion, repeat it in your expression:
+
+```bash
+# config has tagFilter: "not @wip"
+autometa run --tags @smoke                  # @smoke scenarios, including any @smoke @wip ones
+autometa run --tags "@smoke and not @wip"   # @smoke scenarios, still excluding @wip
+```
+
+The tag expression is resolved with this precedence (highest first). The first non-blank value wins and the rest are ignored:
 
 1. `--tags` / `-t`
 2. `AUTOMETA_TAGS` environment variable
 3. `CUCUMBER_FILTER_TAGS` environment variable (accepted for parity with v0 and other Cucumber tooling)
-4. `test.tagFilter` from `autometa.config.ts`
+4. `test.tagFilter` from `autometa.config.ts` (including any environment-specific override selected with `-e`)
 
-Blank values are ignored. The override is applied where the configuration is resolved (`@autometa/config`), so it works the same in the standalone runtime and in the Vitest, Jest and Playwright integrations. The CLI forwards `--tags` to the spawned native runner as `AUTOMETA_TAGS`; you can also set the environment variable yourself and invoke `vitest`, `jest` or `playwright` directly. Scenarios that do not match are skipped.
+```bash
+CUCUMBER_FILTER_TAGS=@slow autometa run                          # @slow
+AUTOMETA_TAGS=@payments CUCUMBER_FILTER_TAGS=@slow autometa run  # @payments (AUTOMETA_TAGS wins)
+AUTOMETA_TAGS=@payments autometa run --tags @loyalty             # @loyalty (--tags wins)
+AUTOMETA_TAGS="   " CUCUMBER_FILTER_TAGS=@slow autometa run      # @slow (blank values are ignored)
+```
+
+`test.tagFilter` in config must start with `@` or `not @` (the config schema rejects anything else). Runtime overrides skip that check, so they accept any valid expression, including ones that start with a parenthesis.
+
+An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts. The command exits with code 1 and prints the parser error from `@cucumber/tag-expressions` (for example `Error: empty stack`).
+
+#### Combining tags with other options
+
+`--tags` works alongside every other selector. Each one narrows the run further:
+
+```bash
+autometa run --tags @smoke "features/payments/**/*.feature"   # file patterns
+autometa run -e staging --tags "@smoke and not @slow"         # a named environment
+autometa run -g backoffice -m reports --tags @regression      # groups and modules
+autometa run --dry-run --tags @wip                            # dry-run only the matching scenarios
+```
+
+#### Tags in CI and package scripts
+
+Because the environment variables are honoured everywhere, a CI job can choose the tags without changing the command:
+
+```yaml title=".github/workflows/smoke.yaml"
+- name: Smoke tests
+  run: pnpm autometa run
+  env:
+    AUTOMETA_TAGS: "@smoke and not @wip"
+```
+
+```json title="package.json"
+{
+  "scripts": {
+    "test:smoke": "autometa run --tags \"@smoke and not @wip\"",
+    "test:regression": "autometa run --tags \"not @wip and not @flaky\""
+  }
+}
+```
+
+#### Native runners (Vitest, Jest, Playwright)
+
+The override is applied where the configuration is resolved (`@autometa/config`), so it behaves the same in the standalone runtime and in the Vitest, Jest and Playwright integrations. When the CLI delegates to a native runner it forwards `--tags` to the spawned process as `AUTOMETA_TAGS`, replacing any `AUTOMETA_TAGS` already set in your shell.
+
+You can also skip the CLI and set the variable yourself:
+
+```bash
+AUTOMETA_TAGS=@smoke pnpm vitest run
+AUTOMETA_TAGS="@api and not @slow" pnpm jest
+CUCUMBER_FILTER_TAGS=@smoke pnpm playwright test
+```
 
 :::note
 When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `AUTOMETA_DRY_RUN`, so changing them does not reuse stale compiled features.
@@ -58,15 +277,126 @@ When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_F
 
 ### Dry run
 
-`autometa run --dry-run` loads your configuration, steps, parameter types and features exactly like a normal run, then resolves every step of every scenario (respecting the tag filter) **without invoking any step handler, hook or lifecycle event**. No worlds are created and no application code runs.
+`autometa run --dry-run` checks that every step in your features has exactly one matching step definition, **without running anything**. Use it to catch typos, missing step definitions and conflicting definitions in seconds, for example as the first job in a CI pipeline or before you hand a feature file to someone else.
 
-- Steps with no matching definition are reported as `Undefined step at features/login.feature:12:5`, with the closest registered expressions ("Did you mean").
-- Steps matched by more than one definition are reported as `Ambiguous step ...`, listing every candidate and where it is defined.
-- The exit code is non-zero when any undefined or ambiguous step is found.
+```bash
+autometa run --dry-run
+autometa run --dry-run --tags @wip          # only check the scenarios you are working on
+autometa run --dry-run "features/payments/**/*.feature"
+```
 
-It works with the standalone runtime and with the Vitest, Jest and Playwright integrations. For native runners the CLI sets `AUTOMETA_DRY_RUN=1` for the spawned process; the executor reads it when registering scenarios. Because resolution happens inside the runner, a dry run still starts the runner (it just never executes scenarios). In the standalone summary, scenarios that resolve cleanly are counted as pending with the reason "dry run".
+#### What a dry run does
 
-The normal runtime "No step definition matched" error also lists the closest registered expressions.
+It loads your configuration, step definition files, custom parameter types and feature files exactly like a normal run. Then, for each selected scenario (after the tag filter and file patterns are applied), it matches every step's text, including `Background` steps and each `Examples` row of an outline, against the registered step expressions.
+
+It does **not**:
+
+- call any step handler
+- run any hook (`BeforeFeature`, `BeforeRule`, `BeforeScenarioOutline`, `BeforeScenario`, `BeforeStep` or their `After...` counterparts)
+- create worlds or resolve injected services
+- emit lifecycle events, so event listeners and reporters built on events see nothing
+- call parameter type `transform` functions. Only the pattern has to match, so a transform that throws is only caught by a real run.
+
+Because nothing runs, a dry run is safe against any environment: no browser opens, no HTTP request is sent, no data is written.
+
+#### What it reports
+
+Each problem is reported against the step, with `file:line:column` pointing into the feature file:
+
+- **Undefined step**: no step definition matches the text. The closest registered expressions are listed under "Did you mean" (or "Close matches with a different step type" when the nearest match uses another keyword).
+- **Ambiguous step**: more than one step definition matches the text. Every candidate is listed with the file and line where it is defined.
+
+A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run` (standalone runtime).
+
+:::info
+Ambiguity is only reported by dry runs. A normal run uses the first matching definition, so ambiguous steps can go unnoticed until you run `--dry-run`.
+:::
+
+#### Sample output
+
+Running the [worked example](#worked-example) with `autometa run --standalone --dry-run --tags @wip` (stack frames removed):
+
+```text
+Feature: Upcoming menu changes
+  ✗ Scenario: A typo in a step (2 ms)
+    DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'A typo in a step':
+
+    Undefined step at features/menu-wip.feature:8:5
+      Given the coffee bar is opne
+      Did you mean:
+        - Given the coffee bar is open
+  ✗ Scenario: A drink the bar does not serve yet (0.47 ms)
+    DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'A drink the bar does not serve yet':
+
+    Undefined step at features/menu-wip.feature:14:5
+      When I order 1 mocha
+  ✗ Scenario: Two step files define the same tip step (1 ms)
+    DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'Two step files define the same tip step':
+
+    Ambiguous step at features/menu-wip.feature:19:5
+      When I leave a 2 EUR tip
+      Matched by:
+        - When I leave a {float} EUR tip (...)
+        - When I leave a {int} EUR tip (...)
+...
+Environment: default | Total: 11 | Failed: 3 | Pending: 8 | Duration: 5 ms
+```
+
+What each problem means:
+
+- `Given the coffee bar is opne` is a typo of a defined step, so the defined step is suggested.
+- `When I order 1 mocha` is undefined because the definition `I order {int} {drink}(s)` uses a custom `drink` parameter type whose pattern only accepts `espresso|flat white|latte`. Custom parameter types are part of matching, so this is caught without running the step.
+- `When I leave a 2 EUR tip` matches both `I leave a {int} EUR tip` and `I leave a {float} EUR tip`, because `{float}` also matches whole numbers.
+
+The same run through Vitest (`autometa run --dry-run --tags @wip`) shows each failure in Vitest's format, with the step file and line for each ambiguous candidate:
+
+```text
+ FAIL  features/menu-wip.feature > Upcoming menu changes > Upcoming menu changes > Two step files define the same tip step
+DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'Two step files define the same tip step':
+
+Ambiguous step at features/menu-wip.feature:19:5
+  When I leave a 2 EUR tip
+  Matched by:
+    - When I leave a {float} EUR tip (/path/to/project/src/steps/legacy-tips.steps.ts:5)
+    - When I leave a {int} EUR tip (/path/to/project/src/steps/tips.steps.ts:5)
+
+ Test Files  1 failed | 2 skipped (3)
+      Tests  3 failed | 8 skipped (11)
+```
+
+A clean dry run of the same project (`autometa run --dry-run`, with the config's `not @wip` filter) reports `Tests  8 passed | 3 skipped (11)` under Vitest, or `Total: 11 | Pending: 11` in the standalone runtime.
+
+#### Exit code
+
+| Result | Exit code |
+| --- | --- |
+| Every selected step resolves to exactly one definition | `0` |
+| At least one undefined or ambiguous step | `1` |
+
+The exit code is the same for the standalone runtime and the native runners, so a CI step fails as soon as a feature file references a step that does not exist:
+
+```yaml title=".github/workflows/ci.yaml"
+- name: Check every step is defined
+  run: pnpm autometa run --dry-run
+```
+
+#### Dry runs with native runners
+
+The dry run works with the standalone runtime and with the Vitest, Jest and Playwright integrations. For native runners the CLI sets `AUTOMETA_DRY_RUN=1` for the spawned process, and the executor reads it when it registers scenarios. The runner still starts and collects your feature files, but it never executes a scenario.
+
+To dry-run without the CLI, set the variable yourself (any value except `0`, `false`, `no`, `off` or an empty string turns it on):
+
+```bash
+AUTOMETA_DRY_RUN=1 pnpm vitest run
+AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run
+```
+
+#### Known limitations
+
+- In the standalone runtime, ambiguous-step candidates list the right expressions, but their location points at Autometa's own registration code rather than your step file, because standalone runs load a compiled bundle of the steps. Under Vitest the step file and line are shown, as in the sample above.
+- In the standalone runtime, scenarios excluded by the tag filter are also listed as pending with the reason `dry run`, even though they were not checked. Use the `Failed` count, or the exit code, to see whether problems were found.
+
+The normal runtime "No step definition matched" error also lists the closest registered expressions, so an undefined step found during a real run gets the same suggestions.
 
 ### Groups & Modules
 
@@ -181,3 +511,15 @@ You can override via environment variables:
 
 - `AUTOMETA_CACHE_DIR` – absolute or relative path to use as the cache dir
 - `AUTOMETA_HOME` – base directory; the CLI writes a `cache/` subfolder under it
+
+### Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `AUTOMETA_TAGS` | Tag expression that overrides `test.tagFilter`. `--tags` takes precedence over it. See [Tag filtering](#tag-filtering). |
+| `CUCUMBER_FILTER_TAGS` | Same as `AUTOMETA_TAGS`, at lower precedence. Kept for parity with v0 and other Cucumber tooling. |
+| `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
+| `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules. See [Cache directory configuration](#cache-directory-configuration). |
+| `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
+
+All of them work with the standalone runtime and when you invoke Vitest, Jest or Playwright directly.
