@@ -70,6 +70,7 @@ function createHost(options: Partial<HostOptions> = {}) {
     focusRequiresRunnableTest: false,
     ...options,
   };
+  const collectedSources: unknown[] = [];
   const collectedCallbacks: Array<(info: { focused: boolean }) => void | Promise<void>> = [];
   const root: HostSuite = {
     title: "(file)",
@@ -129,7 +130,15 @@ function createHost(options: Partial<HostOptions> = {}) {
     afterEach: () => undefined,
     currentTestName: () => undefined,
     ...(settings.collected
-      ? { onCollected: (callback: (info: { focused: boolean }) => void | Promise<void>) => void collectedCallbacks.push(callback) }
+      ? {
+          onCollected: (
+            callback: (info: { focused: boolean }) => void | Promise<void>,
+            source?: { feature: string; uri?: string }
+          ) => {
+            collectedCallbacks.push(callback);
+            collectedSources.push(source);
+          },
+        }
       : {}),
     ...(settings.focusRequiresRunnableTest ? { focusRequiresRunnableTest: true } : {}),
     ...(settings.reportsSkippedFeatures !== undefined
@@ -213,6 +222,8 @@ function createHost(options: Partial<HostOptions> = {}) {
     errors,
     /** Titles of the tests the host ran, in order. */
     ran: () => [...ranTitles],
+    /** The feature each `onCollected` callback said it reports. */
+    collectedSources: () => [...collectedSources],
     /** What a runtime that waits for collection does before it runs anything. Only once. */
     collected: flushCollected,
     /** Run everything the host would run, in order. */
@@ -1281,6 +1292,33 @@ Feature: Plain
         "scenario.completed:B is excluded",
         "feature.completed:Plain",
       ]);
+    });
+
+    it("names the feature in the callbacks it registers, for a runtime to report a failure with", async () => {
+      const waiting = await setup(
+        `
+Feature: Plain
+  Scenario: A runs normally
+    Given a step
+
+  @wip
+  Scenario: B is excluded
+    Given a step
+`,
+        { tagFilter: "not @wip", host: { collected: true } }
+      );
+      const nothingRuns = await setup(
+        `
+Feature: Parked
+  @wip
+  Scenario: one
+    Given a step
+`,
+        { tagFilter: "not @wip", host: { collected: true } }
+      );
+
+      expect(waiting.collectedSources()).toEqual([{ feature: "Plain" }]);
+      expect(nothingRuns.collectedSources()).toEqual([{ feature: "Parked" }]);
     });
 
     it("waits for nothing when no feature is focused", async () => {

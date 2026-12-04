@@ -20,6 +20,14 @@ export type TestFn = {
   pending?: (title: string, reason?: string) => void;
 };
 
+/** The feature an `onCollected` callback works for. */
+export interface CollectionSource {
+  /** The feature's name. */
+  readonly feature: string;
+  /** The feature file, when known. */
+  readonly uri?: string;
+}
+
 export interface ExecutorRuntime {
   suite: SuiteFn;
   test: TestFn;
@@ -38,10 +46,12 @@ export interface ExecutorRuntime {
    * they were registered), each awaited before the next. `focused` says whether anything
    * registered is focused (`.only`), in which case the runtime skips every test that is not.
    * The executor uses it to report a feature where nothing runs, and a feature that focus in
-   * another feature skips entirely.
+   * another feature skips entirely. `source` names the feature the callback reports, so a
+   * runtime that has to give up on a callback that throws can say which feature it was.
    */
   onCollected?(
-    callback: (info: { readonly focused: boolean }) => void | Promise<void>
+    callback: (info: { readonly focused: boolean }) => void | Promise<void>,
+    source?: CollectionSource
   ): void;
   /**
    * Whether this process should report a feature none of whose scenarios run while

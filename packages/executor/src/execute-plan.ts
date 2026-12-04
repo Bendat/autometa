@@ -384,14 +384,18 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
       // something in another feature is focused: the runtime then skips this feature's scenarios
       // too, so none of them can report their skipped neighbours, and the feature is reported
       // as one where nothing runs.
+      const source = {
+        feature: featureRef.name,
+        ...(featureRef.uri ? { uri: featureRef.uri } : {}),
+      };
       if (!skips.hasRunnable) {
-        runtime.onCollected(() => skips.reportWholeFeature());
+        runtime.onCollected(() => skips.reportWholeFeature(), source);
       } else if (!skips.hasFocusedScenario) {
         runtime.onCollected(async ({ focused }) => {
           if (focused) {
             await skips.reportWholeFeature();
           }
-        });
+        }, source);
       }
     } else if (!skips.hasRunnable) {
       skips.emitWholeFeature();

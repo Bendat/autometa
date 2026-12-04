@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createCliRuntime } from "./cli-runtime";
+import { COLLECTION_REPORT_FAILED_CODE, createCliRuntime } from "./cli-runtime";
 
 describe("createCliRuntime suite hooks", () => {
   it("runs beforeAll and afterAll around the tests of the suite, not at registration", async () => {
@@ -176,17 +176,54 @@ describe("createCliRuntime onCollected", () => {
   });
 
   it("does not fail the run when a callback rejects, and still runs the later ones", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     const calls: string[] = [];
     const { runtime, execute } = createCliRuntime({ reporters: [] });
-    runtime.onCollected?.(() => Promise.reject(new Error("listener failed")));
+    runtime.onCollected?.(() => Promise.reject(new Error("listener failed")), {
+      feature: "Checkout",
+      uri: "features/checkout.feature",
+    });
     runtime.onCollected?.(() => void calls.push("second"));
 
     const summary = await execute();
 
     expect(summary.success).toBe(true);
     expect(calls).toEqual(["second"]);
-    expect(warn.mock.calls[0]?.[0]).toContain("listener failed");
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message, options] = warn.mock.calls[0] as [string, { code: string }];
+    expect(options.code).toBe(COLLECTION_REPORT_FAILED_CODE);
+    expect(options.code).toBe("AUTOMETA_COLLECTION_REPORT_FAILED");
+    expect(message).toContain('feature "Checkout" (features/checkout.feature)');
+    expect(message).toContain("listener failed");
     warn.mockRestore();
+  });
+
+  it("names the feature without a file, and says nothing about one when the source is unknown", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    runtime.onCollected?.(() => Promise.reject(new Error("one")), { feature: "No file" });
+    runtime.onCollected?.(() => Promise.reject("two"));
+
+    await execute();
+
+    const messages = warn.mock.calls.map(([message]) => message as string);
+    expect(messages[0]).toContain('of feature "No file" failed');
+    expect(messages[0]).not.toContain("(");
+    expect(messages[1]).toMatch(/^The report failed while features were collected: two\./);
+    warn.mockRestore();
+  });
+
+  it("falls back to console.warn with the code when process.emitWarning is unavailable", async () => {
+    vi.spyOn(process, "emitWarning", "get").mockReturnValue(
+      undefined as unknown as typeof process.emitWarning
+    );
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    runtime.onCollected?.(() => Promise.reject(new Error("boom")), { feature: "F" });
+
+    await execute();
+
+    expect(consoleWarn.mock.calls[0]?.[0]).toMatch(/^AUTOMETA_COLLECTION_REPORT_FAILED: /);
+    vi.restoreAllMocks();
   });
 });

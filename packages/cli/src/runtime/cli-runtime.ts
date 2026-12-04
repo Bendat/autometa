@@ -1,6 +1,7 @@
 import "source-map-support/register.js";
 
 import type {
+  CollectionSource,
   ExecutorRuntime,
   HookHandler,
   HookLogListener,
@@ -20,6 +21,27 @@ import {
 } from "../utils/reporter";
 
 export type { RuntimeSummary, ScenarioReport } from "./types";
+
+/**
+ * Stable code of the warning emitted when a callback that reports a feature while features are
+ * collected throws. The run continues, so the warning is the only sign of the failure.
+ */
+export const COLLECTION_REPORT_FAILED_CODE = "AUTOMETA_COLLECTION_REPORT_FAILED";
+
+function warnCollectionReportFailed(source: CollectionSource | undefined, error: unknown): void {
+  const where = source
+    ? ` of feature "${source.feature}"${source.uri ? ` (${source.uri})` : ""}`
+    : "";
+  const message =
+    `The report${where} failed while features were collected: ` +
+    `${error instanceof Error ? error.message : String(error)}. ` +
+    `The run continues, but the events of that feature may be missing.`;
+  if (typeof process !== "undefined" && typeof process.emitWarning === "function") {
+    process.emitWarning(message, { code: COLLECTION_REPORT_FAILED_CODE });
+    return;
+  }
+  console.warn(`${COLLECTION_REPORT_FAILED_CODE}: ${message}`);
+}
 
 type Clock = {
   now(): number;
@@ -94,9 +116,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     beforeAll: [],
     afterAll: [],
   };
-  const collectedCallbacks: Array<
-    (info: { readonly focused: boolean }) => void | Promise<void>
-  > = [];
+  const collectedCallbacks: Array<{
+    readonly callback: (info: { readonly focused: boolean }) => void | Promise<void>;
+    readonly source: CollectionSource | undefined;
+  }> = [];
   let currentSuite = root;
   let hasFocusedBlock = false;
   let currentTestName: string | undefined;
@@ -341,8 +364,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       invokeHook(handler);
     },
     currentTestName: () => currentTestName,
-    onCollected(callback): void {
-      collectedCallbacks.push(callback);
+    onCollected(callback, source): void {
+      collectedCallbacks.push({ callback, source });
     },
   };
 
@@ -374,13 +397,11 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     // focus skips entirely. They run one at a time, in registration order, each awaited before
     // the next, so the order of those events does not depend on timing. A callback that throws
     // must not fail the run.
-    for (const callback of collectedCallbacks) {
+    for (const { callback, source } of collectedCallbacks) {
       try {
         await callback({ focused: hasFocusedBlock });
       } catch (error) {
-        console.warn(
-          `A callback failed while features were collected: ${error instanceof Error ? error.message : String(error)}`
-        );
+        warnCollectionReportFailed(source, error);
       }
     }
 
