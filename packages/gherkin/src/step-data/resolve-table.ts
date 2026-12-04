@@ -442,7 +442,7 @@ function readRowSchema(
       )}; rename one, or map them with the headers option.`
     );
   }
-  const keys = [...keyOf];
+  const headerKeys = [...keyOf];
   const rows: Record<string, unknown>[] = [];
   const texts: Record<string, string>[] = [];
   const problems: StepDataError[] = [];
@@ -478,6 +478,16 @@ function readRowSchema(
       `${problems.length} rows do not match the row schema (row 0 is the header):`
     );
   }
+  // A schema may add or rename properties, so the columns are what it produced: the keys of the
+  // transformed rows, in first-seen order. A table with no rows has no output to look at, so it
+  // keeps the header keys.
+  const outputKeys = new Set<string>();
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      outputKeys.add(key);
+    }
+  }
+  const keys = rows.length === 0 ? headerKeys : [...outputKeys];
   return { keys, rows, texts };
 }
 
@@ -527,7 +537,10 @@ function typedTable(
     const rowOfKey = new Map<string, number>();
     const entries: [string, unknown][] = [];
     data.rows.forEach((row, offset) => {
-      const key = (data.texts[offset] as Record<string, string>)[keyColumn] as string;
+      // The text of the cell when the column is a header; a column a schema made up has no
+      // cell, so its key is the produced value as text.
+      const text = (data.texts[offset] as Record<string, string>)[keyColumn];
+      const key = text ?? String(row[keyColumn]);
       const seen = rowOfKey.get(key);
       if (seen !== undefined) {
         throw new RangeError(

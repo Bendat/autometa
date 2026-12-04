@@ -292,6 +292,31 @@ describe("tableOf.schema (DT7)", () => {
     expect(seen).toEqual([{ name: "a", reportsTo: "b", qty: "c" }]);
   });
 
+  it("reads columns from the schema's output when it renames or adds properties", async () => {
+    const Renaming = schemaOf((value) => {
+      const row = value as { item: string; qty: string };
+      return { item: row.item, count: Number(row.qty), label: `${row.qty}x ${row.item}` };
+    });
+    const table = (await read(tableOf.schema(Renaming), [
+      ["item", "qty"],
+      ["Latte", "2"],
+      ["Mocha", "1"],
+    ])) as unknown as {
+      column(key: string): unknown;
+      hashesBy(key: string): unknown;
+    };
+    expect(table.column("count")).toEqual([2, 1]);
+    expect(table.column("label")).toEqual(["2x Latte", "1x Mocha"]);
+    // a property the schema kept is a column too
+    expect(table.column("item")).toEqual(["Latte", "Mocha"]);
+    expect(table.hashesBy("count")).toEqual({
+      "2": { item: "Latte", count: 2, label: "2x Latte" },
+      "1": { item: "Mocha", count: 1, label: "1x Mocha" },
+    });
+    // "qty" was only an input header: the schema did not produce it
+    expect(() => table.hashesBy("qty")).toThrow(/no column "qty"\. Its columns are: "item", "count", "label"/);
+  });
+
   it("rejects an asynchronous schema", async () => {
     const error = await failureOf(
       read(tableOf.schema(schemaOf((value) => value, { async: true })), [["drink"], ["Latte"]])
