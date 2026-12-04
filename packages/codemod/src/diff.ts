@@ -8,5 +8,7 @@ export function unifiedDiff(path: string, before: string, after: string): string
   });
   // Drop the "Index:" and "=====" preamble; keep from the "---" line.
   const start = patch.indexOf("--- ");
-  return start === -1 ? patch : patch.slice(start);
+  const body = start === -1 ? patch : patch.slice(start);
+  // The library pads the file headers with a tab when no timestamp is given.
+  return body.replace(/^((?:---|\+\+\+) .*?)\t(?=\n)/gm, "$1");
 }
