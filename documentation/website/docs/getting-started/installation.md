@@ -7,7 +7,7 @@ import TabItem from '@theme/TabItem';
 
 # Installation
 
-Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` share version numbers, so a single install command keeps the coordinator, runner, executors, builder, and assertion libraries in sync.
+Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` are versioned independently (for example `@autometa/core@1.0.0-rc.5` alongside `@autometa/cli@1.0.0-rc.7`), so install them through the same dist-tag to keep the coordinator, runner, executors, builder, and assertion libraries in sync. See [Release candidates, peer dependencies and module formats](#release-candidates-peer-dependencies-and-module-formats).
 
 ## Core packages
 
@@ -293,3 +293,98 @@ ensure.not.response.toHaveStatus(500);
 ```
 
 Plugins let you attach domain helpers (API verifiers, database checks, schema matchers) directly to the assertion chain. Because the factory is world-aware, your facets transparently access shared context without leaking globals.
+
+## Release candidates, peer dependencies and module formats
+
+### Installing the release candidate (`rc` dist-tag)
+
+v1 is currently published as release candidates (`1.0.0-rc.N`, and `2.0.0-rc.N` for `@autometa/http`). Every
+release candidate is published under the `rc` dist-tag, and publishing a release candidate never moves `latest`.
+Install with `@rc` to get the newest release candidate of each package:
+
+```bash
+pnpm add @autometa/core@rc
+pnpm add -D @autometa/cli@rc
+
+# runner integration, for example Vitest
+pnpm add @autometa/vitest-executor@rc @autometa/vitest-plugins@rc
+```
+
+```bash
+npm install @autometa/core@rc && npm install -D @autometa/cli@rc
+yarn add @autometa/core@rc && yarn add -D @autometa/cli@rc
+```
+
+Because packages are versioned independently, use the tag rather than one version number for every package. To see
+what a tag currently points at:
+
+```bash
+npm view @autometa/core dist-tags
+# { rc: '1.0.0-rc.5', latest: '1.0.0-rc.5' }
+```
+
+`latest` is not updated by release candidates, so a plain `pnpm add @autometa/core` can install an older release
+candidate than `@rc`. Upgrade with the tag too: `pnpm up "@autometa/*@rc"`.
+
+### Vitest peer dependencies
+
+`@autometa/vitest-plugins` and `@autometa/vitest-executor` use the Vitest (and, for the plugin, Vite) installed in
+your project, through peer dependencies. From the release candidates published after `@autometa/vitest-plugins@1.0.0-rc.5`
+and `@autometa/vitest-executor@1.0.0-rc.4` the ranges are:
+
+| Package | Peer dependency | Supported range |
+| --- | --- | --- |
+| `@autometa/vitest-plugins` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
+| `@autometa/vitest-plugins` | `vite` | `^5.0.0 \|\| ^6.0.0` |
+| `@autometa/vitest-plugins` | `@autometa/runner`, `@autometa/gherkin`, `@autometa/vitest-executor` | the exact versions released with it |
+| `@autometa/vitest-executor` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
+
+`@autometa/vitest-plugins@1.0.0-rc.5` and earlier declare `vitest ^1.0.0` and `vite ^5.0.0` only, and
+`@autometa/vitest-executor@1.0.0-rc.4` and earlier declare no `vitest` peer, so with those versions a newer Vitest
+installs with a peer warning.
+
+Vitest 1.4, 2.1 and 3.2, with Vite 5 and 6, have been verified. Vite 7 is not supported yet. Vitest installs a
+compatible Vite itself, so you normally only add `vitest`:
+
+```bash
+pnpm add -D vitest@^3
+pnpm add @autometa/vitest-executor@rc @autometa/vitest-plugins@rc
+```
+
+npm (7+) and pnpm (8+, with the default `auto-install-peers`) install missing peers for you. If your package manager
+reports an unmet peer for `@autometa/runner` or `@autometa/gherkin`, add them with the same tag
+(`pnpm add @autometa/runner@rc @autometa/gherkin@rc`). An unmet `vitest` or `vite` peer warning means your Vitest
+or Vite major is outside the ranges above.
+
+### ES modules and CommonJS
+
+Autometa packages are ES modules (`"type": "module"`) that also ship a CommonJS build, selected through the
+`exports` conditions:
+
+```ts
+// ESM: TypeScript with "module": "ESNext"/"NodeNext", .mjs files, or "type": "module" projects
+import { CucumberRunner } from "@autometa/core/runner";
+import { defineConfig } from "@autometa/core/config";
+```
+
+```js
+// CommonJS: .cjs files such as jest.config.cjs, or projects without "type": "module"
+const { CucumberRunner } = require("@autometa/core/runner");
+```
+
+Things to know:
+
+- The entry points load in plain Node, without a bundler or a Vitest `deps.inline` / `server.deps.inline`
+  workaround. Every subpath (`@autometa/core/runner`, `@autometa/core/config`, ...) of every package is loaded with
+  both `import()` and `require()` in CI before release.
+- `require()` resolves to the CommonJS build, so it also works on Node versions that cannot `require()` an ES module
+  (before Node 20.19 / 22.12).
+- Import from the package name and its documented subpaths (`@autometa/core/runner`), not from files inside `dist/`.
+- Release candidates up to `@autometa/core@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
+  errors such as
+  `Named export 'isValidDate' not found` (`@autometa/datetime`),
+  `does not provide an export named 'ExecuteFeatureOptions'` (`@autometa/core`),
+  `ERR_MODULE_NOT_FOUND` for `source-map-support/register` (`@autometa/cli`), or
+  `module is not defined in ES module scope` when requiring `@autometa/types` or `@autometa/overloaded`. If you see
+  one of these, upgrade to a later release candidate with `@rc` and remove any inlining workaround you added for it.
+
