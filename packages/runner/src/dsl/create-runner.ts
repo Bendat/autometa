@@ -25,6 +25,21 @@ import type {
 	ParameterType,
 	ParameterTypeRegistry,
 } from "@cucumber/cucumber-expressions";
+import {
+	docStringOf,
+	createTableOfFor,
+	type AnyDocStringSpec,
+	type AnyTableSpec,
+	type ConvertedDocString,
+	type ConvertedTable,
+	type DocString,
+	type DocStringOf,
+	type DocStringSpec,
+	type NoValue,
+	type TableOf,
+	type TableSpec,
+	type TypedTable,
+} from "@autometa/gherkin";
 
 import {
 	createStepRuntime,
@@ -66,10 +81,95 @@ type StepExpressionArguments<
 	WithDefaultCucumberExpressionTypes<ExpressionTypes>
 >;
 
+/** What the world's `table` is when a step declares `{ table: spec }`. */
+export type StepTable<Spec> = Spec extends TableSpec<infer Row, infer Value, infer Optional>
+	? WithMissing<
+			[Value] extends [NoValue] ? TypedTable<Row> : ConvertedTable<Row, Value>,
+			Optional
+		>
+	: never;
+
+type WithMissing<Member, Optional> = Optional extends true ? Member | undefined : Member;
+
+/** What the world's `docString` is when a step declares `{ docString: spec }`. */
+export type StepDocString<Spec> = Spec extends DocStringSpec<infer Value, infer Optional>
+	? WithMissing<[Value] extends [NoValue] ? DocString : ConvertedDocString<Value>, Optional>
+	: never;
+
+/**
+ * The members a step's `table` and `docString` options add to its world: `table` is typed by the
+ * `tableOf(...)` spec (or registered type), `docString` by the `docStringOf(...)` spec.
+ */
+export type StepDataOf<Options> = (Options extends { readonly table: infer Spec }
+	? { readonly table: StepTable<Spec> }
+	: unknown) &
+	(Options extends { readonly docString: infer Spec }
+		? { readonly docString: StepDocString<Spec> }
+		: unknown);
+
+/** A step's world, with the table and doc string its options declare. */
+export type WorldWithStepData<World, Options> = World & StepDataOf<Options>;
+
+/** The step options that do not declare data. */
+export type PlainStepOptions = Omit<StepOptions, "table" | "transpose" | "docString">;
+
+/**
+ * Step options that declare a table, a doc string or both. `transpose` reads the table
+ * transposed first, and needs a `table`.
+ */
+interface TableStepOptions {
+	readonly table: AnyTableSpec;
+	readonly transpose?: boolean;
+	readonly docString?: AnyDocStringSpec;
+}
+
+interface DocStringStepOptions {
+	readonly docString: AnyDocStringSpec;
+	readonly table?: AnyTableSpec;
+	readonly transpose?: never;
+}
+
+export type DataStepOptions = PlainStepOptions & (TableStepOptions | DocStringStepOptions);
+
 export interface RunnerStepDsl<
 	World,
 	ExpressionTypes extends CucumberExpressionTypeMap
 > {
+	/**
+	 * Declare the step's table and/or doc string in its options. `world.table` and
+	 * `world.docString` are then typed, and read from the feature before the handler runs:
+	 *
+	 * ```ts
+	 * When(
+	 *   "I place these orders",
+	 *   (world) => world.table.hashes(), // { drink: string; shots: number }[]
+	 *   { table: tableOf({ drink: "string", shots: "int" }) }
+	 * );
+	 * ```
+	 */
+	<Expression extends StepExpression, Options extends DataStepOptions>(
+		expression: Expression,
+		handler: StepHandlerWithOptionalThis<
+			WorldWithStepData<World, Options>,
+			[
+				...StepExpressionArguments<Expression, ExpressionTypes>,
+				WorldWithStepData<World, Options>
+			]
+		>,
+		options: Options
+	): StepDefinition<World>;
+	<Expression extends StepExpression, Options extends DataStepOptions>(
+		expression: Expression,
+		handler: StepHandlerWithOptionalThis<
+			WorldWithStepData<World, Options>,
+			[
+				...StepExpressionArguments<Expression, ExpressionTypes>,
+				StepRuntimeHelpers,
+				WorldWithStepData<World, Options>
+			]
+		>,
+		options: Options
+	): StepDefinition<World>;
 	<Expression extends StepExpression>(
 		expression: Expression,
 		handler: StepHandlerWithOptionalThis<
@@ -79,7 +179,7 @@ export interface RunnerStepDsl<
 				World
 			]
 		>,
-		options?: StepOptions
+		options?: PlainStepOptions
 	): StepDefinition<World>;
 	<Expression extends StepExpression>(
 		expression: Expression,
@@ -91,7 +191,7 @@ export interface RunnerStepDsl<
 				World
 			]
 		>,
-		options?: StepOptions
+		options?: PlainStepOptions
 	): StepDefinition<World>;
 	skip: RunnerStepDsl<World, ExpressionTypes>;
 	only: RunnerStepDsl<World, ExpressionTypes>;
@@ -281,6 +381,18 @@ export interface RunnerDsl<
 	readonly then: RunnerStepDsl<World, ExpressionTypes>;
 	readonly and: RunnerStepDsl<World, ExpressionTypes>;
 	readonly but: RunnerStepDsl<World, ExpressionTypes>;
+	/**
+	 * Declares a step's table: `{ table: tableOf({ drink: "string", shots: "int" }) }`. Column
+	 * types name this runner's parameter types (the built-in ones and its own), and a misspelt
+	 * name does not compile. `tableOf()` declares a table of strings, `.optional()` lets the step
+	 * run without a table, and `tableOf.schema(S)` validates each row with a Standard Schema.
+	 */
+	readonly tableOf: TableOf<WithDefaultCucumberExpressionTypes<ExpressionTypes>>;
+	/**
+	 * Declares a step's doc string: `{ docString: docStringOf() }`, `docStringOf.json()` or
+	 * `docStringOf.json(Schema)`; the typed doc string is `world.docString`.
+	 */
+	readonly docStringOf: DocStringOf;
 	readonly Given: RunnerStepDsl<World, ExpressionTypes>;
 	readonly When: RunnerStepDsl<World, ExpressionTypes>;
 	readonly Then: RunnerStepDsl<World, ExpressionTypes>;
@@ -380,6 +492,8 @@ export function createRunner<
 		then,
 		and,
 		but,
+		tableOf: createTableOfFor<WithDefaultCucumberExpressionTypes<ExpressionTypes>>(),
+		docStringOf,
 		beforeFeature: beforeFeatureHook,
 		afterFeature: afterFeatureHook,
 		beforeRule: beforeRuleHook,

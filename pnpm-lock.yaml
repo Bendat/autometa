@@ -2207,6 +2207,9 @@ importers:
       '@autometa/executor':
         specifier: workspace:*
         version: link:../executor
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../gherkin
       '@autometa/injection':
         specifier: workspace:*
         version: link:../injection

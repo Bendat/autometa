@@ -57,6 +57,8 @@ export function createGlobalRunner<
 		},
 	};
 
+	// tableOf carries `.schema`, which binding the function would drop.
+	const unboundKeys = new Set<PropertyKey>(["tableOf", "docStringOf"]);
 	const forwardedKeys = new Set<PropertyKey>([
 		"reset",
 		"useEnvironment",
@@ -72,7 +74,7 @@ export function createGlobalRunner<
 			const value = current[
 				prop as keyof RunnerEnvironment<World, ExpressionTypes>
 			];
-			if (typeof value === "function") {
+			if (typeof value === "function" && !unboundKeys.has(prop)) {
 				return (value as (...args: unknown[]) => unknown).bind(current);
 			}
 			return value;
