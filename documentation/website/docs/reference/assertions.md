@@ -6,7 +6,7 @@ sidebar_position: 10
 
 The `ensure` function provides a fluent API for assertions. It is designed to be readable, extensible, and context-aware.
 
-Beyond the matchers below: [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, and [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block.
+Beyond the matchers below: [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block, and [`resolves`, `rejects` and `ensure.eventually`](#async-assertions-resolves-rejects-and-ensureeventually) check promises and wait for things that are not ready yet.
 
 ## Core Assertions
 
@@ -283,6 +283,8 @@ Resolved with: {"status": 200}
 Received: { status: 200 }
 Matcher: rejects.toThrow
 ```
+
+`rejects` is async: always `await` it (see [forgotten awaits](#forgotten-awaits-are-caught)).
 
 `.not` composes as you would expect: `ensure(fn).not.toThrow()` asserts the function returns, and
 `await ensure(promise).not.rejects.toThrow()` asserts the promise resolves. Passing a value that is not a function (or
@@ -731,6 +733,9 @@ A few rules:
   collected, not only the first), `rejects.toThrow` and matcher values.
 - **Function subjects work**: `ensure.soft(() => JSON.parse(body)).toThrow()` runs the function and checks that it
   throws, as the hard form does.
+- **Async checks collect too**: `await ensure.soft(promise).resolves.toEqual(...)` and
+  `await ensure.soft.eventually(producer, options).toBe(...)` record their failure instead of throwing
+  ([details](#eventually-with-soft-and-all)).
 - **An error that is not an assertion failure** (a `TypeError` in your own code, a rejected HTTP call) is not
   swallowed. It ends the step, and it is listed last, after the soft failures collected so far, as `unexpected error`.
 
@@ -872,6 +877,351 @@ for an unexpected error that ended the scope), `matcher`, `label`, `message` and
   names.
 - Every aggregated failure includes its full diff, so a block with many failures on large objects is long. Prefer
   small, targeted subjects for soft checks.
+
+## Async Assertions: `resolves`, `rejects` and `ensure.eventually`
+
+Three tools for promises, and for things that are not ready yet:
+
+| You want to check | Use |
+| --- | --- |
+| what a promise resolved to | `await ensure(promise).resolves.<matcher>(...)` |
+| that a promise rejected, and why | `await ensure(promise).rejects.toThrow(...)` |
+| a value that becomes right after a while (a job, a projection, a queue) | `await ensure.eventually(producer, { timeout, interval }).<matcher>(...)` |
+
+All of them are async. **Await every one of them**: a step in which an async check is not awaited fails with
+[an error that says so](#forgotten-awaits-are-caught).
+
+### `resolves`
+
+`resolves` awaits a promise (or a function that returns one), then checks the value with any matcher. It is the
+async twin of `rejects`.
+
+```ts
+await ensure(fetchOrder("o-1")).resolves.toEqual({ id: "o-1", status: "ready" });
+await ensure(() => fetchOrder("o-1")).resolves.toMatchObject({ status: "ready" }); // a function works too
+
+// `.not` goes on either side of `resolves`
+await ensure(fetchOrder("o-1")).not.resolves.toMatchObject({ status: "cancelled" });
+await ensure(fetchOrder("o-1")).resolves.not.toMatchObject({ status: "cancelled" });
+```
+
+Every matcher of the chain is there, including [matcher values](#matcher-values-is) and the
+[table matchers](#table-matchers):
+
+```ts
+await ensure(fetchOrder("o-1")).resolves.toMatchObject({
+  id: is.stringMatching(/^o-\d+$/),
+  total: is.closeTo(4.5, 1),
+  items: is.arrayContaining([is.objectContaining({ drink: "Flat White" })]),
+});
+
+await ensure(listOrders()).resolves.toMatchTable(table);
+await ensure(listOrders()).resolves.toContainTableRows(table);
+```
+
+The chain carries on with the resolved value, narrowed by what the matcher proved, so `.value` works as it does on a
+synchronous chain:
+
+```ts
+const order = (await ensure(findOrder("o-1")).resolves.toBeDefined()).value; // Order, not Order | undefined
+```
+
+Navigation (`map`, `prop`, `each`, `pluck`) and `tap` stay on the synchronous chain: await the value first, then
+walk it with `ensure(value)`.
+
+**A promise that rejects fails the check**, with or without `.not`. `.not.resolves.toBe(1)` means "resolves to
+something other than 1", never "does not resolve":
+
+```text
+EnsureError: ensure(received).resolves.toEqual(expected)
+
+Expected promise to resolve, but it rejected
+
+Rejected with: [Error: job not found]
+
+Received: Error: job not found
+    at ... (trimmed)
+Matcher: resolves.toEqual
+```
+
+A value that is not a promise or a function is a usage error and always fails; in TypeScript it does not compile
+(`ensure(5).resolves` has no matchers).
+
+### `ensure.eventually`
+
+```ts
+await ensure.eventually(producer, { timeout: '30s', interval: '500ms' }).toMatchObject({ status: 'completed' });
+```
+
+`eventually` calls `producer`, checks what it returned with the matcher, and if the check fails it waits `interval`
+and tries again, until the check passes or the budget is spent. It is the replacement for a `sleep` followed by an
+assertion: it waits only as long as it must.
+
+#### Waiting for a job to complete
+
+The feature says what happens, in the language of the business, with no URLs or status codes:
+
+```gherkin
+Scenario: A contract repair finishes
+  Given the repair of contract 4471 has been requested
+  Then the repair completes within 30 seconds
+```
+
+The step says how to find out. The producer returns the job itself, not the HTTP response, so the matcher compares the
+job's own fields:
+
+```ts
+Given("the repair of contract {int} has been requested", async (contractId: number, world) => {
+  world.jobId = await world.repairs.request(contractId); // `repairs` hides the routes
+});
+
+Then("the repair completes within {int} seconds", async (seconds: number, world) => {
+  await ensure
+    .eventually(() => world.repairs.job(world.jobId), { timeout: `${seconds}s`, interval: '500ms' })
+    .toMatchObject({ status: 'completed' });
+});
+```
+
+If the job is still `running` when 30 seconds are up, the step fails and says what it last saw, how many times it
+looked and how long it took:
+
+```text
+EventuallyError: ensure.eventually: toMatchObject did not pass after 61 attempts over 30.1s (the 30s timeout was reached)
+
+Last value: { id: 'job-1', status: 'running' }
+
+The matcher failed on it with:
+  ensure(received).toMatchObject(expected)
+
+  Object does not match the provided subset
+
+  Expected: {"status": "completed"}
+
+  Received: {"id": "job-1", "status": "running"}
+
+  - Expected
+  + Received
+
+    Object {
+  -   "status": "completed",
+  +   "id": "job-1",
+  +   "status": "running",
+    }
+
+  Matcher: toMatchObject
+
+Matcher: eventually.toMatchObject
+```
+
+The error is an `EventuallyError` (an `EnsureError`) with `attempts`, `elapsedMs`, `reason` (`"timeout"` or
+`"attempts"`), `lastValue`, `lastError` and `lastFailure`, for reporters and for code that wants the facts.
+
+#### Options
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `timeout` | `Duration` | none | Overall budget. |
+| `attempts` | `number` | none | The most times the producer is called (an integer of at least 1). |
+| `interval` | `Duration \| (attempt: number) => Duration` | `1000` ms | The wait between attempts. A function receives the 1-based number of the attempt that just ended. |
+| `label` | `string` | none | Names the subject in failures, like `ensure(x, { label })`. |
+
+- **At least one of `timeout` and `attempts` is required**, so a wait can never run forever. Without either, the check
+  fails at once, saying so.
+- **A `Duration`** is milliseconds as a number, a string with a unit (`'500ms'`, `'30s'`, `'2m'`, `'1.5h'`), or the
+  `{ duration: 2, unit: 's' }` form the step timeouts use. A string that is not a duration (`'30 seconds'`) is rejected
+  with an error that lists the accepted forms. It does not wait zero time.
+- **The wait never goes past the deadline.** When less time is left than the interval, `eventually` waits for what is
+  left and makes one last attempt right at the deadline.
+- **The scenario timeout still applies.** Keep `timeout` inside `test.timeout` in `autometa.config.ts`, which bounds
+  the whole scenario ([when the step ends](#when-the-step-ends)).
+
+#### A producer that throws
+
+A producer that throws, or returns a rejected promise, counts as a failed attempt, and `eventually` tries again. That
+is what you want while a service is still starting up:
+
+```ts
+await ensure
+  .eventually(() => world.repairs.job(world.jobId), { timeout: '30s', interval: '500ms' }) // 503 now and then: fine
+  .toMatchObject({ status: 'completed' });
+```
+
+If the last attempt threw, the failure shows the error in place of a value:
+
+```text
+EventuallyError: ensure.eventually: toMatchObject did not pass after 3 attempts over 23ms (the maximum number of attempts was reached)
+
+Last attempt threw: Error: repair service answered 503
+
+Matcher: eventually.toMatchObject
+```
+
+An error thrown by the matcher itself, as opposed to a failed check (a `TypeError` in a custom matcher), is a bug in
+the test: it stops the wait at once and is thrown unchanged.
+
+#### Every matcher, and `.not`
+
+`eventually` offers the same matchers as `resolves`: `toMatchObject`, `toEqual`, `toHaveLength`, `toBeGreaterThan`, the
+table matchers, matcher values and the rest. `.not` retries until the negated check passes:
+
+```ts
+await ensure.eventually(() => world.repairs.job(id), opts).not.toMatchObject({ status: 'running' });
+await ensure.eventually(() => world.queue.size(), opts).toBe(0);
+await ensure.eventually(() => world.cities.search('Lisbon'), opts).toMatchTable(table);
+```
+
+`ensure.eventually(...)` has **no `.value`**, like a soft chain: the value that passed is not the value the
+matcher would have narrowed it to when it failed, and the compiler says
+`Property 'value' does not exist on type 'SoftChainInternal<…>'`. Read the value from the producer's own result when
+you need it afterwards.
+
+#### `eventually` with `soft` and `all`
+
+By itself `ensure.eventually` is hard: its failure is thrown. Two things collect it instead:
+
+- **`ensure.soft.eventually(...)`** records the failure in the running step, like `ensure.soft`, so the step goes on
+  and fails at its end listing every failure.
+- **An enclosing `ensure.all(async () => { ... })`** collects it like any other assertion in the block.
+
+```ts
+Then("the repair is reported", async (world) => {
+  await ensure.soft
+    .eventually(() => world.repairs.job(world.jobId), { timeout: '5s', label: 'repair job' })
+    .toMatchObject({ status: 'completed' });                                  // fails: collected, the step goes on
+  ensure.soft(world.repairs.chunksOf(world.jobId), { label: 'chunks' }).toBe(5);   // fails: collected
+});
+```
+
+```text
+2 assertions failed
+
+1) toMatchObject [repair job]
+   ensure.eventually: toMatchObject did not pass after 11 attempts over 5s (the 5s timeout was reached)
+   ...
+
+2) toBe [chunks]
+   ensure(received).toBe(expected)
+   ...
+```
+
+Outside a step and a block, `ensure.soft.eventually` throws, like `ensure.soft`: nothing is dropped.
+
+#### When the step ends
+
+An `eventually` that is still waiting when its step ends (because it was never awaited, say) is stopped, so a poll
+does not keep running, and holding the process, after its step is over.
+
+A step that **times out** is different: the executor abandons the handler but does not stop it, so an awaited
+`eventually` runs on until its own `timeout` or `attempts` budget is spent. Keep the budget inside the step's and the
+scenario's timeout (`test.timeout` in `autometa.config.ts`).
+
+### Forgotten awaits are caught
+
+`await` is easy to forget, and the result is a test that cannot fail: the step ends, the check is still running
+(or has already failed) with nobody listening, and the scenario passes.
+
+```ts
+Then("the repair completes", (world) => {
+  ensure.eventually(() => world.repairs.job(world.jobId), { timeout: '30s' })   // no await!
+    .toMatchObject({ status: 'completed' });
+});
+```
+
+Autometa catches this. When the step ends, every async check that was started in it (`resolves`, `rejects`,
+`eventually`) must have been awaited, or the step fails with an `AM5001` error that names the matcher and the line
+where it was written:
+
+```text
+UnawaitedAssertionError: AM5001: un-awaited assertion 'eventually.toMatchObject' at src/steps/repair.steps.ts:42
+  it had not finished when the step ended
+An async assertion can only fail the step when it is awaited: add `await` before it (or return it from the step).
+```
+
+The second line says how the check stood when the step ended, so you can tell a forgotten check that would have passed
+from one that hid a failure:
+
+```text
+AM5001: un-awaited assertion 'resolves.toMatchObject' at src/steps/repair.steps.ts:43
+  it had already failed: Object does not match the provided subset
+```
+
+When several checks were forgotten, one error lists them all, in order:
+
+```text
+AM5001: 2 un-awaited assertions
+  1) 'resolves.toBe' at src/steps/repair.steps.ts:42: it had already passed, but nothing was waiting for the result
+  2) 'eventually.toBe' at src/steps/repair.steps.ts:44: it had not finished when the step ended
+An async assertion can only fail the step when it is awaited: add `await` before it (or return it from the step).
+```
+
+The error is an `UnawaitedAssertionError` with `code` (`"AM5001"`) and `unawaited` (each entry has `matcher`,
+`location`, `state` and `failure`). If the step had already failed for another reason, that error is the `cause` and
+the message says so. The `AM5xxx` range is for assertions; `AM5001` is a placeholder until the error-code registry is
+written.
+
+**What counts as awaited.** A check is awaited as soon as anything takes its result: `await`, `.then`, `.catch`,
+`.finally`, `Promise.all`, `Promise.race`, or returning it from the step (`return ensure(...)` from an arrow step).
+It does not matter when the check settles. A check that fails and whose failure the step handles is awaited, not
+forgotten, and so is one awaited long after another one's rejection was handled:
+
+```ts
+try {
+  await ensure(fetchOrder("o-1")).resolves.toMatchObject({ status: "ready" });
+} catch (error) {
+  // handled: not a forgotten await
+}
+```
+
+A check that is not awaited is never allowed to produce an unhandled rejection either. The step fails with `AM5001`.
+
+**Where it cannot see.** The detection is a finalizer on the step scope that `@autometa/executor` installs around each
+step handler (the same scope that collects soft failures). So:
+
+- **Outside a step there is no detection.** In a unit test, a script, or a `Before`/`After` hook, an async check that is
+  not awaited returns the matcher's own promise and passes silently when forgotten. (Hooks have no step scope.) The
+  `@typescript-eslint/no-floating-promises` lint rule covers that code.
+- **A step that is not run by the Autometa runner** (your own use of `@autometa/assertions` in a Jest or Vitest test)
+  has no scope either.
+- It sees what happens to the promise, not what you meant. `void ensure(...).resolves.toBe(1)` is a deliberate
+  fire-and-forget, and is flagged all the same: await it.
+- A check that is awaited by code that itself is never awaited (an `async` helper whose promise is dropped) is awaited as
+  far as the detection can tell. The lint rule above finds that one.
+- If a step fails with soft failures and also forgot an await, the step fails with the soft failures first; fix them
+  and the next run reports the forgotten await.
+
+### How this relates to `HTTP.poll`
+
+[`http.poll`](./http-client.md#polling) and `ensure.eventually` are two front doors to the same retry loop. Both
+take a time and an attempt budget, wait a fixed `interval` between tries, never wait past the deadline, and read
+`'500ms'`/`'30s'` strings as well as numbers (`@autometa/http` runs `poll` on the loop `@autometa/assertions`
+exports as `pollUntil`).
+
+| | `http.poll` | `ensure.eventually` |
+| --- | --- | --- |
+| What it repeats | one HTTP request, built from the client it is called on | any function: a request, a repository call, a read of a queue |
+| What decides to stop | your `until(response)` predicate | a matcher |
+| Result | the `HTTPResponse` that satisfied `until` | a chain over the value that passed |
+| Failure | `HTTPPollTimeoutError`, with the last response | `EventuallyError`, with the last value or error and the failed matcher's own diff |
+| A request that throws | stops the poll and is thrown | counts as a failed attempt; the poll goes on |
+| Budget | `timeout`, `attempts`, `interval` | `timeout`, `attempts`, `interval` |
+
+Use `http.poll` when the response is what you need afterwards (its status, its headers), or when you want to stop
+polling on a transport error. Use `ensure.eventually` when the question is "does the value become right?", and when the
+producer is not a single HTTP call:
+
+```ts
+// the response comes back, so you can read it afterwards
+const done = await http.route('jobs', jobId).poll<Job>({
+  until: (res) => res.data.status !== 'running',
+  timeout: '30s',
+  interval: '500ms',
+});
+
+// the value is what you care about
+await ensure
+  .eventually(() => http.route('jobs', jobId).get().then((res) => res.data), { timeout: '30s', interval: '500ms' })
+  .toMatchObject({ status: 'completed' });
+```
 
 ## HTTP Assertions
 
