@@ -80,9 +80,28 @@ export type ScenarioEventMetadata = {
   durationMs?: number;
   /** The error that failed the scenario, if any. */
   error?: unknown;
+  /**
+   * Why the scenario did not run. Only present when `status` is `"skipped"`
+   * and the executor skipped the scenario itself:
+   *
+   * - `"tag-filter"`: the tag filter (`test.tagFilter`, `--tags`) excluded it.
+   * - `"skip-tag"`: the tag filter excluded it and it carries an `@skip` tag.
+   * - `"skip-mode"`: it is in skip mode, or inside a feature, rule or outline in
+   *   skip mode (`Feature.skip`, `Scenario.skip` and so on).
+   *
+   * A scenario that ran and ended `"skipped"` (a `Pending(...)` step, for
+   * example) has no `reason`.
+   */
+  reason?: ScenarioSkipReason;
   /** Raw execution result (retained for backwards compatibility). */
   result?: unknown;
 } & Record<string, unknown>;
+
+/**
+ * Why the executor skipped a scenario without running it. See
+ * `ScenarioEventMetadata.reason`.
+ */
+export type ScenarioSkipReason = "tag-filter" | "skip-tag" | "skip-mode";
 
 export type LifecycleEvent =
   | FeatureLifecycleEvent

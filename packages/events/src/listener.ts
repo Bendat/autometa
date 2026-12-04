@@ -1,4 +1,4 @@
-import type { EventDispatcher } from "./dispatcher.js";
+import type { EventDispatcher, SubscribeOptions } from "./dispatcher.js";
 import { getEventDispatcher } from "./bus.js";
 import type {
   BackgroundLifecycleEvent,
@@ -44,11 +44,43 @@ export interface TestListener {
   onError?(envelope: EventEnvelope<ErrorEvent>): void | Promise<void>;
 }
 
+export interface RegisterTestListenerOptions {
+  /** Dispatcher to subscribe to. Defaults to the shared event bus. */
+  dispatcher?: EventDispatcher;
+  /**
+   * Opt back in to failing the run. By default a listener that throws is
+   * isolated: one `AUTOMETA_LISTENER_FAILED` warning per listener, an `error`
+   * event, and the other listeners keep running. With `strict: true` the
+   * listener's errors propagate into the hook or test that emitted the event,
+   * and the listeners registered after it do not run for that event. Use it
+   * for a listener that asserts.
+   */
+  strict?: boolean;
+  /**
+   * Name used in the warning. Defaults to the listener's constructor name, or
+   * "anonymous listener" for a plain object.
+   */
+  name?: string;
+}
+
+function defaultListenerName(listener: TestListener): string {
+  const constructorName = (listener as { constructor?: { name?: string } }).constructor
+    ?.name;
+  return constructorName && constructorName !== "Object"
+    ? constructorName
+    : "anonymous listener";
+}
+
 export function registerTestListener(
   listener: TestListener,
-  options: { dispatcher?: EventDispatcher } = {}
+  options: RegisterTestListenerOptions = {}
 ): () => void {
   const dispatcher = options.dispatcher ?? getEventDispatcher();
+  const subscribeOptions: SubscribeOptions = {
+    name: options.name ?? defaultListenerName(listener),
+    strict: options.strict ?? false,
+    owner: listener,
+  };
   const unsubscribers: Array<() => void> = [];
 
   const subscribe = <T extends TestEvent>(
@@ -60,14 +92,18 @@ export function registerTestListener(
     }
 
     unsubscribers.push(
-      dispatcher.subscribe(type, async (envelope) => {
-        if (listener.onEvent) {
-          await listener.onEvent.call(listener, envelope as EventEnvelope<TestEvent>);
-        }
-        if (handler) {
-          await handler.call(listener, envelope);
-        }
-      })
+      dispatcher.subscribe(
+        type,
+        async (envelope) => {
+          if (listener.onEvent) {
+            await listener.onEvent.call(listener, envelope as EventEnvelope<TestEvent>);
+          }
+          if (handler) {
+            await handler.call(listener, envelope);
+          }
+        },
+        subscribeOptions
+      )
     );
   };
 

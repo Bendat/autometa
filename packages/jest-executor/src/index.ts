@@ -21,6 +21,8 @@ const runtime: ExecutorRuntime = {
   afterAll,
   beforeEach,
   afterEach,
+  // A `describe.only` whose tests are all skipped focuses nothing in Jest.
+  focusRequiresRunnableTest: true,
   currentTestName: () => expect.getState().currentTestName,
   retry: (count: number) => {
     if (typeof jest?.retryTimes === "function") {

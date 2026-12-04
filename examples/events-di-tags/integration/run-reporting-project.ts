@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { StepReportRecord } from "../reporting/support/step-reporter.events";
+import type {
+  FeatureReportRecord,
+  StepReportRecord,
+} from "../reporting/support/step-reporter.events";
 
 const exampleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -14,8 +17,10 @@ const vitestBin = path.join(path.dirname(require.resolve("vitest/package.json"))
 export interface ReportingRun {
   readonly exitCode: number;
   readonly output: string;
-  /** Everything the reporter (`reporting/support/step-reporter.events.ts`) wrote. */
+  /** The scenario and step records the reporter (`reporting/support/step-reporter.events.ts`) wrote. */
   readonly records: readonly StepReportRecord[];
+  /** Every record the reporter wrote, feature events included, in the order written. */
+  readonly allRecords: ReadonlyArray<StepReportRecord | FeatureReportRecord>;
 }
 
 /**
@@ -70,14 +75,18 @@ export async function runReportingProject(options: {
       }
     );
 
-    const records = existsSync(reportFile)
+    const allRecords = existsSync(reportFile)
       ? readFileSync(reportFile, "utf8")
           .split("\n")
           .filter((line) => line.trim().length > 0)
-          .map((line) => JSON.parse(line) as StepReportRecord)
+          .map((line) => JSON.parse(line) as StepReportRecord | FeatureReportRecord)
       : [];
+    const records = allRecords.filter(
+      (record): record is StepReportRecord =>
+        record.kind !== "feature.started" && record.kind !== "feature.completed"
+    );
 
-    return { exitCode, output, records };
+    return { exitCode, output, records, allRecords };
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

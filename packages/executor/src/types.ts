@@ -20,6 +20,14 @@ export type TestFn = {
   pending?: (title: string, reason?: string) => void;
 };
 
+/** The feature an `onCollected` callback works for. */
+export interface CollectionSource {
+  /** The feature's name. */
+  readonly feature: string;
+  /** The feature file, when known. */
+  readonly uri?: string;
+}
+
 export interface ExecutorRuntime {
   suite: SuiteFn;
   test: TestFn;
@@ -29,6 +37,38 @@ export interface ExecutorRuntime {
   afterEach(handler: HookHandler, timeout?: number): void;
   currentTestName(): string | undefined;
   retry?(count: number): void;
+  /**
+   * Call `callback` once every feature has been registered and before any test runs, and
+   * wait for it. Optional: only a runtime that registers all features in one process before
+   * running any can offer it (the standalone runtime); a host that cannot gets the events of a
+   * feature where nothing runs while the feature file is collected, without waiting.
+   * Callbacks run one at a time, in the order they were registered (so, features in the order
+   * they were registered), each awaited before the next. `focused` says whether anything
+   * registered is focused (`.only`), in which case the runtime skips every test that is not.
+   * The executor uses it to report a feature where nothing runs, and a feature that focus in
+   * another feature skips entirely. `source` names the feature the callback reports, so a
+   * runtime that has to give up on a callback that throws can say which feature it was.
+   */
+  onCollected?(
+    callback: (info: { readonly focused: boolean }) => void | Promise<void>,
+    source?: CollectionSource
+  ): void;
+  /**
+   * Whether this process should report a feature none of whose scenarios run while
+   * the feature is collected. Optional, `true` when absent. A host that loads the
+   * same test files in several processes returns `true` in one of them only, so the
+   * feature is reported once, not once per process (Playwright loads files in its
+   * runner process and again in every worker).
+   */
+  reportsSkippedFeatures?(): boolean;
+  /**
+   * Whether a focused suite (`.only`) focuses the run only when one of its tests will run.
+   * Optional, `false` when absent: Vitest, Playwright and the standalone runtime focus on the
+   * suite itself, so a `.only` suite whose scenarios are all excluded still makes them skip
+   * everything outside it. Jest does not (a `describe.only` of skipped tests focuses nothing).
+   * The executor uses it to tell which scenarios of a feature the host will actually run.
+   */
+  readonly focusRequiresRunnableTest?: boolean;
   warn?(message: string): void;
   logError?(error: Error): void;
 }

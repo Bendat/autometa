@@ -191,7 +191,7 @@ What runs for each command:
 | `autometa run --tags @smoke features/payments.feature` | Pay by card (tags and file patterns both apply) |
 | `autometa run --tags @wip` | The 3 `@wip` scenarios: `--tags` replaces `test.tagFilter`, so `not @wip` no longer applies |
 
-Scenarios that do not match are reported as skipped. They are never started, so no hook or step runs for them. In the standalone runtime the summary line shows the counts:
+Scenarios that do not match are reported as skipped. They are never started, so no hook or step runs for them, but listeners still receive their `scenario.completed` events with `status: "skipped"` and `reason: "tag-filter"` (see [Events](./events.md#skipped-scenarios)). In the standalone runtime the summary line shows the counts:
 
 ```text
 autometa run --standalone --tags @smoke

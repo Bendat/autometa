@@ -56,6 +56,9 @@
     },
     {
       "path": "../errors/tsconfig.types.json"
+    },
+    {
+      "path": "../events/tsconfig.types.json"
     }
   ]
 }
