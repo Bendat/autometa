@@ -8,6 +8,7 @@ import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
+import { orderByRankThenRegistration } from "@autometa/scopes";
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
 import { compileModules } from "../compiler/module-compiler";
@@ -571,28 +572,27 @@ function createFeatureScopePlan<World>(
       })
     : ({ kind: "root" } as const);
 
+  const stepRank = (definition: (typeof allSteps)[number]): number => {
+    const file = definition.source?.file;
+    const scope = file
+      ? resolveFileScope(resolvePath(options.cwd, file), options.groupIndex)
+      : ({ kind: "root" } as const);
+    return stepScopeRank(scope);
+  };
+
+  // Equal-rank definitions keep registration order (the order of `stepsById`), so the
+  // earlier-registered one wins. Ids are not comparable as strings: "step-10" < "step-9".
   const visibleSteps = useScopedSteps
-    ? allSteps
-        .filter((definition) => {
+    ? orderByRankThenRegistration(
+        allSteps.filter((definition) => {
           const file = definition.source?.file;
           const stepScope = file
             ? resolveFileScope(resolvePath(options.cwd, file), options.groupIndex)
             : ({ kind: "root" } as const);
           return isVisibleStepScope(stepScope, featureFileScope);
-        })
-        .sort((a, b) => {
-          const aFile = a.source?.file;
-          const bFile = b.source?.file;
-          const aScope = aFile
-            ? resolveFileScope(resolvePath(options.cwd, aFile), options.groupIndex)
-            : ({ kind: "root" } as const);
-          const bScope = bFile
-            ? resolveFileScope(resolvePath(options.cwd, bFile), options.groupIndex)
-            : ({ kind: "root" } as const);
-
-          const delta = stepScopeRank(bScope) - stepScopeRank(aScope);
-          return delta !== 0 ? delta : a.id.localeCompare(b.id);
-        })
+        }),
+        stepRank
+      )
     : allSteps;
 
   const scopedStepsById = useScopedSteps
