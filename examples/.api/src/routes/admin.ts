@@ -6,6 +6,7 @@ import {
   resetAll,
   updateOrderStatus,
 } from "../state/database.js";
+import { resetBrewing, simulateStatusOutage } from "../state/brewing.js";
 import { broadcast, closeAll } from "../state/events.js";
 import { sendError } from "../utils/http.js";
 import type { OrderStatus } from "../types/domain.js";
@@ -22,6 +23,9 @@ adminRouter.post("/admin/reset", (req, res) => {
     ? (req.body.scopes as DatabaseScope[])
     : undefined;
   resetAll(scopes);
+  if (!scopes || scopes.includes("orders")) {
+    resetBrewing();
+  }
   closeAll();
   res.status(204).send();
 });
@@ -71,5 +75,17 @@ adminRouter.post("/admin/orders/:ticket/events", (req, res) => {
     return sendError(res, 422, { error: "VALIDATION_ERROR", reason: "event name required" });
   }
   broadcast({ event: eventName, data: { ...data, ticket: order.ticket } });
+  res.status(204).send();
+});
+
+/** Makes the next `checks` lookups of an order's status answer 503 Service Unavailable. */
+adminRouter.post("/admin/orders/:ticket/status-outage", (req, res) => {
+  const checks = req.body?.checks;
+  if (!Number.isInteger(checks) || checks < 1 || checks > 100) {
+    return sendError(res, 422, { error: "VALIDATION_ERROR", reason: "checks must be an integer from 1 to 100" });
+  }
+  if (!simulateStatusOutage(req.params.ticket, checks)) {
+    return sendError(res, 404, { error: "NOT_FOUND", reason: "Order not found" });
+  }
   res.status(204).send();
 });

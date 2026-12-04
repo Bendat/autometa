@@ -47,10 +47,67 @@ export type HTTPRetryPredicate = (
   context: HTTPRetryContext
 ) => boolean | Promise<boolean>;
 
+/**
+ * How a numeric `delay` (or the default 100ms base) grows between retries.
+ * - `linear` (default, the historical behaviour): `delay * attempt`
+ * - `fixed`: `delay` every time
+ * - `exponential`: `delay * 2^(attempt - 1)`
+ */
+export type HTTPRetryBackoff = "fixed" | "linear" | "exponential";
+
 export interface HTTPRetryOptions {
   attempts: number;
+  /**
+   * Base delay in milliseconds (see `backoff`), or a function returning the
+   * exact delay for a given attempt (in which case `backoff` is ignored).
+   */
   delay?: number | ((attempt: number) => number | Promise<number>);
+  /**
+   * Growth strategy applied to a numeric (or default) `delay`. Defaults to `linear`.
+   */
+  backoff?: HTTPRetryBackoff;
   retryOn?: HTTPRetryPredicate;
+}
+
+export interface HTTPPollContext {
+  /** 1-based number of the request that produced the response being evaluated. */
+  attempt: number;
+  /** Milliseconds elapsed since polling started. */
+  elapsedMs: number;
+}
+
+export interface HTTPPollOptions<TResponse = unknown> {
+  /**
+   * Called with every response. Polling stops and the response is returned as
+   * soon as this resolves to `true`.
+   */
+  until: (
+    response: HTTPResponse<TResponse>,
+    context: HTTPPollContext
+  ) => boolean | Promise<boolean>;
+  /**
+   * Fixed wait in milliseconds between requests, or a function receiving the
+   * 1-based attempt number that was just evaluated. Defaults to 1000.
+   */
+  interval?: number | ((attempt: number) => number);
+  /**
+   * Overall time budget in milliseconds. Once exceeded the poll fails with an
+   * `HTTPPollTimeoutError`. At least one of `timeout` / `attempts` is required.
+   */
+  timeout?: number;
+  /**
+   * Maximum number of requests to send. At least one of `timeout` / `attempts`
+   * is required.
+   */
+  attempts?: number;
+  /**
+   * HTTP method to poll with. Defaults to `GET`.
+   */
+  method?: HTTPMethod;
+  /**
+   * Extra transport options for each request.
+   */
+  requestOptions?: HTTPAdditionalOptions<unknown>;
 }
 
 export type QueryParamPrimitive = string | number | boolean | null | undefined;
