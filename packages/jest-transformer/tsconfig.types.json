@@ -33,6 +33,9 @@
       "path": "../config/tsconfig.types.json"
     },
     {
+      "path": "../project/tsconfig.types.json"
+    },
+    {
       "path": "../gherkin/tsconfig.types.json"
     },
     {

@@ -1883,6 +1883,9 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
@@ -2082,6 +2085,9 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
@@ -2538,6 +2544,9 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin

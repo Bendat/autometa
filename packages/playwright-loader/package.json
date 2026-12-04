@@ -46,6 +46,7 @@
   "license": "MIT",
   "dependencies": {
     "@autometa/config": "workspace:*",
+    "@autometa/project": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
     "@autometa/runner": "workspace:*",
