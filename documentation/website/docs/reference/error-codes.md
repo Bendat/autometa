@@ -784,11 +784,15 @@ Timeout "30sec" of the scenario is not a duration: use a number of milliseconds 
 
 **Triggered by.**
 
-```ts
-import { parseDurationString } from "@autometa/executor";
+```ts title="src/steps/reports.steps.ts"
+import { Given } from "../step-definitions";
 
-parseDurationString("30sec"); // throws InvalidDurationError
+Given("the nightly report is generated", async (world) => {
+  await world.app.reports.waitForNightly();
+}, { timeout: "30sec" }); // the step fails when it runs: "30sec" is not a duration
 ```
+
+Use `"30s"` (or `30_000`, or `{ duration: 30, unit: "s" }`) instead. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, with `code === "AUTOMETA_INVALID_DURATION"`.
 
 The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
 
