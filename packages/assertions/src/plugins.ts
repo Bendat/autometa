@@ -1,4 +1,4 @@
-import type { EnsureChain, EnsureOptions } from "./ensure";
+import type { EnsureChain, EnsureOptions, EnsureStatics } from "./ensure";
 import { ensure as baseEnsure } from "./ensure";
 
 export type EnsureInvoker = typeof baseEnsure;
@@ -19,6 +19,7 @@ export type EnsureInvokeWithAlways = EnsureInvoke & {
 };
 
 export type EnsureFacade<World, Facets extends Record<string, unknown>> = EnsureInvoke &
+  EnsureStatics &
   Facets & { readonly world: World; readonly not: Facets };
 
 export type EnsureFactory<World, Facets extends Record<string, unknown>> = (
@@ -116,6 +117,19 @@ export function createEnsureFactory<
       configurable: false,
       writable: false,
     });
+
+    // ensure.soft / ensure.all are not world-aware, but belong on the facade so
+    // `world.ensure.soft(...)` works. A plugin that already uses one of those names keeps it.
+    for (const name of ["soft", "all"] as const) {
+      if (!(name in plugins)) {
+        Object.defineProperty(facade, name, {
+          value: baseEnsure[name],
+          enumerable: false,
+          configurable: false,
+          writable: false,
+        });
+      }
+    }
 
     for (const [key, buildFacet] of pluginEntries) {
       const facet = buildFacet(world);

@@ -1,10 +1,15 @@
 export { EnsureError } from "./assertion-error";
 export {
   ensure,
+  type Ensure,
   type EnsureChain,
   type EnsureEachOptions,
+  type EnsureNegatedChain,
   type EnsureOptions,
+  type EnsureStatics,
   type EnsureTapContext,
+  type SoftChain,
+  type SoftNegatedChain,
 } from "./ensure";
 export {
   is,
@@ -13,6 +18,10 @@ export {
   type DeepPartialExpected,
   type Matcher,
 } from "./is";
+export {
+  EnsureAggregateError,
+  type SoftFailure,
+} from "./soft/failures";
 export {
 	createDefaultEnsureFactory,
 	createEnsureFactory,

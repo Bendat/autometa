@@ -12,6 +12,8 @@ export class EnsureError extends Error {
   public readonly matcher: string;
   public readonly actual?: unknown;
   public readonly expected?: unknown;
+  /** The `label` given to `ensure(value, { label })`, when there was one. */
+  public readonly label?: string;
 
   constructor(details: EnsureErrorDetails) {
     const formattedMessage = buildMessage(details);
@@ -20,6 +22,9 @@ export class EnsureError extends Error {
     this.matcher = details.matcher;
     this.actual = details.actual;
     this.expected = details.expected;
+    if (details.receivedLabel !== undefined) {
+      this.label = details.receivedLabel;
+    }
   }
 }
 

@@ -30,6 +30,8 @@ import {
   assertToBeLessThanOrEqual,
 } from "./matchers/numeric";
 import { assertToBeTypeOf } from "./matchers/type-of";
+import { collectingChain } from "./soft/collecting-chain";
+import { all, hardSink, softSink } from "./soft/scope";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
 
 export interface EnsureOptions {
@@ -108,92 +110,113 @@ type Toggle<Negated extends boolean> = Negated extends true ? false : true;
  * Inherits `.not` from the chain it was taken from: `ensure(p).not.rejects.toThrow()`
  * asserts that the promise does NOT reject.
  */
-export interface EnsureRejectsInternal<T, Negated extends boolean> {
+export interface EnsureRejectsInternal<T, Negated extends boolean, Soft extends boolean = false> {
   toThrow(
     matcher?: Error | string | RegExp
-  ): Promise<EnsureChainInternal<Negated extends true ? T : unknown, Negated>>;
+  ): Promise<Next<T, Negated extends true ? T : unknown, Negated, Soft>>;
   toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
     matcher: Ctor
-  ): Promise<EnsureChainInternal<Negated extends true ? T : InstanceType<Ctor>, Negated>>;
+  ): Promise<Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>>;
 }
 
-interface EnsureChainInternal<T, Negated extends boolean> {
-  readonly value: T;
-  readonly not: EnsureChainInternal<T, Toggle<Negated>>;
+type ChainOf<T, Negated extends boolean, Soft extends boolean> = Soft extends true
+  ? SoftChainInternal<T, Negated>
+  : EnsureChainInternal<T, Negated>;
+
+/**
+ * The chain a matcher returns. A hard chain narrows to what the matcher proved; a soft chain
+ * cannot (a failed soft check does not throw), so it keeps the subject type it started with.
+ */
+type Next<Original, Narrowed, Negated extends boolean, Soft extends boolean> = Soft extends true
+  ? SoftChainInternal<Original, Negated>
+  : EnsureChainInternal<Narrowed, Negated>;
+
+interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
+  readonly not: ChainOf<T, Toggle<Negated>, Soft>;
   tap(
     fn: (value: T, context: EnsureTapContext<Negated>) => void
-  ): EnsureChainInternal<T, Negated>;
+  ): ChainOf<T, Negated, Soft>;
   map<U, Arr extends readonly unknown[]>(
-    this: EnsureChainInternal<Arr, Negated>,
+    this: ChainMethods<Arr, Negated, Soft>,
     selector: (value: Arr[number], index: number, array: Arr) => U,
     options?: EnsureOptions
-  ): EnsureChainInternal<U[], Negated>;
+  ): ChainOf<U[], Negated, Soft>;
   each<Arr extends readonly unknown[]>(
-    this: EnsureChainInternal<Arr, Negated>,
-    fn: (value: EnsureChainInternal<Arr[number], Negated>, index: number) => void,
+    this: ChainMethods<Arr, Negated, Soft>,
+    fn: (value: ChainOf<Arr[number], Negated, Soft>, index: number) => void,
     options?: EnsureEachOptions<Arr[number]>
-  ): EnsureChainInternal<Arr, Negated>;
+  ): ChainOf<Arr, Negated, Soft>;
   pluck<Arr extends readonly object[], K extends keyof Arr[number]>(
-    this: EnsureChainInternal<Arr, Negated>,
+    this: ChainMethods<Arr, Negated, Soft>,
     key: K,
     options?: EnsureOptions
-  ): EnsureChainInternal<Array<Arr[number][K]>, Negated>;
+  ): ChainOf<Array<Arr[number][K]>, Negated, Soft>;
   prop<Obj extends object, K extends keyof Obj>(
-    this: EnsureChainInternal<Obj, Negated>,
+    this: ChainMethods<Obj, Negated, Soft>,
     key: K,
     options?: EnsureOptions
-  ): EnsureChainInternal<Obj[K], Negated>;
+  ): ChainOf<Obj[K], Negated, Soft>;
   toBeTypeOf<Expected extends EnsureTypeOf>(
     expected: Expected
-  ): EnsureChainInternal<Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated>;
-  toBe(expected: WidenPrimitive<T>): EnsureChainInternal<T, Negated>;
+  ): Next<T, Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated, Soft>;
+  toBe(expected: WidenPrimitive<T>): ChainOf<T, Negated, Soft>;
   /**
    * Deep equality. The expected value may hold matcher values (`is.any(String)`,
    * `is.objectContaining(...)`, ...) at any depth. To have it checked against the subject's
    * type, name the type: `toEqual<DeepExpected<Order>>({ ... })`.
    */
-  toEqual<Expected = unknown>(expected: Expected): EnsureChainInternal<T, Negated>;
-  toStrictEqual<Expected = unknown>(expected: Expected): EnsureChainInternal<T, Negated>;
-  toBeDefined(): EnsureChainInternal<Negated extends true ? T : NonNullable<T>, Negated>;
-  toBeUndefined(): EnsureChainInternal<Negated extends true ? T : undefined, Negated>;
-  toBeNull(): EnsureChainInternal<Negated extends true ? T : null, Negated>;
-  toBeTruthy(): EnsureChainInternal<Negated extends true ? T : Exclude<T, Falsy>, Negated>;
-  toBeFalsy(): EnsureChainInternal<T, Negated>;
-  toBeGreaterThan(expected: number): EnsureChainInternal<
+  toEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
+  toStrictEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
+  toBeDefined(): Next<T, Negated extends true ? T : NonNullable<T>, Negated, Soft>;
+  toBeUndefined(): Next<T, Negated extends true ? T : undefined, Negated, Soft>;
+  toBeNull(): Next<T, Negated extends true ? T : null, Negated, Soft>;
+  toBeTruthy(): Next<T, Negated extends true ? T : Exclude<T, Falsy>, Negated, Soft>;
+  toBeFalsy(): ChainOf<T, Negated, Soft>;
+  toBeGreaterThan(expected: number): Next<
+    T,
     Negated extends true ? T : Extract<T, number>,
-    Negated
+    Negated,
+    Soft
   >;
-  toBeGreaterThanOrEqual(expected: number): EnsureChainInternal<
+  toBeGreaterThanOrEqual(expected: number): Next<
+    T,
     Negated extends true ? T : Extract<T, number>,
-    Negated
+    Negated,
+    Soft
   >;
-  toBeLessThan(expected: number): EnsureChainInternal<
+  toBeLessThan(expected: number): Next<
+    T,
     Negated extends true ? T : Extract<T, number>,
-    Negated
+    Negated,
+    Soft
   >;
-  toBeLessThanOrEqual(expected: number): EnsureChainInternal<
+  toBeLessThanOrEqual(expected: number): Next<
+    T,
     Negated extends true ? T : Extract<T, number>,
-    Negated
+    Negated,
+    Soft
   >;
-  toBeCloseTo(expected: number, precision?: number): EnsureChainInternal<
+  toBeCloseTo(expected: number, precision?: number): Next<
+    T,
     Negated extends true ? T : Extract<T, number>,
-    Negated
+    Negated,
+    Soft
   >;
   toBeInstanceOf(
     ctor: ArrayConstructor
-  ): EnsureChainInternal<Negated extends true ? T : NarrowToArray<T>, Negated>;
+  ): Next<T, Negated extends true ? T : NarrowToArray<T>, Negated, Soft>;
   toBeInstanceOf<Ctor extends abstract new (...args: never[]) => unknown>(
     ctor: Ctor
-  ): EnsureChainInternal<Negated extends true ? T : InstanceType<Ctor>, Negated>;
+  ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
   toBeObjectContaining<Shape extends Record<PropertyKey, unknown>>(
     shape: Shape
-  ): EnsureChainInternal<T, Negated>;
+  ): ChainOf<T, Negated, Soft>;
   /**
    * Recursive partial deep match (jest `toMatchObject`). Same comparison as
    * `toBeObjectContaining`, but also accepts an array as the expected value and
    * reports failures as `toMatchObject`.
    */
-  toMatchObject<Expected extends object>(expected: Expected): EnsureChainInternal<T, Negated>;
+  toMatchObject<Expected extends object>(expected: Expected): ChainOf<T, Negated, Soft>;
   /**
    * Asserts a property exists at `path` (`"a.b[0].c"` or `["a", "b", 0, "c"]`).
    * When a second argument is given (even `undefined`) the value must deep-equal it.
@@ -201,16 +224,20 @@ interface EnsureChainInternal<T, Negated extends boolean> {
   toHaveProperty(
     path: PropertyPath,
     ...expected: [value?: unknown]
-  ): EnsureChainInternal<T, Negated>;
+  ): ChainOf<T, Negated, Soft>;
   /** String: regular expression test, or substring containment for a string pattern. */
-  toMatch(pattern: RegExp | string): EnsureChainInternal<
+  toMatch(pattern: RegExp | string): Next<
+    T,
     Negated extends true ? T : Extract<T, string>,
-    Negated
+    Negated,
+    Soft
   >;
   /** String: substring containment. Other iterables: strict element containment. */
-  toContain(item: unknown): EnsureChainInternal<
+  toContain(item: unknown): Next<
+    T,
     Negated extends true ? T : Extract<T, string | Iterable<unknown>>,
-    Negated
+    Negated,
+    Soft
   >;
   /**
    * Calls the received function and asserts that it throws synchronously.
@@ -218,34 +245,85 @@ interface EnsureChainInternal<T, Negated extends boolean> {
    */
   toThrow(
     matcher?: Error | string | RegExp
-  ): EnsureChainInternal<Negated extends true ? T : unknown, Negated>;
+  ): Next<T, Negated extends true ? T : unknown, Negated, Soft>;
   toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
     matcher: Ctor
-  ): EnsureChainInternal<Negated extends true ? T : InstanceType<Ctor>, Negated>;
+  ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
   /** Async throw assertions for promises (or functions returning promises). */
-  readonly rejects: EnsureRejectsInternal<T, Negated>;
-  toBeArrayContaining(expected: readonly unknown[]): EnsureChainInternal<
+  readonly rejects: EnsureRejectsInternal<T, Negated, Soft>;
+  toBeArrayContaining(expected: readonly unknown[]): Next<
+    T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
-    Negated
+    Negated,
+    Soft
   >;
-  toContainEqual(expected: unknown): EnsureChainInternal<
+  toContainEqual(expected: unknown): Next<
+    T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
-    Negated
+    Negated,
+    Soft
   >;
-  toBeIterableContaining(expected: readonly unknown[]): EnsureChainInternal<
+  toBeIterableContaining(expected: readonly unknown[]): Next<
+    T,
     Negated extends true ? T : Extract<T, Iterable<unknown>>,
-    Negated
+    Negated,
+    Soft
   >;
-  toHaveLength(expected: number): EnsureChainInternal<
-    Negated extends true ? T : Extract<T, { length: number }> ,
-    Negated
+  toHaveLength(expected: number): Next<
+    T,
+    Negated extends true ? T : Extract<T, { length: number }>,
+    Negated,
+    Soft
   >;
 }
+
+
+/** The hard chain: a failed matcher throws, and `.value` is the subject, narrowed by what was proved. */
+export interface EnsureChainInternal<T, Negated extends boolean> extends ChainMethods<T, Negated, false> {
+  readonly value: T;
+}
+
+/**
+ * The chain `ensure.soft(subject)` returns. Same matchers, but a failure is collected instead of
+ * thrown, and there is no `.value`: after a failed check the subject is not what the chain
+ * would have narrowed it to, so reading it back would hide the assertion behind a `TypeError`.
+ */
+export type SoftChainInternal<T, Negated extends boolean> = ChainMethods<T, Negated, true>;
 
 export type EnsureChain<T> = EnsureChainInternal<T, false>;
 export type EnsureNegatedChain<T> = EnsureChainInternal<T, true>;
 
-export function ensure<T>(value: T, options: EnsureOptions = {}): EnsureChain<T> {
+/** The chain `ensure.soft(subject)` returns: failures are collected, and there is no `.value`. */
+export type SoftChain<T> = SoftChainInternal<T, false>;
+export type SoftNegatedChain<T> = SoftChainInternal<T, true>;
+
+/** Everything on `ensure` besides calling it. */
+export interface EnsureStatics {
+  /**
+   * A single check whose failure is collected instead of thrown, so the next line still runs.
+   * Like Playwright's `expect.soft`. A function subject works:
+   * `ensure.soft(() => JSON.parse(body)).toThrow()`.
+   *
+   * Failures go to the innermost active scope: an enclosing `ensure.all(...)` block, else the
+   * running step (the step fails when it ends, listing every failure). With neither (plain
+   * unit-test code) there is nowhere to collect to, so the failure is thrown at once, like
+   * a hard assertion: nothing is ever dropped silently.
+   *
+   * Soft chains have no `.value`.
+   */
+  soft<T>(subject: T, options?: EnsureOptions): SoftChain<T>;
+  /**
+   * Block form: every failed assertion inside `callback`, hard `ensure(...)` and soft alike, is
+   * collected, and at the end of the block one `EnsureAggregateError` lists them all in order.
+   * Returns the callback's value when nothing failed (a promise, for an async callback).
+   */
+  all<R>(callback: () => Promise<R>): Promise<R>;
+  all<R>(callback: () => R): R;
+}
+
+export type Ensure = (<T>(value: T, options?: EnsureOptions) => EnsureChain<T>) & EnsureStatics;
+
+function createHardChain<T>(value: T, options: EnsureOptions): EnsureChainImpl<T, false> {
   const state = {
     value,
     negated: false as const,
@@ -253,6 +331,28 @@ export function ensure<T>(value: T, options: EnsureOptions = {}): EnsureChain<T>
   } satisfies MatcherState<T> & { negated: false };
   return new EnsureChainImpl<T, false>(state);
 }
+
+const isChain = (candidate: unknown): boolean => candidate instanceof EnsureChainImpl;
+
+function ensureCall<T>(value: T, options: EnsureOptions = {}): EnsureChain<T> {
+  const chain = createHardChain(value, options);
+  const sink = hardSink();
+  if (!sink) {
+    return chain;
+  }
+  // Inside ensure.all(...): hard assertions are collected too.
+  return collectingChain(chain, { sink, exposeValue: true, isChain }) as EnsureChain<T>;
+}
+
+function softCall<T>(subject: T, options: EnsureOptions = {}): SoftChain<T> {
+  return collectingChain(createHardChain(subject, options), {
+    sink: softSink(),
+    exposeValue: false,
+    isChain,
+  }) as SoftChain<T>;
+}
+
+export const ensure: Ensure = Object.assign(ensureCall, { soft: softCall, all });
 
 class EnsureChainImpl<T, Negated extends boolean>
   implements EnsureChainInternal<T, Negated> {
