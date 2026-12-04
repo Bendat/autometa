@@ -486,7 +486,7 @@ describe("runFeatures", () => {
     parseGherkinMock.mockReturnValue({ name: "Ghost", tags: [], elements: [] });
 
     await expect(runFeatures({ cwd, mode: "standalone" })).rejects.toThrowError(
-      /\[autometa\] Feature "src\/features\/ghost\/get-ghost\.feature" is under "src\/features" and implies group "ghost"/u
+      /AM2108 error: Feature "src\/features\/ghost\/get-ghost\.feature" is under "src\/features" and implies group "ghost"/u
     );
   });
 

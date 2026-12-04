@@ -278,8 +278,8 @@ function createCliScopeIndex(config: ExecutorConfig, projectRoot: string): Scope
 
 /**
  * Places a feature on its node with the shared rules (file path, hoisted directory, `@scope` tag).
- * A problem the rules report as an error, such as a directory that implies an undeclared group
- * while `hoistedFeatures.strict` is on, stops the run.
+ * A problem the rules report as an error (AM2108), such as a directory that implies an undeclared
+ * group while `hoistedFeatures.strict` is on, stops the run with exit code 2.
  */
 function placeFeature(
   scopeIndex: ScopeIndex,
@@ -291,9 +291,9 @@ function placeFeature(
     uri: toProjectPath(projectRoot, featureAbsPath),
     tags: feature.tags,
   });
-  const failure = placed.diagnostics.find((diagnostic) => diagnostic.severity === "error");
-  if (failure) {
-    throw new Error(`[autometa] ${failure.message}`);
+  const failures = placed.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+  if (failures.length > 0) {
+    throw new ProjectError(failures);
   }
   return placed.node;
 }
