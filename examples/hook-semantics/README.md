@@ -30,6 +30,11 @@ It needs no API or network access.
 | A step timeout longer than the scenario timeout does not extend it | `timeouts.feature`: "A step timeout longer than the scenario timeout does not extend it" | |
 | A hook with its own `timeout` fails with an error naming the hook and its source | `timeouts.feature`: "A hook that overruns its own timeout fails and is named" | `warm cache` |
 | A timed-out After hook does not stop the After hooks after it | `timeouts.feature`: "A timed-out After hook does not stop the hooks after it" | `flush metrics`, `close session` |
+| Soft assertions (`ensure.soft`) run to the end of the step, which then fails listing every failure in order | `soft-assertions.feature`: "A step with failing soft checks runs to its end and lists every failure" | `src/soft-assertions.steps.ts` |
+| A hard assertion in the same step is listed after the soft failures and stops the step there | `soft-assertions.feature`: "A hard assertion in the same step is listed after the soft failures" | |
+| An error that is not an assertion (a precondition) is listed last | `soft-assertions.feature`: "A precondition error in the step is listed after the soft failures" | |
+| `ensure.all(() => ...)` collects hard assertions and throws one aggregated error at the end of the block | `soft-assertions.feature`: "A block of hard assertions inside ensure.all is collected and reported once" | |
+| Matcher values (`is.*`) print readably, and a matched one is not a difference in the diff | `soft-assertions.feature`: "Matcher values stand in for the parts of the order that vary", "A failed matcher value prints readably in the step failure" | |
 
 Scenarios tagged `@expected-failure` fail on purpose. Running the features
 directly (`pnpm run features`) shows them as failures; the integration test
@@ -89,6 +94,50 @@ When("the inventory service answers after {int}ms", waitFor, { timeout: 200 });
 
 BeforeScenario("warm cache", warmCache, { tags: ["@slow-setup"], timeout: 100 });
 ```
+
+## Soft assertions: report every failure of a step
+
+`ensure(x)` is hard: the first failed assertion throws and the step stops.
+`ensure.soft(x)` collects its failure instead, so the next line still runs, and
+the step fails when it ends, listing every failure in order. The Autometa
+runner gives each step handler a scope that `@autometa/assertions` collects
+into, so no setup is needed.
+
+```ts
+Then(
+  "the totals are checked softly as {int} issues, {int} cities and {int} chunks",
+  (issues: number, cities: number, chunks: number, world) => {
+    const { totals } = orderOf(world.scenario);
+    ensure.soft(totals.issues, { label: "totals.issues" }).toBe(issues);
+    ensure.soft(totals.cities, { label: "totals.cities" }).toBe(cities);
+    ensure.soft(totals.chunks, { label: "totals.chunks" }).toBe(chunks);
+  }
+);
+```
+
+When two of them fail, the step fails with one error:
+
+```text
+2 assertions failed
+
+1) toBe [totals.issues]
+   ensure(received).toBe(expected)
+   ...
+   Expected: 9
+   Received: 2
+
+2) toBe [totals.chunks]
+   ensure(received).toBe(expected)
+   ...
+   Expected: 8
+   Received: 4
+```
+
+A hard assertion in the same step still throws at once, and an error that is
+not an assertion (a precondition such as an HTTP status check) also ends the
+step; both are listed after the soft failures that came before them. Use
+`ensure.all(() => { ... })` to collect a block of ordinary `ensure(...)`
+assertions the same way.
 
 ## How the integration test works
 

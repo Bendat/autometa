@@ -31,6 +31,7 @@ export const {
   AfterScenario,
   BeforeStep,
   AfterStep,
+  ensure,
 } = stepsEnvironment;
 
 // An untagged hook runs for every scenario in every feature. `.order(1)` makes
