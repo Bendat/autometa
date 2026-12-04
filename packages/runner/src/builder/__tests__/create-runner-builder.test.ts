@@ -334,6 +334,30 @@ describe("createRunnerBuilder", () => {
 		expect((facade as unknown as { demo: { value: number } }).demo.value).toBe(3);
 	});
 
+	it("exposes ensure.soft and ensure.all on the steps surface, with or without a world", () => {
+		const { ensure } = createRunnerBuilder<BaseWorld>().steps();
+
+		// Outside a step there is no scope to collect into: soft behaves hard, all aggregates.
+		expect(() => ensure.soft(1).toBe(2)).toThrow("strictly equal");
+		expect(() =>
+			ensure.all(() => {
+				ensure.soft(1).toBe(2);
+				ensure.soft(2).toBe(3);
+			})
+		).toThrow("2 assertions failed");
+		expect(ensure.all(() => "value")).toBe("value");
+
+		// The world-bound facade has them too, and its hard chains are collected inside a block.
+		const bound = ensure({ value: 1 });
+		expect(bound.all(() => 5)).toBe(5);
+		expect(() =>
+			bound.all(() => {
+				bound(1).toBe(2);
+				bound.soft(2).toBe(3);
+			})
+		).toThrow("2 assertions failed");
+	});
+
 	it("extendWorld composes base + extension (extension wins)", async () => {
 		interface Base extends BaseWorld {
 			readonly baseOnly: string;

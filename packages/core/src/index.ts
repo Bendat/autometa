@@ -3,14 +3,22 @@
 // Assertions
 export {
   ensure,
+  is,
   EnsureError,
+  EnsureAggregateError,
   createDefaultEnsureFactory,
   createEnsureFactory,
   runtimeAssertionsPlugin,
 } from "@autometa/assertions";
 export type {
+  DeepExpected,
+  DeepPartialExpected,
   EnsureChain,
   EnsureOptions,
+  EnsureStatics,
+  Matcher,
+  SoftChain,
+  SoftFailure,
   EnsurePluginFacets,
   AssertionPlugin,
   AssertionPluginContext,
