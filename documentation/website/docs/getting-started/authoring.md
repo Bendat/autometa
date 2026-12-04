@@ -96,6 +96,57 @@ AUTOMETA_TAGS=@smoke pnpm autometa run             # same as --tags, handy in CI
 
 See [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference for the full syntax, precedence rules and sample output.
 
+### Mode tags, and the deprecated `@failing` and `@fails`
+
+A few tags change how a scenario is registered with the test runner rather than whether it is selected: `@concurrent` and `@sequential` choose the execution mode, and `@failing` (alias `@fails`) inverts the result.
+
+:::warning Deprecated: `@failing` and `@fails`
+`@failing` and `@fails` are deprecated and will be removed in a future major release. A scenario carrying either tag passes when it fails, so a broken scenario looks green and a real regression can hide behind it. Behaviour is unchanged for now: the tags still work, and the first use of each tag in a run prints one warning that names the feature file, feature and scenario.
+:::
+
+The warning is a Node `DeprecationWarning`, emitted once per tag per process (not once per scenario), with the code `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`:
+
+```text
+(node:4242) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Declined card" in feature "Payments" (features/payments.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or mark the scenario unfinished with a Pending(...) step.
+```
+
+Pick the replacement that matches why the scenario fails today.
+
+**The failure is known and you want it out of the run.** Give the scenario an ordinary tag and exclude it with the tag filter, so it is reported as skipped instead of passed:
+
+```gherkin
+# Before
+@failing
+Scenario: Declined card shows an error
+  When I pay with a card that is declined
+  Then I see "Your card was declined"
+
+# After
+@known-failure
+Scenario: Declined card shows an error
+  When I pay with a card that is declined
+  Then I see "Your card was declined"
+```
+
+```ts
+// autometa.config.ts
+export default defineConfig({
+  test: { tagFilter: "not @known-failure" },
+});
+```
+
+Run the excluded scenarios on demand with `autometa run --tags @known-failure`. `--tags` replaces `test.tagFilter` for that run (see above).
+
+**The scenario is not finished.** Use a `Pending(...)` step. The scenario is reported as `pending`, not `failed` and not `passed`:
+
+```ts
+import { Pending } from "@autometa/executor";
+
+Given("the payment provider is stubbed", Pending("stub not written yet"));
+```
+
+`ToDo` is an alias of `Pending`. See [Pending steps](../reference/events.md#special-cases) for how pending scenarios are reported.
+
 ### When two step definitions match the same text
 
 A normal run uses the **first** matching definition. The candidates are tried in this order:
