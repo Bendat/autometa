@@ -1,0 +1,600 @@
+import { createDataTable, type DataTable } from "../tables/data-table";
+import { defaultHeaderNormalizer } from "../tables/record-mapper";
+import {
+  combineStepDataErrors,
+  describeError,
+  type CancellationSignal,
+  rethrowIfCancelled,
+  StepDataError,
+  STEP_DATA_ERROR_CODES,
+  throwIfCancelled,
+} from "./errors";
+import {
+  describeIssues,
+  isStandardSchema,
+  validateSchemaSync,
+  type StandardSchemaV1,
+} from "./standard-schema";
+import {
+  getTableSpec,
+  type ColumnSpec,
+  type ColumnType,
+  type ConvertedTable,
+  type ParameterTypeLike,
+  type TableSpecInternals,
+  type TypedTable,
+} from "./table-spec";
+
+/** The outcome of reading one cell as a parameter type. */
+export type CellResult =
+  | { readonly matched: true; readonly value: unknown }
+  | { readonly matched: false };
+
+/**
+ * One parameter type, ready to read cells. Whoever runs the steps supplies these (the executor
+ * builds them from the runner's parameter types), because a transformer needs the world.
+ */
+export interface CellTypeParser {
+  /** How the type reads in a message: `{drinkSize}`. */
+  readonly label: string;
+  /**
+   * Reads the whole cell. Returns `{ matched: false }` when the cell is not of this type; a
+   * transformer that throws throws here. `string`, `word` and the anonymous type take any text.
+   */
+  parse(cell: string): CellResult | Promise<CellResult>;
+}
+
+/** Finds the parser for a column type: a parameter-type name, or a parameter type as a value. */
+export type CellTypeResolver = (
+  type: string | ParameterTypeLike
+) => CellTypeParser | undefined;
+
+export interface ResolveTableContext {
+  /** The world, which a registered table type's converter receives as `this`. */
+  readonly world: unknown;
+  readonly cellTypes: CellTypeResolver;
+  /** Transpose the table first: for a vertical (key/value) table. */
+  readonly transpose?: boolean;
+  /**
+   * Aborted when the step ends (it timed out, or was abandoned). Checked before every converter:
+   * once it is aborted, no further cell, schema or table-type converter runs against the world,
+   * and reading stops with a {@link StepDataCancelledError}.
+   */
+  readonly signal?: CancellationSignal;
+}
+
+export type ResolvedTable = DataTable | TypedTable<unknown> | ConvertedTable<unknown, unknown>;
+
+interface TypedRows {
+  /** The spec's keys, in spec order. */
+  readonly keys: readonly string[];
+  /** Typed rows, one per body row. */
+  readonly rows: readonly Record<string, unknown>[];
+  /** The text of each cell, by key, one object per body row. */
+  readonly texts: readonly Record<string, string>[];
+}
+
+/**
+ * Reads a step's table through its spec: transposes it when asked, matches headers to the spec's
+ * columns, converts every cell and returns the typed table. Returns `undefined` when the step has
+ * no table and the spec is optional; throws {@link StepDataError} (`AM23xx`, `AM33xx`) otherwise.
+ *
+ * Every problem in the table is reported together, each naming its cell.
+ */
+export async function resolveTable(
+  spec: unknown,
+  raw: readonly (readonly string[])[] | undefined,
+  context: ResolveTableContext
+): Promise<ResolvedTable | undefined> {
+  const internals = getTableSpec(spec);
+  if (raw === undefined) {
+    if (internals.optional) {
+      return undefined;
+    }
+    throw new StepDataError(
+      STEP_DATA_ERROR_CODES.tableMissing,
+      `The step declares a table${
+        internals.name === undefined ? "" : ` (${internals.name})`
+      }, but this step has none. Put the table under the step in the feature file, or make it optional: ${
+        internals.name ?? "tableOf(...)"
+      }.optional()`
+    );
+  }
+  const table = createDataTable(raw, context.transpose === true ? { transpose: true } : {});
+
+  switch (internals.kind) {
+    case "untyped":
+      return table;
+    case "columns":
+      return typedTable(table, await readColumns(internals, table, context));
+    case "rowSchema":
+      return typedTable(table, readRowSchema(internals, table, context));
+    case "entry": {
+      const data = await readColumns(internals, table, context);
+      const value: unknown[] = [];
+      for (const [index, row] of data.rows.entries()) {
+        throwIfCancelled(context.signal);
+        try {
+          value.push(await (internals.entry as (this: unknown, row: unknown) => unknown).call(context.world, row));
+        } catch (error) {
+          rethrowIfCancelled(error, context.signal);
+          throw new StepDataError(
+            STEP_DATA_ERROR_CODES.typeTransformerFailed,
+            `The table type '${internals.name ?? "(unnamed)"}' failed to convert row ${
+              index + 1
+            }${where(context)}: ${describeError(error)}`,
+            { cause: error }
+          );
+        }
+      }
+      return typedTable(table, data, value);
+    }
+    case "row": {
+      const value: unknown[] = [];
+      for (const [index, cells] of table.raw().entries()) {
+        throwIfCancelled(context.signal);
+        try {
+          value.push(await internals.rowFn?.call(context.world, cells));
+        } catch (error) {
+          rethrowIfCancelled(error, context.signal);
+          throw new StepDataError(
+            STEP_DATA_ERROR_CODES.typeTransformerFailed,
+            `The table type '${internals.name ?? "(unnamed)"}' failed to convert row ${index}${where(
+              context
+            )}: ${describeError(error)}`,
+            { cause: error }
+          );
+        }
+      }
+      return withValue(table, value);
+    }
+    default: {
+      throwIfCancelled(context.signal);
+      try {
+        return withValue(table, await internals.tableFn?.call(context.world, table));
+      } catch (error) {
+        rethrowIfCancelled(error, context.signal);
+        throw new StepDataError(
+          STEP_DATA_ERROR_CODES.typeTransformerFailed,
+          `The table type '${internals.name ?? "(unnamed)"}' failed to convert the table: ${describeError(
+            error
+          )}`,
+          { cause: error }
+        );
+      }
+    }
+  }
+}
+
+function where(context: ResolveTableContext): string {
+  return context.transpose === true ? " (after transposing)" : "";
+}
+
+// ---------------------------------------------------------------------------------------------
+// Matching headers to columns
+
+function headerMatches(header: string, column: ColumnSpec): boolean {
+  if (column.header !== undefined) {
+    return header === column.header;
+  }
+  return header === column.key || defaultHeaderNormalizer(header) === column.key;
+}
+
+function distance(a: string, b: string): number {
+  const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = previous[0] as number;
+    previous[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const above = previous[j] as number;
+      previous[j] = Math.min(
+        above + 1,
+        (previous[j - 1] as number) + 1,
+        diagonal + (a[i - 1]?.toLowerCase() === b[j - 1]?.toLowerCase() ? 0 : 1)
+      );
+      diagonal = above;
+    }
+  }
+  return previous[b.length] as number;
+}
+
+/** The candidate closest to `word`, when it is close enough to be a typo. */
+function suggest(word: string, candidates: readonly string[]): string | undefined {
+  let best: { candidate: string; score: number } | undefined;
+  for (const candidate of candidates) {
+    const score = distance(word, candidate);
+    if (score <= Math.max(2, Math.floor(Math.max(word.length, candidate.length) / 3))) {
+      if (best === undefined || score < best.score) {
+        best = { candidate, score };
+      }
+    }
+  }
+  return best?.candidate;
+}
+
+function quoteList(names: readonly string[]): string {
+  return names.length === 0 ? "(none)" : names.map((name) => `'${name}'`).join(", ");
+}
+
+/** Matches each spec column to the header it reads; throws when the table does not fit. */
+function matchHeaders(
+  internals: TableSpecInternals,
+  header: readonly string[],
+  context: ResolveTableContext
+): ReadonlyMap<string, number> {
+  const problems: StepDataError[] = [];
+  const indexByKey = new Map<string, number>();
+  const claimed = new Set<number>();
+  const missing: ColumnSpec[] = [];
+
+  for (const column of internals.columns) {
+    const matches = header.flatMap((name, index) => (headerMatches(name, column) ? [index] : []));
+    if (matches.length === 0) {
+      if (!column.optional) {
+        missing.push(column);
+      }
+      continue;
+    }
+    if (matches.length > 1) {
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.columnAmbiguous,
+          `Headers ${quoteList(matches.map((index) => header[index] as string))} all read as column '${
+            column.key
+          }'; give the table one of them${where(context)}.`
+        )
+      );
+      continue;
+    }
+    const [index] = matches as [number];
+    indexByKey.set(column.key, index);
+    claimed.add(index);
+  }
+
+  const unexpected = header.flatMap((name, index) => (claimed.has(index) ? [] : [name]));
+  for (const column of missing) {
+    const guess = suggest(column.header ?? column.key, unexpected);
+    problems.push(
+      new StepDataError(
+        STEP_DATA_ERROR_CODES.columnMissing,
+        `Column '${column.header ?? column.key}' is missing${where(context)}: the step declares ${quoteList(
+          internals.columns.map((spec) => spec.header ?? spec.key)
+        )}, and the table has ${quoteList(header)}.${
+          guess === undefined ? "" : ` Did you mean '${column.header ?? column.key}' for '${guess}'?`
+        }`
+      )
+    );
+  }
+  if (internals.extraColumns === "error") {
+    for (const name of unexpected) {
+      const guess = suggest(
+        name,
+        missing.map((column) => column.header ?? column.key)
+      );
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.columnUnexpected,
+          `Column '${name}' is not one of the columns the step declares (${quoteList(
+            internals.columns.map((spec) => spec.header ?? spec.key)
+          )})${where(context)}.${
+            guess === undefined ? "" : ` Did you mean '${guess}'?`
+          } Declare it, or allow extra columns: tableOf(columns, { extraColumns: "ignore" }).`
+        )
+      );
+    }
+  }
+
+  if (problems.length > 0) {
+    throw combineStepDataErrors(problems, "The table does not fit what the step declares:");
+  }
+  return indexByKey;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Converting cells
+
+function isStringLikeName(type: ColumnType): boolean {
+  return typeof type === "string" && ["string", "word", ""].includes(type);
+}
+
+function describeType(type: ColumnType): string {
+  if (typeof type === "string") {
+    return `{${type}}`;
+  }
+  // A callable schema (ArkType) has a function `name`, which is not a parameter type's name.
+  if (isStandardSchema(type)) {
+    return "its schema";
+  }
+  return "name" in type && typeof type.name === "string" ? `{${type.name}}` : "its schema";
+}
+
+/** The same test the declaration uses, so a callable schema is read as a schema, not a type. */
+function isSchemaType(type: ColumnType): type is StandardSchemaV1 {
+  return isStandardSchema(type);
+}
+
+async function readCell(
+  column: ColumnSpec,
+  cell: string,
+  position: string,
+  context: ResolveTableContext
+): Promise<{ readonly value: unknown } | { readonly problem: StepDataError }> {
+  if (cell === "" && column.optional) {
+    return { value: undefined };
+  }
+  const type = column.type;
+  if (cell === "" && isStringLikeName(type)) {
+    // A string column takes the cell's text as it is, empty or not.
+    return { value: "" };
+  }
+  const subject = `Cell '${cell}' in column '${column.header ?? column.key}' (${position}${
+    context.transpose === true ? ", after transposing" : ""
+  })`;
+
+  throwIfCancelled(context.signal);
+  if (isSchemaType(type)) {
+    const outcome = validateSchemaSync(type, cell);
+    if (outcome.ok === "async") {
+      return {
+        problem: new StepDataError(
+          STEP_DATA_ERROR_CODES.schemaAsync,
+          `The schema for column '${column.key}' is asynchronous; table schemas must validate synchronously.`
+        ),
+      };
+    }
+    if (!outcome.ok) {
+      return {
+        problem: new StepDataError(
+          STEP_DATA_ERROR_CODES.schemaRejected,
+          `${subject} does not match its schema: ${describeIssues(outcome.issues)}`
+        ),
+      };
+    }
+    return { value: outcome.value };
+  }
+
+  const parser = context.cellTypes(type);
+  if (parser === undefined) {
+    return {
+      problem: new StepDataError(
+        STEP_DATA_ERROR_CODES.cellMismatch,
+        `Unknown parameter type ${describeType(type)} in column '${column.key}': register it with the runner's parameter types.`
+      ),
+    };
+  }
+  try {
+    const result = await parser.parse(cell);
+    if (result.matched) {
+      return { value: result.value };
+    }
+  } catch (error) {
+    rethrowIfCancelled(error, context.signal);
+    return {
+      problem: new StepDataError(
+        STEP_DATA_ERROR_CODES.transformerFailed,
+        `${subject}: the ${parser.label} transformer failed: ${describeError(error)}`,
+        { cause: error }
+      ),
+    };
+  }
+  if (cell === "" && !isStringLikeName(type)) {
+    return {
+      problem: new StepDataError(
+        STEP_DATA_ERROR_CODES.cellEmpty,
+        `${subject} is empty, and the column is required. Fill it in, or declare the column optional: ${
+          column.key
+        }: { type: ${typeof type === "string" ? `"${type}"` : "..."}, optional: true }`
+      ),
+    };
+  }
+  return {
+    problem: new StepDataError(
+      STEP_DATA_ERROR_CODES.cellMismatch,
+      `${subject} does not match ${parser.label}; a cell is matched as a whole.`
+    ),
+  };
+}
+
+async function readColumns(
+  internals: TableSpecInternals,
+  table: DataTable,
+  context: ResolveTableContext
+): Promise<TypedRows> {
+  const [header = [], ...body] = table.raw();
+  const indexByKey = matchHeaders(internals, header, context);
+  const keys = internals.columns.map((column) => column.key);
+  const rows: Record<string, unknown>[] = [];
+  const texts: Record<string, string>[] = [];
+  const problems: StepDataError[] = [];
+
+  for (const [offset, cells] of body.entries()) {
+    const row: Record<string, unknown> = {};
+    const text: Record<string, string> = {};
+    for (const column of internals.columns) {
+      const index = indexByKey.get(column.key);
+      const cell = index === undefined ? "" : (cells[index] as string);
+      text[column.key] = cell;
+      if (index === undefined) {
+        row[column.key] = undefined;
+        continue;
+      }
+      const result = await readCell(column, cell, `row ${offset + 1}`, context);
+      if ("problem" in result) {
+        problems.push(result.problem);
+      } else {
+        row[column.key] = result.value;
+      }
+    }
+    rows.push(row);
+    texts.push(text);
+  }
+
+  if (problems.length > 0) {
+    throw combineStepDataErrors(
+      problems,
+      `${problems.length} cells do not fit what the step declares (row 0 is the header):`
+    );
+  }
+  return { keys, rows, texts };
+}
+
+/** A header that is a plain word is a key as written; anything else is camel-cased. */
+function rowSchemaKey(header: string, headers: Readonly<Record<string, string>>): string {
+  const named = Object.prototype.hasOwnProperty.call(headers, header) ? headers[header] : undefined;
+  if (named !== undefined) {
+    return named;
+  }
+  if (/^[A-Za-z0-9_$]+$/.test(header)) {
+    return header;
+  }
+  return defaultHeaderNormalizer(header) ?? header;
+}
+
+function readRowSchema(
+  internals: TableSpecInternals,
+  table: DataTable,
+  context: ResolveTableContext
+): TypedRows {
+  const schema = internals.rowSchema as StandardSchemaV1;
+  const [header = [], ...body] = table.raw();
+  const keyOf = header.map((name) => rowSchemaKey(name, internals.headers));
+  const duplicates = keyOf.flatMap((key, index) =>
+    keyOf.indexOf(key) === index ? [] : [key]
+  );
+  if (duplicates.length > 0) {
+    throw new StepDataError(
+      STEP_DATA_ERROR_CODES.columnAmbiguous,
+      `Two headers read as the same key (${quoteList([...new Set(duplicates)])})${where(
+        context
+      )}; rename one, or map them with the headers option.`
+    );
+  }
+  const headerKeys = [...keyOf];
+  const rows: Record<string, unknown>[] = [];
+  const texts: Record<string, string>[] = [];
+  const problems: StepDataError[] = [];
+  for (const [offset, cells] of body.entries()) {
+    const input: Record<string, string> = {};
+    keyOf.forEach((key, index) => {
+      input[key] = cells[index] as string;
+    });
+    throwIfCancelled(context.signal);
+    const outcome = validateSchemaSync(schema, input);
+    if (outcome.ok === "async") {
+      throw new StepDataError(
+        STEP_DATA_ERROR_CODES.schemaAsync,
+        "The row schema is asynchronous; table schemas must validate synchronously."
+      );
+    }
+    if (!outcome.ok) {
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.schemaRejected,
+          `Row ${offset + 1}${where(context)} does not match the row schema: ${describeIssues(
+            outcome.issues
+          )}`
+        )
+      );
+      continue;
+    }
+    rows.push(outcome.value as Record<string, unknown>);
+    texts.push(input);
+  }
+  if (problems.length > 0) {
+    throw combineStepDataErrors(
+      problems,
+      `${problems.length} rows do not match the row schema (row 0 is the header):`
+    );
+  }
+  // A schema may add or rename properties, so the columns are what it produced: the keys of the
+  // transformed rows, in first-seen order. A table with no rows has no output to look at, so it
+  // keeps the header keys.
+  const outputKeys = new Set<string>();
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      outputKeys.add(key);
+    }
+  }
+  const keys = rows.length === 0 ? headerKeys : [...outputKeys];
+  return { keys, rows, texts };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The typed table
+
+function withValue(table: DataTable, value: unknown): ConvertedTable<unknown, unknown> {
+  const converted = Object.create(table) as object;
+  Object.defineProperty(converted, "value", {
+    value,
+    enumerable: true,
+    configurable: true,
+  });
+  return converted as ConvertedTable<unknown, unknown>;
+}
+
+function typedTable(
+  table: DataTable,
+  data: TypedRows,
+  ...value: readonly [unknown] | readonly []
+): TypedTable<unknown> | ConvertedTable<unknown, unknown> {
+  const typed = Object.create(table) as Record<string, unknown>;
+  const define = (name: string, member: unknown): void => {
+    Object.defineProperty(typed, name, { value: member, configurable: true, enumerable: false });
+  };
+
+  define("hashes", () => data.rows.map((row) => ({ ...row })));
+
+  define("column", (keyOrIndex: string | number) => {
+    if (typeof keyOrIndex === "string" && data.keys.includes(keyOrIndex)) {
+      return data.rows.map((row) => row[keyOrIndex]);
+    }
+    return table.column(keyOrIndex as never);
+  });
+
+  // asInstances keeps its raw behaviour (D-27): it reads the grid as strings, with headerMap keyed
+  // by the original headers, not the typed rows hashes() now returns.
+  define("asInstances", (...args: Parameters<DataTable["asInstances"]>) =>
+    table.asInstances(...args)
+  );
+
+  define("hashesBy", (keyColumn?: string | number) => {
+    if (typeof keyColumn !== "string") {
+      return table.hashesBy(keyColumn);
+    }
+    if (!data.keys.includes(keyColumn)) {
+      throw new RangeError(
+        `hashesBy("${keyColumn}"): this table has no column "${keyColumn}". Its columns are: ${data.keys
+          .map((key) => `"${key}"`)
+          .join(", ")}.`
+      );
+    }
+    const rowOfKey = new Map<string, number>();
+    const entries: [string, unknown][] = [];
+    data.rows.forEach((row, offset) => {
+      // The text of the cell when the column is a header; a column a schema made up has no
+      // cell, so its key is the produced value as text.
+      const text = (data.texts[offset] as Record<string, string>)[keyColumn];
+      const key = text ?? String(row[keyColumn]);
+      const seen = rowOfKey.get(key);
+      if (seen !== undefined) {
+        throw new RangeError(
+          `hashesBy("${keyColumn}"): the key "${key}" appears in rows ${seen} and ${
+            offset + 1
+          }; keys must be unique. Row 0 is the header.`
+        );
+      }
+      rowOfKey.set(key, offset + 1);
+      entries.push([key, { ...row }]);
+    });
+    return Object.fromEntries(entries);
+  });
+
+  if (value.length > 0) {
+    Object.defineProperty(typed, "value", {
+      value: value[0],
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return typed as unknown as TypedTable<unknown>;
+}

@@ -113,6 +113,101 @@ If no transformer matches, `getDocstringTransformed()` falls back to the raw str
 world.runtime.getDocstringTransformed({ fallback: "throw" });
 ```
 
+### Declared doc strings: `docStringOf`
+
+A step that declares its doc string gets it as `world.docString`, typed, and read before the handler runs. Declare it
+in the step's `docString` option, with `docStringOf` from the steps environment (the same place as `Given`):
+
+```gherkin
+Given this note is recorded
+  """text
+  Two oat milk, one decaf.
+  """
+```
+
+```ts title="src/steps/notes.steps.ts"
+import { Given, docStringOf } from "../step-definitions";
+
+Given(
+  "this note is recorded",
+  (world) => {
+    world.state.note = world.docString.content; // string
+    world.state.format = world.docString.contentType; // "text" (string | undefined)
+  },
+  { docString: docStringOf({ contentType: "text" }) }
+);
+```
+
+| Declaration | `world.docString` |
+| --- | --- |
+| `docStringOf()` | `{ content: string; contentType: string \| undefined }` |
+| `docStringOf({ contentType: "text" })` | the same; a feature that names another content type fails with `AM2310`. A doc string with no content type is accepted. |
+| `docStringOf.json()` | the same plus `value: unknown`, the parsed JSON |
+| `docStringOf.json(Schema)` | the same plus `value`, typed as the [Standard Schema](https://standardschema.dev)'s output |
+| `docStringOf(...).optional()` | the member may be `undefined`; the step also runs with no doc string |
+
+Content types compare the way transformer keys do: `json`, `application/json` and `application/problem+json` all
+mean JSON, and a `; charset=...` suffix is ignored.
+
+```ts
+import { z } from "zod"; // any Standard Schema works; Autometa depends on none
+
+const Order = z.object({ drink: z.string(), shots: z.number().int() });
+
+When(
+  "I submit this order",
+  async (world) => {
+    const order = world.docString.value; // { drink: string; shots: number }
+    await world.app.orders.place(order);
+  },
+  { docString: docStringOf.json(Order) }
+);
+```
+
+```gherkin
+When I submit this order
+  """json
+  { "drink": "Latte", "shots": 1 }
+  """
+```
+
+A doc string that is not JSON, or that the schema rejects, fails the step before the handler (`AM2311`, naming the
+schema's issues and paths). A declared doc string the feature does not supply fails with `AM2309`:
+
+```text
+AM2309: The step declares a doc string, but this step has none. Put the doc string under the step in the feature file, or make it optional: docStringOf(...).optional()
+```
+
+`world.docString` is removed from the world when the step ends. `world.runtime.getDocstring()` keeps working on a step
+that declares a doc string, and on one that does not.
+
+#### Registered doc-string types: `defineDocStringType`
+
+`defineDocStringType` is Cucumber-JVM's `@DocStringType`: a named conversion from the text to a value, declared once at the top level of a module and
+passed as the `docString` option. It is the value form; registering types on a suite node comes with the new suite tree.
+
+```ts title="src/support/doc-strings.ts"
+import { defineDocStringType } from "@autometa/gherkin";
+
+// a transformer: the text becomes whatever you return, and may be async
+export const receipt = defineDocStringType({
+  name: "receipt",
+  transformer: (text) => ({ lines: text.split("\n"), total: Number(text.match(/Total: ([\d.]+)/)?.[1]) }),
+});
+
+// a JSON schema: the doc string must be JSON and is validated
+export const orderJson = defineDocStringType({ name: "orderJson", contentType: "json", schema: Order });
+```
+
+```ts
+When("I read this receipt", (world) => world.docString.value.total, { docString: receipt });
+```
+
+A transformer runs when the step runs, with the world as `this`. One that throws fails the step with `AM3302`. Add
+`contentType` to a transformer type to require that content type (`AM2310`). The examples run:
+`examples/vitest-functions/features/tables/typed-tables.feature`. See also the typed
+[table declarations](./data-tables.md#typed-tables-declare-the-table-in-the-steps-options).
+
 ## Data tables
 
 :::tip Prefer `DataTable`
@@ -120,7 +215,9 @@ world.runtime.getDocstringTransformed({ fallback: "throw" });
 `hashes()`, `rowsHash()` and `transpose()`, Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width` and
 `isEmpty`, plus `hashesBy()` and `requireDataTable({ transpose: true })` for vertical tables. Every cell is a
 string. See [Data tables](./data-tables.md), which also covers the `toMatchTable`, `toMatchTableInAnyOrder` and
-`toContainTableRows` matchers. The shapes below keep working.
+`toContainTableRows` matchers. The shapes below keep working. To have a step's table typed and its cells converted
+before the handler runs, declare it with `tableOf`: see
+[Typed tables](./data-tables.md#typed-tables-declare-the-table-in-the-steps-options).
 :::
 
 Tables are attached immediately under the step text:

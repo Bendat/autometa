@@ -30,6 +30,12 @@ import {
   type SourceLocation,
 } from "@autometa/errors";
 import {
+  attachDeclaredStepData,
+  declaresStepData,
+  detachDeclaredStepData,
+  resolveDeclaredStepData,
+} from "./runtime/declared-step-data";
+import {
   clearStepDocstring,
   clearStepTable,
   clearStepMetadata,
@@ -46,7 +52,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
-import { runInStepScope } from "./step-scope";
+import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
@@ -104,6 +110,10 @@ export async function runScenarioExecution<World>(
       } catch (error) {
         argsError = { error };
       }
+      // A step that declares `table` or `docString` options gets them typed, on the world. They
+      // are read inside the step's scope (below), so conversion is bounded by the step timeout.
+      const readsDeclaredData =
+        !argsError && gherkinStep !== undefined && declaresStepData(step.options);
       if (eventEmitter && pickle && pickleStep) {
         await eventEmitter.stepStarted({
           feature: pickle.feature,
@@ -130,6 +140,8 @@ export async function runScenarioExecution<World>(
       let status: StepStatus = "passed";
       let stepError: unknown;
       let skipRemaining = false;
+      let stepEnded = false;
+      const cancelDeclaredData = new AbortController();
       const handlerStartedAt = performance.now();
       const groupLabel = groupStepLogging
         ? formatStepGroupLabel(gherkinStep)
@@ -146,7 +158,33 @@ export async function runScenarioExecution<World>(
         // The timeout is applied inside the step scope so a timed-out step still runs its
         // step-end finalizers (aborting polls, reporting soft failures).
         await runInStepScope(
-          () => step.handler(world, ...args),
+          async () => {
+            if (readsDeclaredData) {
+              // First finalizer: once the step has ended (including by timeout), a conversion
+              // still running in the background must not touch the world.
+              tryGetStepScope()?.onStepEnd(() => {
+                stepEnded = true;
+                // Stops the conversion loop: no later cell, row or doc-string converter runs.
+                cancelDeclaredData.abort();
+              });
+              // Conversion runs in the step scope: a transformer may register step-end
+              // finalizers, and a transformer that stalls hits the step timeout. A failure
+              // (an AM23xx or AM33xx error) fails the step before the handler starts.
+              const declared = await resolveDeclaredStepData(
+                step.options,
+                gherkinStep,
+                parameterRegistry,
+                world,
+                cancelDeclaredData.signal
+              );
+              // A conversion that outlived a timed-out step must not touch the world later.
+              if (stepEnded) {
+                return undefined;
+              }
+              attachDeclaredStepData(world, declared);
+            }
+            return step.handler(world, ...args);
+          },
           stepTimeoutMs === undefined
             ? undefined
             : {
@@ -184,54 +222,62 @@ export async function runScenarioExecution<World>(
         }
         throw enrichStepError(error, metadata, stepSummaries);
       } finally {
+        stepEnded = true;
+        cancelDeclaredData.abort();
         const durationMs = performance.now() - handlerStartedAt;
         if (groupLabel !== undefined) {
           console.groupEnd();
         }
-        const afterStepDetails: StepHookDetails<World> = {
-          ...stepDetails,
-          status,
-        };
-        const afterOptions: StepHookInvocationOptions<World> = {
-          direction: "desc",
-          step: afterStepDetails,
-        };
-        await invokeHooks(afterStepHooks, afterOptions);
+        try {
+          const afterStepDetails: StepHookDetails<World> = {
+            ...stepDetails,
+            status,
+          };
+          const afterOptions: StepHookInvocationOptions<World> = {
+            direction: "desc",
+            step: afterStepDetails,
+          };
+          await invokeHooks(afterStepHooks, afterOptions);
 
-        if (eventEmitter && pickle && pickleStep) {
-          await eventEmitter.stepCompleted({
-            feature: pickle.feature,
-            scenario: pickle.scenario,
-            step: pickleStep,
-            pickle,
-            ...(pickle.rule ? { rule: pickle.rule } : {}),
-            metadata: {
-              index,
-              status,
-              durationMs,
-              args,
-              ...(status === "failed" ? { error: stepError } : {}),
-            },
-          });
-          if (skipRemaining) {
-            for (
-              let remaining = index + 1;
-              remaining < gherkinSteps.length;
-              remaining++
-            ) {
-              await emitSkippedStep(
-                eventEmitter,
-                pickle,
-                gherkinSteps[remaining],
-                remaining
-              );
+          if (eventEmitter && pickle && pickleStep) {
+            await eventEmitter.stepCompleted({
+              feature: pickle.feature,
+              scenario: pickle.scenario,
+              step: pickleStep,
+              pickle,
+              ...(pickle.rule ? { rule: pickle.rule } : {}),
+              metadata: {
+                index,
+                status,
+                durationMs,
+                args,
+                ...(status === "failed" ? { error: stepError } : {}),
+              },
+            });
+            if (skipRemaining) {
+              for (
+                let remaining = index + 1;
+                remaining < gherkinSteps.length;
+                remaining++
+              ) {
+                await emitSkippedStep(
+                  eventEmitter,
+                  pickle,
+                  gherkinSteps[remaining],
+                  remaining
+                );
+              }
             }
           }
+        } finally {
+          // Whether the handler or an after-step hook failed or timed out, the step's data must
+          // leave the world (restoring any property it shadowed): after-scenario hooks still run
+          // on this world.
+          clearStepTable(world);
+          clearStepDocstring(world);
+          detachDeclaredStepData(world);
+          clearStepMetadata(world);
         }
-
-        clearStepTable(world);
-        clearStepDocstring(world);
-        clearStepMetadata(world);
       }
     }
     execution.markPassed();

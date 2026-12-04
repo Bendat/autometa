@@ -181,6 +181,20 @@ export interface StepOptions {
   readonly timeout?: TimeoutSpec;
   readonly mode?: ExecutionMode;
   readonly data?: Record<string, unknown>;
+  /**
+   * Declares the step's table: `tableOf(...)`, `tableOf.schema(...)` or a `defineTableType(...)`
+   * value from `@autometa/gherkin`. The executor reads the feature's table through it and puts
+   * the typed table on the world as `table`.
+   */
+  readonly table?: object;
+  /** Read the declared table transposed first: for a vertical (key/value) table. Needs `table`. */
+  readonly transpose?: boolean;
+  /**
+   * Declares the step's doc string: `docStringOf(...)`, `docStringOf.json(...)` or a
+   * `defineDocStringType(...)` value from `@autometa/gherkin`. The typed doc string is on the
+   * world as `docString`.
+   */
+  readonly docString?: object;
 }
 
 export type StepTagInput = string | readonly string[];
@@ -198,6 +212,11 @@ export interface NormalizedStepOptions {
   readonly timeout?: TimeoutSpec;
   readonly mode: ExecutionMode;
   readonly data?: Record<string, unknown>;
+  /** The step's declared table (see {@link StepOptions.table}). */
+  readonly table?: object;
+  readonly transpose?: boolean;
+  /** The step's declared doc string (see {@link StepOptions.docString}). */
+  readonly docString?: object;
 }
 
 export interface NormalizedHookOptions {

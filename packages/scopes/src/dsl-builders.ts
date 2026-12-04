@@ -196,8 +196,19 @@ function mergeStepOptions(
       : undefined;
 
   const hasData = Object.keys(data).length > 0;
+  const table = extras?.table ?? base?.table;
+  const transpose = extras?.transpose ?? base?.transpose;
+  const docString = extras?.docString ?? base?.docString;
 
-  if (!tagsResult && timeout === undefined && mode === undefined && !hasData) {
+  if (
+    !tagsResult &&
+    timeout === undefined &&
+    mode === undefined &&
+    !hasData &&
+    table === undefined &&
+    transpose === undefined &&
+    docString === undefined
+  ) {
     return undefined;
   }
 
@@ -206,6 +217,9 @@ function mergeStepOptions(
     ...(timeout !== undefined ? { timeout } : {}),
     ...(mode !== undefined ? { mode } : {}),
     ...(hasData ? { data } : {}),
+    ...(table !== undefined ? { table } : {}),
+    ...(transpose !== undefined ? { transpose } : {}),
+    ...(docString !== undefined ? { docString } : {}),
   };
 
   return result;

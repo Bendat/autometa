@@ -1,0 +1,794 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  defineDocStringType,
+  defineTableType,
+  docStringOf,
+  resolveDocString,
+  resolveTable,
+  StepDataCancelledError,
+  StepDataError,
+  tableOf,
+  type CellTypeResolver,
+  type StandardSchemaV1,
+} from "../index";
+
+/** A schema for tests: `check` returns the output, or throws the message as an issue. */
+function schemaOf<Output>(
+  check: (value: unknown) => Output,
+  options: { readonly async?: boolean } = {}
+): StandardSchemaV1<unknown, Output> {
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (value: unknown) => {
+        let result:
+          | { readonly value: Output }
+          | { readonly issues: { readonly message: string }[] };
+        try {
+          result = { value: check(value) };
+        } catch (error) {
+          result = { issues: [{ message: (error as Error).message }] };
+        }
+        return options.async === true ? Promise.resolve(result) : result;
+      },
+    },
+  };
+}
+
+// The executor builds these from the runner's parameter types. These stand in for it.
+const cellTypes: CellTypeResolver = (type) => {
+  const name = typeof type === "string" ? type : type.name;
+  const label = `{${name}}`;
+  const whole = (pattern: RegExp, convert: (text: string) => unknown) => ({
+    label,
+    parse: (cell: string) =>
+      pattern.test(cell) ? { matched: true as const, value: convert(cell) } : { matched: false as const },
+  });
+  switch (name) {
+    case "string":
+    case "":
+      return whole(/^[\s\S]*$/, (text) => text);
+    case "word":
+      return whole(/^\S+$/, (text) => text);
+    case "int":
+      return whole(/^-?\d+$/, Number);
+    case "float":
+      return whole(/^-?\d+(\.\d+)?$/, Number);
+    case "drinkSize":
+      return whole(/^(S|M|L)$/, (text) => text);
+    case "blankable":
+      return whole(/^.*$/, (text) => (text === "" ? undefined : text));
+    case "explodes":
+      return {
+        label,
+        parse: () => {
+          throw new Error("kaboom");
+        },
+      };
+    default:
+      return undefined;
+  }
+};
+
+const context = { world: { name: "the world" }, cellTypes };
+
+async function read(spec: unknown, raw: string[][] | undefined, options: { transpose?: boolean } = {}) {
+  return resolveTable(spec, raw, { ...context, ...options });
+}
+
+async function failureOf(promise: Promise<unknown>): Promise<StepDataError> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(StepDataError);
+    return error as StepDataError;
+  }
+  throw new Error("expected the call to throw");
+}
+
+const ORDERS = [
+  ["drink", "size", "shots"],
+  ["Flat White", "M", "2"],
+  ["Latte", "L", "1"],
+];
+
+describe("tableOf (DT4, DT5)", () => {
+  it("types hashes(), column(name) and hashesBy(name) from the spec", async () => {
+    const table = await read(tableOf({ drink: "string", size: "drinkSize", shots: "int" }), ORDERS);
+    expect(table?.hashes()).toEqual([
+      { drink: "Flat White", size: "M", shots: 2 },
+      { drink: "Latte", size: "L", shots: 1 },
+    ]);
+    expect((table as { column(name: string): unknown[] }).column("shots")).toEqual([2, 1]);
+    expect((table as { hashesBy(name: string): unknown }).hashesBy("drink")).toEqual({
+      "Flat White": { drink: "Flat White", size: "M", shots: 2 },
+      Latte: { drink: "Latte", size: "L", shots: 1 },
+    });
+  });
+
+  it("keeps the grid accessors as the strings the feature wrote", async () => {
+    const table = await read(tableOf({ drink: "string", size: "drinkSize", shots: "int" }), ORDERS);
+    expect(table?.raw()).toEqual(ORDERS);
+    expect(table?.cell(1, 2)).toBe("2");
+    expect(table?.row(2)).toEqual(["Latte", "L", "1"]);
+    expect(table?.column(2)).toEqual(["shots", "2", "1"]);
+    expect(table?.height).toBe(3);
+    expect(table?.subTable(1, 0).raw()).toEqual([ORDERS[1], ORDERS[2]]);
+  });
+
+  it("returns copies, so a handler cannot change the table", async () => {
+    const table = await read(tableOf({ drink: "string" }), [["drink"], ["Latte"]]);
+    (table?.hashes()[0] as { drink: string }).drink = "changed";
+    expect(table?.hashes()).toEqual([{ drink: "Latte" }]);
+  });
+
+  it("matches a header as written or in camelCase", async () => {
+    const table = await read(
+      tableOf({ reportsTo: "string", firstName: "string" }),
+      [["Reports To", "first name"], ["Sam", "Kit"]]
+    );
+    expect(table?.hashes()).toEqual([{ reportsTo: "Sam", firstName: "Kit" }]);
+
+    const exact = await read(tableOf({ reportsTo: "string" }), [["reportsTo"], ["Sam"]]);
+    expect(exact?.hashes()).toEqual([{ reportsTo: "Sam" }]);
+  });
+
+  it("lets a column name its header", async () => {
+    const table = await read(
+      tableOf({ manager: { type: "string", header: "Reports To" } }),
+      [["Reports To"], ["Sam"]]
+    );
+    expect(table?.hashes()).toEqual([{ manager: "Sam" }]);
+  });
+
+  it("reads a table of strings with tableOf()", async () => {
+    const table = await read(tableOf(), ORDERS);
+    expect(table?.hashes()).toEqual([
+      { drink: "Flat White", size: "M", shots: "2" },
+      { drink: "Latte", size: "L", shots: "1" },
+    ]);
+  });
+
+  it("reads a parameter type given as a value by its name", async () => {
+    const drinkSize = { name: "drinkSize", pattern: /S|M|L/ };
+    const table = await read(tableOf({ size: drinkSize }), [["size"], ["M"]]);
+    expect(table?.hashes()).toEqual([{ size: "M" }]);
+  });
+
+  it("reports a missing column, naming what the step declares and what the table has", async () => {
+    const error = await failureOf(
+      read(tableOf({ drink: "string", shots: "int" }, { extraColumns: "ignore" }), [["drink"], ["Latte"]])
+    );
+    expect(error.code).toBe("AM2303");
+    expect(error.message).toContain("AM2303: Column 'shots' is missing");
+    expect(error.message).toContain("'drink', 'shots'");
+  });
+
+  it("reports an unexpected column with a did-you-mean", async () => {
+    const error = await failureOf(
+      read(tableOf({ drink: "string", shots: "int" }), [["drink", "shot"], ["Latte", "1"]])
+    );
+    expect(error.message).toContain("AM2303");
+    expect(error.message).toContain("AM2304");
+    expect(error.message).toContain("Did you mean 'shots' for 'shot'?");
+    expect(error.message).toContain("Did you mean 'shots'?");
+  });
+
+  it("allows extra columns when asked", async () => {
+    const table = await read(
+      tableOf({ drink: "string" }, { extraColumns: "ignore" }),
+      [["drink", "ticket"], ["Latte", "TCK-1"]]
+    );
+    expect(table?.hashes()).toEqual([{ drink: "Latte" }]);
+  });
+
+  it("lets an optional column be absent", async () => {
+    const table = await read(
+      tableOf({ drink: "string", notes: { type: "string", optional: true } }),
+      [["drink"], ["Latte"]]
+    );
+    expect(table?.hashes()).toEqual([{ drink: "Latte", notes: undefined }]);
+  });
+
+  it("rejects two headers that read as the same column", async () => {
+    const error = await failureOf(
+      read(tableOf({ reportsTo: "string" }), [["Reports To", "reports to"], ["a", "b"]])
+    );
+    expect(error.code).toBe("AM2312");
+    expect(error.message).toContain("'Reports To', 'reports to'");
+  });
+
+  it("fails with AM2301 when a required table is missing, and gives undefined when optional", async () => {
+    const spec = tableOf({ drink: "string" });
+    const error = await failureOf(read(spec, undefined));
+    expect(error.code).toBe("AM2301");
+    expect(error.message).toContain("tableOf(...).optional()");
+    expect(await read(spec.optional(), undefined)).toBeUndefined();
+    expect((await read(spec.optional(), [["drink"], ["Latte"]]))?.hashes()).toEqual([{ drink: "Latte" }]);
+  });
+
+  it("names every cell that does not fit, with its row, column and type", async () => {
+    const error = await failureOf(
+      read(tableOf({ drink: "string", size: "drinkSize", shots: "int" }), [
+        ["drink", "size", "shots"],
+        ["Latte", "XL", "1"],
+        ["Mocha", "S", "two"],
+      ])
+    );
+    expect(error.code).toBe("AM2305");
+    expect(error.message).toContain("Cell 'XL' in column 'size' (row 1) does not match {drinkSize}");
+    expect(error.message).toContain("Cell 'two' in column 'shots' (row 2) does not match {int}");
+  });
+
+  it("reports an unknown parameter type at run time", async () => {
+    const error = await failureOf(read(tableOf({ size: "nope" } as never), [["size"], ["M"]]));
+    expect(error.code).toBe("AM2305");
+    expect(error.message).toContain("Unknown parameter type {nope} in column 'size'");
+  });
+
+  it("reports a transformer that throws as AM3301, keeping the cause", async () => {
+    const error = await failureOf(read(tableOf({ n: "explodes" } as never), [["n"], ["1"]]));
+    expect(error.code).toBe("AM3301");
+    expect(error.message).toContain("the {explodes} transformer failed: kaboom");
+    expect((error.cause as Error).message).toBe("kaboom");
+  });
+
+  it("rejects a bad column definition when the spec is written", () => {
+    expect(() => tableOf({ n: 3 } as never)).toThrow(/Column 'n': expected a parameter-type name/);
+    expect(() => tableOf({ n: { type: 3 } } as never)).toThrow(/type must be a parameter-type name/);
+    expect(() => tableOf({ n: "int" }, { extraColumns: "some" } as never)).toThrow(/extraColumns/);
+  });
+
+  it("hashesBy refuses a duplicate key and an unknown column", async () => {
+    const table = (await read(tableOf({ drink: "string", n: "int" }), [
+      ["drink", "n"],
+      ["Latte", "1"],
+      ["Latte", "2"],
+    ])) as unknown as { hashesBy(name: string): unknown };
+    expect(() => table.hashesBy("drink")).toThrow(/the key "Latte" appears in rows 1 and 2/);
+    expect(() => table.hashesBy("size")).toThrow(/this table has no column "size"/);
+  });
+
+  it("reads a column typed by a callable Standard Schema as a schema (ArkType types are callable)", async () => {
+    const plain = schemaOf((value) => {
+      const text = String(value);
+      if (!/^\d+$/.test(text)) {
+        throw new Error("expected digits");
+      }
+      return Number(text);
+    });
+    // a function that carries `~standard`, named like a parameter type would not be
+    const callable = Object.assign((input: unknown) => input, {
+      "~standard": plain["~standard"],
+    });
+    const spec = tableOf({ drink: "string", shots: callable });
+    const table = await read(spec, [["drink", "shots"], ["Latte", "3"]]);
+    expect(table?.hashes()).toEqual([{ drink: "Latte", shots: 3 }]);
+    const error = await failureOf(read(spec, [["drink", "shots"], ["Latte", "x"]]));
+    expect(error.code).toBe("AM2307");
+    expect(error.message).toContain("expected digits");
+  });
+
+  it("keeps asInstances on the raw rows: strings, and headerMap keyed by the original headers", async () => {
+    class Line {
+      item = "";
+      count: unknown = "";
+    }
+    const table = (await read(tableOf({ Item: "string", Qty: "int" }), [
+      ["Item", "Qty"],
+      ["Beans", "12"],
+    ])) as unknown as {
+      hashes(): unknown;
+      asInstances(type: new () => Line, options?: { headerMap?: Record<string, string> }): Line[];
+    };
+    // hashes() is typed: Qty is a number ...
+    expect(table.hashes()).toEqual([{ Item: "Beans", Qty: 12 }]);
+    // ... but asInstances reads the grid: a string, and the headerMap entries still apply
+    const [line] = table.asInstances(Line, { headerMap: { Item: "item", Qty: "count" } });
+    expect(line).toEqual({ item: "Beans", count: "12" });
+    const [byDefault] = table.asInstances(Line, {});
+    expect(byDefault).toMatchObject({ item: "Beans", qty: "12" });
+  });
+
+  it("keeps asInstances raw when a header is matched through its alias", async () => {
+    class Line {
+      "Reports To" = "";
+      reportsTo = "";
+    }
+    const table = (await read(
+      tableOf({ reportsTo: { type: "string", header: "Reports To" }, n: "int" }),
+      [["Reports To", "n"], ["Sam", "2"]]
+    )) as unknown as {
+      asInstances(type: new () => Line, options?: { headerMap?: Record<string, string> }): Line[];
+    };
+    const [line] = table.asInstances(Line, { headerMap: { "Reports To": "reportsTo" } });
+    expect(line?.reportsTo).toBe("Sam");
+  });
+
+  it("delegates numeric positions of hashesBy and column to the grid", async () => {
+    const table = (await read(tableOf({ drink: "string", size: "drinkSize" }), [
+      ["drink", "size"],
+      ["Latte", "L"],
+    ])) as unknown as { hashesBy(index?: number): unknown; column(index: number): unknown };
+    expect(table.hashesBy(0)).toEqual({ Latte: { drink: "Latte", size: "L" } });
+    expect(table.column(1)).toEqual(["size", "L"]);
+  });
+});
+
+describe("tableOf.schema (DT7)", () => {
+  const Row = schemaOf((value) => {
+    const row = value as { drink: string; shots: string };
+    if (Number.isNaN(Number(row.shots))) {
+      throw new Error("shots must be a number");
+    }
+    return { drink: row.drink, shots: Number(row.shots) };
+  });
+
+  it("validates each row and returns the schema's output", async () => {
+    const table = await read(tableOf.schema(Row), [["drink", "shots"], ["Latte", "3"]]);
+    expect(table?.hashes()).toEqual([{ drink: "Latte", shots: 3 }]);
+  });
+
+  it("names the row the schema rejects", async () => {
+    const error = await failureOf(
+      read(tableOf.schema(Row), [["drink", "shots"], ["Latte", "3"], ["Mocha", "x"]])
+    );
+    expect(error.code).toBe("AM2307");
+    expect(error.message).toContain("Row 2 does not match the row schema: shots must be a number");
+  });
+
+  it("camel-cases headers that are not plain words, and honours the headers option", async () => {
+    const seen: unknown[] = [];
+    const Spy = schemaOf((value) => {
+      seen.push(value);
+      return value;
+    });
+    await read(tableOf.schema(Spy, { headers: { Item: "name" } }), [["Item", "Reports To", "qty"], ["a", "b", "c"]]);
+    expect(seen).toEqual([{ name: "a", reportsTo: "b", qty: "c" }]);
+  });
+
+  it("reads columns from the schema's output when it renames or adds properties", async () => {
+    const Renaming = schemaOf((value) => {
+      const row = value as { item: string; qty: string };
+      return { item: row.item, count: Number(row.qty), label: `${row.qty}x ${row.item}` };
+    });
+    const table = (await read(tableOf.schema(Renaming), [
+      ["item", "qty"],
+      ["Latte", "2"],
+      ["Mocha", "1"],
+    ])) as unknown as {
+      column(key: string): unknown;
+      hashesBy(key: string): unknown;
+    };
+    expect(table.column("count")).toEqual([2, 1]);
+    expect(table.column("label")).toEqual(["2x Latte", "1x Mocha"]);
+    // a property the schema kept is a column too
+    expect(table.column("item")).toEqual(["Latte", "Mocha"]);
+    expect(table.hashesBy("count")).toEqual({
+      "2": { item: "Latte", count: 2, label: "2x Latte" },
+      "1": { item: "Mocha", count: 1, label: "1x Mocha" },
+    });
+    // "qty" was only an input header: the schema did not produce it
+    expect(() => table.hashesBy("qty")).toThrow(/no column "qty"\. Its columns are: "item", "count", "label"/);
+  });
+
+  it("rejects an asynchronous schema", async () => {
+    const error = await failureOf(
+      read(tableOf.schema(schemaOf((value) => value, { async: true })), [["drink"], ["Latte"]])
+    );
+    expect(error.code).toBe("AM2308");
+  });
+
+  it("rejects a value that is not a Standard Schema", () => {
+    expect(() => tableOf.schema({} as never)).toThrow(/needs a Standard Schema/);
+  });
+});
+
+describe("a schema as a column type (DT5)", () => {
+  const Money = schemaOf((value) => {
+    const match = /^(\d+) (GBP|EUR)$/.exec(String(value));
+    if (!match) {
+      throw new Error("expected an amount and a currency");
+    }
+    return { amount: Number(match[1]), currency: match[2] as string };
+  });
+
+  it("converts the cell through the schema", async () => {
+    const table = await read(tableOf({ salary: Money }), [["salary"], ["10 GBP"]]);
+    expect(table?.hashes()).toEqual([{ salary: { amount: 10, currency: "GBP" } }]);
+  });
+
+  it("names the cell the schema rejects", async () => {
+    const error = await failureOf(read(tableOf({ salary: Money }), [["salary"], ["lots"]]));
+    expect(error.code).toBe("AM2307");
+    expect(error.message).toContain("Cell 'lots' in column 'salary' (row 1) does not match its schema");
+  });
+
+  it("hands an empty cell to the schema, which decides", async () => {
+    const error = await failureOf(read(tableOf({ salary: Money }), [["salary"], [""]]));
+    expect(error.code).toBe("AM2307");
+  });
+});
+
+describe("transpose (DT8)", () => {
+  const VERTICAL = [["size", "M"], ["shots", "2"]];
+
+  it("reads a vertical table through the same spec", async () => {
+    const table = await read(tableOf({ size: "drinkSize", shots: "int" }), VERTICAL, { transpose: true });
+    expect(table?.hashes()).toEqual([{ size: "M", shots: 2 }]);
+    expect(table?.raw()).toEqual([["size", "shots"], ["M", "2"]]);
+  });
+
+  it("gives one record per value column", async () => {
+    const table = await read(tableOf({ size: "drinkSize", shots: "int" }), [["size", "M", "L"], ["shots", "2", "1"]], {
+      transpose: true,
+    });
+    expect(table?.hashes()).toEqual([
+      { size: "M", shots: 2 },
+      { size: "L", shots: 1 },
+    ]);
+  });
+
+  it("says the table was transposed when a cell does not fit", async () => {
+    const error = await failureOf(
+      read(tableOf({ size: "drinkSize", shots: "int" }), [["size", "XL"], ["shots", "2"]], { transpose: true })
+    );
+    expect(error.message).toContain("(row 1, after transposing)");
+  });
+});
+
+describe("empty cells (DT9)", () => {
+  it("keeps an empty cell as an empty string in an untyped table and a string column", async () => {
+    expect((await read(tableOf(), [["a", "b"], ["x", ""]]))?.hashes()).toEqual([{ a: "x", b: "" }]);
+    const table = await read(tableOf({ a: "string", b: "string", c: "word", d: "" }), [
+      ["a", "b", "c", "d"],
+      ["x", "", "", ""],
+    ]);
+    expect(table?.hashes()).toEqual([{ a: "x", b: "", c: "", d: "" }]);
+  });
+
+  it("is an error naming the cell in any other required typed column", async () => {
+    const error = await failureOf(read(tableOf({ shots: "int" }), [["shots"], ["1"], [""]]));
+    expect(error.code).toBe("AM2306");
+    expect(error.message).toContain("Cell '' in column 'shots' (row 2) is empty, and the column is required");
+    expect(error.message).toContain('shots: { type: "int", optional: true }');
+  });
+
+  it("is undefined when the column is optional, including an optional string", async () => {
+    const table = await read(
+      tableOf({
+        shots: { type: "int", optional: true },
+        notes: { type: "string", optional: true },
+      }),
+      [["shots", "notes"], ["", ""], ["2", "hi"]]
+    );
+    expect(table?.hashes()).toEqual([
+      { shots: undefined, notes: undefined },
+      { shots: 2, notes: "hi" },
+    ]);
+  });
+
+  it("still checks a non-empty cell of an optional column", async () => {
+    const error = await failureOf(
+      read(tableOf({ shots: { type: "int", optional: true } }), [["shots"], ["many"]])
+    );
+    expect(error.code).toBe("AM2305");
+  });
+
+  it("lets a parameter type that accepts an empty cell decide (a blank token)", async () => {
+    const table = await read(tableOf({ nickname: "blankable" } as never), [["nickname"], [""], ["Lou"]]);
+    expect(table?.hashes()).toEqual([{ nickname: undefined }, { nickname: "Lou" }]);
+  });
+});
+
+describe("defineTableType (DT6)", () => {
+  class OrderLine {
+    constructor(
+      readonly drink: string,
+      readonly shots: number
+    ) {}
+  }
+
+  it("entry: converts each row, with the world as this", async () => {
+    const seen: unknown[] = [];
+    const orderLine = defineTableType({
+      name: "orderLine",
+      columns: { drink: "string", shots: "int" },
+      entry(row) {
+        seen.push(this);
+        return new OrderLine(row.drink, row.shots);
+      },
+    });
+    const table = (await read(orderLine, ORDERS.map((row) => [row[0] as string, row[2] as string]))) as unknown as {
+      value: OrderLine[];
+      hashes(): unknown[];
+    };
+    expect(table.value).toEqual([new OrderLine("Flat White", 2), new OrderLine("Latte", 1)]);
+    expect(table.value[0]).toBeInstanceOf(OrderLine);
+    expect(table.hashes()).toEqual([
+      { drink: "Flat White", shots: 2 },
+      { drink: "Latte", shots: 1 },
+    ]);
+    expect(seen[0]).toBe(context.world);
+  });
+
+  it("entry: awaits an async converter in row order", async () => {
+    const order: number[] = [];
+    const slow = defineTableType({
+      name: "slow",
+      columns: { n: "int" },
+      entry: async (row) => {
+        await new Promise((resolve) => setTimeout(resolve, row.n === 1 ? 10 : 0));
+        order.push(row.n);
+        return row.n * 2;
+      },
+    });
+    const table = (await read(slow, [["n"], ["1"], ["2"]])) as unknown as { value: number[] };
+    expect(table.value).toEqual([2, 4]);
+    expect(order).toEqual([1, 2]);
+  });
+
+  it("row: converts every row of a headerless table", async () => {
+    const point = defineTableType({
+      name: "point",
+      row: ([lat, lon]) => ({ lat: Number(lat), lon: Number(lon) }),
+    });
+    const table = (await read(point, [["51.5", "-0.12"], ["48.8", "2.35"]])) as unknown as { value: unknown };
+    expect(table.value).toEqual([
+      { lat: 51.5, lon: -0.12 },
+      { lat: 48.8, lon: 2.35 },
+    ]);
+  });
+
+  it("table: converts the whole table, transposed first when asked", async () => {
+    const options = defineTableType({ name: "options", table: (t) => t.hashes()[0] });
+    const table = (await read(options, [["size", "M"], ["shots", "2"]], { transpose: true })) as unknown as {
+      value: unknown;
+    };
+    expect(table.value).toEqual({ size: "M", shots: "2" });
+  });
+
+  it("names the type and row when a converter throws (AM3302)", async () => {
+    const picky = defineTableType({
+      name: "picky",
+      columns: { n: "int" },
+      entry: (row) => {
+        if (row.n > 1) {
+          throw new Error("too many");
+        }
+        return row.n;
+      },
+    });
+    const error = await failureOf(read(picky, [["n"], ["1"], ["2"]]));
+    expect(error.code).toBe("AM3302");
+    expect(error.message).toContain("The table type 'picky' failed to convert row 2: too many");
+    expect(error.message).toContain("AM3302");
+  });
+
+  it("checks its columns like tableOf does", async () => {
+    const strict = defineTableType({ name: "strict", columns: { n: "int" }, entry: (row) => row.n });
+    const error = await failureOf(read(strict, [["m"], ["1"]]));
+    expect(error.message).toContain("AM2303");
+  });
+
+  it("is optional on request, and required otherwise", async () => {
+    const t = defineTableType({ name: "t", table: (table) => table.height });
+    expect((await failureOf(read(t, undefined))).message).toContain("(t)");
+    expect(await read(t.optional(), undefined)).toBeUndefined();
+  });
+
+  it("rejects a definition with no converter, or with two", () => {
+    expect(() => defineTableType({ name: "none" } as never)).toThrow(/exactly one of entry/);
+    expect(() =>
+      defineTableType({ name: "two", row: () => 1, table: () => 2 } as never)
+    ).toThrow(/exactly one of entry/);
+    expect(() => defineTableType({ name: "", row: () => 1 })).toThrow(/non-empty name/);
+    expect(() => defineTableType({ name: "e", entry: () => 1 } as never)).toThrow(/needs the columns/);
+  });
+});
+
+describe("docStringOf (DT12)", () => {
+  const world = {};
+
+  it("gives content and contentType", async () => {
+    const doc = await resolveDocString(docStringOf(), { content: "hello", contentType: "text" }, { world });
+    expect(doc).toEqual({ content: "hello", contentType: "text" });
+    const bare = await resolveDocString(docStringOf(), { content: "hello" }, { world });
+    expect(bare).toEqual({ content: "hello", contentType: undefined });
+  });
+
+  it("accepts a doc string with no content type when one is declared, and checks one that is given", async () => {
+    const xml = docStringOf({ contentType: "xml" });
+    expect(await resolveDocString(xml, { content: "<a/>" }, { world })).toEqual({
+      content: "<a/>",
+      contentType: undefined,
+    });
+    expect(await resolveDocString(xml, { content: "<a/>", contentType: "application/xml" }, { world })).toBeDefined();
+    const error = await resolveDocString(xml, { content: "{}", contentType: "json" }, { world }).catch(
+      (caught: unknown) => caught as StepDataError
+    );
+    expect((error as StepDataError).code).toBe("AM2310");
+    expect((error as StepDataError).message).toContain('"json", but the step expects "xml"');
+  });
+
+  it("parses JSON with docStringOf.json()", async () => {
+    const doc = await resolveDocString(
+      docStringOf.json(),
+      { content: '{ "a": [1, 2] }', contentType: "json" },
+      { world }
+    );
+    expect(doc).toEqual({ content: '{ "a": [1, 2] }', contentType: "json", value: { a: [1, 2] } });
+  });
+
+  it("treats application/json and +json as json", async () => {
+    for (const contentType of ["json", "application/json", "application/problem+json; charset=utf-8"]) {
+      expect(await resolveDocString(docStringOf.json(), { content: "1", contentType }, { world })).toMatchObject({
+        value: 1,
+      });
+    }
+  });
+
+  it("fails with AM2311 on invalid JSON", async () => {
+    const error = await failureOf(resolveDocString(docStringOf.json(), { content: "{ nope" }, { world }));
+    expect(error.code).toBe("AM2311");
+    expect(error.message).toContain("is not valid JSON");
+  });
+
+  it("validates JSON with docStringOf.json(S) and types value from the schema", async () => {
+    const Order = schemaOf((value) => {
+      const order = value as { drink?: unknown };
+      if (typeof order.drink !== "string") {
+        throw new Error("drink must be a string");
+      }
+      return { drink: order.drink };
+    });
+    const ok = await resolveDocString(docStringOf.json(Order), { content: '{ "drink": "Latte" }' }, { world });
+    expect((ok as { value: unknown }).value).toEqual({ drink: "Latte" });
+    const error = await failureOf(resolveDocString(docStringOf.json(Order), { content: "{}" }, { world }));
+    expect(error.code).toBe("AM2311");
+    expect(error.message).toContain("does not match its schema: drink must be a string");
+    const async = await failureOf(
+      resolveDocString(docStringOf.json(schemaOf((v) => v, { async: true })), { content: "{}" }, { world })
+    );
+    expect(async.code).toBe("AM2308");
+  });
+
+  it("is required unless optional (AM2309)", async () => {
+    const error = await failureOf(resolveDocString(docStringOf(), undefined, { world }));
+    expect(error.code).toBe("AM2309");
+    expect(error.message).toContain("docStringOf(...).optional()");
+    expect(await resolveDocString(docStringOf().optional(), undefined, { world })).toBeUndefined();
+  });
+
+  it("registers a type with a transformer, run with the world as this", async () => {
+    const seen: unknown[] = [];
+    const receipt = defineDocStringType({
+      name: "receipt",
+      transformer(content) {
+        seen.push(this);
+        return { lines: content.split("\n").length };
+      },
+    });
+    expect(await resolveDocString(receipt, { content: "a\nb" }, { world })).toEqual({
+      content: "a\nb",
+      contentType: undefined,
+      value: { lines: 2 },
+    });
+    expect(seen[0]).toBe(world);
+  });
+
+  it("registers a JSON type with a schema, and checks its content type", async () => {
+    const orderJson = defineDocStringType({
+      name: "orderJson",
+      contentType: "json",
+      schema: schemaOf((value) => value),
+    });
+    expect(await resolveDocString(orderJson, { content: "[1]", contentType: "json" }, { world })).toMatchObject({
+      value: [1],
+    });
+    const error = await failureOf(resolveDocString(orderJson, { content: "[1]", contentType: "xml" }, { world }));
+    expect(error.code).toBe("AM2310");
+    expect(error.message).toContain("(orderJson)");
+  });
+
+  it("reports a failing transformer as AM3302", async () => {
+    const bad = defineDocStringType({
+      name: "bad",
+      transformer: () => {
+        throw new Error("cannot parse");
+      },
+    });
+    const error = await failureOf(resolveDocString(bad, { content: "x" }, { world }));
+    expect(error.code).toBe("AM3302");
+    expect(error.message).toContain("The doc string type 'bad' failed to convert the doc string: cannot parse");
+  });
+
+  it("rejects bad definitions", () => {
+    expect(() => defineDocStringType({ name: "" } as never)).toThrow(/non-empty name/);
+    expect(() => defineDocStringType({ name: "x" } as never)).toThrow(/exactly one of transformer or schema/);
+    expect(() => docStringOf.json({} as never)).toThrow(/needs a Standard Schema/);
+  });
+});
+
+describe("cancellation when the step has ended", () => {
+  it("checks the signal before every cell converter and stops with a cancellation", async () => {
+    const controller = new AbortController();
+    const parsed: string[] = [];
+    const resolver: CellTypeResolver = () => ({
+      label: "{gated}",
+      parse: (cell) => {
+        parsed.push(cell);
+        controller.abort();
+        return { matched: true, value: cell };
+      },
+    });
+    await expect(
+      resolveTable(tableOf({ a: "gated", b: "gated" }), [["a", "b"], ["1", "2"], ["3", "4"]], {
+        world: {},
+        cellTypes: resolver,
+        signal: controller.signal,
+      })
+    ).rejects.toBeInstanceOf(StepDataCancelledError);
+    expect(parsed).toEqual(["1"]);
+  });
+
+  it("stops before the schema column, the row schema, and the table-type converters", async () => {
+    const aborted = AbortSignal.abort();
+    const validate = vi.fn((value: unknown) => ({ value }));
+    const schema = { "~standard": { version: 1, vendor: "test", validate } } as StandardSchemaV1;
+    const entry = vi.fn((row: unknown) => row);
+    const rowFn = vi.fn((cells: string[]) => cells);
+    const tableFn = vi.fn((table: unknown) => table);
+    const cases = [
+      tableOf({ a: schema }),
+      tableOf.schema(schema),
+      defineTableType({ name: "e", columns: { a: "string" }, entry }),
+      defineTableType({ name: "r", row: rowFn }),
+      defineTableType({ name: "t", table: tableFn }),
+    ];
+    for (const spec of cases) {
+      await expect(read(spec, [["a"], ["x"]])).resolves.toBeDefined();
+    }
+    for (const spec of cases) {
+      await expect(
+        resolveTable(spec, [["a"], ["x"]], { world: {}, cellTypes, signal: aborted })
+      ).rejects.toBeInstanceOf(StepDataCancelledError);
+    }
+    // each ran once in the first (not aborted) pass and never in the second
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(entry).toHaveBeenCalledTimes(1);
+    expect(rowFn).toHaveBeenCalledTimes(2);
+    expect(tableFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wrap a converter that fails after the step ended as AM3301 or AM3302", async () => {
+    const controller = new AbortController();
+    const failing = defineTableType({
+      name: "failing",
+      table: () => {
+        controller.abort();
+        throw new Error("the world was disposed");
+      },
+    });
+    await expect(
+      resolveTable(failing, [["a"], ["x"]], { world: {}, cellTypes, signal: controller.signal })
+    ).rejects.toBeInstanceOf(StepDataCancelledError);
+  });
+
+  it("checks the signal before a doc-string transformer, schema and JSON read", async () => {
+    const transformer = vi.fn((text: string) => text);
+    const type = defineDocStringType({ name: "t", transformer });
+    const aborted = AbortSignal.abort();
+    for (const spec of [type, docStringOf(), docStringOf.json(), docStringOf.json(schemaOf((v) => v))]) {
+      await expect(
+        resolveDocString(spec, { content: "{}", contentType: undefined }, { world: {}, signal: aborted })
+      ).rejects.toBeInstanceOf(StepDataCancelledError);
+    }
+    expect(transformer).not.toHaveBeenCalled();
+    await expect(
+      resolveDocString(type, { content: "{}", contentType: undefined }, { world: {} })
+    ).resolves.toMatchObject({ value: "{}" });
+  });
+});
