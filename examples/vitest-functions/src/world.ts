@@ -65,6 +65,8 @@ interface ScenarioState {
   lastPickupCode?: string;
   /** features/tables/data-tables.feature: an order read from a vertical table. */
   playbookOrder?: { readonly drink: string; readonly size: string; readonly shots: number };
+  /** features/tables/typed-tables.feature: the typed orders a step read from its declared table. */
+  playbookTyped?: Array<{ drink: string; size: string; shots: number }>;
   /** features/tables/data-tables.feature: the queue the table matchers compare with. */
   playbookQueue?: Array<{ ticket: string; drink: string; size: string; shots: number }>;
 }

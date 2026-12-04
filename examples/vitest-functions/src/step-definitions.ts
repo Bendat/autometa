@@ -58,6 +58,8 @@ export const {
   BeforeFeature,
   AfterFeature,
   ensure,
+  tableOf,
+  docStringOf,
 } = stepsEnvironment;
 
 function writeLifecycleLog(
