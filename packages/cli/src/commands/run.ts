@@ -737,10 +737,10 @@ function createFeatureScopePlan<World>(
 
 export async function runFeatures(options: RunCommandOptions = {}): Promise<RunCommandResult> {
   const cwd = options.cwd ?? process.cwd();
-  const cacheDir = options.cacheDir ?? await resolveCliCacheDir(cwd);
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
+  // Without an explicit --cache-dir the config loader picks the cache from the config's folder.
   const { resolved, config, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {
-    cacheDir,
+    ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
     ...(typeof options.configPath === "string" && options.configPath.trim().length > 0
       ? { configPath: options.configPath }
       : {}),
@@ -774,6 +774,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // globs) resolve against it; the working folder only decides where config discovery starts and
   // what patterns typed on the command line are relative to.
   const projectRoot = resolveProjectRoot(loadedConfigPath);
+
+  // The cache lives under the nearest node_modules at or above the project root.
+  const cacheDir = options.cacheDir ?? (await resolveCliCacheDir(projectRoot));
 
   // AM1006 (temporary): paths used to resolve against the working folder. Warn once per run.
   const rootShifts = findRootShifts(executorConfig, cwd, projectRoot);

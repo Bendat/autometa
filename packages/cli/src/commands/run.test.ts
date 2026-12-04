@@ -134,9 +134,29 @@ describe("runFeatures", () => {
       'No feature files found for patterns: "features"'
     );
 
-    expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, { cacheDir });
+    expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {});
     expect(registerSharedPluginMock).not.toHaveBeenCalled();
     expect(compileModulesMock).not.toHaveBeenCalled();
+  });
+
+  it("forwards an explicit --cache-dir to the config loader", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+    };
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+    expandFilePatternsMock.mockResolvedValue([]);
+    const explicit = join(cwd, "custom-cache");
+
+    await expect(
+      runFeatures({ cwd, mode: "standalone", cacheDir: explicit })
+    ).rejects.toThrowError("No feature files found");
+
+    expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, { cacheDir: explicit });
   });
 
   it("passes module and group filters to the config loader", async () => {
@@ -170,7 +190,6 @@ describe("runFeatures", () => {
     ).rejects.toThrowError('No feature files found for patterns: "features"');
 
     expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {
-      cacheDir,
       groups: ["backoffice"],
       modules: ["orders:cancellations"],
     });
@@ -206,7 +225,6 @@ describe("runFeatures", () => {
     ).rejects.toThrowError('No feature files found for patterns: "features"');
 
     expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {
-      cacheDir,
       environment: "hoisted",
     });
   });
@@ -780,7 +798,6 @@ describe("runFeatures", () => {
     await runFeatures({ cwd, tags: "@smoke and not @slow", dryRun: true });
 
     expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {
-      cacheDir,
       tags: "@smoke and not @slow",
     });
     expect(orchestrateMock.mock.calls[0]?.[0]).toEqual(

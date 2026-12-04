@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { access } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve as resolvePath, isAbsolute } from "node:path";
+import { dirname, join, resolve as resolvePath, isAbsolute } from "node:path";
 
 /**
  * Resolve the directory used by the CLI to write compiled/cached artifacts.
@@ -11,34 +11,55 @@ import { join, resolve as resolvePath, isAbsolute } from "node:path";
  * - The CLI may need to transpile TS config/step modules at runtime.
  * - Writing them to a stable cache avoids recompiling on every run.
  *
+ * `projectRoot` is the config file's folder. It is not necessarily the folder that holds
+ * node_modules: in a monorepo the package's config sits below the workspace root, so the nearest
+ * node_modules at or above `projectRoot` is used.
+ *
  * Design goals:
  * - Prefer locations that are already ignored (node_modules/.cache) when available.
  * - Otherwise use an OS-level cache directory to avoid polluting the project root.
  * - Allow explicit overrides via env vars.
  */
-export async function resolveCliCacheDir(cwd: string): Promise<string> {
+export async function resolveCliCacheDir(projectRoot: string): Promise<string> {
   const envCacheDir = process.env.AUTOMETA_CACHE_DIR?.trim();
   if (envCacheDir) {
-    return isAbsolute(envCacheDir) ? envCacheDir : resolvePath(cwd, envCacheDir);
+    return isAbsolute(envCacheDir) ? envCacheDir : resolvePath(projectRoot, envCacheDir);
   }
 
   const envHome = process.env.AUTOMETA_HOME?.trim();
   if (envHome) {
-    const base = isAbsolute(envHome) ? envHome : resolvePath(cwd, envHome);
+    const base = isAbsolute(envHome) ? envHome : resolvePath(projectRoot, envHome);
     return join(base, "cache");
   }
 
-  // If node_modules exists, prefer node_modules/.cache/autometa (already ignored).
-  // This keeps the cache project-local without requiring any extra gitignore rules.
-  const nodeModules = join(cwd, "node_modules");
-  if (await pathExists(nodeModules)) {
+  // If a node_modules exists at or above the project root, prefer its .cache/autometa (already
+  // ignored). This keeps the cache project-local without requiring any extra gitignore rules, and
+  // lets the bundled modules resolve the project's dependencies from the cache folder.
+  const nodeModules = await findNearestNodeModules(projectRoot);
+  if (nodeModules) {
     return join(nodeModules, ".cache", "autometa");
   }
 
   // Otherwise, fall back to an OS-level cache dir (or tmp as a last resort).
   const osBase = resolveOsCacheBase();
-  const projectKey = createHash("sha1").update(resolvePath(cwd)).digest("hex");
+  const projectKey = createHash("sha1").update(resolvePath(projectRoot)).digest("hex");
   return join(osBase, projectKey, "cache");
+}
+
+/** The nearest `node_modules` folder in `start` or any folder above it. */
+async function findNearestNodeModules(start: string): Promise<string | undefined> {
+  let current = resolvePath(start);
+  for (;;) {
+    const candidate = join(current, "node_modules");
+    if (await pathExists(candidate)) {
+      return candidate;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
 }
 
 function resolveOsCacheBase(): string {
