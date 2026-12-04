@@ -699,4 +699,36 @@ describe("EventEmitter", () => {
     ]);
     expect(completedEnvelope.currentScope).toBe("step");
   });
+
+  it("passes both a docstring and a table when one step carries both", async () => {
+    const dispatcher = new EventDispatcher();
+    const emitter = new EventEmitter(dispatcher);
+
+    const feature = createFeature();
+    const scenario = createScenarioRef();
+    const pickle = createPickle(feature, scenario);
+
+    const stepWithBoth: SimplePickleStep = {
+      ...createStep(feature, scenario),
+      docString: '{ "note": "no sugar" }',
+      docStringMediaType: "json",
+      dataTable: [
+        ["name", "age"],
+        ["Bob", "42"],
+      ],
+    };
+
+    const started = onceEnvelope<StepEvent>(dispatcher, "step.started");
+    await emitter.stepStarted({ feature, scenario, step: stepWithBoth, pickle });
+    const envelope = await started;
+
+    expect(envelope.docstring).toEqual({
+      content: '{ "note": "no sugar" }',
+      mediaType: "json",
+    });
+    expect(envelope.table).toEqual([
+      ["name", "age"],
+      ["Bob", "42"],
+    ]);
+  });
 });

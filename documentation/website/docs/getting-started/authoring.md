@@ -482,6 +482,54 @@ const table = world.runtime.requireTable("horizontal", {
 });
 ```
 
+### A table and a doc string on one step
+
+A step can carry both a data table and a doc string. Gherkin 42 accepts them in either order, and Autometa
+exposes both on the same step: `requireDataTable()` reads the table and `getDocstring()` reads the text. Reading
+one does not clear the other, and neither one reaches the next step.
+
+```gherkin
+When I place these orders with a note
+  | drink      | size | shots |
+  | Flat White | M    | 2     |
+  | Latte      | L    | 1     |
+  """json
+  { "note": "no sugar", "pickup": "counter" }
+  """
+```
+
+```ts title="src/steps/orders.steps.ts"
+import { When } from "../step-definitions";
+
+When("I place these orders with a note", async (world) => {
+  const orders = world.runtime.requireDataTable().hashes();
+  const note = JSON.parse(world.runtime.getDocstring() ?? "{}");
+  // world.runtime.getDocstringMediaType() is "json"
+  for (const order of orders) {
+    await world.app.orders.place({ ...order, shots: Number(order.shots), note });
+  }
+});
+```
+
+Scenario outlines replace `<placeholders>` in the table cells and in the doc string. The example runs:
+`examples/vitest-functions/features/tables/table-and-docstring.feature`. Autometa's own writer
+(`simpleToGherkin`) always puts the doc string before the table.
+
+### Comments in descriptions
+
+The free text under `Feature:`, `Rule:`, `Background:`, `Scenario:`, `Scenario Outline:` and `Examples:` may
+contain `#` comment lines. They are left out of the description and still listed in the feature's `comments`
+with their line numbers.
+
+```gherkin
+Feature: Ordering coffee
+  Orders are placed at the counter.
+  # TODO: add the delivery wording once it is agreed
+  Payment happens at pickup.
+```
+
+The description reads "Orders are placed at the counter." and "Payment happens at pickup."
+
 #### Table transformers
 
 Table transformers let you transform *individual cells* as the table is read.
