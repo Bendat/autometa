@@ -96,6 +96,23 @@ AUTOMETA_TAGS=@smoke pnpm autometa run             # same as --tags, handy in CI
 
 See [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference for the full syntax, precedence rules and sample output.
 
+### When two step definitions match the same text
+
+A normal run uses the **first** matching definition. The candidates are tried in this order:
+
+1. With `stepScoping: "scoped"`, definitions from a more specific scope come first: module-level definitions (deeper module paths before shallower ones), then group-level definitions, then root definitions.
+2. Between definitions of the same scope, the one **registered first** wins. Registration order is the order in which the step files are loaded, then the order of the calls inside each file. It never depends on how many other steps are registered, so adding a step elsewhere cannot change which definition wins.
+
+```ts
+// steps/orders.steps.ts (registered first)
+Given("I order {int} flat whites", (count: number) => { /* runs */ });
+
+// steps/office.steps.ts (registered second)
+Given("I order {int} {word}", (count: number, drink: string) => { /* never runs for flat whites */ });
+```
+
+Both definitions match `Given I order 12 flat whites` at the same rank, so the first one runs, whether it is the 2nd or the 12th definition in the project. Use `pnpm autometa run --dry-run` to list every such overlap as an ambiguous step.
+
 ### Using ensure from bindings
 
 Decorator projects can destructure `ensure` directly from the bindings surface:
