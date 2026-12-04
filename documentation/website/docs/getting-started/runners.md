@@ -151,6 +151,8 @@ AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm playwright test
 
 A file named by `AUTOMETA_CONFIG` that does not exist stops the run with `AM1001`. The folder that holds the config is the project root, and the config's relative paths resolve against it. Details, with the search order and the `AM1006` warning, are in [Config discovery and the project root](../reference/cli.md#config-discovery-and-the-project-root).
 
+With Vitest, the config can sit above the Vite root (for example `/repo/autometa.config.ts` with the Vite root at `/repo/tests`). Its step roots, event roots and module group roots still resolve against the config's folder; see [A config above the Vite root](../reference/cli.md#a-config-above-the-vite-root).
+
 With Jest, `AUTOMETA_CONFIG` is part of the transformer's cache key, so switching configs does not reuse features compiled for another one.
 
 

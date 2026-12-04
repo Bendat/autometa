@@ -45,7 +45,7 @@ function flattenModuleDeclarations(
   return Array.from(unique.values()).sort((a, b) => b.length - a.length);
 }
 
-function buildStepScopingData(resolvedConfig: unknown, projectRoot: string): unknown {
+function buildStepScopingData(resolvedConfig: unknown, configDir: string): unknown {
   const groups = (resolvedConfig as { modules?: { groups?: unknown } } | null)?.modules?.groups;
   if (!groups || typeof groups !== "object") {
     return null;
@@ -54,7 +54,7 @@ function buildStepScopingData(resolvedConfig: unknown, projectRoot: string): unk
   const entries = Object.entries(groups as Record<string, unknown>).map(([group, groupConfig]) => {
     const configRecord =
       groupConfig && typeof groupConfig === "object" ? (groupConfig as Record<string, unknown>) : {};
-    const rootAbs = resolve(projectRoot, String(configRecord.root ?? ""));
+    const rootAbs = resolve(configDir, String(configRecord.root ?? ""));
     const modules = configRecord.modules;
     const modulePaths = Array.isArray(modules)
       ? flattenModuleDeclarations(modules as ModuleDeclaration[])
@@ -94,9 +94,13 @@ export function autometa(): Plugin {
       const stepRoots = resolved.config.roots.steps;
       const configDir = configPath ? dirname(configPath) : projectRoot ?? process.cwd();
       const rootDir = projectRoot ?? process.cwd();
+      // Vite resolves import.meta.glob specifiers relative to the importing module, which is this
+      // feature file.
+      const importerDir = dirname(isAbsolute(cleanId) ? cleanId : resolve(rootDir, cleanId));
       const stepGlobs = buildStepGlobs(stepRoots, {
         configDir,
         projectRoot: rootDir,
+        importerDir,
       });
       if (stepGlobs.length === 0) {
         throw new Error(
@@ -107,6 +111,7 @@ export function autometa(): Plugin {
       const eventGlobs = buildStepGlobs(resolved.config.events, {
         configDir,
         projectRoot: rootDir,
+        importerDir,
       });
 
       const runtimeConfig = JSON.stringify(resolved.config);
@@ -116,7 +121,7 @@ export function autometa(): Plugin {
 
       // Group/module index data is useful even when step scoping is disabled,
       // since we may need it to select the correct steps environment.
-      const groupIndexData = buildStepScopingData(resolved.config, rootDir);
+      const groupIndexData = buildStepScopingData(resolved.config, configDir);
       const stepScopingData = stepScopingMode === "scoped" ? groupIndexData : null;
       const featureRootDirs = buildFeatureRootDirs(resolved.config.roots.features, {
         configDir,
@@ -779,6 +784,8 @@ export function autometa(): Plugin {
 interface StepGlobOptions {
   readonly configDir: string;
   readonly projectRoot: string;
+  /** Folder of the module that holds the generated import.meta.glob calls. */
+  readonly importerDir?: string;
 }
 
 function buildFeatureRootDirs(
@@ -827,7 +834,7 @@ function buildStepGlobs(
       const absolute = isAbsolute(candidate)
         ? normalizeSlashes(candidate)
         : normalizeSlashes(resolve(options.configDir, candidate));
-      const rootRelative = toRootRelativeGlob(absolute, options.projectRoot);
+      const rootRelative = toViteGlobSpecifier(absolute, options.projectRoot, options.importerDir);
       patterns.add(rootRelative);
     }
   }
@@ -891,7 +898,15 @@ function appendGlob(entry: string, glob: string): string {
   return `${trimmed}/${glob}`;
 }
 
-function toRootRelativeGlob(pattern: string, rootDir: string): string {
+/**
+ * Turn an absolute glob into a specifier Vite's import.meta.glob resolves correctly.
+ *
+ * Vite resolves a leading-slash specifier against its own root, so `/repo/steps/**` would search
+ * `<viteRoot>/repo/steps/**`. Inside the root we emit a root-relative `/sub/**`; outside it we
+ * emit a path relative to the importing module (`../steps/**`), which Vite resolves from that
+ * module's folder.
+ */
+function toViteGlobSpecifier(pattern: string, rootDir: string, importerDir?: string): string {
   const normalizedRoot = normalizeSlashes(rootDir);
   const normalizedPattern = normalizeSlashes(pattern);
   let relativePattern = normalizeSlashes(relative(normalizedRoot, normalizedPattern));
@@ -900,11 +915,18 @@ function toRootRelativeGlob(pattern: string, rootDir: string): string {
     relativePattern = "";
   }
 
-  if (!relativePattern || relativePattern.startsWith("..")) {
-    return ensureGlobPrefix(normalizedPattern);
+  if (relativePattern && !relativePattern.startsWith("..") && !isAbsolute(relativePattern)) {
+    return ensureGlobPrefix(relativePattern);
   }
 
-  return ensureGlobPrefix(relativePattern);
+  if (importerDir) {
+    const fromImporter = normalizeSlashes(relative(normalizeSlashes(importerDir), normalizedPattern));
+    if (fromImporter && !isAbsolute(fromImporter)) {
+      return fromImporter.startsWith("../") ? fromImporter : `./${fromImporter}`;
+    }
+  }
+
+  return ensureGlobPrefix(relativePattern || normalizedPattern);
 }
 
 function ensureGlobPrefix(pattern: string): string {
