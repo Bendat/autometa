@@ -131,6 +131,28 @@ AUTOMETA_ENVIRONMENT=ci pnpm playwright test
 
 Precedence and more examples are in the [CLI reference](../reference/cli#environments-profiles).
 
+### Selecting the config file
+
+Each runner finds the config the same way the CLI does, using the shared `@autometa/project` package. In order:
+
+1. `AUTOMETA_CONFIG`, a path relative to the folder the runner runs in, or absolute.
+2. An upward search from the runner's root (the Vite root, Jest's `rootDir`, the project root the Playwright loader works from) for `autometa.config.{ts,mts,cts,js,mjs,cjs}`, then `autometa.<name>.config.*`. The nearest folder that holds one wins, so a runner started in a subfolder finds the config above it.
+
+Jest also accepts `transformerConfig.configPath` (relative to `rootDir`) ahead of `AUTOMETA_CONFIG`.
+
+`autometa run -c <file>` sets `AUTOMETA_CONFIG` to the absolute path of the file for whichever runner it starts, so you can pick a config on the command line:
+
+```bash
+autometa run -c configs/autometa.ci.config.ts          # any runner
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm vitest run
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm jest
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm playwright test
+```
+
+A file named by `AUTOMETA_CONFIG` that does not exist stops the run with `AM1001`. The folder that holds the config is the project root, and the config's relative paths resolve against it. Details, with the search order and the `AM1006` warning, are in [Config discovery and the project root](../reference/cli.md#config-discovery-and-the-project-root).
+
+With Jest, `AUTOMETA_CONFIG` is part of the transformer's cache key, so switching configs does not reuse features compiled for another one.
+
 
 ## What the loader does
 

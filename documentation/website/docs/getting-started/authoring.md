@@ -64,8 +64,16 @@ pnpm autometa run --watch             # watch mode (Vitest/Jest only)
 pnpm autometa run --standalone        # force the built-in runtime
 ```
 
-Pass `--config autometa.jest.config.ts` (or similar) if you keep multiple executor configs per runner. Otherwise the CLI automatically loads `autometa.config.ts` from the workspace root.
-The CLI also supports `autometa.<name>.config.*` variants and searches upward from the current directory.
+Pass `-c autometa.jest.config.ts` (or similar) if you keep multiple executor configs per runner; the Jest, Vitest or Playwright process the CLI starts uses the same file. Otherwise the CLI loads the nearest `autometa.config.ts` it finds searching upward from the current directory (it also accepts `autometa.<name>.config.*` variants), so you can run it from any subfolder.
+The folder holding the config is the project root: the paths in `roots` resolve against it, not against the folder you ran the command from.
+
+```bash
+cd src/features/orders
+pnpm autometa run                          # finds ../../../autometa.config.ts, features and steps relative to it
+pnpm autometa run -c autometa.jest.config.ts   # a named config, relative to the folder you run from
+```
+
+If the config has a misspelt key (`loging` instead of `logging`), the run stops with `AM1004` and a "did you mean" hint instead of ignoring it; see [Unknown config keys](../reference/cli.md#unknown-config-keys-am1004).
 
 ### Choose scenarios with tags and check steps with a dry run
 

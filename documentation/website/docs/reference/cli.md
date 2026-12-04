@@ -22,7 +22,7 @@ autometa run [options] [patterns...]
 
 | Option | Description |
 | --- | --- |
-| `--config <path>` | Path to the configuration file (overrides discovery). |
+| `-c, --config <path>` | Path to the configuration file, relative to the folder you run from (overrides `AUTOMETA_CONFIG` and the upward search). The Vitest, Jest and Playwright processes the CLI starts use the same file. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
 | `-e, --environment <environment>` | Select a named environment (profile) from `environments` in your config. The selection also reaches the Vitest, Jest or Playwright process the CLI starts, through `AUTOMETA_ENVIRONMENT`. See [Environments (profiles)](#environments-profiles). |
 | `-g, --group <group>` | Filter module groups to include (affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
@@ -30,8 +30,9 @@ autometa run [options] [patterns...]
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. |
+| `--strict` | Treats every unknown key in the config as an error (AM1004). Without it, only a key that looks like a misspelling of a known key is an error. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--verbose` | Enables verbose logging. |
-| `--cache-dir <dir>` | Directory for the Autometa cache (defaults to `node_modules/.cache/autometa` when available). |
+| `--cache-dir <dir>` | Directory for the Autometa cache (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
 | `--handover` | Pass args after `--` directly to the detected native runner (vitest/jest/playwright). |
 
 ### Tag filtering
@@ -272,7 +273,7 @@ CUCUMBER_FILTER_TAGS=@smoke pnpm playwright test
 ```
 
 :::note
-When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `AUTOMETA_DRY_RUN` and `AUTOMETA_ENVIRONMENT`, so changing them does not reuse stale compiled features.
+When using Jest, the transformer cache key includes `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `AUTOMETA_DRY_RUN`, `AUTOMETA_ENVIRONMENT` and `AUTOMETA_CONFIG`, so changing them does not reuse stale compiled features.
 :::
 
 ### Dry run
@@ -520,7 +521,7 @@ autometa run -e ci --dry-run              # resolve every step with the ci step 
 ```
 
 :::note
-`-c, --config <path>` is not forwarded to native runners. The Vitest plugin, Jest transformer and Playwright loader still look for `autometa.config.*` upward from the project root (Jest also accepts `transformerConfig.configPath` in its transformer options). If you keep the config in a non-standard place, make sure the runner can discover it.
+`-c, --config <path>` is forwarded too, as `AUTOMETA_CONFIG`, so a profile and a config file you pick on the command line reach the native runner together. See [Config discovery and the project root](#config-discovery-and-the-project-root).
 :::
 
 When using Jest, the transformer cache key includes `AUTOMETA_ENVIRONMENT`, so switching profiles does not reuse features compiled for another one.
@@ -587,6 +588,16 @@ Select an environment (also forwarded to Vitest, Jest and Playwright):
 autometa run -e staging
 ```
 
+Use a specific config file (also forwarded to Vitest, Jest and Playwright):
+```bash
+autometa run -c configs/autometa.ci.config.ts
+```
+
+Fail on any unknown config key, not only likely misspellings:
+```bash
+autometa run --strict
+```
+
 Run a group:
 ```bash
 autometa run -g backoffice
@@ -607,14 +618,173 @@ Forward Playwright args to the native runner:
 autometa run --handover -- --project=api --headed
 ```
 
-### Config discovery, global installs, and custom names
+### Config discovery and the project root
 
-The CLI locates your config by searching upward from the current directory for:
+Every Autometa tool finds the config the same way: the CLI, the Vitest plugin, the Jest transformer and the Playwright loader all use the shared `@autometa/project` package. The folder that holds the config file is the **project root**.
 
-- `autometa.config.{ts,mts,cts,js,mjs,cjs}`
-- `autometa.<name>.config.{ts,mts,cts,js,mjs,cjs}` (e.g. `autometa.e2e.config.ts`)
+#### Where the config is looked for
 
-This works well with globally installed CLIs or when you run from a subfolder. Use `--config` to point at a specific file when you keep multiple configs.
+The first of these that applies wins:
+
+1. `-c, --config <path>`, relative to the folder you run from. (Jest also accepts `transformerConfig.configPath`, relative to Jest's `rootDir`.)
+2. The `AUTOMETA_CONFIG` environment variable, relative to the folder you run from.
+3. An upward search from the folder you run from, through at most 50 parent folders. In each folder, Autometa looks for:
+   1. `autometa.config.{ts,mts,cts,js,mjs,cjs}`, tried in that order.
+   2. Otherwise a named variant, `autometa.<name>.config.{ts,mts,cts,js,mjs,cjs}` (for example `autometa.e2e.config.ts`). If several exist, the one with the shortest file name wins, then the alphabetically first.
+   3. Otherwise the parent folder, and the same two steps again.
+
+A path from 1 or 2 must exist. If it does not, the command stops with [AM1001](#errors-and-exit-codes) and does not fall back to searching. A blank `-c` or `AUTOMETA_CONFIG` counts as not set.
+
+```text
+/repo
+├── autometa.config.ts          <- found when you run from /repo
+└── app
+    ├── autometa.e2e.config.ts  <- found when you run from /repo/app or /repo/app/src
+    └── src
+```
+
+In this layout `autometa run` from `/repo/app/src` uses `/repo/app/autometa.e2e.config.ts`, because the search stops at the first folder that holds a config, even a named one.
+
+#### The project root rule
+
+Relative paths in the config (`roots.*`, `events`, `modules.groups.<name>.root`, and the globs in them) resolve against the **config file's folder**, wherever you run the command from. The folder you run from only decides where the search for the config starts, and what patterns you type on the command line are relative to.
+
+```text
+/repo
+├── autometa.config.ts          roots.features: ["features"], roots.steps: ["steps"]
+├── features/
+├── steps/
+└── app/
+    └── src/
+```
+
+```bash
+cd /repo/app/src
+autometa run                       # features: /repo/features, steps: /repo/steps
+autometa run "../../features/a.feature"   # typed on the command line: relative to /repo/app/src
+```
+
+The same rule applies with `-c`. With this config kept in its own folder:
+
+```ts title="/repo/configs/autometa.ci.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    // Relative to /repo/configs, so these climb back to the project's folders.
+    roots: { features: ["../features"], steps: ["../steps"] },
+  },
+});
+```
+
+```bash
+cd /repo
+autometa run -c configs/autometa.ci.config.ts   # features: /repo/features, steps: /repo/steps
+```
+
+The CLI bundles the config from its own folder and, when you give no `--cache-dir`, puts its cache under the nearest `node_modules` at or above it.
+
+#### `-c` with each runner, and `AUTOMETA_CONFIG`
+
+The CLI always passes the absolute path of the config it loaded to the runner it starts, as `AUTOMETA_CONFIG`, so the runner cannot discover a different file than the CLI used. The runner still starts in the folder you ran from. When that differs from the project root, feature patterns taken from the config are passed to it as absolute paths; patterns you typed are passed as typed.
+
+```bash
+# runner: "vitest". The Vitest plugin loads the file named by AUTOMETA_CONFIG.
+autometa run -c configs/autometa.ci.config.ts
+
+# runner: "jest". The Jest transformer loads it; AUTOMETA_CONFIG is part of the Jest cache key.
+autometa run -c configs/autometa.ci.config.ts
+
+# runner: "playwright". The Playwright loader loads it.
+autometa run -c configs/autometa.ci.config.ts
+
+# Standalone runtime: loaded in the CLI process.
+autometa run --standalone -c configs/autometa.ci.config.ts
+```
+
+You can set the variable yourself and skip the CLI. The runners treat it like `-c`, with a relative path resolved against the folder they run in:
+
+```bash
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm vitest run
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm jest
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm playwright test
+```
+
+Without `AUTOMETA_CONFIG` the three runners search upward from their own root (the Vite root, Jest's `rootDir`, the project root the Playwright loader works from), so a runner started in a subfolder finds the config in a parent folder. If they find none, the Vitest plugin and the Jest transformer stop with AM1001; the Playwright loader falls back to default step roots, as before.
+
+#### AM1006: paths that now resolve elsewhere
+
+Before the project root rule, the CLI resolved the config's relative paths against the folder you ran from. A run from a subfolder could therefore find `features/` next to you, while the same config run from the config's folder found a different one. To make that change visible, the CLI prints one warning per run, when a config path:
+
+- resolves to a different place against the project root than against your folder, and
+- names something that exists under your folder.
+
+```text
+$ cd /repo/app
+$ autometa run
+AM1006 warning: roots.features entry "features" now resolves against the config file's folder ("/repo"), not the working folder ("/repo/app"): it was "/repo/app/features" and is now "/repo/features". 1 other path changed the same way. Run from the config's folder or move the path. This warning is temporary.
+```
+
+The run continues with the new locations and exits as usual (the warning does not change the exit code). It names the first affected entry, both locations, and how many others changed. To silence it, run from the project root, change the path in the config (`"app/features"`), or move the folder. The warning is temporary and is removed in a later minor release.
+
+#### Unknown config keys (AM1004)
+
+The config schema drops keys it does not know, so a misspelt option used to do nothing, silently. `autometa run` now reads the object you passed to `defineConfig` and reports each unknown key, at any depth, in `default` and in every entry of `environments`:
+
+- A key that looks like a misspelling of a known key is an **error**, with a "did you mean" hint. "Looks like" means case-insensitively close: within a third of the longer name's length in edits (at least 1, at most 3), or two neighbouring letters swapped.
+- Any other unknown key is a **warning**. It is ignored and the run goes on, since it may be deliberate (a key for a newer version, say).
+- With `--strict`, every unknown key is an error.
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    modules: { stepScopping: "scoped" },   // misspelling of stepScoping
+    experimental: true,                     // no close match
+  },
+});
+```
+
+```text
+$ autometa run
+AM1004 warning: Unknown config key "default.experimental" is ignored.
+AM1004 error: Unknown config key "default.modules.stepScopping". Did you mean "default.modules.stepScoping"?
+$ echo $?
+2
+```
+
+Warnings print first, then all errors together, and the command stops before running anything. With `--strict`:
+
+```text
+$ autometa run --strict
+AM1004 error: Unknown config key "default.modules.stepScopping". Did you mean "default.modules.stepScoping"?
+AM1004 error: Unknown config key "default.experimental" (--strict makes unknown keys errors).
+```
+
+Custom entries under `roots` (for example `roots.fixtures`) are valid and never reported. The check runs in the CLI only; the Vitest plugin, Jest transformer and Playwright loader do not report unknown keys. `Config.source` keeps the raw `defineConfig` input, and `findUnknownConfigKeys` from `@autometa/config` lists the unknown keys if you want to check a config yourself.
+
+#### Errors and exit codes
+
+| Code | Severity | Raised when | Exit code |
+| --- | --- | --- | --- |
+| `AM1001` | error | No config was found, or the file named by `-c` or `AUTOMETA_CONFIG` does not exist. | 2 |
+| `AM1004` | error | An unknown config key that looks like a misspelling, or any unknown key under `--strict`. | 2 |
+| `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
+| `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
+
+Config errors exit with code 2, apart from `1` for failed scenarios. Diagnostics are printed as one line each, without a stack trace:
+
+```text
+$ autometa run -c configs/missing.config.ts
+AM1001 error: Config file not found at "/repo/configs/missing.config.ts" (from the config option).
+
+$ autometa run     # in a folder with no config above it
+AM1001 error: No Autometa config file found, starting from "/tmp/empty" and searching up 3 folders (to "/"). Expected autometa.config.{ts,mts,cts,js,mjs,cjs} or autometa.<name>.config.{ts,mts,cts,js,mjs,cjs}. Pass a file with -c/--config or AUTOMETA_CONFIG.
+```
+
+The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) runs each of these against the built CLI in `integration/project-discovery.test.ts`.
 
 ### Runner detection and modes
 
@@ -633,8 +803,8 @@ Modes:
 
 The CLI compiles TS modules (e.g., configs) into a cache directory. Defaults:
 
-- `node_modules/.cache/autometa` when `node_modules` is present
-- OS cache fallback otherwise
+- `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root (the config file's folder), so a package in a monorepo uses the workspace's `node_modules`
+- OS cache fallback when there is none
 
 You can override via environment variables:
 
@@ -648,6 +818,7 @@ You can override via environment variables:
 | `AUTOMETA_TAGS` | Tag expression that overrides `test.tagFilter`. `--tags` takes precedence over it. See [Tag filtering](#tag-filtering). |
 | `CUCUMBER_FILTER_TAGS` | Same as `AUTOMETA_TAGS`, at lower precedence. Kept for parity with v0 and other Cucumber tooling. |
 | `AUTOMETA_ENVIRONMENT` | Selects the config environment (profile). Wins over the config's own `environment(selector)` and loses to an explicit `environment` option. `-e` sets it for spawned native runners. See [Environments (profiles)](#environments-profiles). |
+| `AUTOMETA_CONFIG` | Path of the config file, relative to the working folder or absolute. Used when there is no `-c`. The CLI sets it to the absolute path of the loaded config for spawned native runners. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |

@@ -76,9 +76,40 @@ This is useful when you want to split “registration” modules (hooks, globals
 
 If you don't need the extra separation, keep everything in `roots.steps`.
 
+## Where the config lives, and the project root
+
+Autometa finds the config with `-c/--config`, then `AUTOMETA_CONFIG`, then an upward search from the folder you run in for `autometa.config.{ts,mts,cts,js,mjs,cjs}` or `autometa.<name>.config.*`. The folder that holds the file is the **project root**: every relative path in the config (`roots.*`, `events`, `modules.groups.<name>.root`, and their globs) resolves against it, wherever the command runs from.
+
+```text
+/repo
+├── autometa.config.ts     roots: { features: ["features"], steps: ["steps"] }
+├── features/              <- used by `autometa run` from /repo, /repo/app and /repo/app/src
+├── steps/
+└── app/src/
+```
+
+The search order, `-c` with each runner and the temporary `AM1006` warning are described in the [CLI reference](./cli.md#config-discovery-and-the-project-root).
+
+## Unknown keys
+
+The schema ignores keys it does not know, so a typo in an option name used to have no effect. `autometa run` now checks the object you pass to `defineConfig`:
+
+| Key | Result |
+| --- | --- |
+| Close to a known key (`reportting`, `stepScopping`, `loging`) | `AM1004` error with a "did you mean" hint, exit code 2 |
+| No close match (`experimental`) | `AM1004` warning; the key is ignored and the run goes on |
+| Either of the above under `--strict` | `AM1004` error, exit code 2 |
+
+```text
+AM1004 error: Unknown config key "default.modules.stepScopping". Did you mean "default.modules.stepScoping"?
+AM1004 warning: Unknown config key "default.experimental" is ignored.
+```
+
+Keys under `roots` are open-ended and never reported. The keys the check accepts at each level are the ones in the [field reference](#field-reference). The check runs in the CLI; the Vitest, Jest and Playwright integrations do not report unknown keys. See [Unknown config keys](./cli.md#unknown-config-keys-am1004) for more output samples.
+
 ## Multiple runner targets
 
-The repository keeps one config file per runner (see `/examples/*/autometa.config.ts`). This keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need.
+The repository keeps one config file per runner (see `/examples/*/autometa.config.ts`). This keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need: `autometa run -c autometa.jest.config.ts`, or `AUTOMETA_CONFIG=autometa.jest.config.ts pnpm jest`. Relative paths inside each file resolve against that file's folder.
 
 ## Logging
 
