@@ -9,6 +9,7 @@ import {
 	type EnsureFactory,
 	type EnsureOptions,
 	type EnsureChain,
+	type EnsureStatics,
 } from "@autometa/assertions";
 import type { CoordinateFeatureResult } from "@autometa/coordinator";
 import type { SimpleFeature } from "@autometa/gherkin";
@@ -80,12 +81,13 @@ export type DefaultEnsureFacets = Record<string, never>;
 export type RunnerEnsureFactory<
 	World,
 	Facets extends Record<string, unknown>
-> = Facets & {
-	(world: World): EnsureFacade<World, Facets>;
-	<T>(value: T, options?: EnsureOptions): EnsureChain<T>;
-	readonly world: World;
-	readonly not: Facets;
-};
+> = Facets &
+	EnsureStatics & {
+		(world: World): EnsureFacade<World, Facets>;
+		<T>(value: T, options?: EnsureOptions): EnsureChain<T>;
+		readonly world: World;
+		readonly not: Facets;
+	};
 
 export type AssertionSetup<
 	World,
@@ -1577,6 +1579,10 @@ function createImplicitEnsureProxy<World, Facets extends Record<string, unknown>
 			if (world) {
 				const facade = factory(world);
 				return Reflect.get(facade, prop, receiver);
+			}
+			// ensure.soft / ensure.all do not depend on the world: they also work outside a step.
+			if (prop === "soft" || prop === "all") {
+				return Reflect.get(baseEnsure, prop);
 			}
 			return Reflect.get(target, prop, receiver);
 		},
