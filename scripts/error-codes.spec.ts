@@ -1,22 +1,10 @@
-/**
- * Keeps the error-code registry page (`documentation/website/docs/reference/error-codes.md`) and
- * the package source in step.
- *
- * - A code in package source (a quoted `"AM####"`, or a descriptive `AUTOMETA_*` string) needs a
- *   section on the page.
- * - A section marked `Status: emitted` needs that code in package source.
- * - A section marked `planned` or `pending` must not be in package source (the marker is stale
- *   once the code ships).
- * - Every section has the same parts, and an anchor that is the code in lower case.
- *
- * Environment variables share the `AUTOMETA_` prefix, so they are listed in ENV_VARS and skipped.
- * A new `AUTOMETA_*` string that is not a code must be added there.
- */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+
+import { checkRegistry, scanSources, type Rule, type SourceFile } from "./error-codes";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const docPath = join(repoRoot, "documentation", "website", "docs", "reference", "error-codes.md");
@@ -38,29 +26,17 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", "lega
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /\.(?:test|spec|test-d)\.[cm]?[jt]sx?$/;
 
-const SECTION_LABELS = ["**Status:**", "**Meaning.**", "**Emitted by.**", "**Message.**", "**Triggered by.**", "**Fix.**"];
-
-interface Found {
-  readonly code: string;
-  readonly where: string;
-}
-
-function* sourceFiles(dir: string): Generator<string> {
+function* walk(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
     if (SKIPPED_DIRS.has(name)) continue;
     const full = join(dir, name);
-    const stats = statSync(full);
-    if (stats.isDirectory()) {
-      yield* sourceFiles(full);
-    } else if (SOURCE_FILE.test(name) && !TEST_FILE.test(name)) {
-      yield full;
-    }
+    if (statSync(full).isDirectory()) yield* walk(full);
+    else if (SOURCE_FILE.test(name) && !TEST_FILE.test(name)) yield full;
   }
 }
 
-/** Codes written into package source: `"AM1001"`, `"AUTOMETA_X"`, and the family `AUTOMETA_X_${...}`. */
-function codesInSource(): Found[] {
-  const found: Found[] = [];
+function packageSources(): SourceFile[] {
+  const files: SourceFile[] = [];
   const packagesDir = join(repoRoot, "packages");
   for (const pkg of readdirSync(packagesDir)) {
     const srcDir = join(packagesDir, pkg, "src");
@@ -69,120 +45,104 @@ function codesInSource(): Found[] {
     } catch {
       continue;
     }
-    for (const file of sourceFiles(srcDir)) {
-      const lines = readFileSync(file, "utf8").split(/\r?\n/);
-      lines.forEach((line, index) => {
-        const where = `${relative(repoRoot, file).split(sep).join("/")}:${index + 1}`;
-        for (const match of line.matchAll(/["'`](AM\d{4})["'`]/g)) {
-          found.push({ code: match[1] as string, where });
-        }
-        // A descriptive code is a whole string literal, or the fixed prefix of a template.
-        for (const match of line.matchAll(/["'`](AUTOMETA_[A-Z][A-Z0-9_]*)(\$\{)?["'`]?/g)) {
-          const name = match[1] as string;
-          if (match[2]) {
-            found.push({ code: name.replace(/_$/, ""), where });
-          } else if (/["'`]$/.test(match[0]) && !ENV_VARS.has(name)) {
-            found.push({ code: name, where });
-          }
-        }
-      });
+    for (const file of walk(srcDir)) {
+      files.push({ path: relative(repoRoot, file).split(sep).join("/"), text: readFileSync(file, "utf8") });
     }
   }
-  return found;
+  return files;
 }
 
-interface Section {
-  readonly code: string;
-  readonly anchor: string;
-  readonly body: string;
-  readonly status: string | undefined;
-}
+/** One well-formed section. */
+const section = (code: string, status: string, anchor = code.toLowerCase()): string =>
+  [
+    `### \`${code}\` {#${anchor}}`,
+    "",
+    `**Status:** ${status}.`,
+    "",
+    "**Meaning.** m",
+    "**Emitted by.** e",
+    "**Message.** x",
+    "**Triggered by.** t",
+    "**Fix.** f",
+    "",
+  ].join("\n");
 
-/** Sections are `### \`CODE\` {#anchor}` headings, and the text up to the next heading. */
-function sectionsInDocs(): Section[] {
-  const text = readFileSync(docPath, "utf8");
-  const sections: Section[] = [];
-  const heading = /^###\s+(.+?)\s+\{#([A-Za-z0-9_-]+)\}\s*$/gm;
-  const matches = [...text.matchAll(heading)];
-  matches.forEach((match, index) => {
-    const start = (match.index ?? 0) + match[0].length;
-    const nextHeading = /^#{1,3}\s/m.exec(text.slice(start));
-    const body = text.slice(start, nextHeading ? start + nextHeading.index : undefined);
-    const status = /\*\*Status:\*\*\s*([A-Za-z]+)/.exec(body)?.[1]?.toLowerCase();
-    const title = (match[1] as string).replace(/`/g, "");
-    sections.push({ code: title, anchor: match[2] as string, body, status });
+const src = (text: string): SourceFile[] => [{ path: "packages/x/src/a.ts", text }];
+const rulesOf = (docs: string, sources: SourceFile[], envVars: ReadonlySet<string> = new Set()): Rule[] =>
+  checkRegistry({ docs, sources, envVars }).map((problem) => problem.rule);
+
+describe("checkRegistry rules (fixtures)", () => {
+  it("accepts a consistent page", () => {
+    const docs = [section("AM1001", "emitted"), section("AM2101", "planned"), section("AUTOMETA_X_Y", "pending")].join("\n");
+    expect(rulesOf(docs, src('export const A = "AM1001";'))).toEqual([]);
   });
-  return sections;
-}
 
-const registryCode = (title: string): string | undefined => {
-  const am = /^AM\d{4}$/.exec(title);
-  if (am) return am[0];
-  const family = /^(AUTOMETA_[A-Z0-9_]*[A-Z0-9])(?:_\*)?$/.exec(title);
-  return family?.[1];
-};
+  it("missing-section: a code in source with no section", () => {
+    const problems = checkRegistry({ docs: section("AM1001", "emitted"), sources: src('"AM1001"; "AM1002";') });
+    expect(problems.map((p) => [p.rule, p.code])).toEqual([["missing-section", "AM1002"]]);
+  });
 
-describe("error-code registry", () => {
-  const found = codesInSource();
-  const sections = sectionsInDocs();
-  const sourceCodes = new Set(found.map((entry) => entry.code));
-  const codedSections = sections.filter((section) => registryCode(section.code) !== undefined);
-  const docCodes = new Map(codedSections.map((section) => [registryCode(section.code) as string, section]));
+  it("missing-section: a descriptive code and a template family are found too", () => {
+    const sources = src('const a = "AUTOMETA_FOO_BAR"; const b = `AUTOMETA_TAG_${x}`;');
+    const codes = checkRegistry({ docs: "", sources }).map((p) => p.code);
+    expect(codes).toEqual(["AUTOMETA_FOO_BAR", "AUTOMETA_TAG"]);
+  });
 
+  it("emitted-without-source: an emitted section no source emits", () => {
+    expect(rulesOf(section("AM1001", "emitted"), src("export {};"))).toEqual(["emitted-without-source"]);
+  });
+
+  it("stale-marker: a planned section whose code is already in source", () => {
+    expect(rulesOf(section("AM1001", "planned"), src('"AM1001"'))).toEqual(["stale-marker"]);
+  });
+
+  it("stale-marker: a pending section whose code is already in source", () => {
+    expect(rulesOf(section("AUTOMETA_FOO", "pending"), src('"AUTOMETA_FOO"'))).toEqual(["stale-marker"]);
+  });
+
+  it("unknown-status: a status that is not emitted, planned or pending", () => {
+    expect(rulesOf(section("AM1001", "shipped"), src('"AM1001"'))).toEqual(["unknown-status"]);
+  });
+
+  it("missing-part: a section without its Fix part", () => {
+    const docs = section("AM1001", "emitted").replace("**Fix.** f\n", "");
+    expect(rulesOf(docs, src('"AM1001"'))).toEqual(["missing-part"]);
+  });
+
+  it("bad-anchor: an upper-case anchor", () => {
+    expect(rulesOf(section("AM1001", "emitted", "AM1001"), src('"AM1001"'))).toEqual(["bad-anchor"]);
+  });
+
+  it("bad-index-link: an index link to a code with no section", () => {
+    const docs = `| [\`AM1009\`](#am1009) |\n\n${section("AM1001", "emitted")}`;
+    expect(rulesOf(docs, src('"AM1001"'))).toEqual(["bad-index-link"]);
+  });
+
+  it("env var: an AUTOMETA_ environment variable is skipped, not demanded as a code", () => {
+    const sources = src('const v = "AUTOMETA_CONFIG"; process.env["AUTOMETA_TAGS"];');
+    expect(rulesOf("", sources, new Set(["AUTOMETA_CONFIG", "AUTOMETA_TAGS"]))).toEqual([]);
+    // Without the list the same strings are codes: the skip is what makes it pass.
+    expect(rulesOf("", sources)).toEqual(["missing-section", "missing-section"]);
+  });
+
+  it("env var: names in comments, process.env.X and __KEYS__ are never codes", () => {
+    const sources = src("// AUTOMETA_CONFIG\nprocess.env.AUTOMETA_TAGS;\nconst k = \"__AUTOMETA_STEP_SCOPE__\";");
+    expect(scanSources(sources, new Set())).toEqual([]);
+  });
+});
+
+describe("error-code registry (real repo)", () => {
   it("finds the codes the registry was written from", () => {
-    // Guards the scanner itself: if it finds nothing, every other check passes vacuously.
-    for (const code of ["AM1001", "AM1004", "AM1006", "AM1201", "AM2108", "AM5001", "AUTOMETA_INVALID_DURATION"]) {
-      expect(sourceCodes, `${code} should be found in package source`).toContain(code);
+    // Guards the scanner: if it finds nothing, the repo check below passes vacuously.
+    const codes = new Set(scanSources(packageSources(), ENV_VARS).map((entry) => entry.code));
+    for (const code of ["AM1001", "AM1004", "AM1006", "AM1201", "AM2108", "AM5001", "AUTOMETA_INVALID_DURATION", "AUTOMETA_DEPRECATED_TAG"]) {
+      expect(codes, `${code} should be found in package source`).toContain(code);
     }
-    expect(sourceCodes).toContain("AUTOMETA_DEPRECATED_TAG");
   });
 
-  it("has a section for every code in package source", () => {
-    const missing = [...sourceCodes]
-      .filter((code) => !docCodes.has(code))
-      .map((code) => `${code} (${found.find((entry) => entry.code === code)?.where})`);
-    expect(missing, "add a section to documentation/website/docs/reference/error-codes.md").toEqual([]);
-  });
-
-  it("has no section marked emitted for a code no package source emits", () => {
-    const stale = [...docCodes]
-      .filter(([code, section]) => section.status === "emitted" && !sourceCodes.has(code))
-      .map(([code]) => code);
-    expect(stale, "mark these `planned` or `pending`, or remove them").toEqual([]);
-  });
-
-  it("does not mark a code planned or pending once the source emits it", () => {
-    const shipped = [...docCodes]
-      .filter(([code, section]) => (section.status === "planned" || section.status === "pending") && sourceCodes.has(code))
-      .map(([code]) => code);
-    expect(shipped, "change their Status to `emitted`").toEqual([]);
-  });
-
-  it("gives every section a known status, an anchor that is the code in lower case, and every part", () => {
-    const problems: string[] = [];
-    for (const section of sections) {
-      const code = registryCode(section.code);
-      if (!["emitted", "planned", "pending"].includes(section.status ?? "")) {
-        problems.push(`${section.code}: Status must be emitted, planned or pending`);
-      }
-      if (code !== undefined && section.anchor !== code.toLowerCase()) {
-        problems.push(`${section.code}: anchor #${section.anchor} should be #${code.toLowerCase()}`);
-      }
-      for (const label of SECTION_LABELS) {
-        if (!section.body.includes(label)) {
-          problems.push(`${section.code}: missing ${label}`);
-        }
-      }
-    }
-    expect(problems).toEqual([]);
-  });
-
-  it("lists AM codes in the index only when they have a section", () => {
-    const text = readFileSync(docPath, "utf8");
-    const linked = [...text.matchAll(/\[`(AM\d{4})`\]\(#(am\d{4})\)/g)];
-    const problems = linked
-      .filter((match) => match[1]?.toLowerCase() !== match[2] || !docCodes.has(match[1] as string))
-      .map((match) => match[0]);
-    expect(problems).toEqual([]);
+  it("has no problems: every code has a section, and no section is stale", () => {
+    const docs = readFileSync(docPath, "utf8");
+    const problems = checkRegistry({ docs, sources: packageSources(), envVars: ENV_VARS });
+    expect(problems.map((problem) => problem.message)).toEqual([]);
   });
 });
