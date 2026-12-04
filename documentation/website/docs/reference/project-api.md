@@ -342,18 +342,19 @@ for (const uri of featureFiles) {                       // paths relative to the
 
 ## Loading a project: `loadProject`
 
-`loadProject` does what the CLI does before it runs anything: finds the config, runs it under the profile, expands the roots, parses the features and, when you ask, imports the step files and reads what they registered. The result is a `ProjectModel` and the live objects behind it.
+`loadProject` does what the CLI does before it runs anything: finds the config, runs it under the profile, expands the roots, parses the features and, when you ask, imports the step files and reads what they registered. `resolveLoadedProject(loaded)` turns the result into a `ProjectModel`; `loaded` also holds the parsed features and the live step objects behind it.
 
 ```ts
-import { loadProject } from "@autometa/project";
+import { loadProject, resolveLoadedProject } from "@autometa/project";
 
 // Static: config and file lists only. No step file is imported, no feature is parsed.
 const staticLoad = await loadProject({ cwd: process.cwd(), features: false });
-console.log(staticLoad.resolved.nodes.map((node) => node.id));
+console.log(resolveLoadedProject(staticLoad).nodes.map((node) => node.id));
 
 // Full: imports events, support and step files, parses features, lists every step and hook.
 const full = await loadProject({ cwd: process.cwd(), definitions: true });
-console.log(full.resolved.steps.length, "steps;", full.resolved.hooks?.length ?? 0, "hooks");
+const model = resolveLoadedProject(full);
+console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 ```
 
 | Option | Default | Meaning |
@@ -372,10 +373,10 @@ console.log(full.resolved.steps.length, "steps;", full.resolved.hooks?.length ??
 The manifest is the model, written as JSON, named by its `rev`. `autometa run` writes one and gives its path to the runner through `AUTOMETA_MANIFEST`, so every worker reads the same answer instead of working it out again.
 
 ```ts
-import { loadProject, writeManifest } from "@autometa/project";
+import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 
 const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
-const path = writeManifest(loaded.resolved);
+const path = writeManifest(resolveLoadedProject(loaded));
 console.log(path);
 // node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
 ```

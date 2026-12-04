@@ -6,7 +6,10 @@ export type ConformanceGroup = "resolution" | "scope" | "hooks" | "behaviour";
 /** A host the kit runs projects through. */
 export type HostName = "vitest" | "jest" | "playwright" | "standalone";
 
-/** One scenario's expected outcome. `file` is the feature's uri, relative to the project root. */
+/**
+ * One scenario's expected outcome. `file` is the feature's uri, relative to the project root. A feature
+ * that fails before any scenario is registered is one failed scenario whose `title` is its uri.
+ */
 export interface ExpectedScenario {
   readonly file: string;
   readonly title: string;
