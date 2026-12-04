@@ -721,7 +721,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const cwd = options.cwd ?? process.cwd();
   const cacheDir = options.cacheDir ?? await resolveCliCacheDir(cwd);
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
-  const { resolved } = await loadExecutorConfig(cwd, {
+  const { resolved, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {
     cacheDir,
     ...(typeof options.configPath === "string" && options.configPath.trim().length > 0
       ? { configPath: options.configPath }
@@ -744,6 +744,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     const orchestratorResult = await orchestrate({
       cwd,
       config: executorConfig,
+      // Always forward the config that was loaded, so the runner cannot discover a different one.
+      configPath: loadedConfigPath,
       ...(options.patterns ? { patterns: options.patterns } : {}),
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),

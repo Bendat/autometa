@@ -231,6 +231,24 @@ describe("runFeatures", () => {
     expect(orchestrateMock.mock.calls[0]?.[0]).not.toHaveProperty("environment");
   });
 
+  it("forwards the loaded config file to the native runner orchestrator", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+    };
+    const configFile = join(cwd, "config", "autometa.ci.config.ts");
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: configFile,
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+    orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+
+    await runFeatures({ cwd, configPath: "config/autometa.ci.config.ts" });
+
+    expect(orchestrateMock).toHaveBeenCalledWith(expect.objectContaining({ configPath: configFile }));
+  });
+
   it("selects the root steps environment for hoisted features by default", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",

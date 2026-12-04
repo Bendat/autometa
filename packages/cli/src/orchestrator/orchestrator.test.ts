@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorConfig } from "@autometa/config";
 
@@ -48,6 +50,21 @@ describe("buildRunnerEnv environment", () => {
   });
 });
 
+describe("buildRunnerEnv configPath", () => {
+  it("sets AUTOMETA_CONFIG to an absolute path", () => {
+    expect(buildRunnerEnv({ configPath: "/repo/app/autometa.config.ts" })).toEqual({
+      AUTOMETA_CONFIG: "/repo/app/autometa.config.ts",
+    });
+    expect(buildRunnerEnv({ configPath: "autometa.config.ts" }).AUTOMETA_CONFIG).toBe(
+      resolve("autometa.config.ts")
+    );
+  });
+
+  it("sets nothing for a blank config path", () => {
+    expect(buildRunnerEnv({ configPath: "  " })).toEqual({});
+  });
+});
+
 describe("orchestrate", () => {
   beforeEach(() => {
     spawnMock.mockReset();
@@ -95,6 +112,21 @@ describe("orchestrate", () => {
     });
   }
 
+  for (const runner of ["vitest", "jest", "playwright"] as const) {
+    it(`passes the loaded config to ${runner} as AUTOMETA_CONFIG`, async () => {
+      await orchestrate({
+        cwd: "/nonexistent-project",
+        config: config(runner),
+        patterns: ["features/a.feature"],
+        configPath: "/nonexistent-project/config/autometa.ci.config.ts",
+        groups: undefined,
+        modules: undefined,
+      });
+
+      expect(spawnEnv().AUTOMETA_CONFIG).toBe("/nonexistent-project/config/autometa.ci.config.ts");
+    });
+  }
+
   it("does not set the overrides when they are not requested", async () => {
     await orchestrate({
       cwd: "/nonexistent-project",
@@ -107,5 +139,6 @@ describe("orchestrate", () => {
     expect(spawnEnv().AUTOMETA_DRY_RUN).toBe(process.env.AUTOMETA_DRY_RUN);
     expect(spawnEnv().AUTOMETA_TAGS).toBe(process.env.AUTOMETA_TAGS);
     expect(spawnEnv().AUTOMETA_ENVIRONMENT).toBe(process.env.AUTOMETA_ENVIRONMENT);
+    expect(spawnEnv().AUTOMETA_CONFIG).toBe(process.env.AUTOMETA_CONFIG);
   });
 });
