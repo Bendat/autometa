@@ -69,7 +69,10 @@ export interface RuntimeAssertions {
   table(shape: "horizontal", options?: HorizontalTableOptions): HorizontalTable | undefined;
   /** @inheritdoc */
   table(shape: "vertical", options?: VerticalTableOptions): VerticalTable | undefined;
-  /** @inheritdoc */
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use
+   * `world.runtime.requireDataTable().hashesBy()` instead.
+   */
   table(shape: "matrix", options?: MatrixTableOptions): MatrixTable | undefined;
   /** @inheritdoc */
   table(
@@ -89,7 +92,10 @@ export interface RuntimeAssertions {
   consumeTable(shape: "horizontal", options?: HorizontalTableOptions): HorizontalTable | undefined;
   /** @inheritdoc */
   consumeTable(shape: "vertical", options?: VerticalTableOptions): VerticalTable | undefined;
-  /** @inheritdoc */
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use
+   * `world.runtime.requireDataTable().hashesBy()` instead.
+   */
   consumeTable(shape: "matrix", options?: MatrixTableOptions): MatrixTable | undefined;
   /** @inheritdoc */
   consumeTable(
@@ -121,7 +127,10 @@ export interface RuntimeAssertions {
     shape: "vertical",
     options?: VerticalTableOptions & { readonly label?: string }
   ): VerticalTable;
-  /** @inheritdoc */
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use
+   * `world.runtime.requireDataTable().hashesBy()` instead.
+   */
   requireTable(
     shape: "matrix",
     options?: MatrixTableOptions & { readonly label?: string }

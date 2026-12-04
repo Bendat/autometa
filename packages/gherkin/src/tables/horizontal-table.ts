@@ -124,6 +124,11 @@ export class HorizontalTable {
     );
   }
 
+  /**
+   * @deprecated Read the cell from the record instead: `dataTable.hashes()[rowIndex]?.[header]`,
+   * where `dataTable` comes from `world.runtime.requireDataTable()`. `getCell` is removed in the
+   * next major release.
+   */
   getCell(
     header: string,
     rowIndex: number,
@@ -148,6 +153,11 @@ export class HorizontalTable {
     return this.resolve(resolvedHeader, value, rowIndex, columnIndex, options);
   }
 
+  /**
+   * @deprecated Read the cell from the record instead: `dataTable.hashes()[rowIndex]?.[header]`,
+   * where `dataTable` comes from `world.runtime.requireDataTable()`. `getCellOrThrow` is removed in the
+   * next major release.
+   */
   getCellOrThrow(
     header: string,
     rowIndex: number,
