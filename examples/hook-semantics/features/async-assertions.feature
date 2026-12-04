@@ -65,3 +65,11 @@ Feature: Async assertions wait for the system, and a forgotten await is caught
   Scenario: A rejection that the step handles is not a forgotten await
     Given a repair job that stays running
     Then a failing check is awaited and its failure is handled by the step
+
+  # The step has its own 150ms timeout, so it fails long before the 5 second poll
+  # would give up. The poll is stopped with the step: the After hook checks that the
+  # job is not asked again.
+  @expected-failure @poll-timeout
+  Scenario: A step that times out stops the eventually that was still polling
+    Given a repair job that stays running
+    Then the repair job is polled for up to 5 seconds inside a step with a 150ms timeout

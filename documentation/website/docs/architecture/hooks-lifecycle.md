@@ -373,8 +373,9 @@ const causes = Array.isArray((error as Error).cause) ? ((error as Error).cause a
 
 ## Hook and Step Timeouts
 
-Hooks and steps accept a `timeout` option: a number of milliseconds, or `{ duration, unit }` with a unit of `"ms"`,
-`"s"`, `"m"` or `"h"`.
+Hooks and steps accept a `timeout` option: a number of milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`,
+`'1.5h'`), or `{ duration, unit }` with a unit of `"ms"`, `"s"`, `"m"` or `"h"`. A string that is not a duration
+(`'30sec'`) fails with an error that lists the accepted forms; it does not wait zero time.
 
 ```ts
 BeforeScenario("seed the database", async ({ world }) => {
@@ -383,7 +384,7 @@ BeforeScenario("seed the database", async ({ world }) => {
 
 Given("the report is generated", async (world) => {
 	await world.reports.waitForCompletion();
-}, { timeout: 5_000 });
+}, { timeout: "5s" });
 
 // Hook options combine: tags, order and timeout.
 AfterScenario("flush metrics", async ({ world }) => {
@@ -444,6 +445,10 @@ Things to know:
 
 - Handlers cannot be cancelled: a timed-out handler may keep running in the background, but its result is ignored.
   Pass your own `AbortSignal` or client timeout when the work must actually stop.
+- A timed-out **step** still ends its step scope: step-end work runs before the step is reported. A `ensure.eventually`
+  the step was awaiting is stopped (it does not keep polling to its own budget), and soft failures collected so far
+  and un-awaited assertions are reported. The `ExecutionTimeoutError` stays the step's error; anything the step-end
+  work reports is attached as its `cause`. Hooks have no step scope, so a timed-out hook is only abandoned.
 - A timed-out `After*` hook is treated like any other After hook failure: the remaining After hooks still run.
 - Hook and step timeouts apply on top of the scenario timeout (`test.timeout` in config, or the scenario's own
   `timeout`), which still bounds the whole scenario including its hooks. Without a hook or step `timeout`, only the

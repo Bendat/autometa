@@ -22,7 +22,7 @@ export default defineConfig({
 			// You can add custom root keys too (arrays of module paths/globs).
 		},
 		test?: {
-			timeout?: [number, "ms" | "s" | "m"];
+			timeout?: number | `${number}${"ms" | "s" | "m" | "h"}` | [number, "ms" | "s" | "m" | "h"];
 			tagFilter?: string;
 		};
 		// Optional monorepo helpers used by `autometa run -g/-m`
@@ -52,7 +52,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `roots.parameterTypes` | Optional modules loaded before `roots.steps` (useful for shared parameter-type exports/helpers). Most projects just import parameter type definitions from their step bundle. |
 | `roots.support` | Optional support modules loaded before `roots.steps` (helpers, shared setup, etc.). |
 | `roots.<anything>` | Extra root buckets are allowed; each is an array of module paths/globs that will be loaded for side effects. |
-| `test.timeout` | `[value, unit]` tuple that controls scenario timeout. Executors convert this to the host runner’s timeout format. |
+| `test.timeout` | Scenario timeout: milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1.5h'`), a `[value, unit]` tuple or a `{ value, unit }` object. A malformed string (`'30sec'`) fails config validation. Executors convert it to the host runner’s timeout format. Example: `test: { timeout: '30s' }`. |
 | `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. Overridden at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)). |
 | `shim` | Optional module hooks/shims used by some runners (advanced). |
 | `events` | Optional event listener modules to load for side effects; see [Events](./events). |

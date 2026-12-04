@@ -34,6 +34,7 @@ const EXPECTED_FAILURES = [
   "A promise that rejects fails resolves and names the rejection",
   "A forgotten await fails the step, naming the matcher and the line",
   "A forgotten resolves is caught even when the check would have failed",
+  "A step that times out stops the eventually that was still polling",
 ].sort();
 
 // How each runner words its own (scenario-level) timeout.
@@ -58,7 +59,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
     }, 300_000);
 
     it("runs every scenario, and only the @expected-failure ones fail", () => {
-      expect(run.scenarios).toHaveLength(42);
+      expect(run.scenarios).toHaveLength(43);
       const failed = run.scenarios
         .filter((outcome) => outcome.status === "failed")
         .map((outcome) => outcome.title)
@@ -428,6 +429,12 @@ export function describeHookSemantics(runner: FixtureRunner): void {
           "always",
           "step: reached the end without waiting",
         ]);
+      });
+
+      it("stops an eventually that was still polling when its step timed out", () => {
+        const title = "A step that times out stops the eventually that was still polling";
+        expect(failureOf(run, title)).toMatch(/timed out after 150ms/);
+        expect(journalFor(run, title)).toContain("poll stopped: true");
       });
 
       it("catches a forgotten resolves, and says the check would have failed", () => {

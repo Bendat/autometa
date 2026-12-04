@@ -1111,9 +1111,27 @@ Outside a step and a block, `ensure.soft.eventually` throws, like `ensure.soft`:
 An `eventually` that is still waiting when its step ends (because it was never awaited, say) is stopped, so a poll
 does not keep running, and holding the process, after its step is over.
 
-A step that **times out** is different: the executor abandons the handler but does not stop it, so an awaited
-`eventually` runs on until its own `timeout` or `attempts` budget is spent. Keep the budget inside the step's and the
-scenario's timeout (`test.timeout` in `autometa.config.ts`).
+A step that **times out** ends the same way. The executor abandons the handler (it cannot cancel it), but the step's
+end-of-step work still runs: an awaited `eventually` is stopped at the moment the step fails, soft failures collected
+so far are attached, and the step fails with the `ExecutionTimeoutError` as its error:
+
+```ts
+// The step is allowed 10 seconds; the poll would have run for 5 minutes.
+Then("the repair job completes", async (world) => {
+  await ensure
+    .eventually(() => world.repairs.job(world.jobId), { timeout: "5m", interval: "1s" })
+    .toMatchObject({ status: "completed" });
+}, { timeout: "10s" });
+```
+
+```text
+ExecutionTimeoutError: Step "Then the repair job completes" timed out after 10000ms
+```
+
+After those 10 seconds the job is not asked again. If the step-end work finds something to report (an un-awaited
+assertion, collected soft failures), that error is the timeout error's `cause`. The scenario timeout is different:
+it is the host runner's, and the runner does not give the step a chance to finish up, so keep step timeouts inside it
+(`test.timeout` in `autometa.config.ts`).
 
 ### Forgotten awaits are caught
 
