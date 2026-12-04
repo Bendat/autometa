@@ -10,7 +10,7 @@ the new TypeScript-first API evolves inside `src/`.
 - `DtoBuilder.forInterface` and `DtoBuilder.forClass` expose immutable builders with fluent property accessors.
 - Defaults, validators, and the new metadata pipeline compose through blueprint helpers.
 - Builder instances support strong typing for declared properties plus dynamic helpers (`assign`, flexible `append`, `attach`) for test payloads and ad-hoc fields.
-- Decorator-driven defaults are supported via `DefaultValueDecorators`/`DTO`, feeding into the metadata resolver automatically.
+- Decorator-driven defaults are supported via `DefaultValueDecorators`/`DTO`/`Property` (standard decorators; legacy ones still work), feeding into the metadata resolver automatically.
 
 ## Usage
 
@@ -61,8 +61,70 @@ const dto = await factory
 ```
 
 Builders created with `DtoBuilder.forClass(SomeCtor)` behave the same but guarantee the
-result is an instance of `SomeCtor`. Defaults sourced from decorators will be integrated
-through the metadata pipeline once `collectDecoratorBlueprint` is implemented.
+result is an instance of `SomeCtor`. Defaults come from field decorators, from the
+`defaults` option, or from both (the option wins).
+
+### Decorators
+
+`DTO.value`, `DTO.factory`, `DTO.dto`, `DTO.date`, `Property` and `DefaultValueDecorators`
+declare defaults on class fields. They are **standard (TC39) decorators**, so they need no
+`experimentalDecorators`, no `emitDecoratorMetadata` and no `reflect-metadata`.
+
+```ts
+import { DTO, DtoBuilder, Property } from "@autometa/dto-builder";
+
+class Address {
+	@DTO.value("Main St")
+	street = "";
+}
+
+class Customer {
+	@DTO.value("anonymous")
+	name = "";
+
+	@Property(() => [] as string[]) // a function is a factory, anything else a value
+	tags: string[] = [];
+
+	@DTO.dto(Address) // nested instance with its own decorated defaults
+	address = new Address();
+
+	@DTO.date("2024-01-01T00:00:00.000Z")
+	createdAt?: Date;
+}
+
+const customer = DtoBuilder.forClass(Customer).create().name("Ada").buildSync();
+// Customer { name: "Ada", tags: [], address: Address { street: "Main St" }, createdAt: 2024-01-01 }
+```
+
+Requirements: TypeScript 5.2+ with `experimentalDecorators` off, or esbuild 0.21+ (Vitest 2+).
+Decorated defaults live in the class's decorator metadata; importing this package defines
+`Symbol.metadata` when the runtime lacks it.
+
+Decorators apply to public instance fields. Static fields, `#private` fields, methods and
+accessors throw a `DtoDecoratorError` (a `TypeError`) naming the member, with
+`code: "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET"`. A toolchain that passes no
+`context.metadata` throws the same error class with
+`code: "AUTOMETA_DTO_DECORATOR_METADATA_MISSING"`.
+
+#### Without decorators
+
+Decorators are optional. Pass the same defaults as options:
+
+```ts
+const orders = DtoBuilder.forClass(Order, {
+	defaults: { id: () => crypto.randomUUID(), quantity: 1, notes: () => [] },
+});
+```
+
+#### Still on `experimentalDecorators`?
+
+The decorators detect how they are called, so a project compiled with
+`experimentalDecorators: true` keeps working with no code change. Moving to standard
+decorators needs no change to the classes either: remove `experimentalDecorators` and
+`emitDecoratorMetadata` from `tsconfig.json` and use TypeScript 5.2+. Other libraries that
+rely on legacy-only features (parameter decorators, `reflect-metadata`) must be moved or kept
+in a separate compilation, because one compilation uses one decorator form. Full before/after
+examples are on the documentation website under Reference, DTO Builder.
 
 ### Extending factories
 

@@ -93,6 +93,8 @@ jobs:
         run: pnpm test:types
       - name: Run unit tests
         run: pnpm test
+      - name: Run dto-builder unit tests (own Vitest, standard decorators)
+        run: pnpm --filter @autometa/dto-builder test
       - name: Generate coverage report
         if: runner.os == 'Linux'
         run: pnpm coverage
