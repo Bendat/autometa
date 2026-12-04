@@ -211,6 +211,26 @@ describe("runFeatures", () => {
     });
   });
 
+  it("forwards the selected environment to the native runner orchestrator", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+    };
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "ci", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+    orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+
+    await runFeatures({ cwd, environment: "ci" });
+    expect(orchestrateMock).toHaveBeenCalledWith(expect.objectContaining({ environment: "ci" }));
+
+    orchestrateMock.mockClear();
+    await runFeatures({ cwd });
+    expect(orchestrateMock.mock.calls[0]?.[0]).not.toHaveProperty("environment");
+  });
+
   it("selects the root steps environment for hoisted features by default", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
