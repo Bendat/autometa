@@ -1,5 +1,40 @@
 # @autometa/core
 
+## 1.0.0-rc.6
+
+### Patch Changes
+
+- e1eadf54: Fix ESM entry points that failed to load in plain Node: `@autometa/core` re-exported executor types as runtime values, and `@autometa/cli` imported `source-map-support/register` without the `.js` extension.
+- Updated dependencies [c49c8c8c]
+- Updated dependencies [e1eadf54]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [e1eadf54]
+- Updated dependencies [88030102]
+- Updated dependencies [c76f2fca]
+- Updated dependencies [34bca15d]
+- Updated dependencies [2b75f8c5]
+- Updated dependencies [602da8b4]
+- Updated dependencies [f46b07b9]
+- Updated dependencies [915b66fb]
+- Updated dependencies [2c80e858]
+- Updated dependencies [9bdf2b6b]
+- Updated dependencies [1548c0c6]
+- Updated dependencies [1548c0c6]
+- Updated dependencies [9bdf2b6b]
+  - @autometa/executor@1.0.0-rc.5
+  - @autometa/types@1.0.0-rc.2
+  - @autometa/cli@1.0.0-rc.8
+  - @autometa/config@1.0.0-rc.4
+  - @autometa/datetime@1.0.0-rc.3
+  - @autometa/dto-builder@1.0.0-rc.3
+  - @autometa/assertions@1.0.0-rc.6
+  - @autometa/scopes@1.0.0-rc.2
+  - @autometa/http@2.0.0-rc.6
+  - @autometa/cucumber-expressions@1.0.0-rc.3
+  - @autometa/runner@1.0.0-rc.6
+  - @autometa/phrases@1.0.0-rc.3
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

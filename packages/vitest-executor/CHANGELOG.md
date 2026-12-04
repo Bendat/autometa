@@ -1,5 +1,23 @@
 # @autometa/vitest-executor
 
+## 1.0.0-rc.5
+
+### Patch Changes
+
+- 094fddca: Widen the supported Vitest range to `^1.0.0 || ^2.0.0 || ^3.0.0` (and Vite to `^5.0.0 || ^6.0.0` for the plugin), and declare the `vitest` peer on `@autometa/vitest-executor`. Verified against Vitest 1.4, 2.1 and 3.2 (Vite 5 and 6).
+- Updated dependencies [c49c8c8c]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [2b75f8c5]
+- Updated dependencies [602da8b4]
+- Updated dependencies [f46b07b9]
+- Updated dependencies [9bdf2b6b]
+- Updated dependencies [9bdf2b6b]
+  - @autometa/executor@1.0.0-rc.5
+  - @autometa/test-builder@1.0.0-rc.4
+  - @autometa/config@1.0.0-rc.4
+  - @autometa/scopes@1.0.0-rc.2
+
 ## 1.0.0-rc.4
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @autometa/vitest-plugins
 
+## 1.0.0-rc.6
+
+### Patch Changes
+
+- 3e86a3ca: fix(cli): make `--dry-run` resolve steps without executing scenarios or hooks
+
+  - Previously a dry run with a native runner still executed scenarios and hooks, and a standalone dry run never resolved steps, so undefined steps were not reported.
+  - The executor now supports a dry-run mode (`dryRun` option on `registerFeaturePlan`, or `AUTOMETA_DRY_RUN=1`) that resolves every step without invoking step handlers, hooks, world creation or lifecycle events.
+  - Undefined and ambiguous steps fail the scenario with `file:line` diagnostics and "did you mean" suggestions, so the run exits non-zero.
+  - `@autometa/test-builder` exposes `ScenarioExecution.analyzeSteps()` and the `StepResolutionIssue` type.
+  - The CLI sets `AUTOMETA_DRY_RUN` for spawned Vitest, Jest and Playwright runs (it no longer uses `--passWithNoTests`, `--listTests` or `--list`, which never resolved steps).
+  - The Vitest, Jest and Playwright feature bridges set the feature `uri` (relative path) so diagnostics can point at the feature file.
+
+- 094fddca: Widen the supported Vitest range to `^1.0.0 || ^2.0.0 || ^3.0.0` (and Vite to `^5.0.0 || ^6.0.0` for the plugin), and declare the `vitest` peer on `@autometa/vitest-executor`. Verified against Vitest 1.4, 2.1 and 3.2 (Vite 5 and 6).
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [9bdf2b6b]
+- Updated dependencies [1548c0c6]
+- Updated dependencies [1548c0c6]
+- Updated dependencies [094fddca]
+  - @autometa/config@1.0.0-rc.4
+  - @autometa/runner@1.0.0-rc.6
+  - @autometa/vitest-executor@1.0.0-rc.5
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

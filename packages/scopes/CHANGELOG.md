@@ -1,5 +1,11 @@
 # @autometa/scopes
 
+## 1.0.0-rc.2
+
+### Minor Changes
+
+- f46b07b9: Hook `tags` now filter: a hook registered with `options.tags` only runs when the effective tags of the scenario (or of the feature, rule or outline scope for scope-level hooks) match. Each entry is a Cucumber tag expression and entries are combined with OR. Hooks without tags are unaffected. Hook registrations also gain a `.tags(...)` modifier.
+
 ## 1.0.0-rc.1
 
 ### Patch Changes

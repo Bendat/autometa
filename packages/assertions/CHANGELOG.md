@@ -1,5 +1,24 @@
 # @autometa/assertions
 
+## 1.0.0-rc.6
+
+### Minor Changes
+
+- 34bca15d: Add `toMatchObject`, `toHaveProperty(path, value?)`, string `toMatch(regex | substring)`, `toContain`, `toThrow(matcher?)` and an async `rejects.toThrow(matcher?)` to `ensure(...)`, all supporting `.not`, labels and plugin-level negation. Equality matchers (`toBe`) now accept the widened primitive of the received type (`"a" | "b"` accepts any `string`, a numeric literal union accepts any `number`) while still type-checking object types, and `toBeTruthy()` now narrows away falsy members of the value type.
+
+### Patch Changes
+
+- Updated dependencies [c49c8c8c]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [2b75f8c5]
+- Updated dependencies [602da8b4]
+- Updated dependencies [f46b07b9]
+- Updated dependencies [2c80e858]
+- Updated dependencies [9bdf2b6b]
+  - @autometa/executor@1.0.0-rc.5
+  - @autometa/scopes@1.0.0-rc.2
+  - @autometa/cucumber-expressions@1.0.0-rc.3
+
 ## 1.0.0-rc.5
 
 ### Minor Changes
