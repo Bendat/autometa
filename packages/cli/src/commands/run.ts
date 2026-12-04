@@ -8,7 +8,7 @@ import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
-import { ProjectError } from "@autometa/project";
+import { ProjectError, formatDiagnostic, resolveProjectRoot } from "@autometa/project";
 import { orderByRankThenRegistration } from "@autometa/scopes";
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
@@ -26,6 +26,7 @@ import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
 import { resolveCliCacheDir } from "../utils/cache-dir";
+import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 
 export interface RunCommandOptions {
   readonly cwd?: string;
@@ -735,6 +736,19 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   });
   const executorConfig = resolved.config;
 
+  // The project root is the config file's folder. The config's relative paths (roots, group roots,
+  // globs) resolve against it; the working folder only decides where config discovery starts and
+  // what patterns typed on the command line are relative to.
+  const projectRoot = resolveProjectRoot(loadedConfigPath);
+
+  // AM1006 (temporary): paths used to resolve against the working folder. Warn once per run.
+  const rootShifts = findRootShifts(executorConfig, cwd, projectRoot);
+  const rootShiftWarning = rootShiftDiagnostic(rootShifts, cwd, projectRoot, loadedConfigPath);
+  if (rootShiftWarning) {
+    // eslint-disable-next-line no-console -- CLI warning
+    console.warn(formatDiagnostic(rootShiftWarning));
+  }
+
   // =========================================================================
   // SMART ORCHESTRATOR: Try native runner first (vitest/jest)
   // =========================================================================
@@ -743,6 +757,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   if (mode !== "standalone") {
     const orchestratorResult = await orchestrate({
       cwd,
+      projectRoot,
       config: executorConfig,
       // Always forward the config that was loaded, so the runner cannot discover a different one.
       configPath: loadedConfigPath,
@@ -817,7 +832,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
 
         if (allowedRoots.length > 0) {
           return patterns.some((pattern) =>
-            !allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
+            !allowedRoots.some((root) =>
+              // Command-line patterns are relative to the working folder, group roots to the project root.
+              patternIsUnderRoot(resolvePath(cwd, pattern), resolvePath(projectRoot, root))
+            )
           );
         }
       }
@@ -868,7 +886,11 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   })();
 
   const featurePatterns = buildPatterns(patternSource, FEATURE_FALLBACK_GLOB);
-  const featureFiles = (await expandFilePatterns(featurePatterns, cwd)).filter((file) =>
+  // Patterns typed on the command line are relative to the working folder; patterns from the
+  // config are relative to the project root.
+  const featureFiles = (
+    await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
+  ).filter((file) =>
     file.toLowerCase().endsWith(".feature")
   );
 
@@ -881,10 +903,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const builder = CucumberRunner.builder<GlobalWorld>();
   let stepsEnvironments: readonly RunnerStepsSurface<GlobalWorld>[] = [builder.steps()];
 
-  const modulePlan = await createModulePlan(executorConfig, cwd);
+  const modulePlan = await createModulePlan(executorConfig, projectRoot);
   const compileOptions: Parameters<typeof compileModules>[1] = executorConfig.builder
-    ? { cwd, cacheDir, builder: executorConfig.builder }
-    : { cwd, cacheDir };
+    ? { cwd: projectRoot, cacheDir, builder: executorConfig.builder }
+    : { cwd: projectRoot, cacheDir };
   const compileResult = await compileModules(modulePlan.orderedFiles, compileOptions);
 
   if (modulePlan.orderedFiles.length > 0) {
@@ -895,9 +917,12 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     }
   }
 
-  const groupIndex = buildGroupIndex(executorConfig, cwd);
-  const environmentIndex = indexStepsEnvironments(stepsEnvironments, cwd, groupIndex);
-  const hoistedFeatureRootsAbs = inferFeatureRootDirectories(executorConfig.roots.features, cwd);
+  const groupIndex = buildGroupIndex(executorConfig, projectRoot);
+  const environmentIndex = indexStepsEnvironments(stepsEnvironments, projectRoot, groupIndex);
+  const hoistedFeatureRootsAbs = inferFeatureRootDirectories(
+    executorConfig.roots.features,
+    projectRoot
+  );
 
   // The executor reads AUTOMETA_DRY_RUN while registering feature plans. Scope it to registration
   // so a standalone dry run does not leak the flag into the caller's process.
@@ -907,8 +932,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   }
   try {
     for (const featurePath of featureFiles) {
-      const feature = await readFeatureFile(featurePath, cwd);
-      const featureAbsPath = resolvePath(cwd, featurePath);
+      const feature = await readFeatureFile(featurePath, projectRoot);
+      const featureAbsPath = resolvePath(projectRoot, featurePath);
       const selectedStepsEnvironment = resolveFeatureStepsEnvironment(
         featureAbsPath,
         feature,
@@ -924,7 +949,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       const basePlan = selectedStepsEnvironment.getPlan();
       const scopePlan = createFeatureScopePlan(feature, basePlan, {
         featureAbsPath,
-        cwd,
+        cwd: projectRoot,
         config: executorConfig,
         groupIndex,
         hoistedFeatureRootsAbs,

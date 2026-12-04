@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { join, resolve as resolvePath } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 
 import type { ExecutorConfig } from "@autometa/config";
@@ -8,7 +8,13 @@ import { expandFilePatterns } from "../utils/glob";
 export type RunnerType = "vitest" | "jest" | "playwright" | "default";
 
 export interface OrchestratorOptions {
+  /** Working folder: where the native runner starts and what command-line patterns are relative to. */
   readonly cwd: string;
+  /**
+   * The config file's folder. Feature patterns taken from the config are relative to it. Defaults
+   * to `cwd`.
+   */
+  readonly projectRoot?: string;
   readonly config: ExecutorConfig;
   readonly patterns?: readonly string[];
   /**
@@ -55,7 +61,7 @@ export function buildRunnerEnv(options: {
 }): NodeJS.ProcessEnv {
   return {
     ...(options.configPath && options.configPath.trim().length > 0
-      ? { AUTOMETA_CONFIG: resolvePath(options.configPath.trim()) }
+      ? { AUTOMETA_CONFIG: resolve(options.configPath.trim()) }
       : {}),
     ...(options.dryRun ? { AUTOMETA_DRY_RUN: "1" } : {}),
     ...(options.tags && options.tags.trim().length > 0
@@ -105,6 +111,7 @@ export function detectRunner(config: ExecutorConfig, cwd: string): RunnerType {
 
 interface FilterPatternsOptions {
   readonly patterns: readonly string[];
+  readonly projectRoot: string;
   readonly groups: readonly string[] | undefined;
   readonly modules: readonly string[] | undefined;
   readonly config: ExecutorConfig;
@@ -130,7 +137,14 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
  * This ensures that -g and -m flags work with native runners (vitest/jest).
  */
 function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): readonly string[] {
-  const { patterns, groups, modules, config, verbose } = options;
+  const { patterns, groups, modules, config, verbose, cwd, projectRoot } = options;
+
+  // Patterns taken from the config are relative to the project root, but the native runner starts
+  // in the working folder. When the two differ, hand the runner absolute patterns.
+  const fromConfig = (derived: readonly string[]): readonly string[] =>
+    resolve(cwd) === resolve(projectRoot)
+      ? derived
+      : derived.map((pattern) => (isAbsolute(pattern) ? pattern : resolve(projectRoot, pattern)));
 
   const hasGroupSelection = (groups?.length ?? 0) > 0;
   const hasModuleSelection = (modules?.length ?? 0) > 0;
@@ -155,7 +169,10 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
 
           if (allowedRoots.length > 0) {
             return patterns.some((pattern) =>
-              !allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
+              !allowedRoots.some((root) =>
+                // Command-line patterns are relative to cwd, group roots to the project root.
+                patternIsUnderRoot(resolve(cwd, pattern), resolve(projectRoot, root))
+              )
             );
           }
         }
@@ -216,7 +233,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
       }
 
       if (modulePatterns.length > 0) {
-        return modulePatterns;
+        return fromConfig(modulePatterns);
       }
     }
 
@@ -231,11 +248,11 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
 
     // If filtering worked, use filtered patterns
     if (filtered.length > 0) {
-      return filtered;
+      return fromConfig(filtered);
     }
   }
 
-  return roots;
+  return fromConfig(roots);
 }
 
 /**
@@ -245,7 +262,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
  * and we intelligently delegate to Vitest, Jest, or our standalone runtime.
  */
 export async function orchestrate(options: OrchestratorOptions): Promise<OrchestratorResult> {
-  const { cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, watch = false, verbose = false, groups, modules } = options;
+  const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, watch = false, verbose = false, groups, modules } = options;
   const runner = detectRunner(config, cwd);
 
   if (verbose) {
@@ -255,6 +272,7 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
   // Apply group/module filtering to patterns
   const filteredPatterns = filterPatternsByGroupsAndModules({
     patterns,
+    projectRoot,
     groups,
     modules,
     config,

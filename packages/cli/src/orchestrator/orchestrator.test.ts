@@ -127,6 +127,44 @@ describe("orchestrate", () => {
     });
   }
 
+  it("hands config-derived feature patterns to the runner as absolute paths when the project root differs from cwd", async () => {
+    await orchestrate({
+      cwd: "/repo/app",
+      projectRoot: "/repo",
+      config: config("vitest"),
+      groups: undefined,
+      modules: undefined,
+    });
+
+    expect(spawnArgs()).toContain("/repo/features");
+    expect(spawnMock.mock.calls[0]?.[2]?.cwd).toBe("/repo/app");
+  });
+
+  it("leaves command-line patterns alone when the project root differs from cwd", async () => {
+    await orchestrate({
+      cwd: "/repo/app",
+      projectRoot: "/repo",
+      config: config("jest"),
+      patterns: ["local/a.feature"],
+      groups: undefined,
+      modules: undefined,
+    });
+
+    expect(spawnArgs()).toContain("local/a.feature");
+  });
+
+  it("keeps config-derived patterns relative when cwd is the project root", async () => {
+    await orchestrate({
+      cwd: "/repo",
+      projectRoot: "/repo",
+      config: config("jest"),
+      groups: undefined,
+      modules: undefined,
+    });
+
+    expect(spawnArgs()).toContain("features");
+  });
+
   it("does not set the overrides when they are not requested", async () => {
     await orchestrate({
       cwd: "/nonexistent-project",

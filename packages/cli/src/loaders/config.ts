@@ -30,8 +30,12 @@ export async function loadExecutorConfig(
 ): Promise<LoadedExecutorConfig> {
   // Shared discovery: the config option, then AUTOMETA_CONFIG, then an upward search from cwd.
   // A missing config is a ProjectError (AM1001, exit code 2).
-  const { path: configPath } = requireConfig({ cwd, configPath: options.configPath });
-  const module = await loadModule(configPath, createModuleLoadOptions(cwd, options));
+  const { path: configPath, dir: configDir } = requireConfig({
+    cwd,
+    configPath: options.configPath,
+  });
+  // The config is bundled from its own folder (the project root), not from wherever the CLI ran.
+  const module = await loadModule(configPath, createModuleLoadOptions(configDir, options));
   const config = extractConfig(module);
 
   if (!config) {
