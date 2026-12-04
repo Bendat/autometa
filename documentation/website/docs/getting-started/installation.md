@@ -226,6 +226,8 @@ pnpm autometa run --standalone # force the built-in runtime if you want to bypas
 
 Pass `--config path/to/autometa.config.ts` when you maintain per-runner config files; otherwise the CLI grabs the file in your project root.
 
+To choose scenarios by tag or to check that every step is defined before running anything, see [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference.
+
 ## Optional building blocks
 
 ### DTO builder for fixtures
