@@ -5,6 +5,10 @@ import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { HTTPAdditionalOptions, HTTPRetryOptions, StatusCode } from "../types";
 import { AutomationError } from "@autometa/errors";
 
+
+// Node timers can fire a millisecond or so early when measured with Date.now(),
+// so elapsed-time checks allow a little slack.
+const TIMER_SLACK_MS = 5;
 describe("HTTP retries", () => {
   it("retries transport failures with the default predicate", async () => {
     let attempts = 0;
@@ -147,7 +151,7 @@ describe("HTTP retries", () => {
 
     await client.get();
     const duration = Date.now() - start;
-    expect(duration).toBeGreaterThanOrEqual(100);
+    expect(duration).toBeGreaterThanOrEqual(100 - TIMER_SLACK_MS);
     expect(attempts).toBe(2);
   });
 
@@ -179,7 +183,7 @@ describe("HTTP retries", () => {
     await client.get();
     const duration = Date.now() - start;
     // Allow a small jitter budget because timers on CI can fire a few ms early
-    expect(duration).toBeGreaterThanOrEqual(45);
+    expect(duration).toBeGreaterThanOrEqual(45 - TIMER_SLACK_MS);
     expect(attempts).toBe(2);
   });
 

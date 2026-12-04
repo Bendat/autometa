@@ -12,7 +12,10 @@ const BUILTIN_EXTERNALS = new Set<string>([
   ...builtinModules,
   ...builtinModules.map((moduleId: string) => `node:${moduleId}`),
 ]);
-const DEFAULT_EXTERNALS = new Set<string>(["p-limit"]);
+// Same defaults as the standalone module compiler. Leaving `@autometa/*` external keeps esbuild
+// from following a tsconfig `paths` alias into package sources, which import ESM-only
+// `@cucumber/*` packages that esbuild 0.18 cannot bundle (JSON import attributes).
+const DEFAULT_EXTERNALS = new Set<string>(["p-limit", "@autometa/*", "@cucumber/*"]);
 
 export interface ModuleLoadOptions {
   readonly cwd: string;

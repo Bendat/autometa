@@ -27,6 +27,7 @@ function createFeature(steps: SimpleStep[]): SimpleFeature {
     keyword: "Feature",
     language: "en",
     name: "Payload feature",
+    uri: "features/payload.feature",
     description: "",
     tags: [],
     elements: [
@@ -67,7 +68,7 @@ function createRuntime() {
     afterEach: vi.fn(),
     currentTestName: vi.fn(),
   } as unknown as ExecutorRuntime;
-  return { runtime, tests };
+  return { runtime, tests, beforeAll: runtime.beforeAll, afterAll: runtime.afterAll };
 }
 
 function setup(
@@ -96,9 +97,9 @@ function setup(
     ]),
     adapter,
   });
-  const { runtime, tests } = createRuntime();
-  registerFeaturePlan({ plan, adapter, runtime, config });
-  return { tests };
+  const created = createRuntime();
+  registerFeaturePlan({ plan, adapter, runtime: created.runtime, config });
+  return { tests: created.tests, beforeAll: created.beforeAll, afterAll: created.afterAll };
 }
 
 afterEach(() => {
@@ -144,6 +145,34 @@ describe("scenario event payloads", () => {
 
     expect(seen[0]?.status).toBe("failed");
     expect(seen[0]?.error).toBeInstanceOf(Error);
+  });
+});
+
+describe("feature event payloads", () => {
+  it("carries the feature file uri on feature.started and feature.completed", async () => {
+    resetEventBus();
+    const uris: Array<[string, string | undefined]> = [];
+    const unsubscribe = registerTestListener({
+      onFeatureStarted: ({ event }) => {
+        uris.push(["started", event.feature.uri]);
+      },
+      onFeatureCompleted: ({ event }) => {
+        uris.push(["completed", event.feature.uri]);
+      },
+    });
+    const { beforeAll, afterAll } = setup({});
+    for (const [hook] of (beforeAll as ReturnType<typeof vi.fn>).mock.calls) {
+      await hook();
+    }
+    for (const [hook] of (afterAll as ReturnType<typeof vi.fn>).mock.calls) {
+      await hook();
+    }
+    unsubscribe();
+
+    expect(uris).toEqual([
+      ["started", "features/payload.feature"],
+      ["completed", "features/payload.feature"],
+    ]);
   });
 });
 

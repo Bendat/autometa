@@ -276,6 +276,15 @@ describe("ensure.eventually", () => {
       chain.toMatchObject({ id: 1 });
       expect(() => chain.toMatchObject({ id: 2 })).toThrow(EnsureError);
     });
+
+    it("keeps .not on the returned chain after a passing negated check", async () => {
+      const chain = await ensure.eventually(() => 1, { attempts: 1 }).not.toBe(2);
+      expect(() => chain.toBe(1)).toThrow(EnsureError);
+      expect(() => chain.toBe(2)).not.toThrow();
+      await expect(
+        (async () => (await ensure.eventually(() => 1, { attempts: 1 }).not.toBe(2)).toBe(1))()
+      ).rejects.toBeInstanceOf(EnsureError);
+    });
   });
 
   describe("with ensure.soft", () => {
@@ -322,6 +331,16 @@ describe("ensure.eventually", () => {
         })
       );
       expect((error as EnsureAggregateError).failures).toHaveLength(2);
+    });
+
+    it("keeps .not on the chain it carries on with after a collected negated failure", async () => {
+      const error = await failureOf(() =>
+        ensure.all(async () => {
+          const chain = await ensure.soft.eventually(() => 1, { attempts: 1 }).not.toBe(1);
+          chain.toBe(2); // negated: 1 is not 2, so this passes and adds no failure
+        })
+      );
+      expect((error as EnsureAggregateError).failures).toHaveLength(1);
     });
   });
 

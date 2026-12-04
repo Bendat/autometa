@@ -217,4 +217,14 @@ Feature: Pickle Generation Test
       });
     });
   });
+
+  it('carries the feature uri on the feature ref', () => {
+    const feature = { ...parseGherkin(sampleGherkin), uri: 'features/sample.feature' };
+    const pickles = generatePickles(feature);
+    expect(pickles.length).toBeGreaterThan(0);
+    for (const pickle of pickles) {
+      expect(pickle.feature.uri).toBe('features/sample.feature');
+      expect(pickle.uri).toBe('features/sample.feature');
+    }
+  });
 });

@@ -109,6 +109,8 @@ export interface SimplePickle {
 export interface SimplePickleFeatureRef {
   id: string;
   name: string;
+  /** URI (path) of the feature file, when known */
+  uri?: string;
   location: SimpleLocation;
   tags: string[];
   comments?: string[];

@@ -37,6 +37,49 @@ When("I place these orders", async (world) => {
 
 The examples on this page run: `examples/vitest-functions/features/tables/data-tables.feature`.
 
+Autometa parses Gherkin with `@cucumber/gherkin` 43 and `@cucumber/messages` 35. Free-text descriptions may contain
+`#` comment lines (supported since Gherkin 31); they are not part of the description.
+
+## A table and a doc string on one step
+
+A step can carry a table and a doc string together (Gherkin 42 and later), written in either order. The table
+comes from `requireDataTable()` and the doc string from `getDocstring()`; they are separate and reading one never
+clears the other.
+
+```gherkin
+When I place these orders with a note
+  | drink      | size | shots |
+  | Flat White | M    | 2     |
+  | Latte      | L    | 1     |
+  """
+  Two oat milk, one decaf.
+  """
+```
+
+```ts
+When("I place these orders with a note", async (world) => {
+  const orders = world.runtime.requireDataTable().hashes();
+  const note = world.runtime.getDocstring(); // "Two oat milk, one decaf."
+  // world.runtime.getDocstringMediaType() is undefined: no tag followed the opening """
+});
+```
+
+With the doc string first and a media type after the opening delimiter, the same step reads the same way:
+
+```gherkin
+When I place these orders with a JSON note
+  """json
+  { "note": "no sugar" }
+  """
+  | drink      | size | shots |
+  | Flat White | M    | 2     |
+```
+
+`getDocstringMediaType()` returns `"json"` for this step. In a scenario outline, `<placeholders>` are replaced in
+the table cells and in the doc string. Both arguments are also on the step in the Simple AST (`dataTable` and
+`docString`), on the pickle step, and in the `table` and `docstring` fields of the step event envelope. The
+examples run: `examples/vitest-functions/features/tables/table-and-docstring.feature`.
+
 ## Which numbers count what
 
 > **Numbers are grid positions. Names are headers.**

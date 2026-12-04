@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { resolveCliCacheDir } from "./cache-dir";
+
+/** The per-project folder name used under a shared node_modules cache. */
+function projectFolder(projectRoot: string): string {
+  return createHash("sha1").update(resolve(projectRoot)).digest("hex").slice(0, 16);
+}
 
 describe("resolveCliCacheDir", () => {
   const saved = {
@@ -37,12 +43,32 @@ describe("resolveCliCacheDir", () => {
     expect(await resolveCliCacheDir(base)).toBe(join(base, "node_modules", ".cache", "autometa"));
   });
 
-  it("uses the nearest node_modules above the project root, as in a monorepo package", async () => {
+  it("uses a per-project folder under a shared node_modules above the project root", async () => {
     mkdirSync(join(base, "node_modules"));
-    mkdirSync(join(base, "packages", "app"), { recursive: true });
-    expect(await resolveCliCacheDir(join(base, "packages", "app"))).toBe(
-      join(base, "node_modules", ".cache", "autometa")
+    const app = join(base, "packages", "app");
+    mkdirSync(app, { recursive: true });
+    expect(await resolveCliCacheDir(app)).toBe(
+      join(base, "node_modules", ".cache", "autometa", projectFolder(app))
     );
+  });
+
+  it("gives sibling projects that share a node_modules separate cache folders", async () => {
+    mkdirSync(join(base, "node_modules"));
+    const first = join(base, "packages", "first");
+    const second = join(base, "packages", "second");
+    mkdirSync(first, { recursive: true });
+    mkdirSync(second, { recursive: true });
+    const firstDir = await resolveCliCacheDir(first);
+    const secondDir = await resolveCliCacheDir(second);
+    expect(firstDir).not.toBe(secondDir);
+    expect(firstDir).toBe(join(base, "node_modules", ".cache", "autometa", projectFolder(first)));
+    expect(secondDir).toBe(join(base, "node_modules", ".cache", "autometa", projectFolder(second)));
+  });
+
+  it("keeps AUTOMETA_HOME as the explicit base, with no project folder added", async () => {
+    mkdirSync(join(base, "node_modules"));
+    process.env.AUTOMETA_HOME = join(base, "home");
+    expect(await resolveCliCacheDir(join(base, "packages", "app"))).toBe(join(base, "home", "cache"));
   });
 
   it("prefers the nearest node_modules over one further up", async () => {

@@ -12,6 +12,7 @@ export function createFeatureRef(feature: SimpleFeature): SimplePickleFeatureRef
   return {
     id: feature.id,
     name: feature.name,
+    ...(feature.uri ? { uri: feature.uri } : {}),
     location: feature.location ?? { line: 1, column: 1 },
     tags: feature.tags,
     comments: feature.comments?.map((comment) => comment.text),
