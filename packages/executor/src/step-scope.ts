@@ -95,16 +95,20 @@ export async function runInStepScope<T>(
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const running = (async () => stepScopeStorage.run(scope, handler))();
     if (timeout === undefined) {
-      result = await running;
+      result = await stepScopeStorage.run(scope, handler);
     } else {
+      // The timer starts before the handler is invoked, so synchronous work at the start of
+      // the handler counts towards the limit. It cannot be interrupted, but the timeout fires
+      // as soon as the event loop is free.
       const limit = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           timedOut = true;
           reject(timeout.createError());
         }, timeout.milliseconds);
       });
+      limit.catch(() => undefined);
+      const running = (async () => stepScopeStorage.run(scope, handler))();
       // The abandoned handler may still reject later; that must not be an unhandled rejection.
       running.catch(() => undefined);
       result = await Promise.race([running, limit]);

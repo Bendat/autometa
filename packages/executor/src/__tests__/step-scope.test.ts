@@ -173,6 +173,27 @@ describe("runInStepScope with a timeout", () => {
     expect(failure.cause).toBe(collected);
   });
 
+  it("counts synchronous work before the first await towards the timeout", async () => {
+    const finalizer = vi.fn();
+    const startedAt = Date.now();
+    await expect(
+      runInStepScope(
+        async () => {
+          tryGetStepScope()?.onStepEnd(finalizer);
+          const until = Date.now() + 80;
+          while (Date.now() < until) {
+            // busy-wait: synchronous work cannot be interrupted
+          }
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        },
+        { milliseconds: 120, createError: timeoutError }
+      )
+    ).rejects.toThrow("step timed out");
+    // 80ms sync + 80ms async would pass a timer that only started after the sync part
+    expect(Date.now() - startedAt).toBeLessThan(150);
+    expect(finalizer).toHaveBeenCalledTimes(1);
+  });
+
   it("does not time out a handler that finishes in time, and clears the timer", async () => {
     await expect(
       runInStepScope(async () => "ok", { milliseconds: 50, createError: timeoutError })
