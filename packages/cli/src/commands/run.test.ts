@@ -446,6 +446,50 @@ describe("runFeatures", () => {
     expect(setStepsMock).toHaveBeenCalledWith(expect.objectContaining({ id: "api-env" }));
   });
 
+  it("stops with an AM2108 error when a directory-scoped feature implies a group the config does not declare", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["src/features/**/*.feature"], steps: ["steps"] },
+      modules: {
+        stepScoping: "scoped",
+        hoistedFeatures: { scope: "directory", strict: true },
+        groups: { api: { root: "src/groups/api", modules: ["example"] } },
+      },
+    };
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+
+    const featureAbs = join(cwd, "src", "features", "ghost", "get-ghost.feature");
+    await fs.mkdir(dirname(featureAbs), { recursive: true });
+    await fs.writeFile(featureAbs, "Feature: Ghost\n", "utf8");
+    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) =>
+      patterns.some((pattern) => String(pattern).includes(".feature")) ? [featureAbs] : []
+    );
+    cucumberRunnerBuilderMock.mockReturnValue({
+      steps: () => ({
+        id: "fallback-env",
+        coordinateFeature: () => ({ register: vi.fn() }),
+        getPlan: () => ({
+          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
+          stepsById: new Map(),
+          hooksById: new Map(),
+          scopesById: new Map(),
+        }),
+        Given: vi.fn(),
+        When: vi.fn(),
+        Then: vi.fn(),
+      }),
+    });
+    parseGherkinMock.mockReturnValue({ name: "Ghost", tags: [], elements: [] });
+
+    await expect(runFeatures({ cwd, mode: "standalone" })).rejects.toThrowError(
+      /AM2108 error: Feature "src\/features\/ghost\/get-ghost\.feature" is under "src\/features" and implies group "ghost"/u
+    );
+  });
+
   it("does not downgrade inferred module scope when @scope(<group>) is present", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",

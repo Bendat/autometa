@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import { dirname, extname, relative, resolve as resolvePath } from "node:path";
+import { extname, relative, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Command } from "commander";
@@ -14,7 +14,15 @@ import {
   formatDiagnostic,
   resolveProjectRoot,
 } from "@autometa/project";
-import { orderByRankThenRegistration } from "@autometa/scopes";
+import {
+  createScopeIndex,
+  hasGlobMagic,
+  nodeForFeature,
+  nodeForFile,
+  visibleSteps as scopeVisibleSteps,
+  type NodeScope,
+  type ScopeIndex,
+} from "@autometa/project/pure";
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
 import { compileModules } from "../compiler/module-compiler";
@@ -90,7 +98,6 @@ const STEP_FILE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cj
 const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
 const FEATURE_FALLBACK_GLOB = "**/*.feature";
 const ROOT_LOAD_ORDER = ["parameterTypes", "support", "hooks", "app"];
-const GLOB_MAGIC_CHARACTERS = new Set(["*", "?", "[", "]", "{", "}", "(", ")", "!"]);
 
 function normalizeGlobLikePath(input: string): string {
   return input.replace(/\\/g, "/").replace(/^\.\//u, "");
@@ -103,347 +110,6 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
     return false;
   }
   return p === r || p.startsWith(`${r}/`);
-}
-
-function inferGlobBaseDirectory(pattern: string): string {
-  const normalized = normalizeGlobLikePath(pattern).replace(/^!/u, "");
-  for (let i = 0; i < normalized.length; i += 1) {
-    if (!GLOB_MAGIC_CHARACTERS.has(normalized[i] ?? "")) {
-      continue;
-    }
-
-    const prefix = normalized.slice(0, i);
-    const lastSlash = prefix.lastIndexOf("/");
-    if (lastSlash <= 0) {
-      return ".";
-    }
-    const base = prefix.slice(0, lastSlash);
-    return base || ".";
-  }
-
-  if (extname(normalized)) {
-    return dirname(normalized);
-  }
-
-  return normalized || ".";
-}
-
-function inferFeatureRootDirectories(
-  patterns: readonly string[] | undefined,
-  cwd: string
-): readonly string[] {
-  if (!patterns || patterns.length === 0) {
-    return [];
-  }
-
-  const roots = new Set<string>();
-  for (const entry of patterns) {
-    const trimmed = entry.trim();
-    if (!trimmed) {
-      continue;
-    }
-
-    const base = hasGlobMagic(trimmed) ? inferGlobBaseDirectory(trimmed) : trimmed;
-    const resolved = resolvePath(cwd, base);
-    roots.add(resolved.replace(/\/+$/u, ""));
-  }
-
-  return Array.from(roots).sort((a, b) => b.length - a.length);
-}
-
-type ModuleDeclaration =
-  | string
-  | { readonly name: string; readonly submodules?: readonly ModuleDeclaration[] | undefined };
-
-interface GroupIndexEntry {
-  readonly group: string;
-  readonly rootAbs: string;
-  readonly modulePaths: readonly (readonly string[])[];
-}
-
-type FileScope =
-  | { readonly kind: "root" }
-  | { readonly kind: "group"; readonly group: string }
-  | { readonly kind: "module"; readonly group: string; readonly modulePath: readonly string[] };
-
-function flattenModuleDeclarations(
-  declarations: readonly ModuleDeclaration[] | undefined,
-  prefix: readonly string[] = []
-): readonly (readonly string[])[] {
-  if (!declarations || declarations.length === 0) {
-    return [];
-  }
-
-  const results: string[][] = [];
-
-  for (const entry of declarations) {
-    if (typeof entry === "string") {
-      const next = [...prefix, entry];
-      results.push(next);
-      continue;
-    }
-
-    const next = [...prefix, entry.name];
-    results.push(next);
-
-    const nested = flattenModuleDeclarations(entry.submodules ?? undefined, next);
-    for (const path of nested) {
-      results.push([...path]);
-    }
-  }
-
-  // Dedupe + sort by deepest first for fast "deepest prefix" matching
-  const unique = new Map<string, readonly string[]>();
-  for (const path of results) {
-    unique.set(path.join("/"), path);
-  }
-
-  return Array.from(unique.values()).sort((a, b) => b.length - a.length);
-}
-
-function buildGroupIndex(config: ExecutorConfig, cwd: string): readonly GroupIndexEntry[] {
-  const groups = config.modules?.groups;
-  if (!groups) {
-    return [];
-  }
-
-  return Object.entries(groups).map(([group, groupConfig]) => {
-    const rootAbs = resolvePath(cwd, groupConfig.root);
-    const modulePaths = flattenModuleDeclarations(groupConfig.modules as unknown as ModuleDeclaration[]);
-    return { group, rootAbs, modulePaths } satisfies GroupIndexEntry;
-  });
-}
-
-function normalizePathSegments(input: string): string[] {
-  const normalized = input.replace(/\\/g, "/");
-  return normalized.split("/").filter(Boolean);
-}
-
-function isPathUnderRoot(fileAbs: string, rootAbs: string): boolean {
-  const rel = relative(rootAbs, fileAbs);
-  if (rel === "") {
-    return true;
-  }
-  return !rel.startsWith("..") && !rel.startsWith("../") && !rel.startsWith("..\\");
-}
-
-function startsWithSegments(haystack: readonly string[], needle: readonly string[]): boolean {
-  if (needle.length > haystack.length) {
-    return false;
-  }
-  for (let i = 0; i < needle.length; i += 1) {
-    if (haystack[i] !== needle[i]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function resolveFileScope(fileAbs: string, groupIndex: readonly GroupIndexEntry[]): FileScope {
-  if (fileAbs.startsWith("node:")) {
-    return { kind: "root" };
-  }
-
-  for (const entry of groupIndex) {
-    if (!isPathUnderRoot(fileAbs, entry.rootAbs)) {
-      continue;
-    }
-
-    const rel = relative(entry.rootAbs, fileAbs);
-    const segments = normalizePathSegments(rel);
-
-    for (const modulePath of entry.modulePaths) {
-      if (startsWithSegments(segments, modulePath)) {
-        return {
-          kind: "module",
-          group: entry.group,
-          modulePath,
-        };
-      }
-    }
-
-    return {
-      kind: "group",
-      group: entry.group,
-    };
-  }
-
-  return { kind: "root" };
-}
-
-function resolveHoistedDirectoryScope(options: {
-  readonly featureAbsPath: string;
-  readonly hoistedFeatureRootsAbs: readonly string[];
-  readonly groupIndex: readonly GroupIndexEntry[];
-  readonly strict: boolean;
-}): FileScope {
-  const rootAbs = options.hoistedFeatureRootsAbs.find((root) =>
-    isPathUnderRoot(options.featureAbsPath, root)
-  );
-  if (!rootAbs) {
-    return { kind: "root" };
-  }
-
-  const rel = relative(rootAbs, options.featureAbsPath);
-  const segments = normalizePathSegments(rel);
-  const dirSegments = segments.slice(0, -1);
-  if (dirSegments.length === 0) {
-    return { kind: "root" };
-  }
-
-  const group = dirSegments[0];
-  if (!group) {
-    return { kind: "root" };
-  }
-
-  const groupEntry = options.groupIndex.find((entry) => entry.group === group);
-  if (!groupEntry) {
-    if (options.strict) {
-      throw new Error(
-        `[autometa] Feature "${options.featureAbsPath}" is under "${rootAbs}" and implies group "${group}", but "${group}" is not declared in config.modules.groups.`
-      );
-    }
-    return { kind: "root" };
-  }
-
-  const moduleSegments = dirSegments.slice(1);
-  if (moduleSegments.length === 0) {
-    return { kind: "group", group };
-  }
-
-  for (const modulePath of groupEntry.modulePaths) {
-    if (startsWithSegments(moduleSegments, modulePath)) {
-      return { kind: "module", group, modulePath };
-    }
-  }
-
-  if (options.strict) {
-    throw new Error(
-      `[autometa] Feature "${options.featureAbsPath}" is under "${rootAbs}" and implies module "${group}:${moduleSegments.join(":")}", but no matching module is declared in config.modules.groups.${group}.modules.`
-    );
-  }
-
-  return { kind: "group", group };
-}
-
-function parseScopeOverrideTag(tags: readonly string[] | undefined):
-  | { readonly group: string; readonly modulePath?: readonly string[] }
-  | undefined {
-  if (!tags || tags.length === 0) {
-    return undefined;
-  }
-
-  for (const tag of tags) {
-    const match = tag.match(/^@scope(?::|=|\()(.+?)(?:\))?$/u);
-    if (!match) {
-      continue;
-    }
-
-    const raw = (match[1] ?? "").trim();
-    if (!raw) {
-      continue;
-    }
-
-    const normalized = raw.replace(/\//g, ":");
-    const parts = normalized.split(":").filter(Boolean);
-    const [group, ...rest] = parts;
-    if (!group) {
-      continue;
-    }
-
-    return rest.length > 0
-      ? { group, modulePath: rest }
-      : { group };
-  }
-
-  return undefined;
-}
-
-function resolveFeatureScope(
-  options: {
-    readonly featureAbsPath: string;
-    readonly feature: SimpleFeature;
-    readonly groupIndex: readonly GroupIndexEntry[];
-    readonly hoistedFeatureRootsAbs: readonly string[];
-    readonly hoistedFeatureScopingMode: "tag" | "directory";
-    readonly hoistedFeatureScopingStrict: boolean;
-  }
-): FileScope {
-  const override = parseScopeOverrideTag(options.feature.tags);
-  const fileScope = resolveFileScope(options.featureAbsPath, options.groupIndex);
-  const inferred = (() => {
-    if (fileScope.kind !== "root") {
-      return fileScope;
-    }
-
-    if (options.hoistedFeatureScopingMode !== "directory") {
-      return fileScope;
-    }
-
-    return resolveHoistedDirectoryScope({
-      featureAbsPath: options.featureAbsPath,
-      hoistedFeatureRootsAbs: options.hoistedFeatureRootsAbs,
-      groupIndex: options.groupIndex,
-      strict: options.hoistedFeatureScopingStrict,
-    });
-  })();
-
-  if (override) {
-    if (override.modulePath && override.modulePath.length > 0) {
-      return { kind: "module", group: override.group, modulePath: override.modulePath };
-    }
-
-    // Treat `@scope(<group>)` as "belongs to group", not an instruction to
-    // downgrade a module-scoped feature (inferred from the file path).
-    if (inferred.kind === "module" && inferred.group === override.group) {
-      return inferred;
-    }
-    if (inferred.kind === "group" && inferred.group === override.group) {
-      return inferred;
-    }
-
-    return { kind: "group", group: override.group };
-  }
-
-  return inferred;
-}
-
-function isVisibleStepScope(stepScope: FileScope, featureScope: FileScope): boolean {
-  if (featureScope.kind === "root") {
-    return stepScope.kind === "root";
-  }
-
-  if (featureScope.kind === "group") {
-    if (stepScope.kind === "root") {
-      return true;
-    }
-    return stepScope.kind === "group" && stepScope.group === featureScope.group;
-  }
-
-  // featureScope.kind === "module"
-  if (stepScope.kind === "root") {
-    return true;
-  }
-  if (stepScope.kind === "group") {
-    return stepScope.group === featureScope.group;
-  }
-  if (stepScope.kind === "module") {
-    return stepScope.group === featureScope.group
-      && startsWithSegments(featureScope.modulePath, stepScope.modulePath);
-  }
-
-  return false;
-}
-
-function stepScopeRank(scope: FileScope): number {
-  switch (scope.kind) {
-    case "module":
-      return 200 + scope.modulePath.length;
-    case "group":
-      return 100;
-    default:
-      return 0;
-  }
 }
 
 function collectRepeatedString(value: string, previous: string[]): string[] {
@@ -571,57 +237,70 @@ function isRule(element: SimpleFeature["elements"][number]): element is SimpleRu
   return "elements" in element && Array.isArray(element.elements);
 }
 
+/**
+ * Paths reach the pure scope rules relative to the project root, with forward slashes, so the rules
+ * need no file system and give the same answer on every platform.
+ */
+function toProjectPath(projectRoot: string, path: string): string {
+  const relativePath = relative(projectRoot, resolvePath(projectRoot, path));
+  return relativePath.replace(/\\/g, "/");
+}
+
+/**
+ * The scope rules' view of the config. The project root goes in too, so a group root that leaves
+ * the project (`..`, `../shared`, an absolute path) is compared with the files inside it correctly.
+ */
+function createCliScopeIndex(config: ExecutorConfig, projectRoot: string): ScopeIndex {
+  return createScopeIndex({
+    root: projectRoot,
+    roots: { features: config.roots.features },
+    ...(config.modules ? { modules: config.modules } : {}),
+  });
+}
+
+/**
+ * Places a feature on its node with the shared rules (file path, hoisted directory, `@scope` tag).
+ * A problem the rules report as an error (AM2108), such as a directory that implies an undeclared
+ * group while `hoistedFeatures.strict` is on, stops the run with exit code 2.
+ */
+function placeFeature(
+  scopeIndex: ScopeIndex,
+  projectRoot: string,
+  featureAbsPath: string,
+  feature: SimpleFeature
+): NodeScope {
+  const placed = nodeForFeature(scopeIndex, {
+    uri: toProjectPath(projectRoot, featureAbsPath),
+    tags: feature.tags,
+  });
+  const failures = placed.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+  if (failures.length > 0) {
+    throw new ProjectError(failures);
+  }
+  return placed.node;
+}
+
 function createFeatureScopePlan<World>(
   feature: SimpleFeature,
   basePlan: ScopePlan<World>,
   options: {
-    readonly featureAbsPath: string;
-    readonly cwd: string;
-    readonly config: ExecutorConfig;
-    readonly groupIndex: readonly GroupIndexEntry[];
-    readonly hoistedFeatureRootsAbs: readonly string[];
+    readonly projectRoot: string;
+    readonly scopeIndex: ScopeIndex;
+    readonly featureNode: NodeScope;
   }
 ): ScopePlan<World> {
-  const scopingMode = options.config.modules?.stepScoping ?? "global";
-  const useScopedSteps = scopingMode === "scoped" && options.groupIndex.length > 0;
-
   // Get all steps from base plan as an array for convenience
   const allSteps = Array.from(basePlan.stepsById.values());
-  const featureFileScope = useScopedSteps
-    ? resolveFeatureScope({
-        featureAbsPath: options.featureAbsPath,
-        feature,
-        groupIndex: options.groupIndex,
-        hoistedFeatureRootsAbs: options.hoistedFeatureRootsAbs,
-        hoistedFeatureScopingMode: options.config.modules?.hoistedFeatures?.scope ?? "tag",
-        hoistedFeatureScopingStrict: options.config.modules?.hoistedFeatures?.strict ?? true,
-      })
-    : ({ kind: "root" } as const);
 
-  const stepRank = (definition: (typeof allSteps)[number]): number => {
+  // Under `stepScoping: scoped` the shared rules filter by node and rank by specificity. Equal-rank
+  // definitions keep registration order (the order of `stepsById`), so the earlier-registered one
+  // wins. Ids are not comparable as strings: "step-10" < "step-9".
+  const visibleSteps = scopeVisibleSteps(options.scopeIndex, allSteps, options.featureNode, (definition) => {
     const file = definition.source?.file;
-    const scope = file
-      ? resolveFileScope(resolvePath(options.cwd, file), options.groupIndex)
-      : ({ kind: "root" } as const);
-    return stepScopeRank(scope);
-  };
+    return file ? toProjectPath(options.projectRoot, file) : undefined;
+  });
 
-  // Equal-rank definitions keep registration order (the order of `stepsById`), so the
-  // earlier-registered one wins. Ids are not comparable as strings: "step-10" < "step-9".
-  const visibleSteps = useScopedSteps
-    ? orderByRankThenRegistration(
-        allSteps.filter((definition) => {
-          const file = definition.source?.file;
-          const stepScope = file
-            ? resolveFileScope(resolvePath(options.cwd, file), options.groupIndex)
-            : ({ kind: "root" } as const);
-          return isVisibleStepScope(stepScope, featureFileScope);
-        }),
-        stepRank
-      )
-    : allSteps;
-
-  const scopedStepsById = useScopedSteps
+  const scopedStepsById = options.scopeIndex.scoped
     ? (() => {
         const allowed = new Set(visibleSteps.map((step) => step.id));
         const next = new Map<string, (typeof visibleSteps)[number]>();
@@ -954,12 +633,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     }
   }
 
-  const groupIndex = buildGroupIndex(executorConfig, projectRoot);
-  const environmentIndex = indexStepsEnvironments(stepsEnvironments, projectRoot, groupIndex);
-  const hoistedFeatureRootsAbs = inferFeatureRootDirectories(
-    executorConfig.roots.features,
-    projectRoot
-  );
+  const scopeIndex = createCliScopeIndex(executorConfig, projectRoot);
+  const environmentIndex = indexStepsEnvironments(stepsEnvironments, projectRoot, scopeIndex);
 
   // The executor reads AUTOMETA_DRY_RUN while registering feature plans. Scope it to registration
   // so a standalone dry run does not leak the flag into the caller's process.
@@ -971,25 +646,17 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     for (const featurePath of featureFiles) {
       const feature = await readFeatureFile(featurePath, projectRoot);
       const featureAbsPath = resolvePath(projectRoot, featurePath);
-      const selectedStepsEnvironment = resolveFeatureStepsEnvironment(
-        featureAbsPath,
-        feature,
-        environmentIndex,
-        groupIndex,
-        executorConfig,
-        hoistedFeatureRootsAbs
-      );
+      const featureNode = placeFeature(scopeIndex, projectRoot, featureAbsPath, feature);
+      const selectedStepsEnvironment = resolveFeatureStepsEnvironment(featureNode, environmentIndex);
 
       // Keep legacy compatibility for any code that relies on CucumberRunner.steps().
       CucumberRunner.setSteps(selectedStepsEnvironment);
 
       const basePlan = selectedStepsEnvironment.getPlan();
       const scopePlan = createFeatureScopePlan(feature, basePlan, {
-        featureAbsPath,
-        cwd: projectRoot,
-        config: executorConfig,
-        groupIndex,
-        hoistedFeatureRootsAbs,
+        projectRoot,
+        scopeIndex,
+        featureNode,
       });
       const coordinated = selectedStepsEnvironment.coordinateFeature({
         feature,
@@ -1086,8 +753,8 @@ type StepsEnvironmentIndexEntry =
 
 function inferEnvironmentGroup(
   environment: RunnerStepsSurface<GlobalWorld>,
-  cwd: string,
-  groupIndex: readonly GroupIndexEntry[]
+  projectRoot: string,
+  scopeIndex: ScopeIndex
 ): { readonly kind: "root" } | { readonly kind: "group"; readonly group: string } | { readonly kind: "ambiguous" } {
   const meta = (environment as unknown as Record<PropertyKey, unknown>)[STEPS_ENVIRONMENT_META] as
     | { readonly kind?: unknown; readonly group?: unknown }
@@ -1107,7 +774,7 @@ function inferEnvironmentGroup(
     if (!file) {
       continue;
     }
-    const scope = resolveFileScope(resolvePath(cwd, file), groupIndex);
+    const scope = nodeForFile(scopeIndex, toProjectPath(projectRoot, file));
     if (scope.kind === "group" || scope.kind === "module") {
       groups.add(scope.group);
     }
@@ -1122,12 +789,12 @@ function inferEnvironmentGroup(
 
 function indexStepsEnvironments(
   environments: readonly RunnerStepsSurface<GlobalWorld>[],
-  cwd: string,
-  groupIndex: readonly GroupIndexEntry[]
+  projectRoot: string,
+  scopeIndex: ScopeIndex
 ): readonly StepsEnvironmentIndexEntry[] {
   const entries: StepsEnvironmentIndexEntry[] = [];
   for (const env of environments) {
-    const inferred = inferEnvironmentGroup(env, cwd, groupIndex);
+    const inferred = inferEnvironmentGroup(env, projectRoot, scopeIndex);
     if (inferred.kind === "ambiguous") {
       continue;
     }
@@ -1141,21 +808,9 @@ function indexStepsEnvironments(
 }
 
 function resolveFeatureStepsEnvironment(
-  featureAbsPath: string,
-  feature: SimpleFeature,
-  environments: readonly StepsEnvironmentIndexEntry[],
-  groupIndex: readonly GroupIndexEntry[],
-  config: ExecutorConfig,
-  hoistedFeatureRootsAbs: readonly string[]
+  featureScope: NodeScope,
+  environments: readonly StepsEnvironmentIndexEntry[]
 ): RunnerStepsSurface<GlobalWorld> {
-  const featureScope = resolveFeatureScope({
-    featureAbsPath,
-    feature,
-    groupIndex,
-    hoistedFeatureRootsAbs,
-    hoistedFeatureScopingMode: config.modules?.hoistedFeatures?.scope ?? "tag",
-    hoistedFeatureScopingStrict: config.modules?.hoistedFeatures?.strict ?? true,
-  });
   if (featureScope.kind === "root") {
     const root = environments.find((entry) => entry.kind === "root");
     return root?.environment ?? environments[0]?.environment ?? CucumberRunner.steps<GlobalWorld>();
@@ -1276,10 +931,6 @@ function toPatterns(entry: string, fallbackGlob: string): string[] {
   }
 
   return [appendGlob(entry, fallbackGlob)];
-}
-
-function hasGlobMagic(input: string): boolean {
-  return /[*?{}()[\]!,@+]/.test(input);
 }
 
 function hasFileExtension(input: string): boolean {

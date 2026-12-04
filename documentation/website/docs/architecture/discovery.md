@@ -56,6 +56,8 @@ flowchart LR
 
 For the concrete layout and config model, see [Getting Started → Monorepos](../getting-started/monorepos.md) and [Reference → CLI](../reference/cli.md).
 
+The rules that pick the node and the visible steps (file to node, feature to node, `@scope` tags, visibility, ranking) are written out, with output for a small project, in [How Autometa decides what runs](./how-autometa-decides-what-runs.md). Their functions are in the [project API reference](../reference/project-api.md).
+
 ### Overriding scope with tags
 
 When `modules.stepScoping` is enabled, feature files can explicitly select scope using a tag:

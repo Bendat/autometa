@@ -1,0 +1,338 @@
+---
+sidebar_position: 8
+---
+
+# Project model API (`@autometa/project`)
+
+`@autometa/project` finds the config and, through its `/pure` entry, decides which node each feature runs on, which steps it sees and what a selection leaves in. The CLI's standalone runtime uses it; editors, scripts and other tools can call the same functions.
+
+```bash
+pnpm add @autometa/project
+```
+
+| Entry | Holds |
+| --- | --- |
+| `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, and everything in `/pure` |
+| `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
+
+```ts
+import { resolveProject, explain, formatExplanation } from "@autometa/project/pure";
+```
+
+The page [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md) states the rules in words. This page is the function reference.
+
+## `resolveProject(input, selection?)`
+
+Builds the project model from data. It reads no files and runs no user code. It returns diagnostics in the model instead of throwing, except for a `--tags` expression that does not parse, which throws the parser's error.
+
+```ts
+import { resolveProject, type StepInput } from "@autometa/project/pure";
+
+const step = (source: string, file: string): StepInput => ({
+  keyword: "Given",
+  expression: { kind: "cucumber", source },
+  source: { file, line: 1 },
+});
+
+const model = resolveProject(
+  {
+    root: "/repo",
+    config: {
+      roots: { features: ["features", "src/groups"] },
+      modules: {
+        stepScoping: "scoped",
+        groups: {
+          "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+          shop: { root: "src/groups/shop", modules: ["cart"] },
+        },
+      },
+    },
+    features: [
+      {
+        uri: "src/groups/admin-api/contract-repair/repair.feature",
+        name: "Contract repair",
+        scenarios: [
+          { id: "s1", name: "Repair a lapsed contract", line: 4, kind: "scenario", tags: ["@smoke"] },
+        ],
+      },
+    ],
+    steps: [
+      step("the service is up", "src/steps/common.steps.ts"),
+      step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.steps.ts"),
+    ],
+  },
+  { groups: ["admin-api"], tags: "@smoke" }
+);
+```
+
+All paths are **relative to the project root, with forward slashes**. Features are given in discovery order and steps in registration order (the order the step files were loaded, then the order of the calls in each file); ties between equal-rank steps keep that order.
+
+### Input
+
+| Field | Meaning |
+| --- | --- |
+| `root` | The project root (the config's folder). Informational; it is stored in the model and left out of `rev`. |
+| `config` | `modules` (`stepScoping`, `hoistedFeatures`, `groups`) and `roots.features`, the parts the rules read. Pass the resolved config; an `ExecutorConfig` fits. |
+| `configFile` | Optional `{ path, hash }`, recorded in the model and folded into `rev`. |
+| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples? }`; `id` is the id the Gherkin parser gave it. |
+| `steps` | `{ keyword, expression: { kind: "cucumber", source } \| { kind: "regexp", source, flags }, source?: { file, line, column } }`. A step with no `file` belongs to the root. |
+
+The second argument is the selection: `groups`, `modules`, `tags` and `paths`. A path is a feature file or a folder relative to the project root; expand globs first. `"."` names the project root, so it selects every feature, whatever else is listed.
+
+### Output: `ProjectModel`
+
+Plain data: `JSON.parse(JSON.stringify(model))` equals `model`.
+
+```ts
+model.schema;       // "autometa.project/v1"
+model.rev;          // a short hash of the config hash, selection, scoping mode, features and steps
+model.scoping;      // "scoped" | "global"
+model.nodes;        // root first, then each group followed by its modules; a parent always before its children
+model.features;     // every feature, placed and marked selected or not
+model.steps;        // by derived id, in registration order
+model.diagnostics;  // AM1201 to AM1205 and AM2108
+```
+
+A node:
+
+```jsonc
+{
+  "id": "admin-api/contract-repair",
+  "kind": "module",
+  "name": "contract-repair",
+  "parent": "admin-api",
+  "selected": true,
+  "dir": "src/groups/admin-api/contract-repair",
+  "files": {
+    "steps": ["src/groups/admin-api/contract-repair/repair.steps.ts"],   // files that register steps for this node
+    "features": ["src/groups/admin-api/contract-repair/repair.feature"]  // features that run on it
+  },
+  "own": { "steps": ["3f9a1c0b7d22"] },                                  // registered in the node's own folder
+  "visible": { "steps": ["3f9a1c0b7d22", "81c0e4a95b10"] }               // what a feature on it can use, most specific first
+}
+```
+
+A feature:
+
+```jsonc
+{
+  "uri": "src/groups/admin-api/contract-repair/repair.feature",
+  "name": "Contract repair",
+  "tags": [],
+  "node": "admin-api/contract-repair",
+  "nodeOrigin": "path",          // "path" | "hoisted-directory" | "scope-tag" | "root"
+  "selected": true,
+  "scenarios": [
+    { "id": "5ad2c1e3f0b8", "name": "Repair a lapsed contract", "line": 4, "kind": "scenario",
+      "tags": ["@smoke"],        // the feature's, the rule's and the scenario's tags together
+      "selected": true }
+  ]
+}
+```
+
+Under `stepScoping: "global"` (or with no groups declared), every node's `visible.steps` is the whole step list in registration order.
+
+### What the model leaves out
+
+This release fills the parts the scoping code produces: nodes, features, scenarios, steps, selection and diagnostics. Parameter types, hooks, fixtures, env and the profile are not in the model yet.
+
+### Selection
+
+```ts
+const all = resolveProject(input);
+const shopOnly = resolveProject(input, { groups: ["shop"] });
+const oneModule = resolveProject(input, { modules: ["admin-api:contract-repair"] });
+const smoke = resolveProject(input, { tags: "@smoke and not @slow" });
+const intersect = resolveProject(input, { groups: ["shop"], paths: ["src/groups/shop/cart"] });
+
+shopOnly.features.map((f) => [f.uri, f.selected]);   // nothing is removed, only marked
+```
+
+A selection that cannot work is reported, not thrown:
+
+```ts
+const bad = resolveProject(input, { groups: ["ghost"] });
+bad.diagnostics.map((d) => d.code);   // ["AM1201", "AM1205"]
+```
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `AM1201` | error | Unknown group in `groups`. The message lists the declared groups. |
+| `AM1202` | error | Unknown module in `modules`. The message lists the declared module ids. |
+| `AM1203` | error | A module suffix matches more than one module. The message lists the candidates. |
+| `AM1204` | warning | An explicit path is entirely outside the selected groups and modules. |
+| `AM1205` | warning | The selection matches no scenarios. |
+| `AM2108` | error | A directory-scoped feature implies a group or module the config does not declare while `hoistedFeatures.strict` is on, or a `@scope` tag names a group that is not declared. The feature is placed on the root. |
+| `AM2108` | warning | A `@scope` tag names a module that is not declared. The feature runs on its nearest declared ancestor. |
+
+Diagnostics have `code`, `severity`, `message`, and, where they apply, `uri` (the feature or path) and `node`.
+
+## Windows
+
+Paths may use either slash and may start with a drive (`C:\repo`, `c:/repo`). Every function turns them into forward slashes, and the model's own paths (`uri`, `dir`, `source.file`) are always relative to the project root with forward slashes. On Windows, folder and drive names are compared ignoring case, as Windows does: a group root written `c:/repo/src/shop` matches files under a project root `C:\repo`. Module names stay case-sensitive. The behaviour follows `process.platform`; set `platform: "win32"` (or `"linux"`) in the config you pass to `createScopeIndex` or `resolveProject` to choose it, for example to test Windows behaviour on another machine.
+
+## `explain(model, uri)`
+
+Answers "why does this feature run on this node, and which steps does it see?". Returns `undefined` for a `uri` the model does not hold.
+
+```ts
+import { explain, formatExplanation } from "@autometa/project/pure";
+
+const why = explain(model, "src/groups/admin-api/contract-repair/repair.feature");
+
+why?.node;        // { id: "admin-api/contract-repair", kind: "module", name: "contract-repair" }
+why?.nodeOrigin;  // "path"
+why?.reason;      // 'Its file is in "src/groups/admin-api/contract-repair", the folder of module "admin-api/contract-repair".'
+why?.visible;     // StepDef[], most specific first: the order they are tried in
+why?.hidden;      // [{ step, definedOn, reason }]: steps the feature cannot use. Empty under "global" scoping.
+why?.diagnostics; // findings about this feature (AM2108)
+
+console.log(formatExplanation(why!));
+```
+
+```text
+src/groups/admin-api/contract-repair/repair.feature runs on module "admin-api/contract-repair".
+  Its file is in "src/groups/admin-api/contract-repair", the folder of module "admin-api/contract-repair".
+  Step scoping is on: it sees steps from its own node and the nodes above it.
+
+Steps it sees, in the order they are tried (3):
+  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/repair.steps.ts:1)
+  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/auth.steps.ts:1)
+  Given "the service is up"  [root]  (src/steps/common.steps.ts:1)
+
+Steps it does not see (1):
+  Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/cart.steps.ts:1)
+    Defined on "shop/cart", which a feature on "admin-api/contract-repair" does not see.
+```
+
+## The scope rules, one at a time
+
+The functions `resolveProject` is built from are exported too. They take a **scope index**, made once from the config. Pass the absolute project `root` (`resolveProject` does it for you): relative paths are measured from it, so a group root such as `..` or `../shared` that leaves the project still matches the files inside it.
+
+```ts
+import {
+  createScopeIndex,
+  nodeForFile,
+  nodeForFeature,
+  nodeIdOf,
+  isVisible,
+  visibleSteps,
+  parseScopeTag,
+  selectNodes,
+} from "@autometa/project/pure";
+
+const index = createScopeIndex({
+  root: "/repo",   // the absolute project root: needed whenever a group root can leave the project
+  // platform: "win32",  // optional; defaults to the platform the code runs on
+  roots: { features: ["features", "src/groups"] },
+  modules: {
+    stepScoping: "scoped",
+    groups: {
+      "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+      shop: { root: "src/groups/shop", modules: ["cart"] },
+    },
+  },
+});
+```
+
+### `nodeForFile(index, file)`
+
+File to node: the deepest declared module under the file's group, else the group, else the root.
+
+```ts
+nodeForFile(index, "src/groups/admin-api/contract-repair/steps/auth.steps.ts");
+// { kind: "module", group: "admin-api", modulePath: ["contract-repair"] }
+
+nodeForFile(index, "src/groups/shop/shop.steps.ts");   // { kind: "group", group: "shop" }
+nodeForFile(index, "src/steps/common.steps.ts");       // { kind: "root" }
+nodeIdOf(nodeForFile(index, "src/groups/shop/cart/cart.steps.ts"));   // "shop/cart"
+```
+
+### `nodeForFeature(index, { uri, tags })`
+
+Feature to node, with the rule that decided and any AM2108 errors.
+
+```ts
+nodeForFeature(index, { uri: "src/groups/shop/cart/checkout.feature" });
+// { node: { kind: "module", group: "shop", modulePath: ["cart"] }, origin: "path", diagnostics: [] }
+
+nodeForFeature(index, { uri: "features/audit.feature", tags: ["@scope(admin-api)"] });
+// { node: { kind: "group", group: "admin-api" }, origin: "scope-tag", diagnostics: [] }
+
+nodeForFeature(index, { uri: "features/smoke.feature" });
+// { node: { kind: "root" }, origin: "root", diagnostics: [] }
+```
+
+`parseScopeTag(tags)` reads the first `@scope` tag in any spelling:
+
+```ts
+parseScopeTag(["@smoke", "@scope(admin-api:contract-repair)"]);   // { group: "admin-api", modulePath: ["contract-repair"] }
+parseScopeTag(["@scope=shop"]);                                    // { group: "shop" }
+parseScopeTag(["@smoke"]);                                         // undefined
+```
+
+### `isVisible(stepNode, featureNode)` and `visibleSteps(index, steps, featureNode, fileOf)`
+
+```ts
+const root = { kind: "root" } as const;
+const cart = { kind: "module", group: "shop", modulePath: ["cart"] } as const;
+
+isVisible(root, cart);                                  // true: a module sees the root's steps
+isVisible({ kind: "group", group: "admin-api" }, cart); // false: another group's steps are out of scope
+
+const steps = [
+  { name: "common", file: "src/steps/common.steps.ts" },
+  { name: "shop", file: "src/groups/shop/shop.steps.ts" },
+  { name: "cart", file: "src/groups/shop/cart/cart.steps.ts" },
+  { name: "admin", file: "src/groups/admin-api/auth.steps.ts" },
+];
+
+visibleSteps(index, steps, cart, (step) => step.file).map((step) => step.name);
+// ["cart", "shop", "common"]: most specific first; "admin" is not visible
+```
+
+`visibleSteps` works on any objects; `fileOf` tells it where each was registered. Pass steps in registration order: equal-rank steps keep it. When `stepScoping` is not `"scoped"`, or no group is declared, every step is returned in the order given.
+
+### `selectNodes(index, { groups, modules })`
+
+```ts
+const selection = selectNodes(index, { groups: ["shop"] });
+Array.from(selection.selected);   // ["shop", "shop/cart"]
+selection.active;                  // true when -g or -m named anything
+selection.diagnostics;             // AM1201, AM1202, AM1203
+```
+
+## Ids
+
+Ids are derived from what the thing is, never from a counter, so two processes that load the same project agree.
+
+```ts
+import { deriveStepId, deriveScenarioId } from "@autometa/project/pure";
+
+deriveStepId("shop/cart", "Given", { kind: "cucumber", source: "a shopper adds {int} items" });
+// a 12-character hash of node, keyword, expression kind and expression source
+
+deriveStepId("shop/cart", "Given", { kind: "cucumber", source: "a shopper adds {int} items" }, 2);
+// the same hash with "-2": the second registration of that text on that node
+
+deriveScenarioId("src/groups/shop/cart/checkout.feature", "parser-id-7");
+```
+
+The same text on another node is a different step, with a different id.
+
+## Using it from a script
+
+Everything above takes data, so any loader can feed it. A sketch that lists where each feature of a project runs, reading files with your own code:
+
+```ts
+import { readFileSync } from "node:fs";
+import { createScopeIndex, nodeForFeature, nodeIdOf } from "@autometa/project/pure";
+
+const index = createScopeIndex({ roots: { features: ["features"] }, modules: config.modules });
+
+for (const uri of featureFiles) {                       // paths relative to the project root
+  const tags = (readFileSync(uri, "utf8").match(/@[\w:=()/-]+/gu) ?? []);
+  const placed = nodeForFeature(index, { uri, tags });
+  console.log(uri, "->", nodeIdOf(placed.node), `(${placed.origin})`);
+}
+```

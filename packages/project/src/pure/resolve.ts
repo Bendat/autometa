@@ -1,0 +1,362 @@
+import { AM1204, AM1205, AM2108, type ProjectDiagnostic } from "./diagnostics";
+import { shortHash } from "./hash";
+import type {
+  FeatureModel,
+  NodeId,
+  NodeModel,
+  ProjectInput,
+  ProjectModel,
+  ScenarioModel,
+  SelectionInput,
+  StepDef,
+  StepId,
+} from "./model";
+import {
+  createScopeIndex,
+  nodeForFeature,
+  nodeForFile,
+  nodeIdOf,
+  nodeRank,
+  isVisible,
+  orderByRank,
+  type NodeScope,
+  type ScopeIndex,
+} from "./nodes";
+import { absolutePath, isPathUnder, normalizePath, relativePath } from "./paths";
+import { selectNodes } from "./select";
+import { createTagMatcher } from "./tags";
+
+/** The model's step id: a short hash of node, keyword, expression kind and source, plus an ordinal for repeats. */
+export const deriveStepId = (
+  node: NodeId,
+  keyword: string,
+  expression: { readonly kind: string; readonly source: string },
+  ordinal = 1
+): StepId => {
+  const base = shortHash(node, keyword, expression.kind, expression.source);
+  return ordinal > 1 ? `${base}-${ordinal}` : base;
+};
+
+/** The model's scenario id: a short hash of the feature's uri and the parser's id for the scenario. */
+export const deriveScenarioId = (uri: string, astId: string): string => shortHash(uri, astId);
+
+interface DeclaredNode {
+  readonly id: NodeId;
+  readonly kind: "root" | "group" | "module";
+  readonly name: string;
+  readonly parent?: NodeId;
+  readonly dir?: string;
+  readonly scope: NodeScope;
+}
+
+/** The nodes the config declares, a parent before its children. */
+const declareNodes = (index: ScopeIndex): DeclaredNode[] => {
+  const options = { caseInsensitive: index.caseInsensitive };
+  const nodes: DeclaredNode[] = [{ id: "root", kind: "root", name: "root", scope: { kind: "root" } }];
+  for (const entry of index.groups) {
+    nodes.push({
+      id: entry.group,
+      kind: "group",
+      name: entry.group,
+      parent: "root",
+      dir: entry.root,
+      scope: { kind: "group", group: entry.group },
+    });
+    for (const path of entry.declaredModulePaths) {
+      const scope: NodeScope = { kind: "module", group: entry.group, modulePath: path };
+      const parentPath = path.slice(0, -1);
+      nodes.push({
+        id: nodeIdOf(scope),
+        kind: "module",
+        name: path[path.length - 1] ?? "",
+        parent:
+          parentPath.length > 0
+            ? nodeIdOf({ kind: "module", group: entry.group, modulePath: parentPath })
+            : entry.group,
+        dir: relativePath(index.base, joinPath(entry.rootAbs, path.join("/")), options),
+        scope,
+      });
+    }
+  }
+  return nodes;
+};
+
+/**
+ * Finds the declared node a feature really runs on. Only a `@scope` tag can name a node that is not
+ * declared: the file rules only ever produce declared groups and modules. The tag can name a module
+ * that is not declared, or a group that is not. A module that is not declared falls back to the nearest declared
+ * ancestor (the steps it sees are the same). A group that is not declared falls back to the root.
+ * Both are AM2108.
+ */
+const declaredNodeFor = (
+  scope: NodeScope,
+  declared: ReadonlyMap<NodeId, DeclaredNode>,
+  uri: string
+): { readonly id: NodeId; readonly diagnostic?: ProjectDiagnostic } => {
+  const wanted = nodeIdOf(scope);
+  if (declared.has(wanted)) {
+    return { id: wanted };
+  }
+
+  if (scope.kind === "module") {
+    let path = scope.modulePath.slice(0, -1);
+    while (path.length > 0) {
+      const id = nodeIdOf({ kind: "module", group: scope.group, modulePath: path });
+      if (declared.has(id)) {
+        return {
+          id,
+          diagnostic: {
+            code: AM2108,
+            severity: "warning",
+            message: `Feature "${uri}" is placed on "${wanted}" by its @scope tag, but that module is not declared. It runs on "${id}" instead.`,
+            uri,
+            node: wanted,
+          },
+        };
+      }
+      path = path.slice(0, -1);
+    }
+    if (declared.has(scope.group)) {
+      return {
+        id: scope.group,
+        diagnostic: {
+          code: AM2108,
+          severity: "warning",
+          message: `Feature "${uri}" is placed on "${wanted}" by its @scope tag, but that module is not declared. It runs on "${scope.group}" instead.`,
+          uri,
+          node: wanted,
+        },
+      };
+    }
+  }
+
+  const group = scope.kind === "root" ? "root" : scope.group;
+  return {
+    id: "root",
+    diagnostic: {
+      code: AM2108,
+      severity: "error",
+      message: `Feature "${uri}" is placed on "${wanted}" by its @scope tag, but group "${group}" is not declared in config.modules.groups. It runs on "root" instead.`,
+      uri,
+      node: wanted,
+    },
+  };
+};
+
+/** A selection path normalised; the project root itself (`.`, `./`) is written `.`. */
+const stripPath = (value: string): string => normalizePath(value.trim()) || ".";
+
+/** Joins two path pieces with exactly one slash, whatever either is (an empty piece adds none). */
+const joinPath = (first: string, second: string): string =>
+  first === "" ? second : second === "" ? first : `${first}/${second}`;
+
+const uniqueTags = (...lists: ReadonlyArray<readonly string[] | undefined>): string[] => {
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const tag of list ?? []) {
+      seen.add(tag);
+    }
+  }
+  return Array.from(seen);
+};
+
+/**
+ * Builds the project model from data: the config's scope settings, the features, the registered
+ * steps, and what the user selected. Nothing is read from disk and no user code runs, so the same
+ * call works in the CLI, a language server and a test.
+ *
+ * - Every feature is placed on a node by {@link nodeForFeature}, which records the rule that decided.
+ * - Every step gets a derived id and the node its file sits in.
+ * - Every node lists the steps a feature on it can use, most specific first (`visible.steps`).
+ * - `-g`, `-m`, `--tags` and explicit paths mark nodes, features and scenarios selected or not; nothing is removed.
+ *   A path and the node selection combine as an intersection.
+ *
+ * Findings come back in `diagnostics` and nothing is thrown for them, with one exception: a tag
+ * expression that does not parse throws the parser's error.
+ */
+export const resolveProject = (input: ProjectInput, selection: SelectionInput = {}): ProjectModel => {
+  const index = createScopeIndex({ ...input.config, root: input.root });
+  const options = { caseInsensitive: index.caseInsensitive };
+  const diagnostics: ProjectDiagnostic[] = [];
+
+  const declaredList = declareNodes(index);
+  const declared = new Map(declaredList.map((node) => [node.id, node] as const));
+
+  const nodeSelection = selectNodes(index, selection);
+  diagnostics.push(...nodeSelection.diagnostics);
+
+  // Steps: derive ids in registration order.
+  const seenStepIds = new Map<string, number>();
+  const stepDefs: StepDef[] = input.steps.map((step) => {
+    const file = step.source?.file;
+    const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
+    const key = `${node}|${step.keyword}|${step.expression.kind}|${step.expression.source}`;
+    const ordinal = (seenStepIds.get(key) ?? 0) + 1;
+    seenStepIds.set(key, ordinal);
+    return {
+      id: deriveStepId(node, step.keyword, step.expression, ordinal),
+      keyword: step.keyword,
+      expression: step.expression,
+      node,
+      source: step.source ?? {},
+    };
+  });
+
+  // Features.
+  const tagMatches = createTagMatcher(selection.tags);
+  const selectionPaths = (selection.paths ?? []).filter((path) => path.trim().length > 0).map(stripPath);
+  const abs = (path: string): string => absolutePath(index.base, path);
+  // "." names the project root, which holds every feature, so it selects them all whatever else is listed.
+  const selectsEverything = selectionPaths.includes(".");
+  const underAnyPath = (uri: string): boolean =>
+    selectionPaths.length === 0 ||
+    selectsEverything ||
+    selectionPaths.some((path) => isPathUnder(abs(uri), abs(path), options));
+
+  const features: FeatureModel[] = input.features.map((feature) => {
+    const tags = feature.tags ?? [];
+    const placed = nodeForFeature(index, { uri: feature.uri, tags });
+    diagnostics.push(...placed.diagnostics);
+    const resolved = declaredNodeFor(placed.node, declared, feature.uri);
+    if (resolved.diagnostic) {
+      diagnostics.push(resolved.diagnostic);
+    }
+
+    const nodeSelected = nodeSelection.selected.has(resolved.id) && underAnyPath(feature.uri);
+    const scenarios: ScenarioModel[] = (feature.scenarios ?? []).map((scenario) => {
+      const effectiveTags = uniqueTags(tags, scenario.ruleTags, scenario.tags);
+      return {
+        id: deriveScenarioId(feature.uri, scenario.id),
+        name: scenario.name,
+        line: scenario.line,
+        kind: scenario.kind,
+        ...(scenario.rule !== undefined ? { rule: scenario.rule } : {}),
+        tags: effectiveTags,
+        ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
+        selected: nodeSelected && tagMatches(effectiveTags),
+      };
+    });
+
+    return {
+      uri: feature.uri,
+      ...(feature.hash !== undefined ? { hash: feature.hash } : {}),
+      name: feature.name,
+      tags,
+      node: resolved.id,
+      nodeOrigin: placed.origin,
+      selected: nodeSelected && (scenarios.length === 0 || scenarios.some((s) => s.selected)),
+      scenarios,
+    };
+  });
+
+  // Nodes: own and visible steps.
+  const stepsByNode = new Map<NodeId, StepDef[]>();
+  for (const step of stepDefs) {
+    const list = stepsByNode.get(step.node) ?? [];
+    list.push(step);
+    stepsByNode.set(step.node, list);
+  }
+  const scopeOfStep = (step: StepDef): NodeScope =>
+    step.source.file ? nodeForFile(index, step.source.file) : { kind: "root" };
+
+  const nodes: NodeModel[] = declaredList.map((node) => {
+    const own = stepsByNode.get(node.id) ?? [];
+    const visible = index.scoped
+      ? orderByRank(
+          stepDefs.filter((step) => isVisible(scopeOfStep(step), node.scope)),
+          (step) => nodeRank(scopeOfStep(step))
+        )
+      : stepDefs;
+    const stepFiles = Array.from(
+      new Set(own.map((step) => step.source.file).filter((file): file is string => file !== undefined))
+    );
+    return {
+      id: node.id,
+      kind: node.kind,
+      name: node.name,
+      ...(node.parent !== undefined ? { parent: node.parent } : {}),
+      selected: nodeSelection.selected.has(node.id),
+      ...(node.dir !== undefined ? { dir: node.dir } : {}),
+      files: {
+        steps: stepFiles,
+        features: features.filter((feature) => feature.node === node.id).map((feature) => feature.uri),
+      },
+      own: { steps: own.map((step) => step.id) },
+      visible: { steps: visible.map((step) => step.id) },
+    };
+  });
+
+  // Explicit paths that cannot meet the selection (AM1204), and a selection that picks nothing (AM1205).
+  if (nodeSelection.active) {
+    const selectedDirs = nodes
+      .filter((node) => node.selected && node.dir !== undefined)
+      .map((node) => node.dir as string);
+    for (const path of selectionPaths) {
+      const touches =
+        path === "." ||
+        selectedDirs.some(
+          (dir) => isPathUnder(abs(path), abs(dir), options) || isPathUnder(abs(dir), abs(path), options)
+        );
+      if (!touches) {
+        diagnostics.push({
+          code: AM1204,
+          severity: "warning",
+          message: `The path "${path}" is entirely outside the selected groups and modules, so it selects no features.`,
+          uri: path,
+        });
+      }
+    }
+  }
+  const anySelection =
+    nodeSelection.active ||
+    selectionPaths.length > 0 ||
+    (selection.tags !== undefined && selection.tags.trim().length > 0);
+  if (anySelection && !features.some((feature) => feature.scenarios.some((scenario) => scenario.selected))) {
+    diagnostics.push({
+      code: AM1205,
+      severity: "warning",
+      message: "The selection matches no scenarios.",
+    });
+  }
+
+  const selectionModel = {
+    groups: [...(selection.groups ?? [])],
+    modules: [...(selection.modules ?? [])],
+    ...(selection.tags !== undefined && selection.tags.trim().length > 0 ? { tags: selection.tags.trim() } : {}),
+    paths: selectionPaths,
+  };
+
+  const steps: Record<StepId, StepDef> = {};
+  for (const step of stepDefs) {
+    steps[step.id] = step;
+  }
+
+  const configModel = {
+    ...(input.configFile?.path !== undefined ? { path: input.configFile.path } : {}),
+    ...(input.configFile?.hash !== undefined ? { hash: input.configFile.hash } : {}),
+  };
+
+  const rev = shortHash(
+    JSON.stringify([
+      "autometa.project/v1",
+      configModel.hash ?? "",
+      selectionModel,
+      index.stepScoping,
+      features.map((feature) => [feature.uri, feature.hash ?? ""]),
+      stepDefs.map((step) => [step.id, step.source.file ?? "", step.source.line ?? 0]),
+    ])
+  );
+
+  return {
+    schema: "autometa.project/v1",
+    rev,
+    root: input.root,
+    config: configModel,
+    scoping: index.stepScoping,
+    selection: selectionModel,
+    nodes,
+    features,
+    steps,
+    diagnostics,
+  };
+};
