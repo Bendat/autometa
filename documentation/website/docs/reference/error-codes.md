@@ -44,25 +44,27 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, so the deprecated-tag proposal is `AM2402`. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added.
 
 ## Exit codes
 
-One table for every command. It documents the intent. The last column says what the CLI returns today, checked against the source (`packages/cli/src/commands/run.ts`, `packages/project/src/diagnostics.ts`).
+One table for every command. It documents the intent. The last column says what the CLI returns today, checked against the source (`packages/cli/src/bin.ts`, `packages/cli/src/commands/run.ts`, `packages/cli/src/orchestrator/index.ts`, `packages/project/src/diagnostics.ts`).
 
 | Exit code | Meaning | Returned today? |
 | --- | --- | --- |
 | `0` | Success | Yes |
-| `1` | Test failures | Yes. Also returned for any other unexpected error (an uncaught exception, a runner that could not start) and for a usage error that the argument parser reports (an unknown option). A native runner's own exit code is collapsed to `1`. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)). Not yet for a usage error, which exits `1`. |
-| `3` | Load error | No |
+| `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `3` | Load error | Yes ([AM1109](#am1109)), in the standalone runtime, when a step or support file throws or fails to compile while loading. Not for a config file that throws, and not under a native runner, which loads the files itself and reports its own code. |
 | `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
 | `7` | Env check partial | No |
 | `8` | Report gate failed | No |
 | `78` | Env unavailable | No |
-| `130` | Interrupted | No. The CLI installs no signal handler of its own. |
+| `130` | Interrupted | Only as a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. The CLI installs no signal handler of its own. |
+
+A native runner (Vitest, Jest or Playwright) started by `autometa run` decides the exit code when it fails: the CLI exits with the runner's code unchanged. A runner stopped by a signal exits `128` plus the signal number (before this release the CLI reported success). A runner that cannot be spawned exits `1`. Because a runner's code is passed through, a code such as `2` or `3` from a runner means what that runner documents, not what this table says.
 
 Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`.
 
@@ -73,11 +75,13 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
+| [`AM1109`](#am1109) | error | `@autometa/cli` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
 | [`AM1204`](#am1204) | warning | `@autometa/project` | emitted |
 | [`AM1205`](#am1205) | warning | `@autometa/project` | emitted |
+| [`AM1206`](#am1206) | error | `@autometa/project`, `@autometa/executor` | emitted |
 | [`AM2101`](#am2101) | error | not assigned | planned |
 | [`AM2102`](#am2102) | error | not assigned | planned |
 | [`AM2103`](#am2103) | error | not assigned | planned |
@@ -104,14 +108,13 @@ These codes predate the registry. They are kept as they are in the RC line. The 
 
 | Code | Package | Status | Planned AM code |
 | --- | --- | --- | --- |
-| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | emitted | `AM2401` (tags and modes) |
+| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | emitted | `AM2402` (tags and modes) |
 | [`AUTOMETA_INVALID_DURATION`](#autometa_invalid_duration) | `@autometa/executor` | emitted | `AM1007` (config and manifest) |
 | [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
 | [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
 | [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
 | [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
 | [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
-| [An invalid tag expression](#invalid-tag-expression) | `@autometa/executor`, `@autometa/project` | emitted, no code | `AM1206` (selection) |
 
 Environment variables such as `AUTOMETA_CONFIG`, `AUTOMETA_TAGS` and `AUTOMETA_DRY_RUN` are not codes. They are described in the [CLI reference](./cli.md).
 
@@ -192,6 +195,31 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 ```
 
 **Fix.** Run from the config's folder, change the path in the config (`"app/features"`), or move the folder.
+
+### `AM1109` {#am1109}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3.
+
+**Meaning.** A step or support file threw, or failed to compile, while the standalone runtime was loading the files under `roots.steps`. The message names the files being loaded (the first five, relative to the project root) and carries the error's message; the cause's stack is printed under it and names the file that threw. A native runner (Vitest, Jest, Playwright) loads the files itself, so under one the runner reports the failure and its own exit code applies.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/run.ts`, `StepLoadError`).
+
+**Message.**
+
+```text
+AM1109 error: A step or support file failed to load while loading "src/broken-steps/throws.ts": support file failed to load
+Error: support file failed to load
+    at Object.<anonymous> (/repo/src/broken-steps/throws.ts:2:7)
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --standalone   # a step file throws at import time
+echo $?   # 3
+```
+
+**Fix.** Fix the error the stack shows. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports.
 
 ### `AM1201` {#am1201}
 
@@ -304,6 +332,31 @@ resolveProject(input, { tags: "@does-not-exist" });
 ```
 
 **Fix.** Check the tag expression, group, module and path spelling against what the project declares.
+
+### `AM1206` {#am1206}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 from the CLI.
+
+**Meaning.** A tag expression does not parse. The expression comes from `--tags`, the `AUTOMETA_TAGS` or `CUCUMBER_FILTER_TAGS` environment variable, `test.tagFilter` in the config, or a hook's `tags` option. The message quotes the expression and names where it came from. The parser's own error is kept as the `cause`. Some malformed expressions (`"@a and"`, `"not"`) give the parser's bare `empty stack`; the message adds a hint that an operator is missing an operand.
+
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/tags.ts`, for the selection) and `@autometa/executor` (`packages/executor/src/tag-filter.ts`, for the filter that decides which scenarios run). Both throw `TagExpressionError` from `packages/project/src/pure/tag-expression-error.ts`. The CLI checks the expression before it starts any runner, so the Vitest plugin, the Jest transformer and the Playwright loader never see one it has rejected. Run directly (`vitest run` with `AUTOMETA_TAGS` set), they fail with the same message through the executor.
+
+**Message.**
+
+```text
+AM1206 error: Invalid tag expression "@a @b" (from --tags): Expected operator. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+AM1206 error: Invalid tag expression "(@a or @b" (from AUTOMETA_TAGS): Unmatched (. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+AM1206 error: Invalid tag expression "@a and" (from test.tagFilter in the config): empty stack. An operator (and, or, not) is missing an operand; remove a dangling operator or add the tag it needs. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --tags "@a and"
+echo $?   # 2
+```
+
+**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`. Quote the expression so your shell passes it as one argument. The message says which of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config to edit.
 
 ## AM2xxx: discovery, steps and plan-time checks
 
@@ -746,7 +799,7 @@ Then("the repair is recorded", async () => {
 
 ### `AUTOMETA_DEPRECATED_TAG_*` {#autometa_deprecated_tag}
 
-**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Planned AM code:** `AM2401`.
+**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Planned AM code:** `AM2402`.
 
 **Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The code is `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`, once per tag per process.
 
@@ -901,28 +954,3 @@ DTO default decorators need decorator metadata (context.metadata) to record "nam
 **Triggered by.** A standard (non-`experimentalDecorators`) decorator compiled by esbuild older than 0.21.
 
 **Fix.** Use TypeScript 5.2+, esbuild 0.21+ (Vitest 2+), or turn on `experimentalDecorators`.
-
-### An invalid tag expression {#invalid-tag-expression}
-
-**Status:** emitted, with no code of its own. **Planned AM code:** `AM1206`.
-
-**Meaning.** The expression given to `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` does not parse. Both the executor and the project model hand it to `@cucumber/tag-expressions` and let the parser's error escape unchanged, so the error has no Autometa code and the CLI exits `1`, not `2`.
-
-**Emitted by.** `@autometa/executor` (`packages/executor/src/tag-filter.ts:37`) and `@autometa/project` (`packages/project/src/pure/tags.ts:24`); the message is the parser's.
-
-**Message.**
-
-```text
-Tag expression "@a @b" could not be parsed because of syntax error: Expected operator.
-Tag expression "(@a or @b" could not be parsed because of syntax error: Unmatched (.
-```
-
-Some malformed expressions (`"@a and"`, `"not"`) give only `empty stack`.
-
-**Triggered by.**
-
-```bash
-pnpm exec autometa run --tags "@smoke @slow"
-```
-
-**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`.
