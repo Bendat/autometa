@@ -10,7 +10,7 @@
   "scripts": {
     "type-check": "tsc --noEmit",
     "type-check:watch": "tsc --noEmit --watch",
-    "build": "tsup && pnpm run build:types",
+    "build": "tsup",
     "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
     "build:watch": "tsup --watch",
     "dev": "tsup --watch",
