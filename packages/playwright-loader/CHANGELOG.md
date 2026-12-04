@@ -1,5 +1,36 @@
 # @autometa/playwright-loader
 
+## 1.0.0-rc.6
+
+### Patch Changes
+
+- 3e86a3ca: fix(cli): make `--dry-run` resolve steps without executing scenarios or hooks
+
+  - Previously a dry run with a native runner still executed scenarios and hooks, and a standalone dry run never resolved steps, so undefined steps were not reported.
+  - The executor now supports a dry-run mode (`dryRun` option on `registerFeaturePlan`, or `AUTOMETA_DRY_RUN=1`) that resolves every step without invoking step handlers, hooks, world creation or lifecycle events.
+  - Undefined and ambiguous steps fail the scenario with `file:line` diagnostics and "did you mean" suggestions, so the run exits non-zero.
+  - `@autometa/test-builder` exposes `ScenarioExecution.analyzeSteps()` and the `StepResolutionIssue` type.
+  - The CLI sets `AUTOMETA_DRY_RUN` for spawned Vitest, Jest and Playwright runs (it no longer uses `--passWithNoTests`, `--listTests` or `--list`, which never resolved steps).
+  - The Vitest, Jest and Playwright feature bridges set the feature `uri` (relative path) so diagnostics can point at the feature file.
+
+- 3e86a3ca: feat(cli): add runtime tag filtering with `--tags` and environment overrides
+
+  - New `autometa run -t, --tags <expression>` option.
+  - `AUTOMETA_TAGS` (and `CUCUMBER_FILTER_TAGS` for parity with v0) override `test.tagFilter`.
+  - Precedence: `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, then `test.tagFilter`.
+  - `@autometa/config` applies the override in `Config.resolve()` (new `tags` resolve option and `resolveTagFilterOverride` helper), so the standalone runtime and the Vitest, Jest and Playwright integrations all honour it. The CLI forwards `--tags` to spawned native runners via `AUTOMETA_TAGS`.
+  - The Jest transformer now has a cache key that includes the tag override environment variables, so changing them no longer reuses stale compiled features.
+  - The Playwright bridge applies the same tag override to its runtime config.
+
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [9bdf2b6b]
+- Updated dependencies [9a603f77]
+- Updated dependencies [1548c0c6]
+- Updated dependencies [1548c0c6]
+  - @autometa/config@1.0.0-rc.4
+  - @autometa/playwright-executor@1.0.0-rc.5
+  - @autometa/runner@1.0.0-rc.6
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

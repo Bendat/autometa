@@ -1,5 +1,11 @@
 # Gherkin
 
+## 1.0.0-rc.2
+
+### Patch Changes
+
+- e1eadf54: Point the `require` export and `main` at the CommonJS build (`dist/index.cjs`). Previously `require` resolved to an ES module, which fails on Node versions without `require(esm)` support.
+
 ## 1.0.0-rc.1
 
 ### Patch Changes

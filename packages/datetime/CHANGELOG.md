@@ -1,5 +1,11 @@
 # @autometa/datetime
 
+## 1.0.0-rc.3
+
+### Patch Changes
+
+- 88030102: Fix the ESM build failing under plain Node with "Named export 'isValidDate' not found". `iso-datestring-validator` is a CommonJS package, so it is now loaded through its namespace/default export instead of named imports.
+
 ## 1.0.0-rc.2
 
 ### Patch Changes

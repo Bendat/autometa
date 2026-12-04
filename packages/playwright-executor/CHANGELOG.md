@@ -1,5 +1,23 @@
 # @autometa/playwright-executor
 
+## 1.0.0-rc.5
+
+### Patch Changes
+
+- 9a603f77: Emit only declarations from the types build so the published ESM entry (`dist/index.js`) is always the tsup bundle that matches its source map and the CJS entry, instead of whichever of tsup or tsc happened to write it last.
+- Updated dependencies [c49c8c8c]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [2b75f8c5]
+- Updated dependencies [602da8b4]
+- Updated dependencies [f46b07b9]
+- Updated dependencies [9bdf2b6b]
+- Updated dependencies [9bdf2b6b]
+  - @autometa/executor@1.0.0-rc.5
+  - @autometa/test-builder@1.0.0-rc.4
+  - @autometa/config@1.0.0-rc.4
+  - @autometa/scopes@1.0.0-rc.2
+
 ## 1.0.0-rc.4
 
 ### Patch Changes

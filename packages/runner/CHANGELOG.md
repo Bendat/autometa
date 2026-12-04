@@ -1,5 +1,28 @@
 # @autometa/runner
 
+## 1.0.0-rc.6
+
+### Minor Changes
+
+- 1548c0c6: Group environments created with `builder.group("name")` now inherit the root-level steps and hooks registered on the environment they were derived from, so shared steps no longer need an `installCommonSteps(env)` style installer. The merge happens when the plan is read, so definitions registered before or after the group was created are included, each definition keeps its source file (module step scoping is unaffected), definitions installed on both environments from the same call site are de-duplicated, and hooks run once. A group's own steps take precedence over inherited ones with the same text. `fork()` stays an isolated copy.
+
+### Patch Changes
+
+- 1548c0c6: Fix `App.compositionRoot(...)` returning an app registered earlier in an `extendApp` chain (for example by a base `.app(...)`) instead of its own app. `extendWorld(...)` and `extendApp(...)` now preserve the ensure facets configured through `assertionPlugins(...)` / `assertions(...)`, both in types and at runtime, so `.assertionPlugins()` no longer has to be re-applied last.
+- Updated dependencies [c49c8c8c]
+- Updated dependencies [3e86a3ca]
+- Updated dependencies [34bca15d]
+- Updated dependencies [2b75f8c5]
+- Updated dependencies [602da8b4]
+- Updated dependencies [f46b07b9]
+- Updated dependencies [2c80e858]
+- Updated dependencies [9bdf2b6b]
+  - @autometa/executor@1.0.0-rc.5
+  - @autometa/assertions@1.0.0-rc.6
+  - @autometa/scopes@1.0.0-rc.2
+  - @autometa/cucumber-expressions@1.0.0-rc.3
+  - @autometa/coordinator@1.0.0-rc.5
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

@@ -1,5 +1,24 @@
 # @autometa/cucumber-expressions
 
+## 1.0.0-rc.3
+
+### Minor Changes
+
+- 2c80e858: feat(cucumber-expressions): add opt-in `autometaParameterTypes` preset
+
+  - New `autometaParameterTypes` export (`ParameterTypeDefinition[]`) with the v0 parameter types `boolean`, `bool`, `date`, `ordinal` and `text`, usable with `CucumberRunner.builder().parameterTypes(...)`.
+  - The individual definitions (`booleanParameterType`, `boolParameterType`, `dateParameterType`, `ordinalParameterType`, `textParameterType`) are exported as well.
+  - The v0 `primitive`, `any` and `unknown` types are intentionally not provided: `primitive` coerced ordinary words and guessed number formats, and `any`/`unknown` matched everything. Use `{int}`, `{float}`, `{string}`, `{word}`, `{date}`, `{boolean}` or a narrow custom parameter type instead.
+  - Opt-in only: the default registry is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [e1eadf54]
+- Updated dependencies [88030102]
+  - @autometa/overloaded@1.0.0-rc.2
+  - @autometa/types@1.0.0-rc.2
+  - @autometa/datetime@1.0.0-rc.3
+
 ## 1.0.0-rc.2
 
 ### Patch Changes

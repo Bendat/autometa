@@ -1,5 +1,12 @@
 # @autometa/phrases
 
+## 1.0.0-rc.3
+
+### Patch Changes
+
+- Updated dependencies [e1eadf54]
+  - @autometa/types@1.0.0-rc.2
+
 ## 1.0.0-rc.2
 
 ### Patch Changes
