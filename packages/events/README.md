@@ -27,3 +27,9 @@ The dispatcher guarantees in-order delivery. Emitters construct canonical payloa
 ## Migration Notes
 
 Legacy `beforeEach`/`afterEach` and `beforeAll`/`afterAll` handlers must be remapped to the explicit stage hooks above. Packages awaiting migration (e.g. `@autometa/scopes`, `@autometa/test-builder`) should budget time to adopt the new event names when they move onto the v1 stack.
+
+## Test listeners
+
+`registerTestListener(listener)` subscribes the `onFeatureStarted`, `onScenarioCompleted`, `onStepCompleted` (and so on) methods of a listener. Handlers are called with the listener as `this`, so a class instance with fields or `#private` state works without binding. Feature events carry the feature file path as `event.feature.uri`.
+
+Current limits: skipped scenarios emit no events, there is no run-level end event (use a host-runner reporter for run-wide work), and a throwing listener fails the hook it runs in, so guard network calls. Migrating a v0 `EventSubscriber`? See "Migrating a v0 event subscriber" in the Events reference of the documentation website.

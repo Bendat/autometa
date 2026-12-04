@@ -62,10 +62,10 @@ export function registerTestListener(
     unsubscribers.push(
       dispatcher.subscribe(type, async (envelope) => {
         if (listener.onEvent) {
-          await listener.onEvent(envelope as EventEnvelope<TestEvent>);
+          await listener.onEvent.call(listener, envelope as EventEnvelope<TestEvent>);
         }
         if (handler) {
-          await handler(envelope);
+          await handler.call(listener, envelope);
         }
       })
     );
