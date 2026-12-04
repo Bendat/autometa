@@ -105,6 +105,14 @@ describe("relativePath and isPathUnder", () => {
     expect(isPathUnder("src2/a.ts", "src")).toBe(false);
     expect(isPathUnder("a.ts", "")).toBe(true);
     expect(isPathUnder("../a.ts", "")).toBe(false);
+    // No relative route between the two: not under, rather than the target mistaken for a route.
+    expect(isPathUnder("src/a.ts", "../other")).toBe(false);
+    expect(isPathUnder("a.ts", "/b")).toBe(false);
+    expect(isPathUnder("D:/repo/a.ts", "C:/repo")).toBe(false);
+    // A shared leading `..` is still a route.
+    expect(isPathUnder("../other/a.ts", "../other")).toBe(true);
+    // A name that only starts with two dots is an ordinary folder.
+    expect(isPathUnder("..cache/a.ts", "")).toBe(true);
   });
 });
 

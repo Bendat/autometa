@@ -99,11 +99,15 @@ export const pathSegments = (input: string): string[] =>
  * route and `to` comes back unchanged. Names are compared ignoring case when `options.caseInsensitive`
  * is set (Windows).
  */
-export const relativePath = (from: string, to: string, options?: PathOptions): string => {
+export const relativePath = (from: string, to: string, options?: PathOptions): string =>
+  relativeRoute(from, to, options) ?? normalizePath(to);
+
+/** The route from `from` to `to`, or `undefined` when there is none (see `relativePath`). */
+const relativeRoute = (from: string, to: string, options?: PathOptions): string | undefined => {
   const a = normalizePath(from);
   const b = normalizePath(to);
   if (isAbsolutePath(a) !== isAbsolutePath(b)) {
-    return b;
+    return undefined;
   }
   const fromSegments = pathSegments(a);
   const toSegments = pathSegments(b);
@@ -111,7 +115,7 @@ export const relativePath = (from: string, to: string, options?: PathOptions): s
     WINDOWS_DRIVE.test(a) &&
     fold(fromSegments[0] ?? "", options) !== fold(toSegments[0] ?? "", options)
   ) {
-    return b;
+    return undefined;
   }
 
   let shared = 0;
@@ -130,7 +134,7 @@ export const relativePath = (from: string, to: string, options?: PathOptions): s
     fromClimbs += 1;
   }
   if (shared < fromClimbs) {
-    return b;
+    return undefined;
   }
 
   const up = fromSegments.slice(shared).map(() => "..");
@@ -139,14 +143,19 @@ export const relativePath = (from: string, to: string, options?: PathOptions): s
 
 /**
  * True when `file` is `root` or sits below it. An empty `root` is the base folder itself, so any
- * path that stays inside the base is below it.
+ * path that stays inside the base is below it. When there is no relative route between the two
+ * (one absolute and one relative, different drives, or a `root` that climbs above the base with
+ * `..`), `file` is not under `root`.
  */
 export const isPathUnder = (file: string, root: string, options?: PathOptions): boolean => {
-  const rel = relativePath(root, file, options);
+  const rel = relativeRoute(root, file, options);
+  if (rel === undefined) {
+    return false;
+  }
   if (rel === "") {
     return true;
   }
-  return !rel.startsWith("..") && !isAbsolutePath(rel);
+  return rel !== ".." && !rel.startsWith("../") && !isAbsolutePath(rel);
 };
 
 /** The last segment's extension including the dot, or an empty string. */
