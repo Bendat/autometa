@@ -352,3 +352,65 @@ describe("toBeEmpty", () => {
     expect(() => ensure(5).not.toBeEmpty()).toThrow("Expected value to be a string, an array");
   });
 });
+
+describe("sparse arrays: a hole is an undefined element", () => {
+  // eslint-disable-next-line no-sparse-arrays
+  const holey = (): unknown[] => [1, , 3];
+
+  it("toContainExactly counts holes", () => {
+    expect(() => ensure(new Array(1)).toContainExactly([])).toThrow("expected 0 items, received 1 item");
+    expect(() => ensure([]).toContainExactly(new Array(1))).toThrow("Missing from received");
+    ensure(new Array(2)).toContainExactly([undefined, undefined]);
+    ensure(holey()).toContainExactly([1, undefined, 3]);
+    expect(() => ensure(holey()).toContainExactly([1, 3])).toThrow("Unexpected in received");
+  });
+
+  it("toContainInOrder reads holes as undefined, in the array and in the items", () => {
+    ensure(holey()).toContainInOrder([1, undefined, 3]);
+    expect(() => ensure([1, 3]).toContainInOrder([1, undefined, 3])).toThrow("is not in the array");
+    ensure([1, 2]).toContainInOrder(new Array(0));
+    expect(() => ensure([1, 2]).toContainInOrder(new Array(1))).toThrow("is not in the array");
+  });
+
+  it("toSatisfyAll and toSatisfyAny visit holes", () => {
+    const seen: unknown[] = [];
+    expect(() =>
+      ensure(holey()).toSatisfyAll((element) => {
+        seen.push(element.value);
+        element.toBeDefined();
+      })
+    ).toThrow("received[1]: undefined");
+    expect(seen).toEqual([1, undefined, 3]);
+    ensure(holey()).toSatisfyAny((element) => element.toBeUndefined());
+    expect(() => ensure(new Array(1)).not.toSatisfyAll(is.anything())).not.toThrow();
+  });
+
+  it("toBeSorted reports a hole as an element that cannot be compared", () => {
+    expect(() => ensure(holey()).toBeSorted()).toThrow("received[1]: undefined is not a number");
+    expect(() => ensure(new Array(2)).toBeSorted()).toThrow("Cannot compare received[0]");
+  });
+
+  it("toHaveUniqueItems sees two holes as repeated", () => {
+    expect(() => ensure(new Array(2)).toHaveUniqueItems()).toThrow("received[1] repeats received[0]");
+    ensure(holey()).toHaveUniqueItems();
+  });
+
+  it("toBeEmpty says a sparse array has items", () => {
+    expect(() => ensure(new Array(2)).toBeEmpty()).toThrow("it has 2 items");
+  });
+});
+
+describe("toBeEmpty on a plain object", () => {
+  it("reads own enumerable keys, whatever its length property says", () => {
+    expect(() => ensure({ length: 0, data: "x" }).toBeEmpty()).toThrow("but it has 2 properties");
+    expect(() => ensure({ length: 0 }).toBeEmpty()).toThrow("but it has 1 property");
+    ensure({ length: 3 }).not.toBeEmpty();
+    ensure({}).toBeEmpty();
+  });
+
+  it("still reads typed arrays, array-likes the platform defines, Maps and Sets by size", () => {
+    ensure(new Uint8Array(0)).toBeEmpty();
+    expect(() => ensure(new Uint8Array(2)).toBeEmpty()).toThrow("it has 2 items");
+    ensure(new Map()).toBeEmpty();
+  });
+});

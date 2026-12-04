@@ -35,7 +35,16 @@ function requireArray<T>(ctx: MatcherContext<T>, matcher: CollectionMatcherName)
       expected: "array",
     });
   }
-  return ctx.value as readonly unknown[];
+  return denseCopy(ctx.value);
+}
+
+/**
+ * The elements of an array with every index visited: a hole in a sparse array is an `undefined`
+ * element, which is what `array[i]` reads. `forEach`, `map` and `flatMap` skip holes, so each
+ * matcher here works on this copy instead.
+ */
+function denseCopy(array: readonly unknown[]): readonly unknown[] {
+  return Array.from(array);
 }
 
 function requireArrayArgument<T>(
@@ -51,7 +60,7 @@ function requireArrayArgument<T>(
       actual: expected,
     });
   }
-  return expected as readonly unknown[];
+  return denseCopy(expected as readonly unknown[]);
 }
 
 const subjectName = <T>(ctx: MatcherContext<T>): string => ctx.label ?? "received";
@@ -280,7 +289,7 @@ function pairItems(
 /** `toContainExactly(items)`: the same items, in any order, with the same duplicates. */
 export function assertToContainExactly<T>(ctx: MatcherContext<T>, expected: readonly unknown[]): void {
   const received = requireArray(ctx, "toContainExactly");
-  requireArrayArgument(ctx, "toContainExactly", expected);
+  expected = requireArrayArgument(ctx, "toContainExactly", expected);
   const { missing, unexpected } = pairItems(received, expected);
 
   const pass = missing.length === 0 && unexpected.length === 0;
@@ -338,7 +347,7 @@ export function assertToContainExactly<T>(ctx: MatcherContext<T>, expected: read
  */
 export function assertToContainInOrder<T>(ctx: MatcherContext<T>, expected: readonly unknown[]): void {
   const received = requireArray(ctx, "toContainInOrder");
-  requireArrayArgument(ctx, "toContainInOrder", expected);
+  expected = requireArrayArgument(ctx, "toContainInOrder", expected);
 
   const found: number[] = [];
   let from = 0;
@@ -660,17 +669,15 @@ function measure(value: unknown): Measure | undefined {
     if (typeof (value as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
       return { size: Array.from(value as Iterable<unknown>).length, unit: "item" };
     }
-    if (typeof (value as { length?: unknown }).length === "number") {
-      return { size: (value as { length: number }).length, unit: "item" };
-    }
     return { size: Object.keys(value).length, unit: "property" };
   }
   return undefined;
 }
 
 /**
- * `toBeEmpty()`: a string with no characters, an array, Map, Set or other iterable with no
- * entries, or an object with no own enumerable properties. Anything else fails, with or
+ * `toBeEmpty()`: a string with no characters, an array, typed array, Map, Set or other iterable
+ * with no entries, or a plain object with no own enumerable properties (its `length`, if it
+ * has one, is just a property). Anything else fails, with or
  * without `.not`.
  */
 export function assertToBeEmpty<T>(ctx: MatcherContext<T>): void {
