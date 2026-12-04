@@ -6,6 +6,7 @@ export {
   ENVIRONMENT_ENV_VAR,
   TAG_FILTER_ENV_VARS,
 } from "./config";
+export { findUnknownConfigKeys, type UnknownConfigKey } from "./unknown-keys";
 export { EnvironmentSelector } from "./environment-selector";
 export {
   ExecutorConfigSchema,
