@@ -219,11 +219,14 @@ Regardless of the runner you pick, `@autometa/cli` keeps the entry point identic
 ```bash
 pnpm autometa run             # respects the feature roots from autometa.config.ts
 pnpm autometa run --watch     # delegates to the native runner when available
-pnpm autometa run --dry-run   # compile scenarios without exercising steps
+pnpm autometa run --dry-run   # resolve every step without running steps or hooks; fails on undefined/ambiguous steps
+pnpm autometa run --tags "@smoke and not @slow"   # run only matching scenarios
 pnpm autometa run --standalone # force the built-in runtime if you want to bypass Jest/Vitest
 ```
 
 Pass `--config path/to/autometa.config.ts` when you maintain per-runner config files; otherwise the CLI grabs the file in your project root.
+
+To choose scenarios by tag or to check that every step is defined before running anything, see [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference.
 
 ## Optional building blocks
 

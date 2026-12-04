@@ -153,6 +153,11 @@ export interface ScopeLifecycleOptions {
   readonly featureLanguage?: string;
   readonly scopeKeywords?: ReadonlyMap<string, string>;
   /**
+   * When true no persistent scope worlds or hooks are materialised (see `dryRun` on
+   * `registerFeaturePlan`).
+   */
+  readonly dryRun?: boolean;
+  /**
    * Tags declared on a scope (Gherkin tags merged with scope metadata tags),
    * keyed by scope id. Used to evaluate tag filters on feature, rule and
    * outline hooks. Tags are inherited down the scope chain.
@@ -207,6 +212,7 @@ export class ScopeLifecycle<World> {
   private readonly hookLogger?: HookLogListener;
   private readonly featureLanguage: string | undefined;
   private readonly scopeKeywords: ReadonlyMap<string, string>;
+  readonly dryRun: boolean;
   private readonly scopeTags: ReadonlyMap<string, readonly string[]>;
 
   constructor(
@@ -220,11 +226,12 @@ export class ScopeLifecycle<World> {
     }
     this.featureLanguage = options.featureLanguage;
     this.scopeKeywords = options.scopeKeywords ?? new Map<string, string>();
+    this.dryRun = options.dryRun ?? false;
     this.scopeTags = options.scopeTags ?? new Map<string, readonly string[]>();
   }
 
   configurePersistentScope(scope: ScopeNode<World>, runtime: ExecutorRuntime): void {
-    if (!this.isPersistentScope(scope)) {
+    if (this.dryRun || !this.isPersistentScope(scope)) {
       return;
     }
 

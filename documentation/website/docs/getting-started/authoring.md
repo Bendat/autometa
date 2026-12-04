@@ -58,13 +58,43 @@ Common commands:
 ```bash
 pnpm autometa run                     # run everything listed under roots.features
 pnpm autometa run "features/**/*.feature"   # limit to specific globs
-pnpm autometa run --dry-run           # compile steps without executing
+pnpm autometa run --dry-run           # resolve steps (reports undefined/ambiguous) without executing
+pnpm autometa run --tags "@smoke"     # run only scenarios matching a tag expression
 pnpm autometa run --watch             # watch mode (Vitest/Jest only)
 pnpm autometa run --standalone        # force the built-in runtime
 ```
 
 Pass `--config autometa.jest.config.ts` (or similar) if you keep multiple executor configs per runner. Otherwise the CLI automatically loads `autometa.config.ts` from the workspace root.
 The CLI also supports `autometa.<name>.config.*` variants and searches upward from the current directory.
+
+### Choose scenarios with tags and check steps with a dry run
+
+Tag your scenarios in Gherkin, then pick which ones run per invocation without touching the config:
+
+```gherkin title="features/orders.feature"
+@orders
+Feature: Ordering coffee
+
+  @smoke
+  Scenario: Order a single espresso
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+
+  @slow
+  Scenario: Order a round for the whole office
+    When I order 12 flat whites
+    Then the order total is 42.00 EUR
+```
+
+```bash
+pnpm autometa run --tags @smoke                    # only "Order a single espresso"
+pnpm autometa run --tags "@orders and not @slow"   # feature tags are inherited by scenarios
+AUTOMETA_TAGS=@smoke pnpm autometa run             # same as --tags, handy in CI
+```
+
+`--tags` replaces `test.tagFilter` from `autometa.config.ts` for that run. Before you run a new or edited feature, `pnpm autometa run --dry-run` checks that every step matches exactly one step definition. It runs no steps or hooks, prints each undefined or ambiguous step with its `file:line` and the closest matching definitions, and exits with code 1 if it finds any.
+
+See [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference for the full syntax, precedence rules and sample output.
 
 ### Using ensure from bindings
 

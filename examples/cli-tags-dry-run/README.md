@@ -1,0 +1,102 @@
+# CLI tag filtering and dry run
+
+A small coffee-bar project that shows how to choose scenarios per run with
+`autometa run --tags` (or the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables)
+and how to check that every step resolves with `autometa run --dry-run`.
+
+The integration tests in [`integration/`](./integration) run the real, built `autometa` CLI
+against this project for each command below and fail if the behaviour changes. Read them as the
+executable version of this page.
+
+## Layout
+
+```
+autometa.config.ts       runner: "vitest", test.tagFilter: "not @wip"
+vitest.config.ts         Vitest + @autometa/vitest-plugins (used when the CLI delegates to Vitest)
+features/
+  orders.feature         @orders feature: Background, @smoke/@slow scenarios, an outline with
+                         @smoke and @seasonal Examples, a @loyalty Rule
+  payments.feature       @payments feature: @smoke and "@slow @cash" scenarios
+  menu-wip.feature       @wip feature with deliberately broken steps (@typo, @unknown-drink,
+                         @ambiguous), excluded by the config filter
+src/
+  step-definitions.ts    runner, world and hooks
+  steps/*.steps.ts       step definitions (tips.steps.ts and legacy-tips.steps.ts overlap on purpose)
+  support/parameter-types.ts   custom {drink} parameter type
+  support/journal.ts     records every handler and hook call when PLAYBOOK_JOURNAL is set
+integration/             the playbook tests (vitest.integration.config.ts)
+```
+
+Every step handler and hook appends a line to the file named by `PLAYBOOK_JOURNAL`. The tests
+read it to see exactly which scenarios ran, and to prove that a dry run ran nothing.
+
+## What this demonstrates
+
+Run the commands from this directory once the workspace is built (`pnpm build` at the root).
+
+### Tag filtering (standalone runtime, `integration/tag-filtering.test.ts`)
+
+Precedence, highest first: `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter`.
+Blank values are ignored.
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm autometa run --standalone` | Config filter `not @wip` applies: the 8 non-WIP scenarios run, 3 are skipped. |
+| `pnpm autometa run --standalone --tags @smoke` | 4 scenarios: tags on a scenario, on an `Examples` block and on a scenario inside a `Rule` all count. |
+| `pnpm autometa run --standalone -t "@orders and not @slow"` | `-t` is the short form; the feature tag is inherited by its scenarios. |
+| `pnpm autometa run --standalone --tags @loyalty` | Both scenarios in the `@loyalty` Rule run. |
+| `pnpm autometa run --standalone --tags "@seasonal or @cash"` | The Holiday sizes example and the cash payment. |
+| `pnpm autometa run --standalone --tags "(@smoke or @loyalty) and not @payments"` | Expressions starting with `(` are accepted (the config schema only allows `@...` / `not @...`). |
+| `pnpm autometa run --standalone --tags @smoke features/payments.feature` | Tags combine with file patterns: only "Pay by card". |
+| `pnpm autometa run --standalone --tags @typo` | The flag replaces `not @wip`, so the WIP scenario runs and fails with "No step definition matched" plus a suggestion. |
+| `pnpm autometa run --standalone --tags "not @wip and not @slow"` | The 6 scenarios that are neither: to keep the config exclusion, repeat it in the expression. |
+| `pnpm autometa run --standalone --tags @smoke --tags @slow` | The last `--tags` wins: the two `@slow` scenarios. |
+| `pnpm autometa run --standalone --tags "@smoke and"` | Invalid expression: exit 1 before any scenario or hook runs. |
+| `CUCUMBER_FILTER_TAGS=@slow pnpm autometa run --standalone` | The two `@slow` scenarios. |
+| `AUTOMETA_TAGS=@payments pnpm autometa run --standalone` | The two `@payments` scenarios. |
+| `AUTOMETA_TAGS=@payments CUCUMBER_FILTER_TAGS=@slow pnpm autometa run --standalone` | `AUTOMETA_TAGS` wins: `@payments`. |
+| `AUTOMETA_TAGS=@payments CUCUMBER_FILTER_TAGS=@slow pnpm autometa run --standalone --tags @loyalty` | `--tags` wins: `@loyalty`. |
+| `AUTOMETA_TAGS="   " CUCUMBER_FILTER_TAGS=@slow pnpm autometa run --standalone` | Blank `AUTOMETA_TAGS` is ignored: `@slow`. |
+| `AUTOMETA_TAGS=@payments pnpm autometa run --standalone --tags "  "` | Blank `--tags` is ignored: `@payments`. |
+
+### Dry run (standalone runtime, `integration/dry-run.test.ts`)
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm autometa run --standalone --dry-run` | Exit 0. Every scenario is reported as pending with "Reason: dry run". No step handler or hook runs. |
+| `pnpm autometa run --standalone --dry-run --tags @slow` | Exit 0. "I order 12 flat whites" resolves through the custom `{drink}` parameter type and the optional `(s)`. |
+| `pnpm autometa run --standalone --dry-run --tags @wip` | Exit 1. Three issues, each with `features/menu-wip.feature:<line>:<column>`: the typo (with "Did you mean: Given the coffee bar is open"), "I order 1 mocha" (not accepted by `{drink}`), and "I leave a 2 EUR tip" (ambiguous between `{int}` and `{float}`, both listed). Still no handler or hook runs. |
+| `pnpm autometa run --standalone --dry-run --tags "@wip and @typo"` | Exit 1, only the typo is reported. |
+| `AUTOMETA_TAGS=@ambiguous pnpm autometa run --standalone --dry-run` | Exit 1, only the ambiguous step is reported. |
+| `pnpm autometa run --standalone --tags @ambiguous` | Not a dry run: exit 0, the first matching tip definition runs once. Ambiguity is only reported by dry runs. |
+
+### Vitest runner (`integration/vitest-runner.test.ts`)
+
+Without `--standalone` the CLI spawns Vitest. It passes `--tags` as `AUTOMETA_TAGS` and
+`--dry-run` as `AUTOMETA_DRY_RUN=1`.
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm autometa run` | The config filter applies inside Vitest: the same 8 scenarios. |
+| `pnpm autometa run --tags @smoke` | The same 4 `@smoke` scenarios as standalone. |
+| `AUTOMETA_TAGS=@payments pnpm autometa run --tags @loyalty` | `--tags` replaces the shell's `AUTOMETA_TAGS`: `@loyalty`. |
+| `CUCUMBER_FILTER_TAGS=@payments pnpm autometa run` | `@payments`. |
+| `pnpm autometa run --dry-run` | Exit 0, no handler or hook runs. |
+| `pnpm autometa run --dry-run --tags @wip` | Exit 1 with the same three diagnostics; ambiguous candidates point at `src/steps/tips.steps.ts` and `src/steps/legacy-tips.steps.ts`. |
+| `AUTOMETA_TAGS=@smoke pnpm vitest run` | Running Vitest yourself: the same 4 `@smoke` scenarios. |
+| `AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run` | A dry run without the CLI: exit 1 with the same diagnostics. |
+
+## Running the playbook
+
+```bash
+pnpm turbo run build --filter=@autometa/examples-cli-tags-dry-run^...
+pnpm --filter @autometa/examples-cli-tags-dry-run test:integration
+```
+
+CI runs it in the "Integration tests" job (`pnpm run integrate`).
+
+## Known limitation
+
+In the standalone runtime the ambiguous-step candidates list the right expressions, but their
+`(file:line)` points at the framework's registration code instead of the step file, because
+standalone runs load a compiled bundle of the steps. Under Vitest the step file is shown.

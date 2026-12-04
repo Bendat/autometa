@@ -26,6 +26,7 @@ import type {
   ScenarioNode,
   ScenarioOutlineExample,
   ScenarioOutlineNode,
+  StepResolutionIssue,
   TestPlan,
 } from "../types";
 import {
@@ -238,6 +239,11 @@ export class TestPlanBuilder<World> {
       gherkin: gherkinScenario,
       gherkinSteps,
       steps: resolvedSteps,
+      analyzeSteps: () =>
+        this.analyzeStepResolution(summary, gherkinSteps, {
+          scenario: gherkinScenario.name,
+          ...(ruleNode ? { rule: ruleNode.name } : {}),
+        }),
       ancestors: summary.ancestors,
       ...(ruleNode ? { rule: ruleNode } : {}),
       ...(summary.scenario.timeout !== undefined ? { timeout: summary.scenario.timeout } : {}),
@@ -399,6 +405,12 @@ export class TestPlanBuilder<World> {
           gherkin: compiled,
           gherkinSteps,
           steps: resolvedSteps,
+          analyzeSteps: () =>
+            this.analyzeStepResolution(summary, gherkinSteps, {
+              scenario: compiled.name,
+              outline: outline.name,
+              ...(ruleNode ? { rule: ruleNode.name } : {}),
+            }),
           ancestors: summary.ancestors,
           exampleGroup: group,
           exampleIndex: compiled.exampleIndex,
@@ -545,21 +557,99 @@ export class TestPlanBuilder<World> {
     return ordered;
   }
 
-  private findMatchingStepDefinition(
+  /**
+   * Resolves every step against all visible definitions (without early exit) and reports
+   * undefined and ambiguous steps. No handlers are invoked.
+   */
+  private analyzeStepResolution(
+    summary: ScenarioSummary<World>,
+    gherkinSteps: readonly SimpleStep[],
+    context: StepResolutionContext
+  ): StepResolutionIssue[] {
+    const issues: StepResolutionIssue[] = [];
+    const matchers = new Map<StepDefinition<World>, StepMatcher>();
+
+    gherkinSteps.forEach((step, index) => {
+      const keyword = (step.keyword ?? "").trim();
+      const location = {
+        ...(step.location?.line !== undefined ? { line: step.location.line } : {}),
+        ...(step.location?.column !== undefined ? { column: step.location.column } : {}),
+      };
+      const base = {
+        index,
+        ...(keyword.length > 0 ? { keyword } : {}),
+        text: step.text,
+        ...location,
+      };
+
+      const matches = this.findStepDefinitionCandidates(step, summary.steps).filter(
+        (definition) => this.matchesStepExpression(definition, step.text, matchers)
+      );
+
+      if (matches.length === 1) {
+        return;
+      }
+
+      if (matches.length === 0) {
+        issues.push({
+          ...base,
+          kind: "undefined",
+          message: this.buildMissingStepDefinitionMessage(context, step, summary.steps),
+          suggestions: this.resolveClosestStepDefinitionSuggestions(step, summary.steps),
+          candidates: [],
+        });
+        return;
+      }
+
+      const candidates = matches.map((definition) => {
+        const source = definition.source;
+        const where = source?.file
+          ? ` (${source.file}${source.line !== undefined ? `:${source.line}` : ""})`
+          : "";
+        return `${this.describeStepDefinition(definition)}${where}`;
+      });
+      issues.push({
+        ...base,
+        kind: "ambiguous",
+        message: [
+          "Ambiguous step, multiple definitions matched:",
+          "",
+          `'${keyword.length > 0 ? `${keyword} ` : ""}${step.text}'`,
+          "",
+          this.buildMissingStepContextLine(context),
+          "",
+          ...candidates.map((candidate) => `  - ${candidate}`),
+        ].join("\n"),
+        suggestions: { sameType: [], differentType: [] },
+        candidates,
+      });
+    });
+
+    return issues;
+  }
+
+  private findStepDefinitionCandidates(
     step: SimpleStep,
-    definitions: readonly StepDefinition<World>[],
-    matchers: Map<StepDefinition<World>, StepMatcher>
-  ): StepDefinition<World> | undefined {
+    definitions: readonly StepDefinition<World>[]
+  ): StepDefinition<World>[] {
     const rawKeyword = normalizeKeyword(step.keyword ?? "");
     const wildcard = isFlexibleKeyword(rawKeyword);
     const keyword = wildcard ? undefined : normalizeGherkinStepKeyword(rawKeyword);
 
-    const candidates = definitions.filter((definition) => {
+    return definitions.filter((definition) => {
       if (wildcard) {
         return true;
       }
       return keyword ? definition.keyword === keyword : false;
     });
+  }
+
+  private findMatchingStepDefinition(
+    step: SimpleStep,
+    definitions: readonly StepDefinition<World>[],
+    matchers: Map<StepDefinition<World>, StepMatcher>
+  ): StepDefinition<World> | undefined {
+    const candidates = this.findStepDefinitionCandidates(step, definitions);
 
     for (const definition of candidates) {
       if (this.matchesStepExpression(definition, step.text, matchers)) {
