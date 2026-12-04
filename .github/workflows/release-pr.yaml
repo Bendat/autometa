@@ -161,8 +161,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build packages
         run: pnpm build
+      # `changeset tag` creates annotated tags, which need a committer identity.
+      - name: Configure git identity for release tags
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Publish with Changesets
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
         run: pnpm release:publish
+      # Push the `<name>@<version>` tags for whatever was published, even when a
+      # later package failed, so tags always match what is on npm.
+      - name: Push release tags
+        if: ${{ !cancelled() }}
+        run: git push origin --tags
