@@ -191,7 +191,8 @@ Unknown group "billing" in -g. Available groups: admin-api, public-api.
 **Triggered by.**
 
 ```ts
-const model = resolveProject({ config, features, selection: { groups: ["billing"] } });
+// `input` is the ProjectInput built from your config, features and step files.
+const model = resolveProject(input, { groups: ["billing"] });
 model.diagnostics; // [{ code: "AM1201", severity: "error", ... }]
 ```
 
@@ -214,7 +215,7 @@ Unknown module "orders" in -m. Available modules: admin-api/users, admin-api/rol
 **Triggered by.**
 
 ```ts
-resolveProject({ config, features, selection: { modules: ["orders"] } });
+resolveProject(input, { modules: ["orders"] });
 ```
 
 **Fix.** Use `<group>/<module>` or `<group>:<module>`, or an unambiguous suffix of a declared module.
@@ -236,7 +237,7 @@ Module filter "users" is ambiguous. Candidates: admin-api/users, public-api/user
 **Triggered by.**
 
 ```ts
-resolveProject({ config, features, selection: { modules: ["users"] } }); // two groups declare "users"
+resolveProject(input, { modules: ["users"] }); // two groups declare "users"
 ```
 
 **Fix.** Qualify the module: `-m admin-api/users` or `-m admin-api:users`.
@@ -258,11 +259,7 @@ The path "features/public" is entirely outside the selected groups and modules, 
 **Triggered by.**
 
 ```ts
-resolveProject({
-  config,
-  features,
-  selection: { groups: ["admin-api"], paths: ["features/public"] },
-});
+resolveProject(input, { groups: ["admin-api"], paths: ["features/public"] });
 ```
 
 **Fix.** Drop the path, or widen the group or module selection to include it.
@@ -284,7 +281,7 @@ The selection matches no scenarios.
 **Triggered by.**
 
 ```ts
-resolveProject({ config, features, selection: { tags: "@does-not-exist" } });
+resolveProject(input, { tags: "@does-not-exist" });
 ```
 
 **Fix.** Check the tag expression, group, module and path spelling against what the project declares.
@@ -432,16 +429,18 @@ Scenario: Checkout
 **Message.**
 
 ```text
-Timeout "30sec" of scenario "Checkout" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
+Timeout "30sec" of the scenario is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
 ```
 
 **Triggered by.**
 
 ```ts
-export default defineConfig({
-  default: { runner: "vitest", executor: { timeout: "30sec" } },
-});
+import { parseDurationString } from "@autometa/executor";
+
+parseDurationString("30sec"); // throws InvalidDurationError
 ```
+
+The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
 
 **Fix.** Use a unit the grammar accepts: `ms`, `s`, `m` or `h`, for example `"30s"`.
 
@@ -462,7 +461,11 @@ export default defineConfig({
 **Triggered by.**
 
 ```ts
-registerTestListener({ onScenarioCompleted() { throw new Error("boom"); } });
+registerTestListener({
+  onScenarioCompleted() {
+    throw new Error("boom");
+  },
+});
 ```
 
 **Fix.** Fix the listener. To make its errors fail the run, register it with `{ strict: true }`. Give it a `name` to identify it in the warning.
@@ -503,7 +506,7 @@ DTO default decorators cannot decorate static field "count". Builders only set p
 
 ```ts
 class Customer {
-  @DefaultValue(0) static count: number; // static
+  @DefaultValueDecorators.value(0) static count: number; // static
 }
 ```
 
