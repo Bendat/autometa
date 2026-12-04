@@ -43,7 +43,12 @@ function listPublishablePackages(cwd) {
     if (!existsSync(manifestPath)) continue;
     const pkg = JSON.parse(readFileSync(manifestPath, "utf8"));
     if (pkg.private || !pkg.name || !pkg.version) continue;
-    found.push({ name: pkg.name, version: pkg.version, dir: resolve(packagesDir, dir) });
+    found.push({
+      name: pkg.name,
+      version: pkg.version,
+      dir: resolve(packagesDir, dir),
+      repositoryUrl: typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url,
+    });
   }
   return found;
 }
@@ -74,8 +79,48 @@ function run(command, args, options = {}) {
   return result.status ?? 1;
 }
 
+/** Reduces a repository URL to `host/owner/name` so equivalent forms compare equal. */
+function normaliseRepositoryUrl(url) {
+  return String(url)
+    .trim()
+    .replace(/^git\+/, "")
+    .replace(/^(https?|ssh|git):\/\//, "")
+    .replace(/^git@([^:]+):/, "$1/")
+    .replace(/^[^@/]+@/, "")
+    .replace(/\.git$/, "")
+    .replace(/\/$/, "")
+    .toLowerCase();
+}
+
+/**
+ * npm rejects a provenance publish (E422) unless package.json's repository.url
+ * matches the repository that built it. Check every package before publishing
+ * anything, so a missing field fails the run up front instead of package by
+ * package after some have already been published.
+ */
+function checkProvenanceMetadata(packages) {
+  const provenance = /^(true|1)$/i.test(process.env.NPM_CONFIG_PROVENANCE ?? "");
+  const repository = process.env.GITHUB_REPOSITORY;
+  if (!provenance || !repository) return [];
+  const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
+  const expected = normaliseRepositoryUrl(`${server}/${repository}`);
+  return packages
+    .filter((pkg) => !pkg.repositoryUrl || normaliseRepositoryUrl(pkg.repositoryUrl) !== expected)
+    .map(
+      (pkg) =>
+        `${pkg.name}: repository.url is ${JSON.stringify(pkg.repositoryUrl ?? "")}, ` +
+        `expected ${server}/${repository} (required for npm provenance)`
+    );
+}
+
 function publishPrerelease(preTag) {
   const packages = listPublishablePackages(root);
+  const problems = checkProvenanceMetadata(packages);
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`::error::${problem}`);
+    console.error("Nothing was published.");
+    return 1;
+  }
   const published = [];
   const failed = [];
 
@@ -120,8 +165,12 @@ function publishPrerelease(preTag) {
     // Creates `<name>@<version>` git tags for everything just published.
     const tagStatus = run("pnpm", ["changeset", "tag"]);
     if (tagStatus !== 0) failed.push({ name: "changeset tag", version: "" });
-  } else {
+  } else if (failed.length === 0) {
     console.log("No unpublished package versions found.");
+  }
+
+  if (failed.length > 0) {
+    console.error(`::error::Failed to publish: ${failed.map((pkg) => pkg.name).join(", ")}`);
   }
 
   return failed.length === 0 ? 0 : 1;

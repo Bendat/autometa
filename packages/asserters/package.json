@@ -2,6 +2,11 @@
   "name": "@autometa/asserters",
   "version": "1.0.0-rc.2",
   "description": "Type-safe assertion utilities for Autometa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/asserters"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

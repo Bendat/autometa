@@ -2,6 +2,11 @@
   "name": "@autometa/bind-decorator",
   "version": "1.0.0-rc.1",
   "description": "Decorators that bind or freeze class methods for Autometa consumers.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/bind-decorator"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

@@ -2,6 +2,11 @@
   "name": "@autometa/cli",
   "version": "1.0.0-rc.8",
   "description": "Command-line runner for Autometa features",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/cli"
+  },
   "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

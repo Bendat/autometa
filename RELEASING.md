@@ -10,6 +10,34 @@ Packages are versioned with [changesets](https://github.com/changesets/changeset
 The repository is currently in changesets pre mode (`.changeset/pre.json`) with the `rc` tag, so releases are
 `x.y.z-rc.N` prereleases and are meant to be installed via the `rc` dist-tag.
 
+## Provenance and package metadata
+
+Publishing runs with npm provenance (`NPM_CONFIG_PROVENANCE: true`), so each published version links to the
+workflow run and commit that built it. npm only accepts a provenance publish when the package's
+`repository.url` matches this repository; otherwise it rejects the publish with `E422 ... Failed to validate
+repository information`. Every published package therefore declares:
+
+```json
+"repository": {
+  "type": "git",
+  "url": "git+https://github.com/Bendat/autometa.git",
+  "directory": "packages/<folder>"
+}
+```
+
+Give a new package the same field, with its own folder in `directory`. The publish script
+([`scripts/changeset-publish-ci.mjs`](scripts/changeset-publish-ci.mjs)) checks every package before
+publishing anything and fails the run, with nothing published, if one is missing or points elsewhere.
+
+After publishing, the workflow pushes a `<name>@<version>` git tag for each version that reached npm.
+
+## Retrying a failed publish
+
+The publish job runs when a push to `main` changes a package's `package.json` or `CHANGELOG.md` and no
+changesets are pending. Versions that are already on npm are skipped, so a publish that failed part-way is
+retried by merging the fix to `main` **without a changeset**: the fix touches `package.json`, and the job
+publishes whatever is still missing. A manual run of the workflow updates the release PR but never publishes.
+
 ## Repairing npm dist-tags
 
 If a dist-tag ends up pointing at the wrong version (for example `rc` lagging behind the newest
