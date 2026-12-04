@@ -307,6 +307,7 @@ Hook tags only decide whether a hook runs. Which scenarios run is decided separa
 | One `After*` hook | That hook's error, as thrown. |
 | Several `After*` hooks in the same phase | `Error: Multiple errors occurred while running teardown hooks`, with the individual errors as an array on its `cause`. |
 | A step (or `Before*` hook) **and** teardown (`AfterScenario` hooks or world disposal) | `Error: Multiple errors occurred during scenario execution`, with `cause` holding the step error first, then the teardown error (itself a combined error if several After hooks failed). |
+| A step handler **and** an `AfterStep` hook for that same step | The handler's error is the primary failure. The message holds both: the handler's message, then `The after-step hook also failed: <hook message>`. The step's `cause` is an array: the handler's error first, then the hook's. The hook's error no longer replaces the handler's. When the handler passes, the hook's error is reported as it is. |
 | `AfterRule` / `AfterFeature` hooks | Reported against the rule or feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed. |
 
 Every individual hook failure is also emitted as an `error` event with `phase: "hook"` while the hooks run, so a
