@@ -149,3 +149,45 @@ describe("toBeSameDay", () => {
     expect(() => ensure(noon).toBeSameDay(noon, "Mars/Olympus")).toThrow("Expected the time zone to be an IANA name");
   });
 });
+
+describe("impossible calendar dates", () => {
+  it.each([
+    "2026-02-30",
+    "2026-02-29",
+    "2026-04-31",
+    "2026-13-01",
+    "2026-00-10",
+    "2026-01-00",
+    "2026-01-32",
+    "2026-01-01T24:00:00Z",
+    "2026-01-01T12:60:00Z",
+    "2026-01-01T12:00:60Z",
+    "2026-01-01T25:00",
+    "2026-01-01T12:00:00+24:00",
+    "2026-01-01T12:00:00+05:60",
+  ])("%s is not a date, as received or as expected", (text) => {
+    expect(() => ensure(text).toBeWithin("2026-03-02", { ms: 0 })).toThrow(
+      "Expected the received value to be a Date, an ISO 8601 string or epoch milliseconds, but it is not a real date"
+    );
+    expect(() => ensure("2026-03-02").toBeBefore(text)).toThrow("Expected the expected date to be");
+    expect(() => ensure(text).not.toBeAfter("2026-03-02")).toThrow("it is not a real date");
+  });
+
+  it("does not let 2026-02-30 stand in for March", () => {
+    expect(() => ensure("2026-02-30").toBeWithin("2026-03-02", { ms: 0 })).toThrow();
+  });
+
+  it("accepts the real edges: leap days, 30 and 31 day months, end of day", () => {
+    ensure("2028-02-29").toBeBefore("2028-03-01");
+    ensure("2000-02-29").toBeBefore("2000-03-01");
+    ensure("2026-04-30").toBeBefore("2026-05-01");
+    ensure("2026-12-31T23:59:59.999Z").toBeBefore("2027-01-01");
+    ensure("2026-01-01T00:00:00+14:00").toBeBefore("2026-01-01");
+    ensure("2026-01-01T12:00:00,5Z").toBeAfter("2026-01-01T12:00:00Z");
+  });
+
+  it("rejects a leap day in a year that has none", () => {
+    expect(() => ensure("1900-02-29").toBeBefore("2026-01-01")).toThrow("not a real date");
+    expect(() => ensure("2100-02-29").toBeBefore("2200-01-01")).toThrow("not a real date");
+  });
+});

@@ -29,7 +29,35 @@ export type DateTolerance =
   | { readonly minutes: number; readonly ms?: never; readonly seconds?: never };
 
 const ISO_8601 =
-  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?(?:Z|[+-](\d{2})(?::?(\d{2}))?)?)?$/;
+
+const isLeapYear = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+
+const daysInMonth = (year: number, month: number): number =>
+  month === 2 ? (isLeapYear(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+
+/**
+ * Whether the numbers in an ISO 8601 string name a real moment. `Date.parse` rolls a day that
+ * does not exist into the next month (`2026-02-30` is 2 March), so the ranges are checked here:
+ * month 1 to 12, a day the month has (leap years included), hour 0 to 23, minute and second 0 to
+ * 59, and a UTC offset of at most 23:59.
+ */
+function isRealDate(parts: RegExpExecArray): boolean {
+  const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = parts
+    .slice(1)
+    .map((part) => (part === undefined ? undefined : Number(part)));
+  const within = (value: number | undefined, max: number, min = 0): boolean =>
+    value === undefined || (value >= min && value <= max);
+  return (
+    within(month, 12, 1) &&
+    within(day, daysInMonth(year as number, month as number), 1) &&
+    within(hour, 23) &&
+    within(minute, 59) &&
+    within(second, 59) &&
+    within(offsetHour, 23) &&
+    within(offsetMinute, 59)
+  );
+}
 
 type Instant = { readonly ok: true; readonly ms: number } | { readonly ok: false; readonly why: string };
 
@@ -44,9 +72,13 @@ function toInstant(candidate: unknown): Instant {
       : { ok: false, why: "it is not a usable number of milliseconds" };
   }
   if (typeof candidate === "string") {
-    const ms = ISO_8601.test(candidate) ? Date.parse(candidate.replace(",", ".")) : Number.NaN;
+    const parts = ISO_8601.exec(candidate);
+    if (parts === null) {
+      return { ok: false, why: "it is not an ISO 8601 date string such as 2026-01-31T10:00:00Z" };
+    }
+    const ms = isRealDate(parts) ? Date.parse(candidate.replace(",", ".")) : Number.NaN;
     return Number.isNaN(ms)
-      ? { ok: false, why: "it is not an ISO 8601 date string such as 2026-01-31T10:00:00Z" }
+      ? { ok: false, why: "it is not a real date (the day, month, hour, minute or second is out of range)" }
       : { ok: true, ms };
   }
   return { ok: false, why: "it is not a Date, an ISO 8601 string or epoch milliseconds" };
