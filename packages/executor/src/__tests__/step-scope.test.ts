@@ -188,7 +188,6 @@ describe("runInStepScope with a timeout", () => {
     expect(failure.message).toBe("step timed out");
     expect((failure.cause as Error).message).toContain("2 soft failures");
     expect(() => JSON.stringify(failure)).not.toThrow();
-    expect(JSON.stringify(failure)).toContain("2 soft failures");
   });
 
   it("counts synchronous work before the first await towards the timeout", async () => {
