@@ -63,6 +63,10 @@ interface ScenarioState {
   expectedStatusSequence?: string[];
   simulatedEvents?: Array<{ event: string; data: unknown }>;
   lastPickupCode?: string;
+  /** features/tables/data-tables.feature: an order read from a vertical table. */
+  playbookOrder?: { readonly drink: string; readonly size: string; readonly shots: number };
+  /** features/tables/data-tables.feature: the queue the table matchers compare with. */
+  playbookQueue?: Array<{ ticket: string; drink: string; size: string; shots: number }>;
 }
 
 export type StepLifecycleStatus = "passed" | "failed" | "skipped";
