@@ -8,7 +8,12 @@ import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
-import { ProjectError, formatDiagnostic, resolveProjectRoot } from "@autometa/project";
+import {
+  ProjectError,
+  checkUnknownKeys,
+  formatDiagnostic,
+  resolveProjectRoot,
+} from "@autometa/project";
 import { orderByRankThenRegistration } from "@autometa/scopes";
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
@@ -36,10 +41,16 @@ export interface RunCommandOptions {
    */
   readonly cacheDir?: string;
   /**
-   * Explicit path to the Autometa config file. If omitted, the CLI will search upward
-   * from the current working directory for autometa.config.* or autometa.<name>.config.* files.
+   * Explicit path to the Autometa config file (`-c/--config`), relative to the working folder.
+   * If omitted, `AUTOMETA_CONFIG` is used, then the CLI searches upward from the working folder
+   * for autometa.config.* or autometa.<name>.config.* files.
    */
   readonly configPath?: string;
+  /**
+   * Treat every unknown config key as an error (`--strict`). Without it, only a key that looks
+   * like a misspelling of a known key is an error and other unknown keys are warnings (AM1004).
+   */
+  readonly strict?: boolean;
   readonly patterns?: readonly string[];
   /**
    * Extra args to pass directly to the detected native runner.
@@ -463,6 +474,10 @@ export function registerRunCommand(program: Command): Command {
     .option("--watch", "Run in watch mode (vitest/jest only)")
     .option("--verbose", "Show detailed output including runner detection")
     .option("--standalone", "Force standalone runtime instead of native runner")
+    .option(
+      "--strict",
+      "Treat every unknown config key as an error (AM1004); without it only likely misspellings are errors"
+    )
     .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
     .option("-e, --environment <environment>", "Select config environment")
     .option(
@@ -488,6 +503,7 @@ export function registerRunCommand(program: Command): Command {
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
+        strict?: boolean;
         module?: string[];
         group?: string[];
         environment?: string;
@@ -515,6 +531,7 @@ export function registerRunCommand(program: Command): Command {
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
+          ...(flags?.strict ? { strict: true } : {}),
           ...(typeof flags?.environment === "string" && flags.environment.trim().length > 0
             ? { environment: flags.environment }
             : {}),
@@ -722,7 +739,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const cwd = options.cwd ?? process.cwd();
   const cacheDir = options.cacheDir ?? await resolveCliCacheDir(cwd);
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
-  const { resolved, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {
+  const { resolved, config, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {
     cacheDir,
     ...(typeof options.configPath === "string" && options.configPath.trim().length > 0
       ? { configPath: options.configPath }
@@ -735,6 +752,23 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     ...(options.tags ? { tags: options.tags } : {}),
   });
   const executorConfig = resolved.config;
+
+  // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
+  // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
+  const keyFindings = checkUnknownKeys(config, {
+    strict: options.strict === true,
+    configPath: loadedConfigPath,
+  });
+  for (const finding of keyFindings) {
+    if (finding.severity === "warning") {
+      // eslint-disable-next-line no-console -- CLI warning
+      console.warn(formatDiagnostic(finding));
+    }
+  }
+  const keyErrors = keyFindings.filter((finding) => finding.severity === "error");
+  if (keyErrors.length > 0) {
+    throw new ProjectError(keyErrors);
+  }
 
   // The project root is the config file's folder. The config's relative paths (roots, group roots,
   // globs) resolve against it; the working folder only decides where config discovery starts and

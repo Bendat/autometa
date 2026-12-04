@@ -1,3 +1,4 @@
+import { defineConfig } from "@autometa/config";
 import { ProjectError } from "@autometa/project";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +43,26 @@ describe("autometa run exit codes", () => {
     await run("-c", "nope.ts");
     expect(process.exitCode).toBe(2);
     expect(errors).toEqual(["AM1001 error: Config file not found at \"/x/nope.ts\"."]);
+  });
+
+  it("exits 2 for an unknown config key under --strict", async () => {
+    const config = defineConfig({
+      default: {
+        runner: "vitest",
+        roots: { features: ["features"], steps: ["steps"] },
+        experimental: true,
+      },
+    } as never);
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: "/x/autometa.config.ts",
+      config,
+      resolved: { environment: "default", config: config.resolve().config },
+    });
+    await run("--strict");
+    expect(process.exitCode).toBe(2);
+    expect(errors).toEqual([
+      'AM1004 error: Unknown config key "default.experimental" (--strict makes unknown keys errors).',
+    ]);
   });
 
   it("exits 1 and prints the stack for any other error", async () => {
