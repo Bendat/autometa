@@ -123,6 +123,8 @@ function createPlaywrightRuntime(): ExecutorRuntime {
     test: testFn,
     // Playwright loads every spec file in its runner process and again in each worker that
     // runs one of its tests. Report a feature where nothing runs from the runner process only.
+    // TEST_WORKER_INDEX is set by Playwright in worker processes at run time; it is not a build input.
+    // eslint-disable-next-line turbo/no-undeclared-env-vars
     reportsSkippedFeatures: () => process.env.TEST_WORKER_INDEX === undefined,
     beforeAll: (handler, timeout) => {
       test.beforeAll(async () => {
