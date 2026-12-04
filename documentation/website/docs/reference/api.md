@@ -190,7 +190,7 @@ const user = userBuilder.create().name("Alice").build();
 
 ### `DtoBuilder.forClass(constructor, options)`
 
-Creates a builder factory for a class. It respects `@Builder` decorators on the class.
+Creates a builder factory for a class. It respects the `@DTO.*` / `@Property` field decorators on the class (standard decorators, or legacy ones with `experimentalDecorators`) and any `defaults` passed in `options`. See [Property Decorators](./dto-builder.md#property-decorators).
 
 - **constructor**: The class constructor.
 - **options**: Same as `forInterface`.

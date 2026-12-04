@@ -57,6 +57,38 @@ const userBuilder = DtoBuilder.forClass(User, {
 
 The package exports decorators for defining default values declaratively on class properties. These integrate automatically with `DtoBuilder.forClass()`.
 
+The decorators are **standard (TC39) decorators**, the form TypeScript 5 uses when `experimentalDecorators` is off.
+They need no `experimentalDecorators`, no `emitDecoratorMetadata` and no `reflect-metadata`.
+
+### Setup
+
+Standard decorators work with `tsc` (TypeScript 5.2 or newer, for decorator metadata) and with esbuild 0.21 or
+newer, which means Vitest 2 or newer (Vite 5.3+). Older Vitest versions bundle an esbuild that compiles every
+decorator as a legacy one. The only `tsconfig.json` requirement is that
+`experimentalDecorators` is **off** (its default):
+
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": false
+  }
+}
+```
+
+Class decorators and method decorators from other libraries must be standard decorators too, because one
+compilation uses either standard or legacy decorators, never both. This is why the upcoming class-based step
+definitions use the same form.
+
+Decorated defaults are stored in the class's decorator metadata (`Symbol.metadata`). Node does not define that
+symbol yet, so importing `@autometa/dto-builder` defines it (as `Symbol.for("Symbol.metadata")`, the symbol esbuild
+falls back to). An existing native or polyfilled `Symbol.metadata` is left alone.
+
+:::note Legacy decorators still work
+If your project still compiles with `experimentalDecorators: true`, the same decorators keep working unchanged. They
+detect how the compiler calls them. See [Migrating from legacy decorators](#migrating-from-legacy-decorators).
+:::
+
 ### Available Decorators
 
 Import decorators from the package:
@@ -221,6 +253,104 @@ const factory = DtoBuilder.forClass(User, {
 const user = await factory.default();
 user.name; // "override"
 ```
+
+### Fields that cannot be decorated
+
+Standard decorators apply to public instance fields. Decorating a `static` field, a `#private` field, a method or an
+accessor throws a `TypeError` when the class is defined, naming the member, rather than silently doing nothing.
+
+### Without decorators
+
+Decorators are optional. `forClass` takes the same defaults as plain options, so a class can be built with defaults
+and no decorator syntax at all. Use this where decorators are not enabled, such as code that runs under Node's
+built-in type stripping.
+
+```ts
+class Order {
+  id = "";
+  quantity = 0;
+  notes: string[] = [];
+  createdAt?: Date;
+}
+
+const orders = DtoBuilder.forClass(Order, {
+  defaults: {
+    id: () => crypto.randomUUID(),
+    quantity: 1,
+    notes: () => [],
+    createdAt: () => new Date(),
+  },
+});
+
+const order = orders.create().quantity(3).buildSync();
+order instanceof Order; // true
+```
+
+Both forms feed the same pipeline, so you can mix them: decorators declare the defaults that always apply, and
+`forClass(Order, { defaults })` or `.extend({ defaults })` override them per builder.
+
+### Migrating from legacy decorators
+
+Nothing in your classes has to change. The decorator names and arguments are the same. What changes is the compiler
+setting, and only if you want to adopt standard decorators:
+
+| | Legacy | Standard |
+| --- | --- | --- |
+| `tsconfig.json` | `"experimentalDecorators": true` | `"experimentalDecorators": false` (default) |
+| Needs `reflect-metadata` | Not for dto-builder | No |
+| Needs `emitDecoratorMetadata` | Not for dto-builder | No |
+| TypeScript | any 4.x or 5.x | 5.2 or newer |
+| Decorator call | `(prototype, key)` | `(undefined, context)` |
+| Parameter decorators | Available | Do not exist |
+
+Before (legacy, `experimentalDecorators: true`):
+
+```ts title="tsconfig.json"
+{ "compilerOptions": { "experimentalDecorators": true, "emitDecoratorMetadata": true } }
+```
+
+```ts
+import { DTO, DtoBuilder } from "@autometa/dto-builder";
+
+class Address {
+  @DTO.value("Main St")
+  street = "";
+}
+
+class Customer {
+  @DTO.value("anonymous")
+  name = "";
+
+  @DTO.dto(Address)
+  address = new Address();
+}
+
+const customer = DtoBuilder.forClass(Customer).defaultSync();
+```
+
+After (standard, `experimentalDecorators` removed or `false`): the class source is identical.
+
+```ts title="tsconfig.json"
+{ "compilerOptions": { "target": "ES2022" } }
+```
+
+```ts
+// Same Address and Customer classes, same DtoBuilder.forClass(Customer).defaultSync() call,
+// same result: { name: "anonymous", address: { street: "Main St" } }
+```
+
+Steps to migrate a project:
+
+1. Move to TypeScript 5.2+ (or an esbuild/SWC that supports standard decorators).
+2. Remove `experimentalDecorators` and `emitDecoratorMetadata` from `tsconfig.json`.
+3. Replace every other legacy-only decorator in the project. Libraries built on parameter decorators or
+   `reflect-metadata` (for example NestJS-style dependency injection, TypeORM or class-validator's decorators) need
+   a standard-decorator version of their own, or they must stay in a separate compilation.
+4. If a class uses a decorator that cannot be moved yet, keep `experimentalDecorators: true` and stay on the legacy
+   form. dto-builder works either way.
+
+Mixing within one hierarchy is also allowed at the dto-builder level (a standard-decorated base class with a
+legacy-decorated subclass), but a single compilation produces only one of the two forms.
 
 ## Fluent API
 
