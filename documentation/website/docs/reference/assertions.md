@@ -383,6 +383,34 @@ Notes:
 - If your value is already typed (e.g. `InventoryRow[]`), `ensure(items).toBeInstanceOf(Array)` preserves that typing (it won’t collapse element types to `unknown`).
 - The `EnsureChain` passed to `each(...)` callbacks is the base chain (plugin facets live on the `ensure.<facet>` surface, not on per-element chains).
 
+### Table matchers
+
+`toMatchTable`, `toMatchTableInAnyOrder` and `toContainTableRows` compare an array of objects with the table a step
+received (or with rows built in code). Only the table's columns are compared, and a failure prints the rows as a
+`-` / `+` table, then each wrong cell by path.
+
+```ts
+ensure(orders, { label: "orders" }).toMatchTable(world.runtime.requireDataTable());        // exactly these rows, in order
+ensure(orders).toMatchTableInAnyOrder(world.runtime.requireDataTable());                     // exactly these rows, any order
+ensure(orders).toContainTableRows(world.runtime.requireDataTable());                         // these rows appear; extras are fine
+
+// Rows built in code compare by value, so a cell may be a matcher value.
+ensure(orders).toMatchTable([{ drink: "Latte", ticket: is.stringMatching(/^TCK-\d+$/) }]);
+```
+
+```text
+      | drink      | size | shots |
+      | Flat White | M    | 2     |
+    - | Latte      | L    | 1     |      table row 2
+    + | Latte      | L    | 3     |      orders[1]
+
+  orders[1].shots: expected 1, received 3
+```
+
+A feature table's cells are text (the number `2` matches the cell `"2"`), and the subject must be an array. How headers
+match fields, the closest-row hint, and the failure output of all three matchers are in
+[Data tables](./data-tables.md#comparing-a-table-with-real-data-the-table-matchers).
+
 ## Matcher Values (`is.*`)
 
 Some fields change on every run: ids, tickets, timestamps, totals with rounding. A matcher value stands in for the
