@@ -1,8 +1,10 @@
 # @autometa/project
 
-Finds an Autometa project's config file and says where the project root is. The CLI, the Vitest
-plugin, the Jest transformer and the Playwright loader all use it, so they agree on which config
-a run uses and where its relative paths point.
+Finds an Autometa project's config file and says where the project root is, and (in `@autometa/project/pure`)
+decides which node of the project each feature runs on, which steps it can see and what a selection
+leaves in. The CLI, the Vitest plugin, the Jest transformer and the Playwright loader use the
+discovery half, so they agree on which config a run uses and where its relative paths point. The CLI's
+standalone runtime uses the pure half.
 
 ```bash
 pnpm add @autometa/project
@@ -51,6 +53,12 @@ Findings carry an `AM` code (`ProjectDiagnostic`). Errors are thrown as `Project
 | `AM1001` | error | No config found, or the file named by `-c` / `AUTOMETA_CONFIG` is missing. |
 | `AM1004` | error or warning | A key in `defineConfig` that the schema does not know. |
 | `AM1006` | warning | Temporary: a config path now resolves against the config's folder, not the working folder. Printed by the CLI. |
+| `AM1201` | error | A group named in the selection (`-g`) is not declared. |
+| `AM1202` | error | A module named in the selection (`-m`) is not declared. |
+| `AM1203` | error | A module suffix matches more than one module. |
+| `AM1204` | warning | An explicit path is entirely outside the selected groups and modules. |
+| `AM1205` | warning | The selection matches no scenarios. |
+| `AM2108` | error or warning | A feature cannot be placed on the node its directory or `@scope` tag names. |
 
 ## Unknown config keys
 
@@ -72,3 +80,72 @@ const findings = checkUnknownKeys(config, { strict: false, configPath: "/repo/au
 - With `strict: true` (the CLI's `--strict`) every unknown key is an error.
 
 `suggestKey(key, known)` exposes the matching rule on its own.
+
+## The pure core: `@autometa/project/pure`
+
+The scope rules with no file-system access and no Node-only import. Give it the config's scope settings,
+the features and the registered steps (paths relative to the project root, forward slashes) and it gives
+back plain data.
+
+```ts
+import { resolveProject, explain, formatExplanation } from "@autometa/project/pure";
+
+const step = (source: string, file: string) => ({
+  keyword: "Given" as const,
+  expression: { kind: "cucumber" as const, source },
+  source: { file, line: 1 },
+});
+
+const model = resolveProject(
+  {
+    root: "/repo",
+    config: {
+      roots: { features: ["features", "src/groups"] },
+      modules: {
+        stepScoping: "scoped",
+        groups: {
+          "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+          shop: { root: "src/groups/shop", modules: ["cart"] },
+        },
+      },
+    },
+    features: [
+      { uri: "src/groups/admin-api/contract-repair/repair.feature", name: "Contract repair" },
+      { uri: "features/audit.feature", name: "Audit trail", tags: ["@scope(admin-api)"] },
+    ],
+    steps: [
+      step("the service is up", "src/steps/common.steps.ts"),
+      step("an admin signs in", "src/groups/admin-api/auth.steps.ts"),
+      step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.steps.ts"),
+      step("a shopper adds {int} items", "src/groups/shop/cart/cart.steps.ts"),
+    ],
+  },
+  { groups: ["admin-api"] }                       // optional: -g, -m, tags, paths
+);
+
+model.features.map((f) => [f.uri, f.node, f.nodeOrigin]);
+// [["src/groups/admin-api/contract-repair/repair.feature", "admin-api/contract-repair", "path"],
+//  ["features/audit.feature", "admin-api", "scope-tag"]]
+
+console.log(formatExplanation(explain(model, "features/audit.feature")!));
+// features/audit.feature runs on group "admin-api".
+//   Its @scope tag names group "admin-api".
+//   ...
+//   Steps it sees, in the order they are tried (2):
+//     Given "an admin signs in"  [admin-api]  (src/groups/admin-api/auth.steps.ts:1)
+//     Given "the service is up"  [root]  (src/steps/common.steps.ts:1)
+```
+
+- `resolveProject(input, selection?)` places every feature on a node (and records which rule decided),
+  derives ids for steps and scenarios, lists each node's visible steps most specific first, and marks
+  nodes, features and scenarios selected or not. Findings come back in `model.diagnostics`.
+- `explain(model, uri)` answers "why does this feature run here, and which steps does it see?".
+- The rules are exported one by one: `createScopeIndex`, `nodeForFile`, `nodeForFeature`, `isVisible`,
+  `visibleSteps`, `parseScopeTag`, `selectNodes`, `deriveStepId`, `deriveScenarioId`.
+- Step ids are `sha1(node | keyword | expression kind | expression source)` shortened to 12 characters,
+  with `-2`, `-3` for repeats on one node. They never come from a counter.
+- Equal-rank steps keep the order they were registered in.
+
+See the [project API reference](https://bendat.github.io/autometa/docs/reference/project-api) and
+[How Autometa decides what runs](https://bendat.github.io/autometa/docs/architecture/how-autometa-decides-what-runs)
+for every function, the model's shape and worked examples.

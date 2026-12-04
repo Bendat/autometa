@@ -1,0 +1,12 @@
+---
+"@autometa/project": minor
+---
+
+feat(project): add `@autometa/project/pure`, the scope rules with no file-system access
+
+- New subpath `@autometa/project/pure` (also re-exported from `@autometa/project`). It imports no Node module, so it also runs in a language server. It holds the rules that decide what runs: `nodeForFile` (a file belongs to the deepest declared module under its group's root, else the group, else the root), `nodeForFeature` (the same rule on the feature's path, then `hoistedFeatures.scope: "directory"`, then a `@scope` tag, recording which rule decided), `isVisible` and `visibleSteps` (visibility and ranking under `stepScoping: "scoped"`), `parseScopeTag`, `selectNodes` (`-g` and `-m`) and `createScopeIndex`, which reads the config once. Paths are relative to the project root with forward slashes.
+- `resolveProject(input, selection?)` builds the serialisable project model (`autometa.project/v1`) from data: every feature placed on a node, every node's visible steps most specific first, and nodes, features and scenarios marked selected or not by `-g`, `-m`, `--tags` and explicit paths (an intersection). Nothing is removed. Findings come back in `model.diagnostics` and are not thrown, except for a `--tags` expression that does not parse.
+- `explain(model, uri)` and `formatExplanation` answer "why does this feature run on this node, and which steps does it see?": the rule that decided the node, the visible steps in the order they are tried, and the steps it cannot see with the node each is defined on.
+- Ids are derived, never counters: a step's id is a 12-character hash of its node, keyword, expression kind and expression source (with `-2`, `-3` for repeats on one node), and a scenario's id is a hash of the feature's uri and the parser's id.
+- New diagnostics: `AM1201` unknown group, `AM1202` unknown module, `AM1203` ambiguous module suffix, `AM1204` a path entirely outside the selection (warning), `AM1205` a selection that matches no scenarios (warning), and `AM2108` a feature that cannot be placed on the node its directory or `@scope` tag names.
+- Equal-rank steps keep registration order, the order the step files were loaded and the calls made. This is the order the CLI already used (see the changeset for `@autometa/scopes`); the new code never compares `step-<n>` ids as text, so the definition that wins between two of the same rank no longer depends on how many steps were registered before it.

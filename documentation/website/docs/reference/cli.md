@@ -794,6 +794,9 @@ Custom entries under `roots` (for example `roots.fixtures`) are valid and never 
 | `AM1004` | error | An unknown config key that looks like a misspelling, or any unknown key under `--strict`. | 2 |
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
+| `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default). See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 2 |
+
+`AM1201` to `AM1205` (a selection naming an unknown group or module, an ambiguous module suffix, a path outside the selection, a selection that matches nothing) are reported by `resolveProject` in [`@autometa/project`](./project-api.md). `autometa run` does not print them yet; it keeps the module selection errors from the config.
 
 Config errors exit with code 2, apart from `1` for failed scenarios. Diagnostics are printed as one line each, without a stack trace:
 
