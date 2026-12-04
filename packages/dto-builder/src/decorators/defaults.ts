@@ -31,6 +31,24 @@ export interface DefaultValueDecorator {
   (target: object, propertyKey: string | symbol): void;
 }
 
+export type DtoDecoratorErrorCode =
+  | "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET"
+  | "AUTOMETA_DTO_DECORATOR_METADATA_MISSING";
+
+/**
+ * Thrown when a DTO default decorator cannot record a default. `code` is
+ * stable, so tests and tooling can match it instead of the message text.
+ */
+export class DtoDecoratorError extends TypeError {
+  readonly code: DtoDecoratorErrorCode;
+
+  constructor(code: DtoDecoratorErrorCode, message: string) {
+    super(message);
+    this.name = "DtoDecoratorError";
+    this.code = code;
+  }
+}
+
 function getConstructor(target: object): ClassConstructor<unknown> {
   if ("constructor" in target && target.constructor) {
     return target.constructor as ClassConstructor<unknown>;
@@ -44,21 +62,24 @@ function isStandardContext(candidate: unknown): candidate is FieldDecoratorConte
 
 function recordStandard(context: FieldDecoratorContext, definition: DecoratorDefaultValue): void {
   if ("field" !== context.kind) {
-    throw new TypeError(
+    throw new DtoDecoratorError(
+      "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET",
       `DTO default decorators can only decorate class fields, but "${String(
         context.name
       )}" is a ${context.kind}.`
     );
   }
   if (context.static || context.private) {
-    throw new TypeError(
+    throw new DtoDecoratorError(
+      "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET",
       `DTO default decorators cannot decorate ${
         context.static ? "static" : "private"
       } field "${String(context.name)}". Builders only set public instance properties.`
     );
   }
   if (!context.metadata) {
-    throw new Error(
+    throw new DtoDecoratorError(
+      "AUTOMETA_DTO_DECORATOR_METADATA_MISSING",
       `DTO default decorators need decorator metadata (context.metadata) to record "${String(
         context.name
       )}". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.`

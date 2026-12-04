@@ -101,7 +101,10 @@ Decorated defaults live in the class's decorator metadata; importing this packag
 `Symbol.metadata` when the runtime lacks it.
 
 Decorators apply to public instance fields. Static fields, `#private` fields, methods and
-accessors throw a `TypeError` naming the member.
+accessors throw a `DtoDecoratorError` (a `TypeError`) naming the member, with
+`code: "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET"`. A toolchain that passes no
+`context.metadata` throws the same error class with
+`code: "AUTOMETA_DTO_DECORATOR_METADATA_MISSING"`.
 
 #### Without decorators
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DefaultValueDecorators, DTO, DtoBuilder, Property } from "../index";
+import { DefaultValueDecorators, DTO, DtoBuilder, DtoDecoratorError, Property } from "../index";
 
 /**
  * These classes use real decorator syntax. With `experimentalDecorators` off
@@ -249,18 +249,31 @@ describe("standard decorators", () => {
   });
 
   describe("misuse", () => {
-    it("rejects static fields", () => {
-      expect(() => {
+    function failureOf(define: () => unknown): DtoDecoratorError {
+      try {
+        define();
+      } catch (error) {
+        expect(error).toBeInstanceOf(DtoDecoratorError);
+        expect(error).toBeInstanceOf(TypeError);
+        return error as DtoDecoratorError;
+      }
+      throw new Error("expected the class definition to throw");
+    }
+
+    it("rejects static fields with a stable code", () => {
+      const error = failureOf(() => {
         class Bad {
           @DTO.value(1)
           static count = 0;
         }
         return Bad;
-      }).toThrow(/static field "count"/);
+      });
+      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.message).toMatch(/static field "count"/);
     });
 
-    it("rejects private fields", () => {
-      expect(() => {
+    it("rejects private fields with a stable code", () => {
+      const error = failureOf(() => {
         class Bad {
           @DTO.value(1)
           #secret = 0;
@@ -269,11 +282,13 @@ describe("standard decorators", () => {
           }
         }
         return Bad;
-      }).toThrow(/private field/);
+      });
+      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.message).toMatch(/private field/);
     });
 
-    it("rejects methods", () => {
-      expect(() => {
+    it("rejects methods with a stable code", () => {
+      const error = failureOf(() => {
         class Bad {
           // @ts-expect-error decorators are for fields only
           @DTO.value(1)
@@ -282,19 +297,38 @@ describe("standard decorators", () => {
           }
         }
         return Bad;
-      }).toThrow(/can only decorate class fields/);
+      });
+      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.message).toMatch(/can only decorate class fields/);
     });
 
-    it("explains a missing context.metadata", () => {
+    it("rejects accessors with a stable code", () => {
       const decorator = DTO.value(1);
-      expect(() =>
+      const error = failureOf(() =>
+        decorator(undefined, {
+          kind: "accessor",
+          name: "value",
+          static: false,
+          private: false,
+          metadata: {},
+        })
+      );
+      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.message).toMatch(/"value" is a accessor/);
+    });
+
+    it("explains a missing context.metadata with a stable code", () => {
+      const decorator = DTO.value(1);
+      const error = failureOf(() =>
         decorator(undefined, {
           kind: "field",
           name: "x",
           static: false,
           private: false,
         })
-      ).toThrow(/decorator metadata/);
+      );
+      expect(error.code).toBe("AUTOMETA_DTO_DECORATOR_METADATA_MISSING");
+      expect(error.message).toMatch(/decorator metadata/);
     });
   });
 

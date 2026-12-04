@@ -257,7 +257,29 @@ user.name; // "override"
 ### Fields that cannot be decorated
 
 Standard decorators apply to public instance fields. Decorating a `static` field, a `#private` field, a method or an
-accessor throws a `TypeError` when the class is defined, naming the member, rather than silently doing nothing.
+accessor throws a `DtoDecoratorError` (a subclass of `TypeError`) when the class is defined, naming the member,
+rather than silently doing nothing. The error carries a stable `code`:
+
+| `code` | Thrown when |
+| --- | --- |
+| `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` | The decorator is applied to a static field, a private field, a method or an accessor. |
+| `AUTOMETA_DTO_DECORATOR_METADATA_MISSING` | The compiler passes no `context.metadata`, for example TypeScript older than 5.2. |
+
+```ts
+import { DTO, DtoDecoratorError } from "@autometa/dto-builder";
+
+try {
+  class Bad {
+    @DTO.value(1)
+    static count = 0;
+  }
+} catch (error) {
+  if (error instanceof DtoDecoratorError) {
+    error.code; // "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET"
+    error.message; // 'DTO default decorators cannot decorate static field "count". ...'
+  }
+}
+```
 
 ### Without decorators
 
