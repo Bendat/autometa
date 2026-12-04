@@ -47,6 +47,10 @@ export interface ConfigDefinition {
 }
 
 export interface ResolveOptions {
+	/**
+	 * Environment (profile) name. Wins over the `AUTOMETA_ENVIRONMENT` variable, which in turn
+	 * wins over the config's own `environment(selector)` detectors.
+	 */
 	environment?: string;
 	/**
 	 * Module selectors. Accepted forms:

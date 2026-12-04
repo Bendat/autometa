@@ -2,6 +2,8 @@ export {
   Config,
   defineConfig,
   resolveTagFilterOverride,
+  resolveEnvironmentOverride,
+  ENVIRONMENT_ENV_VAR,
   TAG_FILTER_ENV_VARS,
 } from "./config";
 export { EnvironmentSelector } from "./environment-selector";

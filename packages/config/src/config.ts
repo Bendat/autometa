@@ -65,6 +65,10 @@ export class Config {
     if (options.environment) {
       return this.assertEnvironment(options.environment);
     }
+    const fromEnv = resolveEnvironmentOverride();
+    if (fromEnv !== undefined) {
+      return this.assertEnvironment(fromEnv);
+    }
     const detected = this.definition.selector.resolve();
     return this.assertEnvironment(detected);
   }
@@ -162,6 +166,28 @@ const mergeExecutorConfig = (
 
   return result;
 };
+/**
+ * Environment variable that selects the config environment (profile) when no explicit
+ * `environment` resolve option is given. The CLI sets it on spawned native runners from `-e`.
+ */
+export const ENVIRONMENT_ENV_VAR = "AUTOMETA_ENVIRONMENT";
+
+/**
+ * Resolves the environment name from `AUTOMETA_ENVIRONMENT`.
+ * Precedence in `Config.resolve()`: explicit `environment` option, then `AUTOMETA_ENVIRONMENT`,
+ * then the config's own `environment(selector)` detectors, then `"default"`.
+ */
+export const resolveEnvironmentOverride = (
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined => {
+  const value = env[ENVIRONMENT_ENV_VAR];
+  if (value == null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
+};
+
 /**
  * Environment variables consulted (in order) for a runtime tag filter override.
  * `CUCUMBER_FILTER_TAGS` is accepted for parity with v0 and other Cucumber tooling.
