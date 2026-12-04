@@ -2149,13 +2149,25 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../gherkin
       '@cucumber/tag-expressions':
         specifier: ^5.0.1
         version: 5.0.1
       closest-match:
         specifier: ^1.3.3
         version: 1.3.3
+      fast-glob:
+        specifier: ^3.3.2
+        version: 3.3.3
+      jiti:
+        specifier: ^1.21.0
+        version: 1.21.7
     devDependencies:
+      '@autometa/runner':
+        specifier: workspace:*
+        version: link:../runner
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

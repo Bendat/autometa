@@ -57,3 +57,5 @@ tmp*/
 .ignore/
 .claude/
 .npmrc
+# conformance kit projects materialised by tests
+.conformance/
