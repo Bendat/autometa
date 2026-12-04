@@ -6,7 +6,7 @@ sidebar_position: 10
 
 The `ensure` function provides a fluent API for assertions. It is designed to be readable, extensible, and context-aware.
 
-Beyond the matchers below: [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block, and [`resolves`, `rejects` and `ensure.eventually`](#async-assertions-resolves-rejects-and-ensureeventually) check promises and wait for things that are not ready yet.
+Beyond the matchers below: [collection](#collection-matchers-that-explain-themselves), [string](#string-matchers) and [date](#date-and-time-matchers) matchers say which element or value failed and why, [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block, and [`resolves`, `rejects` and `ensure.eventually`](#async-assertions-resolves-rejects-and-ensureeventually) check promises and wait for things that are not ready yet.
 
 ## Core Assertions
 
@@ -39,10 +39,14 @@ ensure(value).toBeInstanceOf(MyClass);
 
 ```ts
 ensure(array).toHaveLength(3);
+ensure(array).toHaveLength({ min: 1, max: 3 });
 ensure(array).toContainEqual(item);
 ensure(array).toBeArrayContaining([1, 2]);
 ensure(object).toBeObjectContaining({ id: 1 });
 ```
+
+Matchers that name the element at fault, such as `toSatisfyAll`, `toContainExactly`, `toBeSorted` and
+`toHaveUniqueItems`, are in [Collection matchers that explain themselves](#collection-matchers-that-explain-themselves).
 
 ### Objects and properties
 
@@ -186,7 +190,12 @@ ensure(message).toMatch(/not found/i); // RegExp test
 ensure(message).toMatch("not found"); // substring
 ensure(message).toContain("found"); // substring
 ensure(["a", "b"]).toContain("a"); // strict element containment (use toContainEqual for deep equality)
+ensure(message).toContain("FOUND", { ignoreCase: true });
 ```
+
+Prefix, suffix, case, whitespace, line and format checks (`toStartWith`, `toEqualIgnoringCase`, `toMatchLines`,
+`toBeUUID`, ...) are in [String matchers](#string-matchers), and date checks (`toBeWithin`, `toBeBefore`, ...) are in
+[Date and time matchers](#date-and-time-matchers).
 
 ### Errors
 
@@ -412,6 +421,448 @@ ensure(orders).toMatchTable([{ drink: "Latte", ticket: is.stringMatching(/^TCK-\
 A feature table's cells are text (the number `2` matches the cell `"2"`), and the subject must be an array. How headers
 match fields, the closest-row hint, and the failure output of all three matchers are in
 [Data tables](./data-tables.md#comparing-a-table-with-real-data-the-table-matchers).
+
+### Collection matchers that explain themselves
+
+A check such as `expect(items.some(...)).toBe(true)` fails with `expected true, received false` and nothing else, and
+an assertion inside a `for` loop stops at the first bad element. These matchers keep the context: the failure names the
+element by index, says why it failed, and for the callback forms shows the inner assertion's own message. They accept
+an array as the subject. Anything else fails, with or without `.not`, because `.not.toBeSorted()` on `undefined` would
+otherwise pass for the wrong reason.
+
+#### `toSatisfyAll(check)` and `toSatisfyAny(check)`
+
+`check` is a matcher value (`is.*`) or a function that gets each element's chain and its index. The function passes by
+not throwing: write the assertions you would have written in a loop. Returning `false` fails the element too, so a
+plain predicate works as well (`(item) => item.value.total > 0`).
+
+```ts
+const orders = [
+  { id: 1, total: 5.5, status: "paid" },
+  { id: 2, total: -1, status: "paid" },
+  { id: 3, total: 0, status: "open" },
+];
+
+// Every element passes, with the assertions you would have put in a loop.
+ensure(orders).toSatisfyAll((order) => order.prop("total").toBeGreaterThan(-5));
+
+// A matcher value works too, with the type checked against the element.
+ensure(["Ada", "Grace"]).toSatisfyAll(is.any(String));
+ensure(orders).toSatisfyAll(is.objectContaining({ status: is.any(String) }));
+
+// At least one element passes.
+ensure(orders).toSatisfyAny((order) => order.prop("status").toBe("open"));
+ensure([1, "a"]).toSatisfyAny(is.any(String)); // is some element a string?
+```
+
+`toSatisfyAll` lists every element that failed, up to ten, and says how many more there are:
+
+```ts
+ensure(orders, { label: "orders" }).toSatisfyAll((order) => order.prop("total").toBeGreaterThan(0));
+```
+
+```text
+ensure(received).toSatisfyAll(expected)
+
+2 of 3 elements did not satisfy the callback.
+
+orders[1]: {"id": 2, "status": "paid", "total": -1}
+    toBeGreaterThan: Expected value to be greater than 0
+    Expected: 0
+    Received: -1
+
+orders[2]: {"id": 3, "status": "open", "total": 0}
+    toBeGreaterThan: Expected value to be greater than 0
+    Expected: 0
+    Received: 0
+
+Received orders: [
+  { id: 1, status: 'paid', total: 5.5 },
+  { id: 2, status: 'paid', total: -1 },
+  { id: 3, status: 'open', total: 0 }
+]
+Matcher: toSatisfyAll
+```
+
+With a matcher value the reason is the matcher's own name:
+
+```ts
+ensure(["Ada", 7, "Grace"], { label: "names" }).toSatisfyAll(is.any(String));
+```
+
+```text
+1 of 3 elements did not satisfy Any<String>.
+
+names[1]: 7
+    does not match Any<String>
+```
+
+`toSatisfyAny` fails only when no element passes, and then it says why each one did not:
+
+```ts
+ensure(orders, { label: "orders" }).toSatisfyAny((order) => order.prop("status").toBe("shipped"));
+```
+
+```text
+None of the 3 elements satisfied the callback.
+
+orders[0]: {"id": 1, "status": "paid", "total": 5.5}
+    toBe: Expected values to be strictly equal
+    Expected: "shipped"
+    Received: "paid"
+    ...
+```
+
+Notes:
+
+- An empty array satisfies `toSatisfyAll` (there is nothing to fail) and never satisfies `toSatisfyAny`; the failure says "the array is empty".
+- `.not.toSatisfyAll(check)` passes when at least one element fails. `.not.toSatisfyAny(check)` passes when none passes, and its failure names the elements that did.
+- The chain a callback gets is always a hard chain, even inside `ensure.soft` and `ensure.all`, because the matcher needs to know whether the element failed. A plain `ensure(...)` written inside the callback is hard too. Soft chains inside the callback are not supported.
+- The callback must be synchronous. One that returns a promise is a `TypeError`, so a forgotten `await` cannot pass silently. An error that is not an assertion failure (a `TypeError` in your code) is rethrown as it is.
+- `toSatisfyAny` accepts any matcher value, whatever the element type, because asking "is some element a string?" of a `Array<string | number>` is the point. `toSatisfyAll` checks the matcher against the element type, as `toEqual` does.
+
+#### `toContainExactly(items)`
+
+The array holds exactly these items: no more, no fewer, any order. Duplicates count one for one. Items may be matcher
+values, and each is paired with a distinct element, so `[is.any(String), "a"]` matches `["a", "b"]`.
+
+```ts
+ensure(["latte", "mocha", "espresso"]).toContainExactly(["espresso", "latte", "mocha"]);
+ensure([1, 1, 2]).toContainExactly([2, 1, 1]);
+ensure(users).toContainExactly([is.objectContaining({ role: "admin" }), { id: 2, role: "guest" }]);
+```
+
+The failure lists what is missing and what is unexpected, with the index of each unexpected element:
+
+```ts
+ensure(["latte", "mocha", "espresso"], { label: "menu" }).toContainExactly(["espresso", "latte", "tea"]);
+```
+
+```text
+ensure(received).toContainExactly(expected)
+
+The array does not contain exactly the expected items (order ignored): expected 3 items, received 3 items.
+
+Expected: ["espresso", "latte", "tea"]
+
+Received: ["latte", "mocha", "espresso"]
+
+Missing from received (expected, but not found):
+  - "tea"
+
+Unexpected in received (found, but not expected):
+  + [1] "mocha"
+```
+
+`.not.toContainExactly(items)` passes unless the array holds exactly those items. To check that some items are present
+and extras are fine, use `toBeArrayContaining`.
+
+#### `toContainInOrder(items)`
+
+The items appear in this order. They need not be next to each other: other elements may sit between them (the items
+are a subsequence of the array). Items may be matcher values.
+
+```ts
+ensure(["created", "paid", "packed", "shipped"]).toContainInOrder(["created", "packed", "shipped"]);
+ensure(events).toContainInOrder([is.objectContaining({ type: "paid" }), is.objectContaining({ type: "shipped" })]);
+```
+
+The failure names the first expected item that is missing or out of place:
+
+```ts
+ensure(["created", "paid", "shipped"], { label: "events" }).toContainInOrder(["paid", "created"]);
+```
+
+```text
+The array does not contain the expected items in order. Expected item 1 "created" comes after item 0 (at index 1), but it is only at index 0, before it.
+
+Expected: ["paid", "created"]
+
+Received: ["created", "paid", "shipped"]
+```
+
+When an item is not in the array at all, the message says so and where the earlier items were found
+(`Expected item 1 "z" is not in the array. Item 0 was found, at index 0.`).
+
+#### `toBeSorted({ by, order })`
+
+Ascending by default; `order: "desc"` for descending. Equal neighbours are fine, and an empty or one-element array is
+sorted. By default the elements are compared; with `by` (a property name, or a function) their keys are. Numbers,
+bigints, strings and valid `Date`s can be compared. Strings compare by UTF-16 code unit, as `Array.prototype.sort` does.
+
+```ts
+ensure([1, 2, 2, 5]).toBeSorted();
+ensure([5, 2, 2, 1]).toBeSorted({ order: "desc" });
+ensure(items).toBeSorted({ by: "price" });
+ensure(items).toBeSorted({ by: (item) => item.createdAt, order: "desc" }); // Dates, or ISO strings (compared as text)
+```
+
+`by` is typed against the element, so `by: "cost"` on an array of `{ price: number }` does not compile. The failure
+shows the first pair that is out of order, and the keys when `by` was used:
+
+```ts
+ensure([{ price: 3 }, { price: 5 }, { price: 4 }], { label: "items" }).toBeSorted({ by: "price" });
+```
+
+```text
+The array is not sorted ascending by `price`. The first pair out of order is items[1] and items[2]:
+
+  items[1]: {"price": 5}  (`price`: 5)
+  items[2]: {"price": 4}  (`price`: 4)
+```
+
+A key that cannot be compared (`undefined`, `NaN`, an object, or a number next to a string) is reported by index and
+fails with or without `.not`: `Cannot compare received[1]: undefined is not a number, bigint, string or valid Date.`
+
+#### `toHaveUniqueItems({ by })`
+
+No two items are deeply equal, or, with `by`, no two items have equal keys (also compared deeply).
+
+```ts
+ensure([1, 2, 3]).toHaveUniqueItems();
+ensure(rows).toHaveUniqueItems({ by: "id" });
+ensure(rows).toHaveUniqueItems({ by: (row) => row.email.toLowerCase() });
+```
+
+```ts
+ensure([{ id: "a1" }, { id: "b2" }, { id: "a1" }], { label: "rows" }).toHaveUniqueItems({ by: "id" });
+```
+
+```text
+1 item repeats an earlier item (by `id`).
+
+  rows[2] repeats rows[0], both have `id` "a1"
+```
+
+Without `by` the line reads `rows[2] repeats rows[0]: <the item>`. Each repeated item is listed, up to ten.
+
+#### `toHaveLength(n | { min, max })` and `toBeEmpty()`
+
+`toHaveLength` also takes a range. Give `min`, `max` or both; both ends are inclusive. It works on arrays and strings,
+as `toHaveLength(n)` always has.
+
+```ts
+ensure(results).toHaveLength(3);                // exactly 3
+ensure(results).toHaveLength({ min: 1 });       // at least one
+ensure(results).toHaveLength({ min: 1, max: 3 }); // one to three
+ensure(code).toHaveLength({ max: 8 });          // a string of at most 8 characters
+```
+
+```text
+Length is 2 above the maximum: expected between 1 and 3 items, received 5
+
+Expected: {"max": 3, "min": 1}
+
+Received: 5
+```
+
+A range without `min` or `max`, a negative or fractional bound, or `min` above `max` fails with a message about the
+range, so a typo in the test cannot read as a passing check.
+
+`toBeEmpty()` accepts a string with no characters, an array, `Map`, `Set` or other iterable with no entries, or an
+object with no own enumerable properties. The failure says how much there is (`but it has 3 items`, `2 characters`,
+`1 property`). `ensure(errors).not.toBeEmpty()` is the way to say "at least one".
+
+```ts
+ensure(errors).toBeEmpty();
+ensure("").toBeEmpty();
+ensure(new Set()).toBeEmpty();
+ensure(response.data).not.toBeEmpty();
+```
+
+#### Keep going after a failing element
+
+`each()` already walks every element. In hard mode it stops at the first failure; in `ensure.soft` and `ensure.all` it
+carries on and reports each failing element with its index in the label:
+
+```ts
+ensure.all(() => {
+  ensure.soft(rows, { label: "row" }).each((row) => row.prop("email").toBeEmail());
+});
+// 2 assertions failed
+//  1) toBeEmail [row (index 1)]
+//  2) toBeEmail [row (index 3)]
+```
+
+Use `toSatisfyAll` when you want one failure that lists every bad element; use soft `each` when you want one failure per element.
+
+### String matchers
+
+#### Text checks
+
+```ts
+ensure(message).toContain("shipped", { ignoreCase: true }); // "Order SHIPPED" passes
+ensure(message).toStartWith("Order #");
+ensure(filename).toEndWith(".csv");
+ensure(status).toEqualIgnoringCase("Completed");
+ensure(html).toEqualIgnoringWhitespace("<p>Hello</p>");
+ensure(log).toMatchLines(["Starting", /^Listening on \d+$/, is.stringContaining("Ready")]);
+```
+
+These remove the hand-written `toLowerCase()` comparisons. Each takes a string subject: a subject of another type fails
+with `Expected value to be a string`, with or without `.not`.
+
+- **`toContain(text, { ignoreCase })`.** Substring containment, optionally without regard to case. `ignoreCase` applies to strings; for an array subject it is an error, not ignored.
+- **`toStartWith(prefix)` and `toEndWith(suffix)`.** The failure shows what the string does start or end with.
+- **`toEqualIgnoringCase(expected)`.** Equal once both are lower-cased.
+- **`toEqualIgnoringWhitespace(expected)`.** Every run of whitespace (spaces, tabs, line breaks) counts as one space and the ends are trimmed. `"a  b"` equals `"a\nb"`, but `"ab"` does not equal `"a b"`.
+- **`toMatchLines([...])`.** The string has exactly these lines, in order. A line is the exact text, a `RegExp` or a matcher value. One trailing line break is ignored, and `\r\n` counts as a line break.
+
+```ts
+ensure("Order #12 shipped", { label: "message" }).toStartWith("Shipment");
+```
+
+```text
+Expected string to start with the prefix
+
+Expected: "Shipment"
+
+Received: "Order #12 shipped"
+
+It starts with "Order #1".
+```
+
+```ts
+ensure("Starting\nListening on 8080\nReady\n", { label: "log" })
+  .toMatchLines(["Starting", /^Stopped/, "Ready", "Done"]);
+```
+
+```text
+The string does not have the expected lines: expected 4 lines, received 3 lines, and 2 differ.
+
+  line 2
+    - expected: /^Stopped/
+    + received: "Listening on 8080"
+  line 4
+    - expected: "Done"
+    + received: (no line)
+```
+
+`.not` works on all of them: `ensure(name).not.toStartWith("test-")`, `ensure(a).not.toEqualIgnoringCase(b)`.
+
+#### Format checks
+
+```ts
+ensure(body).toBeJSON();
+ensure(order.id).toBeUUID();
+ensure(user.email).toBeEmail();
+ensure(link.href).toBeURL();
+```
+
+Each says which part of the string is wrong, then shows what a valid one looks like:
+
+```ts
+ensure("ada@example").toBeEmail();
+```
+
+```text
+Expected string to be an email address
+
+Received: "ada@example"
+
+The domain has no dot. An email address is a local part, an @ and a domain with at least one dot, like ada@example.com.
+```
+
+- **`toBeJSON()`.** The string parses with `JSON.parse`. The failure carries the parser's message: `It does not parse: Expected double-quoted property name in JSON at position 9 (line 1 column 10).`
+- **`toBeUUID()`.** An RFC 9562 UUID: 8-4-4-4-12 hex digits in any letter case, version 1 to 8, variant 8, 9, a or b. The nil UUID (all zeros) and the max UUID (all `f`) are accepted. A string with the layout but a bad version digit (such as `11111111-1111-1111-1111-111111111111`) is reported as such.
+- **`toBeEmail()`.** `local@domain.tld`, using the characters a browser's email input accepts, and requiring a dot in the domain.
+- **`toBeURL()`.** An absolute URL that `new URL` parses and that has a host (`https://example.com/a?b=1`, `http://localhost:3000`), or a `file:` URL. `example.com/path` is not absolute and `mailto:ada@example.com` has no host.
+
+### Date and time matchers
+
+These take a `Date`, an ISO 8601 string (`2026-01-31`, `2026-01-31T10:00:00Z`, `2026-01-31T10:00:00.250+01:00`) or epoch
+milliseconds, for the subject and for the expected values alike, so a `Date` field and an API's ISO string compare
+without conversion. A string without an offset is read the way `Date.parse` reads it: a date alone as UTC, a date and
+time as local time. Put the offset (`Z`) in test data to keep it independent of the machine. A value that is not a
+date, such as `"yesterday"` or an invalid `Date`, fails with or without `.not` and says what it could not read.
+
+```ts
+ensure(order.createdAt).toBeWithin(new Date(), { seconds: 5 });
+ensure(order.createdAt).toBeBefore(order.shippedAt);
+ensure(job.finishedAt).toBeAfter(job.startedAt);
+ensure(event.at).toBeBetween(windowStart, windowEnd);
+ensure(order.createdAt).toBeSameDay("2026-01-01T10:00:00Z", "Europe/Dublin");
+```
+
+- **`toBeWithin(expected, { ms | seconds | minutes })`.** No further from `expected` than the tolerance, inclusive. Give exactly one unit; two, none or a negative number is an error (and does not compile). It replaces the `toBeDateWithTolerance` helper that production suites copy around.
+- **`toBeBefore(expected)` and `toBeAfter(expected)`.** Strict: the same instant fails.
+- **`toBeBetween(start, end)`.** At or after `start` and at or before `end`. A `start` after `end` is an error.
+- **`toBeSameDay(expected, timeZone?)`.** Both fall on the same calendar day in `timeZone`, an IANA name such as `Europe/Dublin` or `Asia/Tokyo`. The default is UTC, so the result does not depend on the machine the test runs on. An unknown time zone is an error.
+
+The failure states the gap, as people say it, and prints both instants in UTC:
+
+```ts
+ensure("2026-01-01T12:02:18Z").toBeWithin("2026-01-01T12:00:00Z", { seconds: 5 });
+```
+
+```text
+Expected the received date to be within 5s of the expected date, but it is 2m 13s later than allowed.
+
+Expected: "2026-01-01T12:00:00.000Z"
+
+Received: "2026-01-01T12:02:18.000Z"
+
+Difference: 2m 18s (received is later); allowed: 5s.
+```
+
+```ts
+ensure("2026-01-01T12:00:03Z").toBeBefore("2026-01-01T12:00:00Z");
+// Expected the received date to be before the expected date, but it is 3s later.
+
+ensure("2026-01-01T12:00:03Z").toBeBetween("2026-01-01T12:00:05Z", "2026-01-01T12:10:00Z");
+// Expected the received date to be between the start and the end (both inclusive), but it is 2s before the start.
+
+ensure("2026-01-03T10:00:00Z").toBeSameDay("2026-01-01T10:00:00Z");
+// Expected the received date to be on the same day as the expected date in UTC, but it is 2 days later.
+// Received falls on 2026-01-03 and expected on 2026-01-01 in UTC.
+```
+
+Durations print as `2m 13s`, `1h 2m 3s` or `850ms`. `.not` says how far apart the dates are when it fails
+(`not to be within 5s of the expected date, but it is 2s later`).
+
+### Using the new matchers with `.not`, soft, `all`, `resolves` and `eventually`
+
+Every matcher above is a chain method like the rest, so everything that wraps the chain wraps these too:
+
+```ts
+// .not
+ensure(names).not.toHaveUniqueItems();
+ensure(createdAt).not.toBeWithin(deadline, { minutes: 1 });
+
+// ensure.soft and ensure.all collect every failure and report them together
+ensure.all(() => {
+  ensure(names, { label: "names" }).toBeSorted();
+  ensure(greeting, { label: "greeting" }).toStartWith("Hello");
+});
+
+// resolves checks the awaited value
+await ensure(api.listOrders()).resolves.toBeSorted({ by: "createdAt", order: "desc" });
+
+// eventually retries until the matcher passes
+await ensure
+  .eventually(() => api.listOrders(), { timeout: "30s", interval: "500ms" })
+  .toSatisfyAll(is.objectContaining({ status: "shipped" }));
+```
+
+```text
+2 assertions failed
+
+1) toBeSorted [names]
+   ensure(received).toBeSorted(expected)
+
+   The array is not sorted ascending. The first pair out of order is names[0] and names[1]:
+
+     names[0]: "b"
+     names[1]: "a"
+   ...
+
+2) toStartWith [greeting]
+   ...
+```
+
+On a soft chain, a failed matcher does not narrow the subject and there is no `.value`, as for every matcher. On a hard
+chain the string matchers narrow an `unknown` subject to `string` and the collection matchers narrow it to an array,
+so `ensure(body).toBeUUID().value` is a `string`. Under `.not` the chain keeps the type it had.
 
 ## Matcher Values (`is.*`)
 
