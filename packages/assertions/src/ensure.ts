@@ -34,7 +34,6 @@ import { assertToBeTypeOf } from "./matchers/type-of";
 import type { DeepPartialExpected } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
 import { all, hardSink, softSink, type FailureSink } from "./soft/scope";
-import { registerInternalFile } from "./async/callsite";
 import {
   createEventuallyChain,
   type EventuallyHost,
@@ -43,8 +42,6 @@ import {
 import { createResolvesView, NOT_ASYNC_MATCHERS } from "./async/resolves";
 import { trackAsync } from "./async/tracking";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
-
-registerInternalFile();
 
 export interface EnsureOptions {
   readonly label?: string;
@@ -938,11 +935,16 @@ class EnsureChainImpl<T, Negated extends boolean>
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const chain = this;
     return {
-      toThrow(matcher?: ThrowMatcher) {
-        return trackAsync("rejects.toThrow", async () => {
-          const reason = await assertRejectsToThrow(chain.createContext(), matcher);
-          return chain.state.negated ? chain : chain.rewrap(reason);
-        });
+      // A named function, so it can say which function the user called, without `this`.
+      toThrow: function toThrow(matcher?: ThrowMatcher): Promise<unknown> {
+        return trackAsync(
+          "rejects.toThrow",
+          async () => {
+            const reason = await assertRejectsToThrow(chain.createContext(), matcher);
+            return chain.state.negated ? chain : chain.rewrap(reason);
+          },
+          toThrow
+        );
       },
     } as EnsureRejectsInternal<T, Negated>;
   }

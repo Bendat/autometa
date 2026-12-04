@@ -1,9 +1,6 @@
 import type { FailureDetails } from "../core/context";
 import { buildFailureMessage } from "../core/messages";
-import { registerInternalFile } from "./callsite";
 import { trackAsync } from "./tracking";
-
-registerInternalFile();
 
 /** What `resolves` needs from the chain it was taken from. */
 export interface ResolvesHost {
@@ -119,21 +116,26 @@ export function createResolvesView(host: ResolvesHost): object {
           return undefined;
         }
 
-        return (...args: unknown[]) => {
+        const call = (...args: unknown[]): Promise<unknown> => {
           const matcher = `resolves.${property}`;
-          return trackAsync(matcher, async () => {
-            const value = await resolvedValueOf(host, matcher);
-            const chain = host.chainOf(value, host.negated) as Record<string, unknown>;
-            try {
-              return (chain[property] as (...a: unknown[]) => unknown).apply(chain, args);
-            } catch (error) {
-              if (typeof error === "object" && error !== null) {
-                chainsAtFailure.set(error, chain);
+          return trackAsync(
+            matcher,
+            async () => {
+              const value = await resolvedValueOf(host, matcher);
+              const chain = host.chainOf(value, host.negated) as Record<string, unknown>;
+              try {
+                return (chain[property] as (...a: unknown[]) => unknown).apply(chain, args);
+              } catch (error) {
+                if (typeof error === "object" && error !== null) {
+                  chainsAtFailure.set(error, chain);
+                }
+                throw error;
               }
-              throw error;
-            }
-          });
+            },
+            call
+          );
         };
+        return call;
       },
     }
   );

@@ -1,7 +1,5 @@
 import { currentStepScope, type StepScopeLike } from "../soft/scope";
-import { captureCallSite, registerInternalFile, type CallSite } from "./callsite";
-
-registerInternalFile();
+import { captureCallSite, type CallSite } from "./callsite";
 
 /**
  * The code of the error a step fails with when an async assertion was not awaited. A
@@ -102,14 +100,19 @@ function registryFor(scope: StepScopeLike): Registry {
   }
   const registry: Registry = { open: true, records: [] };
   registries.set(scope, registry);
-  scope.onStepEnd((outcome) => {
+  scope.onStepEnd(async (outcome) => {
     registry.open = false;
+    const unawaited = registry.records.filter((record) => !record.awaited);
+    if (unawaited.some((record) => record.state === "pending")) {
+      // Let promises that are about to settle do so, so the message can say whether the
+      // forgotten assertion had passed or failed. One macrotask, and only on this path.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
     // Whatever is still running when the step ends has nobody to report to: stop it, so a
     // polling loop does not keep going (and holding the process) after its step is over.
     for (const record of registry.records) {
       record.controller.abort();
     }
-    const unawaited = registry.records.filter((record) => !record.awaited);
     if (unawaited.length === 0) {
       return undefined;
     }
@@ -157,11 +160,13 @@ class TrackedPromise<T> extends Promise<T> {
  * tracked promise nobody took. Outside a step there is no scope to hang the check on, so the
  * matcher's own promise is returned untouched: nothing is detected, and nothing is hidden.
  *
- * `run` receives a signal that aborts when the step ends.
+ * `entry` is the function the user's code called to start the matcher; the call site is the
+ * frame above it. `run` receives a signal that aborts when the step ends.
  */
 export function trackAsync<T>(
   matcher: string,
-  run: (signal: AbortSignal | undefined) => Promise<T>
+  run: (signal: AbortSignal | undefined) => Promise<T>,
+  entry: (...args: never[]) => unknown
 ): Promise<T> {
   const scope = currentStepScope();
   const registry = scope ? registryFor(scope) : undefined;
@@ -169,7 +174,7 @@ export function trackAsync<T>(
     return run(undefined);
   }
 
-  const site = captureCallSite();
+  const site = captureCallSite(entry);
   const pending: Pending = {
     matcher,
     site,

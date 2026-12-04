@@ -1,13 +1,5 @@
 import { relative, sep } from "node:path";
 
-/**
- * Finding "where the user called this": the first frame of a captured stack that is not one of
- * this package's own files. Each module that can sit between the user's code and the capture
- * registers itself, so the answer holds for the source tree (many files) and for the bundle
- * (one file) alike, without guessing at install paths.
- */
-const internalFiles = new Set<string>();
-
 const LOCATION = /^(.*):(\d+):(\d+)$/;
 
 interface Frame {
@@ -38,20 +30,6 @@ function parseFrames(stack: string | undefined): Frame[] {
   return frames;
 }
 
-/**
- * Call once at the top level of a module that appears in stacks between the user's code and
- * {@link captureCallSite}. Marks the calling module's file (and this one's) as internal.
- */
-export function registerInternalFile(): void {
-  const frames = parseFrames(new Error("callsite").stack);
-  // frames[0] is this module (where the Error is created), frames[1] is the caller.
-  for (const frame of frames.slice(0, 2)) {
-    internalFiles.add(frame.file);
-  }
-}
-
-registerInternalFile();
-
 export interface CallSite {
   /** `file:line`, with the file relative to the working directory when it is inside it. */
   readonly location: string;
@@ -66,18 +44,25 @@ function display(file: string): string {
     : relativePath.split(sep).join("/");
 }
 
-/** The first non-internal frame of the current stack, or `undefined` when there is none. */
-export function captureCallSite(): CallSite | undefined {
-  const holder = { stack: undefined as string | undefined };
+/**
+ * Where the user's code called an async matcher: the first frame above `entry`, the function
+ * the user actually invoked. `Error.captureStackTrace` drops `entry` and everything below it,
+ * so the answer does not depend on what this package's own files are called, which is what a
+ * bundle, a source map or an install path would otherwise change.
+ */
+export function captureCallSite(entry: (...args: never[]) => unknown): CallSite | undefined {
+  const holder: { stack?: string } = {};
   const limit = Error.stackTraceLimit;
-  Error.stackTraceLimit = Math.max(limit, 30);
+  Error.stackTraceLimit = Math.max(limit, 20);
   try {
-    holder.stack = new Error("callsite").stack;
+    Error.captureStackTrace(holder, entry);
   } finally {
     Error.stackTraceLimit = limit;
   }
-  const frame = parseFrames(holder.stack).find(
-    (candidate) => !internalFiles.has(candidate.file) && !candidate.file.startsWith("node:")
+  // The first line of a captured stack is the error's own heading, which `parseFrames` skips;
+  // a plain object has none, so give it one.
+  const frame = parseFrames(`Error\n${holder.stack ?? ""}`).find(
+    (candidate) => !candidate.file.startsWith("node:")
   );
   if (!frame) {
     return undefined;

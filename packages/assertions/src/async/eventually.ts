@@ -3,12 +3,9 @@ import { inspect } from "node:util";
 import { EnsureError } from "../assertion-error";
 import { collectingChain, deadChain } from "../soft/collecting-chain";
 import { HARD_SINK, type FailureSink } from "../soft/scope";
-import { registerInternalFile } from "./callsite";
 import { toMilliseconds, pollUntil, type Duration, type PollBudget } from "../poll";
 import { NOT_ASYNC_MATCHERS } from "./resolves";
 import { trackAsync } from "./tracking";
-
-registerInternalFile();
 
 /** The budget of an `ensure.eventually` call. At least one of `timeout` and `attempts` is required. */
 export interface EventuallyOptions extends PollBudget {
@@ -166,10 +163,13 @@ export function createEventuallyChain(
         if (NOT_ASYNC_MATCHERS.has(property) || !host.isMatcher(property)) {
           return undefined;
         }
-        return (...args: unknown[]) =>
-          trackAsync(`eventually.${property}`, (signal) =>
-            runEventually(property, args, producer, options, host, negated, signal)
+        const call = (...args: unknown[]): Promise<unknown> =>
+          trackAsync(
+            `eventually.${property}`,
+            (signal) => runEventually(property, args, producer, options, host, negated, signal),
+            call
           );
+        return call;
       },
     }
   );

@@ -1,10 +1,7 @@
 import { EnsureError } from "../assertion-error";
-import { registerInternalFile } from "../async/callsite";
 import { resolvedChainAtFailure } from "../async/resolves";
 import { trackAsync } from "../async/tracking";
 import type { FailureSink } from "./scope";
-
-registerInternalFile();
 
 export interface CollectingChainOptions {
   /** Where a failed matcher goes instead of being thrown. */
@@ -57,20 +54,25 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
           if (typeof method !== "function") {
             return undefined;
           }
-          return (...args: unknown[]) =>
-            trackAsync(`${kind}.${name}`, async () => {
-              try {
-                const next = await (method as AnyFunction).apply(source, args);
-                return settle(next, proxy);
-              } catch (error) {
-                if (kind === "resolves") {
-                  // Carry on with the resolved value when there was one, else with nothing.
-                  const resolved = resolvedChainAtFailure(error);
-                  return recordOrThrow(error, options.sink, resolved ? wrap(resolved) : dead());
+          const call = (...args: unknown[]): Promise<unknown> =>
+            trackAsync(
+              `${kind}.${name}`,
+              async () => {
+                try {
+                  const next = await (method as AnyFunction).apply(source, args);
+                  return settle(next, proxy);
+                } catch (error) {
+                  if (kind === "resolves") {
+                    // Carry on with the resolved value when there was one, else with nothing.
+                    const resolved = resolvedChainAtFailure(error);
+                    return recordOrThrow(error, options.sink, resolved ? wrap(resolved) : dead());
+                  }
+                  return recordOrThrow(error, options.sink, proxy);
                 }
-                return recordOrThrow(error, options.sink, proxy);
-              }
-            });
+              },
+              call
+            );
+          return call;
         },
       }
     );
