@@ -95,6 +95,7 @@ export class PickleGenerator {
     return {
       id: this.feature.id,
       name: this.feature.name,
+      ...(this.feature.uri ? { uri: this.feature.uri } : {}),
       location: this.feature.location || { line: 1, column: 1 },
       tags: this.feature.tags,
       comments: this.feature.comments?.map(c => c.text)
