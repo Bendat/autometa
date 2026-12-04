@@ -129,6 +129,9 @@ function verdictFor(
     throw error;
   }
   if (isThenable(outcome)) {
+    // The promise is abandoned: its rejection, if any, would otherwise be reported as unhandled
+    // and could fail an unrelated test or end the process. The TypeError below is the report.
+    (outcome as PromiseLike<unknown>).then(undefined, () => undefined);
     throw new TypeError(
       `${matcher}: the callback returned a promise. It must be synchronous, so that each element's verdict is known before the next one is checked.`
     );
