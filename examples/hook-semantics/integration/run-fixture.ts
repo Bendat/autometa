@@ -118,6 +118,12 @@ export async function runFixture(runner: FixtureRunner): Promise<FixtureRun> {
     }
 
     const report = JSON.parse(await readFile(reportFile, "utf8")) as JsonReport;
+    // A feature file that fails to load is reported as a failed suite with
+    // no scenarios. Fail here with the runner's output rather than letting
+    // every assertion fail with "found 0".
+    if (report.testResults.every((suite) => suite.assertionResults.length === 0)) {
+      throw new Error(`${runner} reported no scenarios. Output:\n${output}`);
+    }
     const journalText = existsSync(journalFile) ? await readFile(journalFile, "utf8") : "";
 
     return {
