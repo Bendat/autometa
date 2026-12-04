@@ -192,6 +192,46 @@ await http
 	.get();
 ```
 
+By default a numeric `delay` grows linearly (`delay * attempt`; with no `delay` the base is 100ms).
+Use `backoff` to choose the growth explicitly:
+
+```ts
+.retry({ attempts: 4, delay: 200, backoff: "fixed" }); // 200, 200, 200, 200
+.retry({ attempts: 4, delay: 200, backoff: "linear" }); // 200, 400, 600, 800 (default)
+.retry({ attempts: 4, delay: 200, backoff: "exponential" }); // 200, 400, 800, 1600
+```
+
+`backoff` is ignored when `delay` is a function, since the function already returns the exact delay.
+
+### Polling
+
+`retry` only re-sends a request when it throws (a transport error, a 5xx with `throwOnServerError`, or a
+schema failure). A `200` response whose body says the work is still in progress is returned as-is.
+For body-driven waits, such as creating a job and polling until it reaches a terminal state, use `poll`:
+
+```ts
+const job = await http
+	.route("jobs", jobId)
+	.poll<{ status: "running" | "completed" | "failed" }>({
+		until: (response) => response.data.status !== "running",
+		interval: 500, // fixed wait between requests, in ms (default 1000)
+		timeout: 30_000, // overall budget in ms
+		// attempts: 20,  // and/or a maximum number of requests
+	});
+```
+
+- `poll` re-sends the same request (GET by default; pass `method` for others) until `until(response, { attempt, elapsedMs })`
+  returns `true` (it may be async), then resolves with that response.
+- At least one of `timeout` or `attempts` is required so a poll can never run forever.
+- When the budget is exhausted an `HTTPPollTimeoutError` is thrown. It carries the last `response`, the `request`,
+  the number of `attempts`, `elapsedMs` and a `reason` (`"timeout"` or `"attempts"`).
+- `interval` may be a number or a function of the attempt number. It is never multiplied, and the wait is
+  shortened so that polling never sleeps past `timeout`.
+- Each poll request goes through the normal pipeline, so a configured `retry` policy still protects each
+  individual request from transient failures. Errors from a request or from `until` are propagated unchanged.
+- A single request that hangs is not interrupted by the poll `timeout`; combine it with `.timeout(ms)` or
+  `.abortSignal(...)` when that matters.
+
 ### Logging
 
 Enable logging to see request and response details in the console.

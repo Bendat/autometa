@@ -12,7 +12,7 @@
   "scripts": {
     "type-check": "tsc --noEmit",
     "type-check:watch": "tsc --noEmit --watch",
-    "build": "tsup && pnpm run build:types",
+    "build": "tsup",
     "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
     "build:watch": "tsup --watch",
     "dev": "tsup --watch",
@@ -52,7 +52,7 @@
     "@autometa/gherkin": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/vitest-executor": "workspace:*",
-    "vite": "^5.0.0",
-    "vitest": "^1.0.0"
+    "vite": "^5.0.0 || ^6.0.0",
+    "vitest": "^1.0.0 || ^2.0.0 || ^3.0.0"
   }
 }

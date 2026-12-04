@@ -40,8 +40,15 @@
         "tsconfig.json",
         "tsup.config.ts"
       ],
-      "outputs": ["dist/**", "lib/**", "build/**"],
-      "dependsOn": ["^build", "type-check"]
+      "outputs": [
+        "dist/**",
+        "!dist/**/*.d.ts",
+        "!dist/**/*.d.cts",
+        "!dist/**/*.d.ts.map",
+        "lib/**",
+        "build/**"
+      ],
+      "dependsOn": ["^build", "type-check", "build:types"]
     },
     "build:docs": {
       "outputs": ["build/**", ".docusaurus/**"]
@@ -128,7 +135,13 @@
       "cache": false
     },
     "build:types": {
-      "outputs": ["dist/**/*.d.ts", "dist/**/*.tsbuildinfo"],
+      "outputs": [
+        "dist/**/*.d.ts",
+        "dist/**/*.d.cts",
+        "dist/**/*.d.ts.map",
+        "dist/**/*.tsbuildinfo",
+        "tsconfig.types.tsbuildinfo"
+      ],
       "dependsOn": ["^build:types"]
     },
     "sync-ts-references": {

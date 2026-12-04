@@ -33,6 +33,15 @@ export interface OrderErrorState {
   readonly body: unknown;
 }
 
+/** What happened while polling an order for its final status. */
+export interface OrderWaitState {
+  /** Poll attempts: responses evaluated by the `until` predicate. */
+  readonly attempts: number;
+  /** HTTP requests sent, including those re-sent by the retry policy. */
+  readonly requests: number;
+  readonly error?: unknown;
+}
+
 interface ScenarioState {
   createdItems: string[];
   menuSnapshot?: MenuItem[];
@@ -40,6 +49,7 @@ interface ScenarioState {
   order?: Order;
   expectOrderFailure?: boolean;
   lastOrderError: OrderErrorState | undefined;
+  orderWait?: OrderWaitState;
   orders?: Map<string, { ticketId: string; status: string; events: unknown[] }>;
   loyaltyAccount?: LoyaltyAccount;
   lastInventory?: InventoryItem;

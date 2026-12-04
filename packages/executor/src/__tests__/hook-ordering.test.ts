@@ -125,4 +125,86 @@ describe("hook ordering", () => {
 
     expect(calls).toEqual(["scenario", "feature", "root"]);
   });
+
+  it("keeps registration order for hooks in the same scope with the same order, past nine hooks", async () => {
+    resetEventBus();
+
+    const before: number[] = [];
+    const after: number[] = [];
+    // Ids like the default "hook-<n>" ones, starting at 1 so the hooks cross
+    // from one digit to two. Comparing them as strings would run "hook-10"
+    // before "hook-9"; registration order must win instead.
+    let nextId = 0;
+    const scopes = createScopes<unknown>({
+      idFactory: () => `hook-${(nextId += 1)}`,
+    });
+
+    for (let index = 0; index < 12; index += 1) {
+      scopes.beforeScenario(async (_ctx: HookContext<unknown>) => {
+        before.push(index);
+      });
+      scopes.afterScenario(async (_ctx: HookContext<unknown>) => {
+        after.push(index);
+      });
+    }
+
+    scopes.feature("Feature", () => {
+      scopes.scenario("Scenario", () => undefined);
+    });
+
+    const adapter = createExecutionAdapter(scopes.plan(), {
+      worldFactory: async () => ({}),
+    });
+    const lifecycle = new ScopeLifecycle(adapter);
+    const summary = adapter.listScenarios()[0];
+    if (!summary) {
+      throw new Error("Expected at least one scenario");
+    }
+    const execution = createExecution(summary);
+    const hooks = lifecycle.collectScenarioHooks(execution);
+
+    await lifecycle.runScenario(execution, hooks, async () => undefined);
+
+    const expected = Array.from({ length: 12 }, (_, index) => index);
+    expect(before).toEqual(expected);
+    expect(after).toEqual(expected);
+  });
+
+  it("follows the plan's hook order on ties, not hook ids", async () => {
+    resetEventBus();
+
+    const calls: string[] = [];
+    const scopes = createScopes<unknown>();
+
+    // Registered first, so this hook has the smaller id...
+    scopes.beforeScenario("registered first", async (_ctx: HookContext<unknown>) => {
+      calls.push("registered first");
+    });
+    // ...but a plan may list hooks in another order (a group environment lists
+    // the hooks it inherits from its parent before its own).
+    scopes.beforeScenario("listed first", async (_ctx: HookContext<unknown>) => {
+      calls.push("listed first");
+    });
+
+    scopes.feature("Feature", () => {
+      scopes.scenario("Scenario", () => undefined);
+    });
+
+    const plan = scopes.plan();
+    const reordered = { ...plan, root: { ...plan.root, hooks: [...plan.root.hooks].reverse() } };
+    const adapter = createExecutionAdapter(reordered, {
+      worldFactory: async () => ({}),
+    });
+    const lifecycle = new ScopeLifecycle(adapter);
+    const summary = adapter.listScenarios()[0];
+    if (!summary) {
+      throw new Error("Expected at least one scenario");
+    }
+    const execution = createExecution(summary);
+    const hooks = lifecycle.collectScenarioHooks(execution);
+
+    await lifecycle.runScenario(execution, hooks, async () => undefined);
+
+    expect(calls).toEqual(["listed first", "registered first"]);
+  });
 });

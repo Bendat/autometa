@@ -473,6 +473,66 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Order status temporarily unavailable (see /admin/orders/{ticket}/status-outage)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /orders/{id}/brew:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      summary: Start brewing an order asynchronously
+      description: >
+        Accepted at once with status "brewing". The order reaches `outcome` on the
+        `checksUntilDone`-th subsequent GET /orders/{id}, so clients poll for the final status.
+      tags: [Orders]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                checksUntilDone:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 3
+                outcome:
+                  type: string
+                  enum: [ready, cancelled]
+                  default: ready
+      responses:
+        '202':
+          description: Brewing started
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Order cannot be brewed in its current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid brew options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /orders/stream:
     get:
       summary: Stream order status events
@@ -622,6 +682,39 @@ paths:
                       $ref: '#/components/schemas/Order'
         '404':
           description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/orders/{ticket}/status-outage:
+    parameters:
+      - $ref: '#/components/parameters/OrderTicket'
+    post:
+      summary: Make the next lookups of an order's status answer 503
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [checks]
+              properties:
+                checks:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        '204':
+          description: Outage scheduled
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid number of checks
           content:
             application/json:
               schema:
