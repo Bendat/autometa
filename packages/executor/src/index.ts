@@ -70,6 +70,13 @@ export {
 	type StepRuntimeHelpers,
 	type StepRuntimeMetadata,
 } from "./runtime/step-data";
+export {
+  createCellTypeResolver,
+  resolveDeclaredStepData,
+  attachDeclaredStepData,
+  detachDeclaredStepData,
+} from "./runtime/declared-step-data";
+export type { DeclaredStepData } from "./runtime/declared-step-data";
 export { tryGetWorld, getWorld } from "./async-context";
 export {
 	runInStepScope,

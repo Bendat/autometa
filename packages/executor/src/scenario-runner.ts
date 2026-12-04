@@ -30,6 +30,13 @@ import {
   type SourceLocation,
 } from "@autometa/errors";
 import {
+  attachDeclaredStepData,
+  declaresStepData,
+  detachDeclaredStepData,
+  resolveDeclaredStepData,
+  type DeclaredStepData,
+} from "./runtime/declared-step-data";
+import {
   clearStepDocstring,
   clearStepTable,
   clearStepMetadata,
@@ -104,6 +111,20 @@ export async function runScenarioExecution<World>(
       } catch (error) {
         argsError = { error };
       }
+      // A step that declares `table` or `docString` options gets them typed, on the world.
+      let declared: DeclaredStepData | undefined;
+      if (!argsError && gherkinStep && declaresStepData(step.options)) {
+        try {
+          declared = await resolveDeclaredStepData(
+            step.options,
+            gherkinStep,
+            parameterRegistry,
+            world
+          );
+        } catch (error) {
+          argsError = { error };
+        }
+      }
       if (eventEmitter && pickle && pickleStep) {
         await eventEmitter.stepStarted({
           feature: pickle.feature,
@@ -126,6 +147,13 @@ export async function runScenarioExecution<World>(
           content: gherkinStep.docString.content,
           mediaType: gherkinStep.docString.mediaType,
         });
+      }
+      if (declared) {
+        try {
+          attachDeclaredStepData(world, declared);
+        } catch (error) {
+          argsError = { error };
+        }
       }
       let status: StepStatus = "passed";
       let stepError: unknown;
@@ -231,6 +259,7 @@ export async function runScenarioExecution<World>(
 
         clearStepTable(world);
         clearStepDocstring(world);
+        detachDeclaredStepData(world);
         clearStepMetadata(world);
       }
     }

@@ -1,0 +1,703 @@
+import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
+import {
+  defineDocStringType,
+  defineTableType,
+  docStringOf,
+  parseGherkin,
+  tableOf,
+  type SimpleScenario,
+  type StandardSchemaV1,
+} from "@autometa/gherkin";
+import type { FeatureNode, ScenarioExecution } from "@autometa/test-builder";
+import type { NormalizedStepOptions, ScopeNode, StepDefinition } from "@autometa/scopes";
+import { describe, expect, it, vi } from "vitest";
+
+import { runScenarioExecution } from "../scenario-runner";
+import type { ScenarioRunContext } from "../scope-lifecycle";
+import { createStepRuntime } from "../runtime/step-data";
+
+function scopeNode(kind: ScopeNode<unknown>["kind"]): ScopeNode<unknown> {
+  return {
+    id: `${kind}-id`,
+    kind,
+    name: kind,
+    mode: "default",
+    tags: [],
+    pending: false,
+    steps: [],
+    hooks: [],
+    children: [],
+  };
+}
+
+interface StepSpec {
+  readonly handler: (world: never) => unknown;
+  readonly options?: Partial<NormalizedStepOptions>;
+}
+
+function executionFor(source: string, steps: readonly StepSpec[]): ScenarioExecution<unknown> {
+  const feature = parseGherkin(source);
+  const scenario = feature.elements[0] as SimpleScenario;
+  const definitions: StepDefinition<unknown>[] = steps.map((step, index) => ({
+    id: `step-${index}`,
+    keyword: "Given",
+    expression: scenario.steps[index]?.text ?? "",
+    handler: step.handler as StepDefinition<unknown>["handler"],
+    options: { tags: [], mode: "default", ...step.options },
+  }));
+  const scenarioScope = scopeNode("scenario");
+  const featureScope = scopeNode("feature");
+  const featureNode: FeatureNode<unknown> = {
+    type: "feature",
+    name: "Feature",
+    keyword: "Feature",
+    feature: {} as never,
+    scope: featureScope,
+    scenarios: [],
+    scenarioOutlines: [],
+    rules: [],
+    background: undefined,
+    listExecutables: () => [],
+  };
+  return {
+    id: "scenario-1",
+    type: "scenario",
+    name: scenario.name,
+    keyword: "Scenario",
+    qualifiedName: scenario.name,
+    tags: [],
+    mode: "default",
+    pending: false,
+    pendingReason: undefined,
+    feature: featureNode,
+    scope: scenarioScope,
+    summary: {
+      id: "summary-1",
+      scenario: scenarioScope,
+      feature: featureScope,
+      ancestors: [],
+      steps: [],
+    },
+    gherkin: {} as never,
+    gherkinSteps: scenario.steps as never,
+    steps: definitions,
+    ancestors: [],
+    result: { status: "pending" },
+    markPassed: vi.fn(),
+    markFailed: vi.fn(),
+    markSkipped: vi.fn(),
+    markPending: vi.fn(),
+    reset: vi.fn(),
+    rule: undefined,
+    outline: undefined,
+  } as unknown as ScenarioExecution<unknown>;
+}
+
+function registry(): ParameterTypeRegistry {
+  const parameterTypes = new ParameterTypeRegistry();
+  parameterTypes.defineParameterType(
+    new ParameterType<"S" | "M" | "L">("drinkSize", /S|M|L/, null, (text: string) => text as "S" | "M" | "L")
+  );
+  parameterTypes.defineParameterType(
+    new ParameterType<Promise<string>>("shout", /[a-z]+/, null, async (text: string) => text.toUpperCase())
+  );
+  parameterTypes.defineParameterType(
+    new ParameterType<unknown>("whoami", /.*/, null, function (this: { name: string }) {
+      return this.name;
+    })
+  );
+  parameterTypes.defineParameterType(
+    new ParameterType<undefined | string>("blankable", /.*/, null, (text: string) =>
+      text === "" ? undefined : text
+    )
+  );
+  return parameterTypes;
+}
+
+function contextFor(world: unknown): ScenarioRunContext<unknown> {
+  return {
+    world,
+    parameterRegistry: registry(),
+    beforeStepHooks: [],
+    afterStepHooks: [],
+    invokeHooks: vi.fn(async () => undefined),
+  };
+}
+
+function schemaOf<Output>(check: (value: unknown) => Output): StandardSchemaV1<unknown, Output> {
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (value: unknown) => {
+        try {
+          return { value: check(value) };
+        } catch (error) {
+          return { issues: [{ message: (error as Error).message }] };
+        }
+      },
+    },
+  };
+}
+
+interface TableOnWorld {
+  readonly height: number;
+  readonly value: unknown;
+  raw(): string[][];
+  hashes(): Record<string, unknown>[];
+  column(name: string): unknown[];
+  hashesBy(name: string): unknown;
+}
+
+interface DocStringOnWorld {
+  readonly content: string;
+  readonly contentType: string | undefined;
+  readonly value: unknown;
+}
+
+type World = Record<string, unknown> & { table: TableOnWorld; docString: DocStringOnWorld };
+
+const ORDERS = `
+Feature: Typed tables
+  Scenario: Orders
+    Given these orders
+      | drink      | size | shots |
+      | Flat White | M    | 2     |
+      | Latte      | L    | 1     |
+    And a step without arguments
+`;
+
+describe("a step that declares a table (DT4, DT5)", () => {
+  it("puts the typed table on the world, and removes it after the step", async () => {
+    const world = {} as World;
+    const seen: Record<string, unknown> = {};
+    await runScenarioExecution(
+      executionFor(ORDERS, [
+        {
+          handler: (current: World) => {
+            seen["hashes"] = current.table.hashes();
+            seen["column"] = current.table.column("shots");
+            seen["keyed"] = current.table.hashesBy("drink");
+            seen["raw"] = current.table.raw();
+            seen["viaRuntime"] = createStepRuntime(current).requireDataTable().hashes();
+          },
+          options: {
+            table: tableOf({ drink: "string", size: "drinkSize", shots: "int" } as never),
+          },
+        },
+        {
+          handler: (current: World) => {
+            seen["next"] = "table" in current;
+          },
+        },
+      ]),
+      contextFor(world)
+    );
+    expect(seen["hashes"]).toEqual([
+      { drink: "Flat White", size: "M", shots: 2 },
+      { drink: "Latte", size: "L", shots: 1 },
+    ]);
+    expect(seen["column"]).toEqual([2, 1]);
+    expect(seen["keyed"]).toEqual({
+      "Flat White": { drink: "Flat White", size: "M", shots: 2 },
+      Latte: { drink: "Latte", size: "L", shots: 1 },
+    });
+    expect(seen["raw"]).toEqual([
+      ["drink", "size", "shots"],
+      ["Flat White", "M", "2"],
+      ["Latte", "L", "1"],
+    ]);
+    // The runtime's untyped DataTable still reads the same table as strings.
+    expect(seen["viaRuntime"]).toEqual([
+      { drink: "Flat White", size: "M", shots: "2" },
+      { drink: "Latte", size: "L", shots: "1" },
+    ]);
+    expect(seen["next"]).toBe(false);
+  });
+
+  it("shadows a property the world has under that name, and restores it", async () => {
+    const world = { table: "the world's own table" } as unknown as World;
+    const seen: unknown[] = [];
+    await runScenarioExecution(
+      executionFor(ORDERS, [
+        {
+          handler: (current: World) => seen.push(current.table.height),
+          options: { table: tableOf() },
+        },
+        { handler: (current: World) => seen.push(current.table) },
+      ]),
+      contextFor(world)
+    );
+    expect(seen).toEqual([3, "the world's own table"]);
+  });
+
+  it("leaves a step that declares nothing as it was: no table on the world, runtime still works", async () => {
+    const world = {} as World;
+    const seen: Record<string, unknown> = {};
+    await runScenarioExecution(
+      executionFor(ORDERS, [
+        {
+          handler: (current: World) => {
+            seen["onWorld"] = "table" in current;
+            seen["viaRuntime"] = createStepRuntime(current).requireDataTable().raw().length;
+          },
+        },
+        { handler: () => undefined },
+      ]),
+      contextFor(world)
+    );
+    expect(seen).toEqual({ onWorld: false, viaRuntime: 3 });
+  });
+
+  it("fails the step with AM2301 when a required table is missing, and runs it when optional", async () => {
+    const source = `
+Feature: No table
+  Scenario: Missing
+    Given a step with no table
+`;
+    const handler = vi.fn();
+    await expect(
+      runScenarioExecution(
+        executionFor(source, [{ handler, options: { table: tableOf({ drink: "string" }) } }]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2301: The step declares a table, but this step has none/);
+    expect(handler).not.toHaveBeenCalled();
+
+    let seen: unknown = "unset";
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            seen = current.table;
+          },
+          options: { table: tableOf({ drink: "string" }).optional() },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(seen).toBeUndefined();
+  });
+
+  it("names the cell that does not fit, and does not run the handler", async () => {
+    const source = `
+Feature: Bad cell
+  Scenario: Wrong size
+    Given these orders
+      | drink | size |
+      | Latte | XL   |
+`;
+    const handler = vi.fn();
+    const failure = runScenarioExecution(
+      executionFor(source, [
+        { handler, options: { table: tableOf({ drink: "string", size: "drinkSize" } as never) } },
+      ]),
+      contextFor({})
+    );
+    await expect(failure).rejects.toThrow(
+      /AM2305: Cell 'XL' in column 'size' \(row 1\) does not match \{drinkSize\}; a cell is matched as a whole\./
+    );
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("cell parameter types (DT14)", () => {
+  const source = (cell: string) => `
+Feature: Cells
+  Scenario: One cell
+    Given a table
+      | value |
+      | ${cell} |
+`;
+
+  async function read(cell: string, type: string): Promise<unknown> {
+    let value: unknown;
+    await runScenarioExecution(
+      executionFor(source(cell), [
+        {
+          handler: (current: World) => {
+            value = current.table.hashes()[0].value;
+          },
+          options: { table: tableOf({ value: type } as never) },
+        },
+      ]),
+      contextFor({ name: "the world" })
+    );
+    return value;
+  }
+
+  it("matches the whole cell", async () => {
+    expect(await read("M", "drinkSize")).toBe("M");
+    await expect(read("XM", "drinkSize")).rejects.toThrow(/AM2305: Cell 'XM'/);
+    await expect(read("MM", "drinkSize")).rejects.toThrow(/AM2305: Cell 'MM'/);
+    await expect(read("12abc", "int")).rejects.toThrow(/AM2305/);
+  });
+
+  it("converts the built-in types like step text does", async () => {
+    expect(await read("12", "int")).toBe(12);
+    expect(await read("-3", "int")).toBe(-3);
+    expect(await read("1.5", "float")).toBe(1.5);
+    expect(await read("9007199254740993", "biginteger")).toBe(9007199254740993n);
+  });
+
+  it("takes the cell's text as it is for string, word and the anonymous type", async () => {
+    // {string} needs quotes in step text. In a cell it does not, and quotes are kept.
+    expect(await read("Flat White", "string")).toBe("Flat White");
+    expect(await read('"quoted"', "string")).toBe('"quoted"');
+    expect(await read("anything at all", "")).toBe("anything at all");
+    expect(await read("latte", "word")).toBe("latte");
+    await expect(read("two words", "word")).rejects.toThrow(/AM2305: Cell 'two words'/);
+  });
+
+  it("awaits an asynchronous transformer and gives it the world as this", async () => {
+    expect(await read("abc", "shout")).toBe("ABC");
+    expect(await read("anything", "whoami")).toBe("the world");
+  });
+
+  it("reports a parameter type the runner does not know", async () => {
+    await expect(read("x", "nope")).rejects.toThrow(
+      /AM2305: Unknown parameter type \{nope\} in column 'value'/
+    );
+  });
+});
+
+describe("transpose (DT8)", () => {
+  const source = `
+Feature: Vertical
+  Scenario: Key and value
+    Given an order described vertically
+      | size  | M |
+      | shots | 2 |
+`;
+
+  it("reads a vertical table through the same spec", async () => {
+    let rows: unknown;
+    let raw: unknown;
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            rows = current.table.hashes();
+            raw = current.table.raw();
+          },
+          options: {
+            table: tableOf({ size: "drinkSize", shots: "int" } as never),
+            transpose: true,
+          },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(rows).toEqual([{ size: "M", shots: 2 }]);
+    expect(raw).toEqual([
+      ["size", "shots"],
+      ["M", "2"],
+    ]);
+  });
+
+  it("fails without transpose, because the keys are not in the first row", async () => {
+    await expect(
+      runScenarioExecution(
+        executionFor(source, [
+          { handler: vi.fn(), options: { table: tableOf({ size: "drinkSize", shots: "int" } as never) } },
+        ]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2303/);
+  });
+});
+
+describe("empty cells (DT9)", () => {
+  const source = `
+Feature: Empty
+  Scenario: Blanks
+    Given a table
+      | name | shots | note |
+      | Lou  |       |      |
+`;
+
+  it("keeps an untyped or string empty cell as an empty string, and gives undefined for an optional one", async () => {
+    let rows: unknown;
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            rows = current.table.hashes();
+          },
+          options: {
+            table: tableOf({
+              name: "string",
+              shots: { type: "int", optional: true },
+              note: "string",
+            } as never),
+          },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(rows).toEqual([{ name: "Lou", shots: undefined, note: "" }]);
+  });
+
+  it("is an error naming the cell in a required typed column", async () => {
+    await expect(
+      runScenarioExecution(
+        executionFor(source, [
+          { handler: vi.fn(), options: { table: tableOf({ name: "string", shots: "int", note: "string" }) } },
+        ]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2306: Cell '' in column 'shots' \(row 1\) is empty, and the column is required/);
+  });
+
+  it("lets a parameter type that accepts a blank map it", async () => {
+    let rows: unknown;
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            rows = current.table.hashes();
+          },
+          options: {
+            table: tableOf({ name: "string", shots: "blankable", note: "blankable" } as never),
+          },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(rows).toEqual([{ name: "Lou", shots: undefined, note: undefined }]);
+  });
+});
+
+describe("registered table types (DT6, value form)", () => {
+  class OrderLine {
+    constructor(
+      readonly drink: string,
+      readonly shots: number
+    ) {}
+  }
+  const orderLine = defineTableType({
+    name: "orderLine",
+    columns: { drink: "string", shots: "int" },
+    entry: (row) => new OrderLine(row.drink, row.shots),
+  });
+
+  it("gives table.value, converting each row with the entry function before the handler", async () => {
+    const source = `
+Feature: Lines
+  Scenario: Lines
+    Given order lines
+      | drink      | shots |
+      | Flat White | 2     |
+      | Latte      | 1     |
+`;
+    let value: unknown;
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            value = current.table.value;
+          },
+          options: { table: orderLine },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(value).toEqual([new OrderLine("Flat White", 2), new OrderLine("Latte", 1)]);
+    expect((value as OrderLine[])[0]).toBeInstanceOf(OrderLine);
+  });
+
+  it("fails the step with AM3302 when the converter throws", async () => {
+    const source = `
+Feature: Lines
+  Scenario: Bad line
+    Given order lines
+      | drink | shots |
+      | Latte | 9     |
+`;
+    const strict = defineTableType({
+      name: "strict",
+      columns: { drink: "string", shots: "int" },
+      entry: (row) => {
+        if (row.shots > 3) {
+          throw new Error("at most 3 shots");
+        }
+        return row;
+      },
+    });
+    await expect(
+      runScenarioExecution(
+        executionFor(source, [{ handler: vi.fn(), options: { table: strict } }]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM3302: The table type 'strict' failed to convert row 1: at most 3 shots/);
+  });
+});
+
+describe("a step that declares a doc string (DT12)", () => {
+  const source = `
+Feature: Doc strings
+  Scenario: JSON
+    Given an order
+      """json
+      { "drink": "Latte", "shots": 2 }
+      """
+    And a step without arguments
+`;
+
+  it("gives content, contentType and a typed value", async () => {
+    const world = {} as World;
+    const seen: Record<string, unknown> = {};
+    const Order = schemaOf((value) => {
+      const order = value as { drink: string; shots: number };
+      if (typeof order.drink !== "string") {
+        throw new Error("drink must be text");
+      }
+      return order;
+    });
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            seen["content"] = current.docString.content;
+            seen["contentType"] = current.docString.contentType;
+            seen["value"] = current.docString.value;
+          },
+          options: { docString: docStringOf.json(Order) },
+        },
+        {
+          handler: (current: World) => {
+            seen["next"] = "docString" in current;
+          },
+        },
+      ]),
+      contextFor(world)
+    );
+    expect(seen["content"]).toBe('{ "drink": "Latte", "shots": 2 }');
+    expect(seen["contentType"]).toBe("json");
+    expect(seen["value"]).toEqual({ drink: "Latte", shots: 2 });
+    expect(seen["next"]).toBe(false);
+  });
+
+  it("fails with AM2310 when the content type differs, and AM2309 when the doc string is missing", async () => {
+    await expect(
+      runScenarioExecution(
+        executionFor(source, [
+          { handler: vi.fn(), options: { docString: docStringOf({ contentType: "xml" }) } },
+          { handler: vi.fn() },
+        ]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2310: The step's doc string is "json", but the step expects "xml"/);
+
+    const none = `
+Feature: None
+  Scenario: Nothing
+    Given an order
+`;
+    await expect(
+      runScenarioExecution(
+        executionFor(none, [{ handler: vi.fn(), options: { docString: docStringOf() } }]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2309/);
+  });
+
+  it("converts with a registered doc-string type", async () => {
+    const receipt = defineDocStringType({
+      name: "receipt",
+      transformer: (content) => ({ lines: content.split("\n").length }),
+    });
+    let value: unknown;
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            value = current.docString.value;
+          },
+          options: { docString: receipt },
+        },
+        { handler: () => undefined },
+      ]),
+      contextFor({})
+    );
+    expect(value).toEqual({ lines: 1 });
+  });
+});
+
+describe("a step that declares both a table and a doc string (DT13)", () => {
+  const tableFirst = `
+Feature: Both
+  Scenario: Table first
+    Given an order with a note
+      | drink |
+      | Latte |
+      """
+      Extra hot.
+      """
+`;
+  const docStringFirst = `
+Feature: Both
+  Scenario: Doc string first
+    Given an order with a note
+      """
+      Extra hot.
+      """
+      | drink |
+      | Latte |
+`;
+
+  it.each([
+    ["table first", tableFirst],
+    ["doc string first", docStringFirst],
+  ])("gives both, whichever is written first (%s)", async (_label, source) => {
+    const seen: Record<string, unknown> = {};
+    await runScenarioExecution(
+      executionFor(source, [
+        {
+          handler: (current: World) => {
+            seen["drinks"] = current.table.column("drink");
+            seen["note"] = current.docString.content;
+          },
+          options: { table: tableOf({ drink: "string" }), docString: docStringOf() },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(seen).toEqual({ drinks: ["Latte"], note: "Extra hot." });
+  });
+
+  it("checks each on its own: a missing doc string fails even though the table is fine", async () => {
+    const onlyTable = `
+Feature: Both
+  Scenario: Table only
+    Given an order with a note
+      | drink |
+      | Latte |
+`;
+    await expect(
+      runScenarioExecution(
+        executionFor(onlyTable, [
+          {
+            handler: vi.fn(),
+            options: { table: tableOf({ drink: "string" }), docString: docStringOf() },
+          },
+        ]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2309/);
+
+    let seen: unknown = "unset";
+    await runScenarioExecution(
+      executionFor(onlyTable, [
+        {
+          handler: (current: World) => {
+            seen = [current.table.column("drink"), current.docString];
+          },
+          options: { table: tableOf({ drink: "string" }), docString: docStringOf().optional() },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(seen).toEqual([["Latte"], undefined]);
+  });
+});
