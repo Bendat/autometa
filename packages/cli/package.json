@@ -46,6 +46,7 @@
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
+    "@autometa/project": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/scopes": "workspace:*",
     "@autometa/test-builder": "workspace:*",

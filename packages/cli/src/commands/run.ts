@@ -8,6 +8,7 @@ import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
+import { ProjectError } from "@autometa/project";
 import { orderByRankThenRegistration } from "@autometa/scopes";
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
@@ -524,6 +525,13 @@ export function registerRunCommand(program: Command): Command {
           process.exitCode = 1;
         }
       } catch (error) {
+        if (ProjectError.isProjectError(error)) {
+          // A config problem (AM1001 and friends): print the diagnostics, not a stack trace.
+          // eslint-disable-next-line no-console -- CLI error reporting
+          console.error(error.message);
+          process.exitCode = error.exitCode;
+          return;
+        }
         const output =
           error instanceof Error ? error.stack ?? error.message : String(error);
         // eslint-disable-next-line no-console -- CLI error reporting

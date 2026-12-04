@@ -948,6 +948,9 @@ importers:
       '@autometa/http':
         specifier: workspace:*
         version: link:../http
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/runner':
         specifier: workspace:*
         version: link:../runner
