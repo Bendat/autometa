@@ -13,15 +13,17 @@ permissions:
   packages: write
   id-token: write
 
-concurrency:
-  group: release-pr-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   prepare-release:
     runs-on: ubuntu-latest
+    # A newer push supersedes an in-flight release PR update. This is set on the
+    # job, not the workflow, so a later push to main cannot cancel a publish
+    # that is already running.
+    concurrency:
+      group: release-pr-${{ github.ref }}
+      cancel-in-progress: true
     outputs:
-      has_changesets: ${{ steps.changesets_present.outputs.has_changesets }}
+      has_changesets: ${{ steps.changesets.outputs.hasChangesets }}
       should_publish: ${{ steps.should_publish.outputs.value }}
     steps:
       - name: Checkout repository
@@ -47,15 +49,21 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Detect changesets
-        id: changesets_present
-        shell: bash
-        run: |
-          if ls .changeset/*.md >/dev/null 2>&1; then
-            echo "has_changesets=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_changesets=false" >> "$GITHUB_OUTPUT"
-          fi
+      # Opens or updates the release PR when there are unreleased changesets, and
+      # reports whether there are any as `hasChangesets`. In pre mode the action
+      # ignores changesets already listed in .changeset/pre.json (they stay on
+      # disk after `changeset version`), so this is the reliable signal that a
+      # release PR has just been merged. Counting .changeset/*.md is not: the
+      # README and the consumed pre-mode changesets always match.
+      - name: Create or update release PR
+        id: changesets
+        uses: changesets/action@v1
+        with:
+          version: pnpm release:prepare
+          commit: "chore(release): version packages"
+          title: "chore: release packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Detect publish-worthy release merge
         id: should_publish
@@ -66,7 +74,7 @@ jobs:
             exit 0
           fi
 
-          if [ "${{ steps.changesets_present.outputs.has_changesets }}" = "true" ]; then
+          if [ "${{ steps.changesets.outputs.hasChangesets }}" != "false" ]; then
             echo "value=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -81,33 +89,28 @@ jobs:
 
           files="$(git diff --name-only "$before" "$after" || true)"
 
-          if echo "$files" | grep -Eq '^packages/[^/]+/(package\\.json|CHANGELOG\\.md)$'; then
+          if echo "$files" | grep -Eq '^packages/[^/]+/(package\.json|CHANGELOG\.md)$'; then
             echo "value=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           echo "value=false" >> "$GITHUB_OUTPUT"
 
-      - name: Create or update release PR
-        if: steps.changesets_present.outputs.has_changesets == 'true'
-        uses: changesets/action@v1
-        with:
-          version: pnpm release:prepare
-          commit: "chore(release): version packages"
-          title: "chore: release packages"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   publish:
     needs: prepare-release
     # Only publish when:
     # 1. It's a push to main (not schedule/workflow_dispatch)
-    # 2. There are no changesets present (i.e. a release PR was merged)
+    # 2. There are no unreleased changesets (pre-mode aware, from changesets/action)
+    # 3. The push changed a package manifest or changelog (i.e. a release PR was merged)
     if: >-
       github.event_name == 'push' &&
       needs.prepare-release.outputs.has_changesets == 'false' &&
       needs.prepare-release.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
+    # Never cancel a publish part-way through; a second one waits for the first.
+    concurrency:
+      group: release-publish-${{ github.ref }}
+      cancel-in-progress: false
     environment:
       name: release
     env:

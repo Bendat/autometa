@@ -10,9 +10,13 @@ import {
   assertHasLength,
   assertIterableContaining,
   assertObjectContaining,
+  assertToMatchObject,
 } from "./matchers/collections";
 import { assertToBe, assertToEqual, assertToStrictEqual } from "./matchers/equality";
 import { assertToBeInstanceOf } from "./matchers/instance";
+import { assertToHaveProperty, type PropertyPath } from "./matchers/property";
+import { assertToContain, assertToMatch } from "./matchers/string";
+import { assertRejectsToThrow, assertToThrow, type ThrowMatcher } from "./matchers/throws";
 import {
   assertToBeDefined,
   assertToBeNull,
@@ -79,7 +83,39 @@ type NarrowToArray<T> = [Extract<T, readonly unknown[]>] extends [never]
   ? readonly unknown[]
   : Extract<T, readonly unknown[]>;
 
+/**
+ * Widens literal primitives to their base primitive so that comparisons against
+ * runtime values (a `string` step argument, a `number` status) type-check when
+ * the received value is a literal union. Object types are left untouched so
+ * `toBe` keeps rejecting mismatched object shapes.
+ */
+export type WidenPrimitive<T> = T extends string
+  ? string
+  : T extends number
+    ? number
+    : T extends boolean
+      ? boolean
+      : T extends bigint
+        ? bigint
+        : T;
+
+type Falsy = false | 0 | 0n | "" | null | undefined;
+
 type Toggle<Negated extends boolean> = Negated extends true ? false : true;
+
+/**
+ * Async counterpart of the throw matchers, reached via `ensure(...).rejects`.
+ * Inherits `.not` from the chain it was taken from: `ensure(p).not.rejects.toThrow()`
+ * asserts that the promise does NOT reject.
+ */
+export interface EnsureRejectsInternal<T, Negated extends boolean> {
+  toThrow(
+    matcher?: Error | string | RegExp
+  ): Promise<EnsureChainInternal<Negated extends true ? T : unknown, Negated>>;
+  toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
+    matcher: Ctor
+  ): Promise<EnsureChainInternal<Negated extends true ? T : InstanceType<Ctor>, Negated>>;
+}
 
 interface EnsureChainInternal<T, Negated extends boolean> {
   readonly value: T;
@@ -110,13 +146,13 @@ interface EnsureChainInternal<T, Negated extends boolean> {
   toBeTypeOf<Expected extends EnsureTypeOf>(
     expected: Expected
   ): EnsureChainInternal<Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated>;
-  toBe(expected: T): EnsureChainInternal<T, Negated>;
+  toBe(expected: WidenPrimitive<T>): EnsureChainInternal<T, Negated>;
   toEqual(expected: unknown): EnsureChainInternal<T, Negated>;
   toStrictEqual(expected: unknown): EnsureChainInternal<T, Negated>;
   toBeDefined(): EnsureChainInternal<Negated extends true ? T : NonNullable<T>, Negated>;
   toBeUndefined(): EnsureChainInternal<Negated extends true ? T : undefined, Negated>;
   toBeNull(): EnsureChainInternal<Negated extends true ? T : null, Negated>;
-  toBeTruthy(): EnsureChainInternal<T, Negated>;
+  toBeTruthy(): EnsureChainInternal<Negated extends true ? T : Exclude<T, Falsy>, Negated>;
   toBeFalsy(): EnsureChainInternal<T, Negated>;
   toBeGreaterThan(expected: number): EnsureChainInternal<
     Negated extends true ? T : Extract<T, number>,
@@ -147,6 +183,42 @@ interface EnsureChainInternal<T, Negated extends boolean> {
   toBeObjectContaining<Shape extends Record<PropertyKey, unknown>>(
     shape: Shape
   ): EnsureChainInternal<T, Negated>;
+  /**
+   * Recursive partial deep match (jest `toMatchObject`). Same comparison as
+   * `toBeObjectContaining`, but also accepts an array as the expected value and
+   * reports failures as `toMatchObject`.
+   */
+  toMatchObject<Expected extends object>(expected: Expected): EnsureChainInternal<T, Negated>;
+  /**
+   * Asserts a property exists at `path` (`"a.b[0].c"` or `["a", "b", 0, "c"]`).
+   * When a second argument is given (even `undefined`) the value must deep-equal it.
+   */
+  toHaveProperty(
+    path: PropertyPath,
+    ...expected: [value?: unknown]
+  ): EnsureChainInternal<T, Negated>;
+  /** String: regular expression test, or substring containment for a string pattern. */
+  toMatch(pattern: RegExp | string): EnsureChainInternal<
+    Negated extends true ? T : Extract<T, string>,
+    Negated
+  >;
+  /** String: substring containment. Other iterables: strict element containment. */
+  toContain(item: unknown): EnsureChainInternal<
+    Negated extends true ? T : Extract<T, string | Iterable<unknown>>,
+    Negated
+  >;
+  /**
+   * Calls the received function and asserts that it throws synchronously.
+   * The chain continues with the thrown error. See also `rejects.toThrow`.
+   */
+  toThrow(
+    matcher?: Error | string | RegExp
+  ): EnsureChainInternal<Negated extends true ? T : unknown, Negated>;
+  toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
+    matcher: Ctor
+  ): EnsureChainInternal<Negated extends true ? T : InstanceType<Ctor>, Negated>;
+  /** Async throw assertions for promises (or functions returning promises). */
+  readonly rejects: EnsureRejectsInternal<T, Negated>;
   toBeArrayContaining(expected: readonly unknown[]): EnsureChainInternal<
     Negated extends true ? T : Extract<T, readonly unknown[]>,
     Negated
@@ -351,8 +423,8 @@ class EnsureChainImpl<T, Negated extends boolean>
     );
   }
 
-  public toBe(expected: T): EnsureChainInternal<T, Negated> {
-    assertToBe(this.createContext(), expected);
+  public toBe(expected: WidenPrimitive<T>): EnsureChainInternal<T, Negated> {
+    assertToBe<unknown>(this.createContext() as MatcherContext<unknown>, expected);
     return this;
   }
 
@@ -384,9 +456,12 @@ class EnsureChainImpl<T, Negated extends boolean>
     return next as EnsureChainInternal<Negated extends true ? T : null, Negated>;
   }
 
-  public toBeTruthy(): EnsureChainInternal<T, Negated> {
+  public toBeTruthy(): EnsureChainInternal<Negated extends true ? T : Exclude<T, Falsy>, Negated> {
     assertToBeTruthy(this.createContext());
-    return this;
+    return this as unknown as EnsureChainInternal<
+      Negated extends true ? T : Exclude<T, Falsy>,
+      Negated
+    >;
   }
 
   public toBeFalsy(): EnsureChainInternal<T, Negated> {
@@ -496,6 +571,63 @@ class EnsureChainImpl<T, Negated extends boolean>
   ): EnsureChainInternal<T, Negated> {
     assertObjectContaining(this.createContext(), shape);
     return this;
+  }
+
+  public toMatchObject<Expected extends object>(
+    expected: Expected
+  ): EnsureChainInternal<T, Negated> {
+    assertToMatchObject(this.createContext(), expected);
+    return this;
+  }
+
+  public toHaveProperty(
+    path: PropertyPath,
+    ...expected: [value?: unknown]
+  ): EnsureChainInternal<T, Negated> {
+    assertToHaveProperty(this.createContext(), path, expected.length > 0, expected[0]);
+    return this;
+  }
+
+  public toMatch(
+    pattern: RegExp | string
+  ): EnsureChainInternal<Negated extends true ? T : Extract<T, string>, Negated> {
+    assertToMatch(this.createContext(), pattern);
+    return this as unknown as EnsureChainInternal<
+      Negated extends true ? T : Extract<T, string>,
+      Negated
+    >;
+  }
+
+  public toContain(
+    item: unknown
+  ): EnsureChainInternal<Negated extends true ? T : Extract<T, string | Iterable<unknown>>, Negated> {
+    assertToContain(this.createContext(), item);
+    return this as unknown as EnsureChainInternal<
+      Negated extends true ? T : Extract<T, string | Iterable<unknown>>,
+      Negated
+    >;
+  }
+
+  public toThrow(
+    matcher?: Error | string | RegExp
+  ): EnsureChainInternal<Negated extends true ? T : unknown, Negated>;
+  public toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
+    matcher: Ctor
+  ): EnsureChainInternal<Negated extends true ? T : InstanceType<Ctor>, Negated>;
+  public toThrow(matcher?: ThrowMatcher): unknown {
+    const thrown = assertToThrow(this.createContext(), matcher);
+    return this.state.negated ? this : this.rewrap(thrown);
+  }
+
+  public get rejects(): EnsureRejectsInternal<T, Negated> {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const chain = this;
+    return {
+      async toThrow(matcher?: ThrowMatcher) {
+        const reason = await assertRejectsToThrow(chain.createContext(), matcher);
+        return chain.state.negated ? chain : chain.rewrap(reason);
+      },
+    } as EnsureRejectsInternal<T, Negated>;
   }
 
   public toBeArrayContaining(

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { SimplePickle, SimplePickleFeatureRef, SimplePickleScenarioRef } from "@autometa/gherkin";
+import type {
+  SimplePickle,
+  SimplePickleFeatureRef,
+  SimplePickleScenarioRef,
+  SimplePickleStep,
+} from "@autometa/gherkin";
 import { createContainer, createToken } from "@autometa/injection";
 
 import { EventDispatcher } from "../dispatcher.js";
@@ -125,6 +130,105 @@ describe("registerTestListener", () => {
       { kind: "event:scenario.started", tags: ["@smoke", "billing"], resolved: "hello" },
       { kind: "scenario.started", tags: ["@smoke", "billing"], resolved: "hello" },
     ]);
+  });
+
+  it("delivers typed step and scenario metadata to handlers", async () => {
+    const dispatcher = new EventDispatcher();
+    const emitter = new EventEmitter(dispatcher, {
+      createId: () => "event-id",
+      now: () => 1,
+    });
+    const feature: SimplePickleFeatureRef = {
+      id: "feature-1",
+      name: "Feature",
+      location: { line: 1, column: 1 },
+      tags: [],
+      comments: [],
+    };
+    const scenario: SimplePickleScenarioRef = {
+      id: "scenario-1",
+      name: "Scenario",
+      location: { line: 2, column: 1 },
+      tags: [],
+      comments: [],
+      type: "scenario",
+    };
+    const step = {
+      id: "step-1",
+      text: "I have 2 apples",
+      keyword: "Given ",
+    } as unknown as SimplePickleStep;
+    const pickle: SimplePickle = {
+      id: "pickle-1",
+      name: scenario.name,
+      language: "en",
+      steps: [step],
+      tags: [],
+      uri: "feature.feature",
+      feature,
+      scenario,
+    };
+
+    const error = new Error("boom");
+    const received: unknown[] = [];
+    const unsubscribe = registerTestListener(
+      {
+        onStepCompleted({ event }) {
+          // Typed access: no casts required.
+          const status: "passed" | "failed" | "skipped" | undefined =
+            event.metadata?.status;
+          const durationMs: number | undefined = event.metadata?.durationMs;
+          const args: readonly unknown[] | undefined = event.metadata?.args;
+          received.push({ status, durationMs, args, error: event.metadata?.error });
+        },
+        onScenarioCompleted({ event }) {
+          const status = event.metadata?.status;
+          const durationMs: number | undefined = event.metadata?.durationMs;
+          received.push({ status, durationMs, error: event.metadata?.error });
+        },
+      },
+      { dispatcher }
+    );
+
+    await emitter.stepCompleted({
+      feature,
+      scenario,
+      pickle,
+      step,
+      metadata: { index: 0, status: "failed", durationMs: 4, args: [2], error },
+    });
+    await emitter.scenarioCompleted({
+      feature,
+      scenario,
+      pickle,
+      metadata: { status: "failed", durationMs: 9, error, result: { status: "failed" } },
+    });
+    unsubscribe();
+
+    expect(received).toEqual([
+      { status: "failed", durationMs: 4, args: [2], error },
+      { status: "failed", durationMs: 9, error },
+    ]);
+  });
+
+  it("still accepts arbitrary extra metadata keys", async () => {
+    const dispatcher = new EventDispatcher();
+    const emitter = new EventEmitter(dispatcher);
+    const feature = { id: "f" } as unknown as SimplePickleFeatureRef;
+    const scenario = { id: "s" } as unknown as SimplePickleScenarioRef;
+    const pickle = { id: "p" } as unknown as SimplePickle;
+    const seen: unknown[] = [];
+    const unsubscribe = registerTestListener(
+      {
+        onScenarioCompleted({ event }) {
+          seen.push(event.metadata?.custom);
+        },
+      },
+      { dispatcher }
+    );
+    await emitter.scenarioCompleted({ feature, scenario, pickle, metadata: { custom: 1 } });
+    unsubscribe();
+    expect(seen).toEqual([1]);
   });
 });
 

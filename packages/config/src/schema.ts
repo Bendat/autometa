@@ -52,6 +52,7 @@ export const EventsSchema = z.array(z.string());
 export const LoggingSchema = z
   .object({
     http: z.boolean().optional(),
+    groupSteps: z.boolean().optional(),
   })
   .optional();
 

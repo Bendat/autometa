@@ -111,6 +111,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     featureLanguage: feature.feature.language,
     scopeKeywords,
     dryRun,
+    scopeTags: collectScopeTags(feature),
   });
 
   const featureTags = [
@@ -173,6 +174,30 @@ function collectScopeKeywords<World>(feature: TestPlan<World>["feature"]): Reado
   }
 
   return new Map(entries);
+}
+
+function collectScopeTags<World>(
+  feature: TestPlan<World>["feature"]
+): ReadonlyMap<string, readonly string[]> {
+  const entries = new Map<string, readonly string[]>();
+  const merge = (...sources: ReadonlyArray<readonly string[] | undefined>) => [
+    ...new Set(sources.flatMap((source) => source ?? [])),
+  ];
+
+  entries.set(feature.scope.id, merge(feature.feature.tags, feature.scope.tags));
+
+  for (const outline of feature.scenarioOutlines) {
+    entries.set(outline.scope.id, merge(outline.tags, outline.scope.tags));
+  }
+
+  for (const rule of feature.rules) {
+    entries.set(rule.scope.id, merge(rule.rule.tags, rule.scope.tags));
+    for (const outline of rule.scenarioOutlines) {
+      entries.set(outline.scope.id, merge(outline.tags, outline.scope.tags));
+    }
+  }
+
+  return entries;
 }
 
 function registerRules<World>(
@@ -408,6 +433,8 @@ function scheduleScenario<World>(
     });
 
     let status: TestStatusValue | undefined;
+    let scenarioError: unknown;
+    const scenarioStartedAt = performance.now();
     try {
       await lifecycle.runScenario(
         execution,
@@ -415,7 +442,10 @@ function scheduleScenario<World>(
         async (_world, context) => {
           await runScenarioExecution(execution, context);
         },
-        { events: { pickle } }
+        {
+          events: { pickle },
+          ...(config.logging?.groupSteps ? { groupStepLogging: true } : {}),
+        }
       );
       status = execution.result.status === "passed"
         ? TestStatus.PASSED
@@ -428,6 +458,7 @@ function scheduleScenario<World>(
             : undefined;
     } catch (error) {
       status = TestStatus.FAILED;
+      scenarioError = error;
       if (!isGherkinStepError(error)) {
         await eventEmitter.errorRaised({
           error,
@@ -440,6 +471,14 @@ function scheduleScenario<World>(
       }
       throw error;
     } finally {
+      const completedMetadata = {
+        result: execution.result,
+        status: execution.result.status,
+        durationMs: performance.now() - scenarioStartedAt,
+        ...(scenarioError !== undefined || execution.result.error !== undefined
+          ? { error: scenarioError ?? execution.result.error }
+          : {}),
+      };
       if (status) {
         await eventEmitter.statusChanged({
           status,
@@ -447,7 +486,7 @@ function scheduleScenario<World>(
           scenario: pickle.scenario,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
           pickle,
-          metadata: { result: execution.result },
+          metadata: completedMetadata,
         });
       }
 
@@ -456,7 +495,7 @@ function scheduleScenario<World>(
         scenario: scenarioScope,
         pickle,
         ...(pickle.rule ? { rule: pickle.rule } : {}),
-        metadata: { result: execution.result },
+        metadata: completedMetadata,
       });
 
       if (isExample) {
@@ -466,7 +505,7 @@ function scheduleScenario<World>(
           example: execution.exampleGroup,
           pickle,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
-          metadata: { result: execution.result },
+          metadata: completedMetadata,
         });
       }
     }

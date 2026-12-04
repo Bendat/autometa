@@ -15,6 +15,7 @@ import type {
 } from "@autometa/scopes";
 import type { ScenarioExecution, ScenarioOutlineExample } from "@autometa/test-builder";
 import type {
+  SimplePickle,
   SimpleExampleGroup,
   SimpleLocation,
   SimpleScenario,
@@ -45,6 +46,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
@@ -69,6 +71,7 @@ export async function runScenarioExecution<World>(
   const { world, beforeStepHooks, afterStepHooks, invokeHooks } = context;
   const parameterRegistry = resolveParameterRegistry(context.parameterRegistry);
   const stepSummaries: GherkinStepSummary[] = [];
+  const groupStepLogging = context.groupStepLogging === true;
 
   try {
     const { steps, gherkinSteps } = execution;
@@ -93,6 +96,13 @@ export async function runScenarioExecution<World>(
       const pickleStep = pickle && gherkinStep?.id
         ? findPickleStep(pickle, gherkinStep.id)
         : undefined;
+      let args: unknown[] = [];
+      let argsError: { readonly error: unknown } | undefined;
+      try {
+        args = resolveStepArguments(step, gherkinStep, parameterRegistry, world);
+      } catch (error) {
+        argsError = { error };
+      }
       if (eventEmitter && pickle && pickleStep) {
         await eventEmitter.stepStarted({
           feature: pickle.feature,
@@ -100,7 +110,7 @@ export async function runScenarioExecution<World>(
           step: pickleStep,
           pickle,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
-          metadata: { index },
+          metadata: { index, args },
         });
       }
 
@@ -117,21 +127,34 @@ export async function runScenarioExecution<World>(
         });
       }
       let status: StepStatus = "passed";
+      let stepError: unknown;
+      let skipRemaining = false;
+      const handlerStartedAt = performance.now();
+      const groupLabel = groupStepLogging
+        ? formatStepGroupLabel(gherkinStep)
+        : undefined;
+      if (groupLabel !== undefined) {
+        console.group(groupLabel);
+      }
       try {
-        const args = resolveStepArguments(
-          step,
-          gherkinStep,
-          parameterRegistry,
-          world
+        if (argsError) {
+          throw argsError.error;
+        }
+        await withTimeout(
+          "step",
+          describeStep(step, gherkinStep),
+          timeoutToMilliseconds(step.options.timeout),
+          () => step.handler(world, ...args)
         );
-        await step.handler(world, ...args);
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {
+        skipRemaining = true;
         if (isScenarioPendingError(error)) {
           status = "skipped";
           throw error;
         }
         status = "failed";
+        stepError = error;
         if (eventEmitter && pickle && pickleStep) {
           await eventEmitter.errorRaised({
             error,
@@ -153,6 +176,10 @@ export async function runScenarioExecution<World>(
         }
         throw enrichStepError(error, metadata, stepSummaries);
       } finally {
+        const durationMs = performance.now() - handlerStartedAt;
+        if (groupLabel !== undefined) {
+          console.groupEnd();
+        }
         const afterStepDetails: StepHookDetails<World> = {
           ...stepDetails,
           status,
@@ -170,8 +197,28 @@ export async function runScenarioExecution<World>(
             step: pickleStep,
             pickle,
             ...(pickle.rule ? { rule: pickle.rule } : {}),
-            metadata: { index, status },
+            metadata: {
+              index,
+              status,
+              durationMs,
+              args,
+              ...(status === "failed" ? { error: stepError } : {}),
+            },
           });
+          if (skipRemaining) {
+            for (
+              let remaining = index + 1;
+              remaining < gherkinSteps.length;
+              remaining++
+            ) {
+              await emitSkippedStep(
+                eventEmitter,
+                pickle,
+                gherkinSteps[remaining],
+                remaining
+              );
+            }
+          }
         }
 
         clearStepTable(world);
@@ -188,6 +235,49 @@ export async function runScenarioExecution<World>(
     execution.markFailed(error);
     throw error;
   }
+}
+
+function describeStep<World>(
+  definition: StepDefinition<World>,
+  gherkinStep: SimpleStep | undefined
+): string {
+  if (gherkinStep) {
+    return `"${gherkinStep.keyword.trim()} ${gherkinStep.text}"`;
+  }
+  return `${definition.keyword} ${String(definition.expression)}`;
+}
+
+function formatStepGroupLabel(gherkinStep: SimpleStep | undefined): string {
+  if (!gherkinStep) {
+    return "step";
+  }
+  return `${gherkinStep.keyword.trim()} ${gherkinStep.text}`.trim();
+}
+
+async function emitSkippedStep(
+  eventEmitter: ReturnType<typeof getEventEmitter>,
+  pickle: SimplePickle,
+  gherkinStep: SimpleStep | undefined,
+  index: number
+): Promise<void> {
+  const pickleStep = gherkinStep?.id
+    ? findPickleStep(pickle, gherkinStep.id)
+    : undefined;
+  if (!pickleStep) {
+    return;
+  }
+  const base = {
+    feature: pickle.feature,
+    scenario: pickle.scenario,
+    step: pickleStep,
+    pickle,
+    ...(pickle.rule ? { rule: pickle.rule } : {}),
+  };
+  await eventEmitter.stepStarted({ ...base, metadata: { index, args: [] } });
+  await eventEmitter.stepCompleted({
+    ...base,
+    metadata: { index, status: "skipped", durationMs: 0, args: [] },
+  });
 }
 
 function resolveStepArguments<World>(

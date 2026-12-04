@@ -14,6 +14,7 @@
     "@autometa/examples-events-di-tags",
     "@autometa/examples-jest-functions",
     "@autometa/examples-modules-optional-roots",
+    "@autometa/examples-parameter-types-preset",
     "@autometa/examples-playwright-functions",
     "@autometa/examples-runner-composition",
     "@autometa/examples-vitest-decorators",

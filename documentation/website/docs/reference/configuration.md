@@ -31,7 +31,7 @@ export default defineConfig({
 		shim?: unknown;
 		events?: string[];
 		builder?: unknown;
-		logging?: { http?: boolean };
+		logging?: { http?: boolean; groupSteps?: boolean };
 		reporting?: {
 			hierarchical?: { bufferOutput?: boolean };
 		};
@@ -58,6 +58,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `events` | Optional event listener modules to load for side effects; see [Events](./events). |
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |
 | `logging.http` | Enables structured HTTP logging from `@autometa/http`. |
+| `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
 | `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 
