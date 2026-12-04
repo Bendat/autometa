@@ -254,3 +254,34 @@ describe("dry run", () => {
     expect(text).toContain("Undefined step at <unknown feature>");
   });
 });
+
+describe("formatStepResolutionIssues weak matches", () => {
+  it("labels a below-threshold suggestion as a weak match", () => {
+    const text = formatStepResolutionIssues("features/dry.feature", [
+      {
+        kind: "undefined",
+        index: 0,
+        keyword: "Given",
+        text: "the warehouse has run out of stock",
+        line: 4,
+        column: 5,
+        message: "",
+        suggestions: {
+          sameType: ["Given the inventory of {string} is {int}"],
+          differentType: [],
+          weakMatch: true,
+        },
+        candidates: [],
+      },
+    ]);
+
+    expect(text).toBe(
+      [
+        "Undefined step at features/dry.feature:4:5",
+        "  Given the warehouse has run out of stock",
+        "  Closest step (weak match):",
+        "    - Given the inventory of {string} is {int}",
+      ].join("\n")
+    );
+  });
+});
