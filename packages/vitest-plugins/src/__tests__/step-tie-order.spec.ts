@@ -6,9 +6,9 @@ import { autometa } from "../index";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "env-profiles");
 
-describe("vitest plugin step ordering", () => {
+describe("vitest plugin step ordering (legacy transform)", () => {
   it("breaks equal-rank ties by registration order, not by comparing step ids", async () => {
-    const plugin = autometa() as unknown as {
+    const plugin = autometa({ legacy: true }) as unknown as {
       configResolved(config: { root: string }): Promise<void>;
       transform(code: string, id: string): { code?: string } | string | undefined;
     };
