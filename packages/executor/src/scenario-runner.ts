@@ -237,7 +237,21 @@ export async function runScenarioExecution<World>(
             direction: "desc",
             step: afterStepDetails,
           };
-          await invokeHooks(afterStepHooks, afterOptions);
+          try {
+            await invokeHooks(afterStepHooks, afterOptions);
+          } catch (hookError) {
+            /* eslint-disable no-unsafe-finally -- the throw replaces the handler's error on purpose: it carries both */
+            if (status === "failed" && stepError !== undefined) {
+              // Keep the handler's error as the primary failure and attach the hook's.
+              throw enrichStepError(
+                combineStepAndHookErrors(stepError, hookError),
+                metadata,
+                stepSummaries
+              );
+            }
+            throw hookError;
+            /* eslint-enable no-unsafe-finally */
+          }
 
           if (eventEmitter && pickle && pickleStep) {
             await eventEmitter.stepCompleted({
@@ -610,6 +624,35 @@ function hasMetadata(metadata: StepRuntimeMetadata): boolean {
       metadata.step ||
       metadata.definition
   );
+}
+
+/**
+ * Both errors, handler first. Vitest and Jest do not render an array `cause`, so both messages go
+ * in the message text; the array `cause` (handler, then hook) matches how After hooks report
+ * several errors. The handler's stack stays, so the trace points at the real failure.
+ */
+function combineStepAndHookErrors(handlerError: unknown, hookError: unknown): Error {
+  const handler = handlerError instanceof Error ? handlerError : new Error(String(handlerError));
+  const hook = hookError instanceof Error ? hookError : new Error(String(hookError));
+  const combined = new Error(
+    `${handler.message}\n\nThe after-step hook also failed: ${hook.message}`
+  );
+  combined.name = handler.name;
+  if (handler.stack) {
+    Object.defineProperty(combined, "stack", {
+      configurable: true,
+      enumerable: false,
+      writable: true,
+      value: handler.stack,
+    });
+  }
+  Object.defineProperty(combined, "cause", {
+    configurable: true,
+    enumerable: false,
+    writable: true,
+    value: [handler, hook],
+  });
+  return combined;
 }
 
 function enrichStepError(
