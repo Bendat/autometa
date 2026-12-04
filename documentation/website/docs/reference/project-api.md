@@ -395,6 +395,8 @@ console.log(project.root);          // the config's folder
 console.log(project.model.scoping); // "scoped"
 ```
 
+A host that watches files calls `clearProjectCache()` when one is added or removed, so the next `getProject` lists the roots again; a manifest is not affected.
+
 A runner started directly (`pnpm exec vitest run`) and one started by `autometa run` therefore agree on a feature's node and the files it loads. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
 ## Registering a feature: `featureEntry`
