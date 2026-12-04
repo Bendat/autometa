@@ -90,6 +90,33 @@ describe("tag expressions with --tags (standalone)", () => {
     // The normal runtime error suggests the closest definition too.
     expect(run.output).toContain("the coffee bar is open");
   });
+
+  it("keeps the config exclusion only when the expression repeats it: \"not @wip and not @slow\"", async () => {
+    const run = await autometa(["run", "--standalone", "--tags", "not @wip and not @slow"]);
+
+    expect(run.exitCode, run.output).toBe(0);
+    expect(run.scenarios).toEqual(
+      DEFAULT_SELECTION.filter(
+        (name) => name !== "Order a round for the whole office" && name !== "Pay with exact cash"
+      )
+    );
+    expect(standaloneSummary(run.output)).toMatchObject({ Total: 11, Passed: 6, Skipped: 5 });
+  });
+
+  it("uses the last value when --tags is passed more than once", async () => {
+    const run = await autometa(["run", "--standalone", "--tags", "@smoke", "--tags", "@slow"]);
+
+    expect(run.exitCode, run.output).toBe(0);
+    expect(run.scenarios).toEqual(SLOW);
+  });
+
+  it("an invalid expression stops the run with exit code 1 before any scenario starts", async () => {
+    const run = await autometa(["run", "--standalone", "--tags", "@smoke and"]);
+
+    expect(run.exitCode, run.output).toBe(1);
+    expect(run.scenarios).toEqual([]);
+    expect(run.journal).toEqual([]);
+  });
 });
 
 describe("environment variables and precedence (standalone)", () => {

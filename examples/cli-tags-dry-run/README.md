@@ -49,6 +49,9 @@ Blank values are ignored.
 | `pnpm autometa run --standalone --tags "(@smoke or @loyalty) and not @payments"` | Expressions starting with `(` are accepted (the config schema only allows `@...` / `not @...`). |
 | `pnpm autometa run --standalone --tags @smoke features/payments.feature` | Tags combine with file patterns: only "Pay by card". |
 | `pnpm autometa run --standalone --tags @typo` | The flag replaces `not @wip`, so the WIP scenario runs and fails with "No step definition matched" plus a suggestion. |
+| `pnpm autometa run --standalone --tags "not @wip and not @slow"` | The 6 scenarios that are neither: to keep the config exclusion, repeat it in the expression. |
+| `pnpm autometa run --standalone --tags @smoke --tags @slow` | The last `--tags` wins: the two `@slow` scenarios. |
+| `pnpm autometa run --standalone --tags "@smoke and"` | Invalid expression: exit 1 before any scenario or hook runs. |
 | `CUCUMBER_FILTER_TAGS=@slow pnpm autometa run --standalone` | The two `@slow` scenarios. |
 | `AUTOMETA_TAGS=@payments pnpm autometa run --standalone` | The two `@payments` scenarios. |
 | `AUTOMETA_TAGS=@payments CUCUMBER_FILTER_TAGS=@slow pnpm autometa run --standalone` | `AUTOMETA_TAGS` wins: `@payments`. |
