@@ -303,7 +303,7 @@ Because nothing runs, a dry run is safe against any environment: no browser open
 
 Each problem is reported against the step, with `file:line:column` pointing into the feature file:
 
-- **Undefined step**: no step definition matches the text. The closest registered expressions are listed under "Did you mean" (or "Close matches with a different step type" when the nearest match uses another keyword).
+- **Undefined step**: no step definition matches the text. The closest registered expressions are listed under "Did you mean". If the only candidates are weak, the single best one with the same keyword is shown as "Closest step (weak match)". Expressions with another keyword are only listed, under "Close matches with a different step type", when they are very close. See [How close matches are chosen](#how-close-matches-are-chosen).
 - **Ambiguous step**: more than one step definition matches the text. Every candidate is listed with the file and line where it is defined.
 
 A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run` (standalone runtime).
@@ -330,6 +330,9 @@ Feature: Upcoming menu changes
 
     Undefined step at features/menu-wip.feature:14:5
       When I order 1 mocha
+      Did you mean:
+        - When I order {int} {drink}(s)
+        - When I order 1 {word} latte
   ✗ Scenario: Two step files define the same tip step (1 ms)
     DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'Two step files define the same tip step':
 
@@ -397,6 +400,45 @@ AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run
 - In the standalone runtime, scenarios excluded by the tag filter are also listed as pending with the reason `dry run`, even though they were not checked. Use the `Failed` count, or the exit code, to see whether problems were found.
 
 The normal runtime "No step definition matched" error also lists the closest registered expressions, so an undefined step found during a real run gets the same suggestions.
+
+#### How close matches are chosen
+
+Suggestions are ranked by comparing the step text with the literal words of each expression. Parameters are not counted as differences: `{string}`, `{int}`, `{float}`, `{word}`, custom parameter types and regular expression groups each stand in for whatever text the step has at that position. Optional text such as `apple(s)` may be present or missing, and alternatives such as `and/or` are scored by whichever side fits better. Case and repeated whitespace are ignored.
+
+So a typo in a step with long strings or several numbers is still found:
+
+```text
+Undefined step at features/orders.feature:12:5
+  Given a usr named "Bob Smith the Third of Wessex" with 12 orders and 3 returns
+  Did you mean:
+    - Given a user named {string} with {int} orders and {int} returns
+```
+
+An expression is listed when at least 60% of its literal text lines up with the step (85% when it uses a different keyword), with at most three per group. When nothing reaches the threshold but there is a definition with the same keyword, the best one is still shown so the report is never empty:
+
+```text
+Undefined step at features/stock.feature:6:5
+  Given the warehouse has run out of stock for the red bicycle
+  Closest step (weak match):
+    - Given the inventory of {string} is {int}
+```
+
+The runtime error carries the same information:
+
+```text
+No step definition matched:
+
+'Given the warehouse has run out of stock for the red bicycle'
+
+in scenario 'Out of stock' for feature 'Stock'.
+
+No close matches were found.
+
+Closest step (weak match):
+  - Given the inventory of {string} is {int}
+```
+
+A weak match is only a hint: check whether the step is defined at all, and whether the file that defines it is loaded by the project.
 
 ### Environments (profiles)
 
