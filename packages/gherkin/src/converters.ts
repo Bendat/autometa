@@ -316,7 +316,7 @@ function formatScenario(scenario: SimpleScenario, keyword: string, indent = ''):
     
     // Add doc string
     if (step.docString) {
-      text += `${indent}      """\n`;
+      text += `${indent}      """${step.docString.mediaType ?? ''}\n`;
       text += `${indent}      ${step.docString.content.split('\n').join(`\n${indent}      `)}\n`;
       text += `${indent}      """\n`;
     }
@@ -355,7 +355,7 @@ function formatScenarioOutline(scenarioOutline: SimpleScenarioOutline, indent = 
     
     // Add doc string
     if (step.docString) {
-      text += `${indent}      """\n`;
+      text += `${indent}      """${step.docString.mediaType ?? ''}\n`;
       text += `${indent}      ${step.docString.content.split('\n').join(`\n${indent}      `)}\n`;
       text += `${indent}      """\n`;
     }
