@@ -515,6 +515,7 @@ orders[0]: {"id": 1, "status": "paid", "total": 5.5}
 
 Notes:
 
+- A hole in a sparse array is an `undefined` element for every collection matcher: `ensure(new Array(1)).toContainExactly([])` fails, and `toBeSorted` reports the hole as a value it cannot compare.
 - An empty array satisfies `toSatisfyAll` (there is nothing to fail) and never satisfies `toSatisfyAny`; the failure says "the array is empty".
 - `.not.toSatisfyAll(check)` passes when at least one element fails. `.not.toSatisfyAny(check)` passes when none passes, and its failure names the elements that did.
 - The chain a callback gets is always a hard chain, even inside `ensure.soft` and `ensure.all`, because the matcher needs to know whether the element failed. A plain `ensure(...)` written inside the callback is hard too. Soft chains inside the callback are not supported.
@@ -659,8 +660,8 @@ Received: 5
 A range without `min` or `max`, a negative or fractional bound, or `min` above `max` fails with a message about the
 range, so a typo in the test cannot read as a passing check.
 
-`toBeEmpty()` accepts a string with no characters, an array, `Map`, `Set` or other iterable with no entries, or an
-object with no own enumerable properties. The failure says how much there is (`but it has 3 items`, `2 characters`,
+`toBeEmpty()` accepts a string with no characters, an array, `Map`, `Set` or other iterable with no entries, or a
+plain object with no own enumerable properties (a `length` property on an object is just a property). The failure says how much there is (`but it has 3 items`, `2 characters`,
 `1 property`). `ensure(errors).not.toBeEmpty()` is the way to say "at least one".
 
 ```ts
@@ -774,7 +775,9 @@ These take a `Date`, an ISO 8601 string (`2026-01-31`, `2026-01-31T10:00:00Z`, `
 milliseconds, for the subject and for the expected values alike, so a `Date` field and an API's ISO string compare
 without conversion. A string without an offset is read the way `Date.parse` reads it: a date alone as UTC, a date and
 time as local time. Put the offset (`Z`) in test data to keep it independent of the machine. A value that is not a
-date, such as `"yesterday"` or an invalid `Date`, fails with or without `.not` and says what it could not read.
+date, such as `"yesterday"`, an invalid `Date`, or a day that does not exist (`"2026-02-30"`, `"2026-01-01T24:00:00Z"`), fails
+with or without `.not` and says what it could not read. Month, day (leap years included), hour, minute and second
+are range-checked, so `"2026-02-30"` is never read as 2 March.
 
 ```ts
 ensure(order.createdAt).toBeWithin(new Date(), { seconds: 5 });
