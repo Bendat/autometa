@@ -44,23 +44,138 @@ ensure(object).toBeObjectContaining({ id: 1 });
 
 ### Objects and properties
 
-```ts
-// Recursive partial match. Nested objects are matched as subsets too.
-ensure(response.body).toMatchObject({ user: { name: "Ada" } });
-// Arrays are matched element by element (same length, each element a subset).
-ensure(rows).toMatchObject([{ id: 1 }, { id: 2 }]);
+#### `toMatchObject(expected)`
 
-// Dot / bracket paths, or an array of keys for keys that contain dots.
-ensure(response.body).toHaveProperty("items[0].id");
-ensure(response.body).toHaveProperty("items[0].id", 42); // also deep-equals the value
-ensure(response.body).toHaveProperty(["meta", "x.y"], 1);
+A recursive partial match: only the keys in `expected` are compared, and nested objects are matched as subsets
+too. Arrays are matched element by element (same length, each element a subset).
+
+```ts
+// response body: { ticket: "T-1001", status: "queued", items: [{ name: "Flat White", milk: "oat" }],
+//                  history: [{ status: "queued" }], total: 3.2, createdAt: "..." }
+ensure(response.data).toMatchObject({
+  status: "queued",
+  items: [{ name: "Flat White", milk: "oat" }],
+  history: [{ status: "queued" }],
+}); // passes: ticket, total and createdAt are ignored
+
+ensure(rows).toMatchObject([{ id: 1 }, { id: 2 }]); // arrays: same length, each element a subset
 ```
 
-`toMatchObject` uses the same comparison as `toBeObjectContaining`; the difference is that it
-accepts an array as the expected value and reports failures under its own name, which makes ported
-`expect(...).toMatchObject(...)` calls a drop-in replacement. `toHaveProperty(path, value)`
-checks the value only when the second argument is passed, so `toHaveProperty("a", undefined)`
-asserts that `a` exists and is `undefined`.
+When it fails, the message shows the expected subset, the received value and a diff:
+
+```ts
+const order = {
+  ticket: "T-1001",
+  status: "queued",
+  items: [{ name: "Flat White", milk: "oat" }],
+  history: [{ status: "queued" }],
+};
+
+ensure(order, { label: "order body" }).toMatchObject({ status: "ready" });
+```
+
+```text
+EnsureError: ensure(received).toMatchObject(expected)
+
+Object does not match the provided subset
+
+Expected: {"status": "ready"}
+
+Received: {"history": [{"status": "queued"}], "items": [{"milk": "oat", "name": "Flat White"}], "status": "queued", "ticket": "T-1001"}
+
+- Expected
++ Received
+
+  Object {
+-   "status": "ready",
++   "history": Array [
++     Object {
++       "status": "queued",
++     },
++   ],
++   "items": Array [
++     Object {
++       "milk": "oat",
++       "name": "Flat White",
++     },
++   ],
++   "status": "queued",
++   "ticket": "T-1001",
+  }
+
+Received order body: {
+  history: [ { status: 'queued' } ],
+  items: [ { milk: 'oat', name: 'Flat White' } ],
+  status: 'queued',
+  ticket: 'T-1001'
+}
+Matcher: toMatchObject
+```
+
+An array with a different length fails the same way (`ensure([{ id: 1 }, { id: 2 }]).toMatchObject([{ id: 1 }])`).
+
+`toMatchObject` uses the same comparison as `toBeObjectContaining`; the difference is that it accepts an array as the
+expected value and reports failures under its own name, which makes ported `expect(...).toMatchObject(...)` calls a
+drop-in replacement.
+
+#### `toHaveProperty(path, value?)`
+
+Checks that a property exists at a path: a dot / bracket string (`"items[0].name"`) or an array of keys (for keys that
+contain dots). With a second argument, the value at that path must also deep-equal it.
+
+```ts
+ensure(response.data).toHaveProperty("ticket"); // exists
+ensure(response.data).toHaveProperty("items[0].milk", "oat"); // exists and deep-equals
+ensure(response.data).toHaveProperty(["history", 0, "status"], "queued"); // key array, no parsing
+ensure(response.data).toHaveProperty(["meta", "x.y"], 1); // a key that contains a dot
+ensure(response.data).not.toHaveProperty("pickupCode"); // does not exist
+```
+
+The value is checked only when the second argument is passed, so `toHaveProperty("a", undefined)` asserts that `a`
+exists and is `undefined`.
+
+A wrong value shows the value that was found at the path (`ensure(order).toHaveProperty("items[0].milk", "almond")`,
+with `order` from the `toMatchObject` example above):
+
+```text
+EnsureError: ensure(received).toHaveProperty(expected)
+
+Property "items[0].milk" does not have the expected value
+
+Expected: "almond"
+
+Received (at "items[0].milk"): "oat"
+
+- Expected
++ Received
+
+- almond
++ oat
+
+Received: 'oat'
+Matcher: toHaveProperty
+```
+
+A missing path shows the whole object (`ensure(order).toHaveProperty("items[0].syrup")`):
+
+```text
+EnsureError: ensure(received).toHaveProperty(expected)
+
+Expected property "items[0].syrup" to exist
+
+Received object: {"history": [{"status": "queued"}], "items": [{"milk": "oat", "name": "Flat White"}], "status": "queued", "ticket": "T-1001"}
+
+Received: {
+  history: [ { status: 'queued' } ],
+  items: [ { milk: 'oat', name: 'Flat White' } ],
+  status: 'queued',
+  ticket: 'T-1001'
+}
+Matcher: toHaveProperty
+```
+
+And `.not.toHaveProperty("ticket")` fails with `Expected property "ticket" not to exist`, followed by
+`Received (at "ticket"): "T-1001"`.
 
 ### Strings
 
@@ -73,41 +188,157 @@ ensure(["a", "b"]).toContain("a"); // strict element containment (use toContainE
 
 ### Errors
 
+#### `toThrow(expected?)`
+
+Pass a function. It is called, and must throw. The optional argument narrows what counts:
+
 ```ts
-// Synchronous: the function is called and must throw.
-ensure(() => parse("")).toThrow();
+ensure(() => parse("")).toThrow(); // anything thrown
 ensure(() => parse("")).toThrow("empty input"); // message contains
 ensure(() => parse("")).toThrow(/empty/); // message matches
 ensure(() => parse("")).toThrow(ParseError); // instanceof, narrows the chain value
 ensure(() => parse("")).toThrow(new ParseError("empty input")); // message equals
+```
 
-// Asynchronous: pass a promise, or a function returning one.
+The chain continues with the thrown error, typed by the class you passed:
+
+```ts
+const error = ensure(() => parse("")).toThrow(ParseError).value; // ParseError
+ensure(() => requireUser(world)).toThrow(TypeError).prop("message").toMatch(/no user/);
+```
+
+A guard in a step, and the failure when the function returns normally:
+
+```ts
+function requireResponse(world: World) {
+  if (!world.lastResponse) {
+    throw new Error("No HTTP response recorded for the current scenario.");
+  }
+  return world.lastResponse;
+}
+
+Then("there is no response yet", (world) => {
+  ensure(() => requireResponse(world)).toThrow("No HTTP response recorded");
+});
+```
+
+If the function returns instead, for example `ensure(() => 42).toThrow()`:
+
+```text
+EnsureError: ensure(received).toThrow(expected)
+
+Expected function to throw, but it returned normally
+
+Returned: 42
+
+Received: 42
+Matcher: toThrow
+```
+
+When something is thrown but does not match, for example `ensure(() => requireResponse(world)).toThrow(TypeError)`,
+the message names the expectation and the thrown error (followed by its stack, trimmed here). A string or RegExp
+expectation that does not match is reported the same way, with `Expected: "timed out"`:
+
+```text
+EnsureError: ensure(received).toThrow(expected)
+
+The thrown error did not match the expectation
+
+Expected: "instance of TypeError"
+
+Thrown: [Error: No HTTP response recorded for the current scenario.]
+
+Received: Error: No HTTP response recorded for the current scenario.
+    at requireResponse (...)
+Matcher: toThrow
+```
+
+#### `rejects.toThrow(expected?)`
+
+Pass a promise, or a function returning one. It must reject, and the rejection reason is checked the same way as
+`toThrow`:
+
+```ts
 await ensure(fetchUser("missing")).rejects.toThrow(NotFoundError);
 await ensure(() => fetchUser("missing")).rejects.toThrow("not found");
 
-// The chain continues with the thrown error / rejection reason.
-const error = (await ensure(job).rejects.toThrow(JobError)).value;
+// The chain continues with the rejection reason.
+const rejection = await ensure(http.route("orders", "no-such-ticket").get()).rejects.toThrow(HTTPError);
+rejection.toHaveProperty("response.status", 404);
+```
+
+When the promise resolves instead (`await ensure(Promise.resolve({ status: 200 })).rejects.toThrow(Error)`):
+
+```text
+EnsureError: ensure(received).rejects.toThrow(expected)
+
+Expected promise to reject, but it resolved
+
+Expected: "instance of Error"
+
+Resolved with: {"status": 200}
+
+Received: { status: 200 }
+Matcher: rejects.toThrow
 ```
 
 `.not` composes as you would expect: `ensure(fn).not.toThrow()` asserts the function returns, and
-`ensure(promise).not.rejects.toThrow()` asserts the promise resolves. Passing a value that is
-not a function (or not a promise for `rejects`) is a usage error and always fails. If a function
-passed to `rejects` throws synchronously, that counts as a rejection.
+`await ensure(promise).not.rejects.toThrow()` asserts the promise resolves. Passing a value that is not a function (or
+not a promise for `rejects`) is a usage error and always fails. If a function passed to `rejects` throws synchronously,
+that counts as a rejection.
 
-All new matchers support `{ label }` and plugin-level negation (`ensure.not.<facet>.*`).
+All of these matchers support `{ label }` and plugin-level negation (`ensure.not.<facet>.*`). A failed matcher throws
+an `EnsureError` (from `@autometa/assertions`) whose `matcher` property is the matcher name (`"toMatchObject"`,
+`"toHaveProperty"`, `"toThrow"`, `"rejects.toThrow"`, ...).
 
 ### Typing notes
 
-Equality matchers accept the widened primitive of the received type, so comparing a literal
-union against a runtime value does not need a cast or an explicit `ensure<string>(...)`:
+`toBe` accepts the widened primitive of the received type, so comparing a literal union against a plain value from a
+step argument does not need a cast or an explicit `ensure<string>(...)`:
 
 ```ts
-declare const status: string; // from a step argument
-ensure(job.status).toBe(status); // job.status: "running" | "completed"
-ensure(response.status).toBe(201); // response.status: 200 | 201 | 404 (or any other number)
+type OrderStatus = "queued" | "brewing" | "ready";
+
+Then("the order status is {string}", (status: string, world) => {
+  const order: { status: OrderStatus } = world.order;
+  ensure(order.status).toBe(status); // compiles: status is a string
+  ensure(order.status).not.toBe("ready"); // exact literals keep compiling
+});
+
+Then("the last response status is {int}", (code: number, world) => {
+  ensure(world.lastResponse.status).toBe(code); // status: a numeric literal union (StatusCode)
+});
 ```
 
-Object types are not widened: `ensure({ id: 1 }).toBe({ id: "1" })` is still a compile error.
+Widening stays within the same primitive, and object types are not widened:
+
+```ts
+ensure(order.status).toBe(404); // compile error: a number can never equal an OrderStatus
+ensure(response.status).toBe("201"); // compile error: a string can never equal a status code
+ensure({ id: order.id }).toBe({ id: 1 }); // compile error: id is a string
+```
+
+At runtime `toBe` is still strict (`Object.is`) equality, and a failure looks like:
+
+```text
+EnsureError: ensure(received).toBe(expected)
+
+Expected values to be strictly equal
+
+Expected: "ready"
+
+Received: "queued"
+
+- Expected
++ Received
+
+- ready
++ queued
+
+Matcher: toBe
+```
+
+`toEqual` and `toStrictEqual` accept any expected value, so they never needed a cast.
 
 `toBeDefined()` narrows the chain (and `.value`) to `NonNullable<T>`, and `toBeTruthy()` narrows away
 `null`, `undefined`, `false`, `0` and `""`:
@@ -200,8 +431,28 @@ For plugin negation to work automatically, your plugin must use the `ensure` fun
 You can provide a custom label to make error messages more descriptive. This is particularly useful when asserting against dynamic values or properties.
 
 ```ts
-ensure(value, { label: "User ID" }).toBe(123);
-// Error: Expected User ID to be 123, but got 456
+ensure(userId, { label: "User ID" }).toBe(123); // userId is 456
+```
+
+The label is added as a `Received <label>:` line at the end of the failure message:
+
+```text
+EnsureError: ensure(received).toBe(expected)
+
+Expected values to be strictly equal
+
+Expected: 123
+
+Received: 456
+
+- Expected
++ Received
+
+- 123
++ 456
+
+Received User ID: 456
+Matcher: toBe
 ```
 
 ## Turning Checks Into Rules
