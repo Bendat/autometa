@@ -44,14 +44,34 @@ export function assertToMatch<T>(ctx: MatcherContext<T>, pattern: RegExp | strin
   }
 }
 
+export interface ContainOptions {
+  /** Compare strings without regard to case. Only for a string subject. */
+  readonly ignoreCase?: boolean;
+}
+
 /**
  * `toContain(item)`: substring containment for strings; strict element
  * containment (`Array.prototype.includes` semantics) for other iterables.
  * For deep element comparison use `toContainEqual`.
  */
-export function assertToContain<T>(ctx: MatcherContext<T>, item: unknown): void {
+export function assertToContain<T>(
+  ctx: MatcherContext<T>,
+  item: unknown,
+  options: ContainOptions = {}
+): void {
   const value: unknown = ctx.value;
   let pass: boolean;
+
+  if (options.ignoreCase === true && typeof value !== "string") {
+    ctx.fail("toContain", {
+      message: buildFailureMessage(
+        "toContain",
+        "`ignoreCase` applies to strings only: the received value is not a string",
+        { actual: value }
+      ),
+      actual: value,
+    });
+  }
 
   if (typeof value === "string") {
     if (typeof item !== "string") {
@@ -65,7 +85,10 @@ export function assertToContain<T>(ctx: MatcherContext<T>, item: unknown): void 
         actual: value,
       });
     }
-    pass = value.includes(item as string);
+    pass =
+      options.ignoreCase === true
+        ? value.toLowerCase().includes((item as string).toLowerCase())
+        : value.includes(item as string);
   } else if (isIterable(value)) {
     pass = Array.from(value).includes(item);
   } else {
@@ -81,9 +104,10 @@ export function assertToContain<T>(ctx: MatcherContext<T>, item: unknown): void 
   }
 
   if (shouldFail(pass, ctx.negated)) {
+    const ignoring = options.ignoreCase === true ? ", ignoring case" : "";
     const baseMessage = ctx.negated
-      ? "Expected value not to contain the item"
-      : "Expected value to contain the item";
+      ? `Expected value not to contain the item${ignoring}`
+      : `Expected value to contain the item${ignoring}`;
     ctx.fail("toContain", {
       message: buildFailureMessage("toContain", baseMessage, {
         expected: item,

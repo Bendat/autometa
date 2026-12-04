@@ -184,7 +184,40 @@ export function assertIterableContaining<T>(
   return ctx.value as unknown as Iterable<unknown>;
 }
 
-export function assertHasLength<T>(ctx: MatcherContext<T>, expected: number): number {
+/** `toHaveLength({ min, max })`: the length is at least `min` and at most `max` (both inclusive). */
+export type LengthRange =
+  | { readonly min: number; readonly max?: number }
+  | { readonly min?: number; readonly max: number };
+
+const isCount = (candidate: unknown): candidate is number =>
+  typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 0;
+
+function describeRange({ min, max }: LengthRange): string {
+  if (min !== undefined && max !== undefined) {
+    return `between ${min} and ${max}`;
+  }
+  return min !== undefined ? `at least ${min}` : `at most ${max}`;
+}
+
+function checkRange(ctx: MatcherContext<unknown>, range: LengthRange): void {
+  const { min, max } = range;
+  const problem =
+    min === undefined && max === undefined
+      ? "Expected the range to have a `min`, a `max` or both"
+      : (min !== undefined && !isCount(min)) || (max !== undefined && !isCount(max))
+        ? "Expected `min` and `max` to be whole numbers that are not negative"
+        : min !== undefined && max !== undefined && min > max
+          ? "Expected `min` not to be greater than `max`"
+          : undefined;
+  if (problem) {
+    ctx.fail("toHaveLength", {
+      message: buildFailureMessage("toHaveLength", problem, { actual: range }),
+      actual: range,
+    });
+  }
+}
+
+export function assertHasLength<T>(ctx: MatcherContext<T>, expected: number | LengthRange): number {
   if (!hasLengthProperty(ctx.value)) {
     if (!ctx.negated) {
       ctx.fail("toHaveLength", {
@@ -198,6 +231,31 @@ export function assertHasLength<T>(ctx: MatcherContext<T>, expected: number): nu
   }
 
   const actualLength = (ctx.value as { length: number }).length;
+
+  if (typeof expected === "object" && expected !== null) {
+    checkRange(ctx as MatcherContext<unknown>, expected);
+    const { min, max } = expected;
+    const tooShort = min !== undefined && actualLength < min;
+    const tooLong = max !== undefined && actualLength > max;
+    if (shouldFail(!tooShort && !tooLong, ctx.negated)) {
+      const shape = typeof ctx.value === "string" ? "characters" : "items";
+      const baseMessage = ctx.negated
+        ? `Expected length not to be ${describeRange(expected)}, but it is ${actualLength}`
+        : tooShort
+          ? `Length is ${(min as number) - actualLength} below the minimum: expected ${describeRange(expected)} ${shape}, received ${actualLength}`
+          : `Length is ${actualLength - (max as number)} above the maximum: expected ${describeRange(expected)} ${shape}, received ${actualLength}`;
+      ctx.fail("toHaveLength", {
+        message: buildFailureMessage("toHaveLength", baseMessage, {
+          expected,
+          actual: actualLength,
+        }),
+        expected,
+        actual: actualLength,
+      });
+    }
+    return actualLength;
+  }
+
   const pass = actualLength === expected;
   if (shouldFail(pass, ctx.negated)) {
     const baseMessage = ctx.negated

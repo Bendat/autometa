@@ -13,6 +13,9 @@ export {
   runtimeAssertionsPlugin,
 } from "@autometa/assertions";
 export type {
+  ContainOptions,
+  DateLike,
+  DateTolerance,
   DeepExpected,
   DeepPartialExpected,
   EnsureChain,
@@ -20,8 +23,12 @@ export type {
   EnsureStatics,
   EventuallyChain,
   EventuallyOptions,
+  LengthRange,
+  LineExpectation,
   Matcher,
   ResolvesChain,
+  SatisfyAnyCheck,
+  SatisfyCheck,
   SoftChain,
   SoftFailure,
   EnsurePluginFacets,

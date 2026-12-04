@@ -11,11 +11,43 @@ import {
   assertIterableContaining,
   assertObjectContaining,
   assertToMatchObject,
+  type LengthRange,
 } from "./matchers/collections";
+import {
+  assertToBeEmpty,
+  assertToBeSorted,
+  assertToContainExactly,
+  assertToContainInOrder,
+  assertToHaveUniqueItems,
+  assertToSatisfyAll,
+  assertToSatisfyAny,
+  type ItemKey,
+} from "./matchers/collection-checks";
+import {
+  assertToBeAfter,
+  assertToBeBefore,
+  assertToBeBetween,
+  assertToBeSameDay,
+  assertToBeWithin,
+  type DateLike,
+  type DateTolerance,
+} from "./matchers/dates";
+import {
+  assertToBeEmail,
+  assertToBeJSON,
+  assertToBeURL,
+  assertToBeUUID,
+  assertToEndWith,
+  assertToEqualIgnoringCase,
+  assertToEqualIgnoringWhitespace,
+  assertToMatchLines,
+  assertToStartWith,
+  type LineExpectation,
+} from "./matchers/text";
 import { assertToBe, assertToEqual, assertToStrictEqual } from "./matchers/equality";
 import { assertToBeInstanceOf } from "./matchers/instance";
 import { assertToHaveProperty, type PropertyPath } from "./matchers/property";
-import { assertToContain, assertToMatch } from "./matchers/string";
+import { assertToContain, assertToMatch, type ContainOptions } from "./matchers/string";
 import { assertRejectsToThrow, assertToThrow, type ThrowMatcher } from "./matchers/throws";
 import {
   assertToBeDefined,
@@ -31,7 +63,7 @@ import {
 } from "./matchers/numeric";
 import { assertTableMatches } from "./matchers/table";
 import { assertToBeTypeOf } from "./matchers/type-of";
-import type { DeepPartialExpected } from "./is";
+import type { DeepPartialExpected, Matcher } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
 import { all, hardSink, softSink, type FailureSink } from "./soft/scope";
 import {
@@ -89,6 +121,47 @@ type NarrowByTypeOf<T, Expected extends EnsureTypeOf> = [
 ] extends [never]
   ? TypeOfResult<Expected>
   : Extract<T, TypeOfResult<Expected>>;
+
+/** What a matcher proved the subject to be: the part of `T` that is `U`, or `U` itself for an `unknown` subject. */
+type NarrowTo<T, U> = [Extract<T, U>] extends [never] ? U : Extract<T, U>;
+
+/** The elements of an array subject (`unknown` for anything else). */
+export type ElementOf<T> = NonNullable<T> extends readonly (infer E)[] ? E : unknown;
+
+/**
+ * What `toSatisfyAll` and `toSatisfyAny` run on each element: a matcher value that accepts the
+ * element's type (`is.any(String)`), or a function that gets the element's chain and its index.
+ * The function passes by not throwing: an assertion that fails is the element's failure, and
+ * the failure's own message is shown. Returning `false` fails the element too. The chain is
+ * always hard, whatever the outer chain is.
+ */
+export type SatisfyCheck<E> =
+  | Matcher<unknown extends E ? never : E>
+  | ((element: EnsureChainInternal<E, false>, index: number) => unknown);
+
+/**
+ * What `toSatisfyAny` runs on each element. Like `SatisfyCheck`, but any matcher value is
+ * accepted whatever the element type: `ensure([1, "a"]).toSatisfyAny(is.any(String))` asks
+ * whether some element is a string, so a matcher for one member of a union is the point.
+ */
+export type SatisfyAnyCheck<E> =
+  | Matcher<never>
+  | ((element: EnsureChainInternal<E, false>, index: number) => unknown);
+
+/** Where `toBeSorted` and `toHaveUniqueItems` read an element's key: a property name or a function. */
+export type ElementKey<E> = (E extends object ? keyof E : never) | ((element: E) => unknown);
+
+export interface SortedOptionsOf<E> {
+  /** Compare this key of each element instead of the element itself. */
+  readonly by?: ElementKey<E>;
+  /** `"asc"` (the default) or `"desc"`. Equal neighbours are fine either way. */
+  readonly order?: "asc" | "desc";
+}
+
+export interface UniqueOptionsOf<E> {
+  /** Compare this key of each element instead of the element itself. */
+  readonly by?: ElementKey<E>;
+}
 
 type NarrowToArray<T> = [Extract<T, readonly unknown[]>] extends [never]
   ? readonly unknown[]
@@ -344,8 +417,11 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
-  /** String: substring containment. Other iterables: strict element containment. */
-  toContain(item: unknown): Next<
+  /**
+   * String: substring containment, or with `{ ignoreCase: true }` without regard to case (strings
+   * only). Other iterables: strict element containment.
+   */
+  toContain(item: unknown, options?: ContainOptions): Next<
     T,
     Negated extends true ? T : Extract<T, string | Iterable<unknown>>,
     Negated,
@@ -387,9 +463,158 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
-  toHaveLength(expected: number): Next<
+  /** The length is `n`, or within `{ min, max }` (both inclusive; give one or both). */
+  toHaveLength(expected: number | LengthRange): Next<
     T,
     Negated extends true ? T : Extract<T, { length: number }>,
+    Negated,
+    Soft
+  >;
+  /**
+   * Every element satisfies `check`: a matcher value, or a function that gets each element's
+   * chain. The failure names each element that did not, by index, with the assertion's own
+   * message. An empty array satisfies it.
+   */
+  toSatisfyAll(check: SatisfyCheck<ElementOf<T>>): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
+    Negated,
+    Soft
+  >;
+  /** At least one element satisfies `check`. The failure says why each element did not. */
+  toSatisfyAny(check: SatisfyAnyCheck<ElementOf<T>>): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
+    Negated,
+    Soft
+  >;
+  /**
+   * The array holds exactly these items, in any order, with the same duplicates. Items may be
+   * matcher values. The failure lists what is missing and what is unexpected.
+   */
+  toContainExactly(expected: readonly unknown[]): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
+    Negated,
+    Soft
+  >;
+  /**
+   * These items appear in this order; other items may sit between them. The failure names the
+   * first expected item that is missing or out of place.
+   */
+  toContainInOrder(expected: readonly unknown[]): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
+    Negated,
+    Soft
+  >;
+  /**
+   * The array is sorted, ascending unless `order: "desc"`, by the elements or by `by` (a
+   * property name or a function). Numbers, bigints, strings and Dates compare. The failure
+   * shows the first pair out of order.
+   */
+  toBeSorted(options?: SortedOptionsOf<ElementOf<T>>): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
+    Negated,
+    Soft
+  >;
+  /**
+   * No two items are equal, or, with `by`, no two items have an equal key. The failure names
+   * each item that repeats an earlier one.
+   */
+  toHaveUniqueItems(options?: UniqueOptionsOf<ElementOf<T>>): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
+    Negated,
+    Soft
+  >;
+  /** A string, array, Map, Set, other iterable or object with nothing in it. */
+  toBeEmpty(): Next<T, T, Negated, Soft>;
+  /** String: starts with `prefix`. */
+  toStartWith(prefix: string): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, string>,
+    Negated,
+    Soft
+  >;
+  /** String: ends with `suffix`. */
+  toEndWith(suffix: string): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, string>,
+    Negated,
+    Soft
+  >;
+  /** String: equal to `expected` once both are lower-cased. */
+  toEqualIgnoringCase(expected: string): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, string>,
+    Negated,
+    Soft
+  >;
+  /** String: equal to `expected` once every run of whitespace is one space and the ends are trimmed. */
+  toEqualIgnoringWhitespace(expected: string): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, string>,
+    Negated,
+    Soft
+  >;
+  /**
+   * String: exactly these lines, in order. A line is the exact text, a RegExp or a matcher value
+   * (`is.stringContaining("ok")`). One trailing line break is ignored.
+   */
+  toMatchLines(expected: readonly LineExpectation[]): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, string>,
+    Negated,
+    Soft
+  >;
+  /** String: parses as JSON. */
+  toBeJSON(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  /** String: an RFC 9562 UUID (version 1 to 8, any letter case). */
+  toBeUUID(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  /** String: an email address (`local@domain.tld`). */
+  toBeEmail(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  /** String: an absolute URL with a host (or a `file:` URL). */
+  toBeURL(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  /**
+   * A Date, ISO 8601 string or epoch milliseconds within `{ ms | seconds | minutes }` of
+   * `expected` (inclusive). The failure says by how much it is out: "2m 13s later than allowed".
+   */
+  toBeWithin(expected: DateLike, tolerance: DateTolerance): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, DateLike>,
+    Negated,
+    Soft
+  >;
+  /** A date strictly before `expected`. Dates are `Date`s, ISO 8601 strings or epoch milliseconds. */
+  toBeBefore(expected: DateLike): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, DateLike>,
+    Negated,
+    Soft
+  >;
+  /** A date strictly after `expected`. */
+  toBeAfter(expected: DateLike): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, DateLike>,
+    Negated,
+    Soft
+  >;
+  /** A date at or after `start` and at or before `end`. */
+  toBeBetween(start: DateLike, end: DateLike): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, DateLike>,
+    Negated,
+    Soft
+  >;
+  /**
+   * A date on the same calendar day as `expected` in `timeZone` (an IANA name; UTC by default,
+   * so the result does not depend on the machine).
+   */
+  toBeSameDay(expected: DateLike, timeZone?: string): Next<
+    T,
+    Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
     Soft
   >;
@@ -558,6 +783,21 @@ export const ensure: Ensure = Object.assign(ensureCall, {
   eventually: eventuallyWith(hardSink),
   all,
 });
+
+/** A chain typed as what the matcher that just passed proved its subject to be. */
+function narrowed<U, Negated extends boolean>(chain: unknown): EnsureChainInternal<U, Negated> {
+  return chain as EnsureChainInternal<U, Negated>;
+}
+
+/** Makes the hard chain a `toSatisfyAll` callback gets: the element, labelled with its place. */
+function elementChainsOf(label: string | undefined) {
+  return (element: unknown, index: number): object =>
+    new EnsureChainImpl<unknown, false>({
+      value: element,
+      negated: false,
+      label: `${label ?? "received"}[${index}]`,
+    });
+}
 
 class EnsureChainImpl<T, Negated extends boolean>
   implements EnsureChainInternal<T, Negated> {
@@ -911,9 +1151,10 @@ class EnsureChainImpl<T, Negated extends boolean>
   }
 
   public toContain(
-    item: unknown
+    item: unknown,
+    options?: ContainOptions
   ): EnsureChainInternal<Negated extends true ? T : Extract<T, string | Iterable<unknown>>, Negated> {
-    assertToContain(this.createContext(), item);
+    assertToContain(this.createContext(), item, options);
     return this as unknown as EnsureChainInternal<
       Negated extends true ? T : Extract<T, string | Iterable<unknown>>,
       Negated
@@ -999,7 +1240,7 @@ class EnsureChainImpl<T, Negated extends boolean>
   }
 
   public toHaveLength(
-    expected: number
+    expected: number | LengthRange
   ): EnsureChainInternal<Negated extends true ? T : Extract<T, { length: number }>, Negated> {
     assertHasLength(this.createContext(), expected);
     const next = this.state.negated
@@ -1030,6 +1271,146 @@ class EnsureChainImpl<T, Negated extends boolean>
   ): EnsureChainInternal<T, Negated> {
     assertTableMatches(this.createContext(), "toContainTableRows", expected);
     return this;
+  }
+
+  public toSatisfyAll(
+    check: SatisfyCheck<ElementOf<T>>
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
+    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label));
+    return narrowed(this);
+  }
+
+  public toSatisfyAny(
+    check: SatisfyAnyCheck<ElementOf<T>>
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
+    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label));
+    return narrowed(this);
+  }
+
+  public toContainExactly(
+    expected: readonly unknown[]
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
+    assertToContainExactly(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toContainInOrder(
+    expected: readonly unknown[]
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
+    assertToContainInOrder(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toBeSorted(
+    options?: SortedOptionsOf<ElementOf<T>>
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
+    assertToBeSorted(this.createContext(), options as { by?: ItemKey; order?: "asc" | "desc" });
+    return narrowed(this);
+  }
+
+  public toHaveUniqueItems(
+    options?: UniqueOptionsOf<ElementOf<T>>
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
+    assertToHaveUniqueItems(this.createContext(), options as { by?: ItemKey });
+    return narrowed(this);
+  }
+
+  public toBeEmpty(): EnsureChainInternal<T, Negated> {
+    assertToBeEmpty(this.createContext());
+    return this;
+  }
+
+  public toStartWith(
+    prefix: string
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToStartWith(this.createContext(), prefix);
+    return narrowed(this);
+  }
+
+  public toEndWith(
+    suffix: string
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToEndWith(this.createContext(), suffix);
+    return narrowed(this);
+  }
+
+  public toEqualIgnoringCase(
+    expected: string
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToEqualIgnoringCase(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toEqualIgnoringWhitespace(
+    expected: string
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToEqualIgnoringWhitespace(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toMatchLines(
+    expected: readonly LineExpectation[]
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToMatchLines(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toBeJSON(): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToBeJSON(this.createContext());
+    return narrowed(this);
+  }
+
+  public toBeUUID(): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToBeUUID(this.createContext());
+    return narrowed(this);
+  }
+
+  public toBeEmail(): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToBeEmail(this.createContext());
+    return narrowed(this);
+  }
+
+  public toBeURL(): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, string>, Negated> {
+    assertToBeURL(this.createContext());
+    return narrowed(this);
+  }
+
+  public toBeWithin(
+    expected: DateLike,
+    tolerance: DateTolerance
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, DateLike>, Negated> {
+    assertToBeWithin(this.createContext(), expected, tolerance);
+    return narrowed(this);
+  }
+
+  public toBeBefore(
+    expected: DateLike
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, DateLike>, Negated> {
+    assertToBeBefore(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toBeAfter(
+    expected: DateLike
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, DateLike>, Negated> {
+    assertToBeAfter(this.createContext(), expected);
+    return narrowed(this);
+  }
+
+  public toBeBetween(
+    start: DateLike,
+    end: DateLike
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, DateLike>, Negated> {
+    assertToBeBetween(this.createContext(), start, end);
+    return narrowed(this);
+  }
+
+  public toBeSameDay(
+    expected: DateLike,
+    timeZone?: string
+  ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, DateLike>, Negated> {
+    assertToBeSameDay(this.createContext(), expected, timeZone);
+    return narrowed(this);
   }
 
   private createContext(): MatcherContext<T> {

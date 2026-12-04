@@ -144,6 +144,15 @@ export function softSink(): FailureSink {
 }
 
 /**
+ * Runs `fn` outside every `ensure.all` block, so a hard `ensure(...)` inside it throws instead
+ * of being collected. Matchers that run a caller's callback and need to know whether it failed
+ * (`toSatisfyAny`) use it: a collected failure would read as a pass.
+ */
+export function withoutCollection<R>(fn: () => R): R {
+  return allStorage().exit(fn);
+}
+
+/**
  * The sink plain `ensure(...)` uses: only an enclosing `ensure.all` block collects hard
  * assertions. Steps stay hard by default.
  */
