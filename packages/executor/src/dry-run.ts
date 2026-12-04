@@ -60,9 +60,9 @@ export function formatStepResolutionIssues(
       return lines.join("\n");
     }
 
-    const { sameType, differentType } = issue.suggestions;
+    const { sameType, differentType, weakMatch } = issue.suggestions;
     if (sameType.length > 0) {
-      lines.push("  Did you mean:");
+      lines.push(weakMatch ? "  Closest step (weak match):" : "  Did you mean:");
       for (const suggestion of sameType) {
         lines.push(`    - ${suggestion}`);
       }

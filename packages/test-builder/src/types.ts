@@ -60,6 +60,11 @@ export interface StepResolutionIssue {
   readonly suggestions: {
     readonly sameType: readonly string[];
     readonly differentType: readonly string[];
+    /**
+     * True when `sameType` holds a single candidate that scored below the similarity
+     * threshold. It is shown so the report is never empty, but it is only a hint.
+     */
+    readonly weakMatch?: boolean;
   };
   /** Competing definitions, with their source location when known (ambiguous steps only). */
   readonly candidates: readonly string[];
