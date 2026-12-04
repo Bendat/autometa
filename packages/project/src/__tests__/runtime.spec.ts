@@ -12,11 +12,14 @@ import type { ProjectModel } from "../pure";
 import { bind, clearProjectCache, featureEntry, getProject } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
+import { linkWorkspacePackages } from "./workspace-links";
+
 const scratch = resolve(__dirname, "..", "..", ".conformance");
 let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
+  linkWorkspacePackages(scratch);
   base = mkdtempSync(join(scratch, "runtime-"));
 });
 

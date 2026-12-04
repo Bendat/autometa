@@ -70,12 +70,26 @@ AfterStep("step audit", ({ world }) => {
   .tags("@after-hooks and @flaky-step-cleanup")
   .order(1);
 
+// An AfterStep hook that fails after a handler that already failed: both errors are reported,
+// the handler's first.
+AfterStep("cleanup after a failed step", ({ world }) => {
+  record(world.scenario, "cleanup after a failed step", "threw");
+  throw new Error("cleanup after the step failed: connection reset");
+})
+  .tags("@after-hooks and @failing-step-and-hook")
+  .order(2);
+
 // ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
 
 Given("a resource is acquired", (world) => {
   record(world.scenario, "step: a resource is acquired");
+});
+
+Then("this step fails and its AfterStep hook fails too", (world) => {
+  record(world.scenario, "step: this step fails and its AfterStep hook fails too");
+  throw new Error("handler failed: order 42 not found");
 });
 
 Then("this step is never reached", (world) => {

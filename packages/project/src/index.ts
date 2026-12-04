@@ -55,6 +55,13 @@ export {
 // The pure core is also available from "@autometa/project/pure", which pulls in nothing that
 // touches the file system. Everything below is the same code.
 export {
+  AM1206,
+  TAG_EXPRESSION_EXIT_CODE,
+  TagExpressionError,
+  describeTagExpressionSource,
+  type TagExpressionSource,
+} from "./pure/tag-expression-error";
+export {
   createScopeIndex,
   createTagMatcher,
   deriveScenarioId,

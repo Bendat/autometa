@@ -36,9 +36,6 @@
     },
     {
       "path": "../gherkin/tsconfig.types.json"
-    },
-    {
-      "path": "../runner/tsconfig.types.json"
     }
   ]
 }

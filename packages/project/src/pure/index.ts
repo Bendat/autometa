@@ -1,4 +1,11 @@
 export {
+  AM1206,
+  TAG_EXPRESSION_EXIT_CODE,
+  TagExpressionError,
+  describeTagExpressionSource,
+  type TagExpressionSource,
+} from "./tag-expression-error";
+export {
   AM1001,
   AM1004,
   AM1006,

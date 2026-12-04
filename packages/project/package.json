@@ -92,7 +92,6 @@
     "jiti": "^1.21.0"
   },
   "devDependencies": {
-    "@autometa/runner": "workspace:*",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
     "@typescript-eslint/parser": "^5.54.1",

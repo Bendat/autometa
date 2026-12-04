@@ -227,7 +227,18 @@ AUTOMETA_TAGS="   " CUCUMBER_FILTER_TAGS=@slow autometa run      # @slow (blank 
 
 `test.tagFilter` in config must start with `@` or `not @` (the config schema rejects anything else). Runtime overrides skip that check, so they accept any valid expression, including ones that start with a parenthesis.
 
-An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts. The command exits with code 1 and prints the parser error from `@cucumber/tag-expressions` (for example `Error: empty stack`).
+An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts, with [AM1206](./error-codes.md#am1206) and exit code 2. The message quotes the expression and says where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` in the config):
+
+```bash
+pnpm exec autometa run --tags "@smoke and"; echo $?
+```
+
+```text
+AM1206 error: Invalid tag expression "@smoke and" (from --tags): empty stack. An operator (and, or, not) is missing an operand; remove a dangling operator or add the tag it needs. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+2
+```
+
+The check runs before Vitest, Jest or Playwright starts. If you run a runner yourself with the variable set (`AUTOMETA_TAGS="@a and" pnpm exec vitest run`), the Vitest plugin, Jest transformer and Playwright loader fail with the same message.
 
 #### Combining tags with other options
 
@@ -817,6 +828,26 @@ AM1001 error: No Autometa config file found, starting from "/tmp/empty" and sear
 ```
 
 The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) runs each of these against the built CLI in `integration/project-discovery.test.ts`.
+
+### Exit codes
+
+`autometa run` sets its exit code from what went wrong. The full table, including codes not returned yet, is in the [error code reference](./error-codes.md#exit-codes).
+
+| Exit code | When | Example |
+| --- | --- | --- |
+| `0` | The run passed. | `pnpm exec autometa run; echo $?` prints `0` |
+| `1` | Scenarios failed in the standalone runtime, or an unexpected error. | `pnpm exec autometa run --standalone` with a failing step prints `1` |
+| `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
+| `3` | A step or support file threw, or failed to compile, while loading ([AM1109](./error-codes.md#am1109), standalone runtime). | `pnpm exec autometa run --standalone` with a step file that throws at import prints `3` |
+
+```bash
+pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
+pnpm exec autometa run --no-such-option; echo $?       # error: unknown option '--no-such-option', then 2
+pnpm exec autometa run -c missing.config.ts; echo $?   # AM1001 ..., then 2
+pnpm exec autometa run --standalone; echo $?           # AM1109 error: A step or support file failed to load: ..., then 3
+```
+
+When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit code is passed through unchanged, so `autometa run` exits the way `vitest run` would: `1` for failed tests. A runner stopped by a signal gives `128` plus the signal number (`130` for Ctrl+C). The CLI no longer reports success for a runner that was killed. In CI, check for non-zero rather than for exactly `1`.
 
 ### Runner detection and modes
 

@@ -17,6 +17,7 @@
  * - `AM1203`: ambiguous module suffix in `-m`.
  * - `AM1204`: an explicit path falls entirely outside the selected groups or modules.
  * - `AM1205`: the selection matches no scenarios.
+ * - `AM1206`: a tag expression does not parse. Thrown as `TagExpressionError` (`./tag-expression-error`).
  *
  * AM2: discovery and plan-time checks
  * - `AM2108`: a feature cannot be placed on the node its path or `@scope` tag names.

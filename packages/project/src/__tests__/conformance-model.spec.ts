@@ -7,12 +7,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadProject, resolveLoadedProject } from "../load";
 import { checkModel, conformanceProjects, materializeProject, summarizeModel } from "../testing";
 
+import { linkWorkspacePackages } from "./workspace-links";
+
 /** The kit's model-level check: `resolveProject` on every project must equal what the project states. */
 const scratch = resolve(__dirname, "..", "..", ".conformance");
 let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
+  linkWorkspacePackages(scratch);
   base = mkdtempSync(join(scratch, "model-"));
 });
 

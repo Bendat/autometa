@@ -71,4 +71,46 @@ describe("autometa run exit codes", () => {
     expect(process.exitCode).toBe(1);
     expect(errors[0]).toContain("boom");
   });
+
+  const resolvedWith = (tagFilter: string) => {
+    // The config schema only checks that a tag filter starts with "@" or "not @", so a filter set
+    // here (as --tags or AUTOMETA_TAGS would) can still fail to parse.
+    const config = defineConfig({
+      default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+    } as never);
+    const base = config.resolve().config;
+    return {
+      filePath: "/x/autometa.config.ts",
+      config,
+      resolved: { environment: "default", config: { ...base, test: { ...(base.test ?? {}), tagFilter } } },
+    };
+  };
+
+  it("exits 2 for an invalid --tags expression (AM1206) without a stack", async () => {
+    loadExecutorConfigMock.mockResolvedValue(resolvedWith("@a and"));
+    await run("--tags", "@a and");
+    expect(process.exitCode).toBe(2);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('AM1206 error: Invalid tag expression "@a and" (from --tags)');
+    expect(errors[0]).not.toContain("at ");
+  });
+
+  it("names the config as the source when the expression came from test.tagFilter", async () => {
+    delete process.env.AUTOMETA_TAGS;
+    delete process.env.CUCUMBER_FILTER_TAGS;
+    loadExecutorConfigMock.mockResolvedValue(resolvedWith("@a and"));
+    await run();
+    expect(process.exitCode).toBe(2);
+    expect(errors[0]).toContain("(from test.tagFilter in the config)");
+  });
+
+  it("a load failure carries AM1109, exit code 3 and names the files, even for a thrown string", async () => {
+    const { StepLoadError } = await import("./run");
+    const error = new StepLoadError("boom", ["steps/a.ts", "steps/b.ts"]);
+    expect(error.code).toBe("AM1109");
+    expect(error.exitCode).toBe(3);
+    expect(error.message).toBe(
+      'AM1109 error: A step or support file failed to load while loading "steps/a.ts", "steps/b.ts": boom'
+    );
+  });
 });
