@@ -216,3 +216,32 @@ const body = orderRequest.create().drink("Flat White").loyaltyEmail(email).paidB
 // Asynchronous validators still go through build()
 const checked = await orderRequest.extend({ validator: checkMenu }).create().drink("Flat White").build();
 ```
+
+## Playbook: data tables and the table matchers
+
+`features/tables/data-tables.feature` reads the table a step receives through
+`world.runtime.requireDataTable()` and compares rows with the table matchers.
+No scenario calls the API. The step code is in `src/steps/data-tables.ts`.
+
+| Scenario | Behaviour |
+| --- | --- |
+| raw, rows, hashes and transpose behave as in cucumber-js | `raw()` keeps the header, `rows()` drops it, `hashes()` is one object per body row, `rowsHash()` needs two columns |
+| row, column, cell and subTable use grid positions | The header is row 0: `cell(1, 2)` is `raw()[1][2]`; `column(1)` keeps the header cell, `column("size")` does not |
+| A two-column table reads with rowsHash | Cells stay strings: `"02"` is not `2` |
+| A vertical table reads with transpose true | `requireDataTable({ transpose: true }).hashes()` turns the keys in the first column into headers |
+| hashesBy keys each row by the first column | A blank corner cell leaves the key column out of each record; `hashesBy("drink")` keeps it; a repeated key names both rows |
+| Reading outside the table fails with the table's size | `cell(5, 0)` and `column("sizes")` throw errors that say what the table holds |
+| asInstances builds one class instance per row | Headers are camel-cased or mapped with `headerMap`; values are strings |
+| toMatchTable, toMatchTableInAnyOrder, toContainTableRows | Only the table's columns are compared; a table cell is text, rows built in code may hold `is.*` matcher values |
+| A mismatch prints the rows as a - and + table | The failure shows the rows, the wrong cells by path and the closest row |
+
+```ts
+Then("the open orders are", (world) => {
+  ensure(openOrders).toMatchTable(world.runtime.requireDataTable());
+});
+
+When("I place an order for {string}", (drink, world) => {
+  const [options] = world.runtime.requireDataTable({ transpose: true }).hashes(); // | size | M |
+  // options is { size: "M", shots: "2" }
+});
+```
