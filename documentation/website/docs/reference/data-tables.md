@@ -94,6 +94,10 @@ When(
 | `table.hashesBy("drink")` | `Record<string, { drink: string; size: string; shots: number }>`, keyed by the text of the `drink` cell |
 | `table.cell(1, 2)` | `"2"`, a string: grid positions read the grid |
 
+`asInstances(Class)` on a typed table keeps its behaviour from [above](#class-instances-asinstances): it reads the
+grid, so every value is the cell's text and `headerMap` is keyed by the headers as written, whatever the columns
+declare. To build typed instances, map `hashes()` yourself.
+
 `hashes()` returns copies, so editing a row never changes the table. `hashesBy(name)` refuses a key that appears
 twice, naming both rows. `hashesBy()` with no argument, and `hashesBy(0)`, still read the grid as strings.
 
