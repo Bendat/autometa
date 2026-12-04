@@ -38,9 +38,13 @@ If you intentionally want a hoisted feature file to behave as-if it belongs to a
   - `src/groups/brew-buddy/autometa.steps.ts`
   - `src/groups/backoffice/autometa.steps.ts`
 
-Common steps are registered via an installer:
+Common steps and hooks are registered once on the base runner's own environment and
+inherited natively by every `baseRunner.group(...)` environment:
 
-- `src/autometa/common.steps.ts` (installed into each environment)
+- `src/autometa/base-runner.ts` (world, app, assertion plugins, parameter types; configured before any `group(...)`)
+- `src/autometa/common.steps.ts` (shared steps plus a `BeforeScenario`/`AfterScenario` pair; no installer needed)
+- `src/autometa/lifecycle.ts` (the `{trail}` parameter type, the `ensure.lifecycle` plugin, the hook trace)
+- `src/autometa/platform.ts` (the base composition root: `PlatformApp` and its `AuditLog` service)
 - Group roots:
   - `src/groups/brew-buddy/*`
   - `src/groups/backoffice/*`
@@ -53,6 +57,52 @@ Each module directory contains:
 This example also includes a nested "submodule" under Backoffice:
 
 - `backoffice/orders/cancellations`
+
+## What this demonstrates (group environments playbook)
+
+`pnpm --filter @autometa/module-examples test:integration` runs
+`integration/modules-playbook.test.mjs`, which drives the real CLI
+(`autometa run --standalone ...`) and checks exit codes, the run summary, which
+scenarios ran, and the `[lifecycle] <scenario> :: <entry>` lines printed by the
+hooks. CI runs it in the "Integration tests" job. The scenarios also assert the
+same behaviour from the inside.
+
+| Behaviour | Where it is shown | Checked by |
+| --- | --- | --- |
+| Root steps registered on `baseRunner.steps()` work in every group without re-registration | `common.steps.ts` (`the common steps are loaded`, `the lifecycle so far is {trail}`), used by brew-buddy and backoffice features | every group scenario passes; `-g brew-buddy` / `-g backoffice` tests |
+| Root hooks run in every group, once per scenario | `common.steps.ts` `BeforeScenario` / `AfterScenario` | exact lifecycle per scenario, e.g. `root:before > brew-buddy:before > root:after > brew-buddy:after` |
+| Hook order: with equal `order`, inherited hooks run before group hooks (Before and After) | brew-buddy hooks have the default order | brew-buddy lifecycle; `the brew-buddy setup ran after the root setup` |
+| An explicit `order` still wins over inheritance | backoffice `BeforeScenario(..., { order: 1 })` | backoffice lifecycle `backoffice:before > root:before > root:after > backoffice:after` |
+| Parameter types from `.parameterTypes(...)` on the base runner work in root and group steps | `{trail}` in `lifecycle.ts`, used by `common.steps.ts` and brew-buddy steps | `the brew-buddy app audits {trail}` / `the brew-buddy audit log is {trail}` |
+| Assertion plugins survive `.extendWorld(...)` / `.extendApp(...)` (typed and at runtime) | `ensure.lifecycle` in brew-buddy and backoffice steps | `pnpm type-check`; `the brew-buddy setup ran after the root setup`, `the backoffice setup ran before the root setup` |
+| A group's `extendApp(App.compositionRoot(...))` yields the group's app, built on the base app's services | `src/groups/brew-buddy/autometa.steps.ts` (`BrewBuddyApp` depends on the base `AuditLog`) | `the brew-buddy app is available` |
+| Groups that do not extend the app get the base app | backoffice | `the platform app is available` |
+| Each scenario gets a fresh world and app | brew-buddy menu feature: two scenarios each audit and check an exact log | `Each scenario gets its own world and app`; exact lifecycle in every scenario |
+| `-g` and `-m` select only that group/module, and the inherited behaviour still applies | CLI flags | `-g backoffice -m reports`, `-m brew-buddy/menu`, hoisted `@scope(backoffice:reports)` feature tests |
+| Group-local steps stay in their group | `src/groups/backoffice/reports/.negative/brew-buddy-step-in-backoffice.feature` (expected to fail) | exit code 1, `No step definition matched` for the brew-buddy step, the root step before it passes |
+
+Minimal adoption code:
+
+```ts
+// base-runner.ts: configure shared things before any group(...) call
+export const baseRunner = CucumberRunner.builder<BaseWorld>()
+  .expressionMap<SharedExpressionTypes>()
+  .withWorld<BaseWorld>(defaults)
+  .app(platformCompositionRoot)
+  .assertionPlugins(sharedAssertionPlugins)
+  .parameterTypes(sharedParameterTypes)
+  .derivable();
+
+// common.steps.ts: register shared steps and hooks once, on the base runner
+const { Given, BeforeScenario } = baseRunner.steps();
+
+// groups/<name>/autometa.steps.ts: one environment per group
+export const stepsEnvironment = baseRunner
+  .group("brew-buddy")
+  .extendWorld<BrewBuddyWorld>({ brewBuddy: { seen: [] } })
+  .extendApp(App.compositionRoot(BrewBuddyApp, { deps: [BrewBuddyService, AuditLog], setup }))
+  .steps();
+```
 
 ## Try it
 
