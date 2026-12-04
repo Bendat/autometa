@@ -110,10 +110,11 @@ describe("tag expressions with --tags (standalone)", () => {
     expect(run.scenarios).toEqual(SLOW);
   });
 
-  it("an invalid expression stops the run with exit code 1 before any scenario starts", async () => {
+  it("an invalid expression stops the run with AM1206 and exit code 2 before any scenario starts", async () => {
     const run = await autometa(["run", "--standalone", "--tags", "@smoke and"]);
 
-    expect(run.exitCode, run.output).toBe(1);
+    expect(run.exitCode, run.output).toBe(2);
+    expect(run.output).toContain("AM1206");
     expect(run.scenarios).toEqual([]);
     expect(run.journal).toEqual([]);
   });

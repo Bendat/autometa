@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 
 import { Command } from "commander";
 import type { ExecutorConfig, LoggingConfig } from "@autometa/config";
+import { AutomationError } from "@autometa/errors";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
@@ -11,6 +12,8 @@ import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/ghe
 import {
   ProjectError,
   checkUnknownKeys,
+  createTagMatcher,
+  describeTagExpressionSource,
   formatDiagnostic,
   resolveProjectRoot,
 } from "@autometa/project";
@@ -40,6 +43,30 @@ import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
 import { resolveCliCacheDir } from "../utils/cache-dir";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
+
+/** Exit code for a step or support file that throws (or fails to compile) while loading. */
+export const LOAD_ERROR_EXIT_CODE = 3;
+
+/**
+ * Thrown when the standalone runtime cannot load the step and support files. Exit code 3.
+ */
+export class StepLoadError extends AutomationError {
+  readonly exitCode = LOAD_ERROR_EXIT_CODE;
+
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`Failed to load step or support files: ${reason}`, { cause });
+    this.name = "StepLoadError";
+  }
+}
+
+const exitCodeOf = (error: unknown): number | undefined => {
+  if (error && typeof error === "object" && "exitCode" in error) {
+    const code = (error as { exitCode: unknown }).exitCode;
+    return typeof code === "number" && Number.isInteger(code) ? code : undefined;
+  }
+  return undefined;
+};
 
 export interface RunCommandOptions {
   readonly cwd?: string;
@@ -91,8 +118,13 @@ export interface RunCommandOptions {
   readonly mode?: "native" | "standalone" | "auto";
 }
 
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface RunCommandResult extends RuntimeSummary {}
+export interface RunCommandResult extends RuntimeSummary {
+  /**
+   * The exit code a native runner (Vitest, Jest, Playwright) returned. Absent for the standalone
+   * runtime, which exits 1 for failed scenarios.
+   */
+  readonly exitCode?: number;
+}
 
 const STEP_FILE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"]);
 const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
@@ -206,7 +238,8 @@ export function registerRunCommand(program: Command): Command {
         });
 
         if (!summary.success) {
-          process.exitCode = 1;
+          // A native runner's own exit code passes through; the standalone runtime reports 1.
+          process.exitCode = summary.exitCode ?? 1;
         }
       } catch (error) {
         if (ProjectError.isProjectError(error)) {
@@ -214,6 +247,18 @@ export function registerRunCommand(program: Command): Command {
           // eslint-disable-next-line no-console -- CLI error reporting
           console.error(error.message);
           process.exitCode = error.exitCode;
+          return;
+        }
+        const coded = exitCodeOf(error);
+        if (coded !== undefined && error instanceof Error) {
+          // A coded diagnostic (AM1206) or a load error: the message, not a stack trace.
+          // eslint-disable-next-line no-console -- CLI error reporting
+          console.error(
+            error instanceof StepLoadError && error.cause instanceof Error && error.cause.stack
+              ? `${error.message}\n${error.cause.stack}`
+              : error.message
+          );
+          process.exitCode = coded;
           return;
         }
         const output =
@@ -432,6 +477,16 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   });
   const executorConfig = resolved.config;
 
+  // AM1206: an expression that does not parse stops the run here, whatever runner follows, with
+  // exit code 2. The source is `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config.
+  const tagExpression = executorConfig.test?.tagFilter;
+  if (typeof tagExpression === "string" && tagExpression.trim().length > 0) {
+    createTagMatcher(
+      tagExpression,
+      describeTagExpressionSource(tagExpression, options.tags ? { explicit: options.tags } : {})
+    );
+  }
+
   // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
   // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
   const keyFindings = checkUnknownKeys(config, {
@@ -494,6 +549,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     if (orchestratorResult.runner !== "default") {
       return {
         success: orchestratorResult.success,
+        exitCode: orchestratorResult.exitCode,
         total: 0, // Native runner handles its own reporting
         passed: 0,
         failed: 0,
@@ -623,14 +679,19 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const compileOptions: Parameters<typeof compileModules>[1] = executorConfig.builder
     ? { cwd: projectRoot, cacheDir, builder: executorConfig.builder }
     : { cwd: projectRoot, cacheDir };
-  const compileResult = await compileModules(modulePlan.orderedFiles, compileOptions);
+  // A step or support file that fails to compile or throws while it loads is a load error (3).
+  try {
+    const compileResult = await compileModules(modulePlan.orderedFiles, compileOptions);
 
-  if (modulePlan.orderedFiles.length > 0) {
-    const imported = await import(pathToFileURL(compileResult.bundlePath).href);
-    const resolved = collectStepsEnvironments(imported);
-    if (resolved.length > 0) {
-      stepsEnvironments = resolved;
+    if (modulePlan.orderedFiles.length > 0) {
+      const imported = await import(pathToFileURL(compileResult.bundlePath).href);
+      const loaded = collectStepsEnvironments(imported);
+      if (loaded.length > 0) {
+        stepsEnvironments = loaded;
+      }
     }
+  } catch (error) {
+    throw new StepLoadError(error);
   }
 
   const scopeIndex = createCliScopeIndex(executorConfig, projectRoot);
