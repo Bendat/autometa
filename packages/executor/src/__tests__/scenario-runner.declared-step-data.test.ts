@@ -16,6 +16,7 @@ import { runScenarioExecution } from "../scenario-runner";
 import type { ScenarioRunContext } from "../scope-lifecycle";
 import { createStepRuntime } from "../runtime/step-data";
 import { tryGetStepScope } from "../step-scope";
+import { withTimeout } from "../timeouts";
 
 function scopeNode(kind: ScopeNode<unknown>["kind"]): ScopeNode<unknown> {
   return {
@@ -844,5 +845,113 @@ Feature: Fails
     release("late");
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect("table" in world).toBe(false);
+  });
+});
+
+describe("declared data leaves the world when an after-step hook fails", () => {
+  const SOURCE = `
+Feature: Teardown
+  Scenario: A hook fails
+    Given a table and a doc string
+      | drink |
+      | Latte |
+      """
+      note
+      """
+`;
+
+  /** A context whose after-step hooks run `afterStep`; before-step hooks do nothing. */
+  function contextWithAfterStep(world: unknown, afterStep: () => Promise<void>): ScenarioRunContext<unknown> {
+    const afterStepHooks = [{}] as never;
+    return {
+      ...contextFor(world),
+      afterStepHooks,
+      invokeHooks: vi.fn(async (hooks: unknown) => {
+        if (hooks === afterStepHooks) {
+          await afterStep();
+        }
+      }),
+    };
+  }
+
+  function worldWithShadowedMembers(): Record<string, unknown> {
+    const world: Record<string, unknown> = {};
+    // the world already has its own `table` and `docString`: the step shadows them
+    Object.defineProperty(world, "table", { value: "world's own table", enumerable: true, configurable: true, writable: true });
+    Object.defineProperty(world, "docString", { value: "world's own doc string", enumerable: true, configurable: true, writable: true });
+    return world;
+  }
+
+  async function failureOfRun(world: unknown, afterStep: () => Promise<void>): Promise<Error> {
+    const seenByStep: unknown[] = [];
+    const error = await runScenarioExecution(
+      executionFor(SOURCE, [
+        {
+          handler: (current: World) => {
+            seenByStep.push(current.table.column("drink"), current.docString.content);
+          },
+          options: { table: tableOf({ drink: "string" }), docString: docStringOf() },
+        },
+      ]),
+      contextWithAfterStep(world, afterStep)
+    ).then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error
+    );
+    expect(seenByStep).toEqual([["Latte"], "note"]);
+    return error as Error;
+  }
+
+  it("detaches the table and doc string and restores what they shadowed when the hook throws", async () => {
+    const world = worldWithShadowedMembers();
+    const error = await failureOfRun(world, async () => {
+      throw new Error("after-step hook failed");
+    });
+    expect(error.message).toBe("after-step hook failed");
+    // what an after-scenario hook would see
+    expect(world.table).toBe("world's own table");
+    expect(world.docString).toBe("world's own doc string");
+  });
+
+  it("detaches them when the hook times out", async () => {
+    const world = worldWithShadowedMembers();
+    const error = await failureOfRun(world, () =>
+      withTimeout("hook", "slow after-step hook", 20, () => new Promise<void>(() => undefined))
+    );
+    expect(error.message).toMatch(/timed out after 20ms/);
+    expect(world.table).toBe("world's own table");
+    expect(world.docString).toBe("world's own doc string");
+  });
+
+  it("leaves no table or doc string behind on a world that had none", async () => {
+    const world: Record<string, unknown> = {};
+    await failureOfRun(world, async () => {
+      throw new Error("after-step hook failed");
+    });
+    expect("table" in world).toBe(false);
+    expect("docString" in world).toBe(false);
+  });
+
+  it("detaches them when the handler fails and the hook then fails as well", async () => {
+    const world = worldWithShadowedMembers();
+    const error = await runScenarioExecution(
+      executionFor(SOURCE, [
+        {
+          handler: () => {
+            throw new Error("handler failed");
+          },
+          options: { table: tableOf({ drink: "string" }), docString: docStringOf() },
+        },
+      ]),
+      contextWithAfterStep(world, async () => {
+        throw new Error("after-step hook failed");
+      })
+    ).then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(world.table).toBe("world's own table");
+    expect(world.docString).toBe("world's own doc string");
   });
 });

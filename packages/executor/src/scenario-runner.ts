@@ -223,51 +223,56 @@ export async function runScenarioExecution<World>(
         if (groupLabel !== undefined) {
           console.groupEnd();
         }
-        const afterStepDetails: StepHookDetails<World> = {
-          ...stepDetails,
-          status,
-        };
-        const afterOptions: StepHookInvocationOptions<World> = {
-          direction: "desc",
-          step: afterStepDetails,
-        };
-        await invokeHooks(afterStepHooks, afterOptions);
+        try {
+          const afterStepDetails: StepHookDetails<World> = {
+            ...stepDetails,
+            status,
+          };
+          const afterOptions: StepHookInvocationOptions<World> = {
+            direction: "desc",
+            step: afterStepDetails,
+          };
+          await invokeHooks(afterStepHooks, afterOptions);
 
-        if (eventEmitter && pickle && pickleStep) {
-          await eventEmitter.stepCompleted({
-            feature: pickle.feature,
-            scenario: pickle.scenario,
-            step: pickleStep,
-            pickle,
-            ...(pickle.rule ? { rule: pickle.rule } : {}),
-            metadata: {
-              index,
-              status,
-              durationMs,
-              args,
-              ...(status === "failed" ? { error: stepError } : {}),
-            },
-          });
-          if (skipRemaining) {
-            for (
-              let remaining = index + 1;
-              remaining < gherkinSteps.length;
-              remaining++
-            ) {
-              await emitSkippedStep(
-                eventEmitter,
-                pickle,
-                gherkinSteps[remaining],
-                remaining
-              );
+          if (eventEmitter && pickle && pickleStep) {
+            await eventEmitter.stepCompleted({
+              feature: pickle.feature,
+              scenario: pickle.scenario,
+              step: pickleStep,
+              pickle,
+              ...(pickle.rule ? { rule: pickle.rule } : {}),
+              metadata: {
+                index,
+                status,
+                durationMs,
+                args,
+                ...(status === "failed" ? { error: stepError } : {}),
+              },
+            });
+            if (skipRemaining) {
+              for (
+                let remaining = index + 1;
+                remaining < gherkinSteps.length;
+                remaining++
+              ) {
+                await emitSkippedStep(
+                  eventEmitter,
+                  pickle,
+                  gherkinSteps[remaining],
+                  remaining
+                );
+              }
             }
           }
+        } finally {
+          // Whether the handler or an after-step hook failed or timed out, the step's data must
+          // leave the world (restoring any property it shadowed): after-scenario hooks still run
+          // on this world.
+          clearStepTable(world);
+          clearStepDocstring(world);
+          detachDeclaredStepData(world);
+          clearStepMetadata(world);
         }
-
-        clearStepTable(world);
-        clearStepDocstring(world);
-        detachDeclaredStepData(world);
-        clearStepMetadata(world);
       }
     }
     execution.markPassed();
