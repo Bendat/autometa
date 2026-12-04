@@ -518,6 +518,65 @@ Scenario outlines replace `<placeholders>` in the table cells and in the doc str
 `examples/vitest-functions/features/tables/table-and-docstring.feature`. Autometa's own writer
 (`simpleToGherkin`) always puts the doc string before the table.
 
+### Declared tables and doc strings
+
+When a step knows the shape of its table or doc string, it can declare it in its options. Autometa reads the table
+before the handler runs, converts each cell with a parameter type and types `world.table`; a table that does not fit
+fails the step with an error that names the cell. `tableOf` and `docStringOf` come from the same environment as
+`Given`, `When` and `Then`.
+
+```gherkin
+When I place these orders
+  | drink      | size | shots |
+  | Flat White | M    | 2     |
+  | Latte      | L    |       |
+```
+
+```ts title="src/steps/orders.steps.ts"
+import { When, tableOf } from "../step-definitions";
+
+When(
+  "I place these orders",
+  async (world) => {
+    for (const order of world.table.hashes()) {
+      // { drink: string; size: string; shots: number | undefined }
+      await world.app.orders.place(order);
+    }
+  },
+  {
+    table: tableOf({
+      drink: "string",
+      size: "word",
+      shots: { type: "int", optional: true }, // an empty cell is undefined, not NaN
+    }),
+  }
+);
+```
+
+A vertical table is read with `transpose: true`, a doc string as parsed JSON with `docStringOf.json(Schema)`, and a
+whole table as one value with `defineTableType`:
+
+```ts
+When(
+  "I place an order for {string}",
+  async (drink, world) => {
+    const { size, shots } = world.table.hashes()[0]; // size: string, shots: number
+    await world.app.orders.place({ drink, size, shots, note: world.docString.value });
+  },
+  {
+    table: tableOf({ size: "word", shots: "int" }),
+    transpose: true,
+    docString: docStringOf.json(NoteSchema), // any Standard Schema
+  }
+);
+```
+
+Headers match a column as written or in camelCase (`Reports To` reads as `reportsTo`); a column the step did not declare
+is an error with a did-you-mean, and a cell that is empty in a required typed column fails the step. A step that declares
+nothing keeps using `world.runtime`, as above. The full reference, with parameter types in cells, `tableOf.schema`,
+registered types and every error code, is in [Data tables](../reference/data-tables.md#typed-tables-declare-the-table-in-the-steps-options)
+and [Step runtime](../reference/step-runtime.md#declared-doc-strings-docstringof).
+
 ### Comments in descriptions
 
 The free text under `Feature:`, `Rule:`, `Background:`, `Scenario:`, `Scenario Outline:` and `Examples:` may
