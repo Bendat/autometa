@@ -73,15 +73,17 @@ type ArrayCallbackParam<T, K extends keyof T> = NonNullable<T[K]> extends Array<
   ? ArrayEditorCallback<Element>
   : never;
 
-type CallbackSetterOverloads<T, K extends keyof T> = (ArrayCallbackParam<T, K> extends never
+type CallbackSetterOverloads<T, K extends keyof T, Methods> = (ArrayCallbackParam<T, K> extends never
   ? unknown
-  : (configure: ArrayCallbackParam<T, K>) => BuilderInstance<T>) &
+  : (configure: ArrayCallbackParam<T, K>) => BuilderInstance<T, Methods>) &
   (ObjectCallbackParam<T, K> extends never
     ? unknown
-    : (configure: ObjectCallbackParam<T, K>) => BuilderInstance<T>);
+    : (configure: ObjectCallbackParam<T, K>) => BuilderInstance<T, Methods>);
 
-type FluentSetter<T, K extends keyof T> = ((value: T[K]) => BuilderInstance<T>) &
-  CallbackSetterOverloads<T, K>;
+type FluentSetter<T, K extends keyof T, Methods> = ((
+  value: T[K]
+) => BuilderInstance<T, Methods>) &
+  CallbackSetterOverloads<T, K, Methods>;
 
 export interface BaseBuilderInstance<T, Self> {
   set<K extends keyof T>(key: K, value: T[K]): Self;
@@ -95,32 +97,84 @@ export interface BaseBuilderInstance<T, Self> {
   attach(key: string, subProperty: string, value: unknown): Self;
   get<K extends keyof T>(key: K): T[K] | undefined;
   derive(): Self;
+  /**
+   * Builds the object. Returns a promise when a validator is asynchronous, so
+   * the result must be awaited unless the builder is known to be synchronous
+   * (see {@link BaseBuilderInstance.buildSync}).
+   */
   build(options?: BuildOptions): MaybePromise<T>;
+  /**
+   * Synchronous counterpart of `build`. Returns `T` directly and throws a
+   * `TypeError` when a default factory or validator turns out to be
+   * asynchronous (it returned a promise), instead of silently returning one.
+   */
+  buildSync(options?: BuildOptions): T;
 }
 
-export type FluentProperty<T, K extends keyof T> = FluentSetter<T, K> &
+/**
+ * `Methods` is the record of custom methods added through `extend({ methods })`.
+ * It is threaded through every fluent return type so chained calls keep those
+ * methods available without casts.
+ */
+export type FluentProperty<T, K extends keyof T, Methods = unknown> = FluentSetter<T, K, Methods> &
   (() => T[K]) & { readonly value: T[K] | undefined };
 
-export type BuilderInstance<T> = BaseBuilderInstance<T, BuilderInstance<T>> & {
-  [K in keyof T]-?: FluentProperty<T, K>;
+/**
+ * Custom methods that return a builder (for example `return this.name(...)`)
+ * are retyped to return the full builder, so the chain keeps every custom method.
+ */
+type ChainableMethods<T, Methods> = {
+  [K in keyof Methods]: Methods[K] extends (...args: infer Args) => infer Result
+    ? [Result] extends [BaseBuilderInstance<T, unknown>]
+      ? (...args: Args) => BuilderInstance<T, Methods>
+      : Methods[K]
+    : Methods[K];
 };
+
+export type BuilderInstance<T, Methods = unknown> = BaseBuilderInstance<
+  T,
+  BuilderInstance<T, Methods>
+> & {
+  [K in keyof T]-?: FluentProperty<T, K, Methods>;
+} & ([Methods] extends [EmptyMethods] ? unknown : ChainableMethods<T, Methods>);
 
 export type BuilderFactoryMethods = Record<PropertyKey, unknown>;
 
 type EmptyMethods = Record<PropertyKey, never>;
 
+export type MergeMethods<A, B> = [B] extends [EmptyMethods]
+  ? A
+  : [A] extends [EmptyMethods]
+    ? B
+    : A & B;
+
 export type ExtendBuilderFactoryOptions<
   T,
-  Methods extends BuilderFactoryMethods = EmptyMethods
+  Methods extends BuilderFactoryMethods = EmptyMethods,
+  ExistingMethods = unknown
 > = InterfaceBuilderOptions<T> & {
-  readonly methods?: Methods;
+  /**
+   * Custom builder methods. Inside a method, `this` is the builder including
+   * any methods registered by earlier `extend()` calls.
+   */
+  readonly methods?: Methods & ThisType<BuilderInstance<T, ExistingMethods>>;
 };
 
 export interface BuilderFactory<T, Methods extends BuilderFactoryMethods = EmptyMethods> {
-  create(initial?: Partial<T>): BuilderInstance<T> & Methods;
-  fromRaw(raw: Partial<T>): BuilderInstance<T> & Methods;
+  create(initial?: Partial<T>): BuilderInstance<T, Methods>;
+  fromRaw(raw: Partial<T>): BuilderInstance<T, Methods>;
   default(options?: BuildOptions): MaybePromise<T>;
-  extend<MoreMethods extends BuilderFactoryMethods = EmptyMethods>(
-    options?: ExtendBuilderFactoryOptions<T, MoreMethods>
-  ): BuilderFactory<T, Methods & MoreMethods>;
+  /**
+   * Synchronous counterpart of `default`. Throws if a default factory or
+   * validator is asynchronous.
+   */
+  defaultSync(options?: BuildOptions): T;
+  extend(
+    options?: InterfaceBuilderOptions<T> & { readonly methods?: undefined }
+  ): BuilderFactory<T, Methods>;
+  extend<MoreMethods extends BuilderFactoryMethods>(
+    options: ExtendBuilderFactoryOptions<T, MoreMethods, Methods> & {
+      readonly methods: MoreMethods;
+    }
+  ): BuilderFactory<T, MergeMethods<Methods, MoreMethods>>;
 }

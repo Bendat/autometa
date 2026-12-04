@@ -106,3 +106,12 @@ pnpm --filter @autometa/http test
 ```
 
 Integration tests are the recommended place to add coverage for additional transport behaviors (such as verifying streaming support end-to-end).
+
+Integration tests run against a real `node:http` server on an ephemeral loopback port (no external network) and double as a usage playbook:
+
+```bash
+pnpm --filter @autometa/http test:integration
+```
+
+- `integration/http.poll.integration.test.ts`: `poll` until a body predicate passes, failing fast from the predicate, `HTTPPollTimeoutError` for attempt and time budgets, fixed and function intervals, and how `poll` composes with `retry`, `throwOnServerError`, `.timeout(ms)`, derived/shared configuration and dynamic headers.
+- `integration/http.retry-backoff.integration.test.ts`: `fixed`, `linear` (default) and `exponential` backoff timing, which failures are retried (5xx with `throwOnServerError`, reset and refused connections) and which are not (4xx, 5xx without `throwOnServerError`, anything `retryOn` rejects).

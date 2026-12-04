@@ -1,17 +1,16 @@
-import { installCommonSteps } from "./common.steps";
 import { baseRunner, type BaseWorld } from "./base-runner";
+import "./common.steps";
 
 export type { BaseWorld } from "./base-runner";
 
 /**
  * Root (hoisted) steps environment.
  *
- * Features outside any group/module will use this environment by default.
+ * This is the base runner's own environment: every `baseRunner.group(...)`
+ * environment inherits the steps and hooks registered here (and in
+ * `common.steps.ts`) without re-registering them.
  */
-const runner = baseRunner.fork();
-
-export const stepsEnvironment = runner.steps();
-installCommonSteps(stepsEnvironment);
+export const stepsEnvironment = baseRunner.steps();
 
 export const { Given, When, Then, And, But, ensure } = stepsEnvironment;
 
