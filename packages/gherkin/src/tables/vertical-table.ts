@@ -125,6 +125,11 @@ export class VerticalTable {
     return this.asInstances(factory, options);
   }
 
+  /**
+   * @deprecated Read the cell from the transposed table's records instead:
+   * `world.runtime.requireDataTable({ transpose: true }).hashes()[index]?.[header]`. `getCell` is
+   * removed in the next major release.
+   */
   getCell(
     header: string,
     index: number,
@@ -146,6 +151,11 @@ export class VerticalTable {
     return this.resolve(resolvedHeader, rawValue, headerIndex, index, options);
   }
 
+  /**
+   * @deprecated Read the cell from the transposed table's records instead:
+   * `world.runtime.requireDataTable({ transpose: true }).hashes()[index]?.[header]`. `getCellOrThrow` is
+   * removed in the next major release.
+   */
   getCellOrThrow(
     header: string,
     index: number,

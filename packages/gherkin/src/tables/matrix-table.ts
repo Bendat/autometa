@@ -13,6 +13,13 @@ const SHAPE: TableShape = "matrix";
 
 type CellTransforms = Required<MatrixCellTransformers>;
 
+/**
+ * A table with row and column headers.
+ *
+ * @deprecated The matrix table shape is removed in the next major release. Use
+ * `DataTable#hashesBy()` on `world.runtime.requireDataTable()` instead, which keys each row by its
+ * first column: `dataTable.hashesBy()["Latte"]?.["M"]` is `matrixTable.getCell("Latte", "M")`.
+ */
 export class MatrixTable {
   private readonly horizontalHeaders: readonly string[];
   private readonly verticalHeaders: readonly string[];
@@ -137,6 +144,11 @@ export class MatrixTable {
     return record;
   }
 
+  /**
+   * @deprecated Use `DataTable#hashesBy()`: `dataTable.hashesBy()[rowHeader]?.[columnHeader]`,
+   * where `dataTable` comes from `world.runtime.requireDataTable()`. `getCell` is removed in the
+   * next major release.
+   */
   getCell(
     verticalHeader: string,
     horizontalHeader: string,
@@ -168,6 +180,11 @@ export class MatrixTable {
     );
   }
 
+  /**
+   * @deprecated Use `DataTable#hashesBy()`: `dataTable.hashesBy()[rowHeader]?.[columnHeader]`,
+   * where `dataTable` comes from `world.runtime.requireDataTable()`. `getCellOrThrow` is removed in the
+   * next major release.
+   */
   getCellOrThrow(
     verticalHeader: string,
     horizontalHeader: string,

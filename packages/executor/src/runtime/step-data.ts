@@ -562,10 +562,16 @@ export interface StepRuntimeHelpers {
     shape: "vertical",
     options?: TableOptionsProvider<VerticalTableOptions<TKeys>>
   ): VerticalTable | undefined;
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use `runtime.requireDataTable().hashesBy()` instead.
+   */
   getTable(
     shape: "matrix",
     options?: TableOptionsProvider<MatrixTableOptions>
   ): MatrixTable | undefined;
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use `runtime.requireDataTable().hashesBy()` instead.
+   */
   getTable<TKeys extends MatrixKeys>(
     shape: "matrix",
     options?: TableOptionsProvider<MatrixTableOptions<TKeys>>
@@ -598,10 +604,16 @@ export interface StepRuntimeHelpers {
     shape: "vertical",
     options?: TableOptionsProvider<VerticalTableOptions<TKeys>>
   ): VerticalTable | undefined;
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use `runtime.requireDataTable().hashesBy()` instead.
+   */
   consumeTable(
     shape: "matrix",
     options?: TableOptionsProvider<MatrixTableOptions>
   ): MatrixTable | undefined;
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use `runtime.requireDataTable().hashesBy()` instead.
+   */
   consumeTable<TKeys extends MatrixKeys>(
     shape: "matrix",
     options?: TableOptionsProvider<MatrixTableOptions<TKeys>>
@@ -634,10 +646,16 @@ export interface StepRuntimeHelpers {
     shape: "vertical",
     options?: TableOptionsProvider<VerticalTableOptions<TKeys>>
   ): VerticalTable;
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use `runtime.requireDataTable().hashesBy()` instead.
+   */
   requireTable(
     shape: "matrix",
     options?: TableOptionsProvider<MatrixTableOptions>
   ): MatrixTable;
+  /**
+   * @deprecated The `"matrix"` shape is removed in the next major release. Use `runtime.requireDataTable().hashesBy()` instead.
+   */
   requireTable<TKeys extends MatrixKeys>(
     shape: "matrix",
     options?: TableOptionsProvider<MatrixTableOptions<TKeys>>

@@ -36,6 +36,10 @@ export function createTable(
   shape: "vertical",
   options?: VerticalTableOptions & CreateTableOverrides
 ): VerticalTable;
+/**
+ * @deprecated The `"matrix"` shape is removed in the next major release; use
+ * `DataTable#hashesBy()` instead.
+ */
 export function createTable(
   data: readonly (readonly string[])[],
   shape: "matrix",
