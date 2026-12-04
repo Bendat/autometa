@@ -779,7 +779,7 @@ Scenario: Checkout
 **Message.**
 
 ```text
-Timeout "30sec" of the scenario is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
+Timeout "30sec" of "Given the nightly report is generated" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
 ```
 
 **Triggered by.**
