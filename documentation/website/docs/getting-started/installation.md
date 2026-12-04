@@ -192,8 +192,8 @@ Use the CLI to compile `.feature` files and execute them through Playwright:
 pnpm autometa run
 ```
 
-The CLI searches upward for `autometa.config.{ts,mts,cts,js,mjs,cjs}` or `autometa.<name>.config.*`.
-Pass `-c/--config` to select a specific file when you maintain multiple configs.
+The CLI searches upward from the folder you run it in for `autometa.config.{ts,mts,cts,js,mjs,cjs}` or `autometa.<name>.config.*`, so it also works from a subfolder. The folder that holds the config is the project root, and the config's relative paths resolve against it.
+Pass `-c/--config` (or set `AUTOMETA_CONFIG`) to select a specific file when you maintain multiple configs; the Playwright process the CLI starts uses the same file. See [Config discovery and the project root](../reference/cli.md#config-discovery-and-the-project-root).
 
 ### Playwright TypeScript/ESM notes
 
@@ -224,7 +224,15 @@ pnpm autometa run --tags "@smoke and not @slow"   # run only matching scenarios
 pnpm autometa run --standalone # force the built-in runtime if you want to bypass Jest/Vitest
 ```
 
-Pass `--config path/to/autometa.config.ts` when you maintain per-runner config files; otherwise the CLI grabs the file in your project root.
+Pass `-c path/to/autometa.config.ts` when you maintain per-runner config files. Otherwise the CLI searches upward from the folder you run it in and uses the nearest `autometa.config.*` (or `autometa.<name>.config.*`). Its folder becomes the project root: `roots`, group roots and globs in the config resolve against it, wherever you ran the command from.
+
+```bash
+cd packages/app/src
+pnpm autometa run                                  # nearest config above this folder
+pnpm autometa run -c ../../configs/autometa.ci.config.ts   # a specific file; Vitest, Jest and Playwright use it too
+```
+
+If you upgrade from a version that resolved those paths against the folder you ran from, the CLI prints an `AM1006` warning when a path exists in both places. See [AM1006](../reference/cli.md#am1006-paths-that-now-resolve-elsewhere).
 
 To choose scenarios by tag or to check that every step is defined before running anything, see [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference.
 

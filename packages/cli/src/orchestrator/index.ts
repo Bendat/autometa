@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 
 import type { ExecutorConfig } from "@autometa/config";
@@ -8,7 +8,13 @@ import { expandFilePatterns } from "../utils/glob";
 export type RunnerType = "vitest" | "jest" | "playwright" | "default";
 
 export interface OrchestratorOptions {
+  /** Working folder: where the native runner starts and what command-line patterns are relative to. */
   readonly cwd: string;
+  /**
+   * The config file's folder. Feature patterns taken from the config are relative to it. Defaults
+   * to `cwd`.
+   */
+  readonly projectRoot?: string;
   readonly config: ExecutorConfig;
   readonly patterns?: readonly string[];
   /**
@@ -31,6 +37,12 @@ export interface OrchestratorOptions {
    * as `AUTOMETA_ENVIRONMENT`, which `@autometa/config` applies where the runner resolves config.
    */
   readonly environment?: string;
+  /**
+   * Absolute path of the config file the CLI loaded (from `-c/--config`, `AUTOMETA_CONFIG` or the
+   * upward search). Propagated to the native runner as `AUTOMETA_CONFIG` so the Vitest plugin, Jest
+   * transformer and Playwright loader use the same config, whatever folder the runner starts in.
+   */
+  readonly configPath?: string;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   readonly groups: readonly string[] | undefined;
@@ -45,8 +57,12 @@ export function buildRunnerEnv(options: {
   readonly dryRun?: boolean;
   readonly tags?: string;
   readonly environment?: string;
+  readonly configPath?: string;
 }): NodeJS.ProcessEnv {
   return {
+    ...(options.configPath && options.configPath.trim().length > 0
+      ? { AUTOMETA_CONFIG: resolve(options.configPath.trim()) }
+      : {}),
     ...(options.dryRun ? { AUTOMETA_DRY_RUN: "1" } : {}),
     ...(options.tags && options.tags.trim().length > 0
       ? { AUTOMETA_TAGS: options.tags.trim() }
@@ -95,6 +111,7 @@ export function detectRunner(config: ExecutorConfig, cwd: string): RunnerType {
 
 interface FilterPatternsOptions {
   readonly patterns: readonly string[];
+  readonly projectRoot: string;
   readonly groups: readonly string[] | undefined;
   readonly modules: readonly string[] | undefined;
   readonly config: ExecutorConfig;
@@ -120,7 +137,14 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
  * This ensures that -g and -m flags work with native runners (vitest/jest).
  */
 function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): readonly string[] {
-  const { patterns, groups, modules, config, verbose } = options;
+  const { patterns, groups, modules, config, verbose, cwd, projectRoot } = options;
+
+  // Patterns taken from the config are relative to the project root, but the native runner starts
+  // in the working folder. When the two differ, hand the runner absolute patterns.
+  const fromConfig = (derived: readonly string[]): readonly string[] =>
+    resolve(cwd) === resolve(projectRoot)
+      ? derived
+      : derived.map((pattern) => (isAbsolute(pattern) ? pattern : resolve(projectRoot, pattern)));
 
   const hasGroupSelection = (groups?.length ?? 0) > 0;
   const hasModuleSelection = (modules?.length ?? 0) > 0;
@@ -145,7 +169,10 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
 
           if (allowedRoots.length > 0) {
             return patterns.some((pattern) =>
-              !allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
+              !allowedRoots.some((root) =>
+                // Command-line patterns are relative to cwd, group roots to the project root.
+                patternIsUnderRoot(resolve(cwd, pattern), resolve(projectRoot, root))
+              )
             );
           }
         }
@@ -206,7 +233,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
       }
 
       if (modulePatterns.length > 0) {
-        return modulePatterns;
+        return fromConfig(modulePatterns);
       }
     }
 
@@ -221,11 +248,11 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
 
     // If filtering worked, use filtered patterns
     if (filtered.length > 0) {
-      return filtered;
+      return fromConfig(filtered);
     }
   }
 
-  return roots;
+  return fromConfig(roots);
 }
 
 /**
@@ -235,7 +262,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
  * and we intelligently delegate to Vitest, Jest, or our standalone runtime.
  */
 export async function orchestrate(options: OrchestratorOptions): Promise<OrchestratorResult> {
-  const { cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, watch = false, verbose = false, groups, modules } = options;
+  const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, watch = false, verbose = false, groups, modules } = options;
   const runner = detectRunner(config, cwd);
 
   if (verbose) {
@@ -245,6 +272,7 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
   // Apply group/module filtering to patterns
   const filteredPatterns = filterPatternsByGroupsAndModules({
     patterns,
+    projectRoot,
     groups,
     modules,
     config,
@@ -254,11 +282,11 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
 
   switch (runner) {
     case "vitest":
-      return spawnVitest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), watch, verbose });
+      return spawnVitest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), watch, verbose });
     case "jest":
-      return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), watch, verbose });
+      return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), watch, verbose });
     case "playwright":
-      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), watch, verbose });
+      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), watch, verbose });
     case "default":
       // Return indicator that we should use the standalone runtime
       return { success: true, exitCode: 0, runner: "default" };
@@ -272,6 +300,7 @@ interface SpawnRunnerOptions {
   readonly dryRun: boolean;
   readonly tags?: string;
   readonly environment?: string;
+  readonly configPath?: string;
   readonly watch: boolean;
   readonly verbose: boolean;
 }
@@ -280,7 +309,7 @@ interface SpawnRunnerOptions {
  * Spawns Vitest with the autometa plugin.
  */
 async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, watch, verbose } = options;
 
   const args: string[] = [];
   
@@ -307,7 +336,7 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
 
   // Dry run is implemented by the executor (AUTOMETA_DRY_RUN): scenarios are registered and
   // every step is resolved, but no step handler or hook runs.
-  const result = await spawnRunner("vitest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}) }) });
+  const result = await spawnRunner("vitest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}) }) });
   return { ...result, runner: "vitest" };
 }
 
@@ -315,7 +344,7 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
  * Spawns Jest with the autometa transformer.
  */
 async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, watch, verbose } = options;
 
   const args: string[] = [];
 
@@ -337,7 +366,7 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
     console.log(`[autometa] Running: jest ${args.join(" ")}`);
   }
 
-  const result = await spawnRunner("jest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}) }) });
+  const result = await spawnRunner("jest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}) }) });
   return { ...result, runner: "jest" };
 }
 
@@ -348,7 +377,7 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
  * We use `npx playwright test` with appropriate flags.
  */
 async function spawnPlaywright(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, watch, verbose } = options;
 
   const args: string[] = ["test"];
 
@@ -384,7 +413,7 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
     cwd,
     env: {
       NODE_OPTIONS: nodeOptions,
-      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}) }),
+      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}) }),
     },
   });
   return { ...result, runner: "playwright" };

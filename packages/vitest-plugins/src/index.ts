@@ -1,7 +1,7 @@
 import { resolve, isAbsolute, relative, dirname, extname } from "path";
-import { existsSync } from "fs";
 import type { Plugin } from "vite";
 import type { Config } from "@autometa/config";
+import { requireConfig } from "@autometa/project";
 import jiti from "jiti";
 
 const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
@@ -922,38 +922,23 @@ function normalizeSlashes(pathname: string): string {
 }
 
 async function loadAutometaConfig(root: string): Promise<{ config: Config; path: string }> {
-  const _jiti = jiti(root, { interopDefault: true });
+  // Discovery is shared with the CLI and the other runners: AUTOMETA_CONFIG, then an upward search
+  // from the Vite root. Throws a ProjectError (AM1001) when there is no config.
+  const found = requireConfig({ cwd: root });
+  const _jiti = jiti(found.dir, { interopDefault: true });
 
-  const candidates = [
-    "autometa.config.ts",
-    "autometa.config.js",
-    "autometa.config.mts",
-    "autometa.config.mjs",
-    "autometa.config.cts",
-    "autometa.config.cjs",
-  ];
+  try {
+    const mod = _jiti(found.path);
+    const config = mod.default || mod;
 
-  for (const candidate of candidates) {
-    const path = resolve(root, candidate);
-    if (!existsSync(path)) {
-      continue;
+    if (isConfig(config)) {
+      return { config, path: found.path };
     }
-
-    try {
-      const mod = _jiti(path);
-      const config = mod.default || mod;
-
-      if (isConfig(config)) {
-        return { config, path };
-      } else {
-        console.warn(`Found config at ${path} but it does not export a Config instance.`);
-      }
-    } catch (error: unknown) {
-      console.error(`Error loading config at ${path}:`, error);
-      throw error;
-    }
+  } catch (error: unknown) {
+    console.error(`Error loading config at ${found.path}:`, error);
+    throw error;
   }
-  throw new Error("Could not find autometa.config.{ts,js,mjs,cjs} in " + root);
+  throw new Error(`Found config at ${found.path} but it does not export a Config instance.`);
 }
 
 function isConfig(config: unknown): config is Config {

@@ -8,6 +8,12 @@ import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
+import {
+  ProjectError,
+  checkUnknownKeys,
+  formatDiagnostic,
+  resolveProjectRoot,
+} from "@autometa/project";
 import { orderByRankThenRegistration } from "@autometa/scopes";
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
@@ -25,6 +31,7 @@ import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
 import { resolveCliCacheDir } from "../utils/cache-dir";
+import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 
 export interface RunCommandOptions {
   readonly cwd?: string;
@@ -34,10 +41,16 @@ export interface RunCommandOptions {
    */
   readonly cacheDir?: string;
   /**
-   * Explicit path to the Autometa config file. If omitted, the CLI will search upward
-   * from the current working directory for autometa.config.* or autometa.<name>.config.* files.
+   * Explicit path to the Autometa config file (`-c/--config`), relative to the working folder.
+   * If omitted, `AUTOMETA_CONFIG` is used, then the CLI searches upward from the working folder
+   * for autometa.config.* or autometa.<name>.config.* files.
    */
   readonly configPath?: string;
+  /**
+   * Treat every unknown config key as an error (`--strict`). Without it, only a key that looks
+   * like a misspelling of a known key is an error and other unknown keys are warnings (AM1004).
+   */
+  readonly strict?: boolean;
   readonly patterns?: readonly string[];
   /**
    * Extra args to pass directly to the detected native runner.
@@ -461,6 +474,10 @@ export function registerRunCommand(program: Command): Command {
     .option("--watch", "Run in watch mode (vitest/jest only)")
     .option("--verbose", "Show detailed output including runner detection")
     .option("--standalone", "Force standalone runtime instead of native runner")
+    .option(
+      "--strict",
+      "Treat every unknown config key as an error (AM1004); without it only likely misspellings are errors"
+    )
     .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
     .option("-e, --environment <environment>", "Select config environment")
     .option(
@@ -486,6 +503,7 @@ export function registerRunCommand(program: Command): Command {
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
+        strict?: boolean;
         module?: string[];
         group?: string[];
         environment?: string;
@@ -513,6 +531,7 @@ export function registerRunCommand(program: Command): Command {
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
+          ...(flags?.strict ? { strict: true } : {}),
           ...(typeof flags?.environment === "string" && flags.environment.trim().length > 0
             ? { environment: flags.environment }
             : {}),
@@ -524,6 +543,13 @@ export function registerRunCommand(program: Command): Command {
           process.exitCode = 1;
         }
       } catch (error) {
+        if (ProjectError.isProjectError(error)) {
+          // A config problem (AM1001 and friends): print the diagnostics, not a stack trace.
+          // eslint-disable-next-line no-console -- CLI error reporting
+          console.error(error.message);
+          process.exitCode = error.exitCode;
+          return;
+        }
         const output =
           error instanceof Error ? error.stack ?? error.message : String(error);
         // eslint-disable-next-line no-console -- CLI error reporting
@@ -711,10 +737,10 @@ function createFeatureScopePlan<World>(
 
 export async function runFeatures(options: RunCommandOptions = {}): Promise<RunCommandResult> {
   const cwd = options.cwd ?? process.cwd();
-  const cacheDir = options.cacheDir ?? await resolveCliCacheDir(cwd);
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
-  const { resolved } = await loadExecutorConfig(cwd, {
-    cacheDir,
+  // Without an explicit --cache-dir the config loader picks the cache from the config's folder.
+  const { resolved, config, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {
+    ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
     ...(typeof options.configPath === "string" && options.configPath.trim().length > 0
       ? { configPath: options.configPath }
       : {}),
@@ -727,6 +753,39 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   });
   const executorConfig = resolved.config;
 
+  // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
+  // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
+  const keyFindings = checkUnknownKeys(config, {
+    strict: options.strict === true,
+    configPath: loadedConfigPath,
+  });
+  for (const finding of keyFindings) {
+    if (finding.severity === "warning") {
+      // eslint-disable-next-line no-console -- CLI warning
+      console.warn(formatDiagnostic(finding));
+    }
+  }
+  const keyErrors = keyFindings.filter((finding) => finding.severity === "error");
+  if (keyErrors.length > 0) {
+    throw new ProjectError(keyErrors);
+  }
+
+  // The project root is the config file's folder. The config's relative paths (roots, group roots,
+  // globs) resolve against it; the working folder only decides where config discovery starts and
+  // what patterns typed on the command line are relative to.
+  const projectRoot = resolveProjectRoot(loadedConfigPath);
+
+  // The cache lives under the nearest node_modules at or above the project root.
+  const cacheDir = options.cacheDir ?? (await resolveCliCacheDir(projectRoot));
+
+  // AM1006 (temporary): paths used to resolve against the working folder. Warn once per run.
+  const rootShifts = findRootShifts(executorConfig, cwd, projectRoot);
+  const rootShiftWarning = rootShiftDiagnostic(rootShifts, cwd, projectRoot, loadedConfigPath);
+  if (rootShiftWarning) {
+    // eslint-disable-next-line no-console -- CLI warning
+    console.warn(formatDiagnostic(rootShiftWarning));
+  }
+
   // =========================================================================
   // SMART ORCHESTRATOR: Try native runner first (vitest/jest)
   // =========================================================================
@@ -735,7 +794,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   if (mode !== "standalone") {
     const orchestratorResult = await orchestrate({
       cwd,
+      projectRoot,
       config: executorConfig,
+      // Always forward the config that was loaded, so the runner cannot discover a different one.
+      configPath: loadedConfigPath,
       ...(options.patterns ? { patterns: options.patterns } : {}),
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
@@ -807,7 +869,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
 
         if (allowedRoots.length > 0) {
           return patterns.some((pattern) =>
-            !allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
+            !allowedRoots.some((root) =>
+              // Command-line patterns are relative to the working folder, group roots to the project root.
+              patternIsUnderRoot(resolvePath(cwd, pattern), resolvePath(projectRoot, root))
+            )
           );
         }
       }
@@ -858,7 +923,11 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   })();
 
   const featurePatterns = buildPatterns(patternSource, FEATURE_FALLBACK_GLOB);
-  const featureFiles = (await expandFilePatterns(featurePatterns, cwd)).filter((file) =>
+  // Patterns typed on the command line are relative to the working folder; patterns from the
+  // config are relative to the project root.
+  const featureFiles = (
+    await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
+  ).filter((file) =>
     file.toLowerCase().endsWith(".feature")
   );
 
@@ -871,10 +940,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const builder = CucumberRunner.builder<GlobalWorld>();
   let stepsEnvironments: readonly RunnerStepsSurface<GlobalWorld>[] = [builder.steps()];
 
-  const modulePlan = await createModulePlan(executorConfig, cwd);
+  const modulePlan = await createModulePlan(executorConfig, projectRoot);
   const compileOptions: Parameters<typeof compileModules>[1] = executorConfig.builder
-    ? { cwd, cacheDir, builder: executorConfig.builder }
-    : { cwd, cacheDir };
+    ? { cwd: projectRoot, cacheDir, builder: executorConfig.builder }
+    : { cwd: projectRoot, cacheDir };
   const compileResult = await compileModules(modulePlan.orderedFiles, compileOptions);
 
   if (modulePlan.orderedFiles.length > 0) {
@@ -885,9 +954,12 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     }
   }
 
-  const groupIndex = buildGroupIndex(executorConfig, cwd);
-  const environmentIndex = indexStepsEnvironments(stepsEnvironments, cwd, groupIndex);
-  const hoistedFeatureRootsAbs = inferFeatureRootDirectories(executorConfig.roots.features, cwd);
+  const groupIndex = buildGroupIndex(executorConfig, projectRoot);
+  const environmentIndex = indexStepsEnvironments(stepsEnvironments, projectRoot, groupIndex);
+  const hoistedFeatureRootsAbs = inferFeatureRootDirectories(
+    executorConfig.roots.features,
+    projectRoot
+  );
 
   // The executor reads AUTOMETA_DRY_RUN while registering feature plans. Scope it to registration
   // so a standalone dry run does not leak the flag into the caller's process.
@@ -897,8 +969,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   }
   try {
     for (const featurePath of featureFiles) {
-      const feature = await readFeatureFile(featurePath, cwd);
-      const featureAbsPath = resolvePath(cwd, featurePath);
+      const feature = await readFeatureFile(featurePath, projectRoot);
+      const featureAbsPath = resolvePath(projectRoot, featurePath);
       const selectedStepsEnvironment = resolveFeatureStepsEnvironment(
         featureAbsPath,
         feature,
@@ -914,7 +986,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       const basePlan = selectedStepsEnvironment.getPlan();
       const scopePlan = createFeatureScopePlan(feature, basePlan, {
         featureAbsPath,
-        cwd,
+        cwd: projectRoot,
         config: executorConfig,
         groupIndex,
         hoistedFeatureRootsAbs,

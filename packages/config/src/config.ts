@@ -28,8 +28,16 @@ import {
 export class Config {
   private readonly definition: ConfigDefinition;
 
-  constructor(definition: ConfigDefinition) {
+  /**
+   * The object that was passed to `defineConfig`, exactly as written. The schema strips keys it
+   * does not know, so this is the only place to find them; see `findUnknownConfigKeys`. Not set
+   * for a `Config` built straight from a `ConfigDefinition`.
+   */
+  readonly source: ConfigDefinitionInput | undefined;
+
+  constructor(definition: ConfigDefinition, source?: ConfigDefinitionInput) {
     this.definition = definition;
+    this.source = source;
   }
 
   resolve(options: ResolveOptions = {}): ResolvedConfig {
@@ -115,11 +123,14 @@ export const defineConfig = (input: ConfigDefinitionInput): Config => {
     environments[name] = deepFreeze(override);
   }
 
-  return new Config({
-    default: defaultConfig,
-    environments,
-    selector,
-  });
+  return new Config(
+    {
+      default: defaultConfig,
+      environments,
+      selector,
+    },
+    input
+  );
 };
 
 const mergeExecutorConfig = (

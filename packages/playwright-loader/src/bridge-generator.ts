@@ -12,6 +12,7 @@ import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Config } from "@autometa/config";
+import { findConfig } from "@autometa/project";
 import jiti from "jiti";
 import fg from "fast-glob";
 
@@ -476,50 +477,39 @@ function findProjectRoot(startDir: string): string {
 function loadConfigSync(
   root: string
 ): { configPath: string | undefined; stepRoots: string[]; events: string[] } {
-  const candidates = [
-    "autometa.config.ts",
-    "autometa.config.js",
-    "autometa.config.mts",
-    "autometa.config.mjs",
-    "autometa.config.cts",
-    "autometa.config.cjs",
-  ];
-
-  const _jiti = jiti(root, { interopDefault: true });
-
-	for (const candidate of candidates) {
-		const configPath = resolve(root, candidate);
-		if (!existsSync(configPath)) {
-			continue;
-		}
-
-		const mod = _jiti(configPath) as unknown;
-		const config =
-			mod && typeof mod === "object" && "default" in mod
-				? (mod as { default?: unknown }).default ?? mod
-				: mod;
-
-		if (!isConfig(config)) {
-			throw new Error(
-				`Failed to load Autometa config from "${configPath}". ` +
-					'Ensure the module exports a Config instance (e.g. export default defineConfig({...})).'
-      );
-    }
-
-    const resolved = config.resolve();
-    const stepRoots = resolved.config?.roots?.steps ?? [];
-    const events = resolved.config?.events ?? [];
-
-    return {
-      configPath,
-      stepRoots: Array.isArray(stepRoots) && stepRoots.length > 0
-        ? stepRoots
-        : findDefaultStepRoots(root),
-      events: Array.isArray(events) ? events : [],
-    };
+  // Discovery is shared with the CLI and the other runners: AUTOMETA_CONFIG, then an upward search
+  // from the project root. A missing explicit file throws a ProjectError (AM1001). With no config
+  // at all, this loader still falls back to default step roots, as it always has.
+  const found = findConfig({ cwd: root });
+  if (!found) {
+    return { configPath: undefined, stepRoots: findDefaultStepRoots(root), events: [] };
   }
 
-  return { configPath: undefined, stepRoots: findDefaultStepRoots(root), events: [] };
+  const configPath = found.path;
+  const _jiti = jiti(found.dir, { interopDefault: true });
+  const mod = _jiti(configPath) as unknown;
+  const config =
+    mod && typeof mod === "object" && "default" in mod
+      ? (mod as { default?: unknown }).default ?? mod
+      : mod;
+
+  if (!isConfig(config)) {
+    throw new Error(
+      `Failed to load Autometa config from "${configPath}". ` +
+        "Ensure the module exports a Config instance (e.g. export default defineConfig({...}))."
+    );
+  }
+
+  const resolved = config.resolve();
+  const stepRoots = resolved.config?.roots?.steps ?? [];
+  const events = resolved.config?.events ?? [];
+
+  return {
+    configPath,
+    stepRoots:
+      Array.isArray(stepRoots) && stepRoots.length > 0 ? stepRoots : findDefaultStepRoots(root),
+    events: Array.isArray(events) ? events : [],
+  };
 }
 
 function isConfig(config: unknown): config is Config {

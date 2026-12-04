@@ -14,7 +14,13 @@ const isWindows = process.platform === "win32";
  * Variables the feature under test reads. They are removed from the inherited environment so
  * each test states exactly which ones apply, the way a user would on the command line.
  */
-const CONTROLLED_ENV = ["AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_DRY_RUN", "AUTOMETA_ENVIRONMENT"] as const;
+const CONTROLLED_ENV = [
+  "AUTOMETA_TAGS",
+  "CUCUMBER_FILTER_TAGS",
+  "AUTOMETA_DRY_RUN",
+  "AUTOMETA_ENVIRONMENT",
+  "AUTOMETA_CONFIG",
+] as const;
 
 export interface CliRun {
   readonly command: string;
@@ -30,6 +36,8 @@ export interface CliRun {
 export interface CliOptions {
   /** Environment variables set for this invocation only (for example AUTOMETA_TAGS). */
   readonly env?: Record<string, string>;
+  /** Working folder for this invocation, relative to the example project. Defaults to the example root. */
+  readonly cwd?: string;
   readonly timeoutMs?: number;
 }
 
@@ -72,7 +80,7 @@ function spawnAndCollect(
 
   return new Promise((resolvePromise, reject) => {
     const child = spawn(executable, [...args], {
-      cwd: EXAMPLE_ROOT,
+      cwd: options.cwd ? resolve(EXAMPLE_ROOT, options.cwd) : EXAMPLE_ROOT,
       env,
       shell: options.shell ?? false,
       stdio: ["ignore", "pipe", "pipe"],

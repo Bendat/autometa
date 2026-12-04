@@ -1,6 +1,7 @@
 import { resolve, isAbsolute, relative, dirname, extname } from "path";
 import { existsSync } from "fs";
 import type { Config } from "@autometa/config";
+import { CONFIG_ENV_VAR, requireConfig } from "@autometa/project";
 import { createHash } from "crypto";
 import jiti from "jiti";
 
@@ -11,8 +12,9 @@ const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
  */
 export interface JestTransformerOptions {
   /**
-   * Path to the autometa config file. If not provided, will search for
-   * autometa.config.{ts,js,mts,mjs,cts,cjs} in the project root.
+   * Path to the autometa config file, relative to Jest's rootDir or absolute. If not provided,
+   * the AUTOMETA_CONFIG environment variable is used, then the config is searched for upward
+   * from rootDir (autometa.config.{ts,mts,cts,js,mjs,cjs}, then autometa.<name>.config.<ext>).
    */
   readonly configPath?: string;
 }
@@ -35,7 +37,7 @@ interface StepGlobOptions {
 }
 
 let cachedConfig: { config: Config; path: string } | undefined;
-let cachedProjectRoot: string | undefined;
+let cachedConfigKey: string | undefined;
 
 /**
  * Jest transformer for .feature files.
@@ -48,11 +50,17 @@ export function process(
 ): TransformResult {
   const projectRoot = options.config.rootDir;
 
-  // Load config if not cached or project root changed
-  if (!cachedConfig || cachedProjectRoot !== projectRoot) {
-    const configPath = options.transformerConfig?.configPath;
-    cachedConfig = loadAutometaConfig(projectRoot, configPath);
-    cachedProjectRoot = projectRoot;
+  // Load config if not cached or if what picks the config changed: the project root, the
+  // transformer option, or AUTOMETA_CONFIG.
+  const explicitPath = options.transformerConfig?.configPath;
+  const configKey = [
+    projectRoot,
+    explicitPath ?? "",
+    globalThis.process.env[CONFIG_ENV_VAR] ?? "",
+  ].join("\0");
+  if (!cachedConfig || cachedConfigKey !== configKey) {
+    cachedConfig = loadAutometaConfig(projectRoot, explicitPath);
+    cachedConfigKey = configKey;
   }
 
   const autometaConfig = cachedConfig.config;
@@ -499,58 +507,20 @@ function loadAutometaConfig(
   root: string,
   explicitPath?: string
 ): { config: Config; path: string } {
-  const _jiti = jiti(root, { interopDefault: true });
+  // Discovery is shared with the CLI and the other runners: the transformer option, then
+  // AUTOMETA_CONFIG, then an upward search from Jest's rootDir. A relative option resolves
+  // against rootDir. Throws a ProjectError (AM1001) when there is no config.
+  const found = requireConfig({ cwd: root, configPath: explicitPath });
+  const _jiti = jiti(found.dir, { interopDefault: true });
 
-  if (explicitPath) {
-    const absolutePath = isAbsolute(explicitPath)
-      ? explicitPath
-      : resolve(root, explicitPath);
+  const mod = _jiti(found.path);
+  const config = mod.default || mod;
 
-    if (!existsSync(absolutePath)) {
-      throw new Error(`Autometa config not found at ${absolutePath}`);
-    }
-
-    const mod = _jiti(absolutePath);
-    const config = mod.default || mod;
-
-    if (!isConfig(config)) {
-      throw new Error(`Config at ${absolutePath} does not export a valid Config instance.`);
-    }
-
-    return { config, path: absolutePath };
+  if (!isConfig(config)) {
+    throw new Error(`Config at ${found.path} does not export a valid Config instance.`);
   }
 
-  const candidates = [
-    "autometa.config.ts",
-    "autometa.config.js",
-    "autometa.config.mts",
-    "autometa.config.mjs",
-    "autometa.config.cts",
-    "autometa.config.cjs",
-  ];
-
-  for (const candidate of candidates) {
-    const path = resolve(root, candidate);
-    if (!existsSync(path)) {
-      continue;
-    }
-
-    try {
-      const mod = _jiti(path);
-      const config = mod.default || mod;
-
-      if (isConfig(config)) {
-        return { config, path };
-      } else {
-        console.warn(`Found config at ${path} but it does not export a Config instance.`);
-      }
-    } catch (error: unknown) {
-      console.error(`Error loading config at ${path}:`, error);
-      throw error;
-    }
-  }
-
-  throw new Error("Could not find autometa.config.{ts,js,mjs,cjs} in " + root);
+  return { config, path: found.path };
 }
 
 function isConfig(config: unknown): config is Config {
@@ -573,6 +543,7 @@ const CACHE_KEY_ENV_VARS = [
   "CUCUMBER_FILTER_TAGS",
   "AUTOMETA_DRY_RUN",
   "AUTOMETA_ENVIRONMENT",
+  CONFIG_ENV_VAR,
 ] as const;
 
 /**

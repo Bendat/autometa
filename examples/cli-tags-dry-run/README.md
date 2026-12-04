@@ -13,6 +13,11 @@ executable version of this page.
 ```
 autometa.config.ts       runner: "vitest", test.tagFilter: "not @wip"
 vitest.config.ts         Vitest + @autometa/vitest-plugins (used when the CLI delegates to Vitest)
+configs/
+  autometa.smoke.config.ts  a second config in its own folder (paths relative to configs/)
+  autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
+  autometa.unknown.config.ts carries a key with no close match (experimental)
+sub/features/            a folder that makes `autometa run` from sub/ print the AM1006 warning
 features/
   orders.feature         @orders feature: Background, @smoke/@slow scenarios, an outline with
                          @smoke and @seasonal Examples, a @loyalty Rule
@@ -99,6 +104,24 @@ selector, `default`.
 | `pnpm autometa run --environment smoke --tags @loyalty` | `--tags` still replaces the profile's filter: `@loyalty`. |
 | `AUTOMETA_ENVIRONMENT=smoke pnpm autometa run -e payments` | `-e` replaces the shell variable: `@payments`. |
 | `AUTOMETA_ENVIRONMENT=smoke pnpm vitest run` | Running Vitest yourself: the 4 `@smoke` scenarios. |
+
+### Config discovery and the project root (`integration/project-discovery.test.ts`)
+
+The config is found with `-c`, then `AUTOMETA_CONFIG`, then an upward search from the folder you run
+in. Its folder is the project root, and the config's relative paths resolve against it. Unknown
+config keys are reported as AM1004; config errors exit with code 2.
+
+| Command | Expected result |
+| --- | --- |
+| `cd sub && pnpm autometa run --standalone` | The config is found in the parent folder and `features` resolves to `../features`: the 8 default scenarios run. Because `sub/features` also exists, one `AM1006` warning names `roots.features`, `sub/features` and `features`. |
+| `pnpm autometa run --standalone` | No `AM1006`: the working folder is the project root. |
+| `pnpm autometa run --standalone -c configs/autometa.smoke.config.ts` | That config's folder is the project root (`../features` resolves back to `features`): the 4 `@smoke` scenarios. |
+| `AUTOMETA_CONFIG=configs/autometa.smoke.config.ts pnpm autometa run --standalone` | The same 4 scenarios, with the file chosen by the environment. |
+| `pnpm autometa run -c configs/autometa.smoke.config.ts` | Through Vitest: the CLI starts Vitest with `AUTOMETA_CONFIG` set, so the plugin loads the same config: the 4 `@smoke` scenarios. |
+| `pnpm autometa run --standalone -c configs/missing.config.ts` | Exit 2, `AM1001 error: Config file not found at ...`. Nothing runs. |
+| `pnpm autometa run --standalone -c configs/autometa.typo.config.ts` | Exit 2, `AM1004 error: Unknown config key "default.loging". Did you mean "default.logging"?` Nothing runs. |
+| `pnpm autometa run --standalone -c configs/autometa.unknown.config.ts` | Exit 0, `AM1004 warning: Unknown config key "default.experimental" is ignored.` and the 8 default scenarios run. |
+| `pnpm autometa run --standalone --strict -c configs/autometa.unknown.config.ts` | Exit 2, the same key is now an `AM1004` error. |
 
 ## Running the playbook
 
