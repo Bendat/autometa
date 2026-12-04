@@ -147,8 +147,13 @@ interface EnsureChainInternal<T, Negated extends boolean> {
     expected: Expected
   ): EnsureChainInternal<Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated>;
   toBe(expected: WidenPrimitive<T>): EnsureChainInternal<T, Negated>;
-  toEqual(expected: unknown): EnsureChainInternal<T, Negated>;
-  toStrictEqual(expected: unknown): EnsureChainInternal<T, Negated>;
+  /**
+   * Deep equality. The expected value may hold matcher values (`is.any(String)`,
+   * `is.objectContaining(...)`, ...) at any depth. To have it checked against the subject's
+   * type, name the type: `toEqual<DeepExpected<Order>>({ ... })`.
+   */
+  toEqual<Expected = unknown>(expected: Expected): EnsureChainInternal<T, Negated>;
+  toStrictEqual<Expected = unknown>(expected: Expected): EnsureChainInternal<T, Negated>;
   toBeDefined(): EnsureChainInternal<Negated extends true ? T : NonNullable<T>, Negated>;
   toBeUndefined(): EnsureChainInternal<Negated extends true ? T : undefined, Negated>;
   toBeNull(): EnsureChainInternal<Negated extends true ? T : null, Negated>;
@@ -428,12 +433,14 @@ class EnsureChainImpl<T, Negated extends boolean>
     return this;
   }
 
-  public toEqual(expected: unknown): EnsureChainInternal<T, Negated> {
+  public toEqual<Expected = unknown>(expected: Expected): EnsureChainInternal<T, Negated> {
     assertToEqual(this.createContext(), expected);
     return this;
   }
 
-  public toStrictEqual(expected: unknown): EnsureChainInternal<T, Negated> {
+  public toStrictEqual<Expected = unknown>(
+    expected: Expected
+  ): EnsureChainInternal<T, Negated> {
     assertToStrictEqual(this.createContext(), expected);
     return this;
   }

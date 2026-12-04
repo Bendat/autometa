@@ -7,6 +7,13 @@ export {
   type EnsureTapContext,
 } from "./ensure";
 export {
+  is,
+  type AnyInstance,
+  type DeepExpected,
+  type DeepPartialExpected,
+  type Matcher,
+} from "./is";
+export {
 	createDefaultEnsureFactory,
 	createEnsureFactory,
 	type EnsurePluginFacets,
