@@ -41,6 +41,13 @@ describe("buildRunnerEnv", () => {
   });
 });
 
+describe("buildRunnerEnv environment", () => {
+  it("sets AUTOMETA_ENVIRONMENT from the selected environment", () => {
+    expect(buildRunnerEnv({ environment: " ci " })).toEqual({ AUTOMETA_ENVIRONMENT: "ci" });
+    expect(buildRunnerEnv({ environment: "  " })).toEqual({});
+  });
+});
+
 describe("orchestrate", () => {
   beforeEach(() => {
     spawnMock.mockReset();
@@ -73,6 +80,21 @@ describe("orchestrate", () => {
     });
   }
 
+  for (const runner of ["vitest", "jest", "playwright"] as const) {
+    it(`propagates the selected environment to ${runner} through the environment`, async () => {
+      await orchestrate({
+        cwd: "/nonexistent-project",
+        config: config(runner),
+        patterns: ["features/a.feature"],
+        environment: " ci ",
+        groups: undefined,
+        modules: undefined,
+      });
+
+      expect(spawnEnv().AUTOMETA_ENVIRONMENT).toBe("ci");
+    });
+  }
+
   it("does not set the overrides when they are not requested", async () => {
     await orchestrate({
       cwd: "/nonexistent-project",
@@ -84,5 +106,6 @@ describe("orchestrate", () => {
 
     expect(spawnEnv().AUTOMETA_DRY_RUN).toBe(process.env.AUTOMETA_DRY_RUN);
     expect(spawnEnv().AUTOMETA_TAGS).toBe(process.env.AUTOMETA_TAGS);
+    expect(spawnEnv().AUTOMETA_ENVIRONMENT).toBe(process.env.AUTOMETA_ENVIRONMENT);
   });
 });
