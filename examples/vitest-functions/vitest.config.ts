@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     environment: "node",
     globals: false,
-    include: ["../.features/**/*.feature"],
+    include: ["../.features/**/*.feature", "features/**/*.feature"],
     hookTimeout: 30_000,
     testTimeout: 30_000,
     clearMocks: true,
