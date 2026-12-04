@@ -107,8 +107,20 @@ export type StepDataOf<Options> = (Options extends { readonly table: infer Spec 
 		? { readonly docString: StepDocString<Spec> }
 		: unknown);
 
-/** A step's world, with the table and doc string its options declare. */
-export type WorldWithStepData<World, Options> = World & StepDataOf<Options>;
+/** The world members a step's options declare: `"table"`, `"docString"`, both or neither. */
+type StepDataKeys<Options> = (Options extends { readonly table: unknown } ? "table" : never) |
+	(Options extends { readonly docString: unknown } ? "docString" : never);
+
+/**
+ * A step's world, with the table and doc string its options declare. A declared member replaces
+ * a world member of the same name (the executor puts it on the world for the step, shadowing
+ * the original), so the declaration's type wins: a world with a required `table` and a step with
+ * an optional `tableOf(...)` has `world.table` possibly `undefined`. A step that declares
+ * nothing keeps the world as it is.
+ */
+export type WorldWithStepData<World, Options> = [StepDataKeys<Options>] extends [never]
+	? World
+	: Omit<World, StepDataKeys<Options>> & StepDataOf<Options>;
 
 /** The step options that do not declare data. */
 export type PlainStepOptions = Omit<StepOptions, "table" | "transpose" | "docString">;

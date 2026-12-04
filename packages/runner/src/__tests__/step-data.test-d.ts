@@ -5,6 +5,7 @@ import {
   tableOf as builtInTableOf,
   type ConvertedDocString,
   type ConvertedTable,
+  type DataTable,
   type DocString,
   type StandardSchemaV1,
   type TypedTable,
@@ -221,3 +222,94 @@ When("table only", (world) => {
   // @ts-expect-error not declared
   world.docString;
 }, { table: OrderRows });
+
+// ---------- a declared member replaces a world member of the same name ----------
+interface ShadowWorld {
+  readonly table: DataTable;
+  readonly docString: string;
+  readonly drinks: string[];
+}
+
+const shadow = createRunner<ShadowWorld, BrewTypes>();
+const OptionalOrders = shadow.tableOf({ drink: "string", shots: "int" }).optional();
+type OptionalRow = { drink: string; shots: number };
+
+// A required declaration wins over the world's own `table`.
+shadow.When(
+  "required table over a world table",
+  (world) => {
+    type _table = Assert<Equal<typeof world.table, TypedTable<OptionalRow>>>;
+    const rows = world.table.hashes();
+    type _rows = Assert<Equal<typeof rows, OptionalRow[]>>;
+    // the other world members are untouched, including the one not declared
+    type _doc = Assert<Equal<typeof world.docString, string>>;
+    type _drinks = Assert<Equal<typeof world.drinks, string[]>>;
+  },
+  { table: shadow.tableOf({ drink: "string", shots: "int" }) }
+);
+
+// An optional declaration makes `table` possibly undefined, though the world's is required.
+shadow.When(
+  "optional table over a world table",
+  (world) => {
+    type _table = Assert<Equal<typeof world.table, TypedTable<OptionalRow> | undefined>>;
+    // @ts-expect-error world.table is possibly undefined for this step
+    world.table.hashes();
+    const rows = world.table?.hashes();
+    type _rows = Assert<Equal<typeof rows, OptionalRow[] | undefined>>;
+    type _doc = Assert<Equal<typeof world.docString, string>>;
+  },
+  { table: OptionalOrders }
+);
+
+// The same for docString.
+shadow.When(
+  "optional doc string over a world doc string",
+  (world) => {
+    type _doc = Assert<Equal<typeof world.docString, DocString | undefined>>;
+    // @ts-expect-error world.docString is possibly undefined for this step
+    world.docString.content;
+    const content = world.docString?.content;
+    type _content = Assert<Equal<typeof content, string | undefined>>;
+    type _table = Assert<Equal<typeof world.table, DataTable>>;
+  },
+  { docString: docStringOf().optional() }
+);
+
+shadow.When(
+  "required doc string over a world doc string",
+  (world) => {
+    type _doc = Assert<Equal<typeof world.docString, DocString>>;
+    type _content = Assert<Equal<typeof world.docString.content, string>>;
+  },
+  { docString: docStringOf() }
+);
+
+// Declaring both replaces both.
+shadow.When(
+  "both over a world with both",
+  (world) => {
+    type _table = Assert<Equal<typeof world.table, TypedTable<OptionalRow> | undefined>>;
+    type _doc = Assert<Equal<typeof world.docString, ConvertedDocString<{ text: string }>>>;
+  },
+  { table: OptionalOrders, docString: docStringOf.json(Note) }
+);
+
+// A step that declares nothing keeps the world as it is.
+shadow.When("declares nothing", (world) => {
+  type _world = Assert<Equal<typeof world, ShadowWorld>>;
+  type _table = Assert<Equal<typeof world.table, DataTable>>;
+  type _doc = Assert<Equal<typeof world.docString, string>>;
+});
+shadow.When("declares only plain options", (world) => {
+  type _world = Assert<Equal<typeof world, ShadowWorld>>;
+}, { timeout: 1000 });
+
+// The runtime-helper overload and `this` agree.
+shadow.When(
+  "optional table with a function handler",
+  function (this: unknown, world: unknown) {
+    return [this, world];
+  },
+  { table: OptionalOrders }
+);
