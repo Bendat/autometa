@@ -13,18 +13,21 @@ export {
   type EnsureTapContext,
   type SoftChain,
   type SoftNegatedChain,
+  type SoftStatics,
+  type AsyncMatchers,
+  type ResolvesChain,
+  type EventuallyChain,
+  type EventuallyProducer,
 } from "./ensure";
 export {
-  is,
-  type AnyInstance,
-  type DeepExpected,
-  type DeepPartialExpected,
-  type Matcher,
-} from "./is";
+  EventuallyError,
+  type EventuallyOptions,
+} from "./async/eventually";
 export {
-  EnsureAggregateError,
-  type SoftFailure,
-} from "./soft/failures";
+  UnawaitedAssertionError,
+  UNAWAITED_ASSERTION_CODE,
+  type UnawaitedAssertion,
+} from "./async/tracking";
 export {
   pollUntil,
   toMilliseconds,
@@ -37,6 +40,17 @@ export {
   type PollStopReason,
   type PollVerdict,
 } from "./poll";
+export {
+  is,
+  type AnyInstance,
+  type DeepExpected,
+  type DeepPartialExpected,
+  type Matcher,
+} from "./is";
+export {
+  EnsureAggregateError,
+  type SoftFailure,
+} from "./soft/failures";
 export {
 	createDefaultEnsureFactory,
 	createEnsureFactory,

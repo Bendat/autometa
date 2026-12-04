@@ -98,7 +98,8 @@ export interface StepScopeLike {
 
 const STEP_SCOPE_KEY = "__AUTOMETA_EXECUTOR_STEP_SCOPE__";
 
-function currentStepScope(): StepScopeLike | undefined {
+/** The step scope the executor installed around the running step, or `undefined` outside a step. */
+export function currentStepScope(): StepScopeLike | undefined {
   const storage = (globalThis as { [STEP_SCOPE_KEY]?: AsyncLocalStorage<StepScopeLike> })[
     STEP_SCOPE_KEY
   ];

@@ -197,15 +197,17 @@ function intervalFor(
 
 function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Held in an object: a timer that fires synchronously (a faked setTimeout) runs `finish`
+    // before the handle exists.
+    const wait: { timer?: ReturnType<typeof setTimeout> } = {};
     const finish = () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
+      if (wait.timer !== undefined) {
+        clearTimeout(wait.timer);
       }
       signal?.removeEventListener("abort", finish);
       resolve();
     };
     signal?.addEventListener("abort", finish, { once: true });
-    timer = setTimeout(finish, ms);
+    wait.timer = setTimeout(finish, ms);
   });
 }
