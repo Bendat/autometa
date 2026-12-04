@@ -1635,8 +1635,7 @@ An async assertion can only fail the step when it is awaited: add `await` before
 
 The error is an `UnawaitedAssertionError` with `code` (`"AM5001"`) and `unawaited` (each entry has `matcher`,
 `location`, `state` and `failure`). If the step had already failed for another reason, that error is the `cause` and
-the message says so. The `AM5xxx` range is for assertions; `AM5001` is a placeholder until the error-code registry is
-written.
+the message says so. The `AM5xxx` range is for assertions and test quality; see [AM5001](./error-codes.md#am5001) in the error-code registry.
 
 **What counts as awaited.** A check is awaited as soon as anything takes its result: `await`, `.then`, `.catch`,
 `.finally`, `Promise.all`, `Promise.race`, or returning it from the step (`return ensure(...)` from an arrow step).
