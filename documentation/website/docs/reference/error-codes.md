@@ -55,7 +55,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes. Also returned for any other unexpected error (an uncaught exception, a runner that could not start) and for a usage error that the argument parser reports (an unknown option). A native runner's own exit code is collapsed to `1`. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)). Not yet for a usage error, which exits `1`. |
-| `3` | Load error | No |
+| `3` | Load error | Yes, for a stale or unreadable manifest (`ProjectError`: [AM1010](#am1010), [AM1011](#am1011)), raised by a runner adapter inside a worker. `autometa run` itself does not return it yet: a worker that fails to start reports a test failure (`1`). |
 | `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -73,6 +73,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
+| [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
+| [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
@@ -192,6 +194,54 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 ```
 
 **Fix.** Run from the config's folder, change the path in the config (`"app/features"`), or move the folder.
+
+### `AM1010` {#am1010}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3.
+
+**Meaning.** The manifest is stale. A runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists: a definition is missing, or one is registered that the manifest does not list. Only manifests that list step definitions are checked, and only the files the worker actually imported are compared. A step file edited after the manifest was written is the usual cause.
+
+**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts`, called by `featureEntry`).
+
+**Message.**
+
+```text
+AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run                      # writes the manifest, starts the runner
+sed -i 's/orders are listed/orders are shown/' src/steps/orders.steps.ts   # change a step expression
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json pnpm exec vitest run
+echo $?   # 3
+```
+
+**Fix.** Run through `autometa run` again, which writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself from the files on disk. See [Running without the CLI](../architecture/running-without-the-cli.md).
+
+### `AM1011` {#am1011}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3.
+
+**Meaning.** The manifest named by `AUTOMETA_MANIFEST` cannot be used: the file is missing or unreadable, it is not JSON, or it does not declare the schema `autometa.project/v1` (it was written by a different major version of Autometa).
+
+**Emitted by.** `@autometa/project` (`readManifest` in `packages/project/src/manifest.ts`, called by `getProject`).
+
+**Message.**
+
+```text
+AM1011 error: The manifest at "/repo/.autometa/missing.json" cannot be used: the file cannot be read (ENOENT). It was named by AUTOMETA_MANIFEST. Run the command through `autometa run` again, or unset AUTOMETA_MANIFEST so the runner resolves the project itself.
+```
+
+**Triggered by.**
+
+```bash
+AUTOMETA_MANIFEST=.autometa/missing.json pnpm exec vitest run
+echo $?   # 3
+```
+
+**Fix.** Check the path. A manifest left from an older Autometa is replaced by running through `autometa run`. To work without a manifest, unset `AUTOMETA_MANIFEST`.
 
 ### `AM1201` {#am1201}
 
