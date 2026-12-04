@@ -28,6 +28,12 @@ const EXPECTED_FAILURES = [
   "A precondition error in the step is listed after the soft failures",
   "A block of hard assertions inside ensure.all is collected and reported once",
   "A failed matcher value prints readably in the step failure",
+  "A repair job that never completes fails with its last status and the attempt count",
+  "A status check that keeps failing is reported with its last error",
+  "A soft eventually failure is collected with the other soft checks",
+  "A promise that rejects fails resolves and names the rejection",
+  "A forgotten await fails the step, naming the matcher and the line",
+  "A forgotten resolves is caught even when the check would have failed",
 ].sort();
 
 // How each runner words its own (scenario-level) timeout.
@@ -52,7 +58,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
     }, 300_000);
 
     it("runs every scenario, and only the @expected-failure ones fail", () => {
-      expect(run.scenarios).toHaveLength(32);
+      expect(run.scenarios).toHaveLength(42);
       const failed = run.scenarios
         .filter((outcome) => outcome.status === "failed")
         .map((outcome) => outcome.title)
@@ -109,7 +115,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
       it("filters feature hooks by the feature's Gherkin tags", () => {
         expect(journalFor(run, TAG_FEATURE)).toEqual(["feature: always", "feature: hook-tags"]);
         expect(scopesThatRan(run, "feature: hook-tags")).toEqual([TAG_FEATURE]);
-        expect(scopesThatRan(run, "feature: always")).toHaveLength(5);
+        expect(scopesThatRan(run, "feature: always")).toHaveLength(6);
         expect(scopesThatRan(run, "feature: never")).toEqual([]);
       });
 
@@ -349,6 +355,88 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(message).toMatch(/^\+ +"ticket": "ord_1042",$/m);
         // the price matched its matcher value, so it is not a difference
         expect(message).not.toMatch(/^[-+] +"price"/m);
+      });
+    });
+
+    describe("async assertions (features/async-assertions.feature)", () => {
+      it.each([
+        "A repair job that completes after a few checks passes eventually",
+        "A status check that fails now and then does not fail the step",
+        "What a promise resolves to is checked with the usual matchers",
+        "A rejection that the step handles is not a forgotten await",
+      ])("passes: %s", (title) => {
+        expect(scenario(run, title).status).toBe("passed");
+      });
+
+      it("keeps the error of a failed check that the step handled, and the step goes on", () => {
+        expect(
+          journalFor(run, "A rejection that the step handles is not a forgotten await")
+        ).toEqual(["always", "step: handled EnsureError"]);
+      });
+
+      it("fails a job that never completes with its last status, the attempt count and the time", () => {
+        const title =
+          "A repair job that never completes fails with its last status and the attempt count";
+        const message = failureOf(run, title);
+        expect(message).toMatch(
+          /ensure\.eventually: toMatchObject did not pass after \d+ attempts over \d+ms \(the 250ms timeout was reached\)/
+        );
+        const attempts = Number(/after (\d+) attempts/.exec(message)?.[1]);
+        expect(attempts).toBeGreaterThan(2);
+        expect(message).toContain("Last value: {");
+        expect(message).toContain("status: 'running'");
+        expect(message).toContain("Matcher: eventually.toMatchObject");
+        expect(journalFor(run, title)).toEqual(["always"]);
+      });
+
+      it("reports the last error when the status check keeps throwing", () => {
+        const message = failureOf(run, "A status check that keeps failing is reported with its last error");
+        expect(message).toMatch(
+          /did not pass after \d+ attempts over \d+ms \(the 250ms timeout was reached\)/
+        );
+        expect(message).toMatch(/Last attempt threw: Error: repair service answered 503 \(check \d+\)/);
+      });
+
+      it("collects a soft eventually failure with the other soft checks, and runs on", () => {
+        const title = "A soft eventually failure is collected with the other soft checks";
+        const message = failureOf(run, title);
+        expect(message).toContain("2 assertions failed");
+        expect(message).toContain("1) toMatchObject [repair job]");
+        expect(message).toContain("did not pass after");
+        expect(message).toContain("2) toBe [totals.chunks]");
+        expect(message).toContain("Expected: 5");
+        // the handler ran to its end, and the collected failures then stopped the scenario
+        expect(journalFor(run, title)).toEqual(["always", "step: soft checks reached the end"]);
+      });
+
+      it("fails resolves for a promise that rejected, and names the rejection", () => {
+        const message = failureOf(run, "A promise that rejects fails resolves and names the rejection");
+        expect(message).toContain("Expected promise to resolve, but it rejected");
+        expect(message).toContain("no status for");
+        expect(message).toContain("Matcher: resolves.toEqual");
+      });
+
+      it("fails the step for a forgotten await, naming the matcher, its code and the line", () => {
+        const title = "A forgotten await fails the step, naming the matcher and the line";
+        const message = failureOf(run, title);
+        expect(message).toMatch(
+          /AM5001: un-awaited assertion 'eventually\.toMatchObject' at \S*async-assertions\.steps\.ts:\d+/
+        );
+        expect(message).toContain("add `await` before it");
+        // the step ran to its end without waiting; the check was stopped with it
+        expect(journalFor(run, title)).toEqual([
+          "always",
+          "step: reached the end without waiting",
+        ]);
+      });
+
+      it("catches a forgotten resolves, and says the check would have failed", () => {
+        const title = "A forgotten resolves is caught even when the check would have failed";
+        const message = failureOf(run, title);
+        expect(message).toMatch(
+          /AM5001: un-awaited assertion 'resolves\.toMatchObject' at \S*async-assertions\.steps\.ts:\d+/
+        );
+        expect(message).toContain("it had already failed: ");
       });
     });
   });
