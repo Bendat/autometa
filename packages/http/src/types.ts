@@ -1,3 +1,4 @@
+import type { Duration } from "@autometa/assertions";
 import type { HTTPRequest } from "./http-request";
 import type { HTTPResponse } from "./http-response";
 
@@ -86,15 +87,17 @@ export interface HTTPPollOptions<TResponse = unknown> {
     context: HTTPPollContext
   ) => boolean | Promise<boolean>;
   /**
-   * Fixed wait in milliseconds between requests, or a function receiving the
-   * 1-based attempt number that was just evaluated. Defaults to 1000.
+   * Fixed wait between requests (milliseconds, or a string such as `'500ms'`),
+   * or a function receiving the 1-based attempt number that was just
+   * evaluated. Defaults to 1000.
    */
-  interval?: number | ((attempt: number) => number);
+  interval?: Duration | ((attempt: number) => Duration);
   /**
-   * Overall time budget in milliseconds. Once exceeded the poll fails with an
-   * `HTTPPollTimeoutError`. At least one of `timeout` / `attempts` is required.
+   * Overall time budget (milliseconds, or a string such as `'30s'`). Once
+   * exceeded the poll fails with an `HTTPPollTimeoutError`. At least one of
+   * `timeout` / `attempts` is required.
    */
-  timeout?: number;
+  timeout?: Duration;
   /**
    * Maximum number of requests to send. At least one of `timeout` / `attempts`
    * is required.
