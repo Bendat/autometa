@@ -84,6 +84,24 @@ describe("resolveProject with what a load adds", () => {
   });
 });
 
+describe("rev and profiles", () => {
+  it("differs between two profiles over the same files when their resolved config differs", () => {
+    const withConfig = (timeout: number, name: string) =>
+      resolveProject({
+        ...base,
+        configData: { test: { timeout } },
+        profile: { name, source: "flag", available: ["default", "ci"] },
+      });
+    expect(withConfig(1000, "default").rev).not.toBe(withConfig(5000, "ci").rev);
+    expect(withConfig(1000, "default").rev).not.toBe(withConfig(1000, "ci").rev);
+    expect(withConfig(1000, "default").rev).toBe(withConfig(1000, "default").rev);
+  });
+
+  it("is unchanged by a config that carries no data, as before", () => {
+    expect(resolveProject(base).rev).toBe(resolveProject({ ...base }).rev);
+  });
+});
+
 describe("deriveStepIds", () => {
   it("gives the ids and nodes resolveProject gives, and numbers repeats on one node", () => {
     const steps = [

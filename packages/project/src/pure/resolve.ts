@@ -409,6 +409,11 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     features.map((feature) => [feature.uri, feature.hash ?? ""]),
     stepDefs.map((step) => [step.id, step.source.file ?? "", step.source.line ?? 0]),
   ];
+  // Two profiles over the same files differ in their resolved config, so both are part of the revision:
+  // the manifest is named by it, and one profile must never overwrite another's.
+  if (input.profile !== undefined || input.configData !== undefined) {
+    revParts.push(input.profile ?? null, input.configData ?? null);
+  }
   if (input.fileHashes) {
     revParts.push(Object.entries(input.fileHashes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   }

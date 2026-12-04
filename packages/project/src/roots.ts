@@ -16,9 +16,17 @@ const SUPPORT_ROOT_ORDER = ["parameterTypes", "support", "hooks", "app"];
 
 const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"]);
 
+const trimTrailingSlashes = (input: string): string => {
+  let end = input.length;
+  while (end > 0 && input[end - 1] === "/") {
+    end -= 1;
+  }
+  return input.slice(0, end);
+};
+
 const hasFileExtension = (input: string): boolean => {
   const normalized = toPosix(input);
-  const trimmed = normalized === "/" ? normalized : normalized.replace(/\/+$/u, "");
+  const trimmed = normalized === "/" ? normalized : trimTrailingSlashes(normalized);
   if (!trimmed || trimmed === "." || trimmed === "..") {
     return false;
   }
@@ -27,7 +35,7 @@ const hasFileExtension = (input: string): boolean => {
 
 const appendGlob = (entry: string, glob: string): string => {
   const normalized = toPosix(entry);
-  const trimmed = normalized === "/" ? normalized : normalized.replace(/\/+$/u, "");
+  const trimmed = normalized === "/" ? normalized : trimTrailingSlashes(normalized);
   if (!trimmed || trimmed === ".") {
     return glob;
   }

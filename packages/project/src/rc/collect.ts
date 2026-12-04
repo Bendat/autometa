@@ -90,11 +90,21 @@ export const collectStepsEnvironments = (imported: readonly unknown[]): RcEnviro
   return Array.from(found);
 };
 
+const trimTrailingSlashes = (input: string): string => {
+  let end = input.length;
+  while (end > 0 && input[end - 1] === "/") {
+    end -= 1;
+  }
+  return input.slice(0, end);
+};
+
 /** A file path as the model keeps it: relative to the project root, forward slashes. */
 export const toProjectPath = (root: string, file: string): string => {
-  const stripped = file.replace(/^file:\/\//u, "").replace(/\?.*$/u, "");
+  const withoutScheme = file.replace(/^file:\/\//u, "");
+  const query = withoutScheme.indexOf("?");
+  const stripped = query === -1 ? withoutScheme : withoutScheme.slice(0, query);
   const unix = stripped.replace(/\\/g, "/");
-  const base = root.replace(/\\/g, "/").replace(/\/+$/u, "");
+  const base = trimTrailingSlashes(root.replace(/\\/g, "/"));
   const sameCase = (a: string, b: string): boolean => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
   if (base && unix.length > base.length && sameCase(unix.slice(0, base.length), base) && unix[base.length] === "/") {
     return unix.slice(base.length + 1);
