@@ -55,6 +55,34 @@ describe("autometa run with the Vitest runner", () => {
     expect(run.scenarios).toEqual(PAYMENTS);
   });
 
+  it("passes -e to Vitest, so the profile applies there: autometa run -e smoke", async () => {
+    const run = await autometa(["run", "-e", "smoke"]);
+
+    expect(run.exitCode, run.output).toBe(0);
+    expect(run.scenarios).toEqual(SMOKE);
+  });
+
+  it("--environment is the long form, and --tags still wins over the profile's filter", async () => {
+    const run = await autometa(["run", "--environment", "smoke", "--tags", "@loyalty"]);
+
+    expect(run.exitCode, run.output).toBe(0);
+    expect(run.scenarios).toEqual(LOYALTY);
+  });
+
+  it("-e wins over AUTOMETA_ENVIRONMENT already set in the shell", async () => {
+    const run = await autometa(["run", "-e", "payments"], { env: { AUTOMETA_ENVIRONMENT: "smoke" } });
+
+    expect(run.exitCode, run.output).toBe(0);
+    expect(run.scenarios).toEqual(PAYMENTS);
+  });
+
+  it("running Vitest yourself: AUTOMETA_ENVIRONMENT=smoke vitest run", async () => {
+    const run = await vitestRun([], { env: { AUTOMETA_ENVIRONMENT: "smoke" } });
+
+    expect(run.exitCode, run.output).toBe(0);
+    expect(run.scenarios).toEqual(SMOKE);
+  });
+
   it("dry run exits 0 and runs no handler or hook: autometa run --dry-run", async () => {
     const run = await autometa(["run", "--dry-run"]);
 

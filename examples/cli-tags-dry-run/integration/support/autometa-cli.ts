@@ -14,7 +14,7 @@ const isWindows = process.platform === "win32";
  * Variables the feature under test reads. They are removed from the inherited environment so
  * each test states exactly which ones apply, the way a user would on the command line.
  */
-const CONTROLLED_ENV = ["AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_DRY_RUN"] as const;
+const CONTROLLED_ENV = ["AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_DRY_RUN", "AUTOMETA_ENVIRONMENT"] as const;
 
 export interface CliRun {
   readonly command: string;

@@ -14,4 +14,10 @@ export default defineConfig({
       timeout: [30, "s"],
     },
   },
+  environments: {
+    // Profiles selected with `autometa run -e <name>` (or AUTOMETA_ENVIRONMENT). Each changes
+    // test.tagFilter so the selected profile is visible in which scenarios run.
+    smoke: { test: { tagFilter: "@smoke" } },
+    payments: { test: { tagFilter: "@payments" } },
+  },
 });
