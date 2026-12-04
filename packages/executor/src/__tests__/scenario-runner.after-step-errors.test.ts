@@ -118,6 +118,11 @@ describe("runScenarioExecution after-step hook errors", () => {
     expect(message).toContain("handler failed");
     expect(message).toContain("after-step hook exploded");
     expect(message.indexOf("handler failed")).toBeLessThan(message.indexOf("after-step hook exploded"));
+    // A reporter that prints `error.stack` (the CLI's) still shows both failures, over the handler's frames.
+    const stack = ((error as Error & { cause?: Error }).cause as Error).stack ?? "";
+    expect(stack.split("\n")[0]).toContain("handler failed");
+    expect(stack).toContain("after-step hook exploded");
+    expect(stack).toMatch(/\n\s+at /u);
     // The primary failure is the handler's: it is first in the combined cause.
     const combined = (error as Error & { cause?: Error }).cause as Error & { cause?: Error[] };
     expect(combined.cause?.map((entry) => entry.message)).toEqual([

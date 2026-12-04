@@ -55,7 +55,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes, in the standalone runtime, when a step or support file throws or fails to compile while loading. Not for a config file that throws, and not under a native runner, which loads the files itself and reports its own code. |
+| `3` | Load error | Yes ([AM1109](#am1109)), in the standalone runtime, when a step or support file throws or fails to compile while loading. Not for a config file that throws, and not under a native runner, which loads the files itself and reports its own code. |
 | `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -75,6 +75,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
+| [`AM1109`](#am1109) | error | `@autometa/cli` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
@@ -194,6 +195,31 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 ```
 
 **Fix.** Run from the config's folder, change the path in the config (`"app/features"`), or move the folder.
+
+### `AM1109` {#am1109}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3.
+
+**Meaning.** A step or support file threw, or failed to compile, while the standalone runtime was loading the files under `roots.steps`. The message names the files being loaded (the first five, relative to the project root) and carries the error's message; the cause's stack is printed under it and names the file that threw. A native runner (Vitest, Jest, Playwright) loads the files itself, so under one the runner reports the failure and its own exit code applies.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/run.ts`, `StepLoadError`).
+
+**Message.**
+
+```text
+AM1109 error: A step or support file failed to load while loading "src/broken-steps/throws.ts": support file failed to load
+Error: support file failed to load
+    at Object.<anonymous> (/repo/src/broken-steps/throws.ts:2:7)
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --standalone   # a step file throws at import time
+echo $?   # 3
+```
+
+**Fix.** Fix the error the stack shows. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports.
 
 ### `AM1201` {#am1201}
 

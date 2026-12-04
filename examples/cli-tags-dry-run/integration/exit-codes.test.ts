@@ -53,7 +53,7 @@ describe("exit codes", () => {
     const run = await autometa(["run", "--standalone", "-c", "configs/autometa.load-error.config.ts"]);
 
     expect(run.exitCode, run.output).toBe(3);
-    expect(run.output).toContain("Failed to load step or support files");
+    expect(run.output).toContain("AM1109 error: A step or support file failed to load");
     expect(run.output).toContain("support file failed to load");
   });
 });

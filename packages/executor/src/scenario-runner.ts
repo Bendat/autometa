@@ -629,7 +629,7 @@ function hasMetadata(metadata: StepRuntimeMetadata): boolean {
 /**
  * Both errors, handler first. Vitest and Jest do not render an array `cause`, so both messages go
  * in the message text; the array `cause` (handler, then hook) matches how After hooks report
- * several errors. The handler's stack stays, so the trace points at the real failure.
+ * several errors. The stack keeps the handler's frames under the combined headline, so the trace points at the real failure.
  */
 function combineStepAndHookErrors(handlerError: unknown, hookError: unknown): Error {
   const handler = handlerError instanceof Error ? handlerError : new Error(String(handlerError));
@@ -639,11 +639,14 @@ function combineStepAndHookErrors(handlerError: unknown, hookError: unknown): Er
   );
   combined.name = handler.name;
   if (handler.stack) {
+    // Keep the handler's frames but head the stack with the combined message, so a reporter that
+    // prints `error.stack` (the CLI's does) shows both failures.
+    const frames = handler.stack.search(/\n\s+at /u);
     Object.defineProperty(combined, "stack", {
       configurable: true,
       enumerable: false,
       writable: true,
-      value: handler.stack,
+      value: `${combined.name}: ${combined.message}${frames >= 0 ? handler.stack.slice(frames) : ""}`,
     });
   }
   Object.defineProperty(combined, "cause", {

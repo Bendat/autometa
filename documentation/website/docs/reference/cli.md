@@ -832,13 +832,13 @@ The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/exam
 | `0` | The run passed. | `pnpm exec autometa run; echo $?` prints `0` |
 | `1` | Scenarios failed in the standalone runtime, or an unexpected error. | `pnpm exec autometa run --standalone` with a failing step prints `1` |
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
-| `3` | A step or support file threw, or failed to compile, while loading (standalone runtime). | `pnpm exec autometa run --standalone` with a step file that throws at import prints `3` |
+| `3` | A step or support file threw, or failed to compile, while loading ([AM1109](./error-codes.md#am1109), standalone runtime). | `pnpm exec autometa run --standalone` with a step file that throws at import prints `3` |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
 pnpm exec autometa run --no-such-option; echo $?       # error: unknown option '--no-such-option', then 2
 pnpm exec autometa run -c missing.config.ts; echo $?   # AM1001 ..., then 2
-pnpm exec autometa run --standalone; echo $?           # Failed to load step or support files: ..., then 3
+pnpm exec autometa run --standalone; echo $?           # AM1109 error: A step or support file failed to load: ..., then 3
 ```
 
 When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit code is passed through unchanged, so `autometa run` exits the way `vitest run` would: `1` for failed tests. A runner stopped by a signal gives `128` plus the signal number (`130` for Ctrl+C). The CLI no longer reports success for a runner that was killed. In CI, check for non-zero rather than for exactly `1`.

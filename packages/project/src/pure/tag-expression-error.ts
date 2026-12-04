@@ -48,8 +48,15 @@ const hintFor = (reason: string): string | undefined =>
 const reasonOf = (cause: unknown): string => {
   const text = cause instanceof Error ? cause.message : String(cause);
   // The parser prefixes its message with the expression; keep only the part after "because of".
-  const match = /because of (?:syntax error: )?(.+)$/su.exec(text);
-  return (match?.[1] ?? text).trim();
+  // Plain string search, not a regular expression: the text is the user's input.
+  const marker = "because of ";
+  const at = text.indexOf(marker);
+  if (at < 0) {
+    return text.trim();
+  }
+  const rest = text.slice(at + marker.length);
+  const syntax = "syntax error: ";
+  return (rest.startsWith(syntax) ? rest.slice(syntax.length) : rest).trim();
 };
 
 /**

@@ -26,6 +26,16 @@ describe("createTagMatcher (AM1206)", () => {
     }
   });
 
+  it("does not take long on adversarial text", () => {
+    const start = Date.now();
+    try {
+      createTagMatcher(`${"because of a".repeat(5000)} (`);
+    } catch {
+      /* expected */
+    }
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
   it("matches a valid expression", () => {
     expect(createTagMatcher("@a or @b")(["@b"])).toBe(true);
   });

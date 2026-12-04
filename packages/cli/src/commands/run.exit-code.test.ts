@@ -104,12 +104,13 @@ describe("autometa run exit codes", () => {
     expect(errors[0]).toContain("(from test.tagFilter in the config)");
   });
 
-  it("exits 3 for a step or support file that throws while loading", async () => {
-    loadExecutorConfigMock.mockResolvedValue(resolvedWith("@a"));
-    // No feature files exist at /x, so reach the loading code through a throwing compile.
+  it("a load failure carries AM1109, exit code 3 and names the files, even for a thrown string", async () => {
     const { StepLoadError } = await import("./run");
-    const error = new StepLoadError(new Error("steps/a.ts exploded"));
+    const error = new StepLoadError("boom", ["steps/a.ts", "steps/b.ts"]);
+    expect(error.code).toBe("AM1109");
     expect(error.exitCode).toBe(3);
-    expect(error.message).toContain("steps/a.ts exploded");
+    expect(error.message).toBe(
+      'AM1109 error: A step or support file failed to load while loading "steps/a.ts", "steps/b.ts": boom'
+    );
   });
 });
