@@ -36,6 +36,40 @@ export type StepDef = {
   readonly source: SourceRef;
 };
 
+/** A hook as the model records it (descriptive: the function itself stays in the live table). */
+export type HookDef = {
+  readonly id: string;
+  /** The hook's kind in the D-27 names: `Before`, `After`, `BeforeFeature`, ... */
+  readonly kind: string;
+  /** The name the author wrote when it differs from `kind` (the RC's `BeforeScenario` is `Before`). */
+  readonly declaredAs?: string;
+  /** The node whose folder the hook's file is in; `root` for a hook with no file. */
+  readonly node: NodeId;
+  readonly description?: string;
+  readonly tags: readonly string[];
+  readonly order?: number;
+  readonly source: SourceRef;
+};
+
+/** The profile (`-e`) the project was resolved under. */
+export type ProfileModel = {
+  readonly name: string;
+  /** How the name was chosen: the `-e` flag, `AUTOMETA_ENVIRONMENT`, the config's selector, or the default. */
+  readonly source: "flag" | "env-var" | "selector" | "default";
+  /** Every profile the config defines, `default` first. */
+  readonly available: readonly string[];
+};
+
+/** The files the config's roots resolve to, project-relative, in load order. */
+export type ProjectFiles = {
+  /** `config.events` globs. */
+  readonly events: readonly RelPath[];
+  /** `roots.parameterTypes`, `support`, `hooks`, `app` and any other root except `features` and `steps`. */
+  readonly support: readonly RelPath[];
+  /** `roots.steps`. */
+  readonly steps: readonly RelPath[];
+};
+
 export type NodeModel = {
   readonly id: NodeId;
   readonly kind: "root" | "group" | "module";
@@ -47,13 +81,16 @@ export type NodeModel = {
   /** The node's folder, relative to the project root. Absent on the root. */
   readonly dir?: RelPath;
   readonly files: {
-    /** Files that register steps for this node. */
+    /**
+     * Step files this node owns: the files the step roots match under its folder, plus any file
+     * that registered a step for it, in load order.
+     */
     readonly steps: readonly RelPath[];
     /** Features that run on this node. */
     readonly features: readonly RelPath[];
   };
-  /** Steps registered in this node's own folder. */
-  readonly own: { readonly steps: readonly StepId[] };
+  /** Steps (and, when the project was loaded with definitions, hooks) registered in this node's own folder. */
+  readonly own: { readonly steps: readonly StepId[]; readonly hooks?: readonly string[] };
   /** What a feature on this node can use: own plus inherited, most specific first. */
   readonly visible: { readonly steps: readonly StepId[] };
 };
@@ -95,7 +132,21 @@ export type ProjectModel = {
   readonly rev: string;
   /** The project root: the config's folder. Left out of `rev`. */
   readonly root: string;
-  readonly config: { readonly path?: string; readonly hash?: string };
+  readonly config: {
+    readonly path?: string;
+    readonly hash?: string;
+    /**
+     * The resolved config as JSON (the data part: `builder.hooks` functions are not carried). The
+     * runners read this at run time instead of having it pasted into generated code.
+     */
+    readonly data?: unknown;
+  };
+  /** The profile the config was resolved under. */
+  readonly profile?: ProfileModel;
+  /** True when step and hook definitions were collected, so `steps` and `visible` are complete. */
+  readonly definitions?: boolean;
+  /** Event, support and step files, in load order. */
+  readonly files?: ProjectFiles;
   /** `modules.stepScoping`; under `global` every node sees every step. */
   readonly scoping: "scoped" | "global";
   readonly selection: SelectionModel;
@@ -104,6 +155,8 @@ export type ProjectModel = {
   readonly features: readonly FeatureModel[];
   /** In registration order. */
   readonly steps: { readonly [id: StepId]: StepDef };
+  /** Hook definitions, present when the project was loaded with definitions. */
+  readonly hooks?: { readonly [id: string]: HookDef };
   readonly diagnostics: readonly ProjectDiagnostic[];
 };
 
@@ -142,6 +195,16 @@ export type StepInput = {
   readonly source?: SourceRef | undefined;
 };
 
+/** What the caller knows about one registered hook. */
+export type HookInput = {
+  readonly kind: string;
+  readonly declaredAs?: string | undefined;
+  readonly description?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+  readonly order?: number | undefined;
+  readonly source?: SourceRef | undefined;
+};
+
 /** The data `resolveProject` needs. Nothing here is read from disk by the pure core. */
 export type ProjectInput = {
   /** The project root: the folder holding the config file. Informational; paths below are relative to it. */
@@ -153,6 +216,19 @@ export type ProjectInput = {
   readonly features: readonly FeatureInput[];
   /** In registration order: the order the files were loaded and the definitions made. */
   readonly steps: readonly StepInput[];
+  /** In registration order. Optional: only a load with definitions has them. */
+  readonly hooks?: readonly HookInput[] | undefined;
+  /** The resolved config as JSON, carried into the model so a runner can read it from the manifest. */
+  readonly configData?: unknown;
+  readonly profile?: ProfileModel | undefined;
+  /** Whether `steps` and `hooks` were collected from the step files (false for a static load). */
+  readonly definitions?: boolean | undefined;
+  /** The files the config's roots match, in load order. */
+  readonly files?: ProjectFiles | undefined;
+  /** A hash of each event, support and step file's contents, by project-relative path. Goes into `rev`. */
+  readonly fileHashes?: { readonly [file: RelPath]: string } | undefined;
+  /** Findings from loading (an unknown config key, for example); they come first in `diagnostics`. */
+  readonly diagnostics?: readonly ProjectDiagnostic[] | undefined;
 };
 
 /** What the caller asked to run. Group and module names as given to `-g` and `-m`. */

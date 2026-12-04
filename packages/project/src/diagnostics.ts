@@ -1,11 +1,19 @@
 import { AutomationError } from "@autometa/errors";
 
-import { formatDiagnostic, type ProjectDiagnostic, type ProjectDiagnosticCode } from "./pure/diagnostics";
+import {
+  AM1010,
+  AM1011,
+  formatDiagnostic,
+  type ProjectDiagnostic,
+  type ProjectDiagnosticCode,
+} from "./pure/diagnostics";
 
 export {
   AM1001,
   AM1004,
   AM1006,
+  AM1010,
+  AM1011,
   AM1201,
   AM1202,
   AM1203,
@@ -24,13 +32,20 @@ export {
  */
 export const CONFIG_ERROR_EXIT_CODE = 2;
 
+/** Exit code for a load error: a stale or unreadable manifest, or a project file that failed to load. */
+export const LOAD_ERROR_EXIT_CODE = 3;
+
+/** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1010, AM1011]);
+
 /**
  * Thrown when a project problem stops the command. It carries the error diagnostics and the
- * exit code (2) the CLI should use.
+ * exit code the CLI should use: 2 for a config or selection error, 3 for a load error (a stale or
+ * unreadable manifest). Exit 3 outranks 2 when both are present.
  */
 export class ProjectError extends AutomationError {
   readonly code: ProjectDiagnosticCode;
-  readonly exitCode = CONFIG_ERROR_EXIT_CODE;
+  readonly exitCode: number;
   readonly diagnostics: readonly ProjectDiagnostic[];
 
   constructor(diagnostics: readonly ProjectDiagnostic[], options: { readonly cause?: unknown } = {}) {
@@ -41,6 +56,9 @@ export class ProjectError extends AutomationError {
     super(diagnostics.map(formatDiagnostic).join("\n"), options);
     this.name = "ProjectError";
     this.code = first.code;
+    this.exitCode = diagnostics.some((diagnostic) => LOAD_ERROR_CODES.has(diagnostic.code))
+      ? LOAD_ERROR_EXIT_CODE
+      : CONFIG_ERROR_EXIT_CODE;
     this.diagnostics = diagnostics;
   }
 

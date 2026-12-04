@@ -2,6 +2,7 @@ import { AM1204, AM1205, AM2108, type ProjectDiagnostic } from "./diagnostics";
 import { shortHash } from "./hash";
 import type {
   FeatureModel,
+  HookDef,
   NodeId,
   NodeModel,
   ProjectInput,
@@ -10,6 +11,7 @@ import type {
   SelectionInput,
   StepDef,
   StepId,
+  StepInput,
 } from "./model";
 import {
   createScopeIndex,
@@ -39,6 +41,27 @@ export const deriveStepId = (
 
 /** The model's scenario id: a short hash of the feature's uri and the parser's id for the scenario. */
 export const deriveScenarioId = (uri: string, astId: string): string => shortHash(uri, astId);
+
+/**
+ * Gives every step its node and its derived id, in registration order. A step's node is the one
+ * its file sits in (`root` for a step with no file); a node that registers the same keyword and
+ * expression twice gets `-2`, `-3` on the repeats. `resolveProject` and the collectors both use
+ * this, so an id means the same thing wherever it was derived.
+ */
+export const deriveStepIds = (
+  index: ScopeIndex,
+  steps: readonly Pick<StepInput, "keyword" | "expression" | "source">[]
+): { readonly node: NodeId; readonly id: StepId }[] => {
+  const seen = new Map<string, number>();
+  return steps.map((step) => {
+    const file = step.source?.file;
+    const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
+    const key = `${node}|${step.keyword}|${step.expression.kind}|${step.expression.source}`;
+    const ordinal = (seen.get(key) ?? 0) + 1;
+    seen.set(key, ordinal);
+    return { node, id: deriveStepId(node, step.keyword, step.expression, ordinal) };
+  });
+};
 
 interface DeclaredNode {
   readonly id: NodeId;
@@ -177,7 +200,7 @@ const uniqueTags = (...lists: ReadonlyArray<readonly string[] | undefined>): str
 export const resolveProject = (input: ProjectInput, selection: SelectionInput = {}): ProjectModel => {
   const index = createScopeIndex({ ...input.config, root: input.root });
   const options = { caseInsensitive: index.caseInsensitive };
-  const diagnostics: ProjectDiagnostic[] = [];
+  const diagnostics: ProjectDiagnostic[] = [...(input.diagnostics ?? [])];
 
   const declaredList = declareNodes(index);
   const declared = new Map(declaredList.map((node) => [node.id, node] as const));
@@ -186,21 +209,42 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   diagnostics.push(...nodeSelection.diagnostics);
 
   // Steps: derive ids in registration order.
-  const seenStepIds = new Map<string, number>();
-  const stepDefs: StepDef[] = input.steps.map((step) => {
-    const file = step.source?.file;
-    const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
-    const key = `${node}|${step.keyword}|${step.expression.kind}|${step.expression.source}`;
-    const ordinal = (seenStepIds.get(key) ?? 0) + 1;
-    seenStepIds.set(key, ordinal);
+  const derived = deriveStepIds(index, input.steps);
+  const stepDefs: StepDef[] = input.steps.map((step, position) => {
+    const { id, node } = derived[position] as { id: StepId; node: NodeId };
     return {
-      id: deriveStepId(node, step.keyword, step.expression, ordinal),
+      id,
       keyword: step.keyword,
       expression: step.expression,
       node,
       source: step.source ?? {},
     };
   });
+
+  // Hooks (only when the project was loaded with definitions).
+  const hookDefs: HookDef[] = [];
+  if (input.hooks) {
+    const seenHooks = new Map<string, number>();
+    for (const hook of input.hooks) {
+      const file = hook.source?.file;
+      const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
+      const tags = hook.tags ?? [];
+      const key = [node, hook.kind, hook.description ?? "", tags.join(",")].join("|");
+      const ordinal = (seenHooks.get(key) ?? 0) + 1;
+      seenHooks.set(key, ordinal);
+      const base = shortHash("hook", node, hook.kind, hook.description ?? "", tags.join(","));
+      hookDefs.push({
+        id: ordinal > 1 ? `${base}-${ordinal}` : base,
+        kind: hook.kind,
+        ...(hook.declaredAs !== undefined ? { declaredAs: hook.declaredAs } : {}),
+        node,
+        ...(hook.description !== undefined ? { description: hook.description } : {}),
+        tags,
+        ...(hook.order !== undefined ? { order: hook.order } : {}),
+        source: hook.source ?? {},
+      });
+    }
+  }
 
   // Features.
   const tagMatches = createTagMatcher(selection.tags);
@@ -259,6 +303,21 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   const scopeOfStep = (step: StepDef): NodeScope =>
     step.source.file ? nodeForFile(index, step.source.file) : { kind: "root" };
 
+  // Step files the step roots match, by the node whose folder holds them, in load order.
+  const rootStepFiles = new Map<NodeId, string[]>();
+  for (const file of input.files?.steps ?? []) {
+    const owner = nodeIdOf(nodeForFile(index, file));
+    const list = rootStepFiles.get(owner) ?? [];
+    list.push(file);
+    rootStepFiles.set(owner, list);
+  }
+  const hooksByNode = new Map<NodeId, HookDef[]>();
+  for (const hook of hookDefs) {
+    const list = hooksByNode.get(hook.node) ?? [];
+    list.push(hook);
+    hooksByNode.set(hook.node, list);
+  }
+
   const nodes: NodeModel[] = declaredList.map((node) => {
     const own = stepsByNode.get(node.id) ?? [];
     const visible = index.scoped
@@ -268,7 +327,10 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         )
       : stepDefs;
     const stepFiles = Array.from(
-      new Set(own.map((step) => step.source.file).filter((file): file is string => file !== undefined))
+      new Set([
+        ...(rootStepFiles.get(node.id) ?? []),
+        ...own.map((step) => step.source.file).filter((file): file is string => file !== undefined),
+      ])
     );
     return {
       id: node.id,
@@ -281,7 +343,10 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         steps: stepFiles,
         features: features.filter((feature) => feature.node === node.id).map((feature) => feature.uri),
       },
-      own: { steps: own.map((step) => step.id) },
+      own: {
+        steps: own.map((step) => step.id),
+        ...(input.hooks ? { hooks: (hooksByNode.get(node.id) ?? []).map((hook) => hook.id) } : {}),
+      },
       visible: { steps: visible.map((step) => step.id) },
     };
   });
@@ -336,27 +401,44 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     ...(input.configFile?.hash !== undefined ? { hash: input.configFile.hash } : {}),
   };
 
-  const rev = shortHash(
-    JSON.stringify([
-      "autometa.project/v1",
-      configModel.hash ?? "",
-      selectionModel,
-      index.stepScoping,
-      features.map((feature) => [feature.uri, feature.hash ?? ""]),
-      stepDefs.map((step) => [step.id, step.source.file ?? "", step.source.line ?? 0]),
-    ])
-  );
+  const revParts: unknown[] = [
+    "autometa.project/v1",
+    configModel.hash ?? "",
+    selectionModel,
+    index.stepScoping,
+    features.map((feature) => [feature.uri, feature.hash ?? ""]),
+    stepDefs.map((step) => [step.id, step.source.file ?? "", step.source.line ?? 0]),
+  ];
+  if (input.fileHashes) {
+    revParts.push(Object.entries(input.fileHashes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  }
+  if (input.hooks) {
+    revParts.push(hookDefs.map((hook) => [hook.id, hook.source.file ?? "", hook.source.line ?? 0]));
+  }
+  const rev = shortHash(JSON.stringify(revParts));
+
+  const hooks: Record<string, HookDef> = {};
+  for (const hook of hookDefs) {
+    hooks[hook.id] = hook;
+  }
 
   return {
     schema: "autometa.project/v1",
     rev,
     root: input.root,
-    config: configModel,
+    config: {
+      ...configModel,
+      ...(input.configData !== undefined ? { data: input.configData } : {}),
+    },
+    ...(input.profile !== undefined ? { profile: input.profile } : {}),
+    ...(input.definitions !== undefined ? { definitions: input.definitions } : {}),
+    ...(input.files !== undefined ? { files: input.files } : {}),
     scoping: index.stepScoping,
     selection: selectionModel,
     nodes,
     features,
     steps,
+    ...(input.hooks ? { hooks } : {}),
     diagnostics,
   };
 };
