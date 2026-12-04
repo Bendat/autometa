@@ -4,6 +4,7 @@ import {
   featureRootDirectories,
   isPathUnder,
   pathSegments,
+  platformIsCaseInsensitive,
   relativePath,
   toPosix,
 } from "./paths";
@@ -47,6 +48,12 @@ export interface ScopeConfigInput {
    * real one whenever a root can climb out of the project.
    */
   readonly root?: string | undefined;
+  /**
+   * The platform whose path rules apply, as `process.platform` names it. On `win32` folder and drive
+   * names are compared ignoring case, so a group root written `c:/repo/src/shop` matches files under
+   * `C:/repo`. Defaults to the platform the code runs on; pass it to get Windows behaviour anywhere.
+   */
+  readonly platform?: string | undefined;
   readonly modules?: ModulesInput | undefined;
   readonly roots?: { readonly features?: readonly string[] | undefined } | undefined;
 }
@@ -71,6 +78,8 @@ export interface GroupIndexEntry {
 export interface ScopeIndex {
   /** The absolute project root, with forward slashes. */
   readonly base: string;
+  /** True when paths are compared ignoring case (Windows). */
+  readonly caseInsensitive: boolean;
   readonly groups: readonly GroupIndexEntry[];
   /** The folders feature roots point at, longest first, as absolute paths. */
   readonly featureRoots: readonly string[];
@@ -127,13 +136,16 @@ const flattenModuleDeclarations = (
 /** Reads the scope rules' inputs out of the config. */
 export const createScopeIndex = (config: ScopeConfigInput): ScopeIndex => {
   const modules = config.modules;
+  const caseInsensitive =
+    config.platform !== undefined ? config.platform === "win32" : platformIsCaseInsensitive();
+  const options = { caseInsensitive };
   const base = config.root !== undefined ? absolutePath(DEFAULT_BASE, toPosix(config.root)) : DEFAULT_BASE;
   const groups = Object.entries(modules?.groups ?? {}).map(([group, groupConfig]) => {
     const declaredModulePaths = flattenModuleDeclarations(groupConfig.modules);
     const rootAbs = absolutePath(base, groupConfig.root);
     return {
       group,
-      root: relativePath(base, rootAbs),
+      root: relativePath(base, rootAbs, options),
       rootAbs,
       modulePaths: [...declaredModulePaths].sort((a, b) => b.length - a.length),
       declaredModulePaths,
@@ -142,6 +154,7 @@ export const createScopeIndex = (config: ScopeConfigInput): ScopeIndex => {
   const stepScoping = modules?.stepScoping ?? "global";
   return {
     base,
+    caseInsensitive,
     groups,
     featureRoots: featureRootDirectories(config.roots?.features)
       .map((root) => absolutePath(base, root))
@@ -189,13 +202,14 @@ export const nodeForFile = (index: ScopeIndex, file: string): NodeScope => {
     return ROOT;
   }
 
+  const options = { caseInsensitive: index.caseInsensitive };
   const fileAbs = absolutePath(index.base, file);
   for (const entry of index.groups) {
-    if (!isPathUnder(fileAbs, entry.rootAbs)) {
+    if (!isPathUnder(fileAbs, entry.rootAbs, options)) {
       continue;
     }
 
-    const segments = pathSegments(relativePath(entry.rootAbs, fileAbs));
+    const segments = pathSegments(relativePath(entry.rootAbs, fileAbs, options));
     for (const modulePath of entry.modulePaths) {
       if (startsWithSegments(segments, modulePath)) {
         return { kind: "module", group: entry.group, modulePath };
@@ -212,14 +226,15 @@ const hoistedDirectoryNode = (
   index: ScopeIndex,
   uri: string
 ): { readonly node: NodeScope; readonly problem?: string } => {
+  const options = { caseInsensitive: index.caseInsensitive };
   const uriAbs = absolutePath(index.base, uri);
-  const rootAbs = index.featureRoots.find((candidate) => isPathUnder(uriAbs, candidate));
+  const rootAbs = index.featureRoots.find((candidate) => isPathUnder(uriAbs, candidate, options));
   if (rootAbs === undefined) {
     return { node: ROOT };
   }
-  const root = relativePath(index.base, rootAbs) || ".";
+  const root = relativePath(index.base, rootAbs, options) || ".";
 
-  const dirSegments = pathSegments(relativePath(rootAbs, uriAbs)).slice(0, -1);
+  const dirSegments = pathSegments(relativePath(rootAbs, uriAbs, options)).slice(0, -1);
   const group = dirSegments[0];
   if (!group) {
     return { node: ROOT };

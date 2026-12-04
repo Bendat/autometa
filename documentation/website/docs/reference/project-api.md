@@ -77,7 +77,7 @@ All paths are **relative to the project root, with forward slashes**. Features a
 | `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples? }`; `id` is the id the Gherkin parser gave it. |
 | `steps` | `{ keyword, expression: { kind: "cucumber", source } \| { kind: "regexp", source, flags }, source?: { file, line, column } }`. A step with no `file` belongs to the root. |
 
-The second argument is the selection: `groups`, `modules`, `tags` and `paths`. A path is a feature file or a folder relative to the project root; expand globs first.
+The second argument is the selection: `groups`, `modules`, `tags` and `paths`. A path is a feature file or a folder relative to the project root; expand globs first. `"."` names the project root, so it selects every feature, whatever else is listed.
 
 ### Output: `ProjectModel`
 
@@ -167,6 +167,10 @@ bad.diagnostics.map((d) => d.code);   // ["AM1201", "AM1205"]
 
 Diagnostics have `code`, `severity`, `message`, and, where they apply, `uri` (the feature or path) and `node`.
 
+## Windows
+
+Paths may use either slash and may start with a drive (`C:\repo`, `c:/repo`). Every function turns them into forward slashes, and the model's own paths (`uri`, `dir`, `source.file`) are always relative to the project root with forward slashes. On Windows, folder and drive names are compared ignoring case, as Windows does: a group root written `c:/repo/src/shop` matches files under a project root `C:\repo`. Module names stay case-sensitive. The behaviour follows `process.platform`; set `platform: "win32"` (or `"linux"`) in the config you pass to `createScopeIndex` or `resolveProject` to choose it, for example to test Windows behaviour on another machine.
+
 ## `explain(model, uri)`
 
 Answers "why does this feature run on this node, and which steps does it see?". Returns `undefined` for a `uri` the model does not hold.
@@ -219,6 +223,7 @@ import {
 
 const index = createScopeIndex({
   root: "/repo",   // the absolute project root: needed whenever a group root can leave the project
+  // platform: "win32",  // optional; defaults to the platform the code runs on
   roots: { features: ["features", "src/groups"] },
   modules: {
     stepScoping: "scoped",

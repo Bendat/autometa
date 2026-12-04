@@ -314,6 +314,27 @@ describe("a group whose root is an ancestor of the project root", () => {
   });
 });
 
+describe("selecting the project root with a path", () => {
+  it("covers every feature whatever else is listed", () => {
+    for (const paths of [["."], [".", "src/groups/shop/cart"], ["src/groups/shop/cart", "./"], ["./", " "]]) {
+      const selected = resolveProject(input, { paths });
+      expect(selected.features.filter((f) => f.scenarios.length > 0).every((f) => f.selected), paths.join()).toBe(true);
+      expect(selected.diagnostics).toEqual([]);
+    }
+    expect(resolveProject(input, { paths: [".", "sub"] }).selection.paths).toEqual([".", "sub"]);
+  });
+
+  it("combines with a group selection as an intersection", () => {
+    const selected = resolveProject(input, { groups: ["shop"], paths: [".", "src/groups/shop/cart"] });
+    expect(selected.features.filter((f) => f.selected).map((f) => f.uri)).toEqual([
+      "src/groups/shop/cart/cart.feature",
+      "features/tagged.feature",
+    ]);
+    expect(selected.features.find((f) => f.uri === "src/groups/shop/cart/cart.feature")?.selected).toBe(true);
+    expect(selected.features.find((f) => f.uri === "src/groups/admin-api/contract-repair/repair.feature")?.selected).toBe(false);
+  });
+});
+
 describe("explain", () => {
   it("says which rule decided the node and lists visible and hidden steps", () => {
     const explanation = explain(model, "src/groups/admin-api/contract-repair/repair.feature");

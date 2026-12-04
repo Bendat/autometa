@@ -60,6 +60,9 @@ export type {
 } from "./model";
 export { createTagMatcher } from "./tags";
 export {
+  absolutePath,
+  platformIsCaseInsensitive,
+  type PathOptions,
   featureRootDirectories,
   globBaseDirectory,
   hasGlobMagic,
