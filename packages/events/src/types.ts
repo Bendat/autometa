@@ -30,6 +30,60 @@ export interface LifecycleEventBase {
   metadata?: Record<string, unknown>;
 }
 
+/**
+ * Outcome of a single step as reported on `step.completed`.
+ * Steps that never ran because an earlier step failed or the scenario went
+ * pending are reported as `"skipped"`.
+ */
+export type StepEventStatus = "passed" | "failed" | "skipped";
+
+/**
+ * Outcome of a scenario or example as reported on `scenario.completed`,
+ * `example.completed` and `status.changed`.
+ */
+export type ScenarioEventStatus = "passed" | "failed" | "skipped" | "pending";
+
+/**
+ * Metadata attached to `step.started` and `step.completed` events by the
+ * executor. All keys are optional so events emitted by other producers (and
+ * custom keys) remain valid; the executor always populates the keys
+ * documented here.
+ */
+export type StepEventMetadata = {
+  /** Zero-based index of the step within the scenario. */
+  index?: number;
+  /** Final status. Only present on `step.completed`. */
+  status?: StepEventStatus;
+  /**
+   * Time spent in the step handler, in milliseconds (before/after step hooks
+   * are excluded). Only present on `step.completed`; `0` for skipped steps.
+   */
+  durationMs?: number;
+  /**
+   * Arguments resolved from the step expression (after parameter-type
+   * transforms) and passed to the handler. Empty for skipped steps and
+   * steps without parameters.
+   */
+  args?: readonly unknown[];
+  /** The error thrown by the step. Only present on a failed `step.completed`. */
+  error?: unknown;
+} & Record<string, unknown>;
+
+/**
+ * Metadata attached to `scenario.completed`, `example.completed` and
+ * `status.changed` events by the executor.
+ */
+export type ScenarioEventMetadata = {
+  /** Final status of the scenario. */
+  status?: ScenarioEventStatus;
+  /** Wall-clock duration of the scenario in milliseconds, hooks included. */
+  durationMs?: number;
+  /** The error that failed the scenario, if any. */
+  error?: unknown;
+  /** Raw execution result (retained for backwards compatibility). */
+  result?: unknown;
+} & Record<string, unknown>;
+
 export type LifecycleEvent =
   | FeatureLifecycleEvent
   | RuleLifecycleEvent
@@ -49,13 +103,25 @@ export interface RuleLifecycleEvent extends LifecycleEventBase {
   rule: SimplePickleRuleRef;
 }
 
-export interface ScenarioLifecycleEvent extends LifecycleEventBase {
-  type: "scenario.started" | "scenario.completed";
+interface ScenarioLifecycleEventBase extends LifecycleEventBase {
   feature: SimplePickleFeatureRef;
   scenario: SimplePickleScenarioRef;
   pickle: SimplePickle;
   rule?: SimplePickleRuleRef;
 }
+
+export interface ScenarioStartedEvent extends ScenarioLifecycleEventBase {
+  type: "scenario.started";
+}
+
+export interface ScenarioCompletedEvent extends ScenarioLifecycleEventBase {
+  type: "scenario.completed";
+  metadata?: ScenarioEventMetadata;
+}
+
+export type ScenarioLifecycleEvent =
+  | ScenarioStartedEvent
+  | ScenarioCompletedEvent;
 
 export interface ScenarioOutlineLifecycleEvent extends LifecycleEventBase {
   type: "scenarioOutline.started" | "scenarioOutline.completed";
@@ -64,14 +130,24 @@ export interface ScenarioOutlineLifecycleEvent extends LifecycleEventBase {
   rule?: SimplePickleRuleRef;
 }
 
-export interface ExampleLifecycleEvent extends LifecycleEventBase {
-  type: "example.started" | "example.completed";
+interface ExampleLifecycleEventBase extends LifecycleEventBase {
   feature: SimplePickleFeatureRef;
   scenarioOutline: SimpleScenarioOutline;
   example: SimpleExampleGroup;
   pickle: SimplePickle;
   rule?: SimplePickleRuleRef;
 }
+
+export interface ExampleStartedEvent extends ExampleLifecycleEventBase {
+  type: "example.started";
+}
+
+export interface ExampleCompletedEvent extends ExampleLifecycleEventBase {
+  type: "example.completed";
+  metadata?: ScenarioEventMetadata;
+}
+
+export type ExampleLifecycleEvent = ExampleStartedEvent | ExampleCompletedEvent;
 
 export interface BackgroundLifecycleEvent extends LifecycleEventBase {
   type: "background.started" | "background.completed";
@@ -81,14 +157,24 @@ export interface BackgroundLifecycleEvent extends LifecycleEventBase {
   rule?: SimplePickleRuleRef;
 }
 
-export interface StepEvent extends LifecycleEventBase {
-  type: "step.started" | "step.completed";
+interface StepEventBase extends LifecycleEventBase {
+  metadata?: StepEventMetadata;
   feature: SimplePickleFeatureRef;
   scenario: SimplePickleScenarioRef;
   step: SimplePickleStep;
   pickle: SimplePickle;
   rule?: SimplePickleRuleRef;
 }
+
+export interface StepStartedEvent extends StepEventBase {
+  type: "step.started";
+}
+
+export interface StepCompletedEvent extends StepEventBase {
+  type: "step.completed";
+}
+
+export type StepEvent = StepStartedEvent | StepCompletedEvent;
 
 export interface HookEvent extends LifecycleEventBase {
   type: "hook.started" | "hook.completed";
@@ -105,6 +191,7 @@ export interface HookEvent extends LifecycleEventBase {
 
 export interface StatusEvent extends LifecycleEventBase {
   type: "status.changed";
+  metadata?: ScenarioEventMetadata;
   status: TestStatus;
   previousStatus?: TestStatus;
   feature?: SimplePickleFeatureRef;

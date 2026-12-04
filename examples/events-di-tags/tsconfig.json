@@ -4,6 +4,6 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "reporting/**/*.ts", "integration/**/*.ts"],
   "exclude": ["dist", "node_modules"]
 }

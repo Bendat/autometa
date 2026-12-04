@@ -413,6 +413,8 @@ function scheduleScenario<World>(
     });
 
     let status: TestStatusValue | undefined;
+    let scenarioError: unknown;
+    const scenarioStartedAt = performance.now();
     try {
       await lifecycle.runScenario(
         execution,
@@ -420,7 +422,10 @@ function scheduleScenario<World>(
         async (_world, context) => {
           await runScenarioExecution(execution, context);
         },
-        { events: { pickle } }
+        {
+          events: { pickle },
+          ...(config.logging?.groupSteps ? { groupStepLogging: true } : {}),
+        }
       );
       status = execution.result.status === "passed"
         ? TestStatus.PASSED
@@ -433,6 +438,7 @@ function scheduleScenario<World>(
             : undefined;
     } catch (error) {
       status = TestStatus.FAILED;
+      scenarioError = error;
       if (!isGherkinStepError(error)) {
         await eventEmitter.errorRaised({
           error,
@@ -445,6 +451,14 @@ function scheduleScenario<World>(
       }
       throw error;
     } finally {
+      const completedMetadata = {
+        result: execution.result,
+        status: execution.result.status,
+        durationMs: performance.now() - scenarioStartedAt,
+        ...(scenarioError !== undefined || execution.result.error !== undefined
+          ? { error: scenarioError ?? execution.result.error }
+          : {}),
+      };
       if (status) {
         await eventEmitter.statusChanged({
           status,
@@ -452,7 +466,7 @@ function scheduleScenario<World>(
           scenario: pickle.scenario,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
           pickle,
-          metadata: { result: execution.result },
+          metadata: completedMetadata,
         });
       }
 
@@ -461,7 +475,7 @@ function scheduleScenario<World>(
         scenario: scenarioScope,
         pickle,
         ...(pickle.rule ? { rule: pickle.rule } : {}),
-        metadata: { result: execution.result },
+        metadata: completedMetadata,
       });
 
       if (isExample) {
@@ -471,7 +485,7 @@ function scheduleScenario<World>(
           example: execution.exampleGroup,
           pickle,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
-          metadata: { result: execution.result },
+          metadata: completedMetadata,
         });
       }
     }
