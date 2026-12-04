@@ -803,7 +803,7 @@ Modes:
 
 The CLI compiles TS modules (e.g., configs) into a cache directory. Defaults:
 
-- `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root (the config file's folder), so a package in a monorepo uses the workspace's `node_modules`
+- `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root (the config file's folder). When that `node_modules` belongs to a folder above the project, as in a monorepo package, the cache is a subfolder named after a short hash of the project root (`node_modules/.cache/autometa/<hash>`), so sibling projects sharing one `node_modules` do not share a cache
 - OS cache fallback when there is none
 
 You can override via environment variables:
