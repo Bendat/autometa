@@ -44,6 +44,18 @@ describe("timeoutToMilliseconds", () => {
     }
   });
 
+  it("gives the invalid-duration error a stable code and names the owner", () => {
+    let error: (Error & { code?: string }) | undefined;
+    try {
+      timeoutToMilliseconds("30sec" as never, 'Step "Given a thing"');
+    } catch (caught) {
+      error = caught as Error;
+    }
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error?.code).toBe("AUTOMETA_INVALID_DURATION");
+    expect(error?.message).toContain('Timeout "30sec" of Step "Given a thing" is not a duration');
+  });
+
   it("resolves duration strings from explicit and config timeouts", () => {
     expect(resolveTimeout("2s", {} as never).milliseconds).toBe(2000);
     expect(resolveTimeout(undefined, { test: { timeout: "1m" } } as never)).toEqual({

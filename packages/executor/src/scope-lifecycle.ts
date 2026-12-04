@@ -558,10 +558,11 @@ export class ScopeLifecycle<World> {
 
       try {
         // eslint-disable-next-line no-await-in-loop
+        const hookLabel = describeHook(entry.hook, source);
         await withTimeout(
           "hook",
-          describeHook(entry.hook, source),
-          timeoutToMilliseconds(entry.hook.options.timeout),
+          hookLabel,
+          timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
           () => entry.hook.handler(context)
         );
       } catch (error) {

@@ -1,4 +1,9 @@
-export { resolveTimeout, chooseTimeout, ExecutionTimeoutError } from "./timeouts";
+export {
+  resolveTimeout,
+  chooseTimeout,
+  ExecutionTimeoutError,
+  InvalidDurationError,
+} from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export { collectScenarioHooks } from "./hooks";
 export type { HookCollection, ResolvedHook } from "./hooks";

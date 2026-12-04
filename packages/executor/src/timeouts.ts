@@ -13,14 +13,27 @@ const UNIT_TO_MILLISECONDS: Record<TimeoutUnit, number> = {
 // the two packages share no lower-level package that parses durations. Keep them in step.
 const DURATION_PATTERN = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)\s*$/;
 
-/** Parses a duration string such as `'30s'` to milliseconds; throws a clear error otherwise. */
-export const parseDurationString = (text: string): number => {
+/** Raised for a timeout string that is not a duration, such as `'30sec'`. */
+export class InvalidDurationError extends TypeError {
+  readonly code = "AUTOMETA_INVALID_DURATION";
+
+  constructor(text: string, owner?: string) {
+    super(
+      `Timeout "${text}"${owner ? ` of ${owner}` : ""} is not a duration: use a number of ` +
+        `milliseconds or a string such as '500ms', '30s', '2m' or '1h'`
+    );
+    this.name = "InvalidDurationError";
+  }
+}
+
+/**
+ * Parses a duration string such as `'30s'` to milliseconds. Throws an
+ * {@link InvalidDurationError} (naming `owner`, when given) otherwise.
+ */
+export const parseDurationString = (text: string, owner?: string): number => {
   const match = DURATION_PATTERN.exec(text);
   if (!match) {
-    throw new TypeError(
-      `Timeout "${text}" is not a duration: use a number of milliseconds or a string such as ` +
-        `'500ms', '30s', '2m' or '1h'`
-    );
+    throw new InvalidDurationError(text, owner);
   }
   return Number(match[1]) * UNIT_TO_MILLISECONDS[match[2] as TimeoutUnit];
 };
@@ -34,7 +47,7 @@ export interface TimeoutResolution {
   source: TimeoutSource;
 }
 
-const normalizeSpec = (spec: TimeoutInput): number | undefined => {
+const normalizeSpec = (spec: TimeoutInput, owner?: string): number | undefined => {
   if (spec === undefined || spec === null) {
     return undefined;
   }
@@ -44,7 +57,7 @@ const normalizeSpec = (spec: TimeoutInput): number | undefined => {
   }
 
   if (typeof spec === "string") {
-    const milliseconds = parseDurationString(spec);
+    const milliseconds = parseDurationString(spec, owner);
     return milliseconds <= 0 ? undefined : milliseconds;
   }
 
@@ -78,12 +91,12 @@ export const resolveTimeout = (
   config: ExecutorConfig,
   explicitSource: TimeoutSource = "scenario"
 ): TimeoutResolution => {
-  const explicitMs = normalizeSpec(explicit);
+  const explicitMs = normalizeSpec(explicit, `the ${explicitSource}`);
   if (explicitMs !== undefined) {
     return { milliseconds: explicitMs, source: explicitSource };
   }
 
-  const configMs = normalizeSpec(config.test?.timeout as TimeoutSetting | undefined);
+  const configMs = normalizeSpec(config.test?.timeout as TimeoutSetting | undefined, "config `test.timeout`");
   if (configMs !== undefined) {
     return { milliseconds: configMs, source: "config" };
   }
@@ -108,8 +121,10 @@ export const chooseTimeout = (
  * Converts an explicit timeout spec to milliseconds. Returns `undefined` when
  * no (or a non-positive) timeout is configured.
  */
-export const timeoutToMilliseconds = (spec: TimeoutSpec | undefined): number | undefined =>
-  normalizeSpec(spec);
+export const timeoutToMilliseconds = (
+  spec: TimeoutSpec | undefined,
+  owner?: string
+): number | undefined => normalizeSpec(spec, owner);
 
 export type TimeoutSubject = "hook" | "step";
 

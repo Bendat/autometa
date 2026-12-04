@@ -141,8 +141,8 @@ export async function runScenarioExecution<World>(
         if (argsError) {
           throw argsError.error;
         }
-        const stepTimeoutMs = timeoutToMilliseconds(step.options.timeout);
         const stepLabel = describeStep(step, gherkinStep);
+        const stepTimeoutMs = timeoutToMilliseconds(step.options.timeout, stepLabel);
         // The timeout is applied inside the step scope so a timed-out step still runs its
         // step-end finalizers (aborting polls, reporting soft failures).
         await runInStepScope(
