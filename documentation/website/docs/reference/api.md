@@ -59,6 +59,19 @@ Registers an application composition root. This is useful for dependency injecti
 runner.app(CompositionRoot);
 ```
 
+#### `.group(key)`
+
+Returns (and caches) a derived builder for a group/domain key, taken as a fork of this builder at first access. Call `.derivable()` on the base builder first for typing.
+
+- **Steps and hooks are inherited.** The group's `steps()` environment includes the steps and hooks registered at the root level of the environment it was derived from, including ones registered after the group was created. Definitions keep their source file, so `modules.stepScoping: "scoped"` visibility is unchanged, and a definition installed on both the parent and the group by the same call site is collapsed into one. The group's own steps take precedence over inherited ones that match the same text, and hooks run once. See [Monorepos](../getting-started/monorepos.md#shared-steps-and-hooks-are-inherited-by-groups).
+- `.fork()` is an isolated copy and does not inherit.
+
+#### `.extendWorld(value)` / `.extendApp(app)`
+
+Compose on top of the current world or app instead of replacing it (`extendWorld` shallow-merges, extension keys win; `extendApp` runs the earlier app factory first, and the returned or registered app wins). Both preserve the assertion facets set by `.assertionPlugins(...)` / `.assertions(...)`, so you can call them in any order relative to those. `withWorld` and `app` replace the world, so they reset the facets.
+
+When `App.compositionRoot(...)` is used with `extendApp`, the composition root's own app is the result, even if an earlier `.app(...)` already registered a different one.
+
 #### `.assertionPlugins(plugins)`
 
 Registers custom assertion plugins for `ensure(...)`.

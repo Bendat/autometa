@@ -174,17 +174,56 @@ AfterScenario(({ world }) => {
 });
 ```
 
-## Hook Tags (Metadata)
+## Hook Tags (Filtering)
 
-Hooks can be tagged for metadata/debugging purposes.
+A hook with `tags` only runs when the effective tags of the thing it is running for match. Hooks without tags run every time.
 
 ```ts
 BeforeScenario(({ world }) => {
   world.db.seed();
 }, { tags: ["@database"] });
+
+AfterScenario(({ world }) => {
+  world.db.cleanup();
+}, { tags: ["@database and not @readonly"] });
+
+// Equivalent to passing `tags` in the options; arguments are appended.
+BeforeScenario(({ world }) => world.cache.warm()).tags("@cache", ["@perf"]);
 ```
 
-Scenario selection is controlled via `test.tagFilter` in `autometa.config.ts`.
+**Semantics**
+
+- Each entry in `tags` is a [Cucumber tag expression](https://github.com/cucumber/tag-expressions): `@a`, `not @a`, `@a and not @b`, `(@a or @b) and @c`.
+- Entries are combined with **OR**: the hook runs if any entry matches. Use `and` inside a single expression when all tags are required.
+- For scenario and step hooks (`BeforeScenario`, `AfterScenario`, `BeforeStep`, `AfterStep`) the effective tags are the feature, rule, scenario or outline, and example tags merged, including tags written in the `.feature` file and tags set on the scope in code.
+- For `BeforeFeature`/`AfterFeature`, `BeforeRule`/`AfterRule` and `BeforeScenarioOutline`/`AfterScenarioOutline`, the hook is matched against the tags of that scope and its ancestors (a rule inherits the feature's tags).
+- Blank entries are ignored.
+
+Scenario selection itself is still controlled via `test.tagFilter` in `autometa.config.ts`.
+
+## Hook Failures
+
+- **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase (and the scenario body) are skipped.
+- **After hooks always all run.** `AfterStep`, `AfterScenario`, `AfterScenarioOutline`, `AfterRule` and `AfterFeature` hooks each run even when an earlier hook in the same phase threw, so cleanup is never skipped by an unrelated failing cleanup. A single failure is rethrown as-is; several failures are combined into one error whose `cause` is the array of individual errors. Teardown errors are also reported alongside a failure from the scenario itself.
+
+## Hook and Step Timeouts
+
+Hooks and steps accept a `timeout` option, either milliseconds or a `[value, unit]` tuple (`"ms"`, `"s"`, `"m"`, `"h"`).
+
+```ts
+BeforeScenario(async ({ world }) => {
+  await world.db.seed();
+}, { timeout: [10, "s"] });
+
+Given("the report is generated", async (world) => {
+  await world.reports.waitForCompletion();
+}, { timeout: 5_000 });
+```
+
+- If the handler has not settled when the timeout elapses, it fails with an `ExecutionTimeoutError` naming the hook (type, description and source) or the step (keyword and text), for example `Step "Given the report is generated" timed out after 5000ms`.
+- Handlers cannot be cancelled: the timed-out handler may keep running in the background, but its result is ignored.
+- A failed timeout in an After hook is treated like any other After hook failure: the remaining After hooks still run.
+- Hook and step timeouts apply on top of the scenario timeout (`test.timeout` or the scenario's own `timeout`), which still bounds the whole scenario including its hooks. Without a hook or step `timeout`, only the scenario timeout applies.
 
 ## Global Hooks
 

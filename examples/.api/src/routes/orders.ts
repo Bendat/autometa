@@ -8,6 +8,7 @@ import {
   listOrders,
   updateOrderStatus,
 } from "../state/database.js";
+import { checkOrderStatus, startBrew, type BrewOutcome } from "../state/brewing.js";
 import { broadcast, registerClient } from "../state/events.js";
 import { sendError } from "../utils/http.js";
 import type { OrderInput, OrderItem } from "../types/domain.js";
@@ -92,8 +93,43 @@ ordersRouter.get("/orders/:id", (req, res) => {
   if (!order) {
     return sendError(res, 404, { error: "NOT_FOUND", reason: "Order not found" });
   }
-  res.json(order);
+  // Every lookup counts as a status check: brewing orders advance, and a
+  // simulated outage answers 503 (see state/brewing.ts).
+  const check = checkOrderStatus(order);
+  if (check.kind === "unavailable") {
+    return sendError(res, 503, { error: "STATUS_UNAVAILABLE", reason: "Order status is temporarily unavailable" });
+  }
+  res.json(check.order);
 });
+
+/**
+ * Starts brewing asynchronously. The response is 202 with status "brewing"; the
+ * order reaches `outcome` (default "ready") on the `checksUntilDone`-th (default 3)
+ * `GET /orders/:id`, so clients must poll for the final status.
+ */
+ordersRouter.post("/orders/:id/brew", (req, res) => {
+  const checksUntilDone = req.body?.checksUntilDone ?? 3;
+  const outcome: unknown = req.body?.outcome ?? "ready";
+  if (!Number.isInteger(checksUntilDone) || checksUntilDone < 1 || checksUntilDone > 100) {
+    return sendError(res, 422, { error: "VALIDATION_ERROR", reason: "checksUntilDone must be an integer from 1 to 100" });
+  }
+  if (!isBrewOutcome(outcome)) {
+    return sendError(res, 422, { error: "VALIDATION_ERROR", reason: 'outcome must be "ready" or "cancelled"' });
+  }
+
+  const result = startBrew(req.params.id, { checksUntilDone, outcome });
+  if (result.kind === "not-found") {
+    return sendError(res, 404, { error: "NOT_FOUND", reason: "Order not found" });
+  }
+  if (result.kind === "conflict") {
+    return sendError(res, 409, { error: "NOT_BREWABLE", reason: `Order is ${result.status}` });
+  }
+  res.status(202).location(`/orders/${result.order.id}`).json(result.order);
+});
+
+function isBrewOutcome(value: unknown): value is BrewOutcome {
+  return value === "ready" || value === "cancelled";
+}
 
 function validateItems(items: OrderItem[]): boolean {
   return items.every((item) => typeof item?.name === "string" && item.name.trim().length > 0);

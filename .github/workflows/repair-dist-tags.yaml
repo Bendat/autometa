@@ -1,0 +1,122 @@
+name: Repair npm dist-tags
+
+# Manually re-point npm dist-tags for the published @autometa packages.
+# See RELEASING.md for when to use this and what the NPM_TOKEN secret needs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Prerelease dist-tag to repair (also the prerelease id, e.g. rc matches 1.0.0-rc.N)"
+        type: string
+        required: true
+        default: rc
+      dry_run:
+        description: "Only report what would change (no npm writes)"
+        type: boolean
+        required: true
+        default: true
+      latest:
+        description: "keep = leave latest alone; highest-stable = point latest at the highest stable version"
+        type: choice
+        required: true
+        default: keep
+        options:
+          - keep
+          - highest-stable
+      packages:
+        description: "Optional comma-separated package names (default: all publishable packages)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repair-dist-tags
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan (dry run)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Determine tool versions
+        id: versions
+        run: |
+          echo "node-version=$(node -p "(() => { const pkg = require('./package.json'); return (pkg?.volta?.node) ?? process.versions.node; })()")" >> "$GITHUB_OUTPUT"
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.versions.outputs.node-version }}
+      - name: Compute dist-tag changes
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_LATEST: ${{ inputs.latest }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+        run: |
+          node scripts/repair-dist-tags.mjs --dry-run \
+            --tag "$INPUT_TAG" \
+            --latest "$INPUT_LATEST" \
+            --packages "$INPUT_PACKAGES"
+
+  apply:
+    name: Apply
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+    env:
+      NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - name: Check for NPM_TOKEN
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::The NPM_TOKEN secret is not set. Add an npm granular access token with read-write access to the @autometa packages (see RELEASING.md)."
+            exit 1
+          fi
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Determine tool versions
+        id: versions
+        run: |
+          echo "node-version=$(node -p "(() => { const pkg = require('./package.json'); return (pkg?.volta?.node) ?? process.versions.node; })()")" >> "$GITHUB_OUTPUT"
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.versions.outputs.node-version }}
+          registry-url: https://registry.npmjs.org
+      - name: Configure npm authentication
+        run: |
+          umask 077
+          mkdir -p "$(dirname "$NPM_CONFIG_USERCONFIG")"
+          {
+            echo "registry=https://registry.npmjs.org/"
+            echo "always-auth=true"
+            echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}"
+          } > "$NPM_CONFIG_USERCONFIG"
+
+          test -s "$NPM_CONFIG_USERCONFIG"
+      - name: Verify npm credentials
+        run: npm whoami
+      - name: Apply dist-tag changes
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_LATEST: ${{ inputs.latest }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+        run: |
+          node scripts/repair-dist-tags.mjs --apply \
+            --tag "$INPUT_TAG" \
+            --latest "$INPUT_LATEST" \
+            --packages "$INPUT_PACKAGES"
