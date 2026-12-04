@@ -66,6 +66,37 @@ Returns (and caches) a derived builder for a group/domain key, taken as a fork o
 - **Steps and hooks are inherited.** The group's `steps()` environment includes the steps and hooks registered at the root level of the environment it was derived from, including ones registered after the group was created. Definitions keep their source file, so `modules.stepScoping: "scoped"` visibility is unchanged, and a definition installed on both the parent and the group by the same call site is collapsed into one. The group's own steps take precedence over inherited ones that match the same text, and hooks run once. See [Monorepos](../getting-started/monorepos.md#shared-steps-and-hooks-are-inherited-by-groups).
 - `.fork()` is an isolated copy and does not inherit.
 
+```ts
+interface BaseWorld {
+  lifecycle: string[];
+  signedInAs?: string;
+}
+
+const baseRunner = CucumberRunner.builder<BaseWorld>()
+  .withWorld<BaseWorld>(() => ({ lifecycle: [] }))
+  .derivable();
+
+// Shared: every group environment sees these.
+const root = baseRunner.steps();
+root.BeforeScenario("root setup", ({ world }) => world.lifecycle.push("root:before"));
+root.Given("I am signed in as {string}", (user: string, world) => {
+  world.signedInAs = user;
+});
+
+// Group: inherits the root step and hook, adds its own, overrides by text.
+const shop = baseRunner.group("shop").extendWorld<{ cart: string[] }>({ cart: [] }).steps();
+shop.BeforeScenario("shop setup", ({ world }) => world.lifecycle.push("shop:before")); // runs after "root setup"
+shop.Given("I am signed in as {string}", (user: string, world) => {
+  world.signedInAs = `shop:${user}`; // wins over the root definition in shop features
+});
+
+// Calling baseRunner.group("shop") again returns a builder over the same cached group state.
+```
+
+Hook order between inherited and group hooks follows `order`: with equal `order`, inherited hooks run first for both
+`Before*` and `After*`; `Before*` hooks run lowest order first and `After*` hooks highest order first. A full example
+with two groups is in [Monorepos](../getting-started/monorepos.md#worked-example-one-root-two-groups).
+
 #### `.extendWorld(value)` / `.extendApp(app)`
 
 Compose on top of the current world or app instead of replacing it (`extendWorld` shallow-merges, extension keys win; `extendApp` runs the earlier app factory first, and the returned or registered app wins). Both preserve the assertion facets set by `.assertionPlugins(...)` / `.assertions(...)`, so you can call them in any order relative to those. `withWorld` and `app` replace the world, so they reset the facets.
