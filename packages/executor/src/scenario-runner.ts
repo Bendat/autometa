@@ -34,7 +34,6 @@ import {
   declaresStepData,
   detachDeclaredStepData,
   resolveDeclaredStepData,
-  type DeclaredStepData,
 } from "./runtime/declared-step-data";
 import {
   clearStepDocstring,
@@ -53,7 +52,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
-import { runInStepScope } from "./step-scope";
+import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
@@ -111,20 +110,10 @@ export async function runScenarioExecution<World>(
       } catch (error) {
         argsError = { error };
       }
-      // A step that declares `table` or `docString` options gets them typed, on the world.
-      let declared: DeclaredStepData | undefined;
-      if (!argsError && gherkinStep && declaresStepData(step.options)) {
-        try {
-          declared = await resolveDeclaredStepData(
-            step.options,
-            gherkinStep,
-            parameterRegistry,
-            world
-          );
-        } catch (error) {
-          argsError = { error };
-        }
-      }
+      // A step that declares `table` or `docString` options gets them typed, on the world. They
+      // are read inside the step's scope (below), so conversion is bounded by the step timeout.
+      const readsDeclaredData =
+        !argsError && gherkinStep !== undefined && declaresStepData(step.options);
       if (eventEmitter && pickle && pickleStep) {
         await eventEmitter.stepStarted({
           feature: pickle.feature,
@@ -148,16 +137,10 @@ export async function runScenarioExecution<World>(
           mediaType: gherkinStep.docString.mediaType,
         });
       }
-      if (declared) {
-        try {
-          attachDeclaredStepData(world, declared);
-        } catch (error) {
-          argsError = { error };
-        }
-      }
       let status: StepStatus = "passed";
       let stepError: unknown;
       let skipRemaining = false;
+      let stepEnded = false;
       const handlerStartedAt = performance.now();
       const groupLabel = groupStepLogging
         ? formatStepGroupLabel(gherkinStep)
@@ -174,7 +157,30 @@ export async function runScenarioExecution<World>(
         // The timeout is applied inside the step scope so a timed-out step still runs its
         // step-end finalizers (aborting polls, reporting soft failures).
         await runInStepScope(
-          () => step.handler(world, ...args),
+          async () => {
+            if (readsDeclaredData) {
+              // First finalizer: once the step has ended (including by timeout), a conversion
+              // still running in the background must not touch the world.
+              tryGetStepScope()?.onStepEnd(() => {
+                stepEnded = true;
+              });
+              // Conversion runs in the step scope: a transformer may register step-end
+              // finalizers, and a transformer that stalls hits the step timeout. A failure
+              // (an AM23xx or AM33xx error) fails the step before the handler starts.
+              const declared = await resolveDeclaredStepData(
+                step.options,
+                gherkinStep,
+                parameterRegistry,
+                world
+              );
+              // A conversion that outlived a timed-out step must not touch the world later.
+              if (stepEnded) {
+                return undefined;
+              }
+              attachDeclaredStepData(world, declared);
+            }
+            return step.handler(world, ...args);
+          },
           stepTimeoutMs === undefined
             ? undefined
             : {
@@ -212,6 +218,7 @@ export async function runScenarioExecution<World>(
         }
         throw enrichStepError(error, metadata, stepSummaries);
       } finally {
+        stepEnded = true;
         const durationMs = performance.now() - handlerStartedAt;
         if (groupLabel !== undefined) {
           console.groupEnd();

@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runScenarioExecution } from "../scenario-runner";
 import type { ScenarioRunContext } from "../scope-lifecycle";
 import { createStepRuntime } from "../runtime/step-data";
+import { tryGetStepScope } from "../step-scope";
 
 function scopeNode(kind: ScopeNode<unknown>["kind"]): ScopeNode<unknown> {
   return {
@@ -111,8 +112,21 @@ function registry(): ParameterTypeRegistry {
       text === "" ? undefined : text
     )
   );
+  parameterTypes.defineParameterType(
+    new ParameterType<Promise<string>>("stalls", /.*/, null, () => new Promise<string>(() => undefined))
+  );
+  parameterTypes.defineParameterType(
+    new ParameterType<string>("registers", /.*/, null, (text: string) => {
+      tryGetStepScope()?.onStepEnd(() => {
+        onConversionFinalizer();
+      });
+      return text;
+    })
+  );
   return parameterTypes;
 }
+
+const onConversionFinalizer = vi.fn();
 
 function contextFor(world: unknown): ScenarioRunContext<unknown> {
   return {
@@ -699,5 +713,136 @@ Feature: Both
       contextFor({})
     );
     expect(seen).toEqual([["Latte"], undefined]);
+  });
+});
+
+describe("conversion runs inside the step's timed scope", () => {
+  const STALLED = `
+Feature: Stalls
+  Scenario: A conversion that never ends
+    Given a stalled table
+      | drink |
+      | Latte |
+`;
+
+  it("fails a step whose async cell transformer stalls with the step timeout, and skips the handler", async () => {
+    const handler = vi.fn();
+    const error = await runScenarioExecution(
+      executionFor(STALLED, [
+        {
+          handler,
+          options: { table: tableOf({ drink: "stalls" }), timeout: "20ms" } as never,
+        },
+      ]),
+      contextFor({})
+    ).then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error
+    );
+    expect(error?.message).toMatch(/timed out after 20ms/);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("bounds a stalled table type converter and a stalled doc-string transformer too", async () => {
+    const stalledTableType = defineTableType({
+      name: "stalledLines",
+      columns: { drink: "string" },
+      entry: () => new Promise<string>(() => undefined),
+    });
+    const stalledDocString = defineDocStringType({
+      name: "stalledText",
+      transformer: () => new Promise<string>(() => undefined),
+    });
+    const source = `
+Feature: Stalls
+  Scenario: A conversion that never ends
+    Given a stalled table
+      | drink |
+      | Latte |
+    And a stalled doc string
+      """
+      text
+      """
+`;
+    for (const [index, options] of [
+      { table: stalledTableType, timeout: "20ms" },
+      { docString: stalledDocString, timeout: "20ms" },
+    ].entries()) {
+      const steps: StepSpec[] = [
+        { handler: vi.fn(), options: options as never },
+        { handler: vi.fn() },
+      ];
+      if (index === 1) {
+        steps.reverse();
+      }
+      await expect(
+        runScenarioExecution(executionFor(source, steps), contextFor({}))
+      ).rejects.toThrow(/timed out after 20ms/);
+    }
+  });
+
+  it("runs a step-end finalizer registered by a transformer during conversion", async () => {
+    onConversionFinalizer.mockClear();
+    const seen: unknown[] = [];
+    await runScenarioExecution(
+      executionFor(STALLED, [
+        {
+          handler: (current: World) => {
+            seen.push(current.table.column("drink"));
+            // the finalizer waits for the end of the step
+            expect(onConversionFinalizer).not.toHaveBeenCalled();
+          },
+          options: { table: tableOf({ drink: "registers" }) },
+        },
+      ]),
+      contextFor({})
+    );
+    expect(seen).toEqual([["Latte"]]);
+    expect(onConversionFinalizer).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the finalizer when conversion fails, and the failure keeps its AM code", async () => {
+    onConversionFinalizer.mockClear();
+    const source = `
+Feature: Fails
+  Scenario: Second cell does not fit
+    Given a table
+      | drink | size |
+      | Latte | XL   |
+`;
+    await expect(
+      runScenarioExecution(
+        executionFor(source, [
+          {
+            handler: vi.fn(),
+            options: { table: tableOf({ drink: "registers", size: "drinkSize" }) },
+          },
+        ]),
+        contextFor({})
+      )
+    ).rejects.toThrow(/AM2305/);
+    expect(onConversionFinalizer).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not leave the table on the world when a timed-out conversion finishes later", async () => {
+    let release: (value: string) => void = () => undefined;
+    const slow = defineTableType({
+      name: "slowLines",
+      columns: { drink: "string" },
+      entry: () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const world: Record<string, unknown> = {};
+    await expect(
+      runScenarioExecution(
+        executionFor(STALLED, [{ handler: vi.fn(), options: { table: slow, timeout: "20ms" } as never }]),
+        contextFor(world)
+      )
+    ).rejects.toThrow(/timed out/);
+    release("late");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect("table" in world).toBe(false);
   });
 });
