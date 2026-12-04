@@ -5,7 +5,7 @@ export default defineWorkspace([
   'examples/*',
   {
     test: {
-      include: ['packages/**/*.{test,spec}.ts'],
+      include: ['packages/**/*.{test,spec}.ts', 'scripts/**/*.spec.ts'],
       exclude: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/legacy/**'],
       coverage: {
         provider: 'v8',

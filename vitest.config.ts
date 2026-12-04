@@ -7,7 +7,7 @@ import { resolve } from 'path';
 // runs as a separate step.
 export default defineConfig({
   test: {
-    include: ['packages/**/*.{test,spec}.ts'],
+    include: ['packages/**/*.{test,spec}.ts', 'scripts/**/*.spec.ts'],
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
