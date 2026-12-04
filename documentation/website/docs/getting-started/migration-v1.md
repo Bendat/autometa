@@ -4,6 +4,10 @@ sidebar_position: 6
 
 # Migrating to v1
 
+:::tip Coming from v0?
+The [v0 codemod](./migrating-v0-codemod.md) rewrites the mechanical parts of a v0 suite for you and lists what is left to change by hand.
+:::
+
 Autometa v1 introduces a unified runner architecture and a new configuration system. This guide outlines the key changes and how to migrate your existing projects.
 
 ## 1. Configuration
