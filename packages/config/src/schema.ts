@@ -4,9 +4,18 @@ import type { BuildHook, BuilderConfig, BuilderHooks, ModuleFormat, SourceMapSet
 
 export const TimeUnitSchema = z.enum(["ms", "s", "m", "h"]);
 
+// Duration strings such as '500ms', '30s', '2m', '1.5h' (same grammar as the executor's parser).
+const DURATION_STRING = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h)\s*$/;
+
 export const TimeoutSchema = z
   .union([
     z.number().nonnegative(),
+    z
+      .string()
+      .regex(
+        DURATION_STRING,
+        "timeout must be a number of milliseconds or a duration string such as '500ms', '30s', '2m' or '1h'"
+      ),
     z.tuple([z.number().nonnegative(), TimeUnitSchema]),
     z.object({
       value: z.number().nonnegative(),

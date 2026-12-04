@@ -10,7 +10,11 @@ export type ExecutionMode = "default" | "skip" | "only" | "failing" | "concurren
 
 export type TimeoutUnit = "ms" | "s" | "m" | "h";
 
-export type TimeoutSpec = number | { readonly duration: number; readonly unit: TimeoutUnit };
+/**
+ * A timeout: milliseconds, a duration string such as `'500ms'`, `'30s'`, `'2m'` or `'1h'`, or
+ * `{ duration, unit }`.
+ */
+export type TimeoutSpec = number | `${number}${TimeoutUnit}` | { readonly duration: number; readonly unit: TimeoutUnit };
 
 export interface SourceRef {
   readonly file?: string;

@@ -8,6 +8,23 @@ const UNIT_TO_MILLISECONDS: Record<TimeoutUnit, number> = {
   h: 3_600_000,
 };
 
+// Same grammar as `toMilliseconds` in `@autometa/assertions` (`'500ms'`, `'30s'`, `'2m'`,
+// `'1.5h'`). Duplicated rather than imported: the executor does not depend on assertions, and
+// the two packages share no lower-level package that parses durations. Keep them in step.
+const DURATION_PATTERN = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)\s*$/;
+
+/** Parses a duration string such as `'30s'` to milliseconds; throws a clear error otherwise. */
+export const parseDurationString = (text: string): number => {
+  const match = DURATION_PATTERN.exec(text);
+  if (!match) {
+    throw new TypeError(
+      `Timeout "${text}" is not a duration: use a number of milliseconds or a string such as ` +
+        `'500ms', '30s', '2m' or '1h'`
+    );
+  }
+  return Number(match[1]) * UNIT_TO_MILLISECONDS[match[2] as TimeoutUnit];
+};
+
 type TimeoutInput = TimeoutSpec | TimeoutSetting | undefined;
 
 export type TimeoutSource = "scenario" | "hook" | "config" | "default";
@@ -24,6 +41,11 @@ const normalizeSpec = (spec: TimeoutInput): number | undefined => {
 
   if (typeof spec === "number") {
     return spec <= 0 ? undefined : spec;
+  }
+
+  if (typeof spec === "string") {
+    const milliseconds = parseDurationString(spec);
+    return milliseconds <= 0 ? undefined : milliseconds;
   }
 
   if (Array.isArray(spec)) {

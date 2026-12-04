@@ -319,6 +319,21 @@ describe("Schema edge cases", () => {
     expect(resolved.config.test?.timeout).toEqual({ value: 5000, unit: "ms" });
   });
 
+  it("accepts duration strings for the timeout and rejects malformed ones", () => {
+    const make = (timeout: string) =>
+      defineConfig({
+        default: {
+          runner: "vitest" as const,
+          roots: { features: ["features"], steps: ["steps"] },
+          test: { timeout: timeout as never },
+        },
+      });
+
+    expect(make("30s").resolve().config.test?.timeout).toBe("30s");
+    expect(make("500ms").resolve().config.test?.timeout).toBe("500ms");
+    expect(() => make("30sec").resolve()).toThrow();
+  });
+
   it("handles events configuration", () => {
     const config = defineConfig({
       default: {

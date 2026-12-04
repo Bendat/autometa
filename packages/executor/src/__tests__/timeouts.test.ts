@@ -5,7 +5,7 @@ import { createExecutionAdapter, createScopes, type HookContext } from "@automet
 
 import { runScenarioExecution } from "../scenario-runner";
 import { ScopeLifecycle } from "../scope-lifecycle";
-import { ExecutionTimeoutError, timeoutToMilliseconds, withTimeout } from "../timeouts";
+import { ExecutionTimeoutError, resolveTimeout, timeoutToMilliseconds, withTimeout } from "../timeouts";
 import { createExecution, runFirstScenario } from "./lifecycle-fixtures";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -26,6 +26,30 @@ describe("timeoutToMilliseconds", () => {
     expect(timeoutToMilliseconds(250)).toBe(250);
     expect(timeoutToMilliseconds([2, "s"])).toBe(2000);
     expect(timeoutToMilliseconds({ value: 1, unit: "m" } as never)).toBe(60_000);
+  });
+
+  it("accepts duration strings", () => {
+    expect(timeoutToMilliseconds("500ms")).toBe(500);
+    expect(timeoutToMilliseconds("30s")).toBe(30_000);
+    expect(timeoutToMilliseconds("2m")).toBe(120_000);
+    expect(timeoutToMilliseconds("1h")).toBe(3_600_000);
+    expect(timeoutToMilliseconds("1.5s")).toBe(1500);
+    expect(timeoutToMilliseconds(" 10 s ")).toBe(10_000);
+    expect(timeoutToMilliseconds("0s")).toBeUndefined();
+  });
+
+  it("rejects invalid duration strings with a clear error", () => {
+    for (const bad of ["30sec", "abc", "", "-5s", "5", "s"]) {
+      expect(() => timeoutToMilliseconds(bad as never)).toThrow(/is not a duration.*'500ms', '30s'/);
+    }
+  });
+
+  it("resolves duration strings from explicit and config timeouts", () => {
+    expect(resolveTimeout("2s", {} as never).milliseconds).toBe(2000);
+    expect(resolveTimeout(undefined, { test: { timeout: "1m" } } as never)).toEqual({
+      milliseconds: 60_000,
+      source: "config",
+    });
   });
 });
 

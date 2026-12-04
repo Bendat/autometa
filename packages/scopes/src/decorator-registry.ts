@@ -230,7 +230,7 @@ function toScopeInput(
     ...(tags && tags.length > 0 ? { tags: [...tags] } : {}),
     ...(description !== undefined ? { description } : {}),
     ...(timeout !== undefined
-      ? { timeout: typeof timeout === "number" ? timeout : { ...timeout } }
+      ? { timeout: typeof timeout === "object" ? { ...timeout } : timeout }
       : {}),
     ...(mode !== undefined ? { mode } : {}),
     ...(source ? { source: { ...source } } : {}),
