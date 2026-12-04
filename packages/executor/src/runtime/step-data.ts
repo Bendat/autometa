@@ -1,6 +1,9 @@
 import {
+  createDataTable,
   createTable,
   DEFAULT_COERCE_BY_SHAPE,
+  type DataTable,
+  type DataTableOptions,
   type HeaderlessTable,
   type HeaderlessTableOptions,
   type HorizontalTable,
@@ -306,6 +309,25 @@ export function getDocstringInfo(world: unknown): DocstringInfo | undefined {
 export function getRawTable(world: unknown): RawTable | undefined {
   const carrier = withCarrier(world);
   return carrier?.[DATA_TABLE_SYMBOL];
+}
+
+/**
+ * The current step's table as a {@link DataTable}: cucumber-js's `raw()`, `rows()`, `hashes()`,
+ * `rowsHash()` and `transpose()`, plus `row`, `column`, `cell`, `subTable`, `height`, `width`,
+ * `isEmpty` and `hashesBy`. Every cell is a string. Does not consume the table.
+ *
+ * `{ transpose: true }` reads a vertical (key/value) table: it is transposed before anything
+ * reads it, so its keys become the headers `hashes()` uses.
+ */
+export function getDataTable(
+  world: unknown,
+  options?: DataTableOptions
+): DataTable | undefined {
+  const table = getRawTable(world);
+  if (!table) {
+    return undefined;
+  }
+  return createDataTable(table, options);
 }
 
 export function getStepRuntimeFromWorld(world: unknown): StepRuntimeHelpers | undefined {
@@ -628,6 +650,17 @@ export interface StepRuntimeHelpers {
       | TableOptionsProvider<VerticalTableOptions>
       | TableOptionsProvider<MatrixTableOptions>
   ): HeaderlessTable | HorizontalTable | VerticalTable | MatrixTable;
+  /**
+   * The current step's table as a {@link DataTable} (cucumber-js's `raw`, `rows`, `hashes`,
+   * `rowsHash` and `transpose`, plus Cucumber-JVM's `row`, `column`, `cell`, `subTable`,
+   * `height`, `width`, `isEmpty`, and `hashesBy`). Cells are strings; nothing is coerced.
+   * Does not consume the table. Pass `{ transpose: true }` to read a vertical table.
+   */
+  getDataTable(options?: DataTableOptions): DataTable | undefined;
+  /**
+   * Like {@link getDataTable}, but throws when the step has no table attached.
+   */
+  requireDataTable(options?: DataTableOptions): DataTable;
   getRawTable(): RawTable | undefined;
   getDocstring(): string | undefined;
   getDocstringMediaType(): string | undefined;
@@ -948,6 +981,18 @@ export function createStepRuntime(world: unknown): StepRuntimeHelpers {
     },
     getTable: bindGetTable(world),
     consumeTable: bindConsumeTable(world),
+    getDataTable(options) {
+      return getDataTable(world, options);
+    },
+    requireDataTable(options) {
+      const table = getDataTable(world, options);
+      if (!table) {
+        throw new RangeError(
+          "No data table is attached to the current step. Put the table directly under the step in the feature file."
+        );
+      }
+      return table;
+    },
     getRawTable() {
       return getRawTable(world);
     },

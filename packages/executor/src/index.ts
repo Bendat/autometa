@@ -43,6 +43,7 @@ export {
 	setStepTable,
 	clearStepTable,
 	getTable,
+	getDataTable,
 	consumeTable,
 	getRawTable,
 	setStepDocstring,

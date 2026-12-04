@@ -5,6 +5,7 @@ import {
   consumeDocstring,
   consumeTable,
   createStepRuntime,
+  getDataTable,
   getDocstringInfo,
   getDocstringMediaType,
   type StepRuntimeHelpers,
@@ -194,5 +195,68 @@ describe("step-data", () => {
 
     runtime.consumeDocstring();
     expect(runtime.hasDocstring).toBe(false);
+  });
+
+  describe("data table", () => {
+    const ORDERS = [
+      ["drink", "size"],
+      ["Latte", "L"],
+      ["Mocha", "S"],
+    ];
+
+    it("getDataTable returns undefined when no table is attached", () => {
+      expect(getDataTable(world)).toBeUndefined();
+      expect(createStepRuntime(world).getDataTable()).toBeUndefined();
+    });
+
+    it("getDataTable reads the attached table as strings, without consuming it", () => {
+      setStepTable(world, ORDERS);
+      const table = getDataTable(world);
+      expect(table?.hashes()).toEqual([
+        { drink: "Latte", size: "L" },
+        { drink: "Mocha", size: "S" },
+      ]);
+      expect(getDataTable(world)?.raw()).toEqual(ORDERS);
+      expect(getRawTable(world)).toEqual(ORDERS);
+    });
+
+    it("runtime.requireDataTable returns the table and honours transpose: true", () => {
+      setStepTable(world, [
+        ["size", "M"],
+        ["shots", "2"],
+      ]);
+      const runtime = createStepRuntime(world);
+      expect(runtime.requireDataTable().rowsHash()).toEqual({ size: "M", shots: "2" });
+      expect(runtime.requireDataTable({ transpose: true }).hashes()).toEqual([
+        { size: "M", shots: "2" },
+      ]);
+      expect(runtime.getDataTable({ transpose: true })?.height).toBe(2);
+    });
+
+    it("runtime.requireDataTable throws a clear error when the step has no table", () => {
+      const runtime = createStepRuntime(world);
+      expect(() => runtime.requireDataTable()).toThrow(
+        "No data table is attached to the current step. Put the table directly under the step in the feature file."
+      );
+    });
+
+    it("sees the next step's table after setStepTable", () => {
+      setStepTable(world, ORDERS);
+      const runtime = createStepRuntime(world);
+      expect(runtime.requireDataTable().height).toBe(3);
+      setStepTable(world, [["a"]]);
+      expect(runtime.requireDataTable().height).toBe(1);
+      setStepTable(world, undefined);
+      expect(runtime.getDataTable()).toBeUndefined();
+    });
+
+    it("leaves the existing shaped tables working", () => {
+      setStepTable(world, ORDERS);
+      const runtime = createStepRuntime(world);
+      expect(runtime.getTable("horizontal")?.records()).toEqual([
+        { drink: "Latte", size: "L" },
+        { drink: "Mocha", size: "S" },
+      ]);
+    });
   });
 });
