@@ -1,0 +1,122 @@
+# Hook semantics example
+
+A small, self-contained fixture that shows how Autometa hooks behave around
+tags, failures and timeouts, and an integration test that runs it through the
+real Vitest and Jest runners and fails if that behaviour changes.
+
+It needs no API or network access.
+
+## What this demonstrates
+
+| Behaviour | Feature / scenario | Hooks and steps |
+| --- | --- | --- |
+| Untagged hooks run for every scenario | every scenario (the `always` hook) | `src/runner.ts` |
+| A tagged hook runs only when the scenario's effective tags match | `hook-tags.feature`: "An untagged scenario only gets the untagged hooks", "A scenario tag selects the hooks that ask for it" | `src/hook-tags.steps.ts` |
+| Tag entries are Cucumber tag expressions (`@seed and not @readonly`) | `hook-tags.feature`: "A tag expression can exclude a scenario" | `seed-writable` |
+| Several tag entries are OR-ed | `hook-tags.feature`: "Several tag entries mean any one of them" | `staff` |
+| Example tags count as scenario tags | `hook-tags.feature`: "Example tags select hooks per example row" | `eu-only` |
+| Rule tags are inherited by the rule's scenarios | `hook-tags.feature`: rule "Rule tags are inherited by the scenarios in the rule" | `billing` |
+| Step hooks are filtered with the scenario's tags | `hook-tags.feature`: "Step hooks are filtered by the same tags", "Step hooks do not run for scenarios without their tag" | `trace` |
+| Feature and rule hooks are filtered with the Gherkin tags of the feature or rule | `hook-tags.feature` (checked from the journal) | `feature: hook-tags`, `feature: never`, `rule: billing`, `rule: never` |
+| After hooks run from the highest `order` to the lowest | `after-hooks.feature`: "Teardown runs from the highest order to the lowest" | `src/after-hooks.steps.ts` |
+| A failing After hook does not stop the After hooks after it; one failure is reported as thrown | `after-hooks.feature`: "A failing After hook does not stop the hooks after it" | `flaky cleanup` |
+| Several After hook failures are combined into one error | `after-hooks.feature`: "Several failing After hooks are reported together" | `upload report`, `flaky cleanup`, `src/hook-errors.events.ts` |
+| Before hooks stay fail-fast, but After hooks still run | `after-hooks.feature`: "A failing Before hook stops the scenario but not its teardown" | `broken setup`, `late setup` |
+| Every AfterStep hook runs when one fails | `after-hooks.feature`: "Every AfterStep hook runs when one of them fails" | `flaky step cleanup`, `step audit` |
+| Every AfterRule and AfterFeature hook runs when one fails, and the failure is reported against the suite | `scope-teardown.feature` | `src/scope-teardown.steps.ts` |
+| A step with its own `timeout` fails with an error naming the step | `timeouts.feature`: "A step that overruns its own timeout fails and is named" | `src/timeouts.steps.ts` |
+| A step inside its own timeout passes | `timeouts.feature`: "A step that finishes inside its own timeout passes" | |
+| Without a timeout of its own, only the scenario timeout (`test.timeout`) applies | `timeouts.feature`: "A step without a timeout of its own may take longer", "The scenario timeout bounds a step without a timeout of its own" | |
+| A step timeout longer than the scenario timeout does not extend it | `timeouts.feature`: "A step timeout longer than the scenario timeout does not extend it" | |
+| A hook with its own `timeout` fails with an error naming the hook and its source | `timeouts.feature`: "A hook that overruns its own timeout fails and is named" | `warm cache` |
+| A timed-out After hook does not stop the After hooks after it | `timeouts.feature`: "A timed-out After hook does not stop the hooks after it" | `flush metrics`, `close session` |
+
+Scenarios tagged `@expected-failure` fail on purpose. Running the features
+directly (`pnpm run features`) shows them as failures; the integration test
+asserts exactly how each one fails.
+
+## Adopting it in your own suite
+
+Restrict a hook to some scenarios with `.tags(...)` or the `tags` option. Each
+entry is a tag expression; the hook runs when any entry matches the scenario's
+feature, rule, scenario and example tags.
+
+```ts
+BeforeScenario("seed the database", seedDatabase).tags("@seed");
+
+BeforeScenario("seed writable data", seedWritable, {
+  tags: ["@seed and not @readonly"],
+});
+
+BeforeScenario("sign in as staff", signInStaff).tags("@admin", "@support");
+```
+
+Give teardown hooks an `order` when the sequence matters. After hooks run from
+the highest order to the lowest, and every one of them runs even if an earlier
+one throws.
+
+```ts
+AfterScenario("save screenshot", saveScreenshot).order(4);
+AfterScenario("release resource", releaseResource).order(1); // runs last
+```
+
+When several After hooks fail, the runner shows a single error, "Multiple
+errors occurred while running teardown hooks", with the individual errors on
+its `cause`. To log each failure on its own, listen for error events:
+
+```ts
+import { registerTestListener } from "@autometa/events";
+
+registerTestListener({
+  onError({ event }) {
+    if (event.phase === "hook") {
+      console.error(event.error);
+    }
+  },
+});
+```
+
+and list the file under `events` in `autometa.config.ts`.
+
+Give a slow step or hook its own budget with `timeout` (milliseconds, or
+`{ duration, unit }`). When it overruns, it fails with an
+`ExecutionTimeoutError` naming the step or hook. The handler is not cancelled,
+only abandoned, and the scenario timeout from `test.timeout` still bounds the
+whole scenario.
+
+```ts
+When("the inventory service answers after {int}ms", waitFor, { timeout: 200 });
+
+BeforeScenario("warm cache", warmCache, { tags: ["@slow-setup"], timeout: 100 });
+```
+
+## How the integration test works
+
+`integration/run-fixture.ts` starts the real runner as a child process on
+`features/`, using the same configuration as `pnpm run features`
+(`vitest.config.ts`, with the Autometa Vitest plugin) or `pnpm run
+features:jest` (`jest.config.cjs`, with the Autometa Jest transformer). It reads
+the runner's JSON report for scenario status and error messages.
+
+Hooks that run after a scenario has finished cannot be checked from a step, so
+the fixture also writes every hook and step it runs to a journal file
+(`src/journal.ts`), named by `HOOK_SEMANTICS_JOURNAL`. The test reads it back
+to check which hooks ran, and in what order.
+
+`integration/hook-semantics.suite.ts` holds the assertions, shared by
+`vitest-runner.test.ts` and `jest-runner.test.ts`.
+
+## Running it
+
+From the repository root, after `pnpm install` and `pnpm build`:
+
+```sh
+pnpm --filter @autometa/examples-hook-semantics run test:integration  # the integration test
+pnpm --filter @autometa/examples-hook-semantics run features          # the features, through Vitest
+pnpm --filter @autometa/examples-hook-semantics run features:jest     # the features, through Jest
+```
+
+`features:jest` passes `--no-cache`. The Jest transformer bakes the resolved
+`autometa.config.ts` (step and event files, runtime config) into each
+transformed `.feature` module, and Jest's cache key does not include that file,
+so a warm cache would miss config changes.

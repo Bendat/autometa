@@ -12,6 +12,7 @@
     "@autometa/examples-api",
     "@autometa/examples-cli-tags-dry-run",
     "@autometa/examples-events-di-tags",
+    "@autometa/examples-hook-semantics",
     "@autometa/examples-jest-functions",
     "@autometa/examples-modules-optional-roots",
     "@autometa/examples-parameter-types-preset",
