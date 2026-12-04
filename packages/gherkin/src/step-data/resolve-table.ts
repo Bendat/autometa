@@ -3,6 +3,7 @@ import { defaultHeaderNormalizer } from "../tables/record-mapper";
 import {
   combineStepDataErrors,
   describeError,
+  type CancellationSignal,
   rethrowIfCancelled,
   StepDataError,
   STEP_DATA_ERROR_CODES,
@@ -59,7 +60,7 @@ export interface ResolveTableContext {
    * once it is aborted, no further cell, schema or table-type converter runs against the world,
    * and reading stops with a {@link StepDataCancelledError}.
    */
-  readonly signal?: AbortSignal;
+  readonly signal?: CancellationSignal;
 }
 
 export type ResolvedTable = DataTable | TypedTable<unknown> | ConvertedTable<unknown, unknown>;

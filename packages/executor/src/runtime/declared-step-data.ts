@@ -5,6 +5,7 @@ import {
   resolveDocString,
   resolveTable,
   throwIfCancelled,
+  type CancellationSignal,
   type CellTypeResolver,
   type ConvertedDocString,
   type DocString,
@@ -88,7 +89,7 @@ export async function resolveDeclaredStepData(
   gherkinStep: SimpleStep | undefined,
   registry: ParameterTypeRegistry,
   world: unknown,
-  signal?: AbortSignal
+  signal?: CancellationSignal
 ): Promise<DeclaredStepData> {
   const data: { table?: ResolvedTable | undefined; docString?: DeclaredStepData["docString"] } = {};
 

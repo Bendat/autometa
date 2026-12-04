@@ -87,6 +87,15 @@ export function describeError(error: unknown): string {
 }
 
 /**
+ * What reading a table or doc string needs of a cancellation signal: an `AbortSignal` fits. It is
+ * declared here, not as the global `AbortSignal`, so the package's declarations do not depend on
+ * the Node or DOM typings that define that global.
+ */
+export interface CancellationSignal {
+  readonly aborted: boolean;
+}
+
+/**
  * Thrown to stop reading a table or doc string once the step that asked for it has ended (it
  * timed out, or was abandoned). It is not a failure of the data and carries no code: the step
  * already has its outcome, so nobody reports this.
@@ -99,14 +108,14 @@ export class StepDataCancelledError extends Error {
 }
 
 /** Stops reading when the step has ended. Call it before every converter. */
-export function throwIfCancelled(signal: AbortSignal | undefined): void {
+export function throwIfCancelled(signal: CancellationSignal | undefined): void {
   if (signal?.aborted === true) {
     throw new StepDataCancelledError();
   }
 }
 
 /** In a catch block: a converter that failed after the step ended is a cancellation, not a failure. */
-export function rethrowIfCancelled(error: unknown, signal: AbortSignal | undefined): void {
+export function rethrowIfCancelled(error: unknown, signal: CancellationSignal | undefined): void {
   if (error instanceof StepDataCancelledError) {
     throw error;
   }

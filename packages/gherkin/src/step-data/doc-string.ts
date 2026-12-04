@@ -1,5 +1,6 @@
 import {
   describeError,
+  type CancellationSignal,
   rethrowIfCancelled,
   StepDataError,
   STEP_DATA_ERROR_CODES,
@@ -245,7 +246,7 @@ export interface ResolveDocStringContext {
    * Aborted when the step ends. Checked before the JSON parse, the schema and the transformer;
    * once it is aborted reading stops with a {@link StepDataCancelledError}.
    */
-  readonly signal?: AbortSignal;
+  readonly signal?: CancellationSignal;
 }
 
 /**

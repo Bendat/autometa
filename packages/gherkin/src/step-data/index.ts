@@ -12,6 +12,7 @@ export {
 export {
   StepDataError,
   StepDataCancelledError,
+  type CancellationSignal,
   throwIfCancelled,
   STEP_DATA_ERROR_CODES,
   type StepDataErrorCode,
