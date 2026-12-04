@@ -64,6 +64,13 @@ export {
 	type StepRuntimeMetadata,
 } from "./runtime/step-data";
 export { tryGetWorld, getWorld } from "./async-context";
+export {
+	runInStepScope,
+	tryGetStepScope,
+	type StepFinalizer,
+	type StepOutcome,
+	type StepScope,
+} from "./step-scope";
 export * from "./types";
 
 export default {};

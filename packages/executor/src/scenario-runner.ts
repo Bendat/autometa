@@ -46,6 +46,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { runInStepScope } from "./step-scope";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
@@ -144,7 +145,7 @@ export async function runScenarioExecution<World>(
           "step",
           describeStep(step, gherkinStep),
           timeoutToMilliseconds(step.options.timeout),
-          () => step.handler(world, ...args)
+          () => runInStepScope(() => step.handler(world, ...args))
         );
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {
