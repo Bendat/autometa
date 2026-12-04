@@ -230,5 +230,61 @@ describe("registerTestListener", () => {
     unsubscribe();
     expect(seen).toEqual([1]);
   });
-});
 
+  it("calls handlers with the listener as this, without binding", async () => {
+    const dispatcher = new EventDispatcher();
+    const emitter = new EventEmitter(dispatcher, { createId: () => "id", now: () => 1 });
+    const feature: SimplePickleFeatureRef = {
+      id: "f",
+      name: "F",
+      location: { line: 1, column: 1 },
+      tags: [],
+    };
+
+    class Collector {
+      #seen: string[] = [];
+      onEvent() {
+        this.#seen.push("event");
+      }
+      onFeatureStarted() {
+        this.#seen.push("started");
+      }
+      onFeatureCompleted() {
+        this.#seen.push("completed");
+      }
+      get seen() {
+        return this.#seen;
+      }
+    }
+    const collector = new Collector();
+    const unsubscribe = registerTestListener(collector, { dispatcher });
+    await emitter.featureStarted({ feature });
+    await emitter.featureCompleted({ feature });
+    unsubscribe();
+
+    expect(collector.seen).toEqual(["event", "started", "event", "completed"]);
+  });
+
+  it("still supports plain-object listeners", async () => {
+    const dispatcher = new EventDispatcher();
+    const emitter = new EventEmitter(dispatcher, { createId: () => "id", now: () => 1 });
+    const feature: SimplePickleFeatureRef = {
+      id: "f",
+      name: "F",
+      location: { line: 1, column: 1 },
+      tags: [],
+    };
+    const names: string[] = [];
+    const unsubscribe = registerTestListener(
+      {
+        onFeatureStarted({ event }) {
+          names.push(event.feature.name);
+        },
+      },
+      { dispatcher }
+    );
+    await emitter.featureStarted({ feature });
+    unsubscribe();
+    expect(names).toEqual(["F"]);
+  });
+});
