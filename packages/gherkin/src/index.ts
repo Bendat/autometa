@@ -35,3 +35,6 @@ export { generateId } from './utils';
 
 // Export table helpers
 export * from './tables';
+
+// Export step data: tableOf, docStringOf and the registered types
+export * from "./step-data";
