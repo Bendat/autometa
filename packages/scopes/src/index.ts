@@ -3,3 +3,4 @@ export { ScopeComposer } from "./scope-composer";
 export { createExecutionAdapter } from "./execution-adapter";
 export { DecoratorScopeRegistry } from "./decorator-registry";
 export * from "./types";
+export { orderByRankThenRegistration } from "./step-order";
