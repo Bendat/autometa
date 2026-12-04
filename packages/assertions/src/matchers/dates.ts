@@ -286,7 +286,9 @@ function dayIn(ms: number, timeZone: string): Day {
 const label = ({ year, month, day }: Day): string =>
   `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
-const dayNumber = ({ year, month, day }: Day): number => Date.UTC(year, month - 1, day) / 86_400_000;
+// `Date.UTC(year, ...)` reads years 0 to 99 as 1900 to 1999, so set the year on its own.
+const dayNumber = ({ year, month, day }: Day): number =>
+  new Date(0).setUTCFullYear(year, month - 1, day) / 86_400_000;
 
 /**
  * `toBeSameDay(expected, timeZone?)`: both instants fall on the same calendar day in `timeZone`
