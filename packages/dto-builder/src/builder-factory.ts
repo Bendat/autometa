@@ -89,29 +89,56 @@ class BuilderImpl<T> implements BaseBuilderInstance<T, BuilderImpl<T>> {
   }
 
   build(options?: BuildOptions): MaybePromise<T> {
-    const target = cloneValue(this.config.createTarget());
-    const defaults = this.createDefaultsSnapshot();
-    const merged = deepMerge(target as Record<string, unknown>, defaults as Record<string, unknown>);
-    const final = deepMerge(merged, this.state as Record<string, unknown>);
+    const final = this.compose(false);
     if (!options?.skipValidation && this.config.validator) {
-      const validationResult = this.config.validator(final as T);
+      const validationResult = this.config.validator(final);
       if (isPromiseLike(validationResult)) {
-        return validationResult.then(() => final as T);
+        return validationResult.then(() => final);
       }
     }
-    return final as T;
+    return final;
+  }
+
+  buildSync(options?: BuildOptions): T {
+    const final = this.compose(true);
+    const validator = this.config.validator;
+    if (!options?.skipValidation && validator) {
+      const validationResult = validator(final);
+      if (isPromiseLike(validationResult)) {
+        // Avoid an unhandled rejection from the promise we are discarding.
+        validationResult.then(undefined, () => undefined);
+        throw new TypeError(
+          "buildSync() cannot be used because the validator returned a promise. Use build() and await the result, or pass { skipValidation: true }."
+        );
+      }
+    }
+    return final;
+  }
+
+  private compose(sync: boolean): T {
+    const target = cloneValue(this.config.createTarget());
+    const defaults = this.createDefaultsSnapshot(sync);
+    const merged = deepMerge(target as Record<string, unknown>, defaults as Record<string, unknown>);
+    return deepMerge(merged, this.state as Record<string, unknown>) as T;
   }
 
   private assignState(key: PropertyKey, value: unknown): void {
     this.state = { ...this.state, [key]: cloneValue(value) };
   }
 
-  private createDefaultsSnapshot(): Partial<T> {
+  private createDefaultsSnapshot(sync = false): Partial<T> {
     const snapshot: Partial<T> = {};
     for (const key of Object.keys(this.config.defaults) as Array<keyof T>) {
       const supplier = this.config.defaults[key];
       if (supplier) {
-        snapshot[key] = cloneValue(supplier());
+        const value = supplier();
+        if (sync && isPromiseLike(value)) {
+          value.then(undefined, () => undefined);
+          throw new TypeError(
+            `buildSync() cannot be used because the default factory for "${String(key)}" returned a promise. Use build() with a synchronous default, or resolve the value before building.`
+          );
+        }
+        snapshot[key] = cloneValue(value);
       }
     }
     return snapshot;
@@ -165,20 +192,22 @@ function createBuilderFactoryWithExtensions<T, Methods extends BuilderExtensionM
     create(initial?: Partial<T>) {
       const snapshot = initial ? (cloneValue(initial) as Record<PropertyKey, unknown>) : undefined;
       const state = new BuilderImpl<T>(config, snapshot);
-      return createFluentProxy(state, extensions) as BuilderInstance<T> & Methods;
+      return createFluentProxy(state, extensions) as BuilderInstance<T, Methods>;
     },
     fromRaw(raw: Partial<T>) {
       const snapshot = cloneValue(raw) as Record<PropertyKey, unknown>;
       const state = new BuilderImpl<T>(config, snapshot);
-      return createFluentProxy(state, extensions) as BuilderInstance<T> & Methods;
+      return createFluentProxy(state, extensions) as BuilderInstance<T, Methods>;
     },
     default(options?: BuildOptions): MaybePromise<T> {
       const builder = createFluentProxy(new BuilderImpl<T>(config), extensions);
       return builder.build(options);
     },
-    extend<MoreMethods extends BuilderExtensionMap = EmptyMethods>(
-      options: ExtendBuilderFactoryOptions<T, MoreMethods> = {}
-    ): BuilderFactory<T, Methods & MoreMethods> {
+    defaultSync(options?: BuildOptions): T {
+      const builder = createFluentProxy(new BuilderImpl<T>(config), extensions);
+      return builder.buildSync(options);
+    },
+    extend: ((options: ExtendBuilderFactoryOptions<T, BuilderExtensionMap> = {}) => {
       const validator = composeValidator(config.validator, options.validator);
       const mergedConfig: BuilderConfig<T> = {
         createTarget: config.createTarget,
@@ -192,10 +221,10 @@ function createBuilderFactoryWithExtensions<T, Methods extends BuilderExtensionM
       const mergedMethods = {
         ...(extensions as BuilderExtensionMap),
         ...(options.methods as BuilderExtensionMap),
-      } as Methods & MoreMethods;
+      };
 
       return createBuilderFactoryWithExtensions(mergedConfig, mergedMethods);
-    },
+    }) as BuilderFactory<T, Methods>["extend"],
   };
 }
 

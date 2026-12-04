@@ -331,6 +331,32 @@ const adminBuilder = userBuilder.extend({
 await adminBuilder.create().asAdmin().named("Alice").build();
 ```
 
+Custom methods are fully typed: `this` inside a method is the builder (including methods from earlier
+`extend()` calls), and every fluent call (`set`, `assign`, `append`, property setters, `derive`, ...) returns a
+builder that still has your custom methods, so chains such as
+`create().assign("id", 1).asAdmin().name("x").asAdmin()` need no casts. A method that returns the builder
+is typed as returning the full builder, so it can be chained into other custom methods.
+
+## Synchronous builds
+
+`build()` returns `MaybePromise<T>` because a validator may be asynchronous, so it has to be awaited. When
+your defaults and validators are synchronous (the common case), use `buildSync()` to get `T` directly and
+avoid `await` in synchronous helpers and long builder chains:
+
+```ts
+const user = userBuilder.create().name("Alice").buildSync(); // User
+const defaults = userBuilder.defaultSync(); // User, synchronous counterpart of default()
+```
+
+`buildSync` accepts the same options as `build` (`{ skipValidation: true }`) and produces exactly the same
+value. It throws a `TypeError` with an explanatory message instead of silently returning a promise when:
+
+- a validator is asynchronous (it returned a promise, for example an `async` function), or
+- a default factory returned a promise.
+
+Pass `{ skipValidation: true }` to build synchronously while bypassing an asynchronous validator, or switch that
+call to `await build()`.
+
 ## How it Works
 
 The `DtoBuilder` uses a concept called **Blueprints** to manage defaults and overrides.
