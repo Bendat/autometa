@@ -811,6 +811,14 @@ You can override via environment variables:
 - `AUTOMETA_CACHE_DIR` – absolute or relative path to use as the cache dir
 - `AUTOMETA_HOME` – base directory; the CLI writes a `cache/` subfolder under it
 
+A relative value resolves against the project root (the config file's folder), not the working folder, so a run from a subfolder reuses the same cache:
+
+```bash
+# config at ./autometa.config.ts; both commands use ./.autometa-cache
+AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
+cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
+```
+
 ### Environment variables
 
 | Variable | Effect |
