@@ -9,6 +9,7 @@ import {
   type ScenarioCompletedEvent,
   type ScenarioEventMetadata,
   type ScenarioEventStatus,
+  type ScenarioSkipReason,
   type StepCompletedEvent,
   type StepEvent,
   type StepEventMetadata,
@@ -33,6 +34,9 @@ export type _scenarioHandler = Assert<
   Equal<ScenarioCompletedArg, EventEnvelope<ScenarioCompletedEvent>>
 >;
 
+// Skipped scenarios say why: the reason is a closed union, and absent for scenarios that ran.
+export type _skipReason = Assert<Equal<ScenarioSkipReason, "tag-filter" | "skip-tag" | "skip-mode">>;
+
 type StepMeta = NonNullable<StepCompletedEvent["metadata"]>;
 export type _stepMetaStatus = Assert<Equal<StepMeta["status"], StepEventStatus | undefined>>;
 export type _stepMetaDuration = Assert<Equal<StepMeta["durationMs"], number | undefined>>;
@@ -44,6 +48,7 @@ export type _scenarioMetaStatus = Assert<
   Equal<ScenarioMeta["status"], ScenarioEventStatus | undefined>
 >;
 export type _scenarioMetaDuration = Assert<Equal<ScenarioMeta["durationMs"], number | undefined>>;
+export type _scenarioMetaReason = Assert<Equal<ScenarioMeta["reason"], ScenarioSkipReason | undefined>>;
 
 // `StepEvent` is a discriminated union: narrowing on `type` works.
 export function describeStep(event: StepEvent): string {
@@ -82,6 +87,10 @@ export const unsubscribe = (): (() => void) =>
 export const invalidStepStatus: StepEventMetadata = {
   // @ts-expect-error "pending" is a scenario status, not a step status.
   status: "pending",
+};
+export const invalidReason: ScenarioEventMetadata = {
+  // @ts-expect-error "wip" is not a skip reason.
+  reason: "wip",
 };
 export const invalidDuration: ScenarioEventMetadata = {
   // @ts-expect-error durationMs is a number.

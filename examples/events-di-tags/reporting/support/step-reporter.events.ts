@@ -16,6 +16,7 @@ import {
   registerTestListener,
   type ScenarioEventMetadata,
   type ScenarioEventStatus,
+  type ScenarioSkipReason,
   type StepCompletedEvent,
   type StepEventStatus,
   type StepStartedEvent,
@@ -24,6 +25,13 @@ import {
 export interface ReportedError {
   readonly name: string;
   readonly message: string;
+}
+
+/** `feature.started` and `feature.completed`: reported even when every scenario is skipped. */
+export interface FeatureReportRecord {
+  readonly kind: "feature.started" | "feature.completed";
+  readonly feature: string;
+  readonly uri: string | undefined;
 }
 
 export type StepReportRecord =
@@ -56,13 +64,15 @@ export type StepReportRecord =
       readonly kind: "scenario.completed" | "example.completed";
       readonly scenario: string;
       readonly status: ScenarioEventStatus | undefined;
+      /** Why the executor skipped the scenario; only set when it never ran. */
+      readonly reason?: ScenarioSkipReason;
       readonly durationMs: number | undefined;
       readonly error?: ReportedError;
     };
 
 const reportFile = process.env.STEP_REPORT_FILE;
 
-function write(record: StepReportRecord): void {
+function write(record: StepReportRecord | FeatureReportRecord): void {
   if (reportFile) {
     appendFileSync(reportFile, `${JSON.stringify(record)}\n`);
   }
@@ -93,6 +103,7 @@ function scenarioOutcome(scenario: string, metadata: ScenarioEventMetadata | und
   return {
     scenario,
     status: metadata?.status,
+    ...(metadata?.reason !== undefined ? { reason: metadata.reason } : {}),
     durationMs: metadata?.durationMs,
     ...(error ? { error } : {}),
   };
@@ -100,6 +111,14 @@ function scenarioOutcome(scenario: string, metadata: ScenarioEventMetadata | und
 
 if (reportFile) {
   registerTestListener({
+    onFeatureStarted({ event }) {
+      write({ kind: "feature.started", feature: event.feature.name, uri: event.feature.uri });
+    },
+
+    onFeatureCompleted({ event }) {
+      write({ kind: "feature.completed", feature: event.feature.name, uri: event.feature.uri });
+    },
+
     onScenarioStarted({ event }) {
       write({
         kind: "scenario.started",

@@ -44,7 +44,14 @@ function scenarioCompleted(records: readonly StepReportRecord[]) {
 let run: ReportingRun;
 
 beforeAll(async () => {
-  run = await runReportingProject();
+  // The skipped and parked features are covered by skipped-scenarios.integration.test.ts.
+  run = await runReportingProject({
+    features: [
+      "features/checkout.feature",
+      "features/failures.feature",
+      "features/background-failure.feature",
+    ],
+  });
 }, 120_000);
 
 describe("running the reporting project", () => {
