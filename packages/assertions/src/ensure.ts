@@ -30,7 +30,7 @@ import {
   assertToBeSameDay,
   assertToBeWithin,
   type DateLike,
-  type Tolerance,
+  type DateTolerance,
 } from "./matchers/dates";
 import {
   assertToBeEmail,
@@ -149,18 +149,18 @@ export type SatisfyAnyCheck<E> =
   | ((element: EnsureChainInternal<E, false>, index: number) => unknown);
 
 /** Where `toBeSorted` and `toHaveUniqueItems` read an element's key: a property name or a function. */
-export type KeyOf<E> = (E extends object ? keyof E : never) | ((element: E) => unknown);
+export type ElementKey<E> = (E extends object ? keyof E : never) | ((element: E) => unknown);
 
 export interface SortedOptionsOf<E> {
   /** Compare this key of each element instead of the element itself. */
-  readonly by?: KeyOf<E>;
+  readonly by?: ElementKey<E>;
   /** `"asc"` (the default) or `"desc"`. Equal neighbours are fine either way. */
   readonly order?: "asc" | "desc";
 }
 
 export interface UniqueOptionsOf<E> {
   /** Compare this key of each element instead of the element itself. */
-  readonly by?: KeyOf<E>;
+  readonly by?: ElementKey<E>;
 }
 
 type NarrowToArray<T> = [Extract<T, readonly unknown[]>] extends [never]
@@ -581,7 +581,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * A Date, ISO 8601 string or epoch milliseconds within `{ ms | seconds | minutes }` of
    * `expected` (inclusive). The failure says by how much it is out: "2m 13s later than allowed".
    */
-  toBeWithin(expected: DateLike, tolerance: Tolerance): Next<
+  toBeWithin(expected: DateLike, tolerance: DateTolerance): Next<
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
@@ -1377,7 +1377,7 @@ class EnsureChainImpl<T, Negated extends boolean>
 
   public toBeWithin(
     expected: DateLike,
-    tolerance: Tolerance
+    tolerance: DateTolerance
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, DateLike>, Negated> {
     assertToBeWithin(this.createContext(), expected, tolerance);
     return narrowed(this);

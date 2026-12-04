@@ -185,10 +185,9 @@ export function assertIterableContaining<T>(
 }
 
 /** `toHaveLength({ min, max })`: the length is at least `min` and at most `max` (both inclusive). */
-export interface LengthRange {
-  readonly min?: number;
-  readonly max?: number;
-}
+export type LengthRange =
+  | { readonly min: number; readonly max?: number }
+  | { readonly min?: number; readonly max: number };
 
 const isCount = (candidate: unknown): candidate is number =>
   typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 0;

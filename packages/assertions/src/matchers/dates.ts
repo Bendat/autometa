@@ -23,7 +23,7 @@ export type DateMatcherName =
 export type DateLike = Date | string | number;
 
 /** The gap `toBeWithin` allows: give exactly one of `ms`, `seconds` and `minutes`. */
-export type Tolerance =
+export type DateTolerance =
   | { readonly ms: number; readonly seconds?: never; readonly minutes?: never }
   | { readonly seconds: number; readonly ms?: never; readonly minutes?: never }
   | { readonly minutes: number; readonly ms?: never; readonly seconds?: never };
@@ -94,7 +94,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 
 // ---------------------------------------------------------------------------------------------
 
-function toleranceMs<T>(ctx: MatcherContext<T>, tolerance: Tolerance): number {
+function toleranceMs<T>(ctx: MatcherContext<T>, tolerance: DateTolerance): number {
   const given = (["ms", "seconds", "minutes"] as const).filter(
     (unit) => (tolerance as Record<string, unknown> | undefined)?.[unit] !== undefined
   );
@@ -126,7 +126,7 @@ function toleranceMs<T>(ctx: MatcherContext<T>, tolerance: Tolerance): number {
 export function assertToBeWithin<T>(
   ctx: MatcherContext<T>,
   expected: DateLike,
-  tolerance: Tolerance
+  tolerance: DateTolerance
 ): void {
   const received = subjectInstant(ctx, "toBeWithin");
   const target = argumentInstant(ctx, "toBeWithin", "the expected date", expected);

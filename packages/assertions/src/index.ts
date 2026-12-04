@@ -18,7 +18,17 @@ export {
   type ResolvesChain,
   type EventuallyChain,
   type EventuallyProducer,
+  type ElementKey,
+  type ElementOf,
+  type SatisfyAnyCheck,
+  type SatisfyCheck,
+  type SortedOptionsOf,
+  type UniqueOptionsOf,
 } from "./ensure";
+export type { LengthRange } from "./matchers/collections";
+export type { DateLike, DateTolerance } from "./matchers/dates";
+export type { ContainOptions } from "./matchers/string";
+export type { LineExpectation } from "./matchers/text";
 export {
   EventuallyError,
   type EventuallyOptions,
