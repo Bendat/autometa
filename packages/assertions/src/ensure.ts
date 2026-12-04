@@ -29,7 +29,9 @@ import {
   assertToBeLessThan,
   assertToBeLessThanOrEqual,
 } from "./matchers/numeric";
+import { assertTableMatches } from "./matchers/table";
 import { assertToBeTypeOf } from "./matchers/type-of";
+import type { DeepPartialExpected } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
 import { all, hardSink, softSink } from "./soft/scope";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
@@ -100,6 +102,31 @@ export type WidenPrimitive<T> = T extends string
       : T extends bigint
         ? bigint
         : T;
+
+/**
+ * A feature table as the table matchers read it: the step's `DataTable` fits. Its cells are
+ * text, so they are compared with the subject's strings, numbers and booleans as text.
+ */
+export interface TextTable {
+  raw(): readonly (readonly string[])[];
+  hashes(): readonly Record<string, string>[];
+}
+
+/**
+ * What `toMatchTable`, `toMatchTableInAnyOrder` and `toContainTableRows` accept for a subject
+ * whose rows are `Row`: the step's table (compared as text), or rows built in code, whose cells
+ * are compared by value and may be matcher values (`is.stringMatching(...)`). A field the row
+ * type does not have, or a matcher of the wrong type, does not compile.
+ */
+export type ExpectedTable<Row> =
+  | TextTable
+  | { hashes(): readonly DeepPartialExpected<Row>[] }
+  | readonly DeepPartialExpected<Row>[];
+
+/** The table matchers need an array of rows as the subject; anything else asks for one. */
+export type TableArgument<T, Name extends string> = T extends readonly (infer Row)[]
+  ? ExpectedTable<Row>
+  : `${Name} needs an array of rows as the subject`;
 
 type Falsy = false | 0 | 0n | "" | null | undefined;
 
@@ -275,6 +302,21 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
+  /**
+   * The subject (an array of objects) has exactly the table's rows, in the table's order.
+   * Only the table's columns are compared, matched to fields by name (`Reports To` reads
+   * `reportsTo`; `customer.name` reads a nested field). Pass the step's table, or rows built in
+   * code that may hold matcher values. A failure prints the rows as a `-` / `+` table.
+   */
+  toMatchTable(expected: TableArgument<T, "toMatchTable">): ChainOf<T, Negated, Soft>;
+  /** Like `toMatchTable`, but the rows may come in any order. */
+  toMatchTableInAnyOrder(
+    expected: TableArgument<T, "toMatchTableInAnyOrder">
+  ): ChainOf<T, Negated, Soft>;
+  /** Every table row appears among the subject's rows, in any order; extra subject rows are fine. */
+  toContainTableRows(
+    expected: TableArgument<T, "toContainTableRows">
+  ): ChainOf<T, Negated, Soft>;
 }
 
 
@@ -787,6 +829,27 @@ class EnsureChainImpl<T, Negated extends boolean>
       Negated extends true ? T : Extract<T, { length: number }> ,
       Negated
     >;
+  }
+
+  public toMatchTable(
+    expected: TableArgument<T, "toMatchTable">
+  ): EnsureChainInternal<T, Negated> {
+    assertTableMatches(this.createContext(), "toMatchTable", expected);
+    return this;
+  }
+
+  public toMatchTableInAnyOrder(
+    expected: TableArgument<T, "toMatchTableInAnyOrder">
+  ): EnsureChainInternal<T, Negated> {
+    assertTableMatches(this.createContext(), "toMatchTableInAnyOrder", expected);
+    return this;
+  }
+
+  public toContainTableRows(
+    expected: TableArgument<T, "toContainTableRows">
+  ): EnsureChainInternal<T, Negated> {
+    assertTableMatches(this.createContext(), "toContainTableRows", expected);
+    return this;
   }
 
   private createContext(): MatcherContext<T> {
