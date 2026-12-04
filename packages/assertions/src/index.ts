@@ -26,6 +26,18 @@ export {
   type SoftFailure,
 } from "./soft/failures";
 export {
+  pollUntil,
+  toMilliseconds,
+  type Duration,
+  type DurationUnit,
+  type PollBudget,
+  type PollContext,
+  type PollOptions,
+  type PollResult,
+  type PollStopReason,
+  type PollVerdict,
+} from "./poll";
+export {
 	createDefaultEnsureFactory,
 	createEnsureFactory,
 	type EnsurePluginFacets,
