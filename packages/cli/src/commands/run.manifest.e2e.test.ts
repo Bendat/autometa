@@ -17,7 +17,8 @@ import { runFeatures } from "./run";
  * The scratch folders sit under `packages/cli/.conformance`, below this package's `node_modules`,
  * which holds `@autometa/config`, `@autometa/runner` and `@autometa/project` for the files in them.
  * The Vitest plugin is loaded from the sibling package's source, and the executor it generates
- * imports is linked into the scratch folder.
+ * imports is linked into the scratch folder. The orchestrator starts `vitest` from the PATH, which a
+ * package script (`pnpm test`) extends with this package's `node_modules/.bin`.
  */
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -106,7 +107,7 @@ describe("autometa run hands a manifest to a native runner", () => {
   beforeEach(() => {
     // The Vitest this test runs in must not leak its worker identity into the one `autometa run` starts.
     const nested = Object.keys(process.env).filter((key) => key.startsWith("VITEST") || key === "NODE_ENV");
-    for (const key of [...environmentKeys, ...nested, "AUTOMETA_CACHE_DIR", "AUTOMETA_KIT_TRACE", "PATH"]) {
+    for (const key of [...environmentKeys, ...nested, "AUTOMETA_CACHE_DIR", "AUTOMETA_KIT_TRACE"]) {
       saved[key] = process.env[key];
     }
     for (const key of [...environmentKeys, ...nested]) {
@@ -129,8 +130,6 @@ describe("autometa run hands a manifest to a native runner", () => {
     writeFileSync(trace, "");
     process.env.AUTOMETA_CACHE_DIR = cache;
     process.env.AUTOMETA_KIT_TRACE = trace;
-    // The orchestrator starts `vitest` from the project's node_modules/.bin or the PATH.
-    process.env.PATH = `${join(packageDir, "node_modules", ".bin")}${process.platform === "win32" ? ";" : ":"}${process.env.PATH ?? ""}`;
   });
 
   afterEach(() => {

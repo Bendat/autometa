@@ -1,4 +1,4 @@
-import { relative, resolve as resolvePath } from "node:path";
+import { relative, resolve as resolvePath, sep } from "node:path";
 
 import type { Config } from "@autometa/config";
 import {
@@ -83,7 +83,12 @@ const selectionPaths = async (options: RunManifestOptions): Promise<string[]> =>
     }
   }
   if (globs.length > 0) {
-    for (const file of await expandFilePatterns(globs, options.cwd)) {
+    // fast-glob wants forward slashes, so give it absolute patterns written that way (Windows).
+    const absolute = globs.map((glob) => {
+      const full = resolvePath(options.cwd, glob);
+      return sep === "\\" ? full.split("\\").join("/") : full;
+    });
+    for (const file of await expandFilePatterns(absolute, options.cwd)) {
       if (file.toLowerCase().endsWith(".feature")) {
         paths.push(toProjectPath(options.projectRoot, file));
       }
