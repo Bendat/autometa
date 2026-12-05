@@ -142,6 +142,29 @@ export const BuilderConfigSchema: z.ZodType<BuilderConfig> = z
     hooks: BuilderHooksSchema.optional(),
   });
 
+/** A spec's name becomes a folder and an identifier in the generated code, so it stays plain. */
+const SPEC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const SpecNameSchema = z
+  .string()
+  .regex(SPEC_NAME, "an OpenAPI spec name may use letters, digits, '.', '_' and '-', and starts with a letter or digit");
+
+export const OpenApiSpecSchema = z.object({
+  /** The spec file, relative to the config's folder. */
+  source: z.string().min(1),
+  /** `"warn"` loads a spec that breaks the OpenAPI schema and reports the findings as warnings. */
+  validate: z.enum(["error", "warn"]).optional(),
+});
+
+export const PartialOpenApiSpecSchema = OpenApiSpecSchema.partial();
+
+export const OpenApiSchema = z.object({
+  specs: z.record(SpecNameSchema, OpenApiSpecSchema).optional(),
+});
+
+export const PartialOpenApiSchema = z.object({
+  specs: z.record(SpecNameSchema, PartialOpenApiSpecSchema).optional(),
+});
+
 export const ExecutorConfigSchema = z.object({
   runner: RunnerSchema,
   test: TestSchema.optional(),
@@ -152,6 +175,7 @@ export const ExecutorConfigSchema = z.object({
   builder: BuilderConfigSchema.optional(),
   logging: LoggingSchema.optional(),
   reporting: ReporterSchema.optional(),
+  openapi: OpenApiSchema.optional(),
 }).superRefine((value, ctx) => {
   if (value.roots) {
     return;
@@ -214,4 +238,5 @@ export const PartialExecutorConfigSchema = z.object({
   builder: BuilderConfigSchema.optional(),
   logging: LoggingSchema.optional(),
   reporting: ReporterSchema.optional(),
+  openapi: PartialOpenApiSchema.optional(),
 });
