@@ -184,6 +184,13 @@ describe("introspection mode", () => {
     ]);
   });
 
+  it("shows a thrown error with the project's own frames, relative to the root", async () => {
+    const files = project({ "steps/broken.ts": "const x: number = 1;\nthrow new Error('the ledger is offline');\n" });
+    const loader = jiti(root, { interopDefault: true });
+    const result = await importIntrospected(files, (file) => loader(file), { root, detectors: "warn", display: (file) => file.slice(root.length + 1) });
+    expect(result.diagnostics[0]?.detail).toBe("Error: the ledger is offline\n    at steps/broken.ts:2:7");
+  });
+
   it("runs one load at a time", async () => {
     const files = project({ "steps/clean.cjs": "module.exports = 1;" });
     const results = await Promise.all([run(files), run(files), run(files)]);
@@ -224,6 +231,22 @@ export default defineConfig({ default: { runner: "vitest", roots: { features: ["
       ["AM1109", "error", "steps/a.steps.ts", undefined],
       ["AM1102", "warning", "steps/c.steps.ts", 1],
     ]);
+  });
+
+  it("shares a module between the files of one load, and runs the files again for the next load", async () => {
+    const counter = globalThis as { __autometaShared?: number };
+    counter.__autometaShared = 0;
+    const cwd = setup({
+      "shared.ts": "(globalThis as { __autometaShared?: number }).__autometaShared = ((globalThis as { __autometaShared?: number }).__autometaShared ?? 0) + 1;\nexport const value = 1;\n",
+      "a.steps.ts": "import { value } from './shared';\nexport const a = value;\n",
+      "b.steps.ts": "import { value } from './shared';\nexport const b = value;\n",
+    });
+    const options = { cwd, definitions: true, mode: "introspect", detectors: "warn", fingerprints: false } as const;
+    await loadProject(options);
+    expect(counter.__autometaShared).toBe(1);
+    await loadProject(options);
+    expect(counter.__autometaShared).toBe(2);
+    delete counter.__autometaShared;
   });
 
   it("throws on the first failing file without the mode, as before", async () => {

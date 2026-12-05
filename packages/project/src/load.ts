@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
 import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
@@ -104,6 +105,18 @@ export interface LoadedProject {
    */
   readonly incomplete?: readonly string[] | undefined;
 }
+
+/** Forgets the modules under `root` (not `node_modules`) in Node's require cache, so importing them runs them again. */
+const evictProjectModules = (root: string): void => {
+  const { cache } = createRequire(resolve(root, "package.json"));
+  const prefix = `${root.split("\\").join("/").replace(/\/$/u, "")}/`;
+  for (const key of Object.keys(cache)) {
+    const path = key.split("\\").join("/");
+    if (path.startsWith(prefix) && !path.includes("/node_modules/")) {
+      delete cache[key];
+    }
+  }
+};
 
 const sha1 = (text: string): string => createHash("sha1").update(text).digest("hex");
 
@@ -398,20 +411,26 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
     const importFile =
       options.importFile ??
       ((() => {
-        // An introspection load reads what files register as they run, so it evaluates them afresh and
-        // does not share Node's require cache with an earlier load in the same process.
-        const loader = jiti(root, { interopDefault: true, ...(options.mode === "introspect" ? { requireCache: false } : {}) });
+        const loader = jiti(root, { interopDefault: true });
         return (file: string): unknown => loader(file);
       })());
     const files = [...roots.events, ...roots.support, ...roots.steps];
     let imported: readonly unknown[];
     if (options.mode === "introspect") {
+      // What a load reads is what the files register as they run, so a second load in this process must
+      // run them again. The default loader shares Node's require cache; drop the project's own entries.
+      if (!options.importFile) {
+        evictProjectModules(root);
+      }
       const result = await importIntrospected(files, importFile, {
         root,
         detectors: options.detectors ?? "error",
         ...(options.writable ? { writable: options.writable } : {}),
         display: (file) => toRelative(root, file),
       });
+      if (!options.importFile) {
+        evictProjectModules(root);
+      }
       imported = result.imported;
       incomplete = result.incomplete.map((file) => toRelative(root, file));
       prepared.diagnostics.push(...result.diagnostics);

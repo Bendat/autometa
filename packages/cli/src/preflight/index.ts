@@ -79,7 +79,8 @@ export class PreflightError extends AutomationError {
   constructor(text: string, decision: Extract<PreflightDecision, { stop: true }>) {
     super(text.trimEnd());
     this.name = "PreflightError";
-    this.code = decision.diagnostics[0]?.code ?? "AM1000";
+    const [first] = decision.diagnostics;
+    this.code = first ? first.code : "";
     this.exitCode = decision.exitCode;
     this.decision = decision;
   }
@@ -259,6 +260,9 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
   }
   if (hasFindings(text)) {
     print(formatPreflight(text));
+    if (options.verbose) {
+      console.log(`[autometa] Preflight took ${elapsed()} ms.`);
+    }
     return { status: "findings", report, durationMs: elapsed() };
   }
   if (options.verbose) {

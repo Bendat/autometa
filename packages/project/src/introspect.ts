@@ -456,7 +456,7 @@ const load = async (
           code: AM1109,
           severity: "error",
           file,
-          detail: stack.split("\n").slice(0, 6).join("\n"),
+          detail: readableStack(stack, root),
         });
       }
       // Its definitions are unknown when it threw or when a call it made was stopped.
@@ -475,6 +475,26 @@ const load = async (
     syncBuiltinESMExports();
   }
   return { imported, incomplete, diagnostics };
+};
+
+/**
+ * An error's stack as a person needs it: the message, then the frames in the project's own files (at
+ * most three), with the project root left off so the paths read the same on every machine. The loader's
+ * and the dependencies' frames are noise here. When no frame is in the project, the first two stay.
+ */
+const readableStack = (stack: string, root: string): string => {
+  const lines = stack.split("\n");
+  const firstFrame = lines.findIndex((line) => line.trim().startsWith("at "));
+  const head = firstFrame === -1 ? lines : lines.slice(0, firstFrame);
+  const frames = firstFrame === -1 ? [] : lines.slice(firstFrame);
+  const own = frames.filter((frame) => {
+    const location = frameLocation(frame);
+    return location !== undefined && isProjectFile(location.file, root);
+  });
+  const prefix = `${trimTrailingSlashes(posix(root))}/`;
+  return [...head, ...(own.length > 0 ? own : frames).slice(0, own.length > 0 ? 3 : 2)]
+    .map((line) => posix(line).split(prefix).join(""))
+    .join("\n");
 };
 
 const isIntrospectionError = (error: unknown): boolean => {
