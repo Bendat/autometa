@@ -217,6 +217,7 @@ const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInp
       ...(outline
         ? {
             examples: element.exampleGroups.reduce((total, group) => total + group.tableBody.length, 0),
+            exampleTags: element.exampleGroups.map((group) => group.tags),
           }
         : {}),
       ...(withSteps ? { steps: stepsOf(element, feature, rule) } : {}),

@@ -132,7 +132,9 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     let grew = true;
     while (grew) {
       grew = false;
-      for (const node of selected) {
+      // The whole hierarchy: `-m a/b/c` selects `c` without its parent `a/b`, which still links it to `a`.
+      // Which scenarios count is decided by their own `selected` flag, not by the node's.
+      for (const node of model.nodes) {
         if (node.parent !== undefined && found.has(node.parent) && !found.has(node.id)) {
           found.add(node.id);
           grew = true;
@@ -152,8 +154,16 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     )
     .sort((a, b) => compare(a.id, b.id));
 
+  // A module selected below an unselected parent still has to be named by the job that runs it.
+  const topModules = moduleNodes.filter((module) => !moduleNodes.some((other) => other.id === module.parent));
+  const restricted = model.selection.modules.length > 0;
+
   const groups: ListedGroup[] = groupNodes.map((node) => {
-    const args = [...base, "-g", node.id];
+    // With `-m`, the group's counts hold only the selected modules, so its job must name them too.
+    const only = restricted
+      ? topModules.filter((module) => module.id.startsWith(`${node.id}/`)).flatMap((module) => ["-m", module.id])
+      : [];
+    const args = [...base, "-g", node.id, ...only];
     return {
       name: node.id,
       modules: moduleNodes
@@ -328,8 +338,9 @@ export const buildMatrix = (listing: Listing, by: MatrixGranularity): GithubMatr
     };
   }
   return {
+    // A module whose parent is not in the listing (`-m a/b/c` selects `c` alone) is the top of its subtree.
     include: (listing.modules ?? [])
-      .filter((module) => module.parent === undefined && !module.empty)
+      .filter((module) => !module.empty && !(listing.modules ?? []).some((other) => other.id === module.parent))
       .map((module) => ({
         name: module.id,
         group: module.group,

@@ -1106,7 +1106,9 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 | `shards` | Present with `--shards`. See [Shards](#shards). |
 | `root` | The counts for features outside every group and module. `-g` and `-m` cannot select these, so no matrix includes them. |
 
-`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module.
+`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/countries`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/cities/districts`) still counts towards its group and gets its own job in a `--by module` matrix.
+
+A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix.
 
 ### Job matrices
 
@@ -1334,7 +1336,7 @@ pnpm exec autometa list --groups --json \
 | Result | Exit code |
 | --- | --- |
 | The listing was printed (even when every count is zero) | `0` |
-| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or a bad usage such as an unknown `--format` | `2` |
+| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1015](./error-codes.md#am1015)) | `2` |
 
 Errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. A selection that matches nothing is not an error for `list`: it prints empty counts.
 

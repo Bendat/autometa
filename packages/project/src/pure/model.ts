@@ -199,6 +199,11 @@ export type ScenarioInput = {
   readonly ruleTags?: readonly string[] | undefined;
   /** For an outline: how many example rows it has. */
   readonly examples?: number | undefined;
+  /**
+   * For an outline: the tags written on each Examples block, one list per block. A tag expression
+   * keeps the outline when the outline's tags together with any one block's tags match, as a run does.
+   */
+  readonly exampleTags?: readonly (readonly string[])[] | undefined;
   /** The scenario's steps, Background first. Leave out for a static load. */
   readonly steps?: readonly ScenarioStep[] | undefined;
 };

@@ -380,3 +380,40 @@ describe("features and shards", () => {
     expect(formatListingText(withFeatures({}, 2))).toContain("Shards:\n  1/2  2 features, 3 scenarios\n    src/api/cities/list.feature\n");
   });
 });
+
+describe("a listing narrowed with -m below an unselected parent", () => {
+  const nested = (include = both) => listingFor({ modules: ["api/cities/districts"] }, include);
+
+  it("rolls the submodule's scenarios up into its group, though the parent module is not selected", () => {
+    const api = nested().groups?.find((group) => group.name === "api");
+
+    expect(api).toMatchObject({ features: 1, scenarios: 1, empty: false });
+  });
+
+  it("makes a job for a selected submodule whose parent is not listed", () => {
+    const matrix = buildMatrix(nested({ groups: false, modules: true }), "module");
+
+    expect(matrix.include).toEqual([
+      { name: "api/cities/districts", group: "api", module: "api/cities/districts", args: "-g api -m api/cities/districts" },
+    ]);
+  });
+
+  it("still gives a submodule no job of its own when its parent is listed", () => {
+    const matrix = buildMatrix(listingFor({ modules: ["api/cities", "api/cities/districts"] }, { groups: false, modules: true }), "module");
+
+    expect(matrix.include.map((job) => job.module)).toEqual(["api/cities"]);
+  });
+
+  it("keeps -m in a group's arguments, so its job runs only what the listing counted", () => {
+    const listing = listingFor({ modules: ["api/cities"] }, both, ["-e", "ci"]);
+    const api = listing.groups?.find((group) => group.name === "api");
+
+    expect(api?.args).toEqual(["-e", "ci", "-g", "api", "-m", "api/cities"]);
+    expect(api?.command).toBe("autometa run -e ci -g api -m api/cities");
+    expect(api).toMatchObject({ features: 2, scenarios: 2 });
+  });
+
+  it("leaves a group's arguments at -g when no -m narrowed the listing", () => {
+    expect(listingFor().groups?.find((group) => group.name === "api")?.args).toEqual(["-g", "api"]);
+  });
+});

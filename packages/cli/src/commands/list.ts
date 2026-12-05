@@ -229,4 +229,8 @@ function parseShards(value: string | undefined): number | undefined {
   return count;
 }
 
-const usageError = (message: string): Error => Object.assign(new Error(message), { exitCode: 2 });
+/** An option value or combination `autometa list` cannot use. Exit code 2, like a config or selection error. */
+export const AM1015 = "AM1015";
+
+const usageError = (message: string): Error =>
+  Object.assign(new Error(`${AM1015} error: ${message}`), { code: AM1015, exitCode: 2 });

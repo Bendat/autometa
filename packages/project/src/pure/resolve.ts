@@ -277,7 +277,11 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         ...(scenario.rule !== undefined ? { rule: scenario.rule } : {}),
         tags: effectiveTags,
         ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
-        selected: nodeSelected && tagMatches(effectiveTags),
+        selected:
+          nodeSelected &&
+          (scenario.exampleTags !== undefined && scenario.exampleTags.length > 0
+            ? scenario.exampleTags.some((block) => tagMatches(uniqueTags(effectiveTags, block)))
+            : tagMatches(effectiveTags)),
         ...(scenario.steps !== undefined ? { steps: scenario.steps } : {}),
       };
     });
