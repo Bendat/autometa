@@ -35,6 +35,7 @@ export {
 	type HTTPLogEvent,
 	type HTTPLogSink,
 	type HTTPExchangeInfo,
+	type HTTPSettledContext,
 	createLoggingPlugin,
 } from "./plugins";
 export { MetaConfig, MetaConfigBuilder } from "./request-meta.config";

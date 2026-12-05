@@ -563,21 +563,26 @@ for (const { record } of recordsOf(envelopes, HTTP_EXCHANGE_MEDIA_TYPE)) {
 }
 ```
 
-**Writing your own plugin that spans retries.** Plugin callbacks receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number. A plugin can keep state per call without guessing from request objects, which differ on each attempt:
+**Writing your own plugin that spans retries.** `onRequest`, `onResponse` and `onError` fire for every attempt, so they cannot say when a call is over: a response can still be followed by a retry (a later plugin throws and `retryOn` allows it). Plugin callbacks therefore receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number, and a plugin can add `onSettled`, which fires once when the call is over, with the response (also when the call failed after a response arrived: a 5xx with `throwOnServerError`, a body that failed schema validation, an `onReceive` hook that threw) or the error. The ledger records in `onSettled`:
 
 ```ts
 const timings = new WeakMap<object, number>();
 
 const timer: HTTPPlugin = {
+  name: "timer",
   onRequest({ exchange }) {
-    if (exchange && !timings.has(exchange.key)) timings.set(exchange.key, performance.now());
+    if (exchange?.attempt === 1) timings.set(exchange.key, performance.now());
   },
-  onResponse({ exchange }) {
-    const started = exchange && timings.get(exchange.key);
-    if (started !== undefined) console.log(`${exchange?.attempt} attempt(s), ${performance.now() - started} ms`);
+  onSettled({ exchange, response, error }) {
+    const started = timings.get(exchange.key);
+    if (started === undefined) return;
+    const outcome = response ? `status ${response.status}` : `error ${String(error)}`;
+    console.log(`${exchange.attempt} attempt(s), ${outcome}, ${Math.round(performance.now() - started)} ms`);
   },
 };
 ```
+
+A plugin that throws from `onSettled` fails the call; it is never mistaken for a failed attempt and retried.
 
 The `http` fixture of the runner integration will install the ledger for you; until then, add `ledgerPlugin()` to the clients whose calls you want recorded.
 

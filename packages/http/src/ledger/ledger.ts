@@ -1,16 +1,14 @@
-import type { HTTPErrorContext, HTTPPlugin, HTTPRequestContext, HTTPResponseContext } from "../plugins";
+import type { HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
 import { attachToCurrent, currentLedgerContext } from "./context";
 import { httpExchangeAttachment, type HttpExchangeRecord } from "./record";
 
-/** What the ledger knows about a call between its first request and its final outcome. */
-interface InFlight {
+/** What the ledger noted when a call began, to finish its record when the call settles. */
+interface Started {
   readonly startedAt: number;
   readonly method: string;
   readonly template: string | undefined;
   readonly query: readonly string[];
   readonly header: readonly string[];
-  attempts: number;
-  finished: boolean;
 }
 
 const SCENARIOS_KEY = Symbol.for("@autometa/http/ledger/scenarios");
@@ -50,89 +48,67 @@ export function scenarioExchanges(): readonly HttpExchangeRecord[] {
  * - **No value** from a header, parameter or body is read into the record: only names.
  */
 export function ledgerPlugin(): HTTPPlugin {
-  const inFlight = new WeakMap<object, InFlight>();
-
-  const keyOf = (context: { request: object; exchange?: { key: object } }) =>
-    context.exchange?.key ?? context.request;
+  const started = new WeakMap<object, Started>();
 
   return {
     name: "http-ledger",
 
-    onRequest(context: HTTPRequestContext) {
-      const key = keyOf(context);
-      const known = inFlight.get(key);
-      if (known) {
-        known.attempts = Math.max(known.attempts, context.exchange?.attempt ?? known.attempts + 1);
+    onRequest({ request, exchange }: HTTPRequestContext) {
+      // Only the first attempt starts a record: the retries belong to the same call.
+      if (!exchange || exchange.attempt !== 1) {
         return;
       }
       // Outside a run there is nothing to record into: do nothing, as if the plugin were absent.
       if (!currentLedgerContext()) {
         return;
       }
-      const { request } = context;
-      inFlight.set(key, {
+      started.set(exchange.key, {
         startedAt: performance.now(),
         method: (request.method ?? "GET").toUpperCase(),
         template: request.template,
         query: namesOf(Object.keys(request.params)),
         header: namesOf(Object.keys(request.headers).map((name) => name.toLowerCase())),
-        attempts: context.exchange?.attempt ?? 1,
-        finished: false,
       });
     },
 
-    async onResponse(context: HTTPResponseContext) {
-      await finish(inFlight.get(keyOf(context)), { status: context.response.status });
-    },
-
-    async onError(context: HTTPErrorContext) {
-      const response = (context.error as { response?: { status?: unknown } } | undefined)?.response;
-      const status = typeof response?.status === "number" ? response.status : undefined;
-      await finish(
-        inFlight.get(keyOf(context)),
-        status !== undefined ? { status } : { errorType: errorTypeOf(context.error) }
-      );
+    // The call as a whole, once: after the last attempt, with the response that arrived (if one
+    // did) and the number of attempts. `onResponse` and `onError` also fire for attempts that are
+    // then retried, or before a later plugin throws, so they cannot say when the call is over.
+    async onSettled({ exchange, response, error }: HTTPSettledContext) {
+      const begun = started.get(exchange.key);
+      if (!begun) {
+        return;
+      }
+      started.delete(exchange.key);
+      // The step may have ended while the call was in flight (a promise nobody awaited). Its
+      // context is closed then, and a record would belong to a step that is already reported.
+      const context = currentLedgerContext();
+      if (!context?.pickle) {
+        return;
+      }
+      const record: HttpExchangeRecord = {
+        v: 1,
+        method: begun.method,
+        ...(begun.template !== undefined ? { template: begun.template } : {}),
+        match: "undocumented",
+        ...(response ? { status: response.status } : {}),
+        durationMs: Math.max(0, Math.round((performance.now() - begun.startedAt) * 100) / 100),
+        attempts: exchange.attempt,
+        params: { query: begun.query, header: begun.header },
+        ...(context.step
+          ? { step: { id: context.step.id, keyword: context.step.keyword.trim(), text: context.step.text } }
+          : {}),
+        scenario: context.pickle.id,
+        ...(!response && error !== undefined ? { error: { type: errorTypeOf(error) } } : {}),
+      };
+      const store = scenarioStore();
+      const records = store.get(context.pickle) ?? [];
+      records.push(record);
+      store.set(context.pickle, records);
+      const { body, mediaType } = httpExchangeAttachment(record);
+      await attachToCurrent(body, mediaType);
     },
   };
-}
-
-async function finish(
-  state: InFlight | undefined,
-  outcome: { status: number } | { errorType: string }
-): Promise<void> {
-  // A later plugin can throw after this one saw the response, which sends the call to `onError`
-  // too: the call still makes one record.
-  if (!state || state.finished) {
-    return;
-  }
-  state.finished = true;
-  // The step may have ended while the call was in flight (a promise nobody awaited). Its context is
-  // closed then, and a record would belong to a step that is already reported.
-  const context = currentLedgerContext();
-  if (!context?.pickle) {
-    return;
-  }
-  const record: HttpExchangeRecord = {
-    v: 1,
-    method: state.method,
-    ...(state.template !== undefined ? { template: state.template } : {}),
-    match: "undocumented",
-    ...("status" in outcome ? { status: outcome.status } : {}),
-    durationMs: Math.max(0, Math.round((performance.now() - state.startedAt) * 100) / 100),
-    attempts: state.attempts,
-    params: { query: state.query, header: state.header },
-    ...(context.step
-      ? { step: { id: context.step.id, keyword: context.step.keyword.trim(), text: context.step.text } }
-      : {}),
-    scenario: context.pickle.id,
-    ...("errorType" in outcome ? { error: { type: outcome.errorType } } : {}),
-  };
-  const store = scenarioStore();
-  const records = store.get(context.pickle) ?? [];
-  records.push(record);
-  store.set(context.pickle, records);
-  const { body, mediaType } = httpExchangeAttachment(record);
-  await attachToCurrent(body, mediaType);
 }
 
 /** Sorted and without repeats, so a record does not depend on the order things were added. */
