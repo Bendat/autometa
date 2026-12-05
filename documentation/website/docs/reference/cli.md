@@ -1486,6 +1486,112 @@ Warnings (1)
       src/steps/orders.steps.ts:4  ORDERS_URL
 ```
 
+## `autometa verify`
+
+Verifies the project in stages, cheapest first, and stops at the first stage that fails: the one command that answers "is this right yet?", for a person, an agent and CI. It runs no scenario, calls no handler, hook or fixture and starts no service. A guide with worked examples, agent and CI use is [Verify your project](../getting-started/verify-your-project.md).
+
+```bash
+autometa verify [paths...] [options]
+```
+
+| Stage | What it proves | Built on |
+| --- | --- | --- |
+| `parse` | the config loads and its keys are known; every event, support and step file imports (in [introspection mode](./project-api.md#introspection-mode), as `steps` does, with the detectors as warnings); every feature file parses; `-g`, `-m`, `-t` and the paths name something that exists | `loadProject` and `resolveLoadedProject` |
+| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings | [`planProject`](./project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
+| `bind` | for every bound step, the parameter types of the step's own runner convert the arguments the feature gives (every example row of an outline), exactly as a run does before it calls the handler; a transform that throws or rejects is [AM2110](./error-codes.md#am2110) | the executor's argument conversion, and the live table |
+
+A stage that did not run says why: `blocked-by:<stage>`. Without `--all-stages`, every stage after the first failing one is `blocked-by:` that stage. A warning does not fail a stage.
+
+Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. `bind` does not check hooks and fixtures yet: the current runner builds them per scenario, and a parameter type that reads the scenario's world is left for the run (the stage's `notes` count them).
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `[paths...]` | Feature files, folders or glob patterns to verify, relative to the working folder, as `autometa run` takes them. Default: the whole project. |
+| `--json` | Print JSON ([schema `autometa.verify/v1`](#the-verify-json-report)). |
+| `--strict` | A warning fails too (exit `4`). Also makes an unknown config key an error ([AM1004](./error-codes.md#am1004)), as for `run`. |
+| `--changed` | Verify only the features reached by the files git reports as changed against `HEAD`, plus untracked files that are not ignored. |
+| `--since <ref>` | As `--changed`, against a branch, tag or commit. The comparison is with the merge base of `<ref>` and `HEAD`, so `--since origin/main` is what changed on this branch. Implies `--changed`. |
+| `--all-stages` | Run the later stages even when an earlier one failed. A stage whose input was not produced (the project did not load, or the selection is wrong) is still `blocked-by:parse`. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-e, --environment <name>` | The profile, as for `run`. |
+| `-t, --tags <expression>` | A tag expression: only matching scenarios are verified. Without it `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` applies, as for a run. |
+| `-g, --group <group>` | Only verify these groups. Repeatable. |
+| `-m, --module <module>` | Only verify these modules (by id or unambiguous suffix). Repeatable. |
+
+### `--changed`: which features a change reaches
+
+The project is always loaded whole, because a step file anywhere may define what a feature uses. `--changed` narrows `resolve` and `bind` to the features the changed files reach, among those the other options select:
+
+| Changed file | Features verified |
+| --- | --- |
+| a feature file | that feature |
+| a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; every feature under a node the file feeds that still has an undefined step; and every feature under that node with a step bound to a broader node's definition (a definition removed from the file may have overridden it, and leaves no id to find) |
+| a deleted step file | every feature the file's node feeds |
+| the config file, a support file or an event file | every feature the other options select |
+| any other `.ts` or `.js` file | none: it is named in `selection.changed.notes`, because only an import graph could place it |
+| anything else (documentation, data) | none |
+
+When no feature is reached, `resolve` and `bind` pass with nothing to check and the text says so. Outside a git work tree, with a ref that does not exist, or in a repository with no commits and no `--since`, the command stops with [AM1017](./error-codes.md#am1017) (exit `2`).
+
+### Text output
+
+```text
+Profile: default
+Changed since HEAD: 1 file, reaching 1 feature.
+
+  parse    ok       396 ms
+  resolve  failed   13 ms     1 finding
+  bind     skipped  blocked-by:resolve
+
+Undefined steps (1)
+  groups/shop/cart/cart.feature
+    line 11  And the cart is empty
+      AM2101: no definition matches; runs on "shop/cart"
+
+Checked 5 steps in 2 scenarios across 1 feature.
+Not ok (exit 4).
+Rerun: autometa verify --changed
+rev b06472447755
+```
+
+The stage table comes first, then the findings of each stage in the block style `autometa steps` and the preflight print (a section appears only when it has findings), then notes (what a stage could not check), a closing line and the command that repeats the run.
+
+### The verify JSON report
+
+`--json` prints one JSON document on standard output for every exit code, including `2` and `3`: a project that could not load is a failed `parse` stage with its findings. Fields are only added within `v1`.
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `autometaVersion` | `autometa.verify/v1`, and the CLI version. |
+| `rev` | The project model's revision: a hash of the config file, the profile, the selection typed on the command line, every feature file and every step, support and event file. It changes when any of them does, so a tool can tell that what it read is stale. `--changed` does not change it. `null` when the project could not be loaded. |
+| `ok`, `exitCode` | `ok` is `exitCode === 0`. |
+| `selection` | `{ profile, tags, groups, modules, paths, changed }`. `changed` is `null`, or `{ since, files, features, notes }`: the git ref, the changed files under the project root, the features they reach, and why more or fewer were verified. All paths are relative to the project root. |
+| `stages` | One entry per stage that exists: `{ name, ok, ms }` with `diagnostics` (the number of findings, warnings included) when there are any and `notes` (sentences about what the stage could not check) when there are any, or `{ name, skipped: "blocked-by:<stage>" }`. |
+| `summary` | `{ features, scenarios, steps: { resolved, undefined, ambiguous, outOfScope } }` for the verified set. |
+| `diagnostics` | Findings of every stage, sorted by stage, file and line, each `{ id, stage, code, severity, message, location?, scope?, details?, fixes }`. `id` is `d1`, `d2`, ... stable within the report. `message` is one line. `location` is `{ file, line?, column? }` relative to the project root with forward slashes. `scope` is the node. `details` holds what a tool needs without parsing the message: `step`, `candidates` (definitions, as in the [steps report](#the-json-report)), `reason`, `detail`, `key`, `suggestion`. `fixes` is always `[]` for now. |
+| `next` | `[]` when `ok`, else `[{ "do": "rerun", "argv": [...] }]`: the command that repeats the run with the options as typed, as an argument array, never a shell string. |
+
+### Exit codes
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | every stage that ran passed (a warning does not fail, unless `--strict`). |
+| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature that does not parse ([AM2111](./error-codes.md#am2111)), a `--changed` git cannot answer ([AM1017](./error-codes.md#am1017)). |
+| `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)) or called an API that needs a running scenario ([AM1108](./error-codes.md#am1108)), or the config threw ([AM1002](./error-codes.md#am1002)). 3 outranks 2. |
+| `4` | `resolve` or `bind` found an error (an undefined, ambiguous or out-of-scope step, a conversion that throws), or `--strict` met a warning. Unlike [`steps`](#autometa-steps), a finding fails the command without `--strict`: the command exists to say whether the project is right. |
+
+### In CI
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0 # --since needs the base branch's history
+- name: Verify the project
+  run: pnpm exec autometa verify --since origin/main --strict
+```
+
 ## `autometa generate openapi`
 
 Generates typed code from the OpenAPI specs in the config. For each spec in [`openapi.specs`](./configuration.md#openapi-specs) it writes `index.ts`, `schemas.ts`, `spec.ts` and `types.ts` into `src/generated/openapi/<name>/`, relative to the config's folder. Commit them: `--check` is the CI gate that keeps them current. What the files hold, and how types and names are chosen, is in the [OpenAPI reference](./openapi.md#generating-code).

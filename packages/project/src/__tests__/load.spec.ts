@@ -172,6 +172,24 @@ export default defineConfig({
     expect(loaded.input.configFile).toEqual({ path: join(root, "autometa.config.ts") });
   });
 
+  it("stops at a feature that does not parse by default, and lists every one with parseErrors: collect", async () => {
+    const root = write(join(base, "unparsed"), {
+      "autometa.config.ts": CONFIG(),
+      "features/good.feature": "Feature: Good\n\n  Scenario: Fine\n    Given a thing\n",
+      "features/broken.feature": "Feature: Broken\n\n  Scenario: Fine\n    Given a thing\n  Scenrio: typo\n",
+      "features/headless.feature": "Scenario: No feature line\n  Given a thing\n",
+      "steps/x.ts": "export {};\n",
+    });
+    await expect(loadProject({ cwd: root, env: {} })).rejects.toThrow("Failed to parse gherkin content");
+
+    const loaded = await loadProject({ cwd: root, env: {}, parseErrors: "collect" });
+    expect(loaded.input.features.map((feature) => feature.uri)).toEqual(["features/good.feature"]);
+    expect(loaded.unparsed?.map((feature) => feature.uri)).toEqual(["features/broken.feature", "features/headless.feature"]);
+    expect(loaded.unparsed?.[0]?.errors[0]).toMatchObject({ line: 5 });
+    expect(loaded.unparsed?.[0]?.errors[0]?.message.length).toBeGreaterThan(0);
+    expect(loaded.parsedFeatures.has("features/broken.feature")).toBe(false);
+  });
+
   it("imports the files in load order and collects what they register when asked for definitions", async () => {
     const root = write(join(base, "definitions"), {
       "autometa.config.ts": CONFIG(", events: [\"events\"]"),

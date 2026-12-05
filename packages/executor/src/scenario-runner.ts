@@ -58,7 +58,8 @@ import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
-type StepArgumentMatcher<World> = (text: string, world: World) => unknown[];
+/** Matches step text against one expression and converts the arguments with the registry's parameter types. */
+export type StepArgumentMatcher<World> = (text: string, world: World) => unknown[];
 
 interface ParameterRegistryCarrier {
   readonly registry?: ParameterTypeRegistry;
@@ -396,7 +397,12 @@ function getStepArgumentMatcher<World>(
   return matcher;
 }
 
-function createStepArgumentMatcher<World>(
+/**
+ * The argument conversion a run applies to a step: the expression's parameter types transform the
+ * captured text (the handler is not called). Throws when the text does not match, or when a
+ * transform throws. `autometa verify` uses it to check a feature's arguments without running anything.
+ */
+export function createStepArgumentMatcher<World>(
   expression: StepExpression,
   registry: ParameterTypeRegistry
 ): StepArgumentMatcher<World> {
@@ -423,7 +429,30 @@ function collectArguments<World>(
       `Step '${text}' did not match expression ${String(expression)}`
     );
   }
-  return match.map((argument) => argument.getValue(world));
+  const values: unknown[] = [];
+  try {
+    for (const argument of match) {
+      values.push(argument.getValue(world));
+    }
+  } catch (error) {
+    // A later transform threw: the step fails with that error. An earlier transform may have
+    // returned a promise nobody will await now; if it rejects, Node would end the process.
+    for (const value of values) {
+      if (isThenable(value)) {
+        Promise.resolve(value).catch(() => undefined);
+      }
+    }
+    throw error;
+  }
+  return values;
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
 }
 
 function resolveParameterRegistry(

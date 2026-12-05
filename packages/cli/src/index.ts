@@ -1,14 +1,11 @@
-import { createRequire } from "node:module";
-
 import { Command } from "commander";
 
 import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
 import { registerStepsCommand } from "./commands/steps";
-
-const require = createRequire(import.meta.url);
-const { version } = require("../package.json") as { version?: string };
+import { registerVerifyCommand } from "./commands/verify";
+import { cliVersion } from "./version";
 
 /** Exit code for a usage error the argument parser reports: an unknown option, a missing argument. */
 export const USAGE_ERROR_EXIT_CODE = 2;
@@ -18,13 +15,14 @@ export async function createCliProgram(): Promise<Command> {
   program
     .name("autometa")
     .description("Autometa command-line runner")
-    .version(version ?? "0.0.0")
+    .version(cliVersion)
     // Throw instead of calling process.exit, so bin.ts can map a usage error to exit code 2.
     .exitOverride();
 
   registerRunCommand(program);
   registerListCommand(program);
   registerStepsCommand(program);
+  registerVerifyCommand(program);
   registerGenerateCommand(program);
 
   return program;
@@ -38,6 +36,17 @@ export {
   type GenerateOpenapiOutcome,
 } from "./commands/generate";
 export { stepsProject, type StepsOptions } from "./commands/steps";
+export { verifyProject, type VerifyOptions, type VerifyResult } from "./commands/verify";
+export {
+  STAGE_NAMES,
+  VERIFY_SCHEMA,
+  type StageName,
+  type StageReport,
+  type VerifyChanged,
+  type VerifyDiagnostic,
+  type VerifyReport,
+  type VerifySummary,
+} from "./verify/types";
 export {
   STEPS_SCHEMA,
   buildStepsReport,
