@@ -201,13 +201,15 @@ describe("runInStepScope with a timeout", () => {
           while (Date.now() < until) {
             // busy-wait: synchronous work cannot be interrupted
           }
-          await new Promise((resolve) => setTimeout(resolve, 80));
+          await new Promise((resolve) => setTimeout(resolve, 400));
         },
         { milliseconds: 120, createError: timeoutError }
       )
     ).rejects.toThrow("step timed out");
-    // 80ms sync + 80ms async would pass a timer that only started after the sync part
-    expect(Date.now() - startedAt).toBeLessThan(150);
+    // A timer started before the sync part fires at about 120ms. One that only started after it
+    // would fire at about 200ms (80ms sync + 120ms). The bound sits between the two, with room for
+    // Windows' coarse timers (about 15.6ms a tick) and a busy CI runner.
+    expect(Date.now() - startedAt).toBeLessThan(185);
     expect(finalizer).toHaveBeenCalledTimes(1);
   });
 
