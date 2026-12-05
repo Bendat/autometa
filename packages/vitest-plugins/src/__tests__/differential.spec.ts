@@ -35,6 +35,16 @@ const sourceEntry = join(packageDir, "src", "index.ts").replace(/\\/gu, "/");
 const workDir = join(packageDir, ".conformance", "vitest");
 const vitestBin = join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs");
 
+/**
+ * Conformance cases where the legacy transform (the temporary opt-out) disagrees with the model on
+ * purpose. Legacy must fail the expectations, and the new modes are held to each other instead.
+ */
+const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
+  "resolution/support-root": "legacy never imports roots.support",
+  "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
+  "hooks/order": "legacy runs hooks in the order the files registered them",
+};
+
 const MODES = ["legacy", "no-manifest", "static-manifest", "definitions-manifest"] as const;
 type Mode = (typeof MODES)[number];
 
@@ -173,19 +183,23 @@ describe("vitest differential: the manifest path agrees with the legacy path", (
           const hostRun = runs.get(key(project, mode));
           expect(hostRun, "the run exists").toBeDefined();
           if (!hostRun) return;
-          const cell = judgeRun(project, "vitest", mode, hostRun);
+          const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
+          const judged = differs ? { ...project, known: { ...project.known, vitest: differs } } : project;
+          const cell = judgeRun(judged, "vitest", mode, hostRun);
           expect(cell.outcome === "pass" || cell.outcome === "known", `${cell.outcome}: ${(cell.detail ?? []).join("; ")}\n${hostRun.output}`).toBe(true);
         });
       }
 
       for (const mode of MODES.filter((candidate) => candidate !== "legacy")) {
-        it(`${mode} reports exactly what legacy reports`, () => {
-          const legacy = runs.get(key(project, "legacy"));
+        const reference = LEGACY_DIFFERS[project.name] ? "no-manifest" : "legacy";
+        if (mode === reference) continue;
+        it(`${mode} reports exactly what ${reference} reports`, () => {
+          const wanted = runs.get(key(project, reference));
           const other = runs.get(key(project, mode));
-          expect(legacy).toBeDefined();
+          expect(wanted).toBeDefined();
           expect(other).toBeDefined();
-          if (!legacy || !other) return;
-          expect(sorted(other)).toEqual(sorted(legacy));
+          if (!wanted || !other) return;
+          expect(sorted(other)).toEqual(sorted(wanted));
         });
       }
     });
@@ -196,7 +210,10 @@ describe("vitest differential: the manifest path agrees with the legacy path", (
     for (const project of conformanceProjects) {
       for (const mode of MODES) {
         const hostRun = runs.get(key(project, mode));
-        if (hostRun) cells.push(judgeRun(project, "vitest", mode, hostRun));
+        if (hostRun) {
+          const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
+          cells.push(judgeRun(differs ? { ...project, known: { ...project.known, vitest: differs } } : project, "vitest", mode, hostRun));
+        }
       }
     }
     const table = renderParityTable(cells);
