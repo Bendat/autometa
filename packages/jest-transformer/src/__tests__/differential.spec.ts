@@ -5,7 +5,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+import { loadProject, planProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 import {
   conformanceProjects,
   judgeRun,
@@ -157,8 +157,13 @@ const driveProject = async (
   if (manifest === "missing") {
     env.AUTOMETA_MANIFEST = join(dir, ".cache", "manifests", "missing.json");
   } else if (manifest) {
-    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: false, definitions: manifest === "definitions" });
-    env.AUTOMETA_MANIFEST = writeManifest(resolveLoadedProject(loaded), { cacheDir: join(dir, ".cache"), env });
+    // A definitions manifest is what `autometa run` writes after its preflight: the features and every step
+    // definition, with the plan's recorded bindings, which each worker then runs without matching a step.
+    const definitions = manifest === "definitions";
+    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: definitions, definitions });
+    const model = resolveLoadedProject(loaded);
+    const bindings = definitions ? planProject(model, { live: loaded.live }).bindings : undefined;
+    env.AUTOMETA_MANIFEST = writeManifest(bindings ? { ...model, bindings } : model, { cacheDir: join(dir, ".cache"), env });
   }
   drive.afterManifest?.(dir);
 

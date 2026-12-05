@@ -113,6 +113,26 @@ describe("runPreflight", () => {
     expect(result?.model?.files?.stepGlobs).toEqual(["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]);
   });
 
+  it("records what each step binds to in the model, so a worker runs the plan's choice and matches nothing", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": FEATURE("Given a basket", "When the customer pays", "Then a receipt is printed"),
+    });
+    const { result } = await run(dir);
+    const ids = Object.fromEntries(
+      Object.values(result?.model?.steps ?? {}).map((step) => [step.expression.source, step.id] as const)
+    );
+    // Lines 4 to 6 of the feature; the last step has no definition, which the plan records as none.
+    expect(result?.model?.bindings).toEqual({
+      "features/orders.feature": {
+        4: { step: ids["a basket"] },
+        5: { step: ids["the customer pays"] },
+        6: { step: null },
+      },
+    });
+  });
+
   it("hands back no model when a file did not finish loading, because its definitions would be missing from it", async () => {
     const dir = project({
       "autometa.config.ts": config(),

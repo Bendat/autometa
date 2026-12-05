@@ -56,7 +56,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
+| `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)), and a recorded binding a worker cannot honour ([AM1016](#am1016)), carry exit code `3` too: the first two are a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -83,6 +83,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1013`](#am1013) | warning | `@autometa/cli` | emitted |
 | [`AM1014`](#am1014) | warning | `@autometa/cli` | emitted |
 | [`AM1015`](#am1015) | error | `@autometa/project` | emitted |
+| [`AM1016`](#am1016) | error | `@autometa/test-builder` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -276,9 +277,9 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
 
-**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The Vitest, Jest and Playwright adapters make this check; the standalone runtime reads such a manifest but does not (see [Running without the CLI](../architecture/running-without-the-cli.md#the-standalone-runtime)).
+**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The same code is raised for a manifest that records bindings and has none for the feature a worker is registering (the feature was added after the manifest was written), or none for one of its step lines (the feature was edited). The Vitest, Jest and Playwright adapters and the standalone runtime all make these checks.
 
-**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts`, called by `featureEntry`).
+**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts` and `featureEntry` in `packages/project/src/runtime/feature-entry.ts`), and `@autometa/test-builder` for a step line the recorded bindings do not cover.
 
 **Message.**
 
@@ -290,6 +291,12 @@ A step file added after the manifest was written reads:
 
 ```text
 AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step file matched by the step roots was added since it was written. These files changed since it was written: src/steps/refunds.steps.ts. Run the command through `autometa run` again to write a new manifest.
+```
+
+A feature added after the manifest was written reads:
+
+```text
+AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: it records no bindings for the feature "features/orders/late.feature", so the feature was added after it was written. Run the command through `autometa run` again to write a new manifest.
 ```
 
 **Triggered by.**
@@ -420,6 +427,36 @@ featureEntrySync("features/orders.feature", (file) => import(file)); // import()
 ```
 
 **Fix.** Pass `require`, or call the asynchronous `featureEntry`.
+
+### `AM1016` {#am1016}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (`RecordedBindingError.exitCode`). A native runner reports its own code for the failed run.
+
+**Meaning.** A definitions manifest records which definition each step of each feature is bound to (the plan the preflight made), and a worker runs that definition instead of matching the step again. This is raised when the worker cannot run the recorded one: the definition is not in the steps environment of the scenario (its file was not imported by this runner, or the environment does not register it), or its expression does not match the step's text (the feature was edited since, so its lines moved). The worker never picks another definition instead, because the other workers and the Messages stream would then disagree about which definition ran. The scenario fails at that step, with this code, when it reaches it; the rest of the file runs. A step with no recorded binding at all is [AM1010](#am1010).
+
+**Emitted by.** `@autometa/test-builder` (`executeRecordedBindings` in `packages/test-builder/src/internal/test-plan-builder.ts`, as a `RecordedBindingError`).
+
+**Message.**
+
+```text
+AM1016 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "Given a customer has a paid order" (features/orders/refund.feature:4) to the step definition 3f9a1c0b7d21, but the steps environment of scenario 'A customer is refunded' does not have it: its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, run the command through `autometa run` again to write a new manifest.
+```
+
+An edited feature reads:
+
+```text
+AM1016 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "When the customer removes a coffee" (features/cart.feature:4) to When /the customer adds a coffee/ (a41c88e02f6d), which does not match that text: the feature file has changed since the manifest was written. Run the command through `autometa run` again to write a new manifest.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run                                   # writes the manifest, with its bindings
+sed -i 's/adds a coffee/removes a coffee/' features/cart.feature   # a step now matches another definition
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run   # the scenario fails at that step with AM1016
+```
+
+**Fix.** Run through `autometa run` again, which plans the project and writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself and matches each step. If the manifest is current, the plan and the runner disagree about which steps are visible (for example a step file the adapter does not load, such as a `roots.support` file under an adapter that skips support roots): fix the project so every file that registers steps is loaded by every runner.
 
 ### `AM1101` {#am1101}
 

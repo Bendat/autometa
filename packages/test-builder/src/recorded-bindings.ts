@@ -4,11 +4,12 @@
  * again. When it cannot, it stops with one of these rather than quietly picking another definition:
  *
  * - `AM1010`: the plan has no binding for the step, so the feature file changed after the manifest
- *   was written.
- * - `AM1016`: the plan binds the step to a definition this worker does not have for it, or one whose
- *   expression does not match the step's text.
+ *   was written. It is thrown while the feature is registered, like a stale manifest found by `bind`.
+ * - `AM1016`: the plan binds the step to a definition this scenario's steps environment does not have,
+ *   or one whose expression does not match the step's text. The step fails with it when the scenario
+ *   reaches it, so the rest of the file runs.
  *
- * Both are load errors (exit code 3), like a stale manifest found by `bind`.
+ * Both are load errors (exit code 3).
  */
 export type RecordedBindingCode = "AM1010" | "AM1016";
 

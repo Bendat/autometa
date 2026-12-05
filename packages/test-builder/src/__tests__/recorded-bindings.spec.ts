@@ -131,30 +131,47 @@ describe("a feature scope with recorded bindings", () => {
     }
   });
 
-  it("is AM1016 when the recorded definition is not one this scenario has", () => {
+  it("fails the one step with AM1016 when the recorded definition is not one this scenario has", async () => {
     const { adapter, featureScope } = setup();
     const feature = featureOf([step("When", "the customer adds a coffee", 4)]);
 
-    expect(() =>
-      buildTestPlan({
-        feature,
-        adapter,
-        featureScope: withBindings(featureScope, { lines: { 4: { step: "from-another-group" } } }),
-      })
-    ).toThrow(/AM1016 error: .*from-another-group.*has no such definition/u);
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, {
+        source: "/cache/manifests/abc/def.json",
+        lines: { 4: { step: "from-another-group" } },
+      }),
+    }).listExecutables();
+
+    // The feature registers; the scenario fails when it reaches the step, with the code.
+    const [unbound] = execution?.steps ?? [];
+    expect(unbound?.id).toContain("unbound-step");
+    const failure = await Promise.resolve()
+      .then(() => unbound?.handler({} as never, {} as never))
+      .catch((error: unknown) => error as RecordedBindingError);
+    expect(failure).toBeInstanceOf(RecordedBindingError);
+    expect(failure).toMatchObject({ code: "AM1016", exitCode: 3, line: 4, manifestPath: "/cache/manifests/abc/def.json" });
+    expect((failure as Error).message).toMatch(/from-another-group.*does not have it/u);
   });
 
-  it("is AM1016 when the recorded definition does not match the step's text, as after an edit that moves lines", () => {
-    const { adapter, featureScope, idOf } = setup();
+  it("fails the step with AM1016 when the recorded definition does not match the step's text, as after an edit that moves lines", async () => {
+    const { adapter, featureScope, idOf, narrow } = setup();
     const feature = featureOf([step("When", "the customer removes a coffee", 4)]);
 
-    expect(() =>
-      buildTestPlan({
-        feature,
-        adapter,
-        featureScope: withBindings(featureScope, { lines: { 4: { step: idOf("adds a coffee") } } }),
-      })
-    ).toThrow(/AM1016 error: .*does not match that text/u);
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, { lines: { 4: { step: idOf("adds a coffee") } } }),
+    }).listExecutables();
+
+    const [unbound] = execution?.steps ?? [];
+    expect(unbound?.id).toContain("unbound-step");
+    const failure = await Promise.resolve()
+      .then(() => unbound?.handler({} as never, {} as never))
+      .catch((error: unknown) => error as RecordedBindingError);
+    expect((failure as Error).message).toMatch(/AM1016 error: .*does not match that text/u);
+    expect(narrow).not.toHaveBeenCalled();
   });
 
   it("runs each example row's own definition for an outline step", () => {

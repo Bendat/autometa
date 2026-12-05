@@ -567,10 +567,16 @@ export class TestPlanBuilder<World> {
 
   /**
    * Runs the bindings the plan recorded for this feature, and matches nothing. Each step gets the
-   * definition the plan chose, or the usual undefined step when the plan found none. A step the plan has
-   * no binding for (the feature changed after the plan was made), a recorded definition this scenario
-   * does not have, and one whose expression no longer matches the text all stop with a code: a second
-   * match would silently pick a definition the plan, and so the other workers, did not.
+   * definition the plan chose, or the usual undefined step when the plan found none.
+   *
+   * - A step the plan has no binding for means the feature changed after the plan was made. That is
+   *   AM1010, thrown while the feature is registered, like a stale manifest.
+   * - A binding the scenario cannot honour is AM1016: the definition is not one this scenario's steps
+   *   environment holds (the plan counts a step visible that the environment never registered, or the
+   *   adapter did not import its file), or its expression does not match the text. The step fails with
+   *   the code when the scenario reaches it, so one scenario fails and the rest of the file runs, as an
+   *   undefined step always has. It is never matched again: a second match would pick a definition the
+   *   plan, and so the other workers and the Messages stream, did not.
    */
   private executeRecordedBindings(
     recorded: RecordedBindings,
@@ -607,22 +613,50 @@ export class TestPlanBuilder<World> {
       }
       const definition = byId.get(id);
       if (!definition) {
-        throw new RecordedBindingError(
-          "AM1016",
-          `${manifest} binds ${where(step)} to the step definition ${id}, but scenario '${context.scenario}' has no such definition: ` +
-            `its file was not imported here, or it is not visible to this feature. ${rerun}`,
-          details(step)
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1016",
+            `${manifest} binds ${where(step)} to the step definition ${id}, but the steps environment of scenario '${context.scenario}' does not have it: ` +
+              `its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, ${rerun.toLowerCase()}`,
+            details(step)
+          )
         );
       }
       if (!this.matchesStepExpression(definition, step.text, matchers)) {
-        throw new RecordedBindingError(
-          "AM1016",
-          `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which does not match that text: the feature file has changed since the manifest was written. ${rerun}`,
-          details(step)
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1016",
+            `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which does not match that text: the feature file has changed since the manifest was written. ${rerun}`,
+            details(step)
+          )
         );
       }
       return definition;
     });
+  }
+
+  /** A step that fails with `error` when the scenario reaches it; the scenario runs up to there. */
+  private createRecordedFailure(
+    summary: ScenarioSummary<World>,
+    step: SimpleStep,
+    index: number,
+    error: RecordedBindingError
+  ): StepDefinition<World> {
+    return {
+      id: `${summary.id}:unbound-step:${index}`,
+      keyword: this.resolveStepKeyword(step),
+      expression: step.text,
+      handler: () => {
+        throw error;
+      },
+      options: this.createFallbackStepOptions(summary.scenario.mode),
+    } satisfies StepDefinition<World>;
   }
 
   /**

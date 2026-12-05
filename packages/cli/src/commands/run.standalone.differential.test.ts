@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
-import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+import { loadProject, planProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 import {
   conformanceProjects,
   judgeRun,
@@ -27,9 +27,10 @@ import { describe, expect, it } from "vitest";
  * - `static-manifest`: the project model read from a manifest written without step definitions,
  *   named by `AUTOMETA_MANIFEST`.
  *
- * A manifest that lists every step is a fourth way the adapters are driven. The standalone runtime
- * reads one but does not check it (see the last block of "failures name their code"), so it is not a
- * column here.
+ * A manifest that lists every step, with the plan's recorded bindings, is a fourth way the adapters are
+ * driven. The standalone runtime reads one, checks it and runs the bindings (see "failures name their
+ * code" and "runs the bindings the manifest records"), so it is not a column here. In the `no-manifest`
+ * column the run's own preflight supplies the same model, bindings included.
  *
  * The new modes must report what the legacy mode reports, scenario for scenario and trace entry for
  * trace entry, and must meet each project's expectations. Scenario results come from the run's own
@@ -159,8 +160,13 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
   if (manifest === "missing") {
     env.AUTOMETA_MANIFEST = join(cacheDir, "manifests", "missing.json");
   } else if (manifest) {
-    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: false, definitions: manifest === "definitions" });
-    env.AUTOMETA_MANIFEST = writeManifest(resolveLoadedProject(loaded), { cacheDir, env });
+    // A definitions manifest is what `autometa run` writes after its preflight: the features and every step
+    // definition, with the plan's recorded bindings.
+    const definitions = manifest === "definitions";
+    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: definitions, definitions });
+    const model = resolveLoadedProject(loaded);
+    const bindings = definitions ? planProject(model, { live: loaded.live }).bindings : undefined;
+    env.AUTOMETA_MANIFEST = writeManifest(bindings ? { ...model, bindings } : model, { cacheDir, env });
   }
   drive.afterManifest?.(dir);
 
@@ -330,6 +336,58 @@ describe("standalone and the manifest: failures name their code", () => {
     expect(outcome.output).toContain("AM1011");
     expect(outcome.exitCode).toBe(3);
     expect(outcome.scenarios).toEqual([]);
+  }, 60_000);
+});
+
+describe("standalone runs the bindings the manifest records", () => {
+  const ties = conformanceProjects.find((project) => project.name === "scope/equal-rank-tie") as ConformanceProject;
+
+  /** Records the second definition of "a tied step" for the line that is bound to the first. */
+  const rebind = (dir: string): void => {
+    const folder = join(dir, ".autometa", "cache", "manifests");
+    for (const name of readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((entry) => join(key, entry)))) {
+      const file = join(folder, name);
+      const manifest = JSON.parse(readFileSync(file, "utf8")) as {
+        steps: Record<string, { expression: { source: string } }>;
+        bindings: Record<string, Record<string, { step?: string }>>;
+      };
+      const [first, second] = Object.entries(manifest.steps)
+        .filter(([, step]) => step.expression.source === "a tied step")
+        .map(([id]) => id);
+      const lines = manifest.bindings["features/ties.feature"] as Record<string, { step?: string }>;
+      const line = Object.keys(lines).find((key) => lines[key]?.step === first);
+      expect(line).toBeDefined();
+      (lines[line as string] as { step?: string }).step = second as string;
+      writeFileSync(file, JSON.stringify(manifest));
+    }
+  };
+
+  it("runs the recorded definition where matching again would have picked another", async () => {
+    const matched = await driveProject(ties, "no-manifest", { directory: join(workDir, "ties-matched"), manifest: "definitions" });
+    expect(matched.trace).toContain("tie:first");
+    expect(matched.trace).not.toContain("tie:second");
+
+    const recorded = await driveProject(ties, "no-manifest", {
+      directory: join(workDir, "ties-recorded"),
+      manifest: "definitions",
+      afterManifest: rebind,
+    });
+    expect(recorded.trace).toContain("tie:second");
+    expect(recorded.trace).not.toContain("tie:first");
+    expect(recorded.output).not.toContain("AM101");
+  }, 60_000);
+
+  it("stops a feature added after the manifest was written with AM1010", async () => {
+    const outcome = await driveProject(ties, "no-manifest", {
+      directory: join(workDir, "ties-new-feature"),
+      manifest: "definitions",
+      afterManifest: (dir) => {
+        writeFileSync(join(dir, "features", "late.feature"), "Feature: Late\n  Scenario: Added later\n    Given a tied step\n");
+      },
+    });
+    expect(outcome.output).toContain("AM1010");
+    expect(outcome.output).toContain("features/late.feature");
+    expect(outcome.exitCode).not.toBe(0);
   }, 60_000);
 });
 
