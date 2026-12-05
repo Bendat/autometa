@@ -22,10 +22,10 @@ describe("deriveOperationId", () => {
 });
 
 describe("OpenAPI 3.1 specs are checked too", () => {
-  it("reports an empty responses object and a missing reference, with lines", () => {
+  it("reports an empty responses object and a missing reference, with lines", async () => {
     let error: SpecError | undefined;
     try {
-      loadSpec(fixture("invalid/broken-3.1.yaml"), { cwd: fixturesDir });
+      await loadSpec(fixture("invalid/broken-3.1.yaml"), { cwd: fixturesDir });
     } catch (caught) {
       error = caught as SpecError;
     }
@@ -35,7 +35,7 @@ describe("OpenAPI 3.1 specs are checked too", () => {
 });
 
 describe("what a 3.1 check does not see", () => {
-  it("does not check the content of a 3.1 schema, as the reference says", () => {
+  it("does not check the content of a 3.1 schema, as the reference says", async () => {
     const dir = mkdtempSync(join(tmpdir(), "openapi-31-"));
     try {
       const path = join(dir, "api.yaml");
@@ -43,7 +43,7 @@ describe("what a 3.1 check does not see", () => {
         path,
         "openapi: 3.1.0\ninfo: {title: t, version: '1'}\ncomponents:\n  schemas:\n    Odd: {type: strng}\n"
       );
-      expect(loadSpec(path, { cwd: dir }).schemas.map((schema) => schema.name)).toEqual(["Odd"]);
+      expect((await loadSpec(path, { cwd: dir })).schemas.map((schema) => schema.name)).toEqual(["Odd"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -66,8 +66,8 @@ describe("model quality checks", () => {
 
   const header = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n";
 
-  it("lets an operation's own parameter replace a path-level one with the same name and location", () => {
-    const spec = load(
+  it("lets an operation's own parameter replace a path-level one with the same name and location", async () => {
+    const spec = await load(
       `${header}paths:
   /orders/{orderId}:
     parameters:
@@ -85,8 +85,8 @@ describe("model quality checks", () => {
     expect(parameters[1]?.schema?.schema).toEqual({ type: "integer" });
   });
 
-  it("numbers derived ids that collide, and warns for each", () => {
-    const spec = load(
+  it("numbers derived ids that collide, and warns for each", async () => {
+    const spec = await load(
       `${header}paths:
   /a-b:
     get: {responses: {'200': {description: ok}}}
@@ -98,9 +98,9 @@ describe("model quality checks", () => {
     expect(spec.diagnostics.map((d) => d.code)).toEqual([AM4408, AM4408]);
   });
 
-  it("rejects a path parameter that is declared but not in the path", () => {
+  it("rejects a path parameter that is declared but not in the path", async () => {
     try {
-      load(
+      await load(
         `${header}paths:
   /orders:
     get:
@@ -117,9 +117,9 @@ describe("model quality checks", () => {
     }
   });
 
-  it("rejects duplicate operationIds, pointing at the second", () => {
+  it("rejects duplicate operationIds, pointing at the second", async () => {
     try {
-      load(
+      await load(
         `${header}paths:
   /a:
     get: {operationId: same, responses: {'200': {description: ok}}}
@@ -135,8 +135,8 @@ describe("model quality checks", () => {
     }
   });
 
-  it("reads a path item that refers to another path item inside the same file", () => {
-    const spec = load(
+  it("reads a path item that refers to another path item inside the same file", async () => {
+    const spec = await load(
       `${header}paths:
   /a:
     get: {responses: {'200': {description: ok}}}

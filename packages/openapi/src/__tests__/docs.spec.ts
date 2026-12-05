@@ -25,12 +25,12 @@ const blockAfter = (text: string, marker: string): string => {
 const write = useTempFiles();
 
 describe("the guide's examples are the real thing", () => {
-  it("shows the fixture spec", () => {
+  it("shows the fixture spec", async () => {
     expect(blockAfter(guide, '```yaml title="specs/cafe.yaml"')).toBe(readText(fixture("docs/cafe.yaml")));
   });
 
-  it("shows the output of the load example", () => {
-    const spec = loadSpec(fixture("docs/cafe.yaml"), { name: "cafe" });
+  it("shows the output of the load example", async () => {
+    const spec = await loadSpec(fixture("docs/cafe.yaml"), { name: "cafe" });
     const lines = [`${spec.name} ${spec.declaredVersion} ${spec.document.openapi}`];
     for (const operation of spec.operations) {
       const statuses = operation.responses.map((response) => response.status).join(" ");
@@ -40,8 +40,8 @@ describe("the guide's examples are the real thing", () => {
     expect(blockAfter(guide, '```ts title="read-spec.ts"')).toContain("loadSpec");
   });
 
-  it("shows what operation lookups and the upgrade give", () => {
-    const spec = loadSpec(fixture("docs/cafe.yaml"));
+  it("shows what operation lookups and the upgrade give", async () => {
+    const spec = await loadSpec(fixture("docs/cafe.yaml"));
     expect(spec.operation("getOrder").parameters.map((p) => `${p.in}:${p.name}`)).toEqual(["path:orderId"]);
     expect(guide).toContain("// [ 'path:orderId' ]");
     expect(() => spec.operation("getOrders")).toThrow('AM4414 No operation "getOrders" in cafe. Did you mean getOrder?');
@@ -50,13 +50,13 @@ describe("the guide's examples are the real thing", () => {
     expect(`${JSON.stringify(schemas.schemas.MenuItem.properties.size)}\n`).toBe(blockAfter(guide, "```text\n{\"type\""));
   });
 
-  it("shows the broken spec and its three problems", () => {
+  it("shows the broken spec and its three problems", async () => {
     expect(blockAfter(guide, '```yaml title="specs/cafe-broken.yaml"')).toBe(readText(fixture("docs/cafe-broken.yaml")));
     const dir = write({});
     mkdirSync(join(dir, "specs"));
     copyFileSync(fixture("docs/cafe-broken.yaml"), join(dir, "specs/cafe-broken.yaml"));
     try {
-      loadSpec("specs/cafe-broken.yaml", { cwd: dir });
+      await loadSpec("specs/cafe-broken.yaml", { cwd: dir });
       expect.unreachable();
     } catch (error) {
       expect(error).toBeInstanceOf(SpecError);
@@ -76,19 +76,19 @@ describe("the generation section of the guide is the real thing", () => {
     return dir;
   };
 
-  it("shows what the command prints, the first time and the second", () => {
+  it("shows what the command prints, the first time and the second", async () => {
     const dir = project();
-    const first = runGenerateOpenapi({ root: dir, specs: SPECS });
+    const first = await runGenerateOpenapi({ root: dir, specs: SPECS });
     expect(`${first.lines.join("\n")}\n`).toBe(blockAfter(guide, "```text\ncafe: specs/cafe.yaml"));
-    expect(runGenerateOpenapi({ root: dir, specs: SPECS }).lines).toEqual([
+    expect((await runGenerateOpenapi({ root: dir, specs: SPECS })).lines).toEqual([
       "cafe: specs/cafe.yaml -> src/generated/openapi/cafe: 4 unchanged",
     ]);
     expect(guide).toContain("(`4 unchanged`)");
   });
 
-  it("shows excerpts of the generated types", () => {
+  it("shows excerpts of the generated types", async () => {
     const dir = project();
-    runGenerateOpenapi({ root: dir, specs: SPECS });
+    await runGenerateOpenapi({ root: dir, specs: SPECS });
     const types = readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8");
     const excerpts = [
       blockAfter(guide, "```ts\n/** #/components/schemas/MenuItem */"),
@@ -98,9 +98,9 @@ describe("the generation section of the guide is the real thing", () => {
     expect(excerpts[0]).toContain("size?: \"small\" | \"large\" | null;");
   });
 
-  it("compiles every example, and the wrong payment does not", () => {
+  it("compiles every example, and the wrong payment does not", async () => {
     const dir = project();
-    runGenerateOpenapi({ root: dir, specs: SPECS });
+    await runGenerateOpenapi({ root: dir, specs: SPECS });
     mkdirSync(join(dir, "src"), { recursive: true });
     const scripts: Record<string, string> = {
       "src/orders.ts": blockAfter(guide, '```ts title="src/orders.ts"'),
@@ -125,8 +125,8 @@ describe("the generation section of the guide is the real thing", () => {
     expect(compileProblems([orders, ...generated])).toHaveLength(1);
   });
 
-  it("shows what checking a bad order says", () => {
-    const spec = loadSpec(fixture("docs/cafe.yaml"));
+  it("shows what checking a bad order says", async () => {
+    const spec = await loadSpec(fixture("docs/cafe.yaml"));
     const result = schemaFor(spec, "#/components/schemas/Order")["~standard"].validate({
       id: "7",
       status: "lost",
@@ -136,22 +136,22 @@ describe("the generation section of the guide is the real thing", () => {
     expect(`${lines.join("\n")}\n`).toBe(blockAfter(guide, "```text\nid: must be a valid uuid"));
   });
 
-  it("shows what --check prints when the files are current, and after the spec changes", () => {
+  it("shows what --check prints when the files are current, and after the spec changes", async () => {
     const dir = project();
-    runGenerateOpenapi({ root: dir, specs: SPECS });
-    const clean = runGenerateOpenapi({ root: dir, specs: SPECS, check: true });
+    await runGenerateOpenapi({ root: dir, specs: SPECS });
+    const clean = await runGenerateOpenapi({ root: dir, specs: SPECS, check: true });
     expect(clean.exitCode).toBe(0);
     expect(`${clean.lines.join("\n")}\n`).toBe(blockAfter(guide, "```text\ncafe: src/generated/openapi/cafe is up to date"));
 
     writeFileSync(join(dir, "specs/cafe.yaml"), readFileSync(join(dir, "specs/cafe.yaml"), "utf8").replace("priceCents", "price"));
-    const stale = runGenerateOpenapi({ root: dir, specs: SPECS, check: true });
+    const stale = await runGenerateOpenapi({ root: dir, specs: SPECS, check: true });
     expect(stale.exitCode).toBe(1);
     expect(`${formatRunDiagnostics(stale, dir).join("\n")}\n`).toBe(blockAfter(guide, "```text\nAM4410 src/generated"));
   });
 });
 
 describe("the reference's runner example is the real thing", () => {
-  it("compiles, and prints what it says it prints", () => {
+  it("compiles, and prints what it says it prints", async () => {
     const dir = write({});
     const file = join(dir, "run.ts");
     writeFileSync(file, blockAfter(reference, "```ts\nimport { formatRunDiagnostics, runGenerateOpenapi }"));
@@ -160,8 +160,8 @@ describe("the reference's runner example is the real thing", () => {
     mkdirSync(join(dir, "specs"));
     copyFileSync(fixture("docs/cafe.yaml"), join(dir, "specs/cafe.yaml"));
     const specs = { cafe: { source: "specs/cafe.yaml" } };
-    runGenerateOpenapi({ root: dir, specs });
-    expect(runGenerateOpenapi({ root: dir, specs, check: true }).lines).toEqual(["cafe: src/generated/openapi/cafe is up to date"]);
+    await runGenerateOpenapi({ root: dir, specs });
+    expect((await runGenerateOpenapi({ root: dir, specs, check: true })).lines).toEqual(["cafe: src/generated/openapi/cafe is up to date"]);
     expect(reference).toContain("// cafe: src/generated/openapi/cafe is up to date");
   });
 });

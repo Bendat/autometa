@@ -19,19 +19,6 @@ export type Context =
   | "securityScheme"
   | "data";
 
-/** The `components` section a `$ref` in a context is hoisted into, or `undefined` if it is inlined. */
-export const SECTION_OF: Partial<Record<Context, string>> = {
-  schema: "schemas",
-  parameter: "parameters",
-  requestBody: "requestBodies",
-  response: "responses",
-  header: "headers",
-  example: "examples",
-  link: "links",
-  callback: "callbacks",
-  securityScheme: "securitySchemes",
-};
-
 const COMPONENT_CONTEXT: Readonly<Record<string, Context>> = {
   schemas: "schema",
   responses: "response",
@@ -68,14 +55,13 @@ export const SCHEMA_LIST_KEYS = new Set(["allOf", "anyOf", "oneOf", "prefixItems
 export const SCHEMA_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
 
 /** How a `$ref` found while walking is rewritten. */
-export type RefRewrite =
-  | { readonly ref: string }
-  /** The referenced value replaces the object (path items are inlined). */
-  | { readonly inline: JsonValue };
+export interface RefRewrite {
+  readonly ref: string;
+}
 
 export interface WalkHooks {
   /** Called for every `$ref` in a position that can hold one. Return `undefined` to keep it. */
-  readonly ref?: (ref: string, context: Context, path: readonly string[], siblings: boolean) => RefRewrite | undefined;
+  readonly ref?: (ref: string, context: Context, path: readonly string[]) => RefRewrite | undefined;
   /** Called for every Schema Object after its children are done. */
   readonly schema?: (schema: JsonObject, path: readonly string[]) => JsonObject;
 }
@@ -96,17 +82,8 @@ export const rewrite = (
   }
 
   if (typeof value.$ref === "string" && hooks.ref) {
-    const result = hooks.ref(value.$ref, context, path, Object.keys(value).length > 1);
-    if (result !== undefined) {
-      const { $ref: _ignored, ...siblings } = value;
-      if ("inline" in result) {
-        // The inlined value was walked by the hook; only the siblings are left to do.
-        const inlined = result.inline;
-        const walked = rewriteKeys(siblings, context, path, hooks);
-        return isObject(inlined) ? { ...inlined, ...walked } : inlined;
-      }
-      return rewriteKeys({ ...value, $ref: result.ref }, context, path, hooks);
-    }
+    const result = hooks.ref(value.$ref, context, path);
+    if (result !== undefined) return rewriteKeys({ ...value, $ref: result.ref }, context, path, hooks);
   }
   return rewriteKeys(value, context, path, hooks);
 };
@@ -138,25 +115,6 @@ const mapOf = (
     setOwn(out, name, rewrite(child, context, [...path, name], hooks));
   }
   return out;
-};
-
-/** Whether a `discriminator.mapping` value is a reference rather than a bare schema name. */
-const isMappingReference = (value: string): boolean =>
-  value.includes("/") || value.includes("#") || /\.(json|ya?ml)$/i.test(value);
-
-/** Mapping values that are references are rewritten like the `$ref`s of the `oneOf` they sit beside. */
-const discriminatorOf = (value: JsonValue, path: readonly string[], hooks: WalkHooks): JsonValue => {
-  if (!isObject(value) || !isObject(value.mapping)) return value;
-  const mapping: JsonObject = {};
-  for (const [name, target] of Object.entries(value.mapping)) {
-    if (typeof target !== "string" || !isMappingReference(target)) {
-      setOwn(mapping, name, target);
-      continue;
-    }
-    const rewritten = rewrite({ $ref: target }, "schema", [...path, "mapping", name], hooks);
-    setOwn(mapping, name, isObject(rewritten) && typeof rewritten.$ref === "string" ? rewritten.$ref : target);
-  }
-  return { ...value, mapping };
 };
 
 const listOf = (
@@ -230,7 +188,6 @@ const rewriteChild = (
       }
       return child;
     case "schema":
-      if (key === "discriminator") return discriminatorOf(child, path, hooks);
       if (SCHEMA_VALUE_KEYS.has(key)) return rewrite(child, "schema", path, hooks);
       if (SCHEMA_LIST_KEYS.has(key)) return listOf(child, "schema", path, hooks);
       if (SCHEMA_MAP_KEYS.has(key)) return mapOf(child, "schema", path, hooks);

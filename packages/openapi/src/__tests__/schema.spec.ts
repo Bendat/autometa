@@ -9,8 +9,10 @@ const issues = (schema: ReturnType<typeof schemaFor>, value: unknown) => {
   return result.issues?.map((issue) => `${(issue.path ?? []).join(".")}: ${issue.message}`);
 };
 
-describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"])("schemaFor over %s", (file) => {
-  const spec = loadSpec(fixture(file));
+const cafeSpecs = { "cafe-3.0.yaml": await loadSpec(fixture("cafe-3.0.yaml")), "cafe-3.1.yaml": await loadSpec(fixture("cafe-3.1.yaml")) };
+
+describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"] as const)("schemaFor over %s", (file) => {
+  const spec = cafeSpecs[file];
   const order = schemaFor(spec, "#/components/schemas/Order");
 
   const valid = {
@@ -20,11 +22,11 @@ describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"])("schemaFor over %s", (file) =>
     total: { amount: 450, currency: "EUR" },
   };
 
-  it("passes a value that matches, and hands it back", () => {
+  it("passes a value that matches, and hands it back", async () => {
     expect(order["~standard"].validate(valid)).toEqual({ value: valid });
   });
 
-  it("names each problem in plain words with the path to it", () => {
+  it("names each problem in plain words with the path to it", async () => {
     expect(
       issues(order, { ...valid, status: "lost", lines: [{ itemId: "latte", quantity: "2" }], total: { amount: 4.5 } })
     ).toEqual([
@@ -35,7 +37,7 @@ describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"])("schemaFor over %s", (file) =>
     ]);
   });
 
-  it("follows cycles and union members", () => {
+  it("follows cycles and union members", async () => {
     expect(issues(order, { ...valid, replacedBy: { ...valid, status: "x" } })).toEqual([
       'replacedBy.status: must be one of: "placed", "preparing", "ready", "collected"',
     ]);
@@ -43,19 +45,19 @@ describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"])("schemaFor over %s", (file) =>
     expect(issues(order, { ...valid, discount: null })).toBeUndefined();
   });
 
-  it("describes a value of the wrong kind", () => {
+  it("describes a value of the wrong kind", async () => {
     expect(issues(order, null)).toEqual([": expected object, got null"]);
     expect(issues(order, [])).toEqual([": expected object, got array"]);
   });
 
-  it("validates a schema that is written inside an operation", () => {
+  it("validates a schema that is written inside an operation", async () => {
     const pointer = "#/paths/~1customers~1{customerId}~1orders/get/responses/200/content/application~1json/schema";
     const inline = schemaFor(spec, pointer);
     expect(issues(inline, { orders: [] })).toBeUndefined();
     expect(issues(inline, {})).toEqual(['orders: missing required property "orders"']);
   });
 
-  it("gives a standalone draft 2020-12 schema", () => {
+  it("gives a standalone draft 2020-12 schema", async () => {
     const json = order["~standard"].jsonSchema.output({ target: "draft-2020-12" }) as { $schema: string; $ref: string; $defs: Record<string, unknown> };
     expect(json.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
     expect(json.$ref).toBe("#/$defs/Order");
@@ -65,7 +67,7 @@ describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"])("schemaFor over %s", (file) =>
     expect(order["~standard"].jsonSchema.input({ target: "draft-2020-12" })).toEqual(json);
   });
 
-  it("refuses a dialect it does not produce", () => {
+  it("refuses a dialect it does not produce", async () => {
     expect(() => order["~standard"].jsonSchema.output({ target: "draft-07" })).toThrowError(/AM4413/);
     try {
       order["~standard"].jsonSchema.input({ target: "openapi-3.0" });
@@ -76,7 +78,7 @@ describe.each(["cafe-3.0.yaml", "cafe-3.1.yaml"])("schemaFor over %s", (file) =>
 });
 
 describe("standaloneSchema", () => {
-  it("leaves data alone and treats missing and boolean schemas", () => {
+  it("leaves data alone and treats missing and boolean schemas", async () => {
     const document = {
       components: { schemas: { A: { type: "string", examples: [{ $ref: "#/components/schemas/B" }], enum: ["x"] }, B: true, C: false } },
       paths: {},
@@ -124,7 +126,7 @@ describe("schemaFor messages", () => {
   });
   const shape = schemaFor(spec, "#/components/schemas/Shape");
 
-  it("says what each kind of rule expects", () => {
+  it("says what each kind of rule expects", async () => {
     expect(issues(shape, { kind: "square", radius: 0, colour: "red", sides: 5, label: 4, extra: true })).toEqual([
       'extra: unexpected property "extra"',
       'kind: must be "circle"',
@@ -135,7 +137,7 @@ describe("schemaFor messages", () => {
     ]);
   });
 
-  it("reuses the compiled schema for the same spec", () => {
+  it("reuses the compiled schema for the same spec", async () => {
     expect(issues(shape, { kind: "circle" })).toBeUndefined();
     expect(issues(schemaFor(spec, "#/components/schemas/Shape"), { kind: "circle", radius: 2 })).toBeUndefined();
   });

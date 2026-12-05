@@ -20,8 +20,8 @@ const CASES = [
   { dir: "library", name: "library", file: "generate/library.yaml" },
 ] as const;
 
-const generate = (file: string, name: string): GeneratedFile[] =>
-  generateOpenapi(loadSpec(join(fixturesDir, file), { name, cwd: fixturesDir }), { root: fixturesDir });
+const generate = async (file: string, name: string): Promise<GeneratedFile[]> =>
+  generateOpenapi(await loadSpec(join(fixturesDir, file), { name, cwd: fixturesDir }), { root: fixturesDir });
 
 const byPath = (files: readonly GeneratedFile[], path: string): string => {
   const found = files.find((entry) => entry.path === path);
@@ -34,17 +34,18 @@ describe("generated files match the golden files", () => {
   for (const { dir, name, file } of CASES) {
     for (const path of ["index.ts", "schemas.ts", "spec.ts", "types.ts"]) {
       it(`${dir}/${path}`, async () => {
-        await expect(byPath(generate(file, name), path)).toMatchFileSnapshot(join(goldenDir, dir, `${path}.golden`));
+        await expect(byPath(await generate(file, name), path)).toMatchFileSnapshot(join(goldenDir, dir, `${path}.golden`));
       });
     }
   }
 });
 
-describe("what the types say", () => {
-  const types30 = byPath(generate("cafe-3.0.yaml", "cafe"), "types.ts");
-  const types31 = byPath(generate("cafe-3.1.yaml", "cafe"), "types.ts");
+const types30 = byPath(await generate("cafe-3.0.yaml", "cafe"), "types.ts");
+const types31 = byPath(await generate("cafe-3.1.yaml", "cafe"), "types.ts");
 
-  it("reads nullable the same way in 3.0 and 3.1", () => {
+describe("what the types say", () => {
+
+  it("reads nullable the same way in 3.0 and 3.1", async () => {
     for (const types of [types30, types31]) {
       expect(types).toContain("note?: string | null;");
       expect(types).toContain('size?: "small" | "large" | null;');
@@ -52,7 +53,7 @@ describe("what the types say", () => {
     }
   });
 
-  it("writes one type per union member, and follows a cycle by name", () => {
+  it("writes one type per union member, and follows a cycle by name", async () => {
     for (const types of [types30, types31]) {
       expect(types).toContain("export type Payment = CardPayment | VoucherPayment;");
       expect(types).toContain("contact?: EmailContact | PhoneContact;");
@@ -61,23 +62,23 @@ describe("what the types say", () => {
     }
   });
 
-  it("splits parameters by where they are", () => {
+  it("splits parameters by where they are", async () => {
     expect(types31).toMatch(/export type GetOrderPathParams = \{\n {2}orderId: string;\n\};/);
     expect(types31).toMatch(/export type GetOrderQueryParams = \{\n {2}expand\?: \("customer" \| "payment"\)\[\];\n\};/);
     expect(types31).toMatch(/export type GetOrderHeaderParams = \{[^}]*"x-request-id"\?: string;/);
   });
 
-  it("types a 3.1 tuple", () => {
+  it("types a 3.1 tuple", async () => {
     expect(types31).toContain("pickupWindow?: [string, string];");
   });
 
-  it("does not repeat a component under the operation's name", () => {
+  it("does not repeat a component under the operation's name", async () => {
     expect(types31.match(/export type CreateOrderRequest\b/g)).toHaveLength(1);
     expect(types31).not.toContain("CreateOrderRequest2");
   });
 
-  it("renames what would shadow the language or another type", () => {
-    const library = byPath(generate("generate/library.yaml", "library"), "types.ts");
+  it("renames what would shadow the language or another type", async () => {
+    const library = byPath(await generate("generate/library.yaml", "library"), "types.ts");
     expect(library).toContain("export type ErrorType = {");
     expect(library).toContain("export type RecordType = {");
     expect(library).toContain("export type TypesType =");
@@ -114,12 +115,12 @@ export { order, lost, payment, query, expanded, menu, schema, id };
 
 /** Compiles the generated code of every case together, with the package's own source standing in for `@autometa/openapi`. */
 describe("generated code", () => {
-  it("compiles in strict mode", () => {
+  it("compiles in strict mode", async () => {
     const dir = mkdtempSync(join(tmpdir(), "openapi-generated-"));
     try {
       const roots: string[] = [];
       for (const { dir: caseDir, name, file } of CASES) {
-        for (const entry of generate(file, name)) {
+        for (const entry of await generate(file, name)) {
           const path = join(dir, caseDir, entry.path);
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, entry.content);
@@ -136,8 +137,8 @@ describe("generated code", () => {
     }
   }, 60_000);
 
-  it("builds the same spec and working schemas when it runs", () => {
-    const loaded = loadSpec(join(fixturesDir, "cafe-3.1.yaml"), { name: "cafe", cwd: fixturesDir });
+  it("builds the same spec and working schemas when it runs", async () => {
+    const loaded = await loadSpec(join(fixturesDir, "cafe-3.1.yaml"), { name: "cafe", cwd: fixturesDir });
     const files = generateOpenapi(loaded, { root: fixturesDir });
     const modules: Record<string, Record<string, unknown>> = { "@autometa/openapi": { ...openapi } };
     const run = (path: string, id: string): Record<string, unknown> => {
