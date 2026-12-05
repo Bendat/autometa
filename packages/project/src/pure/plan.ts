@@ -216,6 +216,32 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return live.environments.find((entry) => entry.kind === "group" && entry.group === group)?.environment;
   };
 
+  /**
+   * The order in which the environment a feature on `node` runs in holds its definitions, from the live
+   * table. `undefined` when there is no live table, or the environment lists no definition the table can
+   * name, so a plan built from a partial table still has the folder stand-in to fall back on.
+   */
+  const orderCache = new Map<unknown, ReadonlyMap<StepId, number> | undefined>();
+  const environmentOrder = (node: NodeId): ReadonlyMap<StepId, number> | undefined => {
+    const environment = environmentFor(node);
+    if (!live || !environment) {
+      return undefined;
+    }
+    if (orderCache.has(environment)) {
+      return orderCache.get(environment);
+    }
+    const order = new Map<StepId, number>();
+    for (const object of environment.getPlan().stepsById?.values() ?? []) {
+      const id = live.idOf.get(object);
+      if (id !== undefined && !order.has(id)) {
+        order.set(id, order.size);
+      }
+    }
+    const result = order.size > 0 ? order : undefined;
+    orderCache.set(environment, result);
+    return result;
+  };
+
   const registryOf = (node: NodeId): ParameterTypeRegistry | undefined =>
     registryFrom(environmentFor(node)?.getPlan().parameterRegistry);
 
@@ -286,18 +312,25 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       const hidden = allSteps.filter((step) => !visible.ids.has(step.id) && hiddenMatching(step));
       result = hidden.length > 0 ? { status: "out-of-scope", candidates: hidden.map((step) => step.id) } : { status: "undefined" };
     } else if (model.scoping === "global") {
-      // Under `global` scoping nothing is ranked by specificity: a run offers the definitions of the
-      // feature's own environment in registration order and takes the first that matches, so a root
-      // definition registered before a group's wins when the group has no environment of its own. A
-      // definition of another environment never beats one of the feature's own, because each
-      // environment registers its own set. Without a live table the top-level folder stands in for
-      // the environment, which is how a project with a root and group environments is laid out.
+      // Under `global` scoping nothing is ranked by specificity: a run offers the feature's own
+      // environment's definitions in the order that environment holds them (its own before the ones it
+      // inherits) and takes the first that matches. With a live table that order is read from the
+      // environment itself. Without one, the top-level folder stands in for the environment and
+      // registration order for the order inside it, which is how a project with a root and group
+      // environments is laid out. A definition outside the environment is tried after its own.
+      const held = environmentOrder(node);
       const environmentOf = (id: NodeId): unknown => environmentFor(id) ?? id.split("/")[0];
       const featureEnvironment = environmentOf(node);
-      const own = (step: StepDef): boolean => environmentOf(step.node) === featureEnvironment;
+      const rank = (step: StepDef): readonly [number, number] => {
+        if (held) {
+          const index = held.get(step.id);
+          return index !== undefined ? [0, index] : [1, position.get(step.id) ?? 0];
+        }
+        return [environmentOf(step.node) === featureEnvironment ? 0 : 1, position.get(step.id) ?? 0];
+      };
       const ordered = found
-        .map((step) => ({ step, own: own(step) ? 0 : 1, at: position.get(step.id) ?? 0 }))
-        .sort((a, b) => a.own - b.own || a.at - b.at)
+        .map((step) => ({ step, key: rank(step) }))
+        .sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1])
         .map((entry) => entry.step);
       const [winner] = ordered as [StepDef, ...StepDef[]];
       const tied = ordered.filter((step) => step.node === winner.node);

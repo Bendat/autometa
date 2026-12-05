@@ -482,6 +482,63 @@ describe("planProject: global registration order", () => {
     expect(model.steps[bound?.step as string]?.node).toBe("shop");
   });
 
+  describe("with a live table", () => {
+    const overrideModel = (): ProjectModel =>
+      build(
+        [step("a user is signed in", "src/groups/shop/shop.ts"), step("a user is signed in", "src/groups/shop/cart/cart.ts")],
+        [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }],
+        { scoping: "global" }
+      );
+    const environmentHolding = (objects: readonly object[]): PlanLive["allEnvironments"][number] => ({
+      getPlan: () => ({
+        parameterRegistry: new ParameterTypeRegistry(),
+        stepsById: new Map(objects.map((object, index) => [`s${index}`, object] as const)),
+      }),
+    });
+    const liveHolding = (model: ProjectModel, held: (inherited: object, override: object) => readonly object[]): PlanLive => {
+      const [inherited, override] = [{}, {}];
+      const [first, second] = Object.values(model.steps);
+      const root = environmentHolding([]);
+      const shop = environmentHolding(held(inherited, override));
+      return {
+        environments: [
+          { environment: root, kind: "root" },
+          { environment: shop, kind: "group", group: "shop" },
+        ],
+        allEnvironments: [root, shop],
+        idOf: new Map<unknown, string>([
+          [inherited, first?.id as string],
+          [override, second?.id as string],
+        ]),
+        nodeOf: new Map(),
+      };
+    };
+
+    it("takes the order the feature's environment holds its definitions in, the group's own override first", () => {
+      const model = overrideModel();
+      // Both files sit under the shop group, so the folder stand-in cannot tell them apart and would take
+      // the one registered first. The environment holds the module's override before the one it inherits.
+      const folder = planProject(model).scenarios[0]?.steps[0];
+      expect(model.steps[folder?.step as string]?.node).toBe("shop");
+
+      const live = planProject(model, { live: liveHolding(model, (inherited, override) => [override, inherited]) });
+      const bound = live.scenarios[0]?.steps[0];
+      expect(model.steps[bound?.step as string]?.node).toBe("shop/cart");
+      expect(bound?.shadows).toHaveLength(1);
+      // The override runs; only the definition it shadows is unused, not the override.
+      expect(live.unused.map((id) => model.steps[id]?.node)).toEqual(["shop"]);
+    });
+
+    it("follows the live order the other way too, and falls back to the folder when the environment lists nothing", () => {
+      const model = overrideModel();
+      const inheritedFirst = planProject(model, { live: liveHolding(model, (inherited, override) => [inherited, override]) });
+      expect(model.steps[inheritedFirst.scenarios[0]?.steps[0]?.step as string]?.node).toBe("shop");
+
+      const nothing = planProject(model, { live: liveHolding(model, () => []) });
+      expect(model.steps[nothing.scenarios[0]?.steps[0]?.step as string]?.node).toBe("shop");
+    });
+  });
+
   it("keeps a group's own environment ahead of one registered earlier elsewhere", () => {
     const model = build(twins(), [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }], { scoping: "global" });
     const registry = new ParameterTypeRegistry();
