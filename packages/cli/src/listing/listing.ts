@@ -102,6 +102,12 @@ export interface BuildListingOptions {
  */
 export const escapeGlob = (path: string): string => path.replace(/[*?[\]{}()]/gu, "[$&]");
 
+/**
+ * A feature path as a `run` argument: glob-escaped, and with `./` in front when it starts with `-`, so
+ * the command-line parser reads `./-smoke.feature` as a file, not as an unknown option.
+ */
+export const featureArgument = (path: string): string => escapeGlob(path.startsWith("-") ? `./${path}` : path);
+
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const SAFE_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/u;
@@ -210,7 +216,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
               return [];
             }
             const path = (options.featurePath ?? ((uri: string) => uri))(feature.uri);
-            const pattern = escapeGlob(path);
+            const pattern = featureArgument(path);
             const args = [...base, pattern];
             return [{ path, node: feature.node, scenarios: count, weight, pattern, args, command: commandFor(args) }];
           })

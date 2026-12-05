@@ -10,6 +10,7 @@ import {
   shellQuote,
   splitIntoShards,
   escapeGlob,
+  featureArgument,
   type ListedFeature,
 } from "./listing";
 
@@ -439,6 +440,12 @@ describe("feature paths with glob characters", () => {
     expect(listed.features?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
     expect(listed.shards?.[0]?.features).toEqual(["src/api/countries/case[1] (new).feature"]);
     expect(listed.shards?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
+  });
+
+  it("puts ./ in front of a path that starts with a dash, so it is not read as an option", () => {
+    expect(featureArgument("-smoke.feature")).toBe("./-smoke.feature");
+    expect(featureArgument("-case[1].feature")).toBe("./-case[[]1[]].feature");
+    expect(featureArgument("features/-smoke.feature")).toBe("features/-smoke.feature");
   });
 
   it("matches only that file when `autometa run` expands the pattern", async () => {
