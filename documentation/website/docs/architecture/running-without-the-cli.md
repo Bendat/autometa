@@ -236,8 +236,9 @@ The conformance kit (`@autometa/project/testing`) holds ten small projects: conf
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
 | `scope/single-environment` | known | pass | pass | pass |
 | `hooks/order` | known | pass | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
 
-`known` in the legacy column is a case the old transform gets wrong: it never imports `roots.support`, it runs a group's feature in the only environment whatever its node, and it runs hooks in the order the files registered them. The new modes pass all ten.
+`known` in the legacy column is a case the old transform gets wrong: it never imports `roots.support`, it runs a group's feature in the only environment whatever its node, and it runs hooks in the order the files registered them. The new modes pass all eleven.
 
 ## Jest
 
@@ -294,8 +295,9 @@ A test in `packages/jest-transformer` writes each conformance project to disk an
 | `scope/equal-rank-tie` | known | pass | pass | pass |
 | `scope/single-environment` | known | pass | pass | pass |
 | `hooks/order` | known | pass | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
 
-`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `hooks/order`, `single-environment` and `support-root` are known in the legacy column too: legacy runs hooks in file order, uses the only environment for any group, and never loads support roots. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
+`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `hooks/order`, `single-environment` and `support-root` are known in the legacy column too: legacy runs hooks in file order, uses the only environment for any group, and never loads support roots. `hooks/teardown-unwinds-setup` passes in the legacy column too: it needs only the reversed teardown, which every path shares. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
 
 ## Playwright
 
@@ -346,6 +348,7 @@ A test in `packages/playwright-loader` writes each conformance project to disk a
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
 | `scope/single-environment` | known | pass | pass | pass |
 | `hooks/order` | known | pass | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
 
 `known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `hooks/order`, `single-environment` and `support-root` are known in the legacy column too, for the same reasons as under Jest. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
 
@@ -420,6 +423,7 @@ The one exception is a `builder.sourcemap` other than `inline`: every step would
   This is why `examples/modules-optional-roots` registers on its group. Without scoping the single environment still serves every node.
 - **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
 - **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
+- **A group's feature with no steps environment ([AM2112](../reference/error-codes.md#am2112)) fails that feature and the run goes on**, as under Vitest, Jest and Playwright. The earlier runtime stopped the whole run; the console report names the feature as a failed entry titled by its uri, and the exit code is 1.
 - **A feature that cannot be placed** still stops the whole run before any scenario, with `AM2108` and exit code 2. The adapters fail only that feature and run the rest, so the conformance kit lists `scope/hoisted-directory` as a known case for this host.
 - **A project with features and no step files** still runs and reports each step as undefined.
 
@@ -446,8 +450,9 @@ A test in `packages/cli` writes each conformance project to disk and runs the bu
 | `scope/scoped-groups` | pass | pass | pass |
 | `scope/global-groups` | pass | pass | pass |
 | `scope/hoisted-directory` | known | known | known |
-| `scope/single-environment` | known | known | known |
+| `scope/single-environment` | known | pass | pass |
 | `scope/equal-rank-tie` | pass | pass | pass |
 | `hooks/order` | known | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass |
 
-`known` is a feature that cannot run: an unplaceable feature (`scope/hoisted-directory`) or a group with no environment (`scope/single-environment`). The run stops before any scenario instead of failing one feature, in the earlier code and in the new. `hooks/order` is known in the legacy column only: the earlier runtime runs hooks in the order the files registered them, where the project model runs the root's, then the group's, then the module's. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.
+`known` is a feature that cannot run. In `scope/hoisted-directory` it is an unplaceable feature: the run stops before any scenario instead of failing one feature, in the earlier code and in the new. In `scope/single-environment` it is the legacy column only: the earlier runtime stops the whole run when a group has no steps environment, where the project model fails that group's feature and runs the rest. `hooks/order` is known in the legacy column only: the earlier runtime runs hooks in the order the files registered them, where the project model runs the root's, then the group's, then the module's, and unwinds them in teardown. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.

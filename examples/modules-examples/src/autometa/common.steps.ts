@@ -15,7 +15,8 @@ import { recordLifecycle } from "./lifecycle";
 const { Given, Then, BeforeScenario, AfterScenario, ensure } = baseRunner.steps();
 
 // Runs once per scenario in every group. With the default `order` (5), an
-// inherited hook runs before a group hook of the same type and order.
+// inherited `BeforeScenario` hook runs before a group hook of the same order, and
+// the inherited `AfterScenario` runs after it (teardown unwinds setup).
 BeforeScenario("record root setup", (context) => {
   recordLifecycle(context, "root:before");
 });
