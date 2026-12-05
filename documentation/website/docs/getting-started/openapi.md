@@ -293,23 +293,39 @@ Each code has a section in the [error codes](../reference/error-codes.md#am44xx-
 
 A loaded spec knows its operations at run time, but TypeScript does not: `spec.operation("getOrder")` is an `unknown` shape to the editor. Generating code from the spec fixes that. You get a type for every schema and for each operation's parameters, bodies and responses, and a schema for each body that checks real values. You commit the files, so a reviewer sees what a spec change did to them, and the compiler points at every place your code no longer fits.
 
-The generator is `@autometa/openapi/generate`. It is its own entry point, so a project that only reads specs does not load it. This script generates the code for the spec above:
+The generator is part of `@autometa/openapi`, and the command is part of `@autometa/cli`. Install both, then tell the config where the spec is:
 
-```ts title="generate-openapi.ts"
-import { loadSpec } from "@autometa/openapi";
-import { generateOpenapi, writeGenerated } from "@autometa/openapi/generate";
+```bash
+pnpm add -D @autometa/cli @autometa/openapi
+```
 
-const spec = loadSpec("specs/cafe.yaml");
-const { written } = writeGenerated(generateOpenapi(spec), "src/generated/openapi/cafe");
-console.log(written.join("\n"));
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    openapi: {
+      specs: {
+        cafe: { source: "specs/cafe.yaml" },
+      },
+    },
+  },
+});
+```
+
+The key under `specs` is the spec's name. The code goes into a folder of that name, under `src/generated/openapi`. Run the command:
+
+```bash
+pnpm exec autometa generate openapi
 ```
 
 ```text
-index.ts
-schemas.ts
-spec.ts
-types.ts
+cafe: specs/cafe.yaml -> src/generated/openapi/cafe: 4 written
 ```
+
+Run it again and it changes nothing (`4 unchanged`). Give spec names to generate only those (`autometa generate openapi cafe`).
 
 `types.ts` holds the types. Each component schema becomes a type named after it, with `nullable` read as `| null`, `oneOf` as a union and a `$ref` cycle as a plain reference to the type itself:
 
@@ -369,6 +385,24 @@ export const describeOrder = (order: GetOrderResponse): string => `${order.id} i
 
 Change `kind: "card"` to `kind: "cash"` and the file no longer compiles, because the spec says a payment is a card or a voucher.
 
+### Import the generated code by name
+
+A path alias keeps the long folder out of every import. In `tsconfig.json`:
+
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "paths": { "#openapi/*": ["./src/generated/openapi/*"] }
+  }
+}
+```
+
+```ts
+import type { Order } from "#openapi/cafe";
+```
+
+The alias is for the compiler. Vitest, Jest and Playwright resolve imports from their own configuration, so give the runner you use the same alias (for Vitest, `resolve.alias`). Autometa does not add one for you yet.
+
 ### Check a value against the spec
 
 `schemas.ts` has a schema for each component, request body and response. It checks with the spec's own JSON Schema, and it is a [Standard Schema](https://standardschema.dev), so you need no schema library:
@@ -395,20 +429,17 @@ lines.0.quantity: expected integer, got string
 
 ### Keep it in step with the spec
 
-Generated code goes stale when the spec changes, so check it in CI. `checkGenerated` compares without writing, and `driftDiagnostics` turns the difference into findings:
+Generated code goes stale when the spec changes, so check it in CI. `--check` writes nothing; it compares, and exits with 1 when a file differs:
 
-```ts title="check-openapi.ts"
-import { formatDiagnostic, loadSpec } from "@autometa/openapi";
-import { checkGenerated, driftDiagnostics, generateOpenapi } from "@autometa/openapi/generate";
-
-const dir = "src/generated/openapi/cafe";
-const drift = checkGenerated(generateOpenapi(loadSpec("specs/cafe.yaml")), dir);
-
-for (const finding of driftDiagnostics(drift, dir)) console.error(formatDiagnostic(finding));
-process.exitCode = drift.clean ? 0 : 1;
+```bash
+pnpm exec autometa generate openapi --check
 ```
 
-After `priceCents` is renamed to `price` in the spec and nothing is regenerated, it prints this and exits with 1. Every generated file carries the spec's hash in its header, so every file is reported:
+```text
+cafe: src/generated/openapi/cafe is up to date
+```
+
+After `priceCents` is renamed to `price` in the spec and nothing is regenerated, it prints this on stderr and exits with 1. Every generated file carries the spec's hash in its header, so every file is reported:
 
 ```text
 AM4410 src/generated/openapi/cafe/index.ts This generated file is out of date with the spec. Run "pnpm exec autometa generate openapi" to update it.
@@ -417,8 +448,14 @@ AM4410 src/generated/openapi/cafe/spec.ts This generated file is out of date wit
 AM4410 src/generated/openapi/cafe/types.ts This generated file is out of date with the spec. Run "pnpm exec autometa generate openapi" to update it.
 ```
 
-Regenerating only ever writes files that start with `// @generated by autometa`, so your own files can sit in the same folder.
+In a GitHub Actions workflow it is one step:
+
+```yaml
+- run: pnpm exec autometa generate openapi --check
+```
+
+Regenerating only ever writes files that start with `// @generated by autometa`, so your own files can sit in the same folder. To use a different spec file per environment, or to load a spec your team does not own, see [`openapi` in the configuration reference](../reference/configuration.md#openapi-specs).
 
 ## Next
 
-The `autometa generate openapi` command, its `--check` flag and the `openapi` section of the config come next, as the last part of this feature, so the scripts above become one command. What is not read yet: Swagger 2.0 and OpenAPI 3.2 documents, and specs fetched from a URL. What is not generated yet: the `operations.ts` classes that tie an operation to the HTTP client.
+What is not read yet: Swagger 2.0 and OpenAPI 3.2 documents, and specs fetched from a URL. What is not generated yet: the `operations.ts` classes that tie an operation to the HTTP client, which wait for the client's operation support.

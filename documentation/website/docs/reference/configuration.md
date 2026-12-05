@@ -35,6 +35,10 @@ export default defineConfig({
 		reporting?: {
 			hierarchical?: { bufferOutput?: boolean };
 		};
+		// OpenAPI specs to generate typed code from (`autometa generate openapi`)
+		openapi?: {
+			specs?: Record<string, { source: string; validate?: "error" | "warn" }>;
+		};
 	},
 	environments?: { /* override blocks */ },
 });
@@ -61,6 +65,8 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
 | `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
+| `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
+| `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
 
 ## Root load order (CLI)
 
@@ -106,6 +112,42 @@ AM1004 warning: Unknown config key "default.experimental" is ignored.
 ```
 
 Keys under `roots` are open-ended and never reported. The keys the check accepts at each level are the ones in the [field reference](#field-reference). The check runs in the CLI; the Vitest, Jest and Playwright integrations do not report unknown keys. See [Unknown config keys](./cli.md#unknown-config-keys-am1004) for more output samples.
+
+## OpenAPI specs
+
+`openapi.specs` lists the OpenAPI specs a project works with, by name. [`autometa generate openapi`](./cli.md#autometa-generate-openapi) reads it and writes typed code for each spec into `src/generated/openapi/<name>/`. The [guide](../getting-started/openapi.md) walks through it.
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    openapi: {
+      specs: {
+        "admin-api": { source: "specs/admin-api.yaml" },
+        "vendor-api": { source: "specs/vendor-api.json", validate: "warn" },
+      },
+    },
+  },
+  environments: {
+    staging: {
+      openapi: { specs: { "admin-api": { source: "specs/admin-api.staging.yaml" } } },
+    },
+  },
+});
+```
+
+| Field | Meaning |
+| --- | --- |
+| `specs.<name>` | The name of the spec. It is the folder the code goes into and the start of the names in it (`adminApiSpec`), so it may use letters, digits, `.`, `_` and `-`, and starts with a letter or digit. Anything else fails config validation. |
+| `source` | The spec file, YAML or JSON, relative to the folder the config is in. It may be outside the project (`../public-api/openapi.yaml`). A local `$ref` to other files is followed. A URL is not supported yet. |
+| `validate` | `"error"` (the default) stops at a spec that breaks the OpenAPI schema. `"warn"` reports the same findings as warnings and goes on, for a spec your team does not own. A file that cannot be read or parsed, or a version Autometa does not read, still stops. |
+
+**Environments merge by spec name.** A profile can change one spec's `source` or `validate` and leave everything else as it is. `staging` above points `admin-api` at another file; `vendor-api` is untouched, and so is any `validate` the default set for `admin-api`. A profile that adds a spec the default does not have must give its `source`, or resolving the config fails with `openapi.specs.<name> has no "source"`.
+
+A misspelt key (`openapi.specs.cafe.sourc`) is reported like any [unknown key](#unknown-keys).
 
 ## Multiple runner targets
 

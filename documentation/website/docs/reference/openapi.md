@@ -192,6 +192,33 @@ Descriptions become comments, and `deprecated: true` becomes `@deprecated`. `rea
 
 **Not generated yet.** The generated `operations.ts` (one class per tag, with `.route().operation().returns()` chains) waits for the HTTP client's operation support. Nothing here depends on it, and nothing generated today has to change when it arrives.
 
+### Running it from code
+
+`runGenerateOpenapi` in `@autometa/openapi/runner` does what [`autometa generate openapi`](./cli.md#autometa-generate-openapi) does, without the config or the command line. It takes the project root and the `openapi.specs` section as plain values:
+
+```ts
+import { formatRunDiagnostics, runGenerateOpenapi } from "@autometa/openapi/runner";
+
+const result = runGenerateOpenapi({
+  root: process.cwd(),
+  specs: { cafe: { source: "specs/cafe.yaml" } },
+  check: true, // omit to write the files
+});
+
+console.log(result.lines.join("\n"));                              // cafe: src/generated/openapi/cafe is up to date
+console.error(formatRunDiagnostics(result, process.cwd()).join("\n")); // warnings, and the AM4410 findings
+process.exitCode = result.exitCode;                                // 0, or 1 when --check found drift
+```
+
+| Option | Meaning |
+| --- | --- |
+| `root` | The project root. Sources and `src/generated/openapi/<name>` are relative to it. |
+| `specs` | The `openapi.specs` section: `{ [name]: { source, validate? } }`. |
+| `only` | Only these names. An unknown one throws [`AM4411`](./error-codes.md#am4411), as does an empty `specs`. |
+| `check` | Compare, write nothing. |
+
+The result has `exitCode`, `reports` (one per spec: `name`, `source`, `dir`, `written`, `unchanged`, `removed`, and `drift` when checking), `warnings`, `findings` and `lines`. A spec that cannot be loaded throws a `SpecError`, as `loadSpec` does.
+
 ## When loading fails
 
 `loadSpec` throws a `SpecError` with every problem found, not only the first:
@@ -217,7 +244,7 @@ The message lists the problems in file order, with paths relative to `cwd`:
   AM4405 specs/cafe.yaml:14:17 Cannot resolve "$ref: #/components/schemas/Order": nothing is there.
 ```
 
-`formatDiagnostic(diagnostic, { cwd })` prints one finding the same way. The codes are in the [error codes](./error-codes.md#am44xx-openapi-specs): `AM4401` file unreadable, `AM4402` not YAML or JSON, `AM4403` unsupported version, `AM4404` breaks the OpenAPI schema, `AM4405` unresolved `$ref`, `AM4406` remote `$ref`, `AM4407` duplicate `operationId`, `AM4408` derived `operationId` (a warning), `AM4409` path template and parameters disagree, `AM4410` generated files out of date, `AM4413` unsupported JSON Schema dialect, `AM4414` unknown `operationId`.
+`formatDiagnostic(diagnostic, { cwd })` prints one finding the same way. The codes are in the [error codes](./error-codes.md#am44xx-openapi-specs): `AM4401` file unreadable, `AM4402` not YAML or JSON, `AM4403` unsupported version, `AM4404` breaks the OpenAPI schema, `AM4405` unresolved `$ref`, `AM4406` remote `$ref`, `AM4407` duplicate `operationId`, `AM4408` derived `operationId` (a warning), `AM4409` path template and parameters disagree, `AM4410` generated files out of date, `AM4411` no spec to generate, `AM4413` unsupported JSON Schema dialect, `AM4414` unknown `operationId`.
 
 **What is and is not checked.** OpenAPI 3.0 schemas are checked in full, because the 3.0 schema describes them. In 3.1 the Schema Object is a JSON Schema, and the OpenAPI schema checks only that it is an object or a boolean, so a typo inside a 3.1 schema (`type: strng`) is not found at load time.
 
@@ -228,8 +255,10 @@ The message lists the problems in file order, with paths relative to `cwd`:
 | `loadSpec`, `LoadSpecOptions` | function, options |
 | `createSpec`, `CreateSpecInput`, `SpecHandle` | function, types |
 | `SpecError`, `isSpecError`, `SpecDiagnostic`, `SpecDiagnosticCode`, `formatDiagnostic`, `SPEC_ERROR_EXIT_CODE` | errors |
-| `AM4401` to `AM4410`, `AM4413`, `AM4414` | the codes as constants |
+| `AM4401` to `AM4411`, `AM4413`, `AM4414` | the codes as constants |
 | `schemaFor`, `standaloneSchema`, `OpenApiSchema`, `StandardSchemaV1`, `StandardJSONSchemaV1`, `StandardIssue`, `StandardResult`, `JsonSchemaOptions`, `JsonSchemaTarget`, `PathSegment`, `SchemaSource` | schemas |
 | `deriveOperationId` | the rule for a missing `operationId` |
 | `SpecModel`, `SpecOperation`, `SpecParameter`, `SpecRequestBody`, `SpecResponse`, `SpecContent`, `SchemaRef`, `SpecComponentSchema`, `SpecInfo`, `SpecServer`, `SpecLocation`, `ParameterLocation` | model types |
 | `JsonObject`, `JsonSchema`, `JsonValue`, `OpenApiDocument` | JSON types |
+
+`@autometa/openapi/generate` exports `generateOpenapi`, `writeGenerated`, `checkGenerated`, `driftDiagnostics`, `GENERATED_MARKER` and their option and result types. `@autometa/openapi/runner` exports `runGenerateOpenapi`, `formatRunDiagnostics`, `GENERATED_ROOT` and the types of its options and result.
