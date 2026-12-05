@@ -508,11 +508,11 @@ env:
   AUTOMETA_ENVIRONMENT: ci
 ```
 
-#### `AUTOMETA_MANIFEST`, `AUTOMETA_VITEST_LEGACY` and `AUTOMETA_JEST_LEGACY`
+#### `AUTOMETA_MANIFEST` and the `*_LEGACY` variables
 
-`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. The Vitest plugin and the Jest transformer honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
+`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. The Vitest plugin, the Jest transformer and the Playwright loader honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
-`AUTOMETA_VITEST_LEGACY=1` makes the Vitest plugin use the transform it shipped before the manifest. It exists for one minor release; the `legacy` option of `autometa()` does the same and wins over the variable. `AUTOMETA_JEST_LEGACY=1` does the same for the Jest transformer, and the transformer's `legacy` option wins over it (see [Jest](../architecture/running-without-the-cli.md#jest)).
+`AUTOMETA_VITEST_LEGACY=1` makes the Vitest plugin use the transform it shipped before the manifest. It exists for one minor release; the `legacy` option of `autometa()` does the same and wins over the variable. `AUTOMETA_JEST_LEGACY=1` does the same for the Jest transformer, and the transformer's `legacy` option wins over it (see [Jest](../architecture/running-without-the-cli.md#jest)). `AUTOMETA_PLAYWRIGHT_LEGACY=1` does the same for the Playwright loader, which has no options to carry the choice (see [Playwright](../architecture/running-without-the-cli.md#playwright)).
 
 #### Precedence
 

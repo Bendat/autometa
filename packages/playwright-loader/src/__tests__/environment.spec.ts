@@ -8,7 +8,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "env-prof
 const FEATURE = "Feature: Env\n  Scenario: S\n    Given a step\n";
 
 const bridge = () =>
-  generateBridgeCode(join(root, "features", "env.feature"), FEATURE, root);
+  // The legacy bridge reads the config itself; the manifest path is covered by differential.spec.ts.
+  generateBridgeCode(join(root, "features", "env.feature"), FEATURE, root, { legacy: true });
 
 describe("playwright bridge environment selection", () => {
   const saved = process.env.AUTOMETA_ENVIRONMENT;
