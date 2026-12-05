@@ -69,9 +69,10 @@ export interface HTTPPlugin {
    * Called once when the call is over, after the last attempt: with the response, or with the error
    * (and the response too, when one arrived before the failure). Unlike `onResponse` and `onError`,
    * it does not fire for an attempt that is about to be retried, and it fires when a later plugin's
-   * `onResponse` throws, so it is the place to record a call as a whole. It also fires when a retry
-   * cannot start (the caller cancelled during the backoff, a header factory failed), with the
-   * attempts actually sent.
+   * `onResponse` throws, so it is the place to record a call as a whole. However the call ends, it
+   * fires once for a call whose request plugins started: also when a retry cannot start (the caller
+   * cancelled during the backoff, a header factory or a `delay` or `retryOn` callback failed), with
+   * the attempts actually sent and the last response that arrived.
    */
   onSettled?(context: HTTPSettledContext): Promise<void> | void;
 }

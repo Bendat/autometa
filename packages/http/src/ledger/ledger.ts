@@ -59,7 +59,7 @@ export function ledgerPlugin(): HTTPPlugin {
     // The call as a whole, once: after the last attempt, with the response that arrived (if one
     // did) and the number of attempts. `onResponse` and `onError` also fire for attempts that are
     // then retried, or before a later plugin throws, so they cannot say when the call is over.
-    async onSettled({ request, exchange, response, error }: HTTPSettledContext) {
+    async onSettled({ request, options, exchange, response, error }: HTTPSettledContext) {
       const startedAt = started.get(exchange.key);
       if (startedAt === undefined) {
         return;
@@ -82,7 +82,7 @@ export function ledgerPlugin(): HTTPPlugin {
         // From the request as it was sent: the names are read now, after every `onSend` hook has run.
         params: {
           query: namesOf(Object.keys(request.params)),
-          header: namesOf(Object.keys(request.headers).map((name) => name.toLowerCase())),
+          header: headerNames(request.headers, options.headers),
         },
         ...(context.step
           ? { step: { id: context.step.id, keyword: context.step.keyword.trim(), text: context.step.text } }
@@ -98,6 +98,26 @@ export function ledgerPlugin(): HTTPPlugin {
       await attachToCurrent(body, mediaType);
     },
   };
+}
+
+/**
+ * The header names a request carried: its own headers, then the per-call `headers` option, which the
+ * built-in transports merge over them (a `null` or `undefined` value removes a header). Headers a
+ * transport adds on its own, such as `content-type` for a JSON body, are not part of the request
+ * and are not listed.
+ */
+function headerNames(headers: Record<string, string>, override: unknown): string[] {
+  const names = new Set(Object.keys(headers));
+  if (override !== null && typeof override === "object") {
+    for (const [name, value] of Object.entries(override as Record<string, unknown>)) {
+      if (value === undefined || value === null) {
+        names.delete(name);
+      } else {
+        names.add(name);
+      }
+    }
+  }
+  return namesOf([...names].map((name) => name.toLowerCase()));
 }
 
 /** Sorted and without repeats, so a record does not depend on the order things were added. */

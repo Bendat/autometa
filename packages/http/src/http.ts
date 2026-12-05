@@ -27,6 +27,21 @@ import type {
   StatusCode,
 } from "./types";
 
+/** What `dispatch` knows about a call across its attempts, to tell plugins when it is over. */
+interface CallState {
+  /** Opaque and the same for every attempt of the call. */
+  readonly key: object;
+  /** Requests whose plugins have started: the attempts the call made. */
+  attempt: number;
+  /** The most recent attempt, and the response it got, when one arrived. */
+  last?: {
+    request: HTTPRequest<unknown>;
+    options: HTTPAdditionalOptions<unknown>;
+    response?: HTTPResponse<unknown>;
+  };
+  settled: boolean;
+}
+
 export class HTTPError extends AutomationError {
   readonly request: HTTPRequest<unknown>;
   readonly response: HTTPResponse<unknown> | undefined;
@@ -745,6 +760,33 @@ export class HTTP {
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
   ) {
+    const call: CallState = { key: {}, attempt: 0, settled: false };
+    try {
+      return await this.dispatchAttempts<TResponse>(method, options, call);
+    } catch (error) {
+      // However the call ended (a plugin threw, a retry callback rejected, the caller cancelled
+      // during the backoff, a header factory failed on a retry), plugins that saw it start hear that
+      // it is over, with the attempts actually sent and the last response that arrived.
+      const { last } = call;
+      if (last && !call.settled) {
+        call.settled = true;
+        await this.runSettledPlugins({
+          request: last.request,
+          options: last.options,
+          exchange: { key: call.key, attempt: call.attempt },
+          error,
+          ...(last.response ? { response: last.response } : {}),
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async dispatchAttempts<TResponse>(
+    method: HTTPMethod,
+    options: HTTPAdditionalOptions<unknown> | undefined,
+    call: CallState
+  ) {
     const baseBuilder = this.builder.clone().method(method);
     const meta = this.meta.derive().build();
     const baseOptions = mergeOptions(meta.options, options);
@@ -753,35 +795,13 @@ export class HTTP {
     }
     const retryPolicy = meta.retry;
     const maxRetries = retryPolicy?.attempts ?? 0;
-    // One key for the whole call, so a plugin can tell the attempts of one call from two calls.
-    const exchangeKey = {};
-    // The attempt that just failed and will be followed by another, so that a call which cannot
-    // start its retry (cancelled during the backoff, a header factory that fails) still settles.
-    let previous:
-      | { request: HTTPRequest<unknown>; options: HTTPAdditionalOptions<unknown>; response?: HTTPResponse<unknown> }
-      | undefined;
 
     for (let retriesUsed = 0; ; ) {
-      const exchange = { key: exchangeKey, attempt: retriesUsed + 1 };
-      const abandon = async (error: unknown) => {
-        if (previous) {
-          await this.runSettledPlugins({
-            request: previous.request,
-            options: previous.options,
-            // Requests actually sent: the retry that could not start is not one of them.
-            exchange: { key: exchangeKey, attempt: retriesUsed },
-            error,
-            ...(previous.response ? { response: previous.response } : {}),
-          });
-        }
-      };
+      // `call.key` is the same for every attempt, so a plugin can tell the attempts of one call
+      // from two calls.
+      const exchange = { key: call.key, attempt: retriesUsed + 1 };
       const attemptBuilder = baseBuilder.clone();
-      try {
-        await attemptBuilder.resolveDynamicHeaders();
-      } catch (error) {
-        await abandon(error);
-        throw error;
-      }
+      await attemptBuilder.resolveDynamicHeaders();
       const request = attemptBuilder.build();
       request.method = method;
 
@@ -825,9 +845,7 @@ export class HTTP {
       const activeSignal = attemptOptions.signal;
       if (activeSignal?.aborted) {
         const reason = (activeSignal.reason as unknown) ?? createAbortError();
-        const aborted = new HTTPTransportError(request, reason);
-        await abandon(aborted);
-        throw aborted;
+        throw new HTTPTransportError(request, reason);
       }
 
       const requestContext: HTTPRequestContext = {
@@ -835,6 +853,9 @@ export class HTTP {
         options: attemptOptions,
         exchange,
       };
+
+      call.attempt = exchange.attempt;
+      call.last = { request, options: attemptOptions };
 
       let response: HTTPResponse<unknown> | undefined;
       let settledResponse: HTTPResponse<TResponse>;
@@ -849,6 +870,7 @@ export class HTTP {
           });
 
         response = this.buildResponse(raw, request);
+        call.last.response = response;
         const isStreaming = meta.streamResponse;
         if (!isStreaming) {
           response.data = transformResponse(meta.allowPlainText, response.data);
@@ -894,28 +916,16 @@ export class HTTP {
           ));
 
         if (!canRetry) {
-          try {
-            await this.runErrorPlugins({
-              request,
-              options: attemptOptions,
-              error: normalized,
-              exchange,
-            });
-          } finally {
-            await this.runSettledPlugins({
-              request,
-              options: attemptOptions,
-              error: normalized,
-              exchange,
-              // The response that arrived before processing failed, when one did.
-              ...(response ? { response } : {}),
-            });
-          }
+          await this.runErrorPlugins({
+            request,
+            options: attemptOptions,
+            error: normalized,
+            exchange,
+          });
           throw normalized;
         }
 
         retriesUsed += 1;
-        previous = { request, options: attemptOptions, ...(response ? { response } : {}) };
         await this.delayRetry(retryAttempt, policy);
         continue;
       } finally {
@@ -927,6 +937,7 @@ export class HTTP {
 
       // Reached only when the attempt succeeded. Outside the `try`, so a plugin that throws from
       // `onSettled` fails the call instead of being mistaken for a failed attempt and retried.
+      call.settled = true;
       await this.runSettledPlugins({
         request,
         options: attemptOptions,

@@ -191,6 +191,17 @@ describe("the ledger plugin, in a run", () => {
     expect(attached[0]?.body).not.toContain("signature-value");
   });
 
+  it("lists the headers of the per-call headers option, which the transports merge over the request's own", async () => {
+    const http = clientOf([{ status: 200 }]).header("X-Removed", "old").header("Accept", "application/json");
+
+    await inStep(PICKLE, STEP, () =>
+      http.route("orders").post({ headers: { "X-Removed": null, "X-Added": "new-value-5521" } })
+    );
+
+    expect(recordsAttached()[0]?.params.header).toEqual(["accept", "x-added"]);
+    expect(attached[0]?.body).not.toContain("new-value");
+  });
+
   it("settles a call that is cancelled while it waits to retry, with the attempts actually sent", async () => {
     const controller = new AbortController();
     const http = clientOf([new Error("reset")])
@@ -213,6 +224,28 @@ describe("the ledger plugin, in a run", () => {
     expect(records[0]).toMatchObject({ method: "GET", attempts: 1, error: { type: "HTTPTransportError" } });
     expect(records[0]?.status).toBeUndefined();
     assertValidRecord(HTTP_EXCHANGE_SCHEMA, records[0]);
+  });
+
+  it("settles a call when a retry callback rejects: the delay, or retryOn", async () => {
+    const delayRejects = clientOf([new Error("reset")]).retry({
+      attempts: 2,
+      delay: () => Promise.reject(new Error("delay failed")),
+    });
+    const retryOnThrows = clientOf([new Error("reset")]).retry({
+      attempts: 2,
+      delay: () => 0,
+      retryOn: () => {
+        throw new Error("retryOn failed");
+      },
+    });
+
+    await expect(inStep(PICKLE, STEP, () => delayRejects.route("a").get())).rejects.toThrow("delay failed");
+    await expect(inStep(PICKLE, STEP, () => retryOnThrows.route("b").get())).rejects.toThrow("retryOn failed");
+
+    expect(recordsAttached()).toEqual([
+      expect.objectContaining({ attempts: 1, error: { type: "Error" } }),
+      expect.objectContaining({ attempts: 1, error: { type: "Error" } }),
+    ]);
   });
 
   it("settles a call whose retry cannot start because a header factory fails", async () => {

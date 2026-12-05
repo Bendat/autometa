@@ -509,7 +509,7 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `status` | The final response's status. Absent when the call ended without a response (a refused connection, a timeout). |
 | `durationMs` | From the first attempt's start to the final outcome, so retry waits are included. |
 | `attempts` | How many requests the call sent. A retry is another attempt of the same record, never a second record. |
-| `params` | The **names** of the query parameters and headers the request carried when it was sent (after `onSend` hooks), sorted; header names are lower case. |
+| `params` | The **names** of the query parameters and headers the request carried when it was sent (after `onSend` hooks, with the per-call `headers` option merged in), sorted; header names are lower case. A header a transport adds on its own, such as `content-type` for a JSON body, is not listed. |
 | `step` | The step's `id`, `keyword` (`When`, `And`, without trailing space) and `text`. Absent in a hook. |
 | `scenario` | The scenario run's id (the executor's pickle id). To find the scenario in the stream, follow the attachment's `testStepId`, not this field. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
@@ -563,7 +563,7 @@ for (const { record } of recordsOf(envelopes, HTTP_EXCHANGE_MEDIA_TYPE)) {
 }
 ```
 
-**Writing your own plugin that spans retries.** `onRequest`, `onResponse` and `onError` fire for every attempt, so they cannot say when a call is over: a response can still be followed by a retry (a later plugin throws and `retryOn` allows it). Plugin callbacks therefore receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number, and a plugin can add `onSettled`, which fires once when the call is over, with the response (also when the call failed after a response arrived: a 5xx with `throwOnServerError`, a body that failed schema validation, an `onReceive` hook that threw) or the error. It also fires when a retry cannot start (the caller cancelled during the backoff, a header factory failed), with the attempts actually sent. The ledger records in `onSettled`:
+**Writing your own plugin that spans retries.** `onRequest`, `onResponse` and `onError` fire for every attempt, so they cannot say when a call is over: a response can still be followed by a retry (a later plugin throws and `retryOn` allows it). Plugin callbacks therefore receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number, and a plugin can add `onSettled`, which fires once when the call is over, with the response (also when the call failed after a response arrived: a 5xx with `throwOnServerError`, a body that failed schema validation, an `onReceive` hook that threw) or the error. It fires however the call ends, also when a retry cannot start (the caller cancelled during the backoff, a header factory or a `delay` or `retryOn` callback failed), with the attempts actually sent. The ledger records in `onSettled`:
 
 ```ts
 const timings = new WeakMap<object, number>();
