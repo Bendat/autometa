@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { DataTable, createDataTable } from "./data-table";
+import { StepDataError } from "../step-data/errors";
 
 const ORDERS = [
   ["drink", "size", "shots"],
@@ -72,9 +73,31 @@ describe("DataTable: cucumber-js core", () => {
 
   it("rowsHash() throws unless every row has exactly two cells", () => {
     expect(() => table.rowsHash()).toThrow(
-      "rowsHash can only be called on a data table where all rows have exactly two columns"
+      "AM3303: rowsHash() needs a table whose rows all have exactly two columns (a key and a value): row 0 has 3."
     );
     expect(() => new DataTable([["a"], ["b"]]).rowsHash()).toThrow(/exactly two columns/);
+  });
+
+  it("reports accessor misuse as an AM3303 StepDataError with a stable code", () => {
+    const calls = [
+      () => table.cell(5, 0),
+      () => table.row(-1),
+      () => table.column(9),
+      () => table.rowsHash(),
+      () => table.subTable(9, 0),
+      () => table.column("nope"),
+    ];
+    for (const call of calls) {
+      let caught: unknown;
+      try {
+        call();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(StepDataError);
+      expect((caught as StepDataError).code).toBe("AM3303");
+      expect((caught as Error).message.startsWith("AM3303: ")).toBe(true);
+    }
   });
 
   it("transpose() swaps rows and columns", () => {
@@ -186,7 +209,7 @@ describe("DataTable: Cucumber-JVM accessors (numbers are grid positions)", () =>
   describe("out-of-range access is an error with the table's size, never undefined", () => {
     it("row()", () => {
       expect(() => table.row(4)).toThrow(
-        "row(4) is outside the table: it has 4 rows (0 to 3; row 0 is the header) and 3 columns (0 to 2)."
+        "AM3303: row(4) is outside the table: it has 4 rows (0–3; row 0 is the header) and 3 columns (0–2)."
       );
       expect(() => table.row(-1)).toThrow(/row\(-1\) is outside the table/);
       expect(() => table.row(1.5)).toThrow(/outside the table/);
@@ -198,7 +221,7 @@ describe("DataTable: Cucumber-JVM accessors (numbers are grid positions)", () =>
 
     it("cell()", () => {
       expect(() => table.cell(5, 0)).toThrow(
-        "cell(5, 0) is outside the table: it has 4 rows (0 to 3; row 0 is the header) and 3 columns (0 to 2)."
+        "AM3303: cell(5, 0) is outside the table: it has 4 rows (0–3; row 0 is the header) and 3 columns (0–2)."
       );
       expect(() => table.cell(0, 9)).toThrow(/cell\(0, 9\) is outside the table/);
     });
@@ -226,7 +249,7 @@ describe("DataTable: Cucumber-JVM accessors (numbers are grid positions)", () =>
     expect(single.hashes()).toEqual([]);
     expect(single.rows()).toEqual([]);
     expect(single.column("x")).toEqual([]);
-    expect(() => single.row(1)).toThrow("it has 1 row (0 to 0; row 0 is the header) and 1 column (0 to 0)");
+    expect(() => single.row(1)).toThrow("it has 1 row (0–0; row 0 is the header) and 1 column (0–0)");
   });
 });
 

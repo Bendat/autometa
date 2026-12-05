@@ -174,7 +174,8 @@ export class PickleGenerator {
     ruleRef?: SimplePickleRuleRef
   ): SimplePickle {
     const allSteps = this.combineBackgroundAndScenarioSteps(compiled.steps || []);
-    const allTags = this.combineAllTags(featureRef.tags, ruleRef?.tags, outline.tags);
+    // A row inherits the feature, rule, outline and Examples tags; `compiled.tags` carries the Examples ones.
+    const allTags = this.combineAllTags(featureRef.tags, ruleRef?.tags, outline.tags, compiled.tags);
     const scenarioRef = this.createScenarioRef(outline, 'scenario_outline');
 
     const pickle: SimplePickle = {
@@ -204,14 +205,14 @@ export class PickleGenerator {
 
     // Process rule elements
     for (const element of rule.elements || []) {
-      if ('steps' in element) {
-        // It's a scenario
-        const pickle = this.generatePickleFromScenario(element, featureRef, ruleRef);
-        pickles.push(pickle);
-      } else if ('exampleGroups' in element) {
-        // It's a scenario outline
+      // An outline also has `steps`, so test for it first: it expands to one pickle per
+      // Examples row, exactly as an outline directly under the feature does.
+      if ('exampleGroups' in element) {
         const expandedPickles = this.generatePicklesFromOutline(element, featureRef, ruleRef);
         pickles.push(...expandedPickles);
+      } else if ('steps' in element) {
+        const pickle = this.generatePickleFromScenario(element, featureRef, ruleRef);
+        pickles.push(pickle);
       }
     }
 
@@ -223,10 +224,16 @@ export class PickleGenerator {
     return [...backgroundSteps, ...scenarioSteps];
   }
 
-  private combineAllTags(featureTags: string[], ruleTags?: string[], scenarioTags?: string[]): string[] {
+  private combineAllTags(
+    featureTags: string[],
+    ruleTags?: string[],
+    scenarioTags?: string[],
+    examplesTags?: string[]
+  ): string[] {
     const allTags = [...featureTags];
     if (ruleTags) allTags.push(...ruleTags);
     if (scenarioTags) allTags.push(...scenarioTags);
+    if (examplesTags) allTags.push(...examplesTags);
     return Array.from(new Set(allTags)); // Remove duplicates
   }
 

@@ -6,7 +6,7 @@ import { defineConfig } from "@autometa/config";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
-import { AM1001, AM1004 } from "../diagnostics";
+import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
 import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
@@ -320,5 +320,62 @@ describe("expandRoots", () => {
       "one.ts",
       "/abs/**/*.ts",
     ]);
+  });
+});
+
+describe("a config file that throws while loading (AM1002)", () => {
+  const THROWING = `throw new Error("ORDERS_API_URL is not set");\n`;
+
+  it("loadProject raises AM1002 with the config path and the original error as the cause", async () => {
+    const root = write(mkdtempSync(join(base, "throws-")), { "autometa.config.ts": THROWING });
+    const failure = await loadProject({ cwd: root, env: {} }).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    expect(failure).toBeInstanceOf(ProjectError);
+    const error = failure as ProjectError;
+    expect(error.code).toBe(AM1002);
+    expect(error.exitCode).toBe(3);
+    expect(error.message).toContain(`The config file "${join(root, "autometa.config.ts")}" threw while loading: ORDERS_API_URL is not set`);
+    expect((error.cause as Error).message).toBe("ORDERS_API_URL is not set");
+    expect(error.diagnostics[0]?.configPath).toBe(join(root, "autometa.config.ts"));
+  });
+
+  it("loadProjectSync raises the same error", () => {
+    const root = write(mkdtempSync(join(base, "throws-sync-")), { "autometa.config.ts": THROWING });
+    let failure: unknown;
+    try {
+      loadProjectSync({ cwd: root, env: {} });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(ProjectError);
+    expect(failure).toMatchObject({ code: AM1002, exitCode: 3 });
+  });
+
+  it("does not wrap a config that is loaded but wrong: a missing export stays a plain error", () => {
+    const root = write(mkdtempSync(join(base, "no-export-")), { "autometa.config.ts": "export default {};\n" });
+    expect(() => loadProjectSync({ cwd: root, env: {} })).toThrow(/does not export a Config instance/);
+    try {
+      loadProjectSync({ cwd: root, env: {} });
+    } catch (error) {
+      expect(error).not.toBeInstanceOf(ProjectError);
+    }
+  });
+
+  it("does not wrap an error that already carries an AM code (no double wrap), even from another copy of the class", () => {
+    const root = write(mkdtempSync(join(base, "nested-")), {
+      "autometa.config.ts": `const inner = new Error("AM1004 error: inner");
+inner.code = "AM1004";
+throw inner;\n`,
+    });
+    let failure: unknown;
+    try {
+      loadProjectSync({ cwd: root, env: {} });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({ code: "AM1004", message: "AM1004 error: inner" });
+    expect(failure).not.toBeInstanceOf(ProjectError);
   });
 });

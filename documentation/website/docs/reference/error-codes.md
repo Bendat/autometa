@@ -107,7 +107,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
-| [`AM3303`](#am3303) | error | not assigned | planned |
+| [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
 | [`AM4402`](#am4402) | error | `@autometa/openapi` | emitted |
 | [`AM4403`](#am4403) | error | `@autometa/openapi` | emitted |
@@ -174,7 +174,7 @@ echo $?   # 2
 
 This is not the same as a config that loads but is wrong. A config that fails schema validation (for example `runner: "mocha"`, which `defineConfig` rejects) is reported as the validation error itself, with no `AM` code, and exits `1`. An unknown key is [AM1004](#am1004) (exit `2`), and a file that loads but exports no config is a plain error (exit `1`). Only an exception from the file's own code is AM1002.
 
-**Emitted by.** `@autometa/project` (`configLoadFailure` in `packages/project/src/diagnostics.ts`), called by the CLI's config loader (`packages/cli/src/loaders/config.ts`).
+**Emitted by.** `@autometa/project` (`configLoadFailure` in `packages/project/src/diagnostics.ts`). The CLI's config loader (`packages/cli/src/loaders/config.ts`) calls it, and so does `loadProject` / `loadProjectSync` in `@autometa/project`, which the Vitest plugin, the Jest transformer and the Playwright loader use to read the config. Every runner therefore reports the same `ProjectError`: the config path in the message, the original error as `cause`, exit code `3`. An error that already carries an `AM` code is passed through, so nothing is wrapped twice.
 
 **Message.**
 
@@ -950,16 +950,20 @@ const strict = defineTableType({ name: "strict", row: () => { throw new Error("a
 
 ### `AM3303` {#am3303}
 
-**Status:** planned. **Severity:** error.
+**Status:** emitted. **Severity:** error.
 
-**Meaning.** A `DataTable` accessor was asked for a row or column that is not in the table: an index below 0, a fraction, or past the last row or column. Row 0 is the header. The data-tables design gives this error the code `AM3303`.
+**Meaning.** A `DataTable` accessor was used wrongly inside a step handler: an index below 0, a fraction, or past the last row or column (`row`, `column`, `cell`, `hashesBy`), a `subTable` range that is outside the table or backwards, a header name the table does not have or has twice, or `rowsHash()` on a table that is not two columns wide. Row 0 is the header. It is a `StepDataError` with `code: "AM3303"`, so the step fails with the message below.
 
-**Emitted by.** Not emitted yet. Today `DataTable` in `@autometa/gherkin` (`assertIndex` in `packages/gherkin/src/tables/data-table.ts`) throws a `RangeError` with the message below and no code, so it shows without the `AM3303:` prefix. The text is stable; the code is added when the accessors move to a coded error. See the [data tables reference](./data-tables.md).
+**Emitted by.** `DataTable` in `@autometa/gherkin` (`packages/gherkin/src/tables/data-table.ts`). See the [data tables reference](./data-tables.md).
 
 **Message.**
 
 ```text
-cell(5, 0) is outside the table: it has 4 rows (0 to 3; row 0 is the header) and 3 columns (0 to 2).
+AM3303: cell(5, 0) is outside the table: it has 4 rows (0–3; row 0 is the header) and 3 columns (0–2).
+```
+
+```text
+AM3303: rowsHash() needs a table whose rows all have exactly two columns (a key and a value): row 0 has 3.
 ```
 
 **Triggered by.**
@@ -973,10 +977,11 @@ Given the drinks are
 ```
 
 ```ts
-table.cell(5, 0);   // the table has 4 rows (0 to 3)
+table.cell(5, 0);   // the table has 4 rows (0–3)
+table.rowsHash();   // the table has 3 columns
 ```
 
-**Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`.
+**Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`. Use `rowsHash()` only on a two-column key/value table.
 
 ## AM44xx: OpenAPI specs
 

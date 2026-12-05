@@ -30,6 +30,8 @@ export const STEP_DATA_ERROR_CODES = {
   transformerFailed: "AM3301",
   /** A registered table or doc-string type's transformer threw. */
   typeTransformerFailed: "AM3302",
+  /** A `DataTable` accessor was used wrongly: an index outside the table, a wrong shape. */
+  tableMisuse: "AM3303",
 } as const;
 
 export type StepDataErrorCode =

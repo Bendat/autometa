@@ -6,7 +6,7 @@ import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@a
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
 import jiti from "jiti";
 
-import { ProjectError } from "./diagnostics";
+import { ProjectError, configLoadFailure } from "./diagnostics";
 import { requireConfig } from "./find-config";
 import {
   resolveProject,
@@ -90,7 +90,14 @@ const isConfig = (value: unknown): value is Config =>
 
 const loadConfigFile = (configPath: string): Config => {
   const loader = jiti(dirname(configPath), { interopDefault: true });
-  const loaded = loader(configPath) as { default?: unknown } | unknown;
+  let loaded: { default?: unknown } | unknown;
+  try {
+    loaded = loader(configPath);
+  } catch (error) {
+    // A config that throws while loading is AM1002 (exit 3) under every runner. A validation
+    // error from defineConfig, or an Autometa error, is returned as it is.
+    throw configLoadFailure(configPath, error);
+  }
   const candidate = (loaded as { default?: unknown })?.default ?? loaded;
   if (!isConfig(candidate)) {
     throw new Error(`Found config at ${configPath} but it does not export a Config instance.`);

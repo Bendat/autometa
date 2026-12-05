@@ -646,6 +646,32 @@ export interface SimplePickle {
 
 Pickle step entries include line/column data, docstrings, and tables, so you can build reporters or diagnostics that link directly back to the Gherkin file.
 
+`generatePickles(feature)` makes one pickle per scenario and one per `Examples` row of a Scenario Outline, whether the outline sits directly under the `Feature:` or inside a `Rule:`. A pickle's `tags` are the feature, rule, scenario or outline, and `Examples` tags, in that order, without repeats:
+
+```ts title="Pickles from an outline inside a Rule"
+import { generatePickles, parseGherkin } from "@autometa/gherkin";
+
+const feature = parseGherkin(`@shop
+Feature: Ordering drinks
+  @weekday
+  Rule: Weekday prices
+    @sizes
+    Scenario Outline: Pricing a <size> drink
+      When a customer orders a <size> latte
+      @small
+      Examples:
+        | size  |
+        | small |
+        | tiny  |
+`);
+
+generatePickles(feature).map((pickle) => [pickle.name, pickle.tags]);
+// [
+//   ["Pricing a small drink", ["@shop", "@weekday", "@sizes", "@small"]],
+//   ["Pricing a tiny drink",  ["@shop", "@weekday", "@sizes", "@small"]],
+// ]
+```
+
 For full runtime helper APIs and pickle structures, see [Reference → Step runtime helpers](../reference/step-runtime).
 
 ## Dependency injection: composition root vs decorators

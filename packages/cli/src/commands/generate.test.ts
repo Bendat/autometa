@@ -207,10 +207,11 @@ describe("autometa generate openapi", () => {
       expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("size?: string;");
     });
 
-    it("reports a config problem with its own exit code", async () => {
+    it("reports a config that throws while loading as AM1002 with exit code 3", async () => {
       writeFileSync(join(dir, "autometa.config.ts"), "throw new Error('broken config');\n");
       await run();
-      expect(process.exitCode).toBe(1);
+      expect(process.exitCode).toBe(3);
+      expect(err.join("\n")).toContain("AM1002");
       expect(err.join("\n")).toContain("broken config");
     });
   });
