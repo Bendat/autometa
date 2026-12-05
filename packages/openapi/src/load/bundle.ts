@@ -97,7 +97,7 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
   const { bundleWithDiagnostics } = await import("@scalar/json-magic/bundle");
   const result = await bundleWithDiagnostics(cloneJson(rootData) as Record<string, unknown>, {
     plugins: [remote, local],
-    origin: root.path,
+    origin: root.path.replace(/\\/g, "/"), // the library works in forward-slash paths, as on every platform
     treeShake: false,
     urlMap: true,
     traversal: "document",
