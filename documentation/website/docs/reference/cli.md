@@ -409,7 +409,7 @@ AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run
 
 #### Known limitations
 
-- In the standalone runtime, ambiguous-step candidates list the right expressions and the step file and line that registered them, as under Vitest. The bundle's inline source map is what maps a location back to your file, so it holds for the CLI's own cache folders; with a `--cache-dir` of your own, or a `builder.sourcemap` other than `inline`, the location is the bundle's.
+- In the standalone runtime, ambiguous-step candidates list the right expressions and the step file and line that registered them, as under Vitest. The bundle's inline source map is what maps a location back to your file, so it holds in any cache folder, including one you give with `--cache-dir` or `AUTOMETA_CACHE_DIR`; with a `builder.sourcemap` other than `inline`, the location is the bundle's.
 - In the standalone runtime, scenarios excluded by the tag filter are also listed as pending with the reason `dry run`, even though they were not checked. Use the `Failed` count, or the exit code, to see whether problems were found.
 
 The normal runtime "No step definition matched" error also lists the closest registered expressions, so an undefined step found during a real run gets the same suggestions.

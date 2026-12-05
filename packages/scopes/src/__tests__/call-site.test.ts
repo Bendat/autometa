@@ -3,9 +3,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInThisContext } from "node:vm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { createScopes } from "../index";
+import type { SourceRef } from "../types";
 
 type Scopes = ReturnType<typeof createScopes>;
 
@@ -113,12 +114,110 @@ describe("step files compiled by the CLI", () => {
   });
 });
 
-describe("isMappedBundlePath", () => {
-  it("is true for the CLI's cache folders and false for any other", async () => {
-    const { isMappedBundlePath } = await import("../index");
-    expect(isMappedBundlePath("/repo/node_modules/.cache/autometa/modules/cjs/__modules__.cjs")).toBe(true);
-    expect(isMappedBundlePath("/repo/.autometa/cache/modules/cjs/__modules__.cjs")).toBe(true);
-    expect(isMappedBundlePath("C:\\repo\\.autometa-cli\\cache\\modules\\cjs\\__modules__.cjs")).toBe(true);
-    expect(isMappedBundlePath("/repo/elsewhere/modules/cjs/__modules__.cjs")).toBe(false);
+describe("bundles outside the CLI's cache folders", () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "autometa-custom-bundle-")));
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+  const writeBundleIn = (folder: string, withMap: boolean, name: string): string => {
+    mkdirSync(folder, { recursive: true });
+    const map = {
+      version: 3,
+      sources: ["original/checkout.steps.ts"],
+      sourcesContent: [""],
+      names: [],
+      mappings: "AAAA;AAAA;AAwCA",
+    };
+    const inline = `//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}`;
+    const file = join(folder, name);
+    writeFileSync(
+      file,
+      `exports.register = function (scopes) {\n\n  scopes.given("a basket", () => undefined);\n};\n${withMap ? inline : ""}\n`
+    );
+    return file;
+  };
+
+  const register = (bundle: string): SourceRef | undefined => {
+    const loaded = createRequire(import.meta.url)(bundle) as { register: (scopes: Scopes) => void };
+    const scopes = createScopes();
+    loaded.register(scopes);
+    return scopes.plan().root.steps[0]?.source;
+  };
+
+  it("maps a bundle with an inline source map in a custom cache folder", () => {
+    const bundle = writeBundleIn(join(base, "custom-cache", "modules"), true, "a.cjs");
+    const source = register(bundle);
+    expect(source?.file).toBe(join(base, "custom-cache", "modules", "original", "checkout.steps.ts"));
+    expect(source?.line).toBe(41);
+  });
+
+  it("keeps the frame of a file without an inline map, wherever it is", () => {
+    const bundle = writeBundleIn(join(base, "plain"), false, "b.cjs");
+    expect(register(bundle)).toMatchObject({ file: bundle, line: 3 });
+  });
+
+  it("keeps the bundle frame when the inline map cannot be read", () => {
+    const folder = join(base, "broken");
+    mkdirSync(folder, { recursive: true });
+    const bundle = join(folder, "c.cjs");
+    writeFileSync(
+      bundle,
+      `exports.register = function (scopes) {\n  scopes.given("a basket", () => undefined);\n};\n//# sourceMappingURL=data:application/json;base64,bm90LWpzb24=\n`
+    );
+    expect(register(bundle)).toMatchObject({ file: bundle, line: 2 });
+  });
+
+  it("reads a file once for all the steps it registers", () => {
+    const bundle = writeBundleIn(join(base, "once"), true, "d.cjs");
+    const loaded = createRequire(import.meta.url)(bundle) as { register: (scopes: Scopes) => void };
+    const scopes = createScopes();
+    loaded.register(scopes); // first capture reads and caches the file
+    const reads = vi.spyOn(createRequire(import.meta.url)("node:fs") as typeof import("node:fs"), "readFileSync");
+    try {
+      loaded.register(scopes);
+      loaded.register(scopes);
+      expect(reads.mock.calls.filter(([file]) => file === bundle)).toHaveLength(0);
+      // Guard: a spy that sees nothing proves nothing. A fresh file is read through it once.
+      register(writeBundleIn(join(base, "once-probe"), true, "e.cjs"));
+      expect(reads.mock.calls.length).toBeGreaterThan(0);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+});
+
+describe("folders named like Autometa's own", () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "autometa-lookalike-")));
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+  it("treats a user's packages/runner and packages/scopes folders as the user's code", () => {
+    const scopes = createScopes();
+    for (const folder of ["runner", "scopes"]) {
+      const dir = join(base, "my-repo", "packages", folder, "steps");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(base, "my-repo", "packages", folder, "package.json"), JSON.stringify({ name: `my-${folder}` }));
+      const file = join(dir, "x.steps.ts");
+      userFile(file, `scopes.given("a step in ${folder}", () => undefined);`)(scopes);
+    }
+    const [runner, scopesStep] = scopes.plan().root.steps;
+    expect(runner?.source).toMatchObject({ file: join(base, "my-repo", "packages", "runner", "steps", "x.steps.ts"), line: 2 });
+    expect(scopesStep?.source?.file).toBe(join(base, "my-repo", "packages", "scopes", "steps", "x.steps.ts"));
+  });
+
+  it("still skips the files of the real @autometa/scopes and @autometa/runner packages", () => {
+    const scopes = createScopes();
+    const dir = join(base, "workspace", "packages", "runner", "src");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(base, "workspace", "packages", "runner", "package.json"), JSON.stringify({ name: "@autometa/runner" }));
+    const library = join(dir, "steps.ts");
+    const user = join(base, "workspace", "app", "steps.ts");
+    const wrapper = runInThisContext(`(function (scopes) {\n  scopes.given("wrapped", () => undefined);\n})`, {
+      filename: library,
+    }) as (scopes: Scopes) => void;
+    const caller = runInThisContext(`(function (wrapper, scopes) {\n\n  wrapper(scopes);\n})`, { filename: user }) as (
+      wrapper: (scopes: Scopes) => void,
+      scopes: Scopes
+    ) => void;
+    caller(wrapper, scopes);
+    expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file: user, line: 3 });
   });
 });

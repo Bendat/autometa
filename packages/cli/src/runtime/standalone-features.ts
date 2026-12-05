@@ -3,7 +3,6 @@ import { relative, resolve } from "node:path";
 
 import type { Config, ExecutorConfig } from "@autometa/config";
 import { CucumberRunner } from "@autometa/runner";
-import { isMappedBundlePath } from "@autometa/scopes";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { getProject, featureEntry, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
 
@@ -101,13 +100,12 @@ const compileLoaders = async (
       ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
     });
     const bundle = (await import(pathToFileURL(compiled.bundlePath).href)) as { loaders?: Loaders; default?: Loaders };
-    // Call-site capture maps a bundle frame back through the bundle's inline source map, for the
-    // cache folders the CLI uses. A custom cache folder or another source map setting reports the
-    // bundle's own path as the file of every step.
+    // Call-site capture maps a bundle frame back through the bundle's inline source map, in any
+    // cache folder. Another source map setting reports the bundle's own path as the file of every step.
     const sourcemap = executorConfig.builder?.sourcemap;
     return {
       loaders: bundle.loaders ?? bundle.default ?? {},
-      mapsToSource: (sourcemap === undefined || sourcemap === "inline") && isMappedBundlePath(compiled.bundlePath),
+      mapsToSource: sourcemap === undefined || sourcemap === "inline",
     };
   } catch (error) {
     throw new StepLoadError(error, files.map((file) => relative(projectRoot, file) || file));
