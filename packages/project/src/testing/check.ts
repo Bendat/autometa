@@ -1,4 +1,4 @@
-import type { ProjectModel } from "../pure";
+import type { ProjectModel, ProjectPlan } from "../pure";
 import type { ConformanceProject, HostName, HostRun, ParityCell } from "./types";
 
 /** The parts of a model the kit compares. */
@@ -65,6 +65,58 @@ export const checkModel = (project: ConformanceProject, model: ProjectModel): st
   }
   if (expected.profile !== undefined && actual.profile !== expected.profile) {
     problems.push(`profile ${actual.profile ?? "none"}, expected ${expected.profile}`);
+  }
+  return problems;
+};
+
+/** The parts of a plan the kit compares: what does not bind, what is unused, and the codes. */
+export const summarizePlan = (
+  model: ProjectModel,
+  plan: ProjectPlan
+): { readonly unresolved: Readonly<Record<string, readonly string[]>>; readonly unused: readonly string[]; readonly diagnostics: readonly string[] } => {
+  const unresolved: Record<string, string[]> = {};
+  for (const scenario of plan.scenarios) {
+    for (const step of scenario.steps) {
+      if (step.status !== "bound") {
+        const entry = `${step.status}: ${step.keyword} ${step.text}`;
+        const list = (unresolved[scenario.uri] ??= []);
+        if (!list.includes(entry)) {
+          list.push(entry);
+        }
+      }
+    }
+  }
+  for (const list of Object.values(unresolved)) {
+    list.sort();
+  }
+  return {
+    unresolved,
+    unused: plan.unused.map((id) => model.steps[id]?.expression.source ?? `<${id}>`).sort(),
+    diagnostics: plan.diagnostics
+      .filter((diagnostic) => diagnostic.code !== "AM2109")
+      .map((diagnostic) => diagnostic.code)
+      .sort(),
+  };
+};
+
+/** Problems between a plan and what the project expects; empty when they agree. Needs a model loaded with definitions. */
+export const checkPlan = (project: ConformanceProject, model: ProjectModel, plan: ProjectPlan): string[] => {
+  const expected = project.expect.model.plan ?? {};
+  const actual = summarizePlan(model, plan);
+  const problems: string[] = [];
+  const want = Object.fromEntries(
+    Object.entries(expected.unresolved ?? {}).map(([uri, list]) => [uri, [...list].sort()] as const)
+  );
+  if (!same(actual.unresolved, want)) {
+    problems.push(`plan leaves ${JSON.stringify(actual.unresolved)} unresolved, expected ${JSON.stringify(want)}`);
+  }
+  const wantUnused = [...(expected.unused ?? [])].sort();
+  if (!same(actual.unused, wantUnused)) {
+    problems.push(`plan reports [${actual.unused.join(" | ")}] unused, expected [${wantUnused.join(" | ")}]`);
+  }
+  const wantCodes = [...(expected.diagnostics ?? [])].sort();
+  if (!same(actual.diagnostics, wantCodes)) {
+    problems.push(`plan diagnostics [${actual.diagnostics.join(", ")}], expected [${wantCodes.join(", ")}]`);
   }
   return problems;
 };

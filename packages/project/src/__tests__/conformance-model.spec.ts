@@ -5,7 +5,8 @@ import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, resolveLoadedProject } from "../load";
-import { checkModel, conformanceProjects, materializeProject, summarizeModel } from "../testing";
+import { planProject } from "../pure";
+import { checkModel, checkPlan, conformanceProjects, materializeProject, summarizeModel } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
 
@@ -54,5 +55,20 @@ describe.each(conformanceProjects.map((project) => [project.name, project] as co
     // The model is data: it survives a JSON round trip unchanged.
     expect(JSON.parse(JSON.stringify(model))).toEqual(model);
     expect(summarizeModel(model).diagnostics).toEqual([...(project.expect.model.diagnostics ?? [])].sort());
+  });
+
+  it("plans to what the project states, with the live table and without it", async () => {
+    const dir = directory();
+    const loader = jiti(dir, { interopDefault: true });
+    const loaded = await loadProject({
+      cwd: dir,
+      env: envOf(project.env),
+      definitions: true,
+      importFile: (file) => loader(file),
+    });
+    const model = resolveLoadedProject(loaded);
+    // Every kit project uses only the standard parameter types, so the approximate plan agrees with the exact one.
+    expect(checkPlan(project, model, planProject(model, { live: loaded.live }))).toEqual([]);
+    expect(checkPlan(project, model, planProject(model))).toEqual([]);
   });
 });

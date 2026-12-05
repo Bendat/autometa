@@ -205,6 +205,15 @@ const scopedGroups: ConformanceProject = {
           "a user is signed in",
         ],
       },
+      // The two failing scenarios are the two out-of-scope steps: a root feature and a group each
+      // use a step that another node defines. The plan finds them before anything runs.
+      plan: {
+        unresolved: {
+          "features/leak.feature": ["out-of-scope: Given an api admin signs in"],
+          "groups/shop/crossover.feature": ["out-of-scope: Given an api admin signs in"],
+        },
+        diagnostics: ["AM2103", "AM2103"],
+      },
     },
     scenarios: groupScenarios,
     trace: groupTrace,
@@ -270,6 +279,10 @@ const hoistedDirectory: ConformanceProject = {
         "features/ghost/ghost.feature": { node: "root", origin: "root" },
       },
       diagnostics: ["AM2108"],
+      // No scenario here uses the shop group's steps, or the second "a user is signed in".
+      plan: {
+        unused: ["a shopper arrives", "a user is signed in", "a user is signed in", "the cart has an item"],
+      },
     },
     scenarios: [
       { file: "features/api/billing/dir-billing.feature", title: "a module by folder", status: "passed" },
@@ -318,6 +331,14 @@ Given("a late tied step", () => trace("late:second"));
   expect: {
     model: {
       features: { "features/ties.feature": { node: "root", origin: "root" } },
+      // The run takes the first definition (D-49); the plan reports the tie, and the twins themselves.
+      plan: {
+        unresolved: {
+          "features/ties.feature": ["ambiguous: Given a late tied step", "ambiguous: Given a tied step"],
+        },
+        unused: ["filler 1", "filler 2", "filler 3", "filler 4", "filler 5", "filler 6"],
+        diagnostics: ["AM2102", "AM2102", "AM2107", "AM2107"],
+      },
     },
     scenarios: [
       { file: "features/ties.feature", title: "a late pair is ordered the same way", status: "passed" },
