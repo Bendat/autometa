@@ -61,7 +61,62 @@ Hook ordering is determined by:
 1. `order` (lower runs first for `Before*`, higher runs first for `After*`)
 2. scope depth (more nested hooks run first for `Before*`, and last for `After*`)
 
+3. the node the hook's file sits on: the root's hooks, then the group's, then the module's
+4. registration order, which is the order the files loaded in
+
 By default, hooks have an order of `5`.
+
+### Hooks across the root, a group and a module
+
+In a project with groups (`modules.groups` in the config), hooks of equal `order` run **root first, then group, then module**, whatever order the files happened to load in. Within one node they run in the order they were registered. This is the same rule that breaks a tie between steps ([discovery](./discovery.md)), and it holds under every runner: the standalone runtime, Vitest, Jest and Playwright. It covers `BeforeScenario`/`AfterScenario`, `BeforeStep`/`AfterStep` and `BeforeFeature`/`AfterFeature` alike. A hook belongs to the node its file sits on, as a step does: `src/steps/` is the root, `src/groups/api/hooks.ts` is the `api` group and `src/groups/api/billing/steps/billing.steps.ts` is its `billing` module.
+
+`After*` hooks are not reversed. Equal-`order` `After*` hooks run in the same root, group, module sequence, as they did before.
+
+```ts title="steps/hooks.steps.ts (the root)"
+import { stepsEnvironment } from "./root.steps";
+
+const { BeforeScenario } = stepsEnvironment;
+
+BeforeScenario("open the audit log", () => audit("root"));
+```
+
+```ts title="groups/api/hooks.steps.ts (the api group)"
+import { stepsEnvironment } from "./autometa.steps";
+
+const { BeforeScenario } = stepsEnvironment;
+
+BeforeScenario("sign in as an api admin", () => audit("api"));
+```
+
+```ts title="groups/api/billing/steps/billing.steps.ts (the billing module)"
+import { stepsEnvironment } from "../../autometa.steps";
+
+const { BeforeScenario } = stepsEnvironment;
+
+BeforeScenario("open an invoice", () => audit("api/billing"));
+```
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    roots: {
+      features: ["groups"],
+      // Listed module first and root last on purpose: the order the files load in does not matter.
+      steps: [
+        "groups/api/billing/steps/*.steps.ts",
+        "groups/api/*.steps.ts",
+        "steps/*.steps.ts",
+      ],
+    },
+    modules: {
+      stepScoping: "scoped",
+      groups: { api: { root: "groups/api", modules: ["billing"] } },
+    },
+  },
+});
+```
+
+A scenario in `groups/api/billing/` logs `root`, `api`, `api/billing`. Give a hook an explicit `order` to place it elsewhere; `order` is compared before the node. The conformance kit's `hooks/order` case checks all six hook kinds under every runner.
 
 ```ts
 BeforeScenario("start a stub server", ({ world }) => {
