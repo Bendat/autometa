@@ -348,10 +348,11 @@ describe("a config file that throws while loading (AM1002)", () => {
     }
   });
 
-  it("does not wrap an error that is already a ProjectError (no double wrap)", () => {
+  it("does not wrap an error that already carries an AM code (no double wrap), even from another copy of the class", () => {
     const root = write(mkdtempSync(join(base, "nested-")), {
-      "autometa.config.ts": `import { ProjectError } from ${JSON.stringify(join(process.cwd(), "src/diagnostics"))};
-throw new ProjectError([{ code: "AM1004", severity: "error", message: "inner" }]);\n`,
+      "autometa.config.ts": `const inner = new Error("AM1004 error: inner");
+inner.code = "AM1004";
+throw inner;\n`,
     });
     let failure: unknown;
     try {
@@ -359,7 +360,7 @@ throw new ProjectError([{ code: "AM1004", severity: "error", message: "inner" }]
     } catch (error) {
       failure = error;
     }
-    expect(failure).toMatchObject({ code: "AM1004" });
-    expect((failure as ProjectError).cause).toBeUndefined();
+    expect(failure).toMatchObject({ code: "AM1004", message: "AM1004 error: inner" });
+    expect(failure).not.toBeInstanceOf(ProjectError);
   });
 });
