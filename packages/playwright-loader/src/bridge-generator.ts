@@ -8,15 +8,32 @@
  * Playwright's test runner and Node.js module loader hooks.
  */
 
-import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Config } from "@autometa/config";
 import { findConfig } from "@autometa/project";
 import jiti from "jiti";
 import fg from "fast-glob";
 
 const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
+
+/** The environment variable that selects the legacy bridge. */
+export const PLAYWRIGHT_LEGACY_ENV_VAR = "AUTOMETA_PLAYWRIGHT_LEGACY";
+
+/** Options for `generateBridgeCode`. */
+export interface BridgeCodeOptions {
+  /**
+   * Generate the bridge this package shipped before the project manifest: it reads the config here,
+   * expands the step roots and pastes one `import()` per file into the module. Temporary, for one
+   * minor release. Defaults to the `AUTOMETA_PLAYWRIGHT_LEGACY=1` environment variable.
+   */
+  readonly legacy?: boolean | undefined;
+}
+
+const legacyRequested = (options: BridgeCodeOptions | undefined): boolean =>
+  options?.legacy ?? /^(1|true|yes|on)$/iu.test(process.env[PLAYWRIGHT_LEGACY_ENV_VAR]?.trim() ?? "");
 
 export interface BridgeGeneratorOptions {
   /** The absolute path to the .feature file */
@@ -65,6 +82,91 @@ function resolvePackage(packageName: string, fromDir: string): string {
 /**
  * Generate Playwright bridge code for a .feature file.
  *
+ * The generated module asks the project (the manifest `AUTOMETA_MANIFEST` names, or the config
+ * resolved from the folder Playwright runs in) which step files the feature can see, imports those
+ * through Playwright's own module loading, and registers the feature with `test.describe`. Nothing
+ * about the project is written into the module.
+ *
+ * With `AUTOMETA_PLAYWRIGHT_LEGACY=1` (or `legacy: true`) the bridge this package shipped before the
+ * manifest is generated instead.
+ *
+ * @param featurePath - Absolute path to the .feature file
+ * @param featureContent - Raw content of the .feature file
+ * @param runtimeProjectRoot - The folder packages are resolved from and the config search starts in (usually process.cwd())
+ * @returns Generated ESM module code
+ */
+export function generateBridgeCode(
+  featurePath: string,
+  featureContent: string,
+  runtimeProjectRoot?: string,
+  options?: BridgeCodeOptions
+): string {
+  if (legacyRequested(options)) {
+    return generateLegacyBridgeCode(featurePath, featureContent, runtimeProjectRoot);
+  }
+
+  const projectRoot = runtimeProjectRoot ?? findProjectRoot(dirname(featurePath));
+  const playwrightPath = resolvePackage("@playwright/test", projectRoot);
+  const executorPath = resolvePackage("@autometa/playwright-executor", projectRoot);
+  const runnerPath = resolvePackage("@autometa/runner", projectRoot);
+  const runtimeUrl = pathToFileURL(locateRuntime()).href;
+  const featureFile = normalizeSlashes(isAbsolute(featurePath) ? featurePath : resolve(projectRoot, featurePath));
+
+  return `
+import { pathToFileURL } from "node:url";
+import { test } from ${JSON.stringify(playwrightPath)};
+import { execute } from ${JSON.stringify(executorPath)};
+import { coordinateRunnerFeature, CucumberRunner } from ${JSON.stringify(runnerPath)};
+import { loadFeature } from ${JSON.stringify(runtimeUrl)};
+
+const __entry = await loadFeature({
+  feature: ${JSON.stringify(featureFile)},
+  source: ${JSON.stringify(featureContent)},
+  cwd: ${JSON.stringify(normalizeSlashes(projectRoot))},
+  load: (file) => import(pathToFileURL(file).href),
+});
+
+CucumberRunner.setSteps(__entry.environment);
+
+let runtimeConfig = __entry.config ?? { test: {}, shim: {}, globals: {} };
+
+// Runtime tag filter override (same precedence as @autometa/config: AUTOMETA_TAGS, then CUCUMBER_FILTER_TAGS).
+const __autometaTagOverride = (process.env.AUTOMETA_TAGS || process.env.CUCUMBER_FILTER_TAGS || '').trim();
+if (__autometaTagOverride) {
+  runtimeConfig = { ...runtimeConfig, test: { ...(runtimeConfig.test ?? {}), tagFilter: __autometaTagOverride } };
+}
+
+test.describe(__entry.feature.name, () => {
+  const { plan, adapter } = coordinateRunnerFeature({
+    feature: __entry.feature,
+    environment: __entry.environment,
+    config: runtimeConfig,
+    plan: __entry.plan
+  });
+
+  execute({ plan, adapter, config: runtimeConfig });
+});
+`;
+}
+
+/**
+ * The module the generated code imports `loadFeature` from: `runtime` next to this file, as an
+ * absolute path so it resolves wherever the feature file is.
+ */
+function locateRuntime(): string {
+  const here = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+  for (const name of ["runtime.js", "runtime.mjs", "runtime.ts"]) {
+    const candidate = join(here, name);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  throw new Error(`[autometa] Cannot find the loader's runtime module next to "${here}".`);
+}
+
+/**
+ * Generate the legacy Playwright bridge code for a .feature file.
+ *
  * The generated code:
  * 1. Imports Playwright's test runner and Autometa executors
  * 2. Uses glob imports to load step definition modules
@@ -76,7 +178,7 @@ function resolvePackage(packageName: string, fromDir: string): string {
  * @param runtimeProjectRoot - The project root where packages should be resolved from (usually process.cwd())
  * @returns Generated ESM module code
  */
-export function generateBridgeCode(
+export function generateLegacyBridgeCode(
   featurePath: string,
   featureContent: string,
   runtimeProjectRoot?: string

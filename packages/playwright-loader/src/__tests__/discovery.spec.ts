@@ -8,7 +8,9 @@ const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "disc
 const FEATURE = "Feature: Deep\n  Scenario: S\n    Given a step\n";
 const deep = join(fixtures, "app", "deep");
 
-const bridge = () => generateBridgeCode(join(deep, "deep.feature"), FEATURE, deep);
+// These tests are about the legacy bridge, which reads the config itself. The manifest path is
+// exercised end to end by differential.spec.ts.
+const bridge = () => generateBridgeCode(join(deep, "deep.feature"), FEATURE, deep, { legacy: true });
 
 describe("playwright bridge config discovery", () => {
   const saved = process.env.AUTOMETA_CONFIG;
