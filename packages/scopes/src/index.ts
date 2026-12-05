@@ -1,4 +1,3 @@
-export { isMappedBundlePath } from "./call-site";
 export { createScopes } from "./create-scopes";
 export { ScopeComposer } from "./scope-composer";
 export { createExecutionAdapter } from "./execution-adapter";

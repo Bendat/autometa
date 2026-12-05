@@ -68,7 +68,7 @@ Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD
 
 ### Where a source reference points
 
-A step definition's or hook's `sourceReference` is the line in **your** step file that calls `Given(...)`, `When(...)`, `BeforeScenario(...)` and the rest, however it was registered: the global functions, a steps environment from `createRunner().steps()`, or a group environment. Autometa skips its own frames when it records the call, and for step files the CLI compiles before importing them it maps the position back through the compiled file's source map to your `.ts` file. For a step registered at line 7 of `src/steps/common.ts`:
+A step definition's or hook's `sourceReference` is the line in **your** step file that calls `Given(...)`, `When(...)`, `BeforeScenario(...)` and the rest, however it was registered: the global functions, a steps environment from `createRunner().steps()`, or a group environment. Autometa skips its own frames when it records the call, and for step files the CLI compiles before importing them it maps the position back through the compiled file's inline source map to your `.ts` file. That holds in whatever folder the compiled file is, including a custom `--cache-dir` or `AUTOMETA_CACHE_DIR`, and a project folder named `packages/runner` or `packages/scopes` is yours, not Autometa's. With a `builder.sourcemap` other than `inline` the reference is the compiled file. For a step registered at line 7 of `src/steps/common.ts`:
 
 ```text
 {"stepDefinition":{"id":"step-10","pattern":{"source":"the menu is reset","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/common.ts","location":{"line":7}}}}

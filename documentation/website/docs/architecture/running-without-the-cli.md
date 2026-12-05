@@ -327,7 +327,13 @@ AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
 # AM1010 error: The manifest at "ci/project.json" is stale: 1 step definition it lists was not registered, ...
 ```
 
-The mapping covers the CLI's own cache folders. With a `--cache-dir` (or `AUTOMETA_CACHE_DIR`) of your own, or a `builder.sourcemap` other than `inline`, every step would report the bundle as its file and a current manifest would read as stale, so the runtime skips the AM1010 check for that run; the file lists, profile and scope rules are still the manifest's. The same limit applies to the step location in an ambiguous-step message (see [dry runs](../reference/cli.md#dry-run)).
+The mapping does not depend on where the bundle is: any compiled file that carries an inline source map is mapped, so a `--cache-dir` (or `AUTOMETA_CACHE_DIR`) of your own behaves exactly like the default folder, and AM1010 is checked the same way:
+
+```bash
+AUTOMETA_CACHE_DIR=ci/autometa-cache AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
+```
+
+The one exception is a `builder.sourcemap` other than `inline`: every step would report the bundle as its file and a current manifest would read as stale, so the runtime skips the AM1010 check for that run; the file lists, profile and scope rules are still the manifest's. The same limit applies to the step location in an ambiguous-step message (see [dry runs](../reference/cli.md#dry-run)). A project folder that happens to be called `packages/runner` or `packages/scopes` is your code, not Autometa's: only the real `@autometa/scopes` and `@autometa/runner` packages are skipped when the location is recorded.
 
 ### What differs from the earlier runtime
 

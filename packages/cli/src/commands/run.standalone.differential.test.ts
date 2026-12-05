@@ -277,8 +277,8 @@ describe("standalone and the manifest: failures name their code", () => {
     expect(outcome.exitCode).not.toBe(0);
   }, 60_000);
 
-  it("a custom cache folder skips the AM1010 check instead of reading every manifest as stale", async () => {
-    // Call-site capture maps a bundle back to its source only for the CLI's own cache folders.
+  it("a custom cache folder maps steps to their files, so the AM1010 check still runs", async () => {
+    // Call-site capture maps any bundle with an inline source map, not only the CLI's own folders.
     const current = await driveProject(scoped, "no-manifest", {
       directory: join(workDir, "custom-cache"),
       cache: "elsewhere",
@@ -286,6 +286,17 @@ describe("standalone and the manifest: failures name their code", () => {
     });
     expect(current.output).not.toContain("AM1010");
     expect(sorted(current)).toEqual(sorted(await driveProject(scoped, "legacy", { directory: join(workDir, "custom-cache-legacy") })));
+  }, 60_000);
+
+  it("an edited step file stops a run with AM1010 in a custom cache folder too", async () => {
+    const outcome = await driveProject(scoped, "no-manifest", {
+      directory: join(workDir, "custom-cache-stale"),
+      cache: "elsewhere",
+      manifest: "definitions",
+      afterManifest: rename,
+    });
+    expect(outcome.output).toContain("AM1010");
+    expect(outcome.exitCode).not.toBe(0);
   }, 60_000);
 
   it("the files a manifest lists are the files the run loads, not the config's", async () => {
