@@ -366,15 +366,18 @@ export const scopeIndexFor = (root: string, configData: unknown): ScopeIndex => 
 };
 
 /**
- * The environment a feature on `node` runs in. When only one environment was exported it is used
- * whatever the node. With more, a root feature uses the root environment (or the first), and a
- * group or module feature uses its group's environment: `undefined` when the group has none.
+ * The environment a feature on `node` runs in. A root feature uses the root environment (or the
+ * first, or the only one exported even when it is ambiguous); a group or module feature uses its
+ * group's environment, and `undefined` when the group has none. A project with one environment
+ * resolves the same way as one with many: under `stepScoping: scoped` the node decides, so a
+ * group's feature does not run in the root's only environment. Without scoping every file loads, so
+ * the one environment serves every node.
  */
 export const selectEnvironment = (live: LiveDefinitions, node: NodeScope): RcEnvironment | undefined => {
   if (live.allEnvironments.length === 0) {
     return undefined;
   }
-  if (live.allEnvironments.length === 1) {
+  if (live.allEnvironments.length === 1 && !live.index.scoped) {
     return live.allEnvironments[0];
   }
   if (node.kind === "root") {

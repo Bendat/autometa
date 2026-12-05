@@ -57,6 +57,13 @@ type Mode = (typeof MODES)[number];
 const STANDALONE_KNOWN: Readonly<Record<string, string>> = {
   "scope/hoisted-directory":
     "AM2108 stops the whole run with exit code 2 before any scenario runs; the adapters fail only the unplaceable feature",
+  "scope/single-environment":
+    "a group's feature that finds no steps environment stops the whole run before any scenario; the adapters fail only that feature",
+};
+
+/** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
+const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
+  "hooks/order": "the earlier runtime runs hooks in the order the files registered them",
 };
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -184,8 +191,8 @@ const sorted = (hostRun: HostRun): HostRun => ({
 const passed = (scenarios: HostRun["scenarios"]): string[] =>
   scenarios.filter((scenario) => scenario.status === "passed").map((scenario) => `${scenario.file}::${scenario.title}`).sort();
 
-const withKnown = (project: ConformanceProject): ConformanceProject => {
-  const reason = STANDALONE_KNOWN[project.name];
+const withKnown = (project: ConformanceProject, mode?: Mode): ConformanceProject => {
+  const reason = STANDALONE_KNOWN[project.name] ?? (mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined);
   return reason ? { ...project, known: { ...project.known, standalone: reason } } : project;
 };
 
@@ -217,7 +224,7 @@ describe("standalone differential: the project model agrees with the legacy code
           const result = runs.get(key(project, mode));
           expect(result, "the run exists").toBeDefined();
           if (!result) return;
-          const cell = judgeRun(withKnown(project), "standalone", mode, result);
+          const cell = judgeRun(withKnown(project, mode), "standalone", mode, result);
           expect(
             cell.outcome === "pass" || cell.outcome === "known",
             `${cell.outcome}: ${(cell.detail ?? []).join("; ")}\n${result.output}`
@@ -226,8 +233,10 @@ describe("standalone differential: the project model agrees with the legacy code
       }
 
       for (const mode of MODES.filter((candidate) => candidate !== "legacy")) {
-        it(`${mode} reports exactly what legacy reports`, () => {
-          const legacy = runs.get(key(project, "legacy"));
+        const reference: Mode = LEGACY_DIFFERS[project.name] ? "no-manifest" : "legacy";
+        if (mode === reference) continue;
+        it(`${mode} reports exactly what ${reference} reports`, () => {
+          const legacy = runs.get(key(project, reference));
           const other = runs.get(key(project, mode));
           expect(legacy).toBeDefined();
           expect(other).toBeDefined();
@@ -244,7 +253,7 @@ describe("standalone differential: the project model agrees with the legacy code
     for (const project of conformanceProjects) {
       for (const mode of MODES) {
         const result = runs.get(key(project, mode));
-        if (result) cells.push(judgeRun(withKnown(project), "standalone", mode, result));
+        if (result) cells.push(judgeRun(withKnown(project, mode), "standalone", mode, result));
       }
     }
     const table = renderParityTable(cells);

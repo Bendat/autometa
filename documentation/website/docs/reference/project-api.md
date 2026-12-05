@@ -93,7 +93,7 @@ model.scoping;      // "scoped" | "global"
 model.nodes;        // root first, then each group followed by its modules; a parent always before its children
 model.features;     // every feature, placed and marked selected or not
 model.steps;        // by derived id, in registration order
-model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010, AM1011 and AM1016 are raised by the runtime, never stored)
+model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010, AM1011 and AM1017 are raised by the runtime, never stored)
 model.bindings;     // only in a manifest `autometa run` wrote after its preflight: the recorded bindings, below
 ```
 
@@ -361,7 +361,7 @@ console.log(plan.bindings?.["features/orders/refund.feature"]);
 | `{ rows: { text: id \| null } }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in |
 | `{ unrecorded: true }` | an outline step with more distinct example texts than the model keeps (`MAX_EXPANSIONS`, 25: `expansionsTruncated` on the model's step). The plan only saw a sample of its rows, so it records nothing for the step and a worker matches it itself, as it always has |
 
-A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1016](./error-codes.md#am1016). Nothing is ever matched a second time.
+A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1017](./error-codes.md#am1017). Nothing is ever matched a second time.
 
 ### How a step is matched
 
@@ -383,7 +383,7 @@ The rules are the ones a run uses, so a plan that binds a step is a run that fin
 | [AM2102](./error-codes.md#am2102) | error | a step that two definitions on one node match |
 | [AM2103](./error-codes.md#am2103) | error | a step defined only on a node the feature cannot see |
 | [AM2104](./error-codes.md#am2104) | error | the same, where the definition is in a sibling module of the same group |
-| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`) |
+| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`; a single environment is judged like any other) |
 | [AM2106](./error-codes.md#am2106) | warning | a Cucumber expression that does not compile |
 | [AM2107](./error-codes.md#am2107) | warning | two definitions with the same expression on one node |
 | [AM2109](./error-codes.md#am2109) | info | a definition no selected scenario uses |
@@ -716,7 +716,7 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 
 When the manifest records bindings, `entry.plan`'s feature scope carries the feature's lines (`scope.bindings`, with the manifest's path as its `source`), and the test builder runs them. A manifest that records bindings for other features and none for this one is [AM1010](./error-codes.md#am1010): the feature was added after it was written.
 
-Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a host that loads only events and steps still imports it.
+Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Every runner loads the events, the support roots and the steps, in that order; pass `roots: ["events", "steps"]` to skip the support roots in a tool that does not need them. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a tool that loads only events and steps still imports it.
 
 `featureEntrySync` is `featureEntry` for a host that cannot wait. Its `load` must return the module's exports (pass `require`). A loader that returns a promise throws [AM1015](./error-codes.md#am1015), naming the file.
 
@@ -748,7 +748,7 @@ const project = getProjectSync();     // same cache as getProject
 const entry = featureEntrySync(
   "src/features/admin-api/get-admin.feature",
   (file) => require(file),            // the module's own require: Jest's transforms and registry apply
-  { roots: ["events", "steps"] }
+  { roots: ["events", "support", "steps"] }   // the default
 );
 console.log(entry.node, entry.visibleStepIds);
 ```

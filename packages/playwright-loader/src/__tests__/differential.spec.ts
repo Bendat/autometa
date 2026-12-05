@@ -50,6 +50,9 @@ const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
   "scope/scoped-groups": "legacy loads every group's step files and runs each feature in the first environment, so the other group's features lose their steps and out-of-scope steps are visible",
   "scope/global-groups": "legacy runs every feature in the first steps environment, so the other group's features lose their steps",
   "scope/hoisted-directory": "legacy never places a feature, so the feature in an undeclared group runs instead of failing with AM2108",
+  "resolution/support-root": "legacy never imports roots.support",
+  "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
+  "hooks/order": "legacy runs hooks in the order the files registered them",
 };
 
 const MODES = ["legacy", "no-manifest", "static-manifest", "definitions-manifest"] as const;

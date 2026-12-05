@@ -147,8 +147,8 @@ export const checkRun = (project: ConformanceProject, run: HostRun): string[] =>
     }
   }
 
-  const wantTrace = [...project.expect.trace].sort();
-  const gotTrace = [...run.trace].sort();
+  const wantTrace = project.expect.ordered ? [...project.expect.trace] : [...project.expect.trace].sort();
+  const gotTrace = project.expect.ordered ? [...run.trace] : [...run.trace].sort();
   if (!same(gotTrace, wantTrace)) {
     problems.push(`trace [${gotTrace.join(", ")}], expected [${wantTrace.join(", ")}]`);
   }

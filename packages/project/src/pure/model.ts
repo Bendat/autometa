@@ -159,6 +159,11 @@ export type ScenarioModel = {
   /** Feature, rule and scenario tags together, without repeats. */
   readonly tags: readonly string[];
   readonly examples?: number;
+  /**
+   * For an outline kept by a tag expression: the rows in the Examples blocks the expression keeps, which
+   * is what a run executes. Absent when it equals `examples` or the input had no per-block rows.
+   */
+  readonly selectedExamples?: number;
   readonly selected: boolean;
   /** The steps a run executes, Background first. Present on a model loaded with definitions. */
   readonly steps?: readonly ScenarioStep[];
@@ -237,6 +242,13 @@ export type ScenarioInput = {
   readonly ruleTags?: readonly string[] | undefined;
   /** For an outline: how many example rows it has. */
   readonly examples?: number | undefined;
+  /**
+   * For an outline: the tags written on each Examples block, one list per block. A tag expression
+   * keeps the outline when the outline's tags together with any one block's tags match, as a run does.
+   */
+  readonly exampleTags?: readonly (readonly string[])[] | undefined;
+  /** For an outline: the number of example rows in each Examples block, in the order of `exampleTags`. */
+  readonly exampleRows?: readonly number[] | undefined;
   /** The scenario's steps, Background first. Leave out for a static load. */
   readonly steps?: readonly ScenarioStep[] | undefined;
 };

@@ -571,7 +571,7 @@ export class TestPlanBuilder<World> {
    *
    * - A step the plan has no binding for means the feature changed after the plan was made. That is
    *   AM1010, thrown while the feature is registered, like a stale manifest.
-   * - A binding the scenario cannot honour is AM1016: the definition is not one this scenario's steps
+   * - A binding the scenario cannot honour is AM1017: the definition is not one this scenario's steps
    *   environment holds (the plan counts a step visible that the environment never registered, or the
    *   adapter did not import its file), or its expression does not match the text. The step fails with
    *   the code when the scenario reaches it, so one scenario fails and the rest of the file runs, as an
@@ -627,7 +627,7 @@ export class TestPlanBuilder<World> {
           step,
           index,
           new RecordedBindingError(
-            "AM1016",
+            "AM1017",
             `${manifest} binds ${where(step)} to the step definition ${id}, but the steps environment of scenario '${context.scenario}' does not have it: ` +
               `its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, ${rerun.toLowerCase()}`,
             details(step)
@@ -640,7 +640,7 @@ export class TestPlanBuilder<World> {
           step,
           index,
           new RecordedBindingError(
-            "AM1016",
+            "AM1017",
             `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which does not match that text: the feature file has changed since the manifest was written. ${rerun}`,
             details(step)
           )

@@ -717,18 +717,18 @@ const stepFinding = (
 
 /**
  * AM2105: a step file whose folder implies one node, but whose steps are registered on another
- * node's environment. Needs the live table, and only matters under `stepScoping: scoped` with more than
- * one environment, where the environment decides which steps a worker loads.
+ * node's environment. Needs the live table, and only matters under `stepScoping: scoped`, where the environment
+ * decides which steps a worker loads.
  */
 const registrationFindings = (
   model: ProjectModel,
   live: PlanLive | undefined,
   nodes: ReadonlyMap<NodeId, NodeModel>
 ): ProjectDiagnostic[] => {
-  // A project that exports a single environment runs every feature in it, whatever its node: the
-  // runtime's `selectEnvironment` uses the sole environment and filters its definitions by file scope,
-  // so a group's step file registered on it is found. There is no wrong environment to be on.
-  if (!live || model.scoping !== "scoped" || nodes.size < 2 || live.allEnvironments.length === 1) {
+  // A single environment is judged like any other (D-53 item 4): under scoped loading the node picks
+  // the environment, so a group's step file registered on the root's only environment is not found by
+  // that group's features.
+  if (!live || model.scoping !== "scoped" || nodes.size < 2) {
     return [];
   }
   const found: ProjectDiagnostic[] = [];

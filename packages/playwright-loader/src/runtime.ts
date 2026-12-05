@@ -27,7 +27,7 @@ const hasGlobMagic = (input: string): boolean => /[*?{}[\]]/u.test(input);
 const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"]);
 
 /**
- * The files the config names one by one in `roots.steps` or `events` (no glob, a code extension), as
+ * The files the config names one by one in `roots.steps`, `roots.support` (or another code root) or `events` (no glob, a code extension), as
  * absolute paths with forward slashes. A shared step module such as
  * `node_modules/@org/steps/index.js` is listed this way on purpose, so it is not a dependency that a
  * broad folder glob happened to find. The earlier loader returned explicit files before it applied its
@@ -35,10 +35,13 @@ const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "
  */
 export const explicitFiles = (project: ProjectHandle): ReadonlySet<string> => {
   const data = (project.model.config.data ?? {}) as {
-    readonly roots?: { readonly steps?: readonly unknown[] };
+    readonly roots?: Readonly<Record<string, readonly unknown[] | undefined>>;
     readonly events?: readonly unknown[];
   };
-  const entries = [...(data.roots?.steps ?? []), ...(data.events ?? [])];
+  const entries = [
+    ...Object.entries(data.roots ?? {}).flatMap(([name, list]) => (name === "features" ? [] : Array.isArray(list) ? list : [])),
+    ...(data.events ?? []),
+  ];
   const files = new Set<string>();
   for (const entry of entries) {
     if (typeof entry === "string" && entry.trim() && !hasGlobMagic(entry) && CODE_EXTENSIONS.has(extname(entry).toLowerCase())) {
@@ -68,8 +71,8 @@ export const isNotStepFile = (file: string, explicit: ReadonlySet<string> = new 
 
 /**
  * Places a feature on its node, imports the events and step files that node can see, and returns what
- * the host needs to register the feature. The support roots are not imported, as the Playwright loader
- * never has. The bridge module is an ES module, so collection can wait for the imports.
+ * the host needs to register the feature. The support roots are imported too, between the events and
+ * the steps. The bridge module is an ES module, so collection can wait for the imports.
  */
 export const loadFeature = async (options: LoadFeatureOptions): Promise<FeatureEntry> => {
   const project = await getProject({ cwd: options.cwd });
@@ -78,7 +81,6 @@ export const loadFeature = async (options: LoadFeatureOptions): Promise<FeatureE
     cwd: options.cwd,
     project,
     source: options.source,
-    roots: ["events", "steps"],
   });
 };
 

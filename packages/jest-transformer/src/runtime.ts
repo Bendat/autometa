@@ -20,14 +20,13 @@ export interface LoadFeatureOptions {
 /**
  * Places a feature on its node, requires the events and step files that node can see through Jest's
  * own `require`, and returns what the host needs to register the feature. Collection is synchronous,
- * as Jest needs it to be. The support roots are not required, as the Jest transformer never has.
+ * as Jest needs it to be. The support roots load too, between the events and the steps.
  */
 export const loadFeature = (options: LoadFeatureOptions): FeatureEntry =>
   featureEntrySync(options.feature, options.load, {
     cwd: options.cwd,
     ...(options.config ? { config: options.config } : {}),
     source: options.source,
-    roots: ["events", "steps"],
   });
 
 export type { FeatureEntry };

@@ -40,7 +40,7 @@ export interface FeatureEntryOptions extends GetProjectOptions {
   /**
    * Which roots to import, in this order: `events`, then `support` (the `parameterTypes`, `support`,
    * `hooks` and `app` roots and any other), then the feature's node's `steps`. Defaults to all three.
-   * The Vitest adapter loads `events` and `steps`, as it always has.
+   * Every host loads all three; narrowing is for tools that only need some of the files.
    */
   readonly roots?: readonly RootKind[] | undefined;
   /**
@@ -154,6 +154,14 @@ const placeFeature = (project: ProjectHandle, uriOrPath: string, options: Featur
   };
 };
 
+/**
+ * How far down the node tree a hook's file sits: the root is 0, a group 1, and a module one more
+ * than the depth of its module path. Hooks of equal `order` run in this order, then in the order
+ * they were registered (D-53 item 5, which extends D-49 from steps to hooks).
+ */
+const hookNodeRank = (node: NodeScope): number =>
+  node.kind === "root" ? 0 : node.kind === "group" ? 1 : 1 + node.modulePath.length;
+
 /** Collects what the imported modules registered, checks it against the model, and builds the entry. */
 const finishEntry = (
   project: ProjectHandle,
@@ -218,6 +226,7 @@ const finishEntry = (
   const plan = createFeatureScopePlan(feature, basePlan, {
     visible,
     restrictSteps: index.scoped,
+    hookRank: (hook) => (hook.source?.file ? hookNodeRank(nodeForFile(index, toProjectPath(root, hook.source.file))) : 0),
     ...(recorded ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: recorded[uri] ?? {} } } : {}),
   });
 

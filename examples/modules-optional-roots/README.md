@@ -22,5 +22,5 @@ corepack pnpm --filter @autometa/examples-modules-optional-roots exec \
 
 ## Notes
 
-- The shared group steps environment lives at `src/groups/backoffice/autometa.steps.ts`.
+- The shared group steps environment lives at `src/groups/backoffice/autometa.steps.ts`. It is registered with `runner.group("backoffice").steps()`: a group's features run in the group's own environment, and a project with a single environment is no exception.
 - `modules.relativeRoots.steps` uses `../autometa.steps.ts` so each module pulls in the shared group environment without needing hoisted `roots.steps`.
