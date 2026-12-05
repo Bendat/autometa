@@ -1,0 +1,429 @@
+import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
+import { describe, expect, it } from "vitest";
+
+import {
+  planProject,
+  resolveProject,
+  type PlanLive,
+  type ProjectInput,
+  type ProjectModel,
+  type ScenarioStep,
+  type StepInput,
+} from "../pure";
+
+const step = (
+  source: string,
+  file?: string,
+  keyword: StepInput["keyword"] = "Given",
+  kind: "cucumber" | "regexp" = "cucumber"
+): StepInput => ({
+  keyword,
+  expression: kind === "cucumber" ? { kind, source } : { kind, source, flags: "" },
+  ...(file ? { source: { file, line: 3 } } : {}),
+});
+
+const use = (text: string, line: number, written = "Given", extra: Partial<ScenarioStep> = {}): ScenarioStep => ({
+  keyword: written === "Given" || written === "When" || written === "Then" ? written : "Step",
+  written,
+  text,
+  line,
+  ...extra,
+});
+
+const config = (scoping: "scoped" | "global"): ProjectInput["config"] => ({
+  roots: { features: ["features", "src"] },
+  modules: {
+    stepScoping: scoping,
+    groups: {
+      "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair", "invoices"] },
+      shop: { root: "src/groups/shop", modules: ["cart"] },
+    },
+  },
+});
+
+const REPAIR = "src/groups/admin-api/contract-repair/repair.feature";
+const CART = "src/groups/shop/cart/cart.feature";
+
+const build = (
+  steps: StepInput[],
+  features: { uri: string; scenarios: ScenarioStep[][] }[],
+  options: { scoping?: "scoped" | "global"; definitions?: boolean; selection?: Parameters<typeof resolveProject>[1] } = {}
+): ProjectModel =>
+  resolveProject(
+    {
+      root: "/work/project",
+      config: config(options.scoping ?? "scoped"),
+      features: features.map((feature) => ({
+        uri: feature.uri,
+        name: feature.uri,
+        scenarios: feature.scenarios.map((steps, position) => ({
+          id: `s${position + 1}`,
+          name: `Scenario ${position + 1}`,
+          line: 3 + position * 10,
+          kind: "scenario" as const,
+          steps,
+        })),
+      })),
+      steps,
+      definitions: options.definitions ?? true,
+    },
+    options.selection
+  );
+
+const results = (model: ProjectModel) =>
+  planProject(model).scenarios.flatMap((scenario) => scenario.steps.map((entry) => [entry.text, entry.status] as const));
+
+const STEPS: StepInput[] = [
+  step("the service is up", "src/steps/root.ts"),
+  step("an admin signs in", "src/groups/admin-api/admin.ts"),
+  step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.ts", "When"),
+  step("an invoice is due", "src/groups/admin-api/invoices/invoices.ts"),
+  step("the shopper pays", "src/groups/shop/shop.ts"),
+];
+
+describe("planProject: binding", () => {
+  it("binds steps on the feature's node, its group and the root", () => {
+    const model = build(STEPS, [
+      {
+        uri: REPAIR,
+        scenarios: [[use("the service is up", 4), use("an admin signs in", 5, "And"), use("a contract needs repair", 6, "When")]],
+      },
+    ]);
+    const plan = planProject(model);
+    expect(plan.scenarios).toHaveLength(1);
+    expect(plan.scenarios[0]?.steps.map((entry) => entry.status)).toEqual(["bound", "bound", "bound"]);
+    expect(plan.diagnostics.filter((entry) => entry.severity !== "info")).toEqual([]);
+    const bound = plan.scenarios[0]?.steps.map((entry) => model.steps[entry.step as string]?.expression.source);
+    expect(bound).toEqual(["the service is up", "an admin signs in", "a contract needs repair"]);
+  });
+
+  it("reports a step nothing defines as undefined (AM2101)", () => {
+    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the moon is full", 4)]] }]);
+    const plan = planProject(model);
+    expect(plan.scenarios[0]?.steps[0]).toMatchObject({ status: "undefined", keyword: "Given", line: 4 });
+    expect(plan.diagnostics).toContainEqual(
+      expect.objectContaining({ code: "AM2101", severity: "error", uri: REPAIR, line: 4, node: "admin-api/contract-repair" })
+    );
+  });
+
+  it("reports a step defined only on a node the feature cannot see as out of scope (AM2103)", () => {
+    const model = build(STEPS, [{ uri: CART, scenarios: [[use("an admin signs in", 4)]] }]);
+    const step0 = planProject(model).scenarios[0]?.steps[0];
+    expect(step0?.status).toBe("out-of-scope");
+    expect(step0?.candidates?.map((id) => model.steps[id]?.node)).toEqual(["admin-api"]);
+    expect(planProject(model).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2103", severity: "error", uri: CART }));
+  });
+
+  it("uses AM2104 when the definition is in a sibling module", () => {
+    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("an invoice is due", 4)]] }]);
+    expect(planProject(model).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2104", uri: REPAIR }));
+    // A module reaching into another group's module is AM2103: they are not siblings.
+    const cross = build(STEPS, [{ uri: CART, scenarios: [[use("an invoice is due", 4)]] }]);
+    expect(planProject(cross).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2103" }));
+  });
+
+  it("lets a more specific node's definition win over a broader one's, and records what it shadows", () => {
+    const model = build(
+      [step("a user is signed in", "src/steps/root.ts"), step("a user is signed in", "src/groups/admin-api/admin.ts")],
+      [{ uri: "src/groups/admin-api/login.feature", scenarios: [[use("a user is signed in", 4)]] }]
+    );
+    const [entry] = planProject(model).scenarios[0]?.steps ?? [];
+    expect(entry?.status).toBe("bound");
+    expect(model.steps[entry?.step as string]?.node).toBe("admin-api");
+    expect(entry?.shadows).toHaveLength(1);
+  });
+
+  it("reports two definitions on one node as ambiguous (AM2102), candidates in registration order", () => {
+    const model = build(
+      [step("a tied step", "src/steps/a.ts"), step("a tied {word}", "src/steps/b.ts"), step("nothing", "src/steps/c.ts")],
+      [{ uri: "features/tie.feature", scenarios: [[use("a tied step", 4)]] }]
+    );
+    const [entry] = planProject(model).scenarios[0]?.steps ?? [];
+    expect(entry?.status).toBe("ambiguous");
+    expect(entry?.candidates?.map((id) => model.steps[id]?.expression.source)).toEqual(["a tied step", "a tied {word}"]);
+    expect(planProject(model).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2102", severity: "error", uri: "features/tie.feature" }));
+  });
+
+  it("keeps a feature's own node first under global scoping, where every definition is visible", () => {
+    const model = build(
+      [
+        step("a user is signed in", "src/steps/root.ts"),
+        step("a user is signed in", "src/groups/admin-api/admin.ts"),
+        step("a user is signed in", "src/groups/shop/shop.ts"),
+        step("the shopper pays", "src/groups/shop/shop.ts"),
+      ],
+      [
+        { uri: "src/groups/admin-api/login.feature", scenarios: [[use("a user is signed in", 4), use("the shopper pays", 5)]] },
+        { uri: "features/home.feature", scenarios: [[use("a user is signed in", 4)]] },
+      ],
+      { scoping: "global" }
+    );
+    const plan = planProject(model);
+    const [login, home] = plan.scenarios;
+    expect(model.steps[login?.steps[0]?.step as string]?.node).toBe("admin-api");
+    expect(model.steps[home?.steps[0]?.step as string]?.node).toBe("root");
+    // Visible everywhere, so a shop-only step is bound for an admin-api feature.
+    expect(login?.steps[1]?.status).toBe("bound");
+    expect(plan.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+  });
+
+  it("matches And, But and * against any keyword and Given, When, Then against their own", () => {
+    const model = build(
+      [step("it happens", "src/steps/a.ts", "When"), step("a thing", "src/steps/a.ts", "Then")],
+      [
+        {
+          uri: "features/k.feature",
+          scenarios: [[use("it happens", 3, "Given"), use("it happens", 4, "And"), use("it happens", 5, "*"), use("a thing", 6, "Then")]],
+        },
+      ]
+    );
+    expect(results(model)).toEqual([
+      ["it happens", "undefined"],
+      ["it happens", "bound"],
+      ["it happens", "bound"],
+      ["a thing", "bound"],
+    ]);
+  });
+
+  it("matches a `Step` definition against any keyword", () => {
+    const model = build([step("anything goes", "src/steps/a.ts", "Step")], [
+      { uri: "features/k.feature", scenarios: [[use("anything goes", 3, "Given"), use("anything goes", 4, "Then")]] },
+    ]);
+    expect(results(model).map(([, status]) => status)).toEqual(["bound", "bound"]);
+  });
+
+  it("matches regular expressions and typed Cucumber expressions", () => {
+    const model = build(
+      [
+        step("I have {int} cucumbers", "src/steps/a.ts"),
+        step("^the cart holds (\\d+) items$", "src/steps/a.ts", "Given", "regexp"),
+        step('a {string} message', "src/steps/a.ts"),
+      ],
+      [
+        {
+          uri: "features/k.feature",
+          scenarios: [[use("I have 42 cucumbers", 3), use("I have many cucumbers", 4), use("the cart holds 3 items", 5), use('a "hello" message', 6)]],
+        },
+      ]
+    );
+    expect(results(model)).toEqual([
+      ["I have 42 cucumbers", "bound"],
+      ["I have many cucumbers", "undefined"],
+      ["the cart holds 3 items", "bound"],
+      ['a "hello" message', "bound"],
+    ]);
+  });
+
+  it("matches an outline once per example text, and reports the text that failed", () => {
+    const model = build(
+      [step("a {word} coffee", "src/steps/a.ts"), step("a large coffee", "src/steps/a.ts")],
+      [
+        {
+          uri: "features/o.feature",
+          scenarios: [[use("a <size> coffee", 3, "Given", { expansions: ["a small coffee", "a large coffee"] })]],
+        },
+      ]
+    );
+    const [entry] = planProject(model).scenarios[0]?.steps ?? [];
+    expect(entry).toMatchObject({ status: "ambiguous", example: "a large coffee" });
+
+    const ok = build([step("a {word} coffee", "src/steps/a.ts")], [
+      { uri: "features/o.feature", scenarios: [[use("a <size> coffee", 3, "Given", { expansions: ["a small coffee", "a 2 coffee"] })]] },
+    ]);
+    expect(planProject(ok).scenarios[0]?.steps[0]?.status).toBe("bound");
+  });
+
+  it("reports a Background step once however many scenarios run it, but counts each use", () => {
+    const model = build(STEPS, [
+      {
+        uri: REPAIR,
+        scenarios: [
+          [use("the moon is full", 2, "Given", { background: true }), use("the service is up", 5)],
+          [use("the moon is full", 2, "Given", { background: true }), use("the service is up", 15)],
+        ],
+      },
+    ]);
+    const plan = planProject(model);
+    expect(plan.diagnostics.filter((entry) => entry.code === "AM2101")).toHaveLength(1);
+    const root = Object.values(model.steps).find((entry) => entry.expression.source === "the service is up");
+    expect(plan.usage[root?.id as string]).toEqual({ uses: 2, blocked: 0 });
+  });
+});
+
+describe("planProject: definitions", () => {
+  it("reports a definition no scenario uses as unused (AM2109, info)", () => {
+    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the service is up", 4)]] }]);
+    const plan = planProject(model);
+    expect(plan.wholeProject).toBe(true);
+    expect(plan.unused.map((id) => model.steps[id]?.expression.source).sort()).toEqual([
+      "a contract needs repair",
+      "an admin signs in",
+      "an invoice is due",
+      "the shopper pays",
+    ]);
+    expect(plan.diagnostics.filter((entry) => entry.code === "AM2109").every((entry) => entry.severity === "info")).toBe(true);
+  });
+
+  it("counts an ambiguous step's candidates as used, and an out-of-scope match as blocked, not unused", () => {
+    const model = build(
+      [step("a tied step", "src/steps/a.ts"), step("a tied {word}", "src/steps/b.ts"), step("an admin signs in", "src/groups/admin-api/admin.ts")],
+      [
+        { uri: "features/tie.feature", scenarios: [[use("a tied step", 4)]] },
+        { uri: CART, scenarios: [[use("an admin signs in", 4)]] },
+      ]
+    );
+    const plan = planProject(model);
+    expect(plan.unused).toEqual([]);
+    const admin = Object.values(model.steps).find((entry) => entry.expression.source === "an admin signs in");
+    expect(plan.usage[admin?.id as string]).toEqual({ uses: 0, blocked: 1 });
+  });
+
+  it("limits unused to the selected nodes and what is above them, and says the count covers a selection", () => {
+    const model = build(
+      STEPS,
+      [
+        { uri: REPAIR, scenarios: [[use("the service is up", 4)]] },
+        { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
+      ],
+      { selection: { groups: ["admin-api"] } }
+    );
+    const plan = planProject(model);
+    expect(plan.wholeProject).toBe(false);
+    expect(plan.scenarios).toHaveLength(1);
+    expect(plan.unused.map((id) => model.steps[id]?.expression.source).sort()).toEqual([
+      "a contract needs repair",
+      "an admin signs in",
+      "an invoice is due",
+    ]);
+    expect(plan.limits.join(" ")).toContain("selection narrowed");
+  });
+
+  it("reports two definitions with the same expression on one node (AM2107)", () => {
+    const model = build(
+      [step("a twin", "src/steps/a.ts"), step("a twin", "src/steps/b.ts"), step("a twin", "src/groups/shop/shop.ts")],
+      [{ uri: "features/k.feature", scenarios: [[use("a twin", 3)]] }]
+    );
+    const twins = planProject(model).diagnostics.filter((entry) => entry.code === "AM2107");
+    expect(twins).toHaveLength(1);
+    expect(twins[0]).toMatchObject({ severity: "warning", node: "root" });
+    expect(twins[0]?.candidates).toHaveLength(2);
+  });
+
+  it("reports a Cucumber expression that does not compile, and matches it as plain text (AM2106)", () => {
+    const registry = new ParameterTypeRegistry();
+    const live = liveWith(registry);
+    const model = build(
+      [step("the {drnk} is hot", "src/steps/a.ts"), step("unbalanced (paren", "src/steps/a.ts")],
+      [{ uri: "features/k.feature", scenarios: [[use("the tea is hot", 3), use("unbalanced (paren", 4)]] }]
+    );
+    const plan = planProject(model, { live });
+    const broken = plan.diagnostics.filter((entry) => entry.code === "AM2106");
+    expect(broken).toHaveLength(2);
+    expect(broken[0]?.message).toContain("plain text");
+    // Plain-text fallback: the literal matches itself, nothing else.
+    expect(plan.scenarios[0]?.steps.map((entry) => entry.status)).toEqual(["undefined", "bound"]);
+  });
+});
+
+/** A live table with one environment whose registry is given. */
+const liveWith = (registry: ParameterTypeRegistry): PlanLive => ({
+  environments: [{ environment: { getPlan: () => ({ parameterRegistry: registry }) }, kind: "root" }],
+  allEnvironments: [{ getPlan: () => ({ parameterRegistry: registry }) }],
+  idOf: new Map(),
+  nodeOf: new Map(),
+});
+
+describe("planProject: custom parameter types", () => {
+  const model = build(
+    [step("a {drinkSize} coffee", "src/steps/a.ts"), step("a large coffee", "src/steps/a.ts")],
+    [{ uri: "features/k.feature", scenarios: [[use("a small coffee", 3), use("a large coffee", 4), use("a hot coffee", 5)]] }]
+  );
+
+  it("without a live table, matches a custom type approximately and says so", () => {
+    const plan = planProject(model);
+    // `{drinkSize}` stood in as "any text", so it matches all three; the second also matches its twin.
+    expect(plan.scenarios[0]?.steps.map((entry) => entry.status)).toEqual(["bound", "ambiguous", "bound"]);
+    expect(plan.limits.join(" ")).toContain("matched approximately");
+    expect(plan.diagnostics.filter((entry) => entry.code === "AM2106")).toEqual([]);
+  });
+
+  it("with a live table, compiles against the runner's own types and is exact", () => {
+    const registry = new ParameterTypeRegistry();
+    registry.defineParameterType(new ParameterType("drinkSize", /small|medium|large/, String, (value) => value, false, false));
+    const plan = planProject(model, { live: liveWith(registry) });
+    expect(plan.scenarios[0]?.steps.map((entry) => entry.status)).toEqual(["bound", "ambiguous", "undefined"]);
+    expect(plan.limits).toEqual([]);
+  });
+});
+
+describe("planProject: AM2105", () => {
+  it("flags a step file whose folder implies one group but whose steps sit on another's environment", () => {
+    const registry = new ParameterTypeRegistry();
+    const shopStep = {};
+    const model = build(
+      [step("the shopper pays", "src/groups/shop/shop.ts"), step("the service is up", "src/steps/root.ts")],
+      [{ uri: CART, scenarios: [[use("the shopper pays", 3)]] }]
+    );
+    const shop = Object.values(model.steps).find((entry) => entry.node === "shop");
+    const root = {};
+    const live: PlanLive = {
+      environments: [
+        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map([["a", root]]) }) }, kind: "root" },
+        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map([["b", shopStep]]) }) }, kind: "group", group: "admin-api" },
+      ],
+      allEnvironments: [{ getPlan: () => ({}) }, { getPlan: () => ({}) }],
+      idOf: new Map<unknown, string>([[shopStep, shop?.id as string]]),
+      nodeOf: new Map([[shop?.id as string, "shop"]]),
+    };
+    const findings = planProject(model, { live }).diagnostics.filter((entry) => entry.code === "AM2105");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ severity: "warning", node: "shop", file: "src/groups/shop/shop.ts" });
+    expect(planProject(model).diagnostics.filter((entry) => entry.code === "AM2105")).toEqual([]);
+  });
+});
+
+describe("planProject: a model with no definitions", () => {
+  it("lists the steps unchecked and says what it cannot know", () => {
+    const model = build([], [{ uri: REPAIR, scenarios: [[use("the service is up", 4)]] }], { definitions: false });
+    const plan = planProject(model);
+    expect(plan.definitions).toBe(false);
+    expect(plan.scenarios[0]?.steps[0]).toMatchObject({ status: "unchecked", text: "the service is up" });
+    expect(plan.unused).toEqual([]);
+    expect(plan.diagnostics).toEqual([]);
+    expect(plan.limits.join(" ")).toContain("without step definitions");
+  });
+
+  it("notes scenarios that carry no step text", () => {
+    const model = resolveProject({
+      root: "/work/project",
+      config: config("scoped"),
+      features: [{ uri: REPAIR, name: "r", scenarios: [{ id: "s1", name: "a", line: 3, kind: "scenario" }] }],
+      steps: STEPS,
+      definitions: true,
+    });
+    const plan = planProject(model);
+    expect(plan.scenarios[0]?.steps).toEqual([]);
+    expect(plan.limits.join(" ")).toContain("no step text");
+  });
+
+  it("is a plain object that survives a JSON round trip", () => {
+    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the moon is full", 4)]] }]);
+    const plan = planProject(model);
+    expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
+    expect(plan.schema).toBe("autometa.plan/v1");
+    expect(plan.rev).toBe(model.rev);
+  });
+});
+
+describe("planProject: compile errors", () => {
+  it("states what is wrong without the echoed expression", () => {
+    const model = build([step("the {drnk} is hot", "src/steps/a.ts"), step("unbalanced (paren", "src/steps/a.ts")], [
+      { uri: "features/k.feature", scenarios: [[use("the tea is hot", 3)]] },
+    ]);
+    const plan = planProject(model, { live: liveWith(new ParameterTypeRegistry()) });
+    const messages = plan.diagnostics.filter((entry) => entry.code === "AM2106").map((entry) => entry.message);
+    expect(messages[0]).toContain("(Undefined parameter type 'drnk'. Please register a ParameterType for 'drnk' (column 5))");
+    expect(messages[1]).toContain("(The '(' does not have a matching ')'.");
+    expect(messages.join("")).not.toContain("^");
+  });
+});

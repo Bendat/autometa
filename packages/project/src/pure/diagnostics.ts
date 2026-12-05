@@ -21,7 +21,15 @@
  * - `AM1206`: a tag expression does not parse. Thrown as `TagExpressionError` (`./tag-expression-error`).
  *
  * AM2: discovery and plan-time checks
+ * - `AM2101`: a step in a scenario has no definition (undefined step).
+ * - `AM2102`: a step matches more than one definition on the same node (ambiguous step).
+ * - `AM2103`: a step matches a definition that is not in scope for the node its feature runs on.
+ * - `AM2104`: the same, where the definition is in a sibling module of the same group.
+ * - `AM2105`: a step file's folder implies one node, but its steps are registered on another node's environment.
+ * - `AM2106`: a Cucumber expression that does not compile.
+ * - `AM2107`: two definitions with the same expression on one node.
  * - `AM2108`: a feature cannot be placed on the node its path or `@scope` tag names.
+ * - `AM2109`: a step definition no selected scenario uses.
  */
 export const AM1001 = "AM1001";
 export const AM1002 = "AM1002";
@@ -34,7 +42,15 @@ export const AM1202 = "AM1202";
 export const AM1203 = "AM1203";
 export const AM1204 = "AM1204";
 export const AM1205 = "AM1205";
+export const AM2101 = "AM2101";
+export const AM2102 = "AM2102";
+export const AM2103 = "AM2103";
+export const AM2104 = "AM2104";
+export const AM2105 = "AM2105";
+export const AM2106 = "AM2106";
+export const AM2107 = "AM2107";
 export const AM2108 = "AM2108";
+export const AM2109 = "AM2109";
 
 export type ProjectDiagnosticCode =
   | typeof AM1001
@@ -48,9 +64,18 @@ export type ProjectDiagnosticCode =
   | typeof AM1203
   | typeof AM1204
   | typeof AM1205
-  | typeof AM2108;
+  | typeof AM2101
+  | typeof AM2102
+  | typeof AM2103
+  | typeof AM2104
+  | typeof AM2105
+  | typeof AM2106
+  | typeof AM2107
+  | typeof AM2108
+  | typeof AM2109;
 
-export type DiagnosticSeverity = "error" | "warning";
+/** `info` is a finding that never fails a command (AM2109). */
+export type DiagnosticSeverity = "error" | "warning" | "info";
 
 /** One finding about the project. Errors stop the command; warnings are printed. */
 export interface ProjectDiagnostic {
@@ -71,6 +96,14 @@ export interface ProjectDiagnostic {
   readonly files?: readonly string[];
   /** For model findings: the node the finding is about, for example `admin-api/contract-repair`. */
   readonly node?: string;
+  /** For plan findings: the line in `uri` (a step in a feature) or in `file` (a step definition). */
+  readonly line?: number;
+  /** For plan findings about a definition: its file, relative to the project root. */
+  readonly file?: string;
+  /** For plan findings about a step in a feature: the step as written, keyword included. */
+  readonly step?: string;
+  /** For AM2102, AM2103 and AM2104: the ids of the definitions involved, in the order they are tried. */
+  readonly candidates?: readonly string[];
 }
 
 /** `AM1004 error: ...`, the one-line form the CLI prints. */

@@ -16,7 +16,15 @@ export {
   AM1203,
   AM1204,
   AM1205,
+  AM2101,
+  AM2102,
+  AM2103,
+  AM2104,
+  AM2105,
+  AM2106,
+  AM2107,
   AM2108,
+  AM2109,
   formatDiagnostic,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
@@ -47,7 +55,20 @@ export {
   type NodeSelectionRequest,
 } from "./select";
 export { deriveScenarioId, deriveStepId, deriveStepIds, resolveProject } from "./resolve";
+export { planProject } from "./plan";
+export type {
+  PlanLive,
+  PlanLiveEnvironment,
+  PlanOptions,
+  PlanScenario,
+  PlanStatus,
+  PlanStep,
+  PlanUsage,
+  ProjectPlan,
+} from "./plan";
+export { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
 export { explain, formatExplanation, type Explanation, type HiddenStep } from "./explain";
+export { MAX_EXPANSIONS } from "./model";
 export type {
   ExpressionSpec,
   FeatureInput,
@@ -63,6 +84,7 @@ export type {
   RelPath,
   ScenarioInput,
   ScenarioModel,
+  ScenarioStep,
   SelectionInput,
   SelectionModel,
   SourceRef,

@@ -13,7 +13,7 @@ describe("the pure core", () => {
   it.each(sources)("%s imports no Node module and no other part of the package", (_name, source) => {
     const specifiers = Array.from(source.matchAll(/(?:from|import)\s+["']([^"']+)["']/gu)).map((match) => match[1]);
     for (const specifier of specifiers) {
-      expect(specifier, `unexpected import "${specifier}"`).toMatch(/^(?:\.\/|@cucumber\/tag-expressions$)/u);
+      expect(specifier, `unexpected import "${specifier}"`).toMatch(/^(?:\.\/|@cucumber\/(?:tag|cucumber)-expressions$)/u);
     }
   });
 });

@@ -2268,6 +2268,9 @@ importers:
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
+      '@cucumber/cucumber-expressions':
+        specifier: ^16.1.2
+        version: 16.1.2
       '@cucumber/tag-expressions':
         specifier: ^5.0.1
         version: 5.0.1
