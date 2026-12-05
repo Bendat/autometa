@@ -71,7 +71,12 @@ const toProjectPath = (projectRoot: string, path: string): string =>
  * The feature paths a selection records. The model wants files and folders relative to the project
  * root, with globs already expanded, while the command line gives them relative to the working folder.
  */
-const selectionPaths = async (options: RunManifestOptions): Promise<string[]> => {
+export const selectionPaths = async (options: {
+  readonly cwd: string;
+  readonly projectRoot: string;
+  /** Feature files, folders or globs typed on the command line, relative to `cwd`. */
+  readonly patterns?: readonly string[] | undefined;
+}): Promise<string[]> => {
   const patterns = (options.patterns ?? []).filter(nonEmpty);
   const paths: string[] = [];
   const globs: string[] = [];
