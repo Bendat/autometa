@@ -10,6 +10,7 @@ Autometa supports monorepo-style test suites by letting you:
 - Split **world + app** per “thing under test” (apps, APIs, bounded contexts).
 - Run only a subset via the CLI (`-g/--group` and `-m/--module`).
 - List the groups and modules for CI with [`autometa list`](../reference/cli.md#autometa-list), so a pipeline builds one job per group straight from the config.
+- Check that every step resolves in the group it is used in, and find steps defined in the wrong place, with [`autometa steps`](../reference/cli.md#autometa-steps) ([guide](./check-your-steps.md)).
 
 This page maps to the patterns in `examples/modules-examples`.
 
