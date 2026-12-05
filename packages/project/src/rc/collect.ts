@@ -1,5 +1,6 @@
 import {
   createScopeIndex,
+  deriveHookIds,
   deriveStepIds,
   nodeForFile,
   type HookInput,
@@ -216,6 +217,10 @@ export interface LiveDefinitions {
   readonly idOf: ReadonlyMap<RcStep, StepId>;
   /** The node a step id belongs to. */
   readonly nodeOf: ReadonlyMap<StepId, NodeId>;
+  /** The live hooks, in the same order as `hooks`. */
+  readonly hookDefinitions: readonly RcHook[];
+  /** The derived id of a hook (every object that duplicates another gets the first one's id). */
+  readonly hookIdOf: ReadonlyMap<RcHook, string>;
 }
 
 /**
@@ -237,6 +242,7 @@ export const collectDefinitions = (
   const ordered: RcStep[] = [];
   const hookObjects = new Set<RcHook>();
   const hookKeys = new Map<string, RcHook>();
+  const hookCanonical = new Map<RcHook, RcHook>();
   const hooks: RcHook[] = [];
 
   for (const entry of environments) {
@@ -265,11 +271,14 @@ export const collectDefinitions = (
       hookObjects.add(hook);
       const key = hookKey(hook);
       if (key) {
-        if (hookKeys.has(key)) {
+        const first = hookKeys.get(key);
+        if (first) {
+          hookCanonical.set(hook, first);
           continue;
         }
         hookKeys.set(key, hook);
       }
+      hookCanonical.set(hook, hook);
       hooks.push(hook);
     }
   }
@@ -310,6 +319,18 @@ export const collectDefinitions = (
     };
   });
 
+  const derivedHooks = deriveHookIds(options.index, hookInputs);
+  const hookIdOf = new Map<RcHook, string>();
+  hooks.forEach((hook, position) => {
+    hookIdOf.set(hook, (derivedHooks[position] as { id: string }).id);
+  });
+  for (const [hook, first] of hookCanonical) {
+    const id = hookIdOf.get(first);
+    if (id !== undefined) {
+      hookIdOf.set(hook, id);
+    }
+  }
+
   return {
     root: options.root,
     index: options.index,
@@ -320,6 +341,8 @@ export const collectDefinitions = (
     definitions: ordered,
     idOf,
     nodeOf,
+    hookDefinitions: hooks,
+    hookIdOf,
   };
 };
 

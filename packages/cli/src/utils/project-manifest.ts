@@ -6,6 +6,7 @@ import {
   loadProject,
   resolveLoadedProject,
   writeManifest,
+  type ProjectModel,
   type SelectionInput,
 } from "@autometa/project";
 import { hasGlobMagic } from "@autometa/project/pure";
@@ -40,6 +41,12 @@ export interface RunManifestOptions {
   readonly cacheDir?: string | undefined;
   /** `--strict`: unknown config keys are errors. */
   readonly strict?: boolean | undefined;
+  /**
+   * The model the run's preflight already resolved, with every step and hook definition (`runPreflight`'s
+   * `model`). It is written as it is, so the step files are not imported again (D-53). Without it a static
+   * manifest is written: `--no-preflight`, `--dry-run`, and a preflight that could not finish.
+   */
+  readonly model?: ProjectModel | undefined;
   /** Environment to read `AUTOMETA_MANIFEST` and the cache variables from. Defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv | undefined;
   /** Where a warning goes. Defaults to `console.warn`. */
@@ -55,6 +62,8 @@ export interface RunManifest {
   readonly status: "written" | "user" | "failed";
   /** The manifest the runner reads, absolute. Absent when `status` is `failed`. */
   readonly path?: string;
+  /** True when the manifest lists the step and hook definitions; false for a static manifest. */
+  readonly definitions?: boolean;
   /** The profile the manifest records. */
   readonly profile?: string;
   /** The model's revision: the manifest's file name without `.json`. */
@@ -108,8 +117,8 @@ export const selectionPaths = async (options: {
 };
 
 /**
- * The step `autometa run` takes before it starts a Vitest, Jest or Playwright process: load the
- * project once, write it as a static manifest (`autometa.project/v1`), and give the path back so the
+ * The step `autometa run` takes before it starts a Vitest, Jest or Playwright process: write the
+ * project as a manifest (`autometa.project/v1`), and give the path back so the
  * runner is started with `AUTOMETA_MANIFEST` set. Every worker then reads the same project instead
  * of finding the config and listing the roots again.
  *
@@ -118,9 +127,12 @@ export const selectionPaths = async (options: {
  * `-m`, `--tags` and paths). Its `rev` includes the profile and the resolved config, so two profiles
  * never share a file.
  *
- * Only a static manifest is written: no step file is imported here, so it lists no steps. An
- * `AUTOMETA_MANIFEST` the user already set is respected: nothing is loaded or written, and the runner
- * inherits it.
+ * No step file is imported here. When the run's preflight ran, its model (`options.model`) carries every
+ * definition and is written as it is: a definitions manifest, which a worker checks against what it
+ * registers and against the step roots' globs (AM1010). Otherwise a static manifest is written, which lists
+ * no steps and so is not checked. An `AUTOMETA_MANIFEST` the user already set is respected: nothing is
+ * loaded or written, and the runner inherits it. Older manifests of the project are pruned as this one is
+ * written (the newest ten stay).
  *
  * @returns what the runner should be given; never throws for a failure to write (AM1013 is a warning).
  */
@@ -132,6 +144,30 @@ export const prepareRunManifest = async (options: RunManifestOptions): Promise<R
   }
 
   const warn = options.warn ?? ((message: string) => console.warn(message));
+  const model = options.model ?? (await loadStaticModel(options, env));
+  try {
+    const path = writeManifest(model, {
+      ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
+      env,
+    });
+    return {
+      status: "written",
+      path,
+      definitions: model.definitions === true,
+      ...(model.profile ? { profile: model.profile.name } : {}),
+      rev: model.rev,
+    };
+  } catch (error) {
+    warn(
+      `${AM1013} warning: Could not write the project manifest (${error instanceof Error ? error.message : String(error)}). ` +
+        "The runner will resolve the project itself from the config, as it does without `autometa run`."
+    );
+    return { status: "failed" };
+  }
+};
+
+/** The model of a static load: the config and the file lists, with no step file imported. */
+const loadStaticModel = async (options: RunManifestOptions, env: NodeJS.ProcessEnv): Promise<ProjectModel> => {
   const selection: SelectionInput = {
     ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
     ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
@@ -151,19 +187,5 @@ export const prepareRunManifest = async (options: RunManifestOptions): Promise<R
     features: false,
     strict: options.strict === true,
   });
-  const model = resolveLoadedProject(loaded, selection);
-
-  try {
-    const path = writeManifest(model, {
-      ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
-      env,
-    });
-    return { status: "written", path, ...(model.profile ? { profile: model.profile.name } : {}), rev: model.rev };
-  } catch (error) {
-    warn(
-      `${AM1013} warning: Could not write the project manifest (${error instanceof Error ? error.message : String(error)}). ` +
-        "The runner will resolve the project itself from the config, as it does without `autometa run`."
-    );
-    return { status: "failed" };
-  }
+  return resolveLoadedProject(loaded, selection);
 };

@@ -8,7 +8,7 @@ sidebar_position: 5
 
 ## The manifest
 
-When `autometa run` hands the tests to Vitest, Jest or Playwright, it first loads the project once, writes the result as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again.
+When `autometa run` hands the tests to Vitest, Jest or Playwright, it writes the project as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again. When the [preflight](../getting-started/preflight.md) ran, the manifest also lists every step and hook definition the preflight collected, so the workers can check what they register against it.
 
 ```text
 node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
@@ -25,7 +25,7 @@ Add `--verbose` to see the file the CLI wrote:
 ```text
 $ pnpm exec autometa run --verbose
 [autometa] Detected runner: vitest
-[autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
+[autometa] Wrote project manifest with definitions: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 [autometa] Running: vitest run
 ```
 
@@ -38,7 +38,9 @@ The manifest records what **this run** resolved, not what a worker would work ou
 | The profile (`profile.name`, and how it was chosen: `flag`, `env-var`, `selector` or `default`) | `-e`, else `AUTOMETA_ENVIRONMENT`, else the config's own selector |
 | The resolved config (`config.data`), including `test.tagFilter` | the config under that profile, with `--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config's filter |
 | The selection (`selection.groups`, `modules`, `tags`, `paths`) | `-g`, `-m`, the tag expression the run uses, and the feature files, folders or globs on the command line (globs expanded, paths relative to the config's folder) |
-| The file lists (`files.events`, `support`, `steps`) | the roots in the config; a hash of each file's contents goes into the `rev`, so a changed step file gives a new manifest |
+| The file lists (`files.events`, `support`, `steps`) | the roots in the config; with the definitions manifest below, the step definitions and hooks in them change the `rev`, so a step file that registers something else gives a new manifest |
+| The step roots' globs (`files.stepGlobs`) | `roots.steps` in the config, a folder written as its code-file glob, for example `src/steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}` |
+| The steps and hooks (`steps`, `hooks`, `definitions: true`) | what the preflight imported, when it ran; see [A definitions manifest and a static one](#a-definitions-manifest-and-a-static-one) |
 
 Its `rev` is a hash of all of that, so each profile, each tag filter and each selection gets its own file, and running the same thing twice reuses the file. Two runs in the same project never overwrite each other's manifest.
 
@@ -58,7 +60,40 @@ console.log(project.model.profile?.name);  // "staging"
 console.log(project.model.selection);      // { groups: [], modules: [], tags: "@smoke", paths: [...] }
 ```
 
-The manifest is **static**: no step file is imported to write it, so it lists no step definitions (`definitions: false`), and no feature file is parsed, so it lists no features either (each worker reads its own feature file, and a feature that does not parse fails on its own, not the whole run). Workers compute what each feature can see from the definitions they register. A static manifest is never stale: editing a step file after it was written does not stop anything.
+### A definitions manifest and a static one
+
+`autometa run` writes one of two manifests, depending on whether its preflight ran:
+
+| | Written when | Lists | Checked by workers |
+| --- | --- | --- | --- |
+| **Definitions manifest** (`definitions: true`) | the [preflight](../getting-started/preflight.md) ran (the default) | the step definitions and hooks every step file registered, each with the id the model gives it, and every scenario's steps | yes: [AM1010](../reference/error-codes.md#am1010) when it no longer matches |
+| **Static manifest** (`definitions: false`) | `--no-preflight`, `AUTOMETA_PREFLIGHT=0`, `--dry-run`, or a preflight that could not finish | the config, the profile, the selection and the file lists only | no: it lists no steps, so it cannot go stale |
+
+The preflight already imports every step file, in introspection mode, to find undefined and ambiguous steps before anything starts. The CLI writes that same model as the manifest: **no step file is imported a second time**, so a definitions manifest costs only the write. A static manifest imports nothing and parses no feature file either (each worker reads its own feature file, and a feature that does not parse fails on its own, not the whole run).
+
+The preflight can leave a file half-loaded: it threw but no selected feature reaches it, or a detector stopped it opening a connection. The definitions that file would have registered are then unknown, and a worker that imported it would find the manifest stale, so the CLI writes a static manifest instead.
+
+```ts title="what a worker can read from either one"
+import { getProject } from "@autometa/project/runtime";
+
+const project = await getProject();
+console.log(project.model.definitions);                    // true for a definitions manifest, false for a static one
+console.log(Object.keys(project.model.steps).length);      // the step definitions, 0 for a static manifest
+console.log(project.model.files?.stepGlobs);               // ["src/steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]
+```
+
+### Step roots are recorded, so a new step file is stale too
+
+A definitions manifest records each step root's glob (`files.stepGlobs`). Before a worker trusts it, `bind` expands those globs again, once per process, and compares the files they match with the files the manifest lists. A step file added after the manifest was written would otherwise never be imported, and its steps would show as undefined; a file that was deleted would fail to import. Either is [AM1010](../reference/error-codes.md#am1010), naming the file:
+
+```bash
+pnpm exec autometa run --verbose                    # writes the manifest, runs the tests
+touch src/steps/refunds.steps.ts                    # a step file the manifest does not list
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run
+# AM1010 error: The manifest at ".../3f9c1a7b2d4e.json" is stale: 1 step file matched by the step roots was added since it was written. These files changed since it was written: src/steps/refunds.steps.ts. Run the command through `autometa run` again to write a new manifest.
+```
+
+The check is over the whole project, not only the files the worker's feature can see, so the answer does not depend on which feature a worker happens to run first. A static manifest is not checked: it records the globs, but lists no steps to compare. A manifest written before this check existed has no globs, and gets the older check only.
 
 ### When no manifest is written
 
@@ -78,7 +113,14 @@ The folder is the one the CLI uses for its compiled modules, under `manifests/`:
 
 Inside `manifests/` each project has its own folder, named by a hash of its root (`projectCacheKey` in `@autometa/project`). The `rev` leaves the root out so that it means the same on every machine, which means two checkouts with identical files have the same `rev`; the folder is what stops them sharing a manifest (which records the absolute root) when they share a cache folder through `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`.
 
-Manifests are small, but they are not deleted when a newer one is written. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again.
+Writing a manifest **prunes** the project's folder: only the newest ten manifests (by modification time) stay, the one just written always among them. Every profile, tag filter, selection and edit to a step file makes a new `rev`, so without this the folder would grow by a file per run. Other projects' folders, and files in the folder that are not `<rev>.json`, are never touched. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again. A manifest that a long run is still reading can be pruned by ten newer runs of the same project, which is the one reason to point `AUTOMETA_MANIFEST` at a copy outside the cache folder for a job that outlives that many runs.
+
+```ts title="pruning from your own code"
+import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+
+const model = resolveLoadedProject(await loadProject({ definitions: true }));
+writeManifest(model, { keep: 3 });   // keep the newest three instead of ten
+```
 
 ## No manifest
 
@@ -96,9 +138,24 @@ Because both paths run the same functions, a feature has the same node, the same
 
 ## Stale and unreadable manifests
 
-A manifest that lists step definitions is checked against what a worker registers. If a step file changed after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
+A manifest that lists step definitions is checked against what a worker registers and against the step roots' globs. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
 
-A manifest written for a static project (config and file lists only) lists no steps. Workers then compute what each feature can see from the step definitions they registered, with the same `visibleSteps` rule, so nothing is left unchecked that was ever checked.
+A static manifest (config and file lists only) lists no steps. Workers then compute what each feature can see from the step definitions they registered, with the same `visibleSteps` rule, so nothing is left unchecked that was ever checked.
+
+## Definition and hook ids are the same everywhere
+
+The builder numbers each step and hook as its file runs (`step-12`, `hook-3`), so two processes that registered different files first disagree about which number a definition has. A worker therefore never hands those numbers on. The plan a feature runs against carries the id the project model gives each definition: a short hash of its node, keyword and expression (a hook's: node, kind, description and tags), with `-2`, `-3` on a repeat in the same node. It is the id in the manifest's `steps` and `hooks`, in `planProject`'s output, in `definitionId` and `hookId` on the executor's events, and in the `stepDefinition` and `hook` messages of `--format messages`.
+
+```ts title="the same id in two processes"
+import { featureEntry } from "@autometa/project/runtime";
+
+const entry = await featureEntry("src/features/orders/refund.feature", (file) => import(file));
+console.log(entry.visibleSteps.map((step) => step.id));      // ["3f9a1c0b7d21", ...]: the model's ids
+console.log([...entry.plan.hooksById.keys()]);               // ["a41c88e02f6d", ...]
+console.log([...entry.environment.getPlan().stepsById.keys()]);   // ["step-1", ...]: the builder's own, per process
+```
+
+Run that in two workers that loaded different files first, or in the CLI and in a worker, and the first two lines print the same ids.
 
 ## Registering a feature from a host
 
@@ -327,7 +384,7 @@ AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
 
 The runtime still uses the resolved config of the run for the executor (tag filter, timeouts, `builder`), because a manifest carries the config as JSON, without functions. The file lists are the manifest's as written: `-g` and `-m` do not narrow them, as they do when the runtime resolves the project itself.
 
-A manifest that lists every step is checked as the adapters check it: if a step file changed after the manifest was written, the run stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. The check compares the file each registered step was written in with the manifest's. The runtime bundles your step files with an inline source map, and the step's call site is mapped back through it to your own file and line, so the files agree.
+A manifest that lists every step is checked as the adapters check it: if a step file changed, was added or was deleted after the manifest was written (the step roots' globs are expanded again, [as above](#step-roots-are-recorded-so-a-new-step-file-is-stale-too)), the run stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. The check compares the file each registered step was written in with the manifest's. The runtime bundles your step files with an inline source map, and the step's call site is mapped back through it to your own file and line, so the files agree.
 
 ```bash
 # write a manifest that lists every step, then edit a step's expression

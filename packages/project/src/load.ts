@@ -25,7 +25,7 @@ import {
   type StepKeyword,
 } from "./pure/core";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
-import { expandRoots, expandRootsSync, toRelative, type RootFiles } from "./roots";
+import { expandRoots, expandRootsSync, stepRootPatterns, toRelative, type RootFiles } from "./roots";
 import { checkUnknownKeys } from "./unknown-keys";
 
 export interface LoadProjectOptions {
@@ -346,6 +346,7 @@ const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOpt
     events: roots.events.map((file) => toRelative(root, file)),
     support: roots.support.map((file) => toRelative(root, file)),
     steps: roots.steps.map((file) => toRelative(root, file)),
+    stepGlobs: stepRootPatterns(prepared.resolved as Parameters<typeof stepRootPatterns>[0]),
   };
 
   const fileHashes: Record<string, string> = {};
