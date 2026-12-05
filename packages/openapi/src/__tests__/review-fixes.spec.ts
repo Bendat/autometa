@@ -700,6 +700,44 @@ components:
     expect((((result.document.components as Loose).links as Loose).L as Loose).requestBody).toEqual({ $ref: "#literal", $anchor: "x" });
   });
 
+  it("finds the folder of a deeply nested external path item (4811743923)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    post:
+      operationId: a
+      responses: {'200': {description: ok}}
+      callbacks:
+        outer: {$ref: './sub/outer.yaml'}
+`,
+      "sub/outer.yaml": "'{$a}':\n  post:\n    responses: {'200': {description: ok}}\n    callbacks:\n      inner: {$ref: './inner.yaml'}\n",
+      "sub/inner.yaml": "'{$b}':\n  $ref: './pi.yaml'\n",
+      "sub/pi.yaml": "post:\n  responses: {'200': {description: ok}}\n  requestBody:\n    content:\n      application/json:\n        schema:\n          type: object\n          discriminator: {propertyName: k, mapping: {x: './cat.yaml'}}\n",
+      "sub/cat.yaml": "type: object\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    expect(JSON.stringify(result.document)).not.toContain("./cat.yaml");
+    expect((result.document.components as Loose).schemas.cat).toEqual({ type: "object" });
+  });
+
+  it("checks an external target that is not an object (4811743933)", async () => {
+    for (const body of ['"not a schema"', "[1, 2]"]) {
+      const dir = write({
+        "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {type: array, items: {$ref: './bad.json'}}\n`,
+        "bad.json": body,
+      });
+      const error = (await loadSpec(join(dir, "api.yaml"), { cwd: dir }).catch((e: unknown) => e)) as SpecError;
+      expect(error.code, body).toBe("AM4404");
+    }
+    const ok = write({
+      "api.yaml": `openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    A: {type: array, items: {$ref: './any.json'}}\n`,
+      "any.json": "true",
+    });
+    const loaded = await loadSpec(join(ok, "api.yaml"), { cwd: ok });
+    expect(loaded.document.components).toMatchObject({ schemas: { any: true } });
+  });
+
   it("never makes a network request for a remote reference (AM4406)", async () => {
     let requests = 0;
     const server = createServer((_request, response) => {

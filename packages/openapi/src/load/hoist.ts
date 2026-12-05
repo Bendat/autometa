@@ -1,7 +1,7 @@
 import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 
 import { AM4405, type SpecDiagnostic } from "../errors";
-import { isObject, setOwn, type JsonObject } from "../json";
+import { isObject, setOwn, type JsonObject, type JsonValue } from "../json";
 import { getAt, parsePointer, toRef, type Segments } from "../pointer";
 
 import type { SourceFile } from "./source";
@@ -103,7 +103,7 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
   };
 
   /** The component name for the content at `ref`, giving it one the first time. */
-  const claim = (section: string, ref: string, target: JsonObject): string | undefined => {
+  const claim = (section: string, ref: string, target: JsonValue): string | undefined => {
     const known = hoisted.get(`${section}:${ref}`);
     if (known !== undefined) return known;
     const home = bucket(section);
@@ -117,7 +117,7 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
 
   /** The file a moved path belongs to: where its nearest moved ancestor came from, or the root file. */
   const ownerOf = (path: readonly string[]): SourceFile => {
-    for (let length = Math.min(path.length, 8); length >= 2; length -= 1) {
+    for (let length = path.length; length >= 2; length -= 1) {
       const origin = moved.get(JSON.stringify(path.slice(0, length)));
       if (origin && origin[0] === EXTERNAL && origin[1] !== undefined) return fileOfEntry.get(origin[1]) ?? root;
     }
@@ -214,7 +214,7 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
           for (const [key, ref] of Object.entries(mapping)) {
             if (typeof ref !== "string" || !ref.startsWith(PREFIX)) continue;
             const target = getAt(document, parsePointer(ref));
-            const name = isObject(target) ? claim("schemas", ref, target) : undefined;
+            const name = target !== undefined ? claim("schemas", ref, target) : undefined;
             if (name === undefined) continue;
             Object.defineProperty(mapping, key, { value: `#/components/schemas/${name}`, enumerable: true, writable: true, configurable: true });
             settle(mapping, key);
@@ -225,8 +225,9 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
       const ref = node.$ref;
       if (typeof ref !== "string" || !ref.startsWith(PREFIX)) return;
       const target = getAt(document, parsePointer(ref));
-      if (!isObject(target)) return;
+      if (target === undefined) return;
       if (context === "pathItem") {
+        if (!isObject(target)) return; // not an object: the schema check reports it where it is
         // A path item from another file is inlined, so it is validated, upgraded and read where it is used; what the reference sits beside wins.
         const hops = (inlined.get(path.join("/")) ?? 0) + 1;
         if (hops > 100) return; // a path item that refers back to itself was reported already

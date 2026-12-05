@@ -102,7 +102,7 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
   let moved = new Map<string, Segments>();
   const locate: Bundle["locate"] = (segments) => {
     // The longest path that was moved or inlined from another file decides where the rest of it is.
-    for (let length = Math.min(segments.length, 8); length >= 2; length -= 1) {
+    for (let length = segments.length; length >= 2; length -= 1) {
       const origin = moved.get(JSON.stringify(segments.slice(0, length)));
       if (origin) return locate([...origin, ...segments.slice(length)]);
     }
