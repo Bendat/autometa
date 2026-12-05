@@ -14,19 +14,19 @@
   "typesVersions": {
     "*": {
       "pure": [
-        "src/pure/index.ts"
+        "dist/pure/index.d.ts"
       ],
       "runtime": [
-        "src/runtime/index.ts"
+        "dist/runtime/index.d.ts"
       ],
       "rc": [
-        "src/rc/index.ts"
+        "dist/rc/index.d.ts"
       ],
       "testing": [
-        "src/testing/index.ts"
+        "dist/testing/index.d.ts"
       ],
       "*": [
-        "src/index.ts"
+        "dist/index.d.ts"
       ]
     }
   },

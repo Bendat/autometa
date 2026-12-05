@@ -14,7 +14,7 @@
   "typesVersions": {
     "*": {
       "*": [
-        "src/index.ts"
+        "dist/index.d.ts"
       ]
     }
   },

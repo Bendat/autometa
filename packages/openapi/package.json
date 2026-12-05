@@ -14,13 +14,13 @@
   "typesVersions": {
     "*": {
       "generate": [
-        "src/generate/index.ts"
+        "dist/generate/index.d.ts"
       ],
       "runner": [
-        "src/runner/index.ts"
+        "dist/runner/index.d.ts"
       ],
       "*": [
-        "src/index.ts"
+        "dist/index.d.ts"
       ]
     }
   },
