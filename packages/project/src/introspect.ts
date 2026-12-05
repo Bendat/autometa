@@ -445,6 +445,7 @@ const load = async (
   });
 
   let tracker: ResourceTracker | undefined;
+  const trackers: ResourceTracker[] = [];
   const imported: unknown[] = [];
   const incomplete: string[] = [];
   const diagnostics: ProjectDiagnostic[] = [];
@@ -498,10 +499,10 @@ const load = async (
       // --- layer 4: what the import left running. Timer and socket handles settle across a tick.
       await new Promise<void>((done) => setImmediate(done));
       const leaked = tracker.leaked();
-      // Report it, then close it: a timer left running here would keep the CLI alive after the run, and
-      // it belongs to this copy of the module, which the runner's import cannot reach to clear.
-      tracker.dispose();
+      // Report it now, close it when the whole load has settled: a later file may be awaiting a timer
+      // this one started (a support file's `ready` promise), and clearing it would strand that import.
       tracker.stop();
+      trackers.push(tracker);
       if (leaked.length > 0) {
         findings.push({
           code: AM1105,
@@ -534,8 +535,12 @@ const load = async (
       diagnostics.push(...findings.map(toDiagnostic));
     }
   } finally {
-    tracker?.dispose();
-    tracker?.stop();
+    // A timer left running would keep the CLI alive after the run, and it belongs to this copy of the
+    // module, which the runner's import cannot reach to clear. This runs once, whatever the load did.
+    for (const done of new Set(tracker ? [...trackers, tracker] : trackers)) {
+      done.dispose();
+      done.stop();
+    }
     for (const undo of restore.reverse()) {
       undo();
     }
@@ -660,7 +665,10 @@ interface ResourceTracker {
    * keeping the process alive. Safe to call more than once.
    */
   dispose(): void;
-  /** Stops tracking. Safe to call more than once. */
+  /**
+   * Stops watching for new resources. What was already seen stays, for `dispose` to close later: a later
+   * file may be waiting on a timer an earlier one started. Safe to call more than once.
+   */
   stop(): void;
 }
 
@@ -771,7 +779,6 @@ const trackResources = (root: string): ResourceTracker => {
     stop: () => {
       stopped = true;
       hook?.disable();
-      created.clear();
     },
   };
 };

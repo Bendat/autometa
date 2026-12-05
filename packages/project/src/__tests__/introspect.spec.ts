@@ -424,8 +424,33 @@ describe("introspection mode: what a load leaves behind", () => {
     expect(out.stdout).toBe("import log\nafter the preflight\n");
     // (console.log may also read an env variable such as FORCE_COLOR, which a CI host sets: only leaks matter here.)
     const found = JSON.parse(out.stderr.trim().split("\n").at(-1) as string) as Array<[string, string]>;
-    expect(found.filter(([code]) => code === "AM1105")).toEqual([["AM1105", files[1]]]);
+    expect(found.filter(([code]) => code === "AM1105")).toEqual([["AM1105", files[1]?.replace(/\\/g, "/")]]);
   }, 90_000);
+
+  it("keeps a timer a support file started until a later file that awaits it has loaded, then clears it", async () => {
+    const files = project({
+      "support/ready.cjs": "exports.ready = new Promise((resolve) => setTimeout(resolve, 100)); globalThis.__autometaLong = setTimeout(() => {}, 100000);",
+      "steps/waits.cjs": "module.exports = require('../support/ready.cjs').ready.then(() => ({ waited: true }));",
+    });
+    const result = await Promise.race([
+      run(files),
+      new Promise<"stalled">((resolve) => setTimeout(() => resolve("stalled"), 5000).unref()),
+    ]);
+    const long = (globalThis as { __autometaLong?: NodeJS.Timeout }).__autometaLong as NodeJS.Timeout;
+    try {
+      expect(result).not.toBe("stalled");
+      const loaded = result as IntrospectedImport;
+      // The support file is still reported, and the file that waited on it still loaded.
+      expect(loaded.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])).toEqual([["AM1105", "support/ready.cjs"]]);
+      expect(loaded.incomplete).toEqual([]);
+      expect(loaded.imported).toHaveLength(2);
+      // The long timer the support file left is cleared once the whole load has settled.
+      expect((long as unknown as { _destroyed?: boolean })._destroyed).toBe(true);
+    } finally {
+      clearTimeout(long);
+      delete (globalThis as { __autometaLong?: unknown }).__autometaLong;
+    }
+  });
 
   it("leaves an unref'd timer alone", async () => {
     const files = project({ "steps/quiet.cjs": "globalThis.__autometaQuiet = setTimeout(() => {}, 100000); globalThis.__autometaQuiet.unref();" });
