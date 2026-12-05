@@ -1,0 +1,38 @@
+/**
+ * The seam with the runner (design HC7). The executor publishes the running step's context and its
+ * `attach` function on `globalThis`; this file reads them, so `@autometa/http` imports nothing from
+ * the runner and a standalone client sees neither (the key is unset and the ledger does nothing).
+ */
+
+/** The part of the executor's attachment context the ledger reads. */
+export interface LedgerContext {
+  readonly pickle?: object & { readonly id: string };
+  readonly step?: { readonly id: string; readonly keyword: string; readonly text: string };
+  readonly hook?: unknown;
+}
+
+interface AttachApi {
+  tryGetAttachmentContext(): LedgerContext | undefined;
+  attach(data: string, mediaType: string): Promise<void>;
+}
+
+const ATTACH_API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+
+function attachApi(): AttachApi | undefined {
+  return (globalThis as { [ATTACH_API_KEY]?: AttachApi })[ATTACH_API_KEY];
+}
+
+/**
+ * The context of the step or hook running now, when there is one a record can be attached to: a
+ * run is active and the scenario is known. `undefined` standalone, outside a step, after the step
+ * has ended, and in a hook that has no scenario (a feature hook).
+ */
+export function currentLedgerContext(): LedgerContext | undefined {
+  const context = attachApi()?.tryGetAttachmentContext();
+  return context?.pickle ? context : undefined;
+}
+
+/** Attaches `body` to the running step or hook. Does nothing when there is no run. */
+export async function attachToCurrent(body: string, mediaType: string): Promise<void> {
+  await attachApi()?.attach(body, mediaType);
+}
