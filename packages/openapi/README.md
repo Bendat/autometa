@@ -9,7 +9,7 @@ pnpm add -D @autometa/openapi
 ```ts
 import { loadSpec } from "@autometa/openapi";
 
-const spec = loadSpec("specs/cafe.yaml");
+const spec = await loadSpec("specs/cafe.yaml");
 
 for (const operation of spec.operations) {
   console.log(operation.id, operation.method, operation.path);

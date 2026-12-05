@@ -6,5 +6,8 @@
   ],
   "exclude": [
     ".reference"
-  ]
+  ],
+  "compilerOptions": {
+    "moduleResolution": "bundler"
+  }
 }

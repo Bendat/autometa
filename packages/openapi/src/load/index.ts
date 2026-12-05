@@ -40,7 +40,7 @@ const posix = (path: string): string => path.split(sep).join("/");
  * has one code path from here on. Every problem found is reported at once, with the file and
  * line it is on, in a {@link SpecError}.
  */
-export const loadSpec = (source: string, options: LoadSpecOptions = {}): SpecHandle => {
+export const loadSpec = async (source: string, options: LoadSpecOptions = {}): Promise<SpecHandle> => {
   const cwd = resolve(options.cwd ?? process.cwd());
   const absolute = isAbsolute(source) ? source : resolve(cwd, source);
   const label = posix(relative(cwd, absolute) || source);
@@ -49,9 +49,9 @@ export const loadSpec = (source: string, options: LoadSpecOptions = {}): SpecHan
     throw new SpecError(diagnostics, { cwd });
   };
 
-  let bundled: ReturnType<typeof bundle>;
+  let bundled: Awaited<ReturnType<typeof bundle>>;
   try {
-    bundled = bundle(absolute);
+    bundled = await bundle(absolute);
   } catch (error) {
     // A file that cannot be read or parsed: say so with paths relative to `cwd`, like every other finding.
     return fail(error instanceof SpecError ? error.diagnostics : [], error);

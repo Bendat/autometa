@@ -68,6 +68,8 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@readme/openapi-schemas": "5.0.0",
+    "@scalar/json-magic": "0.24.2",
     "ajv": "^8.12.0",
     "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
@@ -84,7 +86,7 @@
     "tsconfig": "workspace:*",
     "tsup": "^7.2.0",
     "tsup-config": "workspace:*",
-    "typescript": "^4.9.5",
+    "typescript": "^5.4.5",
     "vitest": "1.4.0"
   }
 }

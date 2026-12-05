@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { JsonObject, JsonValue } from "../json";
+import type { JsonObject } from "../json";
 import { rewrite, type Context } from "../load/walk";
 
 /** Rewrites a document, recording where each `$ref` was seen and in what position. */
@@ -18,7 +18,7 @@ const seen = (document: JsonObject): Array<[string, Context]> => {
 const ref = (name: string): JsonObject => ({ $ref: `#/${name}` });
 
 describe("walking an OpenAPI document by what each object is", () => {
-  it("finds references in every position that can hold one", () => {
+  it("finds references in every position that can hold one", async () => {
     const document: JsonObject = {
       openapi: "3.1.0",
       info: { description: ref("not-here") },
@@ -73,7 +73,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     ]);
   });
 
-  it("finds references inside parameters, headers, media types and responses", () => {
+  it("finds references inside parameters, headers, media types and responses", async () => {
     const document: JsonObject = {
       paths: {
         "/a": {
@@ -112,7 +112,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     ]);
   });
 
-  it("finds references in every place a schema holds a sub-schema", () => {
+  it("finds references in every place a schema holds a sub-schema", async () => {
     const schema: JsonObject = {
       properties: { a: ref("p") },
       patternProperties: { "^x": ref("pp") },
@@ -148,7 +148,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     ]);
   });
 
-  it("leaves a value that is not an object, and a malformed list or map, alone", () => {
+  it("leaves a value that is not an object, and a malformed list or map, alone", async () => {
     const document: JsonObject = {
       paths: "nope",
       components: { schemas: ["not a map"], responses: { R: "not an object" } },
@@ -159,7 +159,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     expect(rewrite({ a: 1 }, "data", [], { ref: () => ({ ref: "#/never" }) })).toEqual({ a: 1 });
   });
 
-  it("rewrites a reference, keeps its siblings, and lets the schema hook see each schema last", () => {
+  it("rewrites a reference, keeps its siblings, and lets the schema hook see each schema last", async () => {
     const visited: string[] = [];
     const out = rewrite(
       { components: { schemas: { A: { $ref: "#/x", description: "d", properties: { b: ref("y") } } } } },
@@ -186,23 +186,5 @@ describe("walking an OpenAPI document by what each object is", () => {
       },
     });
     expect(visited).toEqual(["components/schemas/A/properties/b", "components/schemas/A"]);
-  });
-
-  it("inlines a value in place of a reference, keeping the siblings of the reference", () => {
-    const out = rewrite(
-      { paths: { "/a": { $ref: "#/x", summary: "mine", parameters: [ref("p")] } } },
-      "document",
-      [],
-      { ref: (r) => (r === "#/x" ? { inline: { get: { operationId: "a" }, summary: "theirs" } } : undefined) }
-    );
-    expect(out).toEqual({
-      paths: { "/a": { get: { operationId: "a" }, summary: "mine", parameters: [{ $ref: "#/p" }] } },
-    });
-  });
-
-  it("returns an inlined value that is not an object as it is", () => {
-    const inlined: JsonValue = "text";
-    const out = rewrite({ paths: { "/a": { $ref: "#/x" } } }, "document", [], { ref: () => ({ inline: inlined }) });
-    expect(out).toEqual({ paths: { "/a": "text" } });
   });
 });

@@ -15,7 +15,7 @@ const write = useTempFiles();
 
 type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const load = (text: string, extra: Record<string, string> = {}) => {
+const load = async (text: string, extra: Record<string, string> = {}) => {
   const dir = write({ "api.yaml": text, ...extra });
   return loadSpec(join(dir, "api.yaml"), { cwd: dir });
 };
@@ -23,7 +23,7 @@ const load = (text: string, extra: Record<string, string> = {}) => {
 const OK = "'200': {description: ok}";
 
 describe("bundling", () => {
-  it("does not let an alias that adds constraints stand for the file (4807812488)", () => {
+  it("does not let an alias that adds constraints stand for the file (4807812488)", async () => {
     const dir = write({
       "api.yaml": `${MINIMAL}paths: {}
 components:
@@ -33,15 +33,15 @@ components:
 `,
       "number.json": '{"type": "number"}',
     });
-    const schemas = (bundle(join(dir, "api.yaml")).document.components as Loose).schemas;
-    // The plain reference reaches the file's schema; only `Positive` carries `minimum`.
-    expect(schemas.AnyNumber).toEqual({ $ref: "#/components/schemas/number" });
-    expect(schemas.number).toEqual({ type: "number" });
-    expect(schemas.Positive).toEqual({ $ref: "#/components/schemas/number", minimum: 1 });
+    const schemas = ((await bundle(join(dir, "api.yaml"))).document.components as Loose).schemas;
+    // The plain reference is the file's schema; only `Positive` carries `minimum`, on top of a reference to it.
+    expect(schemas.AnyNumber).toEqual({ type: "number" });
+    expect(schemas.Positive).toEqual({ $ref: "#/components/schemas/AnyNumber", minimum: 1 });
+    expect(schemas.number).toBeUndefined();
   });
 
-  it("leaves x-* entries of paths and callbacks alone, so a $ref in them is data (4807812504)", () => {
-    const spec = load(`${MINIMAL}paths:
+  it("leaves x-* entries of paths and callbacks alone, so a $ref in them is data (4807812504)", async () => {
+    const spec = await load(`${MINIMAL}paths:
   x-metadata: {$ref: 'https://example.com/data'}
   x-local: {$ref: './missing.yaml'}
   /a:
@@ -59,7 +59,7 @@ components:
     expect(spec.operations.map((operation) => operation.id)).toEqual(["getA"]);
   });
 
-  it("keeps a property named __proto__ (4807989587)", () => {
+  it("keeps a property named __proto__ (4807989587)", async () => {
     const dir = write({
       "api.yaml": `${MINIMAL}paths: {}
 components:
@@ -72,16 +72,16 @@ components:
     const parsed = JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}') as JsonObject;
     expect(Object.keys((cloneJson(parsed) as Loose).properties)).toEqual(["__proto__"]);
     expect(canonicalJson(parsed)).toBe('{"properties":{"__proto__":{"type":"string"}},"type":"object"}');
-    expect(bundle(join(dir, "api.yaml")).diagnostics).toEqual([]);
+    expect((await bundle(join(dir, "api.yaml"))).diagnostics).toEqual([]);
     const external = write({
       "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: './a.json'}\n`.replace(/\\n/g, "\n"),
       "a.json": '{"type":"object","properties":{"__proto__":{"type":"string"}}}',
     });
-    const a = ((bundle(join(external, "api.yaml")).document.components as Loose).schemas as Loose).A;
+    const a = (((await bundle(join(external, "api.yaml"))).document.components as Loose).schemas as Loose).A;
     expect(Object.keys(a.properties)).toEqual(["__proto__"]);
   });
 
-  it("rewrites discriminator mappings together with the oneOf references (4808226358)", () => {
+  it("rewrites discriminator mappings together with the oneOf references (4808226358)", async () => {
     const dir = write({
       "api.yaml": `${MINIMAL}paths: {}
 components:
@@ -95,15 +95,15 @@ components:
 `,
       "types.json": '{"Cat": {"type": "object", "properties": {"kind": {"type": "string"}}}}',
     });
-    const result = bundle(join(dir, "api.yaml"));
+    const result = await bundle(join(dir, "api.yaml"));
     const pet = ((result.document.components as Loose).schemas as Loose).Pet;
     expect(pet.oneOf[0].$ref).toBe("#/components/schemas/Cat");
     expect(pet.discriminator.mapping).toEqual({ cat: "#/components/schemas/Cat", dog: "Dog" });
     expect(result.diagnostics).toEqual([]);
   });
 
-  it("resolves $anchor references instead of reading them as pointers (4808226365)", () => {
-    const spec = load(`openapi: 3.1.0
+  it("resolves $anchor references instead of reading them as pointers (4808226365)", async () => {
+    const spec = await load(`openapi: 3.1.0
 info: {title: t, version: '1'}
 paths: {}
 components:
@@ -112,29 +112,61 @@ components:
     Other: {$ref: '#thing'}
 `);
     expect(spec.diagnostics).toEqual([]);
+    // An anchor in another file is not followed: the reference is reported, with the way out.
     const dir = write({
       "api.yaml": `openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Other: {$ref: './defs.json#thing'}\n`.replace(/\\n/g, "\n"),
       "defs.json": '{"inner": {"$anchor": "thing", "type": "string"}}',
     });
-    const result = bundle(join(dir, "api.yaml"));
-    expect(result.diagnostics).toEqual([]);
-    expect(((result.document.components as Loose).schemas as Loose).Other).toEqual({ $anchor: "thing", type: "string" });
-    const missing = bundle(join(write({ "api.yaml": `openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Other: {$ref: '#nope'}\n`.replace(/\\n/g, "\n") }), "api.yaml"));
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual([AM4405]);
+    expect(result.diagnostics[0]?.message).toContain("point at the schema with a JSON pointer");
+    const missing = await bundle(join(write({ "api.yaml": `openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Other: {$ref: '#nope'}\n`.replace(/\\n/g, "\n") }), "api.yaml"));
     expect(missing.diagnostics.map((entry) => entry.code)).toEqual([AM4405]);
   });
 
-  it("still reports a remote reference as AM4406 outside extensions", () => {
+  it("finds an $anchor only where a schema can declare one (4810326363)", async () => {
+    const spec = await bundle(join(write({ "api.yaml": `openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {}
+components:
+  schemas:
+    Sample:
+      type: object
+      example: {$anchor: thing, type: string}
+      default: {$anchor: thing}
+      x-note: {$anchor: thing}
+    Other: {$ref: '#thing'}
+` }), "api.yaml"));
+    // The only `thing` is inside data, so nothing declares it.
+    expect(spec.diagnostics.map((entry) => entry.code)).toEqual([AM4405]);
+    const real = await bundle(join(write({ "api.yaml": `openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {}
+components:
+  schemas:
+    Sample:
+      type: object
+      properties:
+        $anchor: {type: string}
+        inner: {$anchor: thing, type: integer}
+    Other: {$ref: '#thing'}
+` }), "api.yaml"));
+    expect(real.diagnostics).toEqual([]);
+    expect(((real.document.components as Loose).schemas as Loose).Other.$ref).toBe("#/components/schemas/Sample/properties/inner");
+  });
+
+  it("still reports a remote reference as AM4406 outside extensions", async () => {
     const dir = write({ "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: 'https://example.com/a.json'}\n`.replace(/\\n/g, "\n") });
-    expect(bundle(join(dir, "api.yaml")).diagnostics.map((entry) => entry.code)).toEqual([AM4406]);
+    expect((await bundle(join(dir, "api.yaml"))).diagnostics.map((entry) => entry.code)).toEqual([AM4406]);
   });
 });
 
 describe("pointers", () => {
-  it("round-trips a literal percent sign (4807989584)", () => {
+  it("round-trips a literal percent sign (4807989584)", async () => {
     const segments = ["paths", "/a%20b", "get"];
     expect(toRef(segments)).toBe("#/paths/~1a%2520b/get");
     expect(parsePointer(toRef(segments))).toEqual(segments);
-    const spec = load(`${MINIMAL}paths:
+    const spec = await load(`${MINIMAL}paths:
   /a%20b:
     get:
       operationId: getA
@@ -152,8 +184,8 @@ describe("pointers", () => {
 });
 
 describe("the model", () => {
-  it("points a referenced path item's children at where it really lives (4807812494)", () => {
-    const spec = load(`openapi: 3.1.0
+  it("points a referenced path item's children at where it really lives (4807812494)", async () => {
+    const spec = await load(`openapi: 3.1.0
 info: {title: t, version: '1'}
 paths:
   /a:
@@ -173,7 +205,7 @@ paths:
     expect(getAt(spec.document, parsePointer(schema))).toEqual({ type: "string" });
   });
 
-  it("reserves declared ids before deriving one, whatever the path order (4807812501)", () => {
+  it("reserves declared ids before deriving one, whatever the path order (4807812501)", async () => {
     const text = (first: string, second: string) => `${MINIMAL}paths:
   ${first}
   ${second}
@@ -181,16 +213,16 @@ paths:
     const unnamed = "/a:\n    get:\n      responses: {" + OK + "}";
     const named = "/b:\n    get:\n      operationId: getA\n      responses: {" + OK + "}";
     for (const order of [[unnamed, named], [named, unnamed]] as const) {
-      const spec = load(text(order[0].replace(/\\n/g, "\n"), order[1].replace(/\\n/g, "\n")));
+      const spec = await load(text(order[0].replace(/\\n/g, "\n"), order[1].replace(/\\n/g, "\n")));
       expect(spec.diagnostics.map((entry) => entry.code)).toEqual([AM4408]);
       expect(spec.operations.map((operation) => operation.id).sort()).toEqual(["getA", "getA2"]);
     }
-    expect(() => load(text(named.replace(/\\n/g, "\n"), named.replace("/b", "/c").replace(/\\n/g, "\n")))).toThrow(SpecError);
+    await expect(load(text(named.replace(/\\n/g, "\n"), named.replace("/b", "/c").replace(/\\n/g, "\n")))).rejects.toThrow(SpecError);
     expect(AM4407).toBe("AM4407");
   });
 
-  it("keeps the description a Reference Object gives, without changing the shared target (4808226361)", () => {
-    const spec = load(`openapi: 3.1.0
+  it("keeps the description a Reference Object gives, without changing the shared target (4808226361)", async () => {
+    const spec = await load(`openapi: 3.1.0
 info: {title: t, version: '1'}
 paths:
   /a:
@@ -225,7 +257,7 @@ describe("validating against the OpenAPI schema", () => {
     paths: { "/a": { get: { parameters: [parameter], responses: { "200": { description: "ok" } } } } },
   });
 
-  it("does not turn a failed rule into a pass when only branch errors remain (4807928034)", () => {
+  it("does not turn a failed rule into a pass when only branch errors remain (4807928034)", async () => {
     const problems = checkAgainstSchema(
       base({ name: "q", in: "query", schema: { type: "string" }, example: "a", examples: { x: { value: "b" } } }),
       "3.0"
@@ -236,6 +268,18 @@ describe("validating against the OpenAPI schema", () => {
 });
 
 describe("standaloneSchema", () => {
+  it("percent-encodes a relocated reference to a name that holds a percent sign (4810326366)", () => {
+    const document = {
+      openapi: "3.1.0",
+      info: { title: "t", version: "1" },
+      paths: {},
+      components: { schemas: { "a%20b": { type: "string" }, Holder: { type: "object", properties: { x: { $ref: "#/components/schemas/a%2520b" } } } } },
+    } as unknown as Parameters<typeof standaloneSchema>[0];
+    const schema = standaloneSchema(document, "#/components/schemas/Holder") as Loose;
+    expect(schema.$defs.Holder.properties.x.$ref).toBe("#/$defs/a%2520b");
+    expect(Object.keys(schema.$defs)).toContain("a%20b");
+  });
+
   const document: JsonObject = {
     openapi: "3.1.0",
     info: { title: "t", version: "1" },
@@ -256,19 +300,19 @@ describe("standaloneSchema", () => {
     },
   };
 
-  it("keeps the rest of a pointer below a component (4808325768, 4807925835)", () => {
+  it("keeps the rest of a pointer below a component (4808325768, 4807925835)", async () => {
     const schema = standaloneSchema(document, "#/components/schemas/Holder") as Loose;
     expect(schema.$defs.Holder.properties.id.$ref).toBe("#/$defs/Container/properties/id");
     expect(schema.$defs.Container.properties.id).toEqual({ type: "number" });
   });
 
-  it("walks a property named like a data keyword (4807925840)", () => {
+  it("walks a property named like a data keyword (4807925840)", async () => {
     const schema = standaloneSchema(document, "#/components/schemas/Container") as Loose;
     expect(schema.$defs.Container.properties.default.$ref).toBe("#/$defs/Leaf");
     expect(schema.$defs.Leaf).toEqual({ type: "string" });
   });
 
-  it("collects local schemas outside components.schemas (4807990201)", () => {
+  it("collects local schemas outside components.schemas (4807990201)", async () => {
     const schema = standaloneSchema(document, "#/components/schemas/Holder") as Loose;
     const ref = schema.$defs.Holder.properties.limit.$ref as string;
     expect(ref).toBe("#/$defs/ref:components~1parameters~1Limit~1schema");
@@ -276,15 +320,15 @@ describe("standaloneSchema", () => {
     expect(schema.$defs.Holder.discriminator.mapping.leaf).toBe("#/$defs/Leaf");
   });
 
-  it("defines components named like Object.prototype members (4807990208)", () => {
+  it("defines components named like Object.prototype members (4807990208)", async () => {
     const schema = standaloneSchema(document, "#/components/schemas/Ctor") as Loose;
     expect(Object.keys(schema.$defs).sort()).toEqual(["Ctor", "constructor"]);
     expect(Object.prototype.hasOwnProperty.call(schema.$defs, "constructor")).toBe(true);
     expect(schema.$defs.constructor).toEqual({ type: "boolean" });
   });
 
-  it("agrees with the schema that validates (4808325768)", () => {
-    const spec = load(`openapi: 3.1.0
+  it("agrees with the schema that validates (4808325768)", async () => {
+    const spec = await load(`openapi: 3.1.0
 info: {title: t, version: '1'}
 paths: {}
 components:
@@ -301,8 +345,8 @@ components:
 });
 
 describe("validator messages", () => {
-  it("keeps the summary of each of two anyOf constraints in an allOf (4808222509)", () => {
-    const spec = load(`openapi: 3.1.0
+  it("keeps the summary of each of two anyOf constraints in an allOf (4808222509)", async () => {
+    const spec = await load(`openapi: 3.1.0
 info: {title: t, version: '1'}
 paths: {}
 components:
@@ -330,7 +374,7 @@ describe("review follow-ups", () => {
   });
 
   it("rewrites a root $anchor reference to its pointer, for the emitter and the standalone schema", async () => {
-    const spec = load(`openapi: 3.1.0
+    const spec = await load(`openapi: 3.1.0
 info: {title: t, version: '1'}
 paths: {}
 components:

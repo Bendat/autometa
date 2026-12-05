@@ -3,8 +3,18 @@
   "extends": "../../configuration/tsconfig/package.bundle.json",
   "compilerOptions": {
     "rootDir": "./src",
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "moduleResolution": "bundler"
   },
-  "include": ["src/**/*"],
-  "exclude": [".reference", "node_modules", "dist", "**/__tests__/**", "**/*.spec.ts", "**/*.test.ts"]
+  "include": [
+    "src/**/*"
+  ],
+  "exclude": [
+    ".reference",
+    "node_modules",
+    "dist",
+    "**/__tests__/**",
+    "**/*.spec.ts",
+    "**/*.test.ts"
+  ]
 }

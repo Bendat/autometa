@@ -46,7 +46,7 @@ describe("upgradeSchema30: OpenAPI 3.0 schema to JSON Schema 2020-12", () => {
     ],
   ];
 
-  it.each(cases)("%s", (_name, input, expected) => {
+  it.each(cases)("%s", async (_name, input, expected) => {
     const copy = JSON.parse(JSON.stringify(input)) as JsonObject;
     expect(upgradeSchema30(input)).toEqual(expected);
     expect(input).toEqual(copy);
@@ -69,7 +69,7 @@ describe("upgradeDocument", () => {
     components: { schemas: { Name: { type: "string", nullable: true, minLength: 1 } } },
   };
 
-  it("sets the version and upgrades every schema position, in components and in operations", () => {
+  it("sets the version and upgrades every schema position, in components and in operations", async () => {
     const upgraded = upgradeDocument(document30, "3.0");
     expect(upgraded.openapi).toBe("3.1.0");
     expect((upgraded.components as JsonObject).schemas).toEqual({ Name: { type: ["string", "null"], minLength: 1 } });
@@ -80,20 +80,20 @@ describe("upgradeDocument", () => {
     });
   });
 
-  it("does not touch the input", () => {
+  it("does not touch the input", async () => {
     const before = JSON.stringify(document30);
     upgradeDocument(document30, "3.0");
     expect(JSON.stringify(document30)).toBe(before);
   });
 
-  it("copies a 3.1 document unchanged", () => {
+  it("copies a 3.1 document unchanged", async () => {
     const document31: JsonObject = { ...document30, openapi: "3.1.0" };
     const copy = upgradeDocument(document31, "3.1");
     expect(copy).toEqual(document31);
     expect(copy).not.toBe(document31);
   });
 
-  it("does not read a $ref key inside an example as a reference, or an example's content as a schema", () => {
+  it("does not read a $ref key inside an example as a reference, or an example's content as a schema", async () => {
     const upgraded = upgradeDocument(
       {
         openapi: "3.0.3",
