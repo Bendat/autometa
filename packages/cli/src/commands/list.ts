@@ -1,18 +1,16 @@
 import { relative, resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
-import { resolveTagFilterOverride } from "@autometa/config";
 import {
   AM1204,
   AM1205,
   ProjectError,
-  createTagMatcher,
-  describeTagExpressionSource,
   formatDiagnostic,
   loadProject,
   resolveLoadedProject,
 } from "@autometa/project";
 
+import { effectiveTags } from "../utils/tag-filter";
 import {
   buildListing,
   buildMatrix,
@@ -60,16 +58,8 @@ export async function listProject(options: ListOptions = {}): Promise<Listing> {
     fingerprints: false,
   });
 
-  const explicitTags = nonEmpty(options.tags) ? options.tags.trim() : undefined;
-  const configured = (loaded.resolved as { test?: { tagFilter?: unknown } }).test?.tagFilter;
-  // The precedence `autometa run` uses: --tags, AUTOMETA_TAGS, CUCUMBER_FILTER_TAGS, then the config.
-  const tags =
-    resolveTagFilterOverride(explicitTags, env) ??
-    (typeof configured === "string" && configured.trim().length > 0 ? configured.trim() : undefined);
-  if (tags !== undefined) {
-    // AM1206: a bad expression stops here, naming where it came from.
-    createTagMatcher(tags, describeTagExpressionSource(tags, explicitTags ? { explicit: explicitTags, env } : { env }));
-  }
+  // The precedence `autometa run` uses; AM1206 for an expression that does not parse.
+  const { tags, explicit: explicitTags } = effectiveTags(loaded, options.tags, env);
 
   const model = resolveLoadedProject(loaded, {
     ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),

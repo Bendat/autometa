@@ -1,0 +1,341 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Command } from "commander";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { STEPS_SCHEMA, exitCodeFor, formatStepsText } from "../steps/report";
+
+import { registerStepsCommand, stepsProject } from "./steps";
+
+/**
+ * `autometa steps` against small projects on disk. The scratch folders sit under
+ * `packages/cli/.conformance`, below this package's `node_modules`, which holds `@autometa/config`
+ * and `@autometa/runner` for the files in them.
+ */
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const scratch = join(packageDir, ".conformance", "steps");
+
+const CONFIG = `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["features", "groups"],
+      steps: ["steps/common.steps.ts", "groups/**/autometa.steps.ts", "groups/**/steps/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      groups: {
+        "admin-api": { root: "groups/admin-api", modules: ["contract-repair"] },
+        shop: { root: "groups/shop", modules: ["cart"] },
+      },
+    },
+  },
+});
+`;
+
+const BASE = `import { CucumberRunner } from "@autometa/runner";
+
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`;
+
+const ROOT_STEPS = `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("the service is up", () => {});
+Given("a user is signed in", () => {});
+`;
+
+const files: Record<string, string> = {
+  "autometa.config.ts": CONFIG,
+  "steps/base-runner.ts": BASE,
+  "steps/common.steps.ts": ROOT_STEPS,
+  "groups/admin-api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("admin-api").steps();
+export const { Given, When } = stepsEnvironment;
+
+Given("an admin signs in", () => {});
+Given("the audit log is empty", () => {});
+`,
+  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../../autometa.steps";
+
+Given("a contract needs repair", () => {});
+`,
+  "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("shop").steps();
+export const { Given } = stepsEnvironment;
+
+Given("a shopper arrives", () => {});
+Given("a {word} arrives", () => {});
+`,
+  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../../autometa.steps";
+
+Given("the cart has {int} items", () => {});
+`,
+  "groups/admin-api/contract-repair/repair.feature": `@repair
+Feature: Contract repair
+
+  Scenario: An admin repairs a contract
+    Given the service is up
+    And an admin signs in
+    And a contract needs repair
+    When the admin repairs the contract
+    And a shopper arrives
+`,
+  "groups/shop/cart/cart.feature": `Feature: Cart
+
+  @smoke
+  Scenario: A shopper fills a cart
+    Given a user is signed in
+    And the cart has 2 items
+    And a shopper arrives
+`,
+};
+
+let base: string;
+
+beforeAll(() => {
+  mkdirSync(scratch, { recursive: true });
+  base = mkdtempSync(join(scratch, "case-"));
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+const write = (name: string, extra: Record<string, string> = {}): string => {
+  const root = join(base, name);
+  for (const [path, content] of Object.entries({ ...files, ...extra })) {
+    const target = join(root, ...path.split("/"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content, "utf8");
+  }
+  return root;
+};
+
+const environmentKeys = ["AUTOMETA_ENVIRONMENT", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_CONFIG"];
+const cleanEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const key of environmentKeys) {
+    delete env[key];
+  }
+  return env;
+};
+
+describe("stepsProject", () => {
+  it("reports each undefined, ambiguous, out-of-scope and unused step, with where it is", async () => {
+    const root = write("findings");
+    const report = await stepsProject({ cwd: root, env: cleanEnv() });
+
+    expect(report.schema).toBe(STEPS_SCHEMA);
+    expect(report.counts).toMatchObject({ scenarios: 2, steps: 8, definitions: 8, undefined: 1, ambiguous: 1, outOfScope: 1 });
+    expect(report.wholeProject).toBe(true);
+
+    expect(report.undefined).toEqual([
+      {
+        code: "AM2101",
+        feature: "groups/admin-api/contract-repair/repair.feature",
+        line: 8,
+        step: "When the admin repairs the contract",
+        node: "admin-api/contract-repair",
+      },
+    ]);
+    // `a shopper arrives` matches two definitions on the shop node (the twins), in registration order.
+    expect(report.ambiguous.map((entry) => [entry.feature, entry.line, entry.step])).toEqual([
+      ["groups/shop/cart/cart.feature", 7, "And a shopper arrives"],
+    ]);
+    expect(report.ambiguous[0]?.candidates?.map((definition) => definition.expression)).toEqual([
+      { kind: "cucumber", source: "a shopper arrives" },
+      { kind: "cucumber", source: "a {word} arrives" },
+    ]);
+    expect(report.ambiguous[0]?.candidates?.[0]).toMatchObject({ node: "shop", file: "groups/shop/autometa.steps.ts", line: 6 });
+    // The repair feature is on a module of admin-api; the shopper steps are defined in the shop group.
+    expect(report.outOfScope).toMatchObject([
+      { code: "AM2103", feature: "groups/admin-api/contract-repair/repair.feature", line: 9, step: "And a shopper arrives" },
+    ]);
+    expect(report.unused.map((definition) => definition.expression)).toEqual([{ kind: "cucumber", source: "the audit log is empty" }]);
+    expect(JSON.stringify(report)).not.toContain(root);
+  });
+
+  it("narrows with -g, -m, tags and paths, as run does, and says unused then means by the selection", async () => {
+    const root = write("narrow");
+    const shop = await stepsProject({ cwd: root, env: cleanEnv(), groups: ["shop"] });
+    expect(shop.counts).toMatchObject({ scenarios: 1, undefined: 0, ambiguous: 1, outOfScope: 0 });
+    expect(shop.wholeProject).toBe(false);
+    expect(shop.selection).toEqual({ groups: ["shop"], modules: [], paths: [] });
+
+    const module = await stepsProject({ cwd: root, env: cleanEnv(), modules: ["admin-api/contract-repair"] });
+    expect(module.counts).toMatchObject({ scenarios: 1, undefined: 1, outOfScope: 1, ambiguous: 0 });
+
+    const tagged = await stepsProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
+    expect(tagged.counts.scenarios).toBe(1);
+    expect(tagged.tags).toBe("@smoke");
+
+    const byPath = await stepsProject({ cwd: root, env: cleanEnv(), paths: ["groups/shop"] });
+    expect(byPath.counts.scenarios).toBe(1);
+    expect(byPath.selection.paths).toEqual(["groups/shop"]);
+  });
+
+  it("takes the tag filter from the environment, then the config, as run does", async () => {
+    const root = write("tags-env");
+    const env = { ...cleanEnv(), AUTOMETA_TAGS: "@repair" };
+    const report = await stepsProject({ cwd: root, env });
+    expect(report.tags).toBe("@repair");
+    expect(report.counts.scenarios).toBe(1);
+  });
+
+  it("is a config error (AM1201) to name a group that does not exist, and AM1206 for a bad tag expression", async () => {
+    const root = write("errors");
+    await expect(stepsProject({ cwd: root, env: cleanEnv(), groups: ["nope"] })).rejects.toMatchObject({ exitCode: 2 });
+    await expect(stepsProject({ cwd: root, env: cleanEnv(), tags: "@a and" })).rejects.toMatchObject({ exitCode: 2 });
+  });
+
+  it("is a load error (AM1109, exit 3) when a step file throws while it loads", async () => {
+    const root = write("load-error", { "groups/shop/cart/steps/cart.steps.ts": `throw new Error("boom while loading");\n` });
+    await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
+      code: "AM1109",
+      exitCode: 3,
+      message: expect.stringContaining("boom while loading"),
+    });
+  });
+
+  it("reports nothing when every step is bound and used", async () => {
+    const root = write("clean", {
+      "groups/admin-api/contract-repair/repair.feature": `Feature: Contract repair
+
+  Scenario: An admin repairs a contract
+    Given the service is up
+    And an admin signs in
+    And a contract needs repair
+    And the audit log is empty
+`,
+      "groups/shop/cart/cart.feature": `Feature: Cart
+
+  Scenario: A shopper fills a cart
+    Given a user is signed in
+    And the cart has 2 items
+    And a shopper arrives
+`,
+      "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("shop").steps();
+export const { Given } = stepsEnvironment;
+
+Given("a shopper arrives", () => {});
+`,
+    });
+    const report = await stepsProject({ cwd: root, env: cleanEnv() });
+    expect(report.counts).toMatchObject({ undefined: 0, ambiguous: 0, outOfScope: 0, unused: 0, warnings: 0 });
+    expect(formatStepsText(report)).toBe(
+      [
+        "Profile: default",
+        "Checked 7 steps in 2 scenarios against 7 step definitions.",
+        "No undefined, ambiguous or out-of-scope steps, and no unused definitions.",
+        "",
+      ].join("\n")
+    );
+    expect(exitCodeFor(report, true)).toBe(0);
+  });
+});
+
+describe("the text report", () => {
+  it("groups findings by feature and keeps each kind apart", async () => {
+    const root = write("text");
+    const text = formatStepsText(await stepsProject({ cwd: root, env: cleanEnv() }));
+    expect(text).toContain("Undefined steps (1)");
+    expect(text).toContain("    line 8  When the admin repairs the contract");
+    expect(text).toContain("AM2101: no definition matches; runs on \"admin-api/contract-repair\"");
+    expect(text).toContain("Ambiguous steps (1)");
+    expect(text).toContain('- Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6');
+    expect(text).toContain("Steps defined out of scope (1)");
+    expect(text).toContain('- Given "a shopper arrives"  [shop]');
+    expect(text).toContain("Unused definitions (1)");
+    expect(text).toContain('Given "the audit log is empty"  [admin-api]  groups/admin-api/autometa.steps.ts:7');
+  });
+
+  it("builds the same report for the same project, so a CI step can diff it", async () => {
+    const root = write("stable");
+    const first = JSON.stringify(await stepsProject({ cwd: root, env: cleanEnv() }));
+    const second = JSON.stringify(await stepsProject({ cwd: root, env: cleanEnv() }));
+    expect(second).toBe(first);
+  });
+});
+
+describe("autometa steps (the command)", () => {
+  const savedExitCode = process.exitCode;
+  let out: string;
+  let errors: string[];
+
+  beforeEach(() => {
+    out = "";
+    errors = [];
+    process.exitCode = undefined;
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      out += String(chunk);
+      return true;
+    });
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      out += `${args.map(String).join(" ")}\n`;
+    });
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+    for (const key of environmentKeys) {
+      vi.stubEnv(key, "");
+    }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    process.exitCode = savedExitCode;
+  });
+
+  const run = async (...args: string[]) => {
+    const program = new Command().exitOverride();
+    registerStepsCommand(program);
+    await program.parseAsync(["node", "autometa", "steps", ...args]);
+  };
+
+  it("exits 0 with findings, and 4 under --strict", async () => {
+    const root = write("exit");
+    const config = join(root, "autometa.config.ts");
+    await run("-c", config);
+    expect(process.exitCode).toBe(0);
+    expect(out).toContain("Undefined steps (1)");
+
+    out = "";
+    await run("-c", config, "--strict");
+    expect(process.exitCode).toBe(4);
+  });
+
+  it("prints JSON with --json", async () => {
+    const root = write("json");
+    await run("-c", join(root, "autometa.config.ts"), "--json", "-g", "shop");
+    const parsed = JSON.parse(out) as { schema: string; counts: { scenarios: number }; selection: { groups: string[] } };
+    expect(parsed.schema).toBe("autometa.steps/v1");
+    expect(parsed.counts.scenarios).toBe(1);
+    expect(parsed.selection.groups).toEqual(["shop"]);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("exits 2 for a selection error and 3 for a step file that throws, printing no stack", async () => {
+    const root = write("exit-codes");
+    await run("-c", join(root, "autometa.config.ts"), "-g", "nope");
+    expect(process.exitCode).toBe(2);
+    expect(errors.join("\n")).toContain("AM1201");
+
+    errors = [];
+    const broken = write("exit-codes-3", { "steps/common.steps.ts": `throw new Error("boom");\n` });
+    await run("-c", join(broken, "autometa.config.ts"));
+    expect(process.exitCode).toBe(3);
+    expect(errors.join("\n")).toContain("AM1109");
+  });
+});

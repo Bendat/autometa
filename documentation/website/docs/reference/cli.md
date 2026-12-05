@@ -1188,6 +1188,118 @@ autometa list -g billing
 - Only `github-matrix` is available as a matrix format. Other CI systems can build theirs from `--json`.
 - The tag counts use the config's profile and the tag expression, but not step definitions: a scenario whose steps are undefined still counts. Use [`--dry-run`](#dry-run) to find those.
 
+## `autometa steps`
+
+Checks every step in the selected scenarios against the step definitions, without running anything, and reports what is undefined, ambiguous or defined out of scope, and which definitions nothing uses. It is the suite-wide version of the dry run, and it works on the same project model as `autometa run` and `autometa list`: the profile, the groups and modules, the tag filter and the scope rules are the ones a run uses. A guide with a worked project is [Check your steps](../getting-started/check-your-steps.md).
+
+```bash
+autometa steps [paths...] [options]
+```
+
+`steps` loads the config, expands the roots, imports the event, support and step files (their top level runs, so the steps register; no scenario and no hook runs) and parses the features. A file that throws while it loads is [AM1109](./error-codes.md#am1109) and exits `3`. The step files are loaded as TypeScript directly, not through the `builder` options of the config.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `[paths...]` | Feature files, folders or glob patterns to check, relative to the working folder, as `autometa run` takes them. Default: the whole project. |
+| `--json` | Print JSON ([schema `autometa.steps/v1`](#the-json-report)). |
+| `--strict` | Exit `4` when the report holds an undefined, ambiguous or out-of-scope step, or a warning. Also makes an unknown config key an error ([AM1004](./error-codes.md#am1004)), as for `run`. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-e, --environment <name>` | The profile, as for `run`. |
+| `-t, --tags <expression>` | A tag expression: only matching scenarios are checked. Without it the check uses `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`, as a run does. |
+| `-g, --group <group>` | Only check these groups. Repeatable. |
+| `-m, --module <module>` | Only check these modules (by id or unambiguous suffix). Repeatable. |
+
+An unknown group or module is an error ([AM1201](./error-codes.md#am1201) to [AM1203](./error-codes.md#am1203)) and a tag expression that does not parse is [AM1206](./error-codes.md#am1206), both exit `2`.
+
+### What it reports
+
+| Finding | Code | Meaning |
+| --- | --- | --- |
+| Undefined | [AM2101](./error-codes.md#am2101) | a step with no definition anywhere in the project |
+| Ambiguous | [AM2102](./error-codes.md#am2102) | a step that two or more definitions on the same node match; a run takes the first |
+| Out of scope | [AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104) | a definition matches, but on a node the feature does not see; AM2104 when it is in a sibling module |
+| Unused | [AM2109](./error-codes.md#am2109) | a definition on a selected node that no scenario of the project uses |
+| Warnings | [AM2105](./error-codes.md#am2105), [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | a step file registered on another group's environment, an expression that does not compile, a definition written twice |
+
+Matching is the one a run uses: an `And`, `But` or `*` step matches a definition of any keyword; a definition on a more specific node (module over group over root) wins over a broader one and is not ambiguous; an outline step is checked once per example text; custom parameter types are the ones the runner registered. [`planProject`](./project-api.md#planprojectmodel-options) has the rules in full.
+
+Selection changes what is checked and reported, not what counts as used: unused is reported for the definitions on the selected nodes, and a scenario outside the selection still counts as a use.
+
+### Text output
+
+```text
+Profile: default
+Checked 8 steps in 2 scenarios against 8 step definitions.
+
+Undefined steps (1)
+  groups/admin-api/contract-repair/repair.feature
+    line 8  When the admin repairs the contract
+      AM2101: no definition matches; runs on "admin-api/contract-repair"
+
+Ambiguous steps (1)
+  groups/shop/cart/cart.feature
+    line 7  And a shopper arrives
+      AM2102: matches 2 definitions on one node; a run takes the first
+      - Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6
+      - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
+
+Steps defined out of scope (1)
+  groups/admin-api/contract-repair/repair.feature
+    line 9  And a shopper arrives
+      AM2103: runs on "admin-api/contract-repair", which does not see:
+      - Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6
+      - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
+
+Unused definitions (1)
+  Given "the audit log is empty"  [admin-api]  groups/admin-api/autometa.steps.ts:7
+```
+
+Each kind of finding appears only when there is one. A project with nothing wrong prints three lines:
+
+```text
+Profile: default
+Checked 7 steps in 2 scenarios against 7 step definitions.
+No undefined, ambiguous or out-of-scope steps, and no unused definitions.
+```
+
+### The JSON report
+
+`--json` prints one JSON document. The same project prints the same bytes: findings are sorted by file and line, definitions by node and file, keys are always in this order, and no absolute path appears. A full example is in [Check your steps](../getting-started/check-your-steps.md#json-for-tools).
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | `autometa.steps/v1`. It changes only when a field is removed or changes meaning; new fields can be added without a new version, so read what you need and ignore the rest. |
+| `profile`, `tags` | The profile in effect, and the tag expression that narrowed the scenarios (`null` when none applies). |
+| `selection` | `{ groups, modules, paths }` as given. Paths are relative to the project root. |
+| `wholeProject` | `false` when `-g`, `-m`, `-t` or a path narrowed the project. |
+| `counts` | `scenarios` and `steps` checked (a Background step counts once for each scenario it runs in), `definitions` in the project, and the number of `undefined`, `ambiguous`, `outOfScope`, `unused` and `warnings`. |
+| `undefined`, `ambiguous`, `outOfScope` | Findings: `{ code, feature, line, step, node, candidates? }`. `feature` is relative to the project root; `step` is the step as written (for an outline, the example text that failed); `node` is the node the feature runs on. `candidates` (ambiguous and out of scope) are definitions, in the order a run tries them. |
+| `unused` | Definitions no scenario uses. |
+| `warnings` | `{ code, message, file?, line?, node? }`. |
+| `limits` | What the check could not know, as sentences. Empty when it checked everything it can. |
+
+A definition is `{ id, keyword, expression: { kind, source, flags? }, node, file?, line? }`. `id` is the model's step id, the same one a manifest uses.
+
+### Exit codes
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The report was printed. Findings do not change it, unless `--strict` is given. |
+| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression, an unknown profile. |
+| `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)), or the config threw ([AM1002](./error-codes.md#am1002)). |
+| `4` | Under `--strict`: an undefined, ambiguous or out-of-scope step, or a warning. Unused definitions are information ([AM2109](./error-codes.md#am2109)) and never fail it. |
+
+### In CI
+
+```yaml
+- name: Check steps
+  run: pnpm exec autometa steps --strict
+```
+
+A pull request that adds a feature step nothing defines, or a definition in the wrong group, fails here with the file and line, before any service is started. To fail on unused definitions too, read `counts.unused` from `--json`.
+
 ## `autometa generate openapi`
 
 Generates typed code from the OpenAPI specs in the config. For each spec in [`openapi.specs`](./configuration.md#openapi-specs) it writes `index.ts`, `schemas.ts`, `spec.ts` and `types.ts` into `src/generated/openapi/<name>/`, relative to the config's folder. Commit them: `--check` is the CI gate that keeps them current. What the files hold, and how types and names are chosen, is in the [OpenAPI reference](./openapi.md#generating-code).

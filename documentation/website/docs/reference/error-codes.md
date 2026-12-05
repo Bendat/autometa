@@ -57,7 +57,7 @@ One table for every command. It documents the intent. The last column says what 
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109) in the standalone runtime, when a step or support file throws or fails to compile while loading. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
-| `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
+| `4` | Diagnostics under `--strict` | Only for [`autometa steps --strict`](./cli.md#autometa-steps): an undefined, ambiguous or out-of-scope step, or a warning. In `autometa run`, `--strict` only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
 | `7` | Env check partial | No |
@@ -518,11 +518,11 @@ echo $?   # 2
 
 ### `AM2101` {#am2101}
 
-**Status:** emitted. **Severity:** error.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** A step in a scenario has no step definition that matches it, on the node its feature runs on or anywhere else in the project (an undefined step).
 
-**Emitted by.** `planProject` in `@autometa/project` (`packages/project/src/pure/plan.ts`). It is returned in the plan's `diagnostics`, never thrown. A run still reports an undefined step as a failure inside the worker, without this code.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps) (`packages/project/src/pure/plan.ts`). It is returned in the plan's `diagnostics`, never thrown. A run still reports an undefined step as a failure inside the worker, without this code.
 
 **Message.**
 
@@ -540,11 +540,11 @@ When the admin repairs the contract
 
 ### `AM2102` {#am2102}
 
-**Status:** emitted. **Severity:** error.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs.
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
 **Message.**
 
@@ -560,11 +560,11 @@ AM2102 error: "Given a tied step" (features/ties.feature:4) matches 2 definition
 
 ### `AM2103` {#am2103}
 
-**Status:** emitted. **Severity:** error.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** A step has no definition the feature's node can see, but one exists on a node it cannot (with `stepScoping: scoped`). A feature sees the steps of its own node and the nodes above it: a module sees its group's and the root's, a group sees the root's, and no node sees a sibling's.
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
 **Message.**
 
@@ -580,11 +580,11 @@ Move the definition up to a node this feature's node is under, or put the featur
 
 ### `AM2104` {#am2104}
 
-**Status:** emitted. **Severity:** error.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module of the feature's own module (a module of the same group). The fix is to move the step up, which the message says.
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
 **Message.**
 
@@ -600,11 +600,11 @@ Move the definition up to the parent group or the root, or export it from there.
 
 ### `AM2105` {#am2105}
 
-**Status:** emitted. **Severity:** warning.
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it).
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
 **Message.**
 
@@ -618,11 +618,11 @@ AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.t
 
 ### `AM2106` {#am2106}
 
-**Status:** emitted. **Severity:** warning.
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** A Cucumber expression does not compile: unbalanced parentheses, an alternation with an empty side, or a `{parameterType}` the runner does not define. A run does not fail on it: it compares the expression as plain text, so only a step that reads exactly like the expression matches, and every other step that was meant for it is undefined. A parameter type is only reported when the plan is given the live table, because without it a plan cannot tell a misspelt type from one your runner defines.
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
 **Message.**
 
@@ -640,11 +640,11 @@ Given("the {drnk} is hot", () => {});   // meant {drink}
 
 ### `AM2107` {#am2107}
 
-**Status:** emitted. **Severity:** warning.
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
 **Meaning.** Two step definitions on one node have the same keyword and expression. A step that matches is ambiguous ([AM2102](#am2102)); a run takes the one registered first.
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`, once for each set of twins, whether or not a scenario uses them.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`, once for each set of twins, whether or not a scenario uses them.
 
 **Message.**
 
@@ -680,11 +680,11 @@ src/features/ghost/get-ghost.feature     # config declares no group named "ghost
 
 ### `AM2109` {#am2109}
 
-**Status:** emitted. **Severity:** info.
+**Status:** emitted. **Severity:** info. **Exit code:** `autometa steps` exits `0`, also under `--strict`.
 
 **Meaning.** A step definition that no scenario of the project uses. The plan reports the definitions on the selected nodes (so `-g` and `-m` choose which definitions are reported) and counts every scenario of the project as a use, selected or not, so narrowing the selection never makes another group's step look unused. A definition that a step matches only out of scope ([AM2103](#am2103)) or ambiguously ([AM2102](#am2102)) counts as referred to, not unused.
 
-**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics` (and in `plan.unused`).
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics` (and in `plan.unused`).
 
 **Message.**
 
