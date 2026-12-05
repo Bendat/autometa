@@ -33,7 +33,7 @@ autometa run [options] [patterns...]
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. |
 | `--strict` | Treats every unknown key in the config as an error (AM1004). Without it, only a key that looks like a misspelling of a known key is an error. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--verbose` | Enables verbose logging. |
-| `--cache-dir <dir>` | Directory for the Autometa cache (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
+| `--cache-dir <dir>` | Directory for the Autometa cache, for compiled modules and for the project manifest `autometa run` writes under `manifests/` (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
 | `--handover` | Pass args after `--` directly to the detected native runner (vitest/jest/playwright). |
 
 ### Tag filtering
@@ -510,7 +510,7 @@ env:
 
 #### `AUTOMETA_MANIFEST` and the `*_LEGACY` variables
 
-`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. The Vitest plugin, the Jest transformer and the Playwright loader honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
+`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. `autometa run` sets it for the Vitest, Jest or Playwright process it starts, after writing a static manifest (see [The project manifest](#the-project-manifest)); a value you set yourself is left alone and passed on. The Vitest plugin, the Jest transformer and the Playwright loader honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
 `AUTOMETA_VITEST_LEGACY=1` makes the Vitest plugin use the transform it shipped before the manifest. It exists for one minor release; the `legacy` option of `autometa()` does the same and wins over the variable. `AUTOMETA_JEST_LEGACY=1` does the same for the Jest transformer, and the transformer's `legacy` option wins over it (see [Jest](../architecture/running-without-the-cli.md#jest)). `AUTOMETA_PLAYWRIGHT_LEGACY=1` does the same for the Playwright loader, which has no options to carry the choice (see [Playwright](../architecture/running-without-the-cli.md#playwright)).
 
@@ -815,6 +815,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | `AM1004` | error | An unknown config key that looks like a misspelling, or any unknown key under `--strict`. | 2 |
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
+| `AM1013` | warning | The project manifest could not be written (see [The project manifest](#the-project-manifest)). The runner resolves the project itself. | 0 |
 | `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default). See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 2 |
 
 `AM1201` to `AM1205` (a selection naming an unknown group or module, an ambiguous module suffix, a path outside the selection, a selection that matches nothing) are reported by `resolveProject` in [`@autometa/project`](./project-api.md). `autometa run` does not print them yet; it keeps the module selection errors from the config.
@@ -896,9 +897,26 @@ Modes:
 - Default ("native"/"auto"): delegate to the detected runner when available
 - `--standalone`: use the built-in runtime regardless of native runner presence
 
+### The project manifest
+
+Before `autometa run` starts Vitest, Jest or Playwright it loads the project once and writes a **static manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<rev>.json`, then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
+
+```bash
+pnpm exec autometa run --verbose -e staging --tags "@smoke"
+# [autometa] Detected runner: vitest
+# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
+# [autometa] Running: vitest run
+```
+
+- **Your own `AUTOMETA_MANIFEST` wins.** If the variable is already set, the CLI writes nothing and the runner reads your file (with `--verbose`: `Using the manifest named by AUTOMETA_MANIFEST`). A missing file stops every worker with [AM1011](./error-codes.md#am1011).
+- **Not written** for `--standalone` or when no native runner is found (the built-in runtime loads the project itself), and not in `--watch` mode, where each worker resolves the project itself so it sees step files that are added or removed.
+- **Static only.** Nothing is imported to write it, so it lists no step definitions and cannot go stale. See [Running without the CLI](../architecture/running-without-the-cli.md#the-manifest) for what it holds and how to read it with `getProject`.
+- **If it cannot be written**, for example because the cache folder is read-only, the CLI prints [AM1013](./error-codes.md#am1013) as a warning and the runner resolves the project itself. The run is not stopped.
+- **Clearing.** Manifests are not deleted when a newer one is written. Delete the `manifests/` folder in the cache folder whenever you like.
+
 ### Cache directory configuration
 
-The CLI compiles TS modules (e.g., configs) into a cache directory. Defaults:
+The CLI compiles TS modules (e.g., configs) into a cache directory, and writes the [project manifest](#the-project-manifest) under `manifests/` in it. Both use the cache rule of `resolveProjectCacheDir` from `@autometa/project`. Defaults:
 
 - `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root (the config file's folder). When that `node_modules` belongs to a folder above the project, as in a monorepo package, the cache is a subfolder named after a short hash of the project root (`node_modules/.cache/autometa/<hash>`), so sibling projects sharing one `node_modules` do not share a cache
 - OS cache fallback when there is none
@@ -925,7 +943,8 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `AUTOMETA_ENVIRONMENT` | Selects the config environment (profile). Wins over the config's own `environment(selector)` and loses to an explicit `environment` option. `-e` sets it for spawned native runners. See [Environments (profiles)](#environments-profiles). |
 | `AUTOMETA_CONFIG` | Path of the config file, relative to the working folder or absolute. Used when there is no `-c`. The CLI sets it to the absolute path of the loaded config for spawned native runners. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
-| `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules. See [Cache directory configuration](#cache-directory-configuration). |
+| `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
+| `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
 
 All of them work with the standalone runtime and when you invoke Vitest, Jest or Playwright directly.

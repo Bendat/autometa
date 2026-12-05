@@ -362,6 +362,7 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 | `cwd` | `process.cwd()` | where the config search starts |
 | `config` | | an explicit config file, as `-c` gives it |
 | `profile` | | the profile, as `-e` gives it. Else `AUTOMETA_ENVIRONMENT`, else the config's selector |
+| `tags` | | a tag expression that overrides `test.tagFilter` in the resolved config, as `--tags` does. Else `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`. `autometa run` passes its `--tags` here so the manifest it writes carries the filter the run uses |
 | `definitions` | `false` | import the step files and list their steps and hooks |
 | `features` | `true` | parse the feature files |
 | `fingerprints` | `true` | hash the config, features and step files into `rev` |
@@ -379,6 +380,16 @@ const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
 const path = writeManifest(resolveLoadedProject(loaded));
 console.log(path);
 // node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
+```
+
+`autometa run` writes a **static** manifest: it calls `loadProject` with `definitions: false` and `features: false`, `profile` and `tags` from its own flags, and a selection built from `-g`, `-m`, the tag expression and the paths on the command line. It never overwrites an `AUTOMETA_MANIFEST` you set. See [The project manifest](./cli.md#the-project-manifest) and [Running without the CLI](../architecture/running-without-the-cli.md#the-manifest).
+
+```ts
+import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+
+// What `autometa run -e staging --tags "@smoke" -g billing` records.
+const loaded = await loadProject({ profile: "staging", tags: "@smoke", definitions: false, features: false });
+const path = writeManifest(resolveLoadedProject(loaded, { groups: ["billing"], tags: "@smoke" }));
 ```
 
 `getProject()` is what a worker calls. One rule:

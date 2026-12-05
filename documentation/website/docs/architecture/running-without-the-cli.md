@@ -8,19 +8,75 @@ sidebar_position: 5
 
 ## The manifest
 
-When `autometa run` starts, it resolves the project once and writes the result as a **manifest**: the project model as JSON, in the cache folder, named by its `rev`.
+When `autometa run` hands the tests to Vitest, Jest or Playwright, it first loads the project once, writes the result as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again.
 
 ```text
 node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
 ```
-
-It then starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of working the project out again. `AUTOMETA_CACHE_DIR` moves the cache folder.
 
 ```bash
 # What autometa run does for you, spelled out:
 pnpm exec autometa run                       # writes the manifest, runs the tests
 AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json pnpm exec vitest run
 ```
+
+Add `--verbose` to see the file the CLI wrote:
+
+```text
+$ pnpm exec autometa run --verbose
+[autometa] Detected runner: vitest
+[autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
+[autometa] Running: vitest run
+```
+
+### What `autometa run` writes
+
+The manifest records what **this run** resolved, not what a worker would work out alone:
+
+| Recorded | Comes from |
+| --- | --- |
+| The profile (`profile.name`, and how it was chosen: `flag`, `env-var`, `selector` or `default`) | `-e`, else `AUTOMETA_ENVIRONMENT`, else the config's own selector |
+| The resolved config (`config.data`), including `test.tagFilter` | the config under that profile, with `--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config's filter |
+| The selection (`selection.groups`, `modules`, `tags`, `paths`) | `-g`, `-m`, the tag expression the run uses, and the feature files, folders or globs on the command line (globs expanded, paths relative to the config's folder) |
+| The file lists (`files.events`, `support`, `steps`) | the roots in the config; a hash of each file's contents goes into the `rev`, so a changed step file gives a new manifest |
+
+Its `rev` is a hash of all of that, so each profile, each tag filter and each selection gets its own file, and running the same thing twice reuses the file. Two runs in the same project never overwrite each other's manifest.
+
+```bash
+pnpm exec autometa run -e staging --tags "@smoke" features/orders/*.feature
+```
+
+That run writes a manifest whose profile is `staging`, whose `test.tagFilter` is `@smoke` and whose `selection.paths` lists the matched files. Every Vitest, Jest or Playwright worker it starts reads it:
+
+```ts title="a step or support file"
+import { getProject } from "@autometa/project/runtime";
+
+const project = await getProject();
+console.log(project.source);               // "manifest"
+console.log(project.manifestPath);         // .../manifests/3f9c1a7b2d4e.json
+console.log(project.model.profile?.name);  // "staging"
+console.log(project.model.selection);      // { groups: [], modules: [], tags: "@smoke", paths: [...] }
+```
+
+The manifest is **static**: no step file is imported to write it, so it lists no step definitions (`definitions: false`), and no feature file is parsed, so it lists no features either (each worker reads its own feature file, and a feature that does not parse fails on its own, not the whole run). Workers compute what each feature can see from the definitions they register. A static manifest is never stale: editing a step file after it was written does not stop anything.
+
+### When no manifest is written
+
+- **You set `AUTOMETA_MANIFEST` yourself.** The CLI leaves it alone: it loads and writes nothing, and the runner reads your file. Use this to run against a manifest produced earlier, for example once per CI pipeline and shared by several jobs. A path that does not exist stops every worker with [AM1011](../reference/error-codes.md#am1011).
+
+  ```bash
+  AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run   # the runner reads ci/project.json
+  ```
+
+- **`--standalone`, or no native runner is found.** The built-in runtime loads the project itself.
+- **`--watch`.** A manifest is fixed when it is written, while a watching worker must see step files that are added or removed, so in watch mode each worker resolves the project itself, as it does without the CLI.
+- **The manifest could not be written** (a read-only cache folder, for example). The CLI prints [AM1013](../reference/error-codes.md#am1013) as a warning and carries on: the runner resolves the project itself.
+
+### Where it goes, and clearing it
+
+The folder is the one the CLI uses for its compiled modules, under `manifests/`: `node_modules/.cache/autometa` in the nearest `node_modules` at or above the config's folder (a sub-folder per project when that `node_modules` is shared in a monorepo), otherwise an OS cache folder. `--cache-dir`, `AUTOMETA_CACHE_DIR` and `AUTOMETA_HOME` move it, for the CLI and for anything that calls `writeManifest` or `resolveProjectCacheDir` from `@autometa/project`, because both use the same rule.
+
+Manifests are small, but they are not deleted when a newer one is written. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again.
 
 ## No manifest
 
@@ -136,7 +192,7 @@ module.exports = {
 };
 ```
 
-`pnpm jest` and `pnpm exec autometa run` load the same files for the same feature. Without `AUTOMETA_MANIFEST` every test file resolves the project itself (Jest gives each test file its own module registry), which costs one config load and one directory listing per feature. Point `AUTOMETA_MANIFEST` at a static manifest to skip that.
+`pnpm jest` and `pnpm exec autometa run` load the same files for the same feature. Without `AUTOMETA_MANIFEST` every test file resolves the project itself (Jest gives each test file its own module registry), which costs one config load and one directory listing per feature. Run through `autometa run`, or point `AUTOMETA_MANIFEST` at a static manifest, to skip that.
 
 Behaviour that differs from the earlier transformer:
 
