@@ -1,0 +1,30 @@
+import { AutomationError } from "@autometa/errors";
+import { describe, expect, it } from "vitest";
+
+import { AM1002, ProjectError, configLoadFailure, isConfigValidationError } from "../diagnostics";
+
+describe("configLoadFailure", () => {
+  it("turns a thrown error into AM1002 with exit code 3, naming the file and keeping the cause", () => {
+    const cause = new Error("boom");
+    const failure = configLoadFailure("/repo/autometa.config.ts", cause);
+    expect(failure).toBeInstanceOf(ProjectError);
+    expect(failure).toMatchObject({ code: AM1002, exitCode: 3, cause });
+    expect((failure as ProjectError).message).toBe(
+      'AM1002 error: The config file "/repo/autometa.config.ts" threw while loading: boom'
+    );
+    expect((failure as ProjectError).diagnostics[0]?.configPath).toBe("/repo/autometa.config.ts");
+  });
+
+  it("treats a ZodError-shaped error and an AutomationError as validation, returned unchanged", () => {
+    const zodLike = Object.assign(new Error("[]"), { name: "ZodError", issues: [] });
+    const coded = new AutomationError("Environment name must be a non-empty string");
+    expect(isConfigValidationError(zodLike)).toBe(true);
+    expect(configLoadFailure("/x.ts", zodLike)).toBe(zodLike);
+    expect(configLoadFailure("/x.ts", coded)).toBe(coded);
+  });
+
+  it("does not treat a plain error or a string as validation", () => {
+    expect(isConfigValidationError(new TypeError("x is not a function"))).toBe(false);
+    expect(isConfigValidationError("boom")).toBe(false);
+  });
+});

@@ -1,6 +1,6 @@
 import { Config } from "@autometa/config";
 import type { ResolvedConfig } from "@autometa/config";
-import { requireConfig } from "@autometa/project";
+import { configLoadFailure, requireConfig } from "@autometa/project";
 
 import { loadModule, type ModuleLoadOptions } from "./module-loader";
 
@@ -35,7 +35,14 @@ export async function loadExecutorConfig(
     configPath: options.configPath,
   });
   // The config is bundled from its own folder (the project root), not from wherever the CLI ran.
-  const module = await loadModule(configPath, createModuleLoadOptions(configDir, options));
+  // A config that throws while loading is AM1002 (exit code 3). A schema failure raised by
+  // defineConfig keeps its own report: see isConfigValidationError.
+  let module: Record<string, unknown>;
+  try {
+    module = await loadModule(configPath, createModuleLoadOptions(configDir, options));
+  } catch (error) {
+    throw configLoadFailure(configPath, error);
+  }
   const config = extractConfig(module);
 
   if (!config) {

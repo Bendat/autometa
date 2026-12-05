@@ -1,6 +1,7 @@
 import { AutomationError } from "@autometa/errors";
 
 import {
+  AM1002,
   AM1010,
   AM1011,
   formatDiagnostic,
@@ -10,6 +11,7 @@ import {
 
 export {
   AM1001,
+  AM1002,
   AM1004,
   AM1006,
   AM1010,
@@ -32,11 +34,11 @@ export {
  */
 export const CONFIG_ERROR_EXIT_CODE = 2;
 
-/** Exit code for a load error: a stale or unreadable manifest, or a project file that failed to load. */
+/** Exit code for a load error: a config file that threw while loading, a stale or unreadable manifest, or a project file that failed to load. */
 export const LOAD_ERROR_EXIT_CODE = 3;
 
 /** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
-const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1010, AM1011]);
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011]);
 
 /**
  * Thrown when a project problem stops the command. It carries the error diagnostics and the
@@ -66,3 +68,35 @@ export class ProjectError extends AutomationError {
     return value instanceof ProjectError;
   }
 }
+
+/**
+ * True for an error a config file raises to say its settings are wrong: a schema failure (zod's
+ * `ZodError`) or one of Autometa's own coded errors from `defineConfig`. Those are not load
+ * failures, so they keep their own report and exit status.
+ */
+export const isConfigValidationError = (error: unknown): boolean =>
+  error instanceof AutomationError ||
+  (error instanceof Error && (error.name === "ZodError" || Array.isArray((error as { issues?: unknown }).issues)));
+
+/**
+ * What a config file that throws while loading becomes: an `AM1002` `ProjectError` (exit code 3)
+ * that names the file and carries the original error as its cause. A validation error is returned
+ * unchanged (see {@link isConfigValidationError}).
+ */
+export const configLoadFailure = (configPath: string, cause: unknown): unknown => {
+  if (isConfigValidationError(cause)) {
+    return cause;
+  }
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  return new ProjectError(
+    [
+      {
+        code: AM1002,
+        severity: "error",
+        message: `The config file "${configPath}" threw while loading: ${reason}`,
+        configPath,
+      },
+    ],
+    { cause }
+  );
+};

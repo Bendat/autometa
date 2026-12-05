@@ -54,3 +54,61 @@ console.log(entry.node, entry.files, entry.visibleStepIds);
 ```
 
 The `load` function you pass imports each file, so the host's own transforms and caches apply. See the [project API reference](../reference/project-api.md#registering-a-feature-featureentry) for the options.
+
+## Vitest
+
+The Vitest plugin (`@autometa/vitest-plugins`) is the first runner adapter on this path. For each `.feature` file it generates a small module that:
+
+1. hands Vite one lazy `import()` for every events and step file the project lists (no `import.meta.glob`),
+2. calls `loadFeature`, which runs `featureEntry` from `@autometa/project/runtime`: the feature is placed on its node and only the step files that node can see are imported, through Vite, so its transforms and aliases apply,
+3. registers the feature with `coordinateRunnerFeature` and `execute`, using the config the manifest carries.
+
+```ts title="vitest.config.ts"
+import { defineConfig } from "vitest/config";
+import { autometa } from "@autometa/vitest-plugins";
+
+export default defineConfig({
+  plugins: [autometa()],
+  test: { include: ["**/*.feature"] },
+});
+```
+
+Nothing else changes for you. `pnpm exec vitest run` and `pnpm exec autometa run` load the same files for the same feature.
+
+Two behaviours differ from the earlier transform:
+
+- A feature's uri (shown in dry-run output) is relative to the project root, the folder holding the config, not to the Vite root. They are the same unless the config sits above the Vite root.
+- The list of step files is read when the dev server starts and refreshed when a file is added or removed while it watches. A step file added while a worker is running is picked up on that worker's next run.
+
+### Going back for one release
+
+The earlier transform, which reads the config inside the Vite process and loads every step file with `import.meta.glob`, is kept for one minor release. Use either switch:
+
+```ts title="vitest.config.ts"
+export default defineConfig({
+  plugins: [autometa({ legacy: true })],
+});
+```
+
+```bash
+AUTOMETA_VITEST_LEGACY=1 pnpm exec vitest run
+```
+
+The option wins over the variable, so `autometa({ legacy: false })` stays on the new path. If you need the switch, please open an issue saying why: the old path will be removed.
+
+### How the two are checked against each other
+
+The conformance kit (`@autometa/project/testing`) holds eight small projects: config naming, profiles, step roots, scoped and global groups, hoisted directories and the order of equal-rank steps. A test in `packages/vitest-plugins` writes each to disk and runs a real Vitest process over it four ways: the old transform, the new transform with no manifest, with a static manifest and with a manifest that lists every step. The new modes must report the same scenarios and the same trace of step handlers as the old one.
+
+| Case | legacy | no manifest | static manifest | definitions manifest |
+| --- | --- | --- | --- | --- |
+| `resolution/named-config` | pass | pass | pass | pass |
+| `resolution/profile-default` | pass | pass | pass | pass |
+| `resolution/profile-env-var` | pass | pass | pass | pass |
+| `resolution/support-root` | known | known | known | known |
+| `scope/scoped-groups` | pass | pass | pass | pass |
+| `scope/global-groups` | pass | pass | pass | pass |
+| `scope/hoisted-directory` | pass | pass | pass | pass |
+| `scope/equal-rank-tie` | pass | pass | pass | pass |
+
+`known` is a case Vitest has never handled: step files in the `support` root are not imported by the Vitest adapter. The kit records it as a known failure, so it does not fail CI until a later change fixes it and removes the entry.

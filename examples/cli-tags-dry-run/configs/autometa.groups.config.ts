@@ -1,0 +1,29 @@
+import { defineConfig } from "@autometa/core/config";
+
+// A config with groups and modules, used to try `autometa list`. Every path is relative to THIS
+// folder. Groups: api (two modules), admin-api (one module), web (one module).
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["groups/**/*.feature"],
+      steps: ["../src/steps", "../src/step-definitions.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      relativeRoots: {
+        features: [".features/**/*.feature"],
+        steps: ["steps/**/*.steps.ts"],
+      },
+      groups: {
+        web: { root: "groups/web", modules: ["checkout"] },
+        "admin-api": { root: "groups/admin-api", modules: ["users"] },
+        api: { root: "groups/api", modules: ["countries", "cities"] },
+      },
+    },
+  },
+  environments: {
+    // A profile that keeps only the @smoke scenarios, to show tags and -e in a listing.
+    smoke: { test: { tagFilter: "@smoke" } },
+  },
+});

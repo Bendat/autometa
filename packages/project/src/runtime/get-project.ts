@@ -43,6 +43,14 @@ const handleFor = (model: ProjectModel, source: ProjectHandle["source"], manifes
 
 const inProcess = new Map<string, Promise<ProjectHandle>>();
 
+/**
+ * Forgets the projects `getProject` resolved in this process. A watching host calls it when a file
+ * is added or removed, so the next `getProject` lists the roots again. A manifest is not affected.
+ */
+export const clearProjectCache = (): void => {
+  inProcess.clear();
+};
+
 const mtime = (path: string): number => {
   try {
     return statSync(path).mtimeMs;

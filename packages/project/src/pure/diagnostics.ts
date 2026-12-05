@@ -8,6 +8,7 @@
  *
  * AM1: config and project
  * - `AM1001`: no config found, or the config named with `-c` / `AUTOMETA_CONFIG` is missing.
+ * - `AM1002`: the config file threw while it was loading (an exception from its own code or its imports).
  * - `AM1004`: a config key Autometa does not know.
  * - `AM1006`: a relative path now resolves against the config's folder, not the working folder.
  * - `AM1010`: the manifest is stale: the step definitions a worker loaded differ from the manifest's.
@@ -23,6 +24,7 @@
  * - `AM2108`: a feature cannot be placed on the node its path or `@scope` tag names.
  */
 export const AM1001 = "AM1001";
+export const AM1002 = "AM1002";
 export const AM1004 = "AM1004";
 export const AM1006 = "AM1006";
 export const AM1010 = "AM1010";
@@ -36,6 +38,7 @@ export const AM2108 = "AM2108";
 
 export type ProjectDiagnosticCode =
   | typeof AM1001
+  | typeof AM1002
   | typeof AM1004
   | typeof AM1006
   | typeof AM1010
