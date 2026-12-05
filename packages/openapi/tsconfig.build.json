@@ -3,8 +3,7 @@
   "extends": "../../configuration/tsconfig/package.build.json",
   "compilerOptions": {
     "rootDir": "./src",
-    "outDir": "./dist",
-    "moduleResolution": "bundler"
+    "outDir": "./dist"
   },
   "include": [
     "src/**/*"

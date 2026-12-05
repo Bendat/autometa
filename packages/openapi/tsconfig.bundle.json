@@ -4,7 +4,11 @@
   "compilerOptions": {
     "rootDir": "./src",
     "outDir": "./dist",
-    "moduleResolution": "bundler"
+    "baseUrl": "./",
+    "paths": {
+      "@scalar/json-magic/bundle": ["./node_modules/@scalar/json-magic/dist/bundle/index.d.ts"],
+      "@readme/openapi-schemas": ["./node_modules/@readme/openapi-schemas/dist/index.d.ts"]
+    }
   },
   "include": [
     "src/**/*"
