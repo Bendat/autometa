@@ -1,0 +1,25 @@
+openapi: 3.0.3
+info:
+  title: Cafe ordering API (split across files)
+  version: 1.0.0
+paths:
+  /orders:
+    $ref: ./paths/orders.yaml
+  /menu:
+    get:
+      operationId: listMenu
+      parameters:
+        - $ref: ./parameters.yaml#/RequestId
+      responses:
+        '200':
+          description: The menu.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: ./schemas/category.yaml
+components:
+  schemas:
+    Order:
+      $ref: ./schemas/order.yaml

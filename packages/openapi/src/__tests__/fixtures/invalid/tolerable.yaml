@@ -1,0 +1,10 @@
+openapi: 3.0.3
+info:
+  title: A spec with a typo in a parameter location
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      responses:
+        '200':
+          description: The orders.

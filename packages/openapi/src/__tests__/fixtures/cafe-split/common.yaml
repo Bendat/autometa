@@ -1,0 +1,14 @@
+responses:
+  Failure:
+    description: Something went wrong.
+    content:
+      application/json:
+        schema:
+          $ref: '#/schemas/Failure'
+schemas:
+  Failure:
+    type: object
+    required: [message]
+    properties:
+      message:
+        type: string

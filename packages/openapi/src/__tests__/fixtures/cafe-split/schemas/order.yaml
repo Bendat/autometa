@@ -1,0 +1,11 @@
+type: object
+required: [id, total]
+properties:
+  id:
+    type: string
+  total:
+    $ref: ./money.yaml
+  history:
+    type: array
+    items:
+      $ref: ./events.yaml#/Event

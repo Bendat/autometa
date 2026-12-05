@@ -1,0 +1,5 @@
+oas-3.0.json and oas-3.1.json are the JSON Schemas the OpenAPI Initiative publishes for
+OpenAPI 3.0 (2024-10-18) and 3.1 (2026-11-05), copied unchanged from @readme/openapi-schemas
+5.0.0 (MIT, which declares Node 22 and so cannot be a dependency here). The OpenAPI
+Initiative's originals are under the Apache License 2.0:
+https://github.com/OAI/OpenAPI-Specification

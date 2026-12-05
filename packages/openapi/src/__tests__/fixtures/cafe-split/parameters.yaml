@@ -1,0 +1,5 @@
+RequestId:
+  name: x-request-id
+  in: header
+  schema:
+    type: string

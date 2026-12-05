@@ -1,0 +1,13 @@
+get:
+  operationId: listOrders
+  responses:
+    '200':
+      description: The orders.
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: ../schemas/order.yaml
+    default:
+      $ref: ../common.yaml#/responses/Failure
