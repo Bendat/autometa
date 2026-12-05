@@ -53,6 +53,13 @@ describe("decidePreflight: which diagnostics stop a run", () => {
     expect(decidePreflight([diagnostic("AM1004", "warning")], { strict: true })).toEqual({ stop: false });
   });
 
+  it("goes on for AM1110, a file the preflight's loader could not import, even under --strict", () => {
+    expect(decidePreflight([diagnostic("AM1110", "warning")])).toEqual({ stop: false });
+    expect(decidePreflight([diagnostic("AM1110", "warning")], { strict: true })).toEqual({ stop: false });
+    const mixed = decidePreflight([diagnostic("AM1110", "warning"), diagnostic("AM1102", "warning")], { strict: true });
+    expect(mixed.stop && mixed.diagnostics.map((entry) => entry.code)).toEqual(["AM1102"]);
+  });
+
   describe("under --strict", () => {
     it("stops with exit 4 for a warning or a step diagnostic", () => {
       for (const found of [diagnostic("AM1102", "warning"), diagnostic("AM2101", "error"), diagnostic("AM2102", "error"), diagnostic("AM2105", "warning")]) {

@@ -20,6 +20,7 @@ import {
   AM1105,
   AM1108,
   AM1109,
+  AM1110,
   INTROSPECTION_RULES,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
@@ -37,8 +38,15 @@ import {
  *   throws instead of acting, so no service is touched.
  * - **The env proxy** replaces `process.env`. A read from a stack frame inside the project is recorded;
  *   a read from a dependency (`debug` reads env when it is imported) is not.
- * - **The idle check** compares the process's active resources before and after each import and
- *   records a timer, socket or server that is still running.
+ * - **The idle check** tracks the timers, sockets and servers an import creates, records any that is still
+ *   running, and then closes them, so the loading process can exit and a second copy of the module (the
+ *   runner's) is not shadowed by a live one.
+ * - **The event bus** is swapped for an empty one for the length of a load, so a listener an events file
+ *   registers at import time is dropped with it and does not run twice when the runner imports the file.
+ *
+ * Every patch is switched off when the load ends, not only removed: a function a dependency captured
+ * while the patch was in place (`const { execFileSync } = require("node:child_process")`) delegates to
+ * the original from then on.
  *
  * This is detection, not a sandbox: it catches the mistakes people make, not deliberate evasion, and
  * it does not see a function captured before the patch, a native addon or a worker thread.
@@ -105,6 +113,9 @@ interface Finding {
 /** Findings that mean a call was stopped, so the file's definitions are partial or unknown. */
 const STOPPING_CODES: ReadonlySet<string> = new Set([AM1101, AM1103, AM1104, AM1108]);
 
+/** Where `@autometa/events` keeps its bus. Read here by key, so this package needs no dependency on it. */
+const EVENT_BUS_KEY: symbol = Symbol.for("@autometa/events/bus");
+
 const CHILD_PROCESS_FUNCTIONS = ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"] as const;
 
 const FS_WRITE_FUNCTIONS = [
@@ -132,8 +143,11 @@ const FS_WRITE_FUNCTIONS = [
 /** `fs.promises` has the same names without a `Sync` form or a stream. */
 const FS_PROMISE_WRITE_FUNCTIONS = ["writeFile", "appendFile", "mkdir", "rm", "rmdir", "unlink", "rename", "copyFile", "truncate"] as const;
 
-/** Functions whose second path argument is written too. */
-const TWO_PATH_FUNCTIONS: ReadonlySet<string> = new Set(["rename", "renameSync", "copyFile", "copyFileSync"]);
+/** Functions that remove or change their first path argument as well as writing the second: a rename. */
+const RENAME_FUNCTIONS: ReadonlySet<string> = new Set(["rename", "renameSync"]);
+
+/** Functions that only read their first path argument and write the second: a copy. */
+const COPY_FUNCTIONS: ReadonlySet<string> = new Set(["copyFile", "copyFileSync"]);
 
 const posix = (path: string): string => path.split("\\").join("/");
 
@@ -250,6 +264,22 @@ const pathOf = (value: unknown): string | undefined => {
 /** One introspection load at a time: the patches are global (5.2). Later loads wait for the earlier one. */
 let queue: Promise<unknown> = Promise.resolve();
 
+/** What a patched function does while a load is running: stop the call and record it. */
+interface Session {
+  readonly block: (operation: Operation, detail: string | undefined) => never;
+  readonly write: (name: string, args: unknown[]) => void;
+  readonly env: (key: string, stack: string) => void;
+}
+
+/**
+ * The load in progress, or `undefined` between loads. A dependency can capture a patched function while
+ * it is imported and keep it for the life of the process (a CommonJS `require` of `node:child_process`
+ * that destructures it, say), and the project loader keeps `node_modules` modules across loads. So a
+ * wrapper does not carry its own load's state: it asks for the current session each time it is called,
+ * does what the original does when there is none, and is guarded again by the next load.
+ */
+let session: Session | undefined;
+
 /**
  * Imports `files` one at a time with the detectors on, and reports what they found. A file that
  * throws, or that a detector stopped, is recorded and the load goes on with the next file, so one pass
@@ -315,6 +345,9 @@ const load = async (
   };
 
   // --- layer 2: detectors
+  // Restoring a built-in does not reach a copy a dependency captured, so every wrapper asks for the
+  // current `session` (see above): between loads it does what the original does, and during the next
+  // one it is guarded again.
   const restore: Array<() => void> = [];
   const replace = <T extends object>(target: T, name: string, make: (original: (...args: unknown[]) => unknown) => (...args: unknown[]) => unknown): void => {
     const holder = target as unknown as Record<string, unknown>;
@@ -329,16 +362,18 @@ const load = async (
   };
 
   for (const name of CHILD_PROCESS_FUNCTIONS) {
-    replace(childProcess, name, () => (...args) => block("spawn", String(args[0] ?? name)));
+    replace(childProcess, name, (original) => function guarded(this: unknown, ...args: unknown[]) {
+      return session ? session.block("spawn", String(args[0] ?? name)) : original.apply(this, args);
+    });
   }
-  replace(net.Socket.prototype, "connect", () =>
-    function connect(...args: unknown[]): never {
-      return block("connect", describeEndpoint(args));
+  replace(net.Socket.prototype, "connect", (original) =>
+    function connect(this: unknown, ...args: unknown[]): unknown {
+      return session ? session.block("connect", describeEndpoint(args)) : original.apply(this, args);
     }
   );
-  replace(net.Server.prototype, "listen", () =>
-    function listen(...args: unknown[]): never {
-      return block("listen", describeEndpoint(args));
+  replace(net.Server.prototype, "listen", (original) =>
+    function listen(this: unknown, ...args: unknown[]): unknown {
+      return session ? session.block("listen", describeEndpoint(args)) : original.apply(this, args);
     }
   );
 
@@ -347,7 +382,9 @@ const load = async (
     return normal.includes("/node_modules/.cache/") || writable.some((folder) => normal === folder || normal.startsWith(`${folder}/`));
   };
   const writeGuard = (name: string, args: unknown[]): void => {
-    const targets = TWO_PATH_FUNCTIONS.has(name) ? [args[0], args[1]] : [args[0]];
+    // A rename changes both paths. A copy only creates its destination: the source is read, so a module
+    // may copy a project fixture into the temp or cache folder.
+    const targets = RENAME_FUNCTIONS.has(name) ? [args[0], args[1]] : COPY_FUNCTIONS.has(name) ? [args[1]] : [args[0]];
     for (const value of targets) {
       const path = pathOf(value);
       if (path !== undefined && !isWritable(path)) {
@@ -357,13 +394,13 @@ const load = async (
   };
   for (const name of FS_WRITE_FUNCTIONS) {
     replace(fs, name, (original) => function guarded(this: unknown, ...args: unknown[]) {
-      writeGuard(name, args);
+      session?.write(name, args);
       return original.apply(this, args);
     });
   }
   for (const name of FS_PROMISE_WRITE_FUNCTIONS) {
     replace(fs.promises, name, (original) => function guarded(this: unknown, ...args: unknown[]) {
-      writeGuard(name, args);
+      session?.write(name, args);
       return original.apply(this, args);
     });
   }
@@ -372,20 +409,22 @@ const load = async (
   // --- layer 3: the env proxy
   const realEnv = process.env;
   const stackLimit = Error.stackTraceLimit;
+  const readEnv = (key: string, stack: string): void => {
+    const frame = projectFrame(root, true, stack);
+    if (frame !== undefined) {
+      record("env", key, frame);
+      if (options.detectors === "error") {
+        throw new DetectorError(AM1102, `${INTROSPECTION_RULES[AM1102]?.summary ?? ""}: ${key}`);
+      }
+    }
+  };
   process.env = new Proxy(realEnv, {
     get(target, key) {
-      if (typeof key !== "string") {
+      if (typeof key !== "string" || !session) {
         return target[key as unknown as string];
       }
       // The first two lines are "Error" and this trap; the next frame is whoever read the variable.
-      const stack = (new Error().stack ?? "").split("\n").slice(2).join("\n");
-      const frame = projectFrame(root, true, stack);
-      if (frame !== undefined) {
-        record("env", key, frame);
-        if (options.detectors === "error") {
-          throw new DetectorError(AM1102, `${INTROSPECTION_RULES[AM1102]?.summary ?? ""}: ${key}`);
-        }
-      }
+      session.env(key, (new Error().stack ?? "").split("\n").slice(2).join("\n"));
       return target[key as string];
     },
     set(target, key, value: unknown) {
@@ -406,6 +445,7 @@ const load = async (
   });
 
   let tracker: ResourceTracker | undefined;
+  const trackers: ResourceTracker[] = [];
   const imported: unknown[] = [];
   const incomplete: string[] = [];
   const diagnostics: ProjectDiagnostic[] = [];
@@ -418,9 +458,28 @@ const load = async (
     ...(finding.detail !== undefined ? { detail: finding.detail } : {}),
   });
 
+  const mine: Session = { block, write: writeGuard, env: readEnv };
+  session = mine;
+  restore.push(() => {
+    if (session === mine) {
+      session = undefined;
+    }
+  });
   globals[INTROSPECTION_STATE_KEY] = state;
   restore.push(() => {
     globals[INTROSPECTION_STATE_KEY] = undefined;
+  });
+
+  // --- the event bus: `@autometa/events` keeps one on `globalThis`. An events file that registers a
+  // listener at its top level would otherwise leave it there, and the runner's own import of the file
+  // would add a second. Hide the real bus for the load (the package makes a fresh one on first use),
+  // empty whatever the files registered on it, and put the real one back.
+  const busStore = globalThis as unknown as Record<symbol, { readonly dispatcher?: { clear?: () => void } } | undefined>;
+  const realBus = busStore[EVENT_BUS_KEY];
+  busStore[EVENT_BUS_KEY] = undefined;
+  restore.push(() => {
+    busStore[EVENT_BUS_KEY]?.dispatcher?.clear?.();
+    busStore[EVENT_BUS_KEY] = realBus;
   });
   try {
     for (const file of files) {
@@ -474,7 +533,10 @@ const load = async (
         });
       }
       const leaked = tracker.leaked();
+      // Report it now, close it when the whole load has settled: a later file may be awaiting a timer
+      // this one started (a support file's `ready` promise), and clearing it would strand that import.
       tracker.stop();
+      trackers.push(tracker);
       if (leaked.length > 0) {
         findings.push({
           code: AM1105,
@@ -484,16 +546,17 @@ const load = async (
         });
       }
 
-      // A call a detector blocked, or the guard refused, is already a finding, and the error the file
-      // then failed on is its consequence. Any other failure is the file's own: AM1109.
-      const explained = findings.some((finding) => STOPPING_CODES.has(finding.code));
-      if (failure !== undefined && !explained && !isIntrospectionError(failure)) {
+      // The error a detector or the guard threw is already a finding. Any other failure is the file's
+      // own, even after a blocked call (a module that catches an optional spawn and then throws about
+      // its configuration): AM1109, or AM1110 when the loader, and not the project, is the cause.
+      if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
+        const limit = loaderLimit(failure);
         findings.push({
-          code: AM1109,
-          severity: "error",
+          code: limit !== undefined ? AM1110 : AM1109,
+          severity: limit !== undefined ? "warning" : "error",
           file,
-          detail: `${readableStack(stack, root)}${resolutionHint(stack)}`,
+          detail: limit !== undefined ? posix(limit) : `${readableStack(stack, root)}${resolutionHint(stack)}`,
         });
       }
       // Its definitions are unknown when it threw or when a call it made was stopped.
@@ -506,7 +569,12 @@ const load = async (
       diagnostics.push(...findings.map(toDiagnostic));
     }
   } finally {
-    tracker?.stop();
+    // A timer left running would keep the CLI alive after the run, and it belongs to this copy of the
+    // module, which the runner's import cannot reach to clear. This runs once, whatever the load did.
+    for (const done of new Set(tracker ? [...trackers, tracker] : trackers)) {
+      done.dispose();
+      done.stop();
+    }
     for (const undo of restore.reverse()) {
       undo();
     }
@@ -549,9 +617,82 @@ const readableStack = (stack: string, root: string): string => {
     .join("\n");
 };
 
-const isIntrospectionError = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  return error instanceof Error && (code === AM1108 || (typeof code === "string" && code.startsWith("AM11")));
+/** Whether `error`, or an error it was wrapped around (`cause`), is one a detector or the guard threw. */
+const isIntrospectionError = (error: unknown, depth = 0): boolean => {
+  if (!(error instanceof Error) || depth > 5) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  return code === AM1108 || (typeof code === "string" && code.startsWith("AM11")) || isIntrospectionError((error as { cause?: unknown }).cause, depth + 1);
+};
+
+/** Error codes Node gives an import that the loader could not resolve or load. */
+const LOADER_CODES: ReadonlySet<string> = new Set([
+  "MODULE_NOT_FOUND",
+  "ERR_MODULE_NOT_FOUND",
+  "ERR_REQUIRE_ESM",
+  "ERR_REQUIRE_ASYNC_MODULE",
+  "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  "ERR_UNSUPPORTED_DIR_IMPORT",
+  "ERR_UNKNOWN_FILE_EXTENSION",
+]);
+
+/** Globals a test runner defines for the files it loads, and the preflight's loader does not. */
+const RUNNER_GLOBALS: ReadonlySet<string> = new Set(["jest", "vi", "expect", "describe", "it", "test", "beforeAll", "afterAll", "beforeEach", "afterEach"]);
+
+/** The first quoted name in a message: `Cannot find module '@/world'` gives `@/world`. */
+const quotedName = (message: string): string | undefined => {
+  for (const quote of ["'", '"', "`"]) {
+    const start = message.indexOf(quote);
+    const end = start === -1 ? -1 : message.indexOf(quote, start + 1);
+    if (end > start + 1) {
+      return message.slice(start + 1, end);
+    }
+  }
+  return undefined;
+};
+
+const isRelativeSpecifier = (name: string): boolean =>
+  name.startsWith("./") || name.startsWith("../") || name.startsWith(".\\") || name.startsWith("..\\") || isAbsolute(name);
+
+/**
+ * When a file failed because Autometa's loader (jiti, or the CLI's own) cannot do what the project's
+ * runner does, a sentence that says so; else `undefined`, and the failure is the project's (AM1109).
+ *
+ * The loader knows nothing of the runner's configuration, so it cannot resolve a Vite or Vitest `alias`,
+ * a tsconfig `paths` entry or a Jest `moduleNameMapper`; it loads a package's CommonJS entry where the
+ * runner loads the ES module one (`vitest` itself refuses to be required); and it defines none of the
+ * runner's globals (`jest`, `vi`). The runner would load these files, so stopping the run on them
+ * would reject a project that works. A relative import that does not exist is a typo, not a limit, and
+ * stays an error, as does anything that is not about resolving or loading a module.
+ */
+const loaderLimit = (error: unknown): string | undefined => {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  const code = (error as { code?: unknown }).code;
+  const message = error.message;
+  if (error.name === "ReferenceError") {
+    const global = message.split(" ")[0] ?? "";
+    return message === `${global} is not defined` && RUNNER_GLOBALS.has(global)
+      ? `${global} is a global that the test runner defines. Autometa's loader does not, so it could not check this file; the runner loads it.`
+      : undefined;
+  }
+  if (message.includes("cannot be imported in a CommonJS module using require")) {
+    return `${message.split("\n")[0]} Autometa's loader requires the package where the runner imports it, so it could not check this file; the runner loads it.`;
+  }
+  const notFound = code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND" || /^Cannot find (module|package) /u.test(message);
+  if (notFound) {
+    const name = quotedName(message);
+    if (name === undefined || isRelativeSpecifier(name)) {
+      return undefined;
+    }
+    return `Could not resolve '${name}'. A Vite or Vitest alias, a tsconfig path or a Jest moduleNameMapper entry may map it; Autometa's loader reads none of them, so it could not check this file. The runner loads it, and reports the error itself if it cannot.`;
+  }
+  if (typeof code === "string" && LOADER_CODES.has(code)) {
+    return `${message.split("\n")[0]} The runner's loader may handle this where Autometa's does not, so it could not check this file; the runner loads it.`;
+  }
+  return undefined;
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
@@ -567,7 +708,15 @@ const HANDLE_TYPES: Readonly<Record<string, string>> = {
 interface ResourceTracker {
   /** The types of the resources this import created and left keeping the process alive. */
   leaked(): string[];
-  /** Stops tracking. Safe to call more than once. */
+  /**
+   * Closes what `leaked` reports that the project itself created: clears its timers and closes its
+   * handles. One a dependency created is reported but left running. Safe to call more than once.
+   */
+  dispose(): void;
+  /**
+   * Stops watching for new resources. What was already seen stays, for `dispose` to close later: a later
+   * file may be waiting on a timer an earlier one started. Safe to call more than once.
+   */
   stop(): void;
 }
 
@@ -602,7 +751,7 @@ const leakedResources = (before: readonly string[], after: readonly string[]): s
  */
 const trackResources = (root: string): ResourceTracker => {
   const before = activeResources();
-  const created = new Map<number, { readonly type: string; readonly resource: object }>();
+  const created = new Map<number, { readonly type: string; readonly resource: object; readonly owned: boolean }>();
   let stopped = false;
   let hook: ReturnType<typeof createHook> | undefined;
   try {
@@ -612,8 +761,14 @@ const trackResources = (root: string): ResourceTracker => {
         if (name === undefined || stopped) {
           return;
         }
-        if (projectFrame(root, false) !== undefined) {
-          created.set(asyncId, { type: name, resource });
+        // A project file somewhere in the stack makes it part of this load's findings. It is the project's
+        // to close only when the innermost file creating it is a project file: a dependency's timer
+        // (`ready = new Promise(r => setTimeout(r, 100))`) belongs to a module that stays cached across
+        // loads, which cannot start it again, so clearing it would strand the next load that awaits it.
+        // The first two lines are "Error" and this hook.
+        const stack = (new Error().stack ?? "").split("\n").slice(2).join("\n");
+        if (projectFrame(root, false, stack) !== undefined) {
+          created.set(asyncId, { type: name, resource, owned: projectFrame(root, true, stack) !== undefined });
         }
       },
       destroy(asyncId) {
@@ -624,6 +779,20 @@ const trackResources = (root: string): ResourceTracker => {
   } catch {
     hook = undefined;
   }
+  /**
+   * The process's own stdin, stdout and stderr are the host's, whoever made them: Node creates a piped
+   * stdout lazily, under the stack of the first `console.log`, so a project file that logs while it is
+   * imported would otherwise have its stdout reported as a leak and closed. A stream handle reports the
+   * descriptor it wraps (`fd`), which is read without touching `process.stdin`, whose getter opens it.
+   */
+  const isStdio = (resource: object): boolean => {
+    try {
+      const fd = (resource as { fd?: unknown }).fd;
+      return fd === 0 || fd === 1 || fd === 2;
+    } catch {
+      return false;
+    }
+  };
   const hasRef = (resource: object): boolean => {
     try {
       const probe = (resource as { hasRef?: () => boolean }).hasRef;
@@ -639,16 +808,31 @@ const trackResources = (root: string): ResourceTracker => {
       }
       const types: string[] = [];
       for (const { type, resource } of created.values()) {
-        if (hasRef(resource) && !types.includes(type)) {
+        if (!isStdio(resource) && hasRef(resource) && !types.includes(type)) {
           types.push(type);
         }
       }
       return types;
     },
+    dispose: () => {
+      for (const { type, resource, owned } of created.values()) {
+        if (!owned || isStdio(resource) || !hasRef(resource)) {
+          continue;
+        }
+        try {
+          if (type === "Timeout") {
+            clearTimeout(resource as unknown as NodeJS.Timeout);
+          } else {
+            (resource as { close?: () => void }).close?.();
+          }
+        } catch {
+          // A handle that cannot be closed is left as it was: the finding has already been recorded.
+        }
+      }
+    },
     stop: () => {
       stopped = true;
       hook?.disable();
-      created.clear();
     },
   };
 };
