@@ -1,3 +1,4 @@
+import { createHook } from "node:async_hooks";
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -404,6 +405,7 @@ const load = async (
     Error.stackTraceLimit = stackLimit;
   });
 
+  let tracker: ResourceTracker | undefined;
   const imported: unknown[] = [];
   const incomplete: string[] = [];
   const diagnostics: ProjectDiagnostic[] = [];
@@ -424,7 +426,7 @@ const load = async (
     for (const file of files) {
       current = file;
       findings = [];
-      const before = activeResources();
+      tracker = trackResources(root);
       let failure: unknown;
       let loaded = false;
       let exports: unknown;
@@ -437,7 +439,8 @@ const load = async (
 
       // --- layer 4: what the import left running. Timer and socket handles settle across a tick.
       await new Promise<void>((done) => setImmediate(done));
-      const leaked = leakedResources(before, activeResources());
+      const leaked = tracker.leaked();
+      tracker.stop();
       if (leaked.length > 0) {
         findings.push({
           code: AM1105,
@@ -469,6 +472,7 @@ const load = async (
       diagnostics.push(...findings.map(toDiagnostic));
     }
   } finally {
+    tracker?.stop();
     for (const undo of restore.reverse()) {
       undo();
     }
@@ -502,7 +506,24 @@ const isIntrospectionError = (error: unknown): boolean => {
   return error instanceof Error && (code === AM1108 || (typeof code === "string" && code.startsWith("AM11")));
 };
 
-/** The types of the resources keeping the event loop alive (Node 17.3 and later; none are reported before). */
+/** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
+const HANDLE_TYPES: Readonly<Record<string, string>> = {
+  Timeout: "Timeout",
+  TCPWRAP: "TCPSocketWrap",
+  TCPSERVERWRAP: "TCPServerWrap",
+  PIPEWRAP: "PipeWrap",
+  UDPWRAP: "UDPWrap",
+  FSEVENTWRAP: "FSEventWrap",
+};
+
+interface ResourceTracker {
+  /** The types of the resources this import created and left keeping the process alive. */
+  leaked(): string[];
+  /** Stops tracking. Safe to call more than once. */
+  stop(): void;
+}
+
+/** What `getActiveResourcesInfo` reports as keeping the loop alive (Node 17.3 and later; none before). */
 const activeResources = (): string[] =>
   (process as unknown as { getActiveResourcesInfo?: () => string[] }).getActiveResourcesInfo?.() ?? [];
 
@@ -522,4 +543,64 @@ const leakedResources = (before: readonly string[], after: readonly string[]): s
     }
   }
   return leaked;
+};
+
+/**
+ * Tracks the timers and handles an import creates, for as long as it runs. An async hook records each
+ * one made from project code (the project is in the creating stack) and its destroy removes it, so a
+ * timer the host process clears meanwhile cannot hide a leak, and a timer the host starts is not blamed.
+ * What is left is reported when it still keeps the loop alive: an unref'd timer does not. Where async
+ * hooks cannot be used, the count of active resources before and after stands in.
+ */
+const trackResources = (root: string): ResourceTracker => {
+  const before = activeResources();
+  const created = new Map<number, { readonly type: string; readonly resource: object }>();
+  let stopped = false;
+  let hook: ReturnType<typeof createHook> | undefined;
+  try {
+    hook = createHook({
+      init(asyncId, type, _trigger, resource) {
+        const name = HANDLE_TYPES[type];
+        if (name === undefined || stopped) {
+          return;
+        }
+        if (projectFrame(root, false) !== undefined) {
+          created.set(asyncId, { type: name, resource });
+        }
+      },
+      destroy(asyncId) {
+        created.delete(asyncId);
+      },
+    });
+    hook.enable();
+  } catch {
+    hook = undefined;
+  }
+  const hasRef = (resource: object): boolean => {
+    try {
+      const probe = (resource as { hasRef?: () => boolean }).hasRef;
+      return typeof probe === "function" ? probe.call(resource) : true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    leaked: () => {
+      if (hook === undefined) {
+        return leakedResources(before, activeResources());
+      }
+      const types: string[] = [];
+      for (const { type, resource } of created.values()) {
+        if (hasRef(resource) && !types.includes(type)) {
+          types.push(type);
+        }
+      }
+      return types;
+    },
+    stop: () => {
+      stopped = true;
+      hook?.disable();
+      created.clear();
+    },
+  };
 };

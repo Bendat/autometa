@@ -114,6 +114,120 @@ describe("introspection mode", () => {
     expect(result.incomplete).toEqual([]);
   });
 
+  it("describes the endpoint of a connection or a server in each form Node accepts", async () => {
+    const files = project({
+      "steps/path.cjs": "require('node:net').connect('/tmp/gateway.sock');",
+      "steps/options.cjs": "require('node:net').connect({ host: 'gateway.local', port: 4000 });",
+      "steps/bare.cjs": "require('node:net').connect({ port: 4001 });",
+      "steps/port-host.cjs": "require('node:net').connect(4002, 'gateway.local');",
+      "steps/port.cjs": "require('node:net').connect(4003);",
+      "steps/listen-path.cjs": "require('node:http').createServer().listen('/tmp/server.sock');",
+      "steps/listen-array.cjs": "const net = require('node:net'); new net.Server().listen([{ port: 4004 }]);",
+      "steps/listen-none.cjs": "new (require('node:net').Server)().listen();",
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.detail)).toEqual([
+      "/tmp/gateway.sock",
+      "gateway.local:4000",
+      "localhost:4001",
+      "gateway.local:4002",
+      "localhost:4003",
+      "/tmp/server.sock",
+      "localhost:4004",
+      "",
+    ]);
+  });
+
+  it("checks every write function, both paths of a rename, and paths given as a Buffer or a file URL", async () => {
+    const outside = join(base, "outside");
+    const files = project({
+      "steps/rename.cjs": `require('node:fs').renameSync(${JSON.stringify(join(root, "a"))}, ${JSON.stringify(join(outside, "b"))});`,
+      "steps/buffer.cjs": `require('node:fs').mkdirSync(Buffer.from(${JSON.stringify(join(outside, "c"))}));`,
+      "steps/url.cjs": `require('node:fs').rmSync(require('node:url').pathToFileURL(${JSON.stringify(join(outside, "d"))}));`,
+      "steps/promise.cjs": `require('node:fs').promises.writeFile(${JSON.stringify(join(outside, "e"))}, 'x').catch(() => {});`,
+      "steps/handle.cjs": "try { require('node:fs').writeFileSync(99999, 'x'); } catch {}",
+      "steps/cache.cjs": `try { require('node:fs').mkdirSync(${JSON.stringify(join(root, "node_modules", ".cache", "autometa"))}, { recursive: true }); } catch {}`,
+    });
+    const result = await run(files, "warn", join(base, "no-temp-here"));
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])).toEqual([
+      ["AM1104", "steps/rename.cjs"],
+      ["AM1104", "steps/buffer.cjs"],
+      ["AM1104", "steps/url.cjs"],
+      ["AM1104", "steps/promise.cjs"],
+    ]);
+  });
+
+  it("allows a write into a folder the caller names as writable", async () => {
+    const folder = realpathSync(mkdtempSync(join(base, "writable-")));
+    const files = project({ "steps/writes.cjs": `require('node:fs').writeFileSync(${JSON.stringify(join(folder, "out.txt"))}, 'x');` });
+    const result = await importIntrospected(files, (file) => load(file), { root, detectors: "warn", temp: join(base, "elsewhere"), writable: [folder] });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("passes env reads, writes and deletes of a dependency or a symbol through, and keeps what a file sets", async () => {
+    const files = project({
+      "steps/sets.cjs": "process.env.AUTOMETA_TEST_SET = 'on'; const kept = process.env.AUTOMETA_TEST_SET; delete process.env.AUTOMETA_TEST_SET; module.exports = { kept, symbol: process.env[Symbol.iterator] };",
+    });
+    const result = await run(files);
+    expect(result.imported).toEqual([{ kept: "on", symbol: undefined }]);
+    expect(codes(result)).toEqual(["AM1102"]);
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- the file under test sets and deletes it
+    expect(process.env.AUTOMETA_TEST_SET).toBeUndefined();
+  });
+
+  it("falls back to counting active resources when async hooks cannot be used", async () => {
+    const hooks = load("node:async_hooks") as { createHook: unknown };
+    const real = hooks.createHook;
+    hooks.createHook = () => {
+      throw new Error("no hooks here");
+    };
+    const files = project({ "steps/timer.cjs": "globalThis.__autometaFallback = setInterval(() => {}, 1000);" });
+    try {
+      const result = await run(files);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1105", "Timeout"]]);
+    } finally {
+      hooks.createHook = real;
+      clearInterval((globalThis as { __autometaFallback?: NodeJS.Timeout }).__autometaFallback);
+    }
+  });
+
+  it("reports the same blocked call once, and a call made with no arguments", async () => {
+    const files = project({
+      "steps/twice.cjs": "const cp = require('node:child_process'); try { cp.spawn('same'); } catch {} try { cp.spawn('same'); } catch {}\ntry { cp.spawn(); } catch {}",
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.line, diagnostic.detail])).toEqual([
+      ["AM1103", 1, "same"],
+      ["AM1103", 2, "spawn"],
+    ]);
+  });
+
+  it("describes a socket connected directly with a port and a host, or with options that name no port", async () => {
+    const files = project({
+      "steps/direct.cjs": "new (require('node:net').Socket)().connect(4005, 'gateway.local');",
+      "steps/no-port.cjs": "new (require('node:net').Socket)().connect({ host: 'gateway.local' });",
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.detail)).toEqual(["gateway.local:4005", "gateway.local:"]);
+  });
+
+  it("makes a leaked timer an error under 'error'", async () => {
+    const files = project({ "steps/timer.cjs": "globalThis.__autometaStrict = setInterval(() => {}, 1000);" });
+    try {
+      const result = await run(files, "error");
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1105", "error"]]);
+    } finally {
+      clearInterval((globalThis as { __autometaStrict?: NodeJS.Timeout }).__autometaStrict);
+    }
+  });
+
+  it("reports a file that throws something that is not an Error, and accepts a root that ends in a slash", async () => {
+    const files = project({ "steps/plain.cjs": "throw 'the ledger is offline';" });
+    const result = await importIntrospected(files, (file) => load(file), { root: `${root}/`, detectors: "warn" });
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1109", "the ledger is offline"]]);
+    expect(result.diagnostics[0]?.file).toBe(files[0]?.split("\\").join("/"));
+  });
+
   it("makes every detector finding an error under 'error', and stops an env read", async () => {
     const files = project({ "steps/env.cjs": "module.exports = process.env.AUTOMETA_TEST_URL;" });
     const result = await run(files, "error");
@@ -142,6 +256,35 @@ describe("introspection mode", () => {
       ]);
     } finally {
       clearInterval((globalThis as { __autometaTimer?: NodeJS.Timeout }).__autometaTimer);
+    }
+  });
+
+  it("still sees a leaked timer when the host clears one of its own during the import", async () => {
+    const globals = globalThis as { __autometaHost?: NodeJS.Timeout; __autometaLeak?: NodeJS.Timeout };
+    globals.__autometaHost = setTimeout(() => undefined, 60_000);
+    const files = project({
+      "steps/leaks.cjs": "clearTimeout(globalThis.__autometaHost);\nglobalThis.__autometaLeak = setInterval(() => {}, 1000);",
+    });
+    try {
+      const result = await run(files);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1105", "Timeout"]]);
+    } finally {
+      clearTimeout(globals.__autometaHost);
+      clearInterval(globals.__autometaLeak);
+    }
+  });
+
+  it("does not blame a timer the host starts while a file loads", async () => {
+    const host = setInterval(() => undefined, 1000);
+    const files = project({ "steps/slow.cjs": "module.exports = 1;" });
+    try {
+      const pending = run(files);
+      const other = setInterval(() => undefined, 1000);
+      clearInterval(other);
+      const result = await pending;
+      expect(result.diagnostics).toEqual([]);
+    } finally {
+      clearInterval(host);
     }
   });
 
