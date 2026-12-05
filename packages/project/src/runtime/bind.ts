@@ -1,5 +1,5 @@
 import { AM1010, ProjectError } from "../diagnostics";
-import type { NodeId, ProjectModel, StepId } from "../pure/core";
+import { toPosix, type NodeId, type ProjectModel, type StepId } from "../pure/core";
 import { expandStepFilesSync } from "../roots";
 
 /** One step definition the running process registered, identified by its derived id. */
@@ -118,7 +118,7 @@ export const bind = <Definition>(
         ...changes.added,
         ...changes.removed,
       ]).sort();
-      const where = options.manifestPath ? `The manifest at "${options.manifestPath}"` : "The manifest";
+      const where = options.manifestPath ? `The manifest at "${toPosix(options.manifestPath)}"` : "The manifest";
       const reasons: string[] = [];
       if (missing.length > 0 || extra.length > 0) {
         reasons.push(
@@ -147,7 +147,7 @@ export const bind = <Definition>(
             `These files changed since it was written: ${files.join(", ")}. ` +
             `Run the command through \`autometa run\` again to write a new manifest.`,
           files,
-          ...(options.manifestPath ? { manifestPath: options.manifestPath } : {}),
+          ...(options.manifestPath ? { manifestPath: toPosix(options.manifestPath) } : {}),
         },
       ]);
     }
