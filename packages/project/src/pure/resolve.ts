@@ -269,6 +269,14 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     const nodeSelected = nodeSelection.selected.has(resolved.id) && underAnyPath(feature.uri);
     const scenarios: ScenarioModel[] = (feature.scenarios ?? []).map((scenario) => {
       const effectiveTags = uniqueTags(tags, scenario.ruleTags, scenario.tags);
+      const blocks = scenario.exampleTags !== undefined && scenario.exampleTags.length > 0 ? scenario.exampleTags : undefined;
+      const keeps = blocks?.map((block) => tagMatches(uniqueTags(effectiveTags, block)));
+      // Rows a run executes: those of the Examples blocks the tag expression keeps.
+      const rows = scenario.exampleRows;
+      const keptRows =
+        keeps !== undefined && rows !== undefined && rows.length === keeps.length
+          ? rows.reduce((sum, count, index) => sum + (keeps[index] ? count : 0), 0)
+          : undefined;
       return {
         id: deriveScenarioId(feature.uri, scenario.id),
         name: scenario.name,
@@ -277,7 +285,8 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         ...(scenario.rule !== undefined ? { rule: scenario.rule } : {}),
         tags: effectiveTags,
         ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
-        selected: nodeSelected && tagMatches(effectiveTags),
+        ...(keptRows !== undefined && keptRows !== scenario.examples ? { selectedExamples: keptRows } : {}),
+        selected: nodeSelected && (keeps !== undefined ? keeps.some(Boolean) : tagMatches(effectiveTags)),
         ...(scenario.steps !== undefined ? { steps: scenario.steps } : {}),
       };
     });

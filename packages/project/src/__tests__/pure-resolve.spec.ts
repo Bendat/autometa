@@ -387,3 +387,49 @@ describe("explain", () => {
     expect(text).toContain('Defined on "admin-api", which a feature on "shop/cart" does not see.');
   });
 });
+
+describe("tags on an Examples block", () => {
+  const withOutline = (tags: string): ReturnType<typeof resolveProject> =>
+    resolveProject(
+      {
+        root: "/work/project",
+        config: { roots: { features: ["features"] } },
+        features: [
+          {
+            uri: "features/rates.feature",
+            name: "Rates",
+            scenarios: [
+              { id: "o", name: "Rate by country", line: 3, kind: "outline", tags: ["@api"], examples: 4, exampleTags: [[], ["@slow"], ["@smoke"]], exampleRows: [1, 2, 1] },
+              { id: "p", name: "Plain", line: 20, kind: "scenario", tags: [] },
+            ],
+          },
+        ],
+        steps: [],
+      },
+      { tags }
+    );
+
+  it("keeps an outline when a tag is on only one of its Examples blocks, as a run does", () => {
+    const smoke = withOutline("@smoke and @api");
+
+    expect(smoke.features[0]?.scenarios.map((scenario) => scenario.selected)).toEqual([true, false]);
+    expect(smoke.features[0]?.selected).toBe(true);
+  });
+
+  it("drops the outline when no block can satisfy the expression", () => {
+    expect(withOutline("@smoke and @slow").features[0]?.scenarios[0]?.selected).toBe(false);
+    // A block without tags still lets the outline's own tags decide.
+    expect(withOutline("not @slow and @api").features[0]?.scenarios[0]?.selected).toBe(true);
+  });
+
+  it("counts only the rows of the Examples blocks the expression keeps", () => {
+    const outline = (tags: string) => withOutline(tags).features[0]?.scenarios[0];
+
+    expect(outline("@smoke and @api")).toMatchObject({ examples: 4, selectedExamples: 1 });
+    expect(outline("@slow and @api")).toMatchObject({ selectedExamples: 2 });
+    // The untagged block and the @smoke block keep the outline's own tags' meaning: 1 + 1 rows.
+    expect(outline("not @slow and @api")).toMatchObject({ selectedExamples: 2 });
+    // Everything kept: nothing to say beyond `examples`.
+    expect(outline("@api")?.selectedExamples).toBeUndefined();
+  });
+});
