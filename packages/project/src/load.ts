@@ -30,6 +30,12 @@ export interface LoadProjectOptions {
   readonly config?: string | undefined;
   /** The profile (`-e`). Else `AUTOMETA_ENVIRONMENT`, else the config's selector, else `default`. */
   readonly profile?: string | undefined;
+  /**
+   * A tag expression that overrides `test.tagFilter` in the resolved config, as `--tags` does. Else
+   * `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`, which `Config.resolve` reads from `process.env`.
+   * `autometa run` passes its own `--tags` so the manifest it writes carries the filter the run uses.
+   */
+  readonly tags?: string | undefined;
   /** Environment the config and profile lookups read. Defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv | undefined;
   /**
@@ -186,7 +192,12 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   // The flag wins, then AUTOMETA_ENVIRONMENT (read from `options.env`, which `Config.resolve` itself does
   // not take), then the config's selector.
   const environment = options.profile ?? resolveEnvironmentOverride(env);
-  const resolved = config.resolve(environment ? { environment } : {});
+  const tags = options.tags?.trim();
+  const resolveOptions = {
+    ...(environment ? { environment } : {}),
+    ...(tags ? { tags } : {}),
+  };
+  const resolved = config.resolve(resolveOptions);
   const configData: unknown = JSON.parse(JSON.stringify(resolved.config));
   const profile = profileFor(config, resolved.environment, options.profile, env);
   return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics };

@@ -112,6 +112,21 @@ describe("loadProject", () => {
     expect(flagged.input.files?.steps).toEqual([]);
   });
 
+  it("lets an explicit tags option override test.tagFilter in the resolved config, as --tags does", async () => {
+    const root = write(join(base, "tags-option"), {
+      "autometa.config.ts": CONFIG(", test: { tagFilter: \"@configured\" }"),
+      "features/f.feature": "Feature: F\n",
+      "steps/x.ts": "",
+    });
+    const tagFilter = async (options: Parameters<typeof loadProject>[0]): Promise<unknown> =>
+      ((await loadProject({ cwd: root, ...options })).input.configData as { test?: { tagFilter?: unknown } }).test?.tagFilter;
+
+    expect(await tagFilter({ env: {} })).toBe("@configured");
+    expect(await tagFilter({ env: {}, tags: " @smoke and not @slow " })).toBe("@smoke and not @slow");
+    // Blank means "not given".
+    expect(await tagFilter({ env: {}, tags: "  " })).toBe("@configured");
+  });
+
   it("reports a profile chosen by the config's own selector as such", async () => {
     const root = write(join(base, "selector"), {
       "autometa.config.ts": `import { defineConfig } from "@autometa/config";
