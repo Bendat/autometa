@@ -799,7 +799,7 @@ export function autometa(options: AutometaPluginOptions = {}): Plugin {
 
     const featureFile = normalizeSlashes(isAbsolute(cleanId) ? cleanId : resolve(rootDir, cleanId));
     const importerDir = dirname(featureFile);
-    const files = Array.from(new Set([...(model.files?.events ?? []), ...stepFiles]));
+    const files = Array.from(new Set([...(model.files?.events ?? []), ...(model.files?.support ?? []), ...stepFiles]));
     const loaders = files
       .map((file) => {
         const absolute = normalizeSlashes(resolve(handle.root, file));
