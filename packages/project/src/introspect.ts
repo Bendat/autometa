@@ -556,7 +556,7 @@ const load = async (
           code: limit !== undefined ? AM1110 : AM1109,
           severity: limit !== undefined ? "warning" : "error",
           file,
-          detail: limit !== undefined ? limit : `${readableStack(stack, root)}${resolutionHint(stack)}`,
+          detail: limit !== undefined ? posix(limit) : `${readableStack(stack, root)}${resolutionHint(stack)}`,
         });
       }
       // Its definitions are unknown when it threw or when a call it made was stopped.
@@ -709,8 +709,8 @@ interface ResourceTracker {
   /** The types of the resources this import created and left keeping the process alive. */
   leaked(): string[];
   /**
-   * Closes what `leaked` reports: clears the timers and closes the handles this import created and left
-   * keeping the process alive. Safe to call more than once.
+   * Closes what `leaked` reports that the project itself created: clears its timers and closes its
+   * handles. One a dependency created is reported but left running. Safe to call more than once.
    */
   dispose(): void;
   /**
@@ -751,7 +751,7 @@ const leakedResources = (before: readonly string[], after: readonly string[]): s
  */
 const trackResources = (root: string): ResourceTracker => {
   const before = activeResources();
-  const created = new Map<number, { readonly type: string; readonly resource: object }>();
+  const created = new Map<number, { readonly type: string; readonly resource: object; readonly owned: boolean }>();
   let stopped = false;
   let hook: ReturnType<typeof createHook> | undefined;
   try {
@@ -761,8 +761,14 @@ const trackResources = (root: string): ResourceTracker => {
         if (name === undefined || stopped) {
           return;
         }
-        if (projectFrame(root, false) !== undefined) {
-          created.set(asyncId, { type: name, resource });
+        // A project file somewhere in the stack makes it part of this load's findings. It is the project's
+        // to close only when the innermost file creating it is a project file: a dependency's timer
+        // (`ready = new Promise(r => setTimeout(r, 100))`) belongs to a module that stays cached across
+        // loads, which cannot start it again, so clearing it would strand the next load that awaits it.
+        // The first two lines are "Error" and this hook.
+        const stack = (new Error().stack ?? "").split("\n").slice(2).join("\n");
+        if (projectFrame(root, false, stack) !== undefined) {
+          created.set(asyncId, { type: name, resource, owned: projectFrame(root, true, stack) !== undefined });
         }
       },
       destroy(asyncId) {
@@ -809,8 +815,8 @@ const trackResources = (root: string): ResourceTracker => {
       return types;
     },
     dispose: () => {
-      for (const { type, resource } of created.values()) {
-        if (isStdio(resource) || !hasRef(resource)) {
+      for (const { type, resource, owned } of created.values()) {
+        if (!owned || isStdio(resource) || !hasRef(resource)) {
           continue;
         }
         try {

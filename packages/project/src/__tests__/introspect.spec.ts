@@ -485,6 +485,43 @@ describe("introspection mode: what a load leaves behind", () => {
     }
   });
 
+  it("reports a timer a dependency started but does not clear it, so a later load can still await it", async () => {
+    const files = project({
+      // A module under node_modules stays in the module cache across loads, so it cannot start this again.
+      "node_modules/dep/index.cjs": "exports.ready = new Promise((resolve) => setTimeout(resolve, 100));",
+      "steps/first.cjs": "require('../node_modules/dep/index.cjs'); module.exports = 1;",
+      "steps/second.cjs": "module.exports = require('../node_modules/dep/index.cjs').ready.then(() => 2);",
+    });
+    const first = await run([files[1] as string]);
+    // Reported against the file that pulled the dependency in, and left running for the next load.
+    expect(first.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.file])).toEqual([
+      ["AM1105", "warning", "steps/first.cjs"],
+    ]);
+    const second = await Promise.race([
+      run([files[2] as string]),
+      new Promise<"stalled">((resolve) => setTimeout(() => resolve("stalled"), 5000).unref()),
+    ]);
+    expect(second).not.toBe("stalled");
+    expect((second as IntrospectedImport).diagnostics).toEqual([]);
+    expect((second as IntrospectedImport).imported).toEqual([2]);
+  });
+
+  it("shows a loader limit with forward slashes, whatever the platform wrote", async () => {
+    const files = project({ "steps/esm-only.cjs": "module.exports = 1;" });
+    const failing = (): never => {
+      throw Object.assign(
+        new Error("require() of ES Module C:\\Users\\RUNNER~1\\proj\\node_modules\\pkg\\index.js from C:\\Users\\RUNNER~1\\proj\\steps\\a.cjs not supported."),
+        { code: "ERR_REQUIRE_ESM" }
+      );
+    };
+    const result = await importIntrospected(files, failing, { root, detectors: "warn", display: (file) => file.slice(root.length + 1) });
+    const [limit] = result.diagnostics;
+    expect(limit?.code).toBe("AM1110");
+    expect(limit?.detail).toContain("C:/Users/RUNNER~1/proj/node_modules/pkg/index.js");
+    expect(`${limit?.detail}${limit?.message}`).not.toContain("\\");
+    expect(limit?.message).toContain("C:/Users/RUNNER~1/proj/steps/a.cjs");
+  });
+
   it("leaves an unref'd timer alone", async () => {
     const files = project({ "steps/quiet.cjs": "globalThis.__autometaQuiet = setTimeout(() => {}, 100000); globalThis.__autometaQuiet.unref();" });
     try {
