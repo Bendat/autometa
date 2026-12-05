@@ -27,7 +27,7 @@ import {
   type RcStep,
 } from "../rc";
 import { bind, type LiveStep } from "./bind";
-import { getProject, type GetProjectOptions, type ProjectHandle } from "./get-project";
+import { getProject, getProjectSync, type GetProjectOptions, type ProjectHandle } from "./get-project";
 
 /** The groups of files a feature's node loads before it runs. */
 export type RootKind = "events" | "support" | "steps";
@@ -74,28 +74,19 @@ export interface FeatureEntry {
 const NO_ENVIRONMENT =
   'Autometa could not find a steps environment for this feature. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.';
 
-/**
- * Everything between a feature file and the host: reads the project (`getProject`), places the
- * feature on its node, imports the files that node can see with the host's own `load` (so the host's
- * transforms, caches and watch mode apply), collects what they registered, checks it against the
- * manifest (`bind`), picks the steps environment for the node, and builds the plan the feature runs
- * against.
- *
- * The visibility rules are the ones in `@autometa/project/pure`; nothing here decides them. Under
- * `stepScoping: "scoped"` a feature on `admin-api` imports the root's step files and that group's
- * (and, for a module, the files on its path), and no other group's.
- *
- * @param uriOrPath the feature, relative to the project root or absolute.
- * @param load imports one absolute file path and returns its exports; called once per file, in order.
- * @throws ProjectError AM1010 when the manifest is stale, AM1011 when it is unreadable, AM2108 when the
- *   feature cannot be placed.
- */
-export const featureEntry = async (
-  uriOrPath: string,
-  load: (absoluteFile: string) => unknown,
-  options: FeatureEntryOptions = {}
-): Promise<FeatureEntry> => {
-  const project = await getProject(options);
+/** What is known about a feature before any of its step files are imported. */
+interface Placement {
+  readonly uri: string;
+  readonly feature: SimpleFeature;
+  readonly scope: NodeScope;
+  readonly nodeOrigin: NodeOrigin;
+  readonly diagnostics: readonly ProjectDiagnostic[];
+  /** The files to import, relative to the project root, in load order. */
+  readonly loadedFiles: readonly string[];
+}
+
+/** Places the feature on its node and lists the files that node loads. Pure, given the project. */
+const placeFeature = (project: ProjectHandle, uriOrPath: string, options: FeatureEntryOptions): Placement => {
   const { model, index, root } = project;
 
   const absolute = isAbsolute(uriOrPath) ? uriOrPath : resolve(root, uriOrPath);
@@ -138,12 +129,20 @@ export const featureEntry = async (
       wanted.push(...stepFiles.filter((file) => !index.scoped || isVisible(nodeForFile(index, file), scope)));
     }
   }
-  const loadedFiles = Array.from(new Set(wanted));
+  return {
+    uri,
+    feature,
+    scope,
+    nodeOrigin: placed.origin,
+    diagnostics: placed.diagnostics,
+    loadedFiles: Array.from(new Set(wanted)),
+  };
+};
 
-  const modules: unknown[] = [];
-  for (const file of loadedFiles) {
-    modules.push(await load(resolve(root, file)));
-  }
+/** Collects what the imported modules registered, checks it against the model, and builds the entry. */
+const finishEntry = (project: ProjectHandle, placement: Placement, modules: readonly unknown[]): FeatureEntry => {
+  const { model, index, root } = project;
+  const { uri, feature, scope, loadedFiles } = placement;
 
   const definitions = collectDefinitions(modules, { root, index });
 
@@ -178,7 +177,7 @@ export const featureEntry = async (
     project,
     scope,
     node: nodeIdOf(scope),
-    nodeOrigin: placed.origin,
+    nodeOrigin: placement.nodeOrigin,
     config: model.config.data,
     files: loadedFiles.map((file) => resolve(root, file)),
     environment,
@@ -186,6 +185,65 @@ export const featureEntry = async (
     visibleSteps: visible,
     visibleStepIds: visible.map((step) => definitions.idOf.get(step) as StepId),
     definitions,
-    diagnostics: placed.diagnostics,
+    diagnostics: placement.diagnostics,
   };
+};
+
+/**
+ * Everything between a feature file and the host: reads the project (`getProject`), places the
+ * feature on its node, imports the files that node can see with the host's own `load` (so the host's
+ * transforms, caches and watch mode apply), collects what they registered, checks it against the
+ * manifest (`bind`), picks the steps environment for the node, and builds the plan the feature runs
+ * against.
+ *
+ * The visibility rules are the ones in `@autometa/project/pure`; nothing here decides them. Under
+ * `stepScoping: "scoped"` a feature on `admin-api` imports the root's step files and that group's
+ * (and, for a module, the files on its path), and no other group's.
+ *
+ * @param uriOrPath the feature, relative to the project root or absolute.
+ * @param load imports one absolute file path and returns its exports; called once per file, in order.
+ * @throws ProjectError AM1010 when the manifest is stale, AM1011 when it is unreadable, AM2108 when the
+ *   feature cannot be placed.
+ */
+export const featureEntry = async (
+  uriOrPath: string,
+  load: (absoluteFile: string) => unknown,
+  options: FeatureEntryOptions = {}
+): Promise<FeatureEntry> => {
+  const project = await getProject(options);
+  const placement = placeFeature(project, uriOrPath, options);
+  const modules: unknown[] = [];
+  for (const file of placement.loadedFiles) {
+    modules.push(await load(resolve(project.root, file)));
+  }
+  return finishEntry(project, placement, modules);
+};
+
+/**
+ * `featureEntry` for a host that loads synchronously: Jest's transform output and Playwright's
+ * CommonJS mode collect a file's tests without being able to wait. It is the same function in the
+ * same order: `getProjectSync` for the project, then placement, then `load` once per file, then
+ * collection, `bind`, environment and plan. `load` must return each module's exports directly (pass
+ * `require`); a promise there is a mistake, so it throws rather than collect nothing.
+ *
+ * @throws ProjectError as `featureEntry` does.
+ */
+export const featureEntrySync = (
+  uriOrPath: string,
+  load: (absoluteFile: string) => unknown,
+  options: FeatureEntryOptions = {}
+): FeatureEntry => {
+  const project = getProjectSync(options);
+  const placement = placeFeature(project, uriOrPath, options);
+  const modules: unknown[] = [];
+  for (const file of placement.loadedFiles) {
+    const loaded = load(resolve(project.root, file));
+    if (typeof (loaded as { then?: unknown } | null | undefined)?.then === "function") {
+      throw new Error(
+        `featureEntrySync: loading "${file}" returned a promise. A synchronous host must pass a loader that returns the module's exports (require); use featureEntry where the host can wait.`
+      );
+    }
+    modules.push(loaded);
+  }
+  return finishEntry(project, placement, modules);
 };

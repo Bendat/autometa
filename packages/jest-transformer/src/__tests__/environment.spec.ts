@@ -10,6 +10,8 @@ const FEATURE = "Feature: Env\n  Scenario: S\n    Given a step\n";
 function run(): string {
   const result = transform(FEATURE, join(root, "features", "env.feature"), {
     config: { rootDir: root },
+    // The legacy transformer reads the config itself; the manifest path is covered by differential.spec.ts.
+    transformerConfig: { legacy: true },
   } as never);
   return typeof result === "string" ? result : result.code;
 }

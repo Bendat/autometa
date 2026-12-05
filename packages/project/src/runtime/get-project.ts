@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { requireConfig } from "../find-config";
-import { loadProject } from "../load";
+import { loadProject, loadProjectSync, type LoadedProject, type LoadProjectSyncOptions } from "../load";
 import { MANIFEST_ENV_VAR, readManifest } from "../manifest";
 import { resolveProject, type ProjectModel, type ScopeIndex } from "../pure";
 import { scopeIndexFor } from "../rc";
@@ -41,14 +41,17 @@ const handleFor = (model: ProjectModel, source: ProjectHandle["source"], manifes
   manifestPath,
 });
 
-const inProcess = new Map<string, Promise<ProjectHandle>>();
+/** Projects this process resolved, by what picked them: ready ones and (async only) the ones being resolved. */
+const resolvedProjects = new Map<string, ProjectHandle>();
+const pendingProjects = new Map<string, Promise<ProjectHandle>>();
 
 /**
  * Forgets the projects `getProject` resolved in this process. A watching host calls it when a file
  * is added or removed, so the next `getProject` lists the roots again. A manifest is not affected.
  */
 export const clearProjectCache = (): void => {
-  inProcess.clear();
+  resolvedProjects.clear();
+  pendingProjects.clear();
 };
 
 const mtime = (path: string): number => {
@@ -58,6 +61,48 @@ const mtime = (path: string): number => {
     return 0;
   }
 };
+
+/** Where the project comes from: a manifest that is already read, or a config to resolve in this process. */
+type Source =
+  | { readonly kind: "manifest"; readonly handle: ProjectHandle }
+  | { readonly kind: "in-process"; readonly key: string; readonly load: LoadProjectSyncOptions };
+
+/** The one rule for choosing the source, shared by `getProject` and `getProjectSync`. */
+const sourceFor = (options: GetProjectOptions): Source => {
+  const env = options.env ?? process.env;
+  const manifest = options.manifest?.trim() || env[MANIFEST_ENV_VAR]?.trim();
+  if (manifest) {
+    const path = resolve(options.cwd ?? process.cwd(), manifest);
+    return { kind: "manifest", handle: handleFor(readManifest(path), "manifest", path) };
+  }
+
+  const cwd = resolve(options.cwd ?? process.cwd());
+  const found = options.config?.trim()
+    ? requireConfig({ cwd, configPath: options.config, env })
+    : requireConfig({ cwd, env });
+  const key = JSON.stringify([
+    found.path,
+    mtime(found.path),
+    options.profile ?? "",
+    env.AUTOMETA_ENVIRONMENT ?? "",
+    env.AUTOMETA_TAGS ?? "",
+    env.CUCUMBER_FILTER_TAGS ?? "",
+  ]);
+  return {
+    kind: "in-process",
+    key,
+    load: {
+      cwd,
+      config: found.path,
+      ...(options.profile ? { profile: options.profile } : {}),
+      env,
+      features: false,
+      fingerprints: false,
+    },
+  };
+};
+
+const inProcessHandle = (loaded: LoadedProject): ProjectHandle => handleFor(resolveProject(loaded.input), "in-process");
 
 /**
  * The project a runner works from, by one rule:
@@ -73,38 +118,44 @@ const mtime = (path: string): number => {
  * does not run step files and does not parse features: it needs only the config and the file lists.
  */
 export const getProject = async (options: GetProjectOptions = {}): Promise<ProjectHandle> => {
-  const env = options.env ?? process.env;
-  const manifest = options.manifest?.trim() || env[MANIFEST_ENV_VAR]?.trim();
-  if (manifest) {
-    const path = resolve(options.cwd ?? process.cwd(), manifest);
-    return handleFor(readManifest(path), "manifest", path);
+  const source = sourceFor(options);
+  if (source.kind === "manifest") {
+    return source.handle;
   }
-
-  const cwd = resolve(options.cwd ?? process.cwd());
-  const found = options.config?.trim()
-    ? requireConfig({ cwd, configPath: options.config, env })
-    : requireConfig({ cwd, env });
-  const key = JSON.stringify([
-    found.path,
-    mtime(found.path),
-    options.profile ?? "",
-    env.AUTOMETA_ENVIRONMENT ?? "",
-    env.AUTOMETA_TAGS ?? "",
-    env.CUCUMBER_FILTER_TAGS ?? "",
-  ]);
-  const cached = inProcess.get(key);
+  const ready = resolvedProjects.get(source.key);
+  if (ready) {
+    return ready;
+  }
+  const cached = pendingProjects.get(source.key);
   if (cached) {
     return cached;
   }
-  const pending = loadProject({
-    cwd,
-    config: found.path,
-    ...(options.profile ? { profile: options.profile } : {}),
-    env,
-    features: false,
-    fingerprints: false,
-  }).then((loaded) => handleFor(resolveProject(loaded.input), "in-process"));
-  inProcess.set(key, pending);
-  pending.catch(() => inProcess.delete(key));
+  const pending = loadProject(source.load).then((loaded) => {
+    const handle = inProcessHandle(loaded);
+    resolvedProjects.set(source.key, handle);
+    pendingProjects.delete(source.key);
+    return handle;
+  });
+  pendingProjects.set(source.key, pending);
+  pending.catch(() => pendingProjects.delete(source.key));
   return pending;
+};
+
+/**
+ * `getProject` without a promise, for hosts that load a feature synchronously (Jest, and Playwright
+ * when it loads CommonJS). The same rule, the same functions and the same cache; only the file lists
+ * are read with the synchronous glob. A manifest is read as it always is, synchronously.
+ */
+export const getProjectSync = (options: GetProjectOptions = {}): ProjectHandle => {
+  const source = sourceFor(options);
+  if (source.kind === "manifest") {
+    return source.handle;
+  }
+  const ready = resolvedProjects.get(source.key);
+  if (ready) {
+    return ready;
+  }
+  const handle = inProcessHandle(loadProjectSync(source.load));
+  resolvedProjects.set(source.key, handle);
+  return handle;
 };

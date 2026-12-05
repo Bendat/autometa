@@ -80,6 +80,30 @@ module.exports = {
 };
 ```
 
+**What the transformer does**
+
+Each `.feature` file becomes a small module that asks the project which step files the feature can see, requires them through Jest (so `ts-jest`, `moduleNameMapper` and the module registry apply), and registers the feature. The same code decides this under `pnpm jest` and under `autometa run`. Nothing about the project is written into the module, so a cached transform never goes stale when you add or edit a step file.
+
+The `roots.steps` entries are expanded the way the CLI and the Vitest plugin expand them: a folder loads every code file in it, and a glob loads what it matches. With `stepScoping: "scoped"` a feature loads only its own group's step files and the root's, and runs in its group's steps environment.
+
+**Going back for one release**
+
+The previous transformer is kept for one minor release. Switch to it with the option or the variable:
+
+```js title="jest.config.cjs"
+module.exports = {
+  transform: {
+    "^.+\\.feature$": ["@autometa/jest-transformer", { legacy: true }],
+  },
+};
+```
+
+```bash
+AUTOMETA_JEST_LEGACY=1 pnpm jest
+```
+
+The option wins over the variable, so `{ legacy: false }` stays on the new path. If you need the switch, please open an issue saying why: the old path will be removed. What differs between the two is listed under [Jest](../architecture/running-without-the-cli.md#jest) in "Running without the CLI".
+
 </TabItem>
 <TabItem value="playwright">
 
@@ -153,7 +177,7 @@ A file named by `AUTOMETA_CONFIG` that does not exist stops the run with `AM1001
 
 With Vitest, the config can sit above the Vite root (for example `/repo/autometa.config.ts` with the Vite root at `/repo/tests`). Its step roots, event roots and module group roots still resolve against the config's folder; see [A config above the Vite root](../reference/cli.md#a-config-above-the-vite-root).
 
-With Jest, `AUTOMETA_CONFIG` is part of the transformer's cache key, so switching configs does not reuse features compiled for another one.
+The Jest transformer no longer reads the config when it transforms; each feature resolves it when it loads, so switching `AUTOMETA_CONFIG` needs no cache clearing. A missing config shows up as a failed suite with `AM1001`.
 
 
 ## What the loader does
