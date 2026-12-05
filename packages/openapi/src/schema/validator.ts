@@ -145,9 +145,15 @@ const within = (error: ErrorObject, path: string): boolean =>
  */
 const withoutBranchErrors = (errors: readonly ErrorObject[]): ErrorObject[] => {
   const dropped = new Set<number>();
+  const isCombinator = (error: ErrorObject): boolean => error.keyword === "oneOf" || error.keyword === "anyOf";
   errors.forEach((error, index) => {
-    if ((error.keyword !== "oneOf" && error.keyword !== "anyOf") || dropped.has(index)) return;
-    for (let before = index - 1; before >= 0 && within(errors[before] as ErrorObject, error.instancePath); before -= 1) {
+    if (!isCombinator(error) || dropped.has(index)) return;
+    for (let before = index - 1; before >= 0; before -= 1) {
+      const candidate = errors[before] as ErrorObject;
+      if (!within(candidate, error.instancePath)) break;
+      // An earlier combinator's summary that is not one of this one's own alternatives is a
+      // separate constraint (two `anyOf`s in an `allOf`): it, and what is before it, stay.
+      if (isCombinator(candidate) && !dropped.has(before) && !candidate.schemaPath.startsWith(`${error.schemaPath}/`)) break;
       dropped.add(before);
     }
   });

@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { AM1010, AM1011, AM2108, ProjectError } from "../diagnostics";
+import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import type { ProjectModel } from "../pure";
@@ -135,6 +135,18 @@ describe("featureEntry", () => {
       roots: ["events", "steps"],
     });
     expect(expressionsOf(without)).toEqual(["a step from the steps root"]);
+  });
+
+  it("imports a step file that a support root matches too, when only events and steps are loaded", async () => {
+    const dir = materialize("resolution/support-root");
+    // The support root now also matches the steps root's own files, as an `app: ["src"]` root does.
+    writeFileSync(
+      join(dir, "autometa.config.ts"),
+      readFileSync(join(dir, "autometa.config.ts"), "utf8").replace('support: ["support-steps"]', 'support: ["steps", "support-steps"]')
+    );
+    const entry = await featureEntry("features/support.feature", loaderFor(dir), { cwd: dir, env: {}, roots: ["events", "steps"] });
+    expect(entry.files.map((file) => relative(dir, file).split("\\").join("/"))).toContain("steps/root.steps.ts");
+    expect(expressionsOf(entry)).toEqual(["a step from the steps root"]);
   });
 
   it("stops with the placement error for a directory that names an undeclared group", async () => {
@@ -340,6 +352,39 @@ describe("getProject", () => {
     expect(again.model.files?.steps).toEqual([...before, "steps/extra.steps.ts"].sort());
   });
 
+  it("does not let a load that started before clearProjectCache put its result back", async () => {
+    const dir = materialize("resolution/named-config");
+    const options = { cwd: dir, env: {} };
+    // The load starts, lists the roots, and is cleared while it is still running.
+    const stale = getProject(options);
+    clearProjectCache();
+    await stale;
+    // A step file added after the clear is seen by the next call: nothing stale was kept.
+    writeFileSync(join(dir, "steps", "added.steps.ts"), "export {};\n");
+    const next = await getProject(options);
+    expect(next).not.toBe(await stale);
+    expect(next.model.files?.steps).toContain("steps/added.steps.ts");
+    expect(await getProject(options)).toBe(next);
+  });
+
+  it("keeps two config instances for one path apart, in the async and the sync form", async () => {
+    const dir = materialize("resolution/named-config");
+    const configPath = join(dir, "autometa.e2e.config.ts");
+    const config = jiti(dir, { interopDefault: true, cache: false })(configPath) as { default?: unknown };
+    const first = (config.default ?? config) as never;
+    // A host that rebuilds its config (a watching one) hands in a new object for the same file.
+    const second = Object.create(first) as never;
+    expect(second).not.toBe(first);
+    const common = { cwd: dir, env: {} };
+    const a = await getProject({ ...common, loaded: { config: first, path: configPath } });
+    const b = await getProject({ ...common, loaded: { config: second, path: configPath } });
+    expect(b).not.toBe(a);
+    // The same instance is still cached.
+    expect(await getProject({ ...common, loaded: { config: first, path: configPath } })).toBe(a);
+    expect(getProjectSync({ ...common, loaded: { config: first, path: configPath } })).toBe(a);
+    expect(getProjectSync({ ...common, loaded: { config: second, path: configPath } })).toBe(b);
+  });
+
   it("names a named config's folder as the project root", async () => {
     const dir = materialize("resolution/named-config");
     const handle = await getProject({ cwd: join(dir, "features"), env: {} });
@@ -384,6 +429,20 @@ describe("the synchronous entry", () => {
     expect(() =>
       featureEntrySync("groups/shop/cart/cart.feature", () => Promise.resolve({}), { cwd: dir, env: {} })
     ).toThrow(/returned a promise/u);
+  });
+
+  it("gives the promise error a stable code (AM1015) and names the file", () => {
+    const dir = materialize("scope/scoped-groups");
+    let thrown: unknown;
+    try {
+      featureEntrySync("groups/shop/cart/cart.feature", () => Promise.resolve({}), { cwd: dir, env: {} });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ProjectError);
+    expect(thrown).toMatchObject({ code: AM1015, exitCode: 3 });
+    expect((thrown as ProjectError).diagnostics[0]?.file).toMatch(/\.ts$/u);
+    expect((thrown as ProjectError).message).toContain("use featureEntry where the host can wait");
   });
 
   it("reads a manifest, and checks it, as the asynchronous entry does", async () => {

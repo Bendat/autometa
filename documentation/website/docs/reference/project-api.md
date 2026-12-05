@@ -587,8 +587,10 @@ import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/proj
 const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
 const path = writeManifest(resolveLoadedProject(loaded));
 console.log(path);
-// node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
+// node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
 ```
+
+The middle folder is `projectCacheKey(root)`, a hash of the project root. The `rev` leaves the root out, so two checkouts with identical files have one `rev`; the folder keeps them from sharing a manifest (which records the absolute root) when they share a cache folder.
 
 `autometa run` writes a **static** manifest: it calls `loadProject` with `definitions: false` and `features: false`, `profile` and `tags` from its own flags, and a selection built from `-g`, `-m`, the tag expression and the paths on the command line. It never overwrites an `AUTOMETA_MANIFEST` you set. See [The project manifest](./cli.md#the-project-manifest) and [Running without the CLI](../architecture/running-without-the-cli.md#the-manifest).
 
@@ -614,7 +616,7 @@ console.log(project.root);          // the config's folder
 console.log(project.model.scoping); // "scoped"
 ```
 
-A host that watches files calls `clearProjectCache()` when one is added or removed, so the next `getProject` lists the roots again; a manifest is not affected.
+A host that watches files calls `clearProjectCache()` when one is added or removed, so the next `getProject` lists the roots again; a manifest is not affected. A `getProject` call that was still listing the roots when `clearProjectCache()` ran returns its result to the callers that asked before it, and does not keep it: the next call lists the roots again.
 
 A host that has already run the config (the CLI's standalone runtime has) passes it in, so the config file is neither searched for nor run a second time; `groups` and `modules` narrow the roots the way `-g` and `-m` do for a config with `modules.relativeRoots`:
 
@@ -629,6 +631,8 @@ const project = await getProject({
 });
 console.log(project.source); // "in-process"; a manifest named by AUTOMETA_MANIFEST would still win
 ```
+
+The config instance is part of what the project is cached under: a host that passes a new instance for the same file (a watching host that rebuilds its config) gets a project resolved from the new one, and the same instance gets the cached one.
 
 A runner started directly (`pnpm exec vitest run`) and one started by `autometa run` therefore agree on a feature's node and the files it loads. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
@@ -651,7 +655,9 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 // entry.environment and entry.plan are what the host hands its executor.
 ```
 
-Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has.
+Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a host that loads only events and steps still imports it.
+
+`featureEntrySync` is `featureEntry` for a host that cannot wait. Its `load` must return the module's exports (pass `require`). A loader that returns a promise throws [AM1015](./error-codes.md#am1015), naming the file.
 
 Two options serve a host that does part of the work itself, as the CLI's standalone runtime does:
 

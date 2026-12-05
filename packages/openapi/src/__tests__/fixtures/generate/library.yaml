@@ -136,6 +136,7 @@ components:
         location:
           type: array
           prefixItems: [{type: string}, {type: integer}]
+          minItems: 2
           items: false
         loose: {}
         never: false

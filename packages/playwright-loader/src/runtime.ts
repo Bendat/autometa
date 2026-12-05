@@ -1,4 +1,6 @@
-import { featureEntry, type FeatureEntry } from "@autometa/project/runtime";
+import { extname, resolve } from "node:path";
+
+import { featureEntry, getProject, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
 
 /** What the module the loader generates for a feature file passes to `loadFeature`. */
 export interface LoadFeatureOptions {
@@ -12,17 +14,55 @@ export interface LoadFeatureOptions {
   readonly load: (absoluteFile: string) => unknown;
 }
 
+const posix = (file: string): string => file.replace(/\\/gu, "/");
+
+/**
+ * Whether an entry is a glob. Narrower than the project package's test on purpose: an `@` (as in
+ * `node_modules/@org/steps/index.js`) is a scoped package here, not an extglob. It is also written out
+ * because this module runs in Playwright's workers, where `@autometa/project/pure` (which brings in
+ * the cucumber-expressions planner) is kept out.
+ */
+const hasGlobMagic = (input: string): boolean => /[*?{}[\]]/u.test(input);
+
+const CODE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"]);
+
+/**
+ * The files the config names one by one in `roots.steps` or `events` (no glob, a code extension), as
+ * absolute paths with forward slashes. A shared step module such as
+ * `node_modules/@org/steps/index.js` is listed this way on purpose, so it is not a dependency that a
+ * broad folder glob happened to find. The earlier loader returned explicit files before it applied its
+ * exclusions, and so does this.
+ */
+export const explicitFiles = (project: ProjectHandle): ReadonlySet<string> => {
+  const data = (project.model.config.data ?? {}) as {
+    readonly roots?: { readonly steps?: readonly unknown[] };
+    readonly events?: readonly unknown[];
+  };
+  const entries = [...(data.roots?.steps ?? []), ...(data.events ?? [])];
+  const files = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry === "string" && entry.trim() && !hasGlobMagic(entry) && CODE_EXTENSIONS.has(extname(entry).toLowerCase())) {
+      files.add(posix(resolve(project.root, entry.trim())));
+    }
+  }
+  return files;
+};
+
 /**
  * Files a steps root can match that are not step definitions: dependencies, and the test files of the
  * project itself (a Playwright spec that imports the features would import them again). The earlier
- * loader excluded the same two groups from its globs.
+ * loader excluded the same two groups from its globs, and only from its globs: a file the config names
+ * explicitly (`explicit`) is always a step file.
  */
-export const isNotStepFile = (file: string): boolean => {
-  const posix = file.replace(/\\/gu, "/");
-  if (posix.split("/").includes("node_modules")) {
+export const isNotStepFile = (file: string, explicit: ReadonlySet<string> = new Set()): boolean => {
+  const path = posix(file);
+  if (explicit.has(path)) {
+    return false;
+  }
+  if (path.split("/").includes("node_modules")) {
     return true;
   }
-  const name = posix.slice(posix.lastIndexOf("/") + 1);
+  const name = path.slice(path.lastIndexOf("/") + 1);
   return name.includes(".test.") || name.includes(".spec.");
 };
 
@@ -31,11 +71,15 @@ export const isNotStepFile = (file: string): boolean => {
  * the host needs to register the feature. The support roots are not imported, as the Playwright loader
  * never has. The bridge module is an ES module, so collection can wait for the imports.
  */
-export const loadFeature = (options: LoadFeatureOptions): Promise<FeatureEntry> =>
-  featureEntry(options.feature, (file) => (isNotStepFile(file) ? undefined : options.load(file)), {
+export const loadFeature = async (options: LoadFeatureOptions): Promise<FeatureEntry> => {
+  const project = await getProject({ cwd: options.cwd });
+  const explicit = explicitFiles(project);
+  return featureEntry(options.feature, (file) => (isNotStepFile(file, explicit) ? undefined : options.load(file)), {
     cwd: options.cwd,
+    project,
     source: options.source,
     roots: ["events", "steps"],
   });
+};
 
 export type { FeatureEntry };
