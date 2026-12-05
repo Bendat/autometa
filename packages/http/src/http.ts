@@ -1,6 +1,7 @@
 import { pollUntil } from "@autometa/assertions";
 import { AutomationError } from "@autometa/errors";
 import { createFetchTransport } from "./fetch-transport";
+import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
 import { HTTPResponse, HTTPResponseBuilder } from "./http-response";
@@ -729,6 +730,11 @@ export class HTTP {
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
   ) {
+    // Importing a step file must not call a service (introspection mode refuses: AM1108).
+    refuseDuringIntrospection(
+      `Sending an HTTP ${method} request`,
+      "Send requests from a hook or a step, not while a step file is imported."
+    );
     const baseBuilder = this.builder.clone().method(method);
     const meta = this.meta.derive().build();
     const baseOptions = mergeOptions(meta.options, options);
