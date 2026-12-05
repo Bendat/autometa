@@ -69,6 +69,13 @@ export interface ExecutorRuntime {
    * The executor uses it to tell which scenarios of a feature the host will actually run.
    */
   readonly focusRequiresRunnableTest?: boolean;
+  /**
+   * Report a feature that could not be loaded as a failure that no focus (`.only`), skip or
+   * mode applies to: the user did not choose to run it, so it can neither be skipped nor hide
+   * behind another feature's focus. Optional: a host that fails the feature's file while it is
+   * collected (Vitest, Jest, Playwright) has no use for it. The standalone runtime offers it.
+   */
+  loadFailure?(title: string, error: Error): void;
   warn?(message: string): void;
   logError?(error: Error): void;
 }

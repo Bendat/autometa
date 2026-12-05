@@ -198,12 +198,11 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       }
       // A group feature whose group has no steps environment fails that feature, as the Vitest, Jest
       // and Playwright adapters do (D-63); the other features still run.
-      const failure = error;
-      runtime.suite(failure.uri, () => {
-        runtime.test(failure.uri, () => {
-          throw failure;
-        });
-      });
+      // Registered as a load failure, so another feature's focus, a skip or a mode cannot hide it.
+      if (!runtime.loadFailure) {
+        throw error;
+      }
+      runtime.loadFailure(error.uri, error);
       continue;
     }
     const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
