@@ -9,15 +9,14 @@ import { SCHEMA_LIST_KEYS, SCHEMA_MAP_KEYS, SCHEMA_VALUE_KEYS } from "./walk";
 
 const PREFIX = `#/${EXTERNAL}/`;
 
-const SECTIONS = ["schemas", "parameters", "responses", "requestBodies", "headers", "examples"];
-
 /** The `components` section a reference at `path` belongs in, or `undefined` for one that stays where it is (a path item). */
 const sectionAt = (path: readonly string[]): string | undefined => {
   const last = path[path.length - 1] as string | undefined;
   const before = path[path.length - 2] as string | undefined;
   const third = path[path.length - 3] as string | undefined;
   if (path[0] === "components" && path.length === 3) {
-    return SECTIONS.includes(path[1] as string) ? path[1] : undefined;
+    // Any other component kind (`securitySchemes`, `links`, `callbacks`, ...) is hoisted into its own section by the same rule.
+    return path[1] === "pathItems" ? undefined : path[1];
   }
   if (last === undefined) return undefined;
   // A name the author chose (a header called `schema`) is read by the map it sits in, before it is taken for a keyword.
@@ -27,6 +26,8 @@ const sectionAt = (path: readonly string[]): string | undefined => {
   if (before === "parameters" && /^\d+$/.test(last) && third !== "properties") return "parameters";
   if (before === "responses" && third !== "properties") return "responses";
   if (last === "requestBody") return "requestBodies";
+  if (before === "links" && third !== "properties") return "links";
+  if (before === "callbacks" && third !== "properties") return "callbacks";
   return undefined;
 };
 
@@ -122,7 +123,8 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
   };
 
   // A component that is only a reference to another file becomes that file's content, before any other reference claims a name.
-  for (const section of SECTIONS) {
+  const kinds = isObject(document.components) ? Object.keys(document.components).filter((kind) => kind !== "pathItems") : [];
+  for (const section of kinds) {
     const entries = peek(section);
     for (const [name, node] of Object.entries(entries)) {
       for (let hops = 0; hops < 100 && isObject(node) && Object.keys(node).length === 1 && typeof node.$ref === "string"; hops += 1) {

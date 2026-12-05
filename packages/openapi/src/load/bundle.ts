@@ -109,8 +109,8 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
 
   // A `discriminator.mapping` value names a file without a `$ref`, so the library does not follow it. Files only a mapping
   // names are handed to it as extra references under `components.schemas`, and taken out again afterwards.
-  const CARRIER = "__autometa_mapping_";
   const extra: string[] = [];
+  const carriers = new Set<string>();
   let result: Awaited<ReturnType<typeof bundleWithDiagnostics>>;
   let document: JsonObject;
   let fileOfEntry: Map<string, SourceFile>;
@@ -119,7 +119,13 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     if (extra.length > 0) {
       const components = isObject(input.components) ? (input.components as Record<string, unknown>) : (input.components = {}) as Record<string, unknown>;
       const schemas = isObject(components.schemas) ? (components.schemas as Record<string, unknown>) : (components.schemas = {}) as Record<string, unknown>;
-      extra.forEach((file, index) => (schemas[`${CARRIER}${index}`] = { $ref: file }));
+      // Each carrier gets a name no schema has, and only those names are taken out again.
+      let counter = 0;
+      for (const file of extra) {
+        while (Object.prototype.hasOwnProperty.call(schemas, `__autometa_mapping_${counter}`)) counter += 1;
+        carriers.add(`__autometa_mapping_${counter}`);
+        schemas[`__autometa_mapping_${counter}`] = { $ref: file };
+      }
     }
     result = await bundleWithDiagnostics(input, {
       plugins: [remote, local],
@@ -135,7 +141,7 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     extra.push(...wanted);
   }
   const bundledSchemas = isObject(document.components) && isObject((document.components as JsonObject).schemas) ? ((document.components as JsonObject).schemas as JsonObject) : {};
-  for (const name of Object.keys(bundledSchemas)) if (name.startsWith(CARRIER)) delete bundledSchemas[name];
+  for (const name of carriers) delete bundledSchemas[name];
   delete document[EXTERNAL_URLS];
   if (isObject(document[EXTERNAL]) && Object.keys(document[EXTERNAL] as JsonObject).length === 0) delete document[EXTERNAL];
 
@@ -322,14 +328,24 @@ const finishReferences = (
       if (REMOTE.test(target)) continue;
       const owner = ownerOf(path);
       const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
-      if (absolute === root.path) {
-        Object.defineProperty(mapping, name, { value: fragment === "" ? "#" : fragment, enumerable: true, writable: true, configurable: true });
+      const id = absolute === root.path ? undefined : entryOfFile.get(absolute);
+      if (absolute !== root.path && (id === undefined || !files.has(absolute))) continue;
+      const rest = fragment === "" ? [] : parsePointer(fragment);
+      const into = id === undefined ? rest : [EXTERNAL, id as string, ...rest];
+      if (rest.length > 0 && getAt(document, into) === undefined) {
+        // The file is there but nothing is at the fragment: the same finding as a `$ref` to it.
+        const at = [...path, "discriminator", "mapping", name];
+        diagnostics.push({
+          code: AM4405,
+          severity: "error",
+          message: `Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`,
+          ...locate(at),
+          pointer: toRef(at),
+        });
         continue;
       }
-      const id = entryOfFile.get(absolute);
-      if (id === undefined || !files.has(absolute)) continue;
-      const rest = fragment === "" ? [] : parsePointer(fragment);
-      Object.defineProperty(mapping, name, { value: toRef([EXTERNAL, id, ...rest]), enumerable: true, writable: true, configurable: true });
+      const value = id === undefined ? (fragment === "" ? "#" : fragment) : toRef(into);
+      Object.defineProperty(mapping, name, { value, enumerable: true, writable: true, configurable: true });
     }
   });
 };

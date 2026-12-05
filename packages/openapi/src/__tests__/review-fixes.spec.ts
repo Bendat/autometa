@@ -507,6 +507,65 @@ describe("references kept in the bundle", () => {
     expect(components.schemas).toBeUndefined();
   });
 
+  it("never removes a schema that is called like a mapping carrier (4810856338)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    __autometa_mapping_0: {type: string}\n    Pet:\n      type: object\n      discriminator:\n        propertyName: kind\n        mapping: {cat: './cat.yaml'}\n`,
+      "cat.yaml": "type: object\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    const schemas = (result.document.components as Loose).schemas as Loose;
+    expect(schemas.__autometa_mapping_0).toEqual({ type: "string" });
+    expect(Object.keys(schemas).filter((name) => name.startsWith("__autometa_mapping_"))).toEqual(["__autometa_mapping_0"]);
+    expect(schemas.cat).toEqual({ type: "object" });
+  });
+
+  it("hoists security schemes, links and callbacks from other files, so they are checked (4810856344)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    get:
+      operationId: a
+      responses:
+        '200':
+          description: ok
+          links:
+            next: {$ref: './link.yaml'}
+      callbacks:
+        done: {$ref: './callback.yaml'}
+components:
+  securitySchemes:
+    key: {$ref: './scheme.yaml'}
+`,
+      "link.yaml": "operationId: a\n",
+      "callback.yaml": "'{$request.body#/url}':\n  post: {responses: {'200': {description: ok}}}\n",
+      "scheme.yaml": "type: apiKey\nname: k\nin: header\n",
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    const components = loaded.document.components as Loose;
+    expect(components.securitySchemes.key).toEqual({ type: "apiKey", name: "k", in: "header" });
+    expect(Object.keys(components.links)).toEqual(["link"]);
+    expect(Object.keys(components.callbacks)).toEqual(["callback"]);
+    expect(loaded.document["x-ext"]).toBeUndefined();
+    // And what they hold is checked: an apiKey scheme without a name is an AM4404 in its own file.
+    const bad = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  securitySchemes:\n    key: {$ref: './scheme.yaml'}\n`,
+      "scheme.yaml": "type: apiKey\nin: header\n",
+    });
+    const error = (await loadSpec(join(bad, "api.yaml"), { cwd: bad }).catch((e: unknown) => e)) as SpecError;
+    expect(error.diagnostics.map((d) => `${d.code}:${d.file?.endsWith("scheme.yaml")}`)).toContain("AM4404:true");
+  });
+
+  it("reports a discriminator mapping to a fragment that is not in the file (4810856350)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    Pet:\n      type: object\n      discriminator:\n        propertyName: kind\n        mapping: {cat: './types.yaml#/Missing', dog: '#/components/schemas/Nope'}\n`,
+      "types.yaml": "Cat: {type: object}\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics.map((d) => d.code)).toEqual([AM4405, AM4405]);
+    expect(result.diagnostics[0]?.message).toContain("types.yaml has nothing at #/Missing");
+    expect(result.diagnostics[0]?.pointer).toBe("#/components/schemas/Pet/discriminator/mapping/cat");
+  });
+
   it("never makes a network request for a remote reference (AM4406)", async () => {
     let requests = 0;
     const server = createServer((_request, response) => {
