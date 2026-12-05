@@ -44,6 +44,13 @@ export interface OrchestratorOptions {
    * transformer and Playwright loader use the same config, whatever folder the runner starts in.
    */
   readonly configPath?: string;
+  /**
+   * Called once, after the runner is known to be a native one (never for the standalone runtime, and
+   * never in watch mode), and before it starts. It returns the absolute path of the project manifest to hand to the
+   * runner as `AUTOMETA_MANIFEST`, or `undefined` to hand it none (the runner then resolves the
+   * project itself, or inherits an `AUTOMETA_MANIFEST` the user set).
+   */
+  readonly prepareManifest?: () => Promise<string | undefined>;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   readonly groups: readonly string[] | undefined;
@@ -59,10 +66,15 @@ export function buildRunnerEnv(options: {
   readonly tags?: string;
   readonly environment?: string;
   readonly configPath?: string;
+  /** The project manifest the runner should read. Set as `AUTOMETA_MANIFEST`. */
+  readonly manifestPath?: string;
 }): NodeJS.ProcessEnv {
   return {
     ...(options.configPath && options.configPath.trim().length > 0
       ? { AUTOMETA_CONFIG: resolve(options.configPath.trim()) }
+      : {}),
+    ...(options.manifestPath && options.manifestPath.trim().length > 0
+      ? { AUTOMETA_MANIFEST: resolve(options.manifestPath.trim()) }
       : {}),
     ...(options.dryRun ? { AUTOMETA_DRY_RUN: "1" } : {}),
     ...(options.tags && options.tags.trim().length > 0
@@ -263,7 +275,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
  * and we intelligently delegate to Vitest, Jest, or our standalone runtime.
  */
 export async function orchestrate(options: OrchestratorOptions): Promise<OrchestratorResult> {
-  const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, watch = false, verbose = false, groups, modules } = options;
+  const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, prepareManifest, watch = false, verbose = false, groups, modules } = options;
   const runner = detectRunner(config, cwd);
 
   if (verbose) {
@@ -281,13 +293,18 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
     verbose,
   });
 
+  // The standalone runtime loads the project itself; a native runner's workers read the manifest. Not
+  // in watch mode: a manifest is fixed when it is written, and a watching worker must see files that
+  // are added or removed, so it resolves the project itself.
+  const manifestPath = runner !== "default" && !watch && prepareManifest ? await prepareManifest() : undefined;
+
   switch (runner) {
     case "vitest":
-      return spawnVitest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), watch, verbose });
+      return spawnVitest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), watch, verbose });
     case "jest":
-      return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), watch, verbose });
+      return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), watch, verbose });
     case "playwright":
-      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), watch, verbose });
+      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), watch, verbose });
     case "default":
       // Return indicator that we should use the standalone runtime
       return { success: true, exitCode: 0, runner: "default" };
@@ -302,6 +319,7 @@ interface SpawnRunnerOptions {
   readonly tags?: string;
   readonly environment?: string;
   readonly configPath?: string;
+  readonly manifestPath?: string;
   readonly watch: boolean;
   readonly verbose: boolean;
 }
@@ -310,7 +328,7 @@ interface SpawnRunnerOptions {
  * Spawns Vitest with the autometa plugin.
  */
 async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, manifestPath, watch, verbose } = options;
 
   const args: string[] = [];
   
@@ -337,7 +355,7 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
 
   // Dry run is implemented by the executor (AUTOMETA_DRY_RUN): scenarios are registered and
   // every step is resolved, but no step handler or hook runs.
-  const result = await spawnRunner("vitest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}) }) });
+  const result = await spawnRunner("vitest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}) }) });
   return { ...result, runner: "vitest" };
 }
 
@@ -345,7 +363,7 @@ async function spawnVitest(options: SpawnRunnerOptions): Promise<OrchestratorRes
  * Spawns Jest with the autometa transformer.
  */
 async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, manifestPath, watch, verbose } = options;
 
   const args: string[] = [];
 
@@ -367,7 +385,7 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
     console.log(`[autometa] Running: jest ${args.join(" ")}`);
   }
 
-  const result = await spawnRunner("jest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}) }) });
+  const result = await spawnRunner("jest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}) }) });
   return { ...result, runner: "jest" };
 }
 
@@ -378,7 +396,7 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
  * We use `npx playwright test` with appropriate flags.
  */
 async function spawnPlaywright(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, manifestPath, watch, verbose } = options;
 
   const args: string[] = ["test"];
 
@@ -414,7 +432,7 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
     cwd,
     env: {
       NODE_OPTIONS: nodeOptions,
-      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}) }),
+      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}) }),
     },
   });
   return { ...result, runner: "playwright" };

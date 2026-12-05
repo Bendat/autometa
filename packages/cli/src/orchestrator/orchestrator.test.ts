@@ -65,6 +65,18 @@ describe("buildRunnerEnv configPath", () => {
   });
 });
 
+describe("buildRunnerEnv manifestPath", () => {
+  it("sets AUTOMETA_MANIFEST to an absolute path", () => {
+    expect(buildRunnerEnv({ manifestPath: "/repo/.cache/manifests/abc.json" })).toEqual({
+      AUTOMETA_MANIFEST: resolve("/repo/.cache/manifests/abc.json"),
+    });
+  });
+
+  it("sets nothing for a blank manifest path", () => {
+    expect(buildRunnerEnv({ manifestPath: "  " })).toEqual({});
+  });
+});
+
 describe("orchestrate", () => {
   beforeEach(() => {
     spawnMock.mockReset();
@@ -126,6 +138,67 @@ describe("orchestrate", () => {
       expect(spawnEnv().AUTOMETA_CONFIG).toBe(resolve("/nonexistent-project/config/autometa.ci.config.ts"));
     });
   }
+
+  for (const runner of ["vitest", "jest", "playwright"] as const) {
+    it(`starts ${runner} with the manifest the CLI wrote as AUTOMETA_MANIFEST`, async () => {
+      const prepareManifest = vi.fn(async () => "/nonexistent-project/.cache/manifests/abc.json");
+      await orchestrate({
+        cwd: "/nonexistent-project",
+        config: config(runner),
+        patterns: ["features/a.feature"],
+        prepareManifest,
+        groups: undefined,
+        modules: undefined,
+      });
+
+      expect(prepareManifest).toHaveBeenCalledTimes(1);
+      expect(spawnEnv().AUTOMETA_MANIFEST).toBe(resolve("/nonexistent-project/.cache/manifests/abc.json"));
+    });
+  }
+
+  it("does not touch AUTOMETA_MANIFEST when the manifest step returns nothing", async () => {
+    await orchestrate({
+      cwd: "/nonexistent-project",
+      config: config("vitest"),
+      patterns: ["features/a.feature"],
+      prepareManifest: async () => undefined,
+      groups: undefined,
+      modules: undefined,
+    });
+
+    expect(spawnEnv().AUTOMETA_MANIFEST).toBe(process.env.AUTOMETA_MANIFEST);
+  });
+
+  it("does not prepare a manifest for the standalone runtime", async () => {
+    const prepareManifest = vi.fn(async () => "/nonexistent-project/.cache/manifests/abc.json");
+    const result = await orchestrate({
+      cwd: "/nonexistent-project",
+      config: config(undefined),
+      prepareManifest,
+      groups: undefined,
+      modules: undefined,
+    });
+
+    expect(result.runner).toBe("default");
+    expect(prepareManifest).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("does not prepare a manifest in watch mode, where workers must see files that come and go", async () => {
+    const prepareManifest = vi.fn(async () => "/nonexistent-project/.cache/manifests/abc.json");
+    await orchestrate({
+      cwd: "/nonexistent-project",
+      config: config("vitest"),
+      patterns: ["features/a.feature"],
+      watch: true,
+      prepareManifest,
+      groups: undefined,
+      modules: undefined,
+    });
+
+    expect(prepareManifest).not.toHaveBeenCalled();
+    expect(spawnEnv().AUTOMETA_MANIFEST).toBe(process.env.AUTOMETA_MANIFEST);
+  });
 
   it("hands config-derived feature patterns to the runner as absolute paths when the project root differs from cwd", async () => {
     await orchestrate({

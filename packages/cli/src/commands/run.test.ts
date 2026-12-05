@@ -21,6 +21,7 @@ const createLoggingPluginMock = vi.fn();
 const compileModulesMock = vi.fn();
 const setStepsMock = vi.fn();
 const orchestrateMock = vi.fn();
+const prepareRunManifestMock = vi.fn();
 
 vi.mock("../loaders/config", () => ({
   loadExecutorConfig: (...args: unknown[]) => loadExecutorConfigMock(...args),
@@ -60,6 +61,10 @@ vi.mock("@autometa/http", () => ({
 
 vi.mock("../compiler/module-compiler", () => ({
   compileModules: (...args: unknown[]) => compileModulesMock(...args),
+}));
+
+vi.mock("../utils/project-manifest", () => ({
+  prepareRunManifest: (...args: unknown[]) => prepareRunManifestMock(...args),
 }));
 
 vi.mock("../orchestrator", () => ({
@@ -247,6 +252,91 @@ describe("runFeatures", () => {
     orchestrateMock.mockClear();
     await runFeatures({ cwd });
     expect(orchestrateMock.mock.calls[0]?.[0]).not.toHaveProperty("environment");
+  });
+
+  describe("the project manifest", () => {
+    const manifestConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+      test: { tagFilter: "@smoke" },
+    };
+
+    const prepare = async (options: Parameters<typeof runFeatures>[0] = {}): Promise<void> => {
+      const loaded = {
+        filePath: join(cwd, "config", "autometa.ci.config.ts"),
+        config: { label: "config" } as never,
+        resolved: { environment: "ci", config: manifestConfig },
+      } satisfies LoadedExecutorConfig;
+      loadExecutorConfigMock.mockResolvedValue(loaded);
+      orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+      await runFeatures({ cwd, ...options });
+    };
+
+    const callPrepare = async (): Promise<string | undefined> => {
+      const hook = orchestrateMock.mock.calls[0]?.[0]?.prepareManifest as () => Promise<string | undefined>;
+      return hook();
+    };
+
+    it("is prepared for the orchestrator with what this run resolved", async () => {
+      prepareRunManifestMock.mockResolvedValue({ status: "written", path: "/cache/manifests/abc.json" });
+      await prepare({
+        environment: "ci",
+        tags: "@smoke",
+        groups: ["billing"],
+        modules: ["invoices"],
+        patterns: ["features/a.feature"],
+        strict: true,
+        cacheDir: join(cwd, "own-cache"),
+      });
+
+      // Nothing is written until the orchestrator has found a native runner.
+      expect(prepareRunManifestMock).not.toHaveBeenCalled();
+      await expect(callPrepare()).resolves.toBe("/cache/manifests/abc.json");
+
+      expect(prepareRunManifestMock).toHaveBeenCalledWith({
+        cwd,
+        projectRoot: join(cwd, "config"),
+        config: { label: "config" },
+        configPath: join(cwd, "config", "autometa.ci.config.ts"),
+        effectiveTags: "@smoke",
+        cacheDir: join(cwd, "own-cache"),
+        environment: "ci",
+        tags: "@smoke",
+        groups: ["billing"],
+        modules: ["invoices"],
+        patterns: ["features/a.feature"],
+        strict: true,
+      });
+    });
+
+    it("hands the orchestrator nothing when the user already named a manifest", async () => {
+      prepareRunManifestMock.mockResolvedValue({ status: "user", path: "/theirs/project.json" });
+      await prepare();
+
+      await expect(callPrepare()).resolves.toBeUndefined();
+    });
+
+    it("hands the orchestrator nothing when the manifest could not be written", async () => {
+      prepareRunManifestMock.mockResolvedValue({ status: "failed" });
+      await prepare();
+
+      await expect(callPrepare()).resolves.toBeUndefined();
+    });
+
+    it("is not prepared for the standalone runtime", async () => {
+      const loaded = {
+        filePath: join(cwd, "autometa.config.ts"),
+        config: {} as never,
+        resolved: { environment: "default", config: manifestConfig },
+      } satisfies LoadedExecutorConfig;
+      loadExecutorConfigMock.mockResolvedValue(loaded);
+      expandFilePatternsMock.mockResolvedValue([]);
+
+      await expect(runFeatures({ cwd, mode: "standalone" })).rejects.toThrowError("No feature files found");
+
+      expect(orchestrateMock).not.toHaveBeenCalled();
+      expect(prepareRunManifestMock).not.toHaveBeenCalled();
+    });
   });
 
   it("warns with AM3104 that --format messages writes nothing under a native runner", async () => {
