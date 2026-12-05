@@ -42,7 +42,8 @@
     "@autometa/events": "workspace:^",
     "@autometa/gherkin": "workspace:^",
     "@cucumber/gherkin": "^43.1.0",
-    "@cucumber/messages": "^35.0.0"
+    "@cucumber/messages": "^35.0.0",
+    "uuid": "^9.0.1"
   },
   "devDependencies": {
     "@types/node": "^18.11.18",
