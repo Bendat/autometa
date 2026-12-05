@@ -242,8 +242,18 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return result;
   };
 
-  const registryOf = (node: NodeId): ParameterTypeRegistry | undefined =>
-    registryFrom(environmentFor(node)?.getPlan().parameterRegistry);
+  // `getPlan()` on a derived group environment rebuilds its inherited plan on every call, so the registry
+  // is read once per environment for the whole plan, not once per candidate match.
+  const registries = new Map<PlanLiveEnvironment | undefined, ParameterTypeRegistry | undefined>();
+  const registryOf = (node: NodeId): ParameterTypeRegistry | undefined => {
+    const environment = environmentFor(node);
+    if (registries.has(environment)) {
+      return registries.get(environment);
+    }
+    const registry = registryFrom(environment?.getPlan().parameterRegistry);
+    registries.set(environment, registry);
+    return registry;
+  };
 
   const compilers = new Map<ParameterTypeRegistry | undefined, ReturnType<typeof createExpressionCompiler>>();
   const compiledBy = new Map<ParameterTypeRegistry | undefined, Map<StepId, CompiledExpression>>();

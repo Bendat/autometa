@@ -412,6 +412,44 @@ describe("planProject: the feature's own registry", () => {
     expect(plan.unused).toEqual([]);
   });
 
+  it("reads each environment's plan once however many steps and definitions are matched", () => {
+    const plans = (texts: number): number => {
+      const definitions = Array.from({ length: 6 }, (_, index) => step(`a {drinkSize} coffee number ${index}`, "src/steps/a.ts"));
+      const model = build(definitions, [
+        {
+          uri: CART,
+          scenarios: [Array.from({ length: texts }, (_, index) => use(`a small coffee number ${index % 6}`, 3 + index))],
+        },
+      ]);
+      let calls = 0;
+      const counting = (registry: ParameterTypeRegistry): PlanLive["allEnvironments"][number] => ({
+        getPlan: () => {
+          calls += 1;
+          return { parameterRegistry: registry, stepsById: new Map() };
+        },
+      });
+      const root = counting(new ParameterTypeRegistry());
+      const shop = counting(drinkSizes());
+      const live: PlanLive = {
+        environments: [
+          { environment: root, kind: "root" },
+          { environment: shop, kind: "group", group: "shop" },
+        ],
+        allEnvironments: [root, shop],
+        idOf: new Map(),
+        nodeOf: new Map(),
+      };
+      planProject(model, { live });
+      return calls;
+    };
+    const few = plans(2);
+    const many = plans(30);
+    // The same handful of reads (one per environment for matching, one per environment for AM2105),
+    // not a read per candidate.
+    expect(many).toBe(few);
+    expect(many).toBeLessThanOrEqual(4);
+  });
+
   it("falls back to the definition's own registry when the feature's environment exposes none", () => {
     const model = build([step("a {drinkSize} coffee", "src/steps/a.ts")], [
       { uri: CART, scenarios: [[use("a small coffee", 3)]] },
