@@ -3,6 +3,7 @@ import { shortHash } from "./hash";
 import type {
   FeatureModel,
   HookDef,
+  HookInput,
   NodeId,
   NodeModel,
   ProjectInput,
@@ -60,6 +61,28 @@ export const deriveStepIds = (
     const ordinal = (seen.get(key) ?? 0) + 1;
     seen.set(key, ordinal);
     return { node, id: deriveStepId(node, step.keyword, step.expression, ordinal) };
+  });
+};
+
+/**
+ * Gives every hook its node and its derived id, in registration order, as {@link deriveStepIds} does
+ * for steps: the id is a short hash of node, kind, description and tags, with `-2`, `-3` on repeats.
+ * `resolveProject` and the collectors both use this, so a hook has the same id in every process.
+ */
+export const deriveHookIds = (
+  index: ScopeIndex,
+  hooks: readonly Pick<HookInput, "kind" | "description" | "tags" | "source">[]
+): { readonly node: NodeId; readonly id: string }[] => {
+  const seen = new Map<string, number>();
+  return hooks.map((hook) => {
+    const file = hook.source?.file;
+    const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
+    const tags = (hook.tags ?? []).join(",");
+    const key = [node, hook.kind, hook.description ?? "", tags].join("|");
+    const ordinal = (seen.get(key) ?? 0) + 1;
+    seen.set(key, ordinal);
+    const base = shortHash("hook", node, hook.kind, hook.description ?? "", tags);
+    return { node, id: ordinal > 1 ? `${base}-${ordinal}` : base };
   });
 };
 
@@ -224,26 +247,20 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   // Hooks (only when the project was loaded with definitions).
   const hookDefs: HookDef[] = [];
   if (input.hooks) {
-    const seenHooks = new Map<string, number>();
-    for (const hook of input.hooks) {
-      const file = hook.source?.file;
-      const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
-      const tags = hook.tags ?? [];
-      const key = [node, hook.kind, hook.description ?? "", tags.join(",")].join("|");
-      const ordinal = (seenHooks.get(key) ?? 0) + 1;
-      seenHooks.set(key, ordinal);
-      const base = shortHash("hook", node, hook.kind, hook.description ?? "", tags.join(","));
+    const derivedHooks = deriveHookIds(index, input.hooks);
+    input.hooks.forEach((hook, position) => {
+      const { id, node } = derivedHooks[position] as { id: string; node: NodeId };
       hookDefs.push({
-        id: ordinal > 1 ? `${base}-${ordinal}` : base,
+        id,
         kind: hook.kind,
         ...(hook.declaredAs !== undefined ? { declaredAs: hook.declaredAs } : {}),
         node,
         ...(hook.description !== undefined ? { description: hook.description } : {}),
-        tags,
+        tags: hook.tags ?? [],
         ...(hook.order !== undefined ? { order: hook.order } : {}),
         source: hook.source ?? {},
       });
-    }
+    });
   }
 
   // Features.
@@ -426,6 +443,12 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   }
   if (input.fileHashes) {
     revParts.push(Object.entries(input.fileHashes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  }
+  // The file lists a worker imports, so a step file added or removed without changing a definition (a setup
+  // file that registers nothing) still gives a new revision and so a new manifest, not a rewrite of one that
+  // workers of an earlier run may still be reading.
+  if (input.files) {
+    revParts.push([input.files.events, input.files.support, input.files.steps, input.files.stepGlobs ?? []]);
   }
   if (input.hooks) {
     revParts.push(hookDefs.map((hook) => [hook.id, hook.source.file ?? "", hook.source.line ?? 0]));

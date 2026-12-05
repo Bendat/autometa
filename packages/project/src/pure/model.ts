@@ -68,6 +68,13 @@ export type ProjectFiles = {
   readonly support: readonly RelPath[];
   /** `roots.steps`. */
   readonly steps: readonly RelPath[];
+  /**
+   * The patterns `roots.steps` expanded to (a folder is written as its code-file glob), as the config
+   * gave them: relative to the project root unless the config wrote an absolute path. `bind` expands
+   * them again, so a step file added after a definitions manifest was written makes the manifest
+   * stale (AM1010) instead of going unseen. Absent in a manifest written before D-53.
+   */
+  readonly stepGlobs?: readonly string[];
 };
 
 export type NodeModel = {

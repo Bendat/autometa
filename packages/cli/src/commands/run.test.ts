@@ -118,6 +118,7 @@ describe("runFeatures", () => {
     createLoggingPluginMock.mockImplementation(() => ({ name: "http-logging" }));
     compileModulesMock.mockResolvedValue({ bundlePath, format: "esm" });
     orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "default" });
+    runPreflightMock.mockResolvedValue({ status: "clean", durationMs: 1 });
   });
 
   afterEach(async () => {
@@ -426,6 +427,30 @@ describe("runFeatures", () => {
         patterns: ["features/a.feature"],
         strict: true,
       });
+    });
+
+    it("writes the model the preflight resolved, so the step files are not imported a second time", async () => {
+      const model = { schema: "autometa.project/v1", rev: "abc", definitions: true };
+      runPreflightMock.mockResolvedValue({ status: "clean", durationMs: 1, model });
+      prepareRunManifestMock.mockResolvedValue({ status: "written", path: "/cache/manifests/abc.json", definitions: true });
+      await prepare();
+      await callPrepare();
+
+      expect(prepareRunManifestMock).toHaveBeenCalledWith(expect.objectContaining({ model }));
+    });
+
+    it("writes a static manifest when no preflight ran (--no-preflight, --dry-run) or it could not finish", async () => {
+      prepareRunManifestMock.mockResolvedValue({ status: "written", path: "/cache/manifests/abc.json" });
+      await prepare({ preflight: false });
+      await callPrepare();
+      expect(prepareRunManifestMock.mock.calls[0]?.[0]).toMatchObject({ model: undefined });
+
+      orchestrateMock.mockClear();
+      prepareRunManifestMock.mockClear();
+      runPreflightMock.mockResolvedValue({ status: "incomplete", durationMs: 1 });
+      await prepare();
+      await callPrepare();
+      expect(prepareRunManifestMock.mock.calls[0]?.[0]).toMatchObject({ model: undefined });
     });
 
     it("hands the orchestrator nothing when the user already named a manifest", async () => {

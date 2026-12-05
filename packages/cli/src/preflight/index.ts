@@ -63,6 +63,14 @@ export interface PreflightResult {
   /** `clean`: nothing to report. `findings`: printed, and the run continues. `incomplete`: the preflight could not finish (AM1014); the run continues. */
   readonly status: "clean" | "findings" | "incomplete";
   readonly report?: StepsReport;
+  /**
+   * The model the preflight resolved, with every step and hook definition the files registered: what
+   * `autometa run` writes as the run's manifest, so the files are never imported a second time (D-53).
+   * Absent when the preflight could not finish, and when a file was half-loaded (it threw, or a detector
+   * stopped it), because the model's definitions would then be incomplete and a worker would find the
+   * manifest stale.
+   */
+  readonly model?: ProjectModel;
   readonly durationMs: number;
 }
 
@@ -157,6 +165,10 @@ const softenUnreachable = (
         };
   });
 };
+
+/** The model, when every file loaded whole, so its definitions are complete enough to write as a manifest. */
+const completeModel = (model: ProjectModel, loaded: LoadedProject): { readonly model?: ProjectModel } =>
+  (loaded.incomplete ?? []).length === 0 ? { model } : {};
 
 const incompleteWarning = (error: unknown): ProjectDiagnostic => ({
   code: AM1014 as ProjectDiagnostic["code"],
@@ -263,11 +275,11 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     if (options.verbose) {
       console.log(`[autometa] Preflight took ${elapsed()} ms.`);
     }
-    return { status: "findings", report, durationMs: elapsed() };
+    return { status: "findings", report, ...completeModel(model, loaded), durationMs: elapsed() };
   }
   if (options.verbose) {
     console.log(formatClean(report, elapsed()));
   }
-  return { status: "clean", report, durationMs: elapsed() };
+  return { status: "clean", report, ...completeModel(model, loaded), durationMs: elapsed() };
 };
 

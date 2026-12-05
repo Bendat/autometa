@@ -135,3 +135,76 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
   }
   return scopePlan as Plan;
 };
+
+/** The ids a plan's definitions are given by {@link withStableIds}; `undefined` keeps the id the definition has. */
+export interface StableIds {
+  readonly step: (step: RcStep) => string | undefined;
+  readonly hook: (hook: RcHook) => string | undefined;
+}
+
+/**
+ * The plan with every step and hook carrying the id the project model gives it (a hash of its node,
+ * keyword and expression, or its node, kind, description and tags), instead of the `step-<n>` and
+ * `hook-<n>` counter the builder assigned when the file ran. A counter depends on what else the
+ * process registered first, so two workers (or the main process and a worker) disagree about it;
+ * the model's id is the same everywhere. The executor reports these ids as `definitionId` and
+ * `hookId`, so they are what the Messages stream and the plan name.
+ *
+ * Definitions are copied, not changed: the builder's own plan keeps its ids. A definition that two
+ * objects share (the same call site seen twice) maps to one copy. Order is kept, in `stepsById`,
+ * `hooksById` and every scope's `steps` and `hooks`.
+ */
+export const withStableIds = <Plan extends RcPlan>(plan: Plan, ids: StableIds): Plan => {
+  const steps = new Map<RcStep, RcStep>();
+  const hooks = new Map<RcHook, RcHook>();
+  const stepOf = (step: RcStep): RcStep => {
+    let copy = steps.get(step);
+    if (!copy) {
+      const id = ids.step(step);
+      copy = id === undefined || id === step.id ? step : { ...step, id };
+      steps.set(step, copy);
+    }
+    return copy;
+  };
+  const hookOf = (hook: RcHook): RcHook => {
+    let copy = hooks.get(hook);
+    if (!copy) {
+      const id = ids.hook(hook);
+      copy = id === undefined || id === hook.id ? hook : { ...hook, id };
+      hooks.set(hook, copy);
+    }
+    return copy;
+  };
+
+  const scopesById = new Map<string, RcScope>();
+  const scopeOf = (scope: RcScope): RcScope => {
+    const copy: RcScope = {
+      ...scope,
+      steps: (scope.steps ?? []).map(stepOf),
+      hooks: (scope.hooks ?? []).map((hook) => hookOf(hook as RcHook)),
+      children: (scope.children ?? []).map(scopeOf),
+    };
+    scopesById.set(copy.id, copy);
+    return copy;
+  };
+  const root = scopeOf(plan.root);
+  // A scope the tree does not reach (the builder keeps one for every scope it made) is copied as it was.
+  for (const [id, scope] of plan.scopesById) {
+    if (!scopesById.has(id)) {
+      scopesById.set(id, scope);
+    }
+  }
+
+  const stepsById = new Map<string, RcStep>();
+  for (const step of plan.stepsById.values()) {
+    const copy = stepOf(step);
+    stepsById.set(copy.id, copy);
+  }
+  const hooksById = new Map<string, RcHook>();
+  for (const hook of plan.hooksById.values()) {
+    const copy = hookOf(hook);
+    hooksById.set(copy.id, copy);
+  }
+
+  return { ...plan, root, stepsById, hooksById, scopesById };
+};
