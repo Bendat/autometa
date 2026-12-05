@@ -1,4 +1,9 @@
+import { INTROSPECTION_CODES } from "@autometa/project";
 import type { ExpressionSpec, ProjectDiagnostic, ProjectModel, ProjectPlan, StepDef } from "@autometa/project/pure";
+
+import { introspectionBlocks, uncheckedLines, type Unchecked } from "./introspection-text";
+
+export type { Unchecked };
 
 /** The `schema` value of the JSON report. It changes only when a field is removed or changes meaning. */
 export const STEPS_SCHEMA = "autometa.steps/v1";
@@ -37,6 +42,8 @@ export interface ReportWarning {
   readonly file?: string;
   readonly line?: number;
   readonly node?: string;
+  /** For AM1101 to AM1105: what the file did, for example `127.0.0.1:5432` or `BASE_URL`. */
+  readonly detail?: string;
 }
 
 export interface StepsReport {
@@ -72,7 +79,11 @@ export interface StepsReport {
   readonly warnings: readonly ReportWarning[];
   /** What the plan could not know, in sentences. */
   readonly limits: readonly string[];
+  /** Files that did not finish loading, with the undefined-step findings left out because of them. */
+  readonly unchecked: readonly Unchecked[];
 }
+
+const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
 
 const definitionRef = (step: StepDef): DefinitionRef => ({
   id: step.id,
@@ -93,7 +104,7 @@ const byDefinition = (a: DefinitionRef, b: DefinitionRef): number =>
  * the same bytes: findings are sorted by file and line, definitions by node and file, and no
  * absolute path appears.
  */
-export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan): StepsReport => {
+export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, unchecked: readonly Unchecked[] = []): StepsReport => {
   const finding = (diagnostic: ProjectDiagnostic): StepFinding => ({
     code: diagnostic.code,
     feature: diagnostic.uri ?? "",
@@ -130,6 +141,7 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan): StepsR
       ...(entry.file !== undefined || entry.uri !== undefined ? { file: (entry.file ?? entry.uri) as string } : {}),
       ...(entry.line !== undefined ? { line: entry.line } : {}),
       ...(entry.node !== undefined ? { node: entry.node } : {}),
+      ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
     }));
 
   return {
@@ -158,6 +170,7 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan): StepsR
     unused,
     warnings,
     limits: plan.limits,
+    unchecked,
   };
 };
 
@@ -241,10 +254,18 @@ export const formatStepsText = (report: StepsReport): string => {
     }
   }
   if (report.warnings.length > 0) {
+    // The loading-contract findings (AM1101 to AM1105) read as in the run's preflight: one block per code.
+    const introspection = report.warnings.filter((warning) => INTROSPECTION.has(warning.code));
     lines.push("", `Warnings (${report.warnings.length})`);
-    for (const warning of report.warnings) {
-      lines.push(`  ${warning.code}: ${warning.message.split("\n").join("\n    ")}`);
+    lines.push(...introspectionBlocks(introspection).map((line) => `  ${line}`));
+    for (const warning of report.warnings.filter((entry) => !INTROSPECTION.has(entry.code))) {
+      // Where the finding is: a definition's file and line, or a feature.
+      const at = warning.file !== undefined ? `  (${warning.file}${warning.line !== undefined ? `:${warning.line}` : ""})` : "";
+      lines.push(`  ${warning.code}: ${warning.message.split("\n").join("\n    ")}${at}`);
     }
+  }
+  if (report.unchecked.length > 0) {
+    lines.push("", "Not checked", ...uncheckedLines(report.unchecked));
   }
   if (report.limits.length > 0) {
     lines.push("", "Limits");

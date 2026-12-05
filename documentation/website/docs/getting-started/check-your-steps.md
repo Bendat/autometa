@@ -280,7 +280,8 @@ pnpm exec autometa steps --json groups/shop/cart
     }
   ],
   "warnings": [],
-  "limits": []
+  "limits": [],
+  "unchecked": []
 }
 ```
 

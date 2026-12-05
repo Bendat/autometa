@@ -573,6 +573,8 @@ export function buildHttpFixture(baseUrl: string) {
 }
 ```
 
+The HTTP client of `@autometa/http` is the first caller: sending a request during an introspection load throws AM1108, so a step file that calls a service at its top level fails with the file named instead of reaching the service. `autometa steps` and the `run` preflight both load in this mode.
+
 The guard reads one flag on `globalThis` (`Symbol.for("autometa.introspection")`), so every copy of the package in a process agrees, and a package that cannot depend on `@autometa/project` can read the same flag.
 
 ## The manifest: `writeManifest` and `getProject`

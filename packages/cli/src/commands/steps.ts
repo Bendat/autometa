@@ -3,7 +3,9 @@ import { resolve as resolvePath } from "node:path";
 import type { Command } from "commander";
 import { ProjectError, loadProject, planProject, resolveLoadedProject } from "@autometa/project";
 
+import { dropUnverifiable } from "../preflight";
 import { StepLoadError } from "../runtime/step-load-error";
+import { formatStopErrors } from "../steps/introspection-text";
 import {
   STEPS_SCHEMA,
   buildStepsReport,
@@ -41,9 +43,14 @@ const nonEmpty = (value: string | undefined): value is string => typeof value ==
  * imported (their top level runs, nothing else), so the report can say which steps are undefined,
  * ambiguous, defined out of scope or unused.
  *
+ * The files are imported in introspection mode (project-model 5): the same guard and detectors as the
+ * `run` preflight, so importing a step file cannot start a service. What a file did that it should not
+ * have is a warning (AM1101 to AM1105) in the report.
+ *
  * Config, selection and tag errors are thrown as `ProjectError` (AM1xxx, AM2108; exit code 2). A step
- * or support file that throws while it loads is a `StepLoadError` (AM1109, exit code 3). Findings
- * about steps are not errors here: they are the report.
+ * or support file that throws while it loads, or that calls something Autometa refuses during a load
+ * (AM1108), is an error naming the file (AM1109, AM1108; exit code 3). Findings about steps are not
+ * errors here: they are the report.
  */
 export async function stepsProject(options: StepsOptions = {}): Promise<StepsReport> {
   const cwd = resolvePath(options.cwd ?? process.cwd());
@@ -57,6 +64,12 @@ export async function stepsProject(options: StepsOptions = {}): Promise<StepsRep
       ...(nonEmpty(options.environment) ? { profile: options.environment } : {}),
       env,
       definitions: true,
+      // Importing a step file must not touch a service: connect, spawn, listen and writes outside temp
+      // and cache folders are blocked, and each is a finding (AM1101 to AM1105) naming the file. The
+      // findings are warnings here, as in the run's preflight, until 1.0 (Q-53).
+      mode: "introspect",
+      detectors: "warn",
+      writable: [],
       fingerprints: false,
       strict: options.strict === true,
     });
@@ -82,7 +95,10 @@ export async function stepsProject(options: StepsOptions = {}): Promise<StepsRep
     throw new ProjectError(errors);
   }
 
-  return buildStepsReport(model, planProject(model, { live: loaded.live }));
+  // A file that was stopped half-way (a blocked connect, say) may define steps we never saw, so an
+  // undefined step under the nodes it feeds is not reported; the report says which files and how many.
+  const { plan, unchecked } = dropUnverifiable(planProject(model, { live: loaded.live }), model, loaded);
+  return buildStepsReport(model, plan, unchecked);
 }
 
 function collectRepeatedString(value: string, previous: string[]): string[] {
@@ -140,7 +156,7 @@ export function registerStepsCommand(program: Command): Command {
         } catch (error) {
           if (ProjectError.isProjectError(error)) {
             // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(error.message);
+            console.error(formatStopErrors(error.diagnostics));
             process.exitCode = error.exitCode;
             return;
           }
