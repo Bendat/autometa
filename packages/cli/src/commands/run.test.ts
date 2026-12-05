@@ -89,6 +89,10 @@ describe("runFeatures", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    // These tests stub the earlier loader's collaborators (compileModules, expandFilePatterns, the
+    // runner), so they run that path. The project-model path is covered end to end by
+    // run.standalone.differential.test.ts, which drives the built CLI over the conformance projects.
+    process.env.AUTOMETA_STANDALONE_LEGACY = "1";
     cwd = await fs.mkdtemp(join(tmpdir(), "autometa-cli-test-"));
     cacheDir = join(cwd, ".autometa", "cache");
     process.env.AUTOMETA_CACHE_DIR = cacheDir;
@@ -109,6 +113,7 @@ describe("runFeatures", () => {
   afterEach(async () => {
     vi.clearAllMocks();
     delete process.env.AUTOMETA_CACHE_DIR;
+    delete process.env.AUTOMETA_STANDALONE_LEGACY;
     if (cwd) {
       await fs.rm(cwd, { recursive: true, force: true });
     }

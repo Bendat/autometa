@@ -51,6 +51,7 @@ export {
   writeManifest,
   type WriteManifestOptions,
 } from "./manifest";
+export { CODE_FALLBACK_GLOB, FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "./roots";
 export { bind, type BindOptions, type BoundSteps, type LiveStep } from "./runtime/bind";
 export {
   checkUnknownKeys,

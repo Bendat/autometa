@@ -156,6 +156,68 @@ describe("featureEntry", () => {
   });
 });
 
+describe("featureEntry options for a host that has already done some of the work", () => {
+  it("uses the project it is given instead of looking one up", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const handle = await getProject({ cwd: dir, env: {} });
+    // `cwd` and `env` point nowhere: a lookup would fail, so the given project must be the one used.
+    const entry = await featureEntry("groups/shop/browse.feature", loaderFor(dir), {
+      project: handle,
+      cwd: join(base, "nowhere"),
+      env: {},
+    });
+    expect(entry.project).toBe(handle);
+    expect(entry.node).toBe("shop");
+  });
+
+  it("resolves from a config the caller has loaded, without searching for it or running it again", async () => {
+    const dir = materialize("resolution/named-config");
+    const configPath = join(dir, "autometa.e2e.config.ts");
+    const loaded = await loadProject({ cwd: dir, env: {} });
+    const config = jiti(dir, { interopDefault: true, cache: false })(configPath) as { default?: unknown };
+    const handle = await getProject({
+      cwd: join(base, "elsewhere"),
+      env: {},
+      loaded: { config: (config.default ?? config) as never, path: configPath },
+    });
+    expect(handle.source).toBe("in-process");
+    expect(handle.root).toBe(dir);
+    expect(handle.model.files).toEqual(loaded.input.files);
+  });
+
+  it("uses fallbackEnvironment only when the imported files export no environment at all", async () => {
+    const dir = materialize("resolution/named-config");
+    const environment = { getPlan: () => ({ root: { children: [] }, stepsById: new Map(), hooksById: new Map(), scopesById: new Map() }), Given: 1, When: 1, Then: 1 };
+    const fallbackEnvironment = () => environment as never;
+    // Load nothing: no environment is exported, so the fallback is used.
+    const empty = await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, fallbackEnvironment });
+    expect(empty.environment).toBe(environment);
+    expect(empty.visibleSteps).toEqual([]);
+
+    // Without a fallback that is an error that names the node.
+    await expect(featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {} })).rejects.toThrow(
+      /steps environment for this feature \(node "root"\)/u
+    );
+  });
+
+  it("does not use fallbackEnvironment when an environment was exported but none fits the group", async () => {
+    // Under global scoping every file loads. Hide the api group's two: the root and the shop remain.
+    const dir = materialize("scope/global-groups");
+    const fallbackEnvironment = () => {
+      throw new Error("the fallback must not be called");
+    };
+    const load = loaderFor(dir);
+    const apiDir = join(dir, "groups", "api");
+    await expect(
+      featureEntry("groups/api/login.feature", (file) => (file.startsWith(apiDir) ? {} : load(file)), {
+        cwd: dir,
+        env: {},
+        fallbackEnvironment,
+      })
+    ).rejects.toThrow(/node "api"\)\. Groups with an environment: shop\./u);
+  });
+});
+
 describe("the manifest", () => {
   it("gives the same placement and the same visible steps as resolving in-process", async () => {
     const dir = materialize("scope/scoped-groups");

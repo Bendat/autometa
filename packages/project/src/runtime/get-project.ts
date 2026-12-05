@@ -1,6 +1,8 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 
+import type { Config } from "@autometa/config";
+
 import { requireConfig } from "../find-config";
 import { loadProject, loadProjectSync, type LoadedProject, type LoadProjectSyncOptions } from "../load";
 import { MANIFEST_ENV_VAR, readManifest } from "../manifest";
@@ -14,6 +16,15 @@ export interface GetProjectOptions {
   readonly config?: string | undefined;
   /** The profile, as `-e` gives it. Else `AUTOMETA_ENVIRONMENT`, else the config's selector. */
   readonly profile?: string | undefined;
+  /**
+   * A config the caller has already loaded (the CLI's standalone runtime has), so the project is
+   * resolved from that instance: the config file is not searched for or run a second time.
+   * `config` and `AUTOMETA_CONFIG` are then ignored. A manifest still wins when one is named.
+   */
+  readonly loaded?: { readonly config: Config; readonly path: string } | undefined;
+  /** `-g` and `-m` as `loadProject` takes them: they narrow the file lists when the config has `modules.relativeRoots`. */
+  readonly groups?: readonly string[] | undefined;
+  readonly modules?: readonly string[] | undefined;
   /** A manifest to read. Defaults to the file `AUTOMETA_MANIFEST` names. */
   readonly manifest?: string | undefined;
   /** Environment to read the variables from. Defaults to `process.env`. */
@@ -77,13 +88,15 @@ const sourceFor = (options: GetProjectOptions): Source => {
   }
 
   const cwd = resolve(options.cwd ?? process.cwd());
-  const found = options.config?.trim()
-    ? requireConfig({ cwd, configPath: options.config, env })
-    : requireConfig({ cwd, env });
+  const configPath = options.loaded
+    ? resolve(options.loaded.path)
+    : (options.config?.trim() ? requireConfig({ cwd, configPath: options.config, env }) : requireConfig({ cwd, env })).path;
   const key = JSON.stringify([
-    found.path,
-    mtime(found.path),
+    configPath,
+    mtime(configPath),
     options.profile ?? "",
+    options.groups ?? [],
+    options.modules ?? [],
     env.AUTOMETA_ENVIRONMENT ?? "",
     env.AUTOMETA_TAGS ?? "",
     env.CUCUMBER_FILTER_TAGS ?? "",
@@ -93,8 +106,10 @@ const sourceFor = (options: GetProjectOptions): Source => {
     key,
     load: {
       cwd,
-      config: found.path,
+      ...(options.loaded ? { loaded: options.loaded } : { config: configPath }),
       ...(options.profile ? { profile: options.profile } : {}),
+      ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
+      ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
       env,
       features: false,
       fingerprints: false,

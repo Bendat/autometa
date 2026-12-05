@@ -4,7 +4,7 @@ sidebar_position: 8
 
 # Project model API (`@autometa/project`)
 
-`@autometa/project` finds the config and, through its `/pure` entry, decides which node each feature runs on, which steps it sees and what a selection leaves in. It also loads a project (`loadProject`), writes and reads the manifest (`writeManifest`, `getProject`), and gives a test runner everything it needs to register one feature (`featureEntry`). The CLI's standalone runtime uses it; editors, scripts and other tools can call the same functions.
+`@autometa/project` finds the config and, through its `/pure` entry, decides which node each feature runs on, which steps it sees and what a selection leaves in. It also loads a project (`loadProject`), writes and reads the manifest (`writeManifest`, `getProject`), and gives a test runner everything it needs to register one feature (`featureEntry`). The CLI's standalone runtime uses `featureEntry` to place each feature and pick its step files, as the Vitest, Jest and Playwright adapters do; editors, scripts and other tools can call the same functions.
 
 ```bash
 pnpm add @autometa/project
@@ -12,7 +12,7 @@ pnpm add @autometa/project
 
 | Entry | Holds |
 | --- | --- |
-| `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, `loadProject`, `writeManifest`, `readManifest`, and everything in `/pure` |
+| `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, `loadProject`, `writeManifest`, `readManifest`, the root-expansion helpers (`toGlobPatterns`, `toRelative`, `CODE_FALLBACK_GLOB`, `FEATURE_FALLBACK_GLOB`), and everything in `/pure` |
 | `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
 | `@autometa/project/runtime` | what a runner adapter calls in a worker: `getProject`, `featureEntry`, `bind`, and the synchronous `getProjectSync` and `featureEntrySync` |
 | `@autometa/project/rc` | the collector that reads step definitions out of the steps environments the RC runner builds |
@@ -408,6 +408,20 @@ console.log(project.model.scoping); // "scoped"
 
 A host that watches files calls `clearProjectCache()` when one is added or removed, so the next `getProject` lists the roots again; a manifest is not affected.
 
+A host that has already run the config (the CLI's standalone runtime has) passes it in, so the config file is neither searched for nor run a second time; `groups` and `modules` narrow the roots the way `-g` and `-m` do for a config with `modules.relativeRoots`:
+
+```ts
+import { getProject } from "@autometa/project/runtime";
+
+const project = await getProject({
+  cwd: process.cwd(),
+  loaded: { config, path: "/repo/autometa.config.ts" }, // a Config instance you already hold
+  profile: "staging",
+  groups: ["backoffice"],
+});
+console.log(project.source); // "in-process"; a manifest named by AUTOMETA_MANIFEST would still win
+```
+
 A runner started directly (`pnpm exec vitest run`) and one started by `autometa run` therefore agree on a feature's node and the files it loads. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
 ## Registering a feature: `featureEntry`
@@ -430,6 +444,23 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 ```
 
 Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has.
+
+Two options serve a host that does part of the work itself, as the CLI's standalone runtime does:
+
+- `project` is a project you already read with `getProject`, so each feature does not look it up again (a manifest is read from disk on every lookup).
+- `fallbackEnvironment` supplies a steps environment when the imported files export none at all, so a project with features and no step files can still report undefined steps. Without it that is an error. It is not used when some environment was exported but none fits the feature's group: that error names the node and the groups that have one.
+
+```ts
+import { featureEntry, getProject } from "@autometa/project/runtime";
+
+const project = await getProject();
+for (const feature of featureFiles) {
+  const entry = await featureEntry(feature, (file) => import(file), {
+    project,
+    fallbackEnvironment: () => CucumberRunner.builder().steps(), // a runner's empty environment
+  });
+}
+```
 
 ### Synchronous hosts: `featureEntrySync`
 

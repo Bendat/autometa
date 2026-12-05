@@ -36,6 +36,13 @@ export interface LoadProjectOptions {
    * `autometa run` passes its own `--tags` so the manifest it writes carries the filter the run uses.
    */
   readonly tags?: string | undefined;
+  /**
+   * `-g` and `-m`: narrow the roots to the selected modules, as `Config.resolve` does when the
+   * config declares `modules.relativeRoots`. Without them every module's roots are listed. The
+   * model's selection (`resolveProject`'s `selection`) is separate and does not change the file lists.
+   */
+  readonly groups?: readonly string[] | undefined;
+  readonly modules?: readonly string[] | undefined;
   /** Environment the config and profile lookups read. Defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv | undefined;
   /**
@@ -203,6 +210,8 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   const resolveOptions = {
     ...(environment ? { environment } : {}),
     ...(tags ? { tags } : {}),
+    ...(options.groups && options.groups.length > 0 ? { groups: [...options.groups] } : {}),
+    ...(options.modules && options.modules.length > 0 ? { modules: [...options.modules] } : {}),
   };
   const resolved = config.resolve(resolveOptions);
   const configData: unknown = JSON.parse(JSON.stringify(resolved.config));

@@ -20,10 +20,11 @@ The CLI (`@autometa/cli`) is optional but useful: it reads `autometa.config.ts`,
 - **Vitest**: fastest dev loop for Node/API tests; great for `.feature` authoring + watch mode.
 - **Jest**: stable, widely adopted; good fit if your repo already standardizes on Jest.
 - **Playwright**: best for browser/E2E, tracing, screenshots; requires a `.spec.ts` entrypoint (Playwright can’t discover `.feature` files directly).
+- **Built-in (CLI)**: no runner to install; `autometa run --standalone` runs the features itself. See the last tab.
 
 ## Setup (tabbed)
 
-<Tabs groupId="runner" defaultValue="vitest" values={[{label: "Vitest", value: "vitest"},{label: "Jest", value: "jest"},{label: "Playwright", value: "playwright"}]}>
+<Tabs groupId="runner" defaultValue="vitest" values={[{label: "Vitest", value: "vitest"},{label: "Jest", value: "jest"},{label: "Playwright", value: "playwright"},{label: "Built-in (CLI)", value: "standalone"}]}>
 <TabItem value="vitest">
 
 **Strengths**
@@ -154,6 +155,52 @@ AUTOMETA_PLAYWRIGHT_LEGACY=1 pnpm playwright test
 ```
 
 If you need the switch, please open an issue saying why: the old path will be removed. What differs between the two is listed under [Playwright](../architecture/running-without-the-cli.md#playwright) in "Running without the CLI".
+
+</TabItem>
+<TabItem value="standalone">
+
+**Strengths**
+- Nothing to install besides the CLI: no Vitest, Jest or Playwright, no loader, no `.spec.ts` entry file
+- Cucumber Messages output (`--format messages`) and the CLI's own hierarchical reporter
+- It is what `autometa run` uses when it finds no runner config, and what `--standalone` forces
+
+**Run**
+
+```bash
+pnpm exec autometa run --standalone
+pnpm exec autometa run --standalone --tags "@smoke and not @slow"
+pnpm exec autometa run --standalone -g backoffice -m orders
+pnpm exec autometa run --standalone features/orders/*.feature --format messages:reports/run.ndjson
+```
+
+**What the runtime does**
+
+The CLI bundles your step files with esbuild (using the `builder` settings from `autometa.config.ts`), then, for each feature file, asks the project which node it runs on, which step files that node can see and which steps environment it uses. That is the same question the Vitest plugin, the Jest transformer and the Playwright loader ask, answered by the same function, so a feature runs the same steps here as under any runner. A file runs only when a feature that can see it is registered; the support roots (`roots.support`, `hooks`, `app`, `parameterTypes`) and `events` load before the steps.
+
+```text
+$ pnpm exec autometa run --standalone
+Feature: Api login
+  ✓ Scenario: a group's own step wins over the root's (3 ms)
+Feature: Browse
+  ✓ Scenario: the other group's own step is used (2 ms)
+Environment: default | Total: 2 | Passed: 2 | Duration: 11 ms
+```
+
+You can also point the runtime at a manifest, as the other runners do:
+
+```bash
+AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
+```
+
+**Going back for one release**
+
+The runtime's earlier step-file discovery and scoping code is kept for one minor release:
+
+```bash
+AUTOMETA_STANDALONE_LEGACY=1 pnpm exec autometa run --standalone
+```
+
+If you need the switch, please open an issue saying why: the old path will be removed. What differs between the two is listed under [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime) in "Running without the CLI".
 
 </TabItem>
 </Tabs>

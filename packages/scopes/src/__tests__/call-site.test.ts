@@ -112,3 +112,13 @@ describe("step files compiled by the CLI", () => {
     expect(source?.file).not.toContain("/packages/scopes/");
   });
 });
+
+describe("isMappedBundlePath", () => {
+  it("is true for the CLI's cache folders and false for any other", async () => {
+    const { isMappedBundlePath } = await import("../index");
+    expect(isMappedBundlePath("/repo/node_modules/.cache/autometa/modules/cjs/__modules__.cjs")).toBe(true);
+    expect(isMappedBundlePath("/repo/.autometa/cache/modules/cjs/__modules__.cjs")).toBe(true);
+    expect(isMappedBundlePath("C:\\repo\\.autometa-cli\\cache\\modules\\cjs\\__modules__.cjs")).toBe(true);
+    expect(isMappedBundlePath("/repo/elsewhere/modules/cjs/__modules__.cjs")).toBe(false);
+  });
+});

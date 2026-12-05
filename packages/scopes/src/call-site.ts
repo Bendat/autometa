@@ -139,6 +139,15 @@ function isBundleFrame(candidate: string): boolean {
   return BUNDLE_FOLDERS.some((folder) => candidate.includes(folder));
 }
 
+/**
+ * True when a file the CLI bundled sits in a folder whose frames `captureCallSite` maps back to the
+ * user's own file. A bundle in any other folder (a custom `--cache-dir`) reports its own path as the
+ * file of every step.
+ */
+export function isMappedBundlePath(file: string): boolean {
+  return isBundleFrame(file.replace(/\\/g, "/"));
+}
+
 const FRAME_SKIP_PATTERNS = ["/node_modules/@autometa/", "/packages/scopes/", "/packages/runner/"];
 
 function isAutometaPackageFrame(candidate: string): boolean {
