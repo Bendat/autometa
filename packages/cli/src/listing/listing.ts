@@ -3,8 +3,8 @@ import type { ProjectModel } from "@autometa/project/pure";
 /** The `schema` value of the JSON listing. It changes only when a field is removed or changes meaning. */
 export const LISTING_SCHEMA = "autometa.list/v1";
 
-/** What a job runs against: a whole group, or one top-level module. */
-export type MatrixGranularity = "group" | "module";
+/** What a job runs against: a whole group, one top-level module, or one feature file (or a shard of them). */
+export type MatrixGranularity = "group" | "module" | "feature";
 
 export interface ListingCounts {
   /** Features with at least one scenario the tag expression keeps. */
@@ -36,6 +36,34 @@ export interface ListedModule extends ListingCounts {
   readonly command: string;
 }
 
+export interface ListedFeature {
+  /** The feature file, written the way `autometa run` takes it on its command line (relative to the working folder). */
+  readonly path: string;
+  /** The node that owns the file: a group (`api`), a module (`api/cities`), or `root`. */
+  readonly node: string;
+  /** Scenarios (and outlines, counted once) the tag expression keeps. */
+  readonly scenarios: number;
+  /** What sharding balances: scenarios, with an outline counting one per example row. */
+  readonly weight: number;
+  /** The `autometa run` arguments that run exactly this file. */
+  readonly args: readonly string[];
+  readonly command: string;
+}
+
+export interface ListedShard {
+  /** 1-based position. */
+  readonly shard: number;
+  /** How many shards there are. This is fewer than asked for when there are fewer features than that. */
+  readonly of: number;
+  /** The feature files in this shard, sorted. */
+  readonly features: readonly string[];
+  readonly scenarios: number;
+  readonly weight: number;
+  /** The `autometa run` arguments that run exactly this shard: the shared flags, then the files. */
+  readonly args: readonly string[];
+  readonly command: string;
+}
+
 export interface Listing {
   readonly schema: typeof LISTING_SCHEMA;
   /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the selector, or `default`). */
@@ -46,12 +74,20 @@ export interface Listing {
   readonly groups?: readonly ListedGroup[];
   /** Modules (submodules included), sorted by id. Absent when the listing was asked for groups only. */
   readonly modules?: readonly ListedModule[];
+  /** Feature files with something to run, sorted by path. Present when features or shards were asked for. */
+  readonly features?: readonly ListedFeature[];
+  /** The features split into balanced shards. Present when shards were asked for. */
+  readonly shards?: readonly ListedShard[];
   /** Features that belong to no group or module. `autometa run -g/-m` cannot select them. */
   readonly root: ListingCounts;
 }
 
 export interface BuildListingOptions {
-  readonly include: { readonly groups: boolean; readonly modules: boolean };
+  readonly include: { readonly groups: boolean; readonly modules: boolean; readonly features?: boolean };
+  /** Split the features into this many shards (a positive integer). */
+  readonly shards?: number | undefined;
+  /** Writes a feature's project-relative uri as a path `autometa run` accepts from the working folder. */
+  readonly featurePath?: ((uri: string) => string) | undefined;
   /** Flags every `run` command repeats so a job reproduces this listing: `-c`, `-e`, `-t`. */
   readonly baseArgs?: readonly string[] | undefined;
 }
@@ -143,22 +179,106 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     };
   });
 
+  const wantsShards = options.shards !== undefined;
+  const features: ListedFeature[] =
+    options.include.features === true || wantsShards
+      ? model.features
+          .filter((feature) => feature.selected)
+          .flatMap((feature) => {
+            const { count, weight } = weightOf(feature.scenarios);
+            if (count === 0) {
+              return [];
+            }
+            const path = (options.featurePath ?? ((uri: string) => uri))(feature.uri);
+            const args = [...base, path];
+            return [{ path, node: feature.node, scenarios: count, weight, args, command: commandFor(args) }];
+          })
+          .sort((a, b) => compare(a.path, b.path))
+      : [];
+
   return {
     schema: LISTING_SCHEMA,
     profile: model.profile?.name ?? "default",
     tags: model.selection.tags ?? null,
     ...(options.include.groups ? { groups } : {}),
     ...(options.include.modules ? { modules } : {}),
+    ...(options.include.features === true || wantsShards ? { features } : {}),
+    ...(wantsShards ? { shards: splitIntoShards(features, options.shards ?? 1, base) } : {}),
     root: countsOf(model, new Set(["root"])),
   };
 };
 
+/** Scenarios a feature runs, with each outline counting one per example row. */
+const weightOf = (scenarios: ProjectModel["features"][number]["scenarios"]): { count: number; weight: number } => {
+  let count = 0;
+  let weight = 0;
+  for (const scenario of scenarios) {
+    if (!scenario.selected) {
+      continue;
+    }
+    count += 1;
+    weight += scenario.kind === "outline" ? Math.max(1, scenario.examples ?? 1) : 1;
+  }
+  return { count, weight };
+};
+
+/**
+ * Splits features into at most `count` shards with about the same weight. Longest first, each into
+ * the lightest shard so far (the lowest number on a tie), with ties between features broken by path:
+ * the same input always gives the same shards. Shards that would be empty are not made.
+ */
+export const splitIntoShards = (
+  features: readonly ListedFeature[],
+  count: number,
+  base: readonly string[]
+): readonly ListedShard[] => {
+  const size = Math.max(1, Math.min(count, features.length));
+  const buckets = Array.from({ length: size }, () => ({ paths: [] as ListedFeature[], weight: 0 }));
+  const ordered = [...features].sort((a, b) => b.weight - a.weight || compare(a.path, b.path));
+  for (const feature of ordered) {
+    let lightest = buckets[0];
+    for (const bucket of buckets) {
+      if (lightest === undefined || bucket.weight < lightest.weight) {
+        lightest = bucket;
+      }
+    }
+    if (lightest !== undefined) {
+      lightest.paths.push(feature);
+      lightest.weight += feature.weight;
+    }
+  }
+  return buckets
+    .filter((bucket) => bucket.paths.length > 0)
+    .map((bucket, index, all) => {
+      const members = [...bucket.paths].sort((a, b) => compare(a.path, b.path));
+      const args = [...base, ...members.map((member) => member.path)];
+      return {
+        shard: index + 1,
+        of: all.length,
+        features: members.map((member) => member.path),
+        scenarios: members.reduce((sum, member) => sum + member.scenarios, 0),
+        weight: bucket.weight,
+        args,
+        command: commandFor(args),
+      };
+    });
+};
+
 export interface MatrixEntry {
-  /** A readable job name: the group, or `<group>/<module>`. */
+  /** A readable job name: the group, `<group>/<module>`, the feature file, or `shard <n>/<of>`. */
   readonly name: string;
-  readonly group: string;
+  /** Absent for a shard, and for a feature outside every group. */
+  readonly group?: string;
   /** Only when matrixing by module. */
   readonly module?: string;
+  /** Only when matrixing by feature: the feature file. */
+  readonly feature?: string;
+  /** Only when sharding: this shard's number and the number of shards. */
+  readonly shard?: number;
+  readonly shards?: number;
+  /** Only when sharding: how many feature files and scenarios the job runs. `scenarios` is also set per feature. */
+  readonly features?: number;
+  readonly scenarios?: number;
   /** The arguments after `autometa run`, as one shell-ready string. */
   readonly args: string;
 }
@@ -169,10 +289,37 @@ export interface GithubMatrix {
 
 /**
  * The jobs for a CI matrix, in listing order. Anything with no scenarios to run is left out, so
- * a tag expression never produces an empty job. `module` matrices hold the top-level modules only:
+ * a tag expression never produces an empty job. A listing with shards makes one job per shard;
+ * `feature` makes one job per feature file. `module` matrices hold the top-level modules only:
  * a module's run already includes its submodules.
  */
 export const buildMatrix = (listing: Listing, by: MatrixGranularity): GithubMatrix => {
+  if (listing.shards !== undefined) {
+    return {
+      include: listing.shards.map((shard) => ({
+        name: `shard ${shard.shard}/${shard.of}`,
+        shard: shard.shard,
+        shards: shard.of,
+        features: shard.features.length,
+        scenarios: shard.scenarios,
+        args: shard.args.map(shellQuote).join(" "),
+      })),
+    };
+  }
+  if (by === "feature") {
+    return {
+      include: (listing.features ?? []).map((feature) => {
+        const group = feature.node === "root" ? undefined : feature.node.split("/")[0];
+        return {
+          name: feature.path,
+          ...(group !== undefined ? { group } : {}),
+          feature: feature.path,
+          scenarios: feature.scenarios,
+          args: feature.args.map(shellQuote).join(" "),
+        };
+      }),
+    };
+  }
   if (by === "group") {
     return {
       include: (listing.groups ?? [])
@@ -225,6 +372,29 @@ export const formatListingText = (listing: Listing): string => {
     }
     for (const module of modules) {
       lines.push(`  ${module.id}  ${countsText(module)}`);
+    }
+  }
+  if (listing.features !== undefined && listing.shards === undefined) {
+    lines.push("", "Features:");
+    if (listing.features.length === 0) {
+      lines.push("  (none)");
+    }
+    for (const feature of listing.features) {
+      lines.push(`  ${feature.path}  ${plural(feature.scenarios, "scenario")}`);
+    }
+  }
+  if (listing.shards !== undefined) {
+    lines.push("", "Shards:");
+    if (listing.shards.length === 0) {
+      lines.push("  (none)");
+    }
+    for (const shard of listing.shards) {
+      lines.push(
+        `  ${shard.shard}/${shard.of}  ${plural(shard.features.length, "feature")}, ${plural(shard.scenarios, "scenario")}`
+      );
+      for (const path of shard.features) {
+        lines.push(`    ${path}`);
+      }
     }
   }
   if (!listing.root.empty || listing.root.features > 0) {

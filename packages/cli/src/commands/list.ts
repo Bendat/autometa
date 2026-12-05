@@ -36,6 +36,10 @@ export interface ListOptions {
   /** Include groups. With neither this nor `includeModules`, both are listed. */
   readonly includeGroups?: boolean;
   readonly includeModules?: boolean;
+  /** Include the feature files, each with the scenarios it would run. */
+  readonly includeFeatures?: boolean;
+  /** Split the features into this many balanced shards (implies `includeFeatures`). */
+  readonly shards?: number;
   readonly env?: NodeJS.ProcessEnv;
 }
 
@@ -92,12 +96,18 @@ export async function listProject(options: ListOptions = {}): Promise<Listing> {
     baseArgs.push("-t", explicitTags);
   }
 
-  const wantsAny = options.includeGroups === true || options.includeModules === true;
+  const wantsAny =
+    options.includeGroups === true || options.includeModules === true || options.includeFeatures === true;
+  const wantsShards = options.shards !== undefined;
   return buildListing(model, {
     include: {
-      groups: wantsAny ? options.includeGroups === true : true,
-      modules: wantsAny ? options.includeModules === true : true,
+      groups: wantsAny ? options.includeGroups === true : !wantsShards,
+      modules: wantsAny ? options.includeModules === true : !wantsShards,
+      features: options.includeFeatures === true || wantsShards,
     },
+    shards: options.shards,
+    // `run` reads patterns typed on the command line relative to its working folder.
+    featurePath: (uri) => relative(cwd, resolvePath(loaded.root, uri)).split("\\").join("/"),
     baseArgs,
   });
 }
@@ -116,7 +126,9 @@ export function registerListCommand(program: Command): Command {
     .option("--modules", "List modules (submodules included)")
     .option("--json", "Print JSON (schema autometa.list/v1); same as --format json")
     .option("--format <format>", "text (default), json, or github-matrix (a matrix for GitHub Actions)")
-    .option("--by <granularity>", "With --format github-matrix: one job per group (default) or per top-level module")
+    .option("--features", "List feature files, each with the scenarios it would run")
+    .option("--shards <count>", "Split the feature files into this many shards of about the same number of scenarios")
+    .option("--by <granularity>", "With --format github-matrix: one job per group (default), per top-level module, or per feature file; with other formats, feature lists the feature files")
     .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
     .option("-e, --environment <environment>", "Select config environment")
     .option("-t, --tags <expression>", "Tag expression; groups and modules with no matching scenario are marked empty and left out of a matrix")
@@ -126,6 +138,8 @@ export function registerListCommand(program: Command): Command {
       async (flags: {
         groups?: boolean;
         modules?: boolean;
+        features?: boolean;
+        shards?: string;
         json?: boolean;
         format?: string;
         by?: string;
@@ -143,16 +157,22 @@ export function registerListCommand(program: Command): Command {
           if (flags.json && flags.format !== undefined && flags.format !== "json") {
             throw usageError("--json cannot be combined with --format other than json.");
           }
-          const by = (flags.by ?? "group") as MatrixGranularity;
-          if (by !== "group" && by !== "module") {
-            throw usageError(`Unknown --by "${flags.by}". Use group or module.`);
+          const shards = parseShards(flags.shards);
+          // Asking for features or shards without saying how to split is asking for features.
+          const by = (flags.by ?? (shards !== undefined || flags.features === true ? "feature" : "group")) as MatrixGranularity;
+          if (by !== "group" && by !== "module" && by !== "feature") {
+            throw usageError(`Unknown --by "${flags.by}". Use group, module or feature.`);
           }
-          if (flags.by !== undefined && format !== "github-matrix") {
-            throw usageError("--by only applies to --format github-matrix.");
+          const matrix = format === "github-matrix";
+          if (flags.by !== undefined && !matrix && by !== "feature") {
+            throw usageError("--by group and --by module only apply to --format github-matrix; use --groups or --modules.");
+          }
+          if (shards !== undefined && flags.by !== undefined && by !== "feature") {
+            throw usageError("--shards splits feature files, so it cannot be combined with --by group or --by module.");
           }
 
           // A matrix is built from one granularity, whatever --groups/--modules said.
-          const matrix = format === "github-matrix";
+          const features = by === "feature";
           const listing = await listProject({
             cwd: process.cwd(),
             ...(flags.config ? { configPath: flags.config } : {}),
@@ -162,6 +182,8 @@ export function registerListCommand(program: Command): Command {
             ...(flags.module && flags.module.length > 0 ? { modules: flags.module } : {}),
             includeGroups: matrix ? by === "group" : flags.groups === true,
             includeModules: matrix ? by === "module" : flags.modules === true,
+            includeFeatures: features,
+            ...(shards !== undefined ? { shards } : {}),
           });
 
           if (format === "json") {
@@ -193,6 +215,18 @@ export function registerListCommand(program: Command): Command {
         }
       }
     );
+}
+
+/** `--shards N`: a positive whole number. */
+function parseShards(value: string | undefined): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const count = /^\d+$/u.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw usageError(`Invalid --shards "${value}". Use a whole number of 1 or more, for example --shards 4.`);
+  }
+  return count;
 }
 
 const usageError = (message: string): Error => Object.assign(new Error(message), { exitCode: 2 });

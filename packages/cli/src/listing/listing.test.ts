@@ -1,7 +1,16 @@
 import { resolveProject, type ProjectInput } from "@autometa/project/pure";
 import { describe, expect, it } from "vitest";
 
-import { LISTING_SCHEMA, buildListing, buildMatrix, commandFor, formatListingText, shellQuote } from "./listing";
+import {
+  LISTING_SCHEMA,
+  buildListing,
+  buildMatrix,
+  commandFor,
+  formatListingText,
+  shellQuote,
+  splitIntoShards,
+  type ListedFeature,
+} from "./listing";
 
 const scenario = (id: string, tags: string[] = []) => ({ id, name: id, line: 1, kind: "scenario" as const, tags });
 
@@ -220,5 +229,154 @@ describe("shell quoting", () => {
     expect(shellQuote("a b")).toBe("'a b'");
     expect(shellQuote("it's")).toBe("'it'\\''s'");
     expect(commandFor(["-g", "api"])).toBe("autometa run -g api");
+  });
+});
+
+describe("features and shards", () => {
+  const withFeatures = (selection = {}, shards?: number, baseArgs: string[] = []) =>
+    buildListing(resolveProject(input, selection), {
+      include: { groups: false, modules: false, features: true },
+      shards,
+      baseArgs,
+    });
+
+  it("lists the feature files that have something to run, sorted by path, each with its own run arguments", () => {
+    const listing = withFeatures({ tags: "not @slow" }, undefined, ["-t", "not @slow"]);
+
+    expect(listing.groups).toBeUndefined();
+    expect(listing.features?.map((feature) => [feature.path, feature.node, feature.scenarios])).toEqual([
+      ["features/health.feature", "root", 1],
+      ["src/api/cities/list.feature", "api/cities", 1],
+      ["src/api/countries/list.feature", "api/countries", 2],
+    ]);
+    expect(listing.features?.[0]?.args).toEqual(["-t", "not @slow", "features/health.feature"]);
+    expect(listing.features?.[0]?.command).toBe("autometa run -t 'not @slow' features/health.feature");
+  });
+
+  it("writes paths the way the caller asks, for a working folder below the project root", () => {
+    const listing = buildListing(resolveProject(input, {}), {
+      include: { groups: false, modules: false, features: true },
+      featurePath: (uri) => `../${uri}`,
+    });
+
+    expect(listing.features?.[0]?.path).toBe("../features/health.feature");
+  });
+
+  it("weighs an outline by its example rows, so a long outline is not mistaken for one scenario", () => {
+    const heavy: ProjectInput = {
+      ...input,
+      features: [
+        {
+          uri: "src/api/countries/rates.feature",
+          name: "Rates",
+          scenarios: [{ id: "o", name: "o", line: 1, kind: "outline", tags: [], examples: 6 }],
+        },
+        { uri: "src/api/countries/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
+      ],
+    };
+    const listing = buildListing(resolveProject(heavy, {}), {
+      include: { groups: false, modules: false, features: true },
+    });
+
+    expect(listing.features?.map((feature) => [feature.path, feature.scenarios, feature.weight])).toEqual([
+      ["src/api/countries/list.feature", 2, 2],
+      ["src/api/countries/rates.feature", 1, 6],
+    ]);
+  });
+
+  it("splits into balanced shards: heaviest first, each into the lightest shard", () => {
+    const feature = (path: string, weight: number): ListedFeature => ({
+      path,
+      node: "root",
+      scenarios: weight,
+      weight,
+      args: [path],
+      command: path,
+    });
+    const shards = splitIntoShards([feature("a", 5), feature("b", 4), feature("c", 3), feature("d", 3), feature("e", 1)], 2, []);
+
+    expect(shards.map((shard) => [shard.shard, shard.of, shard.features, shard.weight])).toEqual([
+      [1, 2, ["a", "d"], 8],
+      [2, 2, ["b", "c", "e"], 8],
+    ]);
+  });
+
+  it("gives the same shards for the same project, whatever order the features arrive in", () => {
+    const reversed: ProjectInput = { ...input, features: [...input.features].reverse() };
+    const a = buildListing(resolveProject(input, {}), { include: { groups: false, modules: false }, shards: 3 });
+    const b = buildListing(resolveProject(reversed, {}), { include: { groups: false, modules: false }, shards: 3 });
+
+    expect(JSON.stringify(a.shards)).toBe(JSON.stringify(b.shards));
+  });
+
+  it("makes no empty shard when there are fewer features than shards", () => {
+    const listing = withFeatures({}, 20);
+
+    expect(listing.shards).toHaveLength(5);
+    expect(listing.shards?.every((shard) => shard.features.length === 1 && shard.of === 5)).toBe(true);
+  });
+
+  it("makes no shard at all when the tags leave nothing to run", () => {
+    const listing = withFeatures({ tags: "@nothing" }, 3);
+
+    expect(listing.shards).toEqual([]);
+    expect(buildMatrix(listing, "feature").include).toEqual([]);
+  });
+
+  it("keeps every feature in exactly one shard, with the shared flags before the paths", () => {
+    const listing = withFeatures({}, 2, ["-e", "ci"]);
+    const all = (listing.shards ?? []).flatMap((shard) => shard.features).sort();
+
+    expect(all).toEqual((listing.features ?? []).map((feature) => feature.path));
+    expect(listing.shards?.[0]?.args.slice(0, 2)).toEqual(["-e", "ci"]);
+    expect(listing.shards?.reduce((sum, shard) => sum + shard.scenarios, 0)).toBe(6);
+  });
+
+  it("moves few features when one is added: most shards keep what they had", () => {
+    const many = (count: number): ListedFeature[] =>
+      Array.from({ length: count }, (_, index) => {
+        const path = `f${String(index).padStart(2, "0")}`;
+        const weight = (index % 5) + 1;
+        return { path, node: "root", scenarios: weight, weight, args: [path], command: path };
+      });
+    const before = splitIntoShards(many(20), 4, []);
+    const after = splitIntoShards([...many(20), ...many(21).slice(20)], 4, []);
+    const shardOf = (shards: typeof before) =>
+      new Map(shards.flatMap((shard) => shard.features.map((path) => [path, shard.shard] as const)));
+    const was = shardOf(before);
+    const now = shardOf(after);
+    const moved = [...was].filter(([path, shard]) => now.get(path) !== shard).length;
+
+    expect(now.size).toBe(21);
+    // Not a promise of consistent hashing, but one added feature should not reshuffle the suite.
+    expect(moved).toBeLessThanOrEqual(10);
+  });
+
+  it("makes a matrix of features, with group and run arguments, and of shards", () => {
+    const features = withFeatures({}, undefined, ["-e", "ci"]);
+    const entry = buildMatrix(features, "feature").include.find((job) => job.feature === "src/api/countries/list.feature");
+
+    expect(entry).toEqual({
+      name: "src/api/countries/list.feature",
+      group: "api",
+      feature: "src/api/countries/list.feature",
+      scenarios: 2,
+      args: "-e ci src/api/countries/list.feature",
+    });
+    expect(buildMatrix(features, "feature").include.find((job) => job.feature === "features/health.feature")).not.toHaveProperty("group");
+
+    const sharded = buildMatrix(withFeatures({}, 2), "feature").include;
+    expect(sharded.map((job) => [job.name, job.shard, job.shards, job.features, job.scenarios])).toEqual([
+      ["shard 1/2", 1, 2, 2, 3],
+      ["shard 2/2", 2, 2, 3, 3],
+    ]);
+    expect(sharded[0]?.args.split(" ").every((word) => !word.startsWith("-"))).toBe(true);
+  });
+
+  it("prints features and shards as text", () => {
+    expect(formatListingText(withFeatures({ tags: "@smoke" }))).toContain(
+      "Features:\n  src/api/countries/list.feature  1 scenario\n"
+    );
+    expect(formatListingText(withFeatures({}, 2))).toContain("Shards:\n  1/2  2 features, 3 scenarios\n    src/api/cities/list.feature\n");
   });
 });
