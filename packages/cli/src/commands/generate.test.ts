@@ -110,6 +110,25 @@ describe("autometa generate openapi", () => {
     expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("export type ListMenuResponse200 = Item[];");
   });
 
+  it("prints a config warning (AM1004) on stderr, for a key that is ignored", async () => {
+    writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('runner: "vitest",', 'runner: "vitest",\n    experimental: true,'));
+    const outcome = await generateOpenapi({ cwd: dir });
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stderr[0]).toMatch(/^AM1004 warning: Unknown config key .*experimental/);
+  });
+
+  it("names the code and the config file when an environment adds a spec without a source (AM4416)", async () => {
+    writeFileSync(
+      join(dir, "autometa.config.ts"),
+      CONFIG.replace('cafe: { source: "specs/cafe.staging.yaml" }', 'extra: { validate: "warn" }')
+    );
+    await expect(generateOpenapi({ cwd: dir, environment: "staging" })).rejects.toMatchObject({
+      exitCode: 2,
+      code: "AM4416",
+      message: expect.stringMatching(/^AM4416 openapi\.specs\.extra has no "source".*autometa\.config\.ts/),
+    });
+  });
+
   it("generates only the specs named", async () => {
     const outcome = await generateOpenapi({ cwd: dir, specs: ["bar"] });
     expect(outcome.stdout).toEqual(["bar: specs/bar.yaml -> src/generated/openapi/bar: 4 written"]);

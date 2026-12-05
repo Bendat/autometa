@@ -157,13 +157,45 @@ export const OpenApiSpecSchema = z.object({
 
 export const PartialOpenApiSpecSchema = OpenApiSpecSchema.partial();
 
-export const OpenApiSchema = z.object({
-  specs: z.record(SpecNameSchema, OpenApiSpecSchema).optional(),
-});
+/**
+ * The folder a spec name becomes, as Windows and macOS see it: names compare without regard to
+ * case, and Windows drops trailing dots. Names with the same key share an output folder.
+ */
+export const specFolderKey = (name: string): string => {
+  let end = name.length;
+  while (end > 0 && name[end - 1] === ".") end -= 1;
+  return name.slice(0, end).toLowerCase();
+};
 
-export const PartialOpenApiSchema = z.object({
-  specs: z.record(SpecNameSchema, PartialOpenApiSpecSchema).optional(),
-});
+/** AM4417: two spec names in one `specs` map that share an output folder on a case-insensitive filesystem. */
+const rejectSharedFolders = (specs: Record<string, unknown> | undefined, ctx: z.RefinementCtx): void => {
+  const seen = new Map<string, string>();
+  for (const name of Object.keys(specs ?? {})) {
+    const key = specFolderKey(name);
+    const first = seen.get(key);
+    if (first === undefined) {
+      seen.set(key, name);
+      continue;
+    }
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["specs", name],
+      message: `AM4417 The OpenAPI specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.`,
+    });
+  }
+};
+
+export const OpenApiSchema = z
+  .object({
+    specs: z.record(SpecNameSchema, OpenApiSpecSchema).optional(),
+  })
+  .superRefine((value, ctx) => rejectSharedFolders(value.specs, ctx));
+
+export const PartialOpenApiSchema = z
+  .object({
+    specs: z.record(SpecNameSchema, PartialOpenApiSpecSchema).optional(),
+  })
+  .superRefine((value, ctx) => rejectSharedFolders(value.specs, ctx));
 
 export const ExecutorConfigSchema = z.object({
   runner: RunnerSchema,
