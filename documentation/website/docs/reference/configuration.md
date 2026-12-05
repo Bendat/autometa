@@ -145,7 +145,7 @@ export default defineConfig({
 | `source` | The spec file, YAML or JSON, relative to the folder the config is in. It may be outside the project (`../public-api/openapi.yaml`). A local `$ref` to other files is followed. A URL is not supported yet. |
 | `validate` | `"error"` (the default) stops at a spec that breaks the OpenAPI schema. `"warn"` reports the same findings as warnings and goes on, for a spec your team does not own. A file that cannot be read or parsed, or a version Autometa does not read, still stops. |
 
-**Environments merge by spec name.** A profile can change one spec's `source` or `validate` and leave everything else as it is. `staging` above points `admin-api` at another file; `vendor-api` is untouched, and so is any `validate` the default set for `admin-api`. A profile that adds a spec the default does not have must give its `source`, or resolving the config fails with `openapi.specs.<name> has no "source"`.
+**Environments merge by spec name.** A profile can change one spec's `source` or `validate` and leave everything else as it is. `staging` above points `admin-api` at another file; `vendor-api` is untouched, and so is any `validate` the default set for `admin-api`. A profile that adds a spec the default does not have must give its `source`, or resolving the config fails with [AM4416](./error-codes.md#am4416) (`openapi.specs.<name> has no "source"`, with the config file named). Spec names that differ only by case are refused ([AM4417](./error-codes.md#am4417)).
 
 A misspelt key (`openapi.specs.cafe.sourc`) is reported like any [unknown key](#unknown-keys).
 
