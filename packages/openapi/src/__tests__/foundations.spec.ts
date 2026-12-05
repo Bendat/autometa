@@ -21,12 +21,12 @@ describe("pointers", () => {
     expect(parsePointer(text)).toEqual(expected);
   });
 
-  it("writes segments back as a reference", () => {
+  it("writes segments back as a reference", async () => {
     expect(toRef([])).toBe("#");
     expect(toRef(["paths", "/orders/{id}", "get"])).toBe("#/paths/~1orders~1{id}/get");
   });
 
-  it("finds a value through objects and arrays, and says nothing for a path that is not there", () => {
+  it("finds a value through objects and arrays, and says nothing for a path that is not there", async () => {
     const value = { a: { list: [{ name: "x" }, "y"] }, n: null };
     expect(getAt(value, ["a", "list", "0", "name"])).toBe("x");
     expect(getAt(value, ["a", "list", "1"])).toBe("y");
@@ -39,12 +39,12 @@ describe("pointers", () => {
 });
 
 describe("json helpers", () => {
-  it("prints the same text whatever the key order", () => {
+  it("prints the same text whatever the key order", async () => {
     expect(canonicalJson({ b: 1, a: [{ d: 1, c: 2 }] })).toBe(canonicalJson({ a: [{ c: 2, d: 1 }], b: 1 }));
     expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
   });
 
-  it("copies deeply", () => {
+  it("copies deeply", async () => {
     const original = { a: [{ b: 1 }], c: null, d: "x" };
     const copy = cloneJson(original);
     expect(copy).toEqual(original);
@@ -55,7 +55,7 @@ describe("json helpers", () => {
 describe("formatDiagnostic and SpecError", () => {
   const base: SpecDiagnostic = { code: AM4404, severity: "error", message: "info is wrong" };
 
-  it("prints the code and message, then adds the place as far as it is known", () => {
+  it("prints the code and message, then adds the place as far as it is known", async () => {
     expect(formatDiagnostic(base)).toBe("AM4404 info is wrong");
     expect(formatDiagnostic({ ...base, file: "/p/specs/a.yaml" })).toBe("AM4404 /p/specs/a.yaml info is wrong");
     expect(formatDiagnostic({ ...base, file: "/p/specs/a.yaml", line: 3 })).toBe("AM4404 /p/specs/a.yaml:3 info is wrong");
@@ -70,7 +70,7 @@ describe("formatDiagnostic and SpecError", () => {
     );
   });
 
-  it("states a single error by itself, and lists several", () => {
+  it("states a single error by itself, and lists several", async () => {
     const warning: SpecDiagnostic = { code: AM4401, severity: "warning", message: "careful" };
     const one = new SpecError([warning, base]);
     expect(one.message).toBe("AM4404 info is wrong");
@@ -94,7 +94,7 @@ describe("createSpec", () => {
     paths: { "/menu": { get: { operationId: "listMenu", responses: { "200": { description: "ok" } } } } },
   };
 
-  it("builds a handle from a normalised document, with ids derived when none are given", () => {
+  it("builds a handle from a normalised document, with ids derived when none are given", async () => {
     const spec = createSpec({ name: "cafe", source: "specs/cafe.yaml", hash: "sha256:abc", declaredVersion: "3.0.3", document });
     expect(spec.ids).toEqual({ listMenu: "listMenu" });
     expect(spec.operation("listMenu").path).toBe("/menu");
@@ -102,13 +102,13 @@ describe("createSpec", () => {
     expect(spec.diagnostics).toEqual([]);
   });
 
-  it("uses the ids it is given, so generated code can type them", () => {
+  it("uses the ids it is given, so generated code can type them", async () => {
     const ids = { listMenu: "listMenu" } as const;
     const spec = createSpec({ name: "cafe", source: "s", hash: "h", declaredVersion: "3.1.0", document, ids });
     expect(spec.ids).toBe(ids);
   });
 
-  it("lists the known operations when an unknown id has no close match", () => {
+  it("lists the known operations when an unknown id has no close match", async () => {
     const spec = createSpec({ name: "cafe", source: "s", hash: "h", declaredVersion: "3.1.0", document });
     try {
       spec.operation("zzzzzzzz");
@@ -119,7 +119,7 @@ describe("createSpec", () => {
     }
   });
 
-  it("ranks near matches by distance, then name", () => {
+  it("ranks near matches by distance, then name", async () => {
     expect(nearest("getOrdr", ["getOrder", "getOrders", "listMenu", "getOrdr2"])).toEqual(["getOrder", "getOrdr2", "getOrders"]);
     expect(nearest("abc", ["xyz"])).toEqual([]);
   });
@@ -128,30 +128,30 @@ describe("createSpec", () => {
 describe("loadSpec: where the file is and what it holds", () => {
   const write = useTempFiles();
 
-  it("reads a spec by a path relative to cwd, and shows a spec outside cwd by its full path", () => {
+  it("reads a spec by a path relative to cwd, and shows a spec outside cwd by its full path", async () => {
     const dir = write({ "specs/api.yaml": `${MINIMAL}paths: {}\n`, "elsewhere.yaml": `${MINIMAL}paths: {}\n` });
-    expect(loadSpec("specs/api.yaml", { cwd: dir }).source).toBe("specs/api.yaml");
-    expect(loadSpec("specs/api.yaml", { cwd: dir }).name).toBe("api");
-    expect(loadSpec("../elsewhere.yaml", { cwd: `${dir}/specs` }).source).toBe("../elsewhere.yaml");
+    expect((await loadSpec("specs/api.yaml", { cwd: dir })).source).toBe("specs/api.yaml");
+    expect((await loadSpec("specs/api.yaml", { cwd: dir })).name).toBe("api");
+    expect((await loadSpec("../elsewhere.yaml", { cwd: `${dir}/specs` })).source).toBe("../elsewhere.yaml");
   });
 
-  it("names a file with no extension by its whole name", () => {
+  it("names a file with no extension by its whole name", async () => {
     const dir = write({ openapi: `${MINIMAL}paths: {}\n` });
-    expect(loadSpec("openapi", { cwd: dir }).name).toBe("openapi");
+    expect((await loadSpec("openapi", { cwd: dir })).name).toBe("openapi");
   });
 
-  it("reads from the working folder when no cwd is given", () => {
-    expect(loadSpec(fixture("cafe-3.1.yaml")).source).toMatch(/cafe-3\.1\.yaml$/);
+  it("reads from the working folder when no cwd is given", async () => {
+    expect((await loadSpec(fixture("cafe-3.1.yaml"))).source).toMatch(/cafe-3\.1\.yaml$/);
   });
 
   it.each([
     ["an empty file", ""],
     ["a file holding a list", "- a\n- b\n"],
     ["a file holding a number", "42\n"],
-  ])("says %s has no openapi version", (_name, text) => {
+  ])("says %s has no openapi version", async (_name, text) => {
     const dir = write({ "api.yaml": text });
     try {
-      loadSpec("api.yaml", { cwd: dir });
+      await loadSpec("api.yaml", { cwd: dir });
       expect.unreachable();
     } catch (error) {
       expect((error as SpecError).code).toBe(AM4403);
@@ -159,31 +159,31 @@ describe("loadSpec: where the file is and what it holds", () => {
     }
   });
 
-  it("says a version that is not a string is unknown", () => {
+  it("says a version that is not a string is unknown", async () => {
     const dir = write({ "api.yaml": "openapi: 3\ninfo: {title: t, version: '1'}\npaths: {}\n" });
     try {
-      loadSpec("api.yaml", { cwd: dir });
+      await loadSpec("api.yaml", { cwd: dir });
       expect.unreachable();
     } catch (error) {
       expect((error as SpecError).code).toBe(AM4403);
     }
   });
 
-  it.each(["3.1", "4.0.0", "2.0"])("does not read openapi: %s", (version) => {
+  it.each(["3.1", "4.0.0", "2.0"])("does not read openapi: %s", async (version) => {
     const dir = write({ "api.yaml": `openapi: '${version}'\ninfo: {title: t, version: '1'}\npaths: {}\n` });
-    expect(() => loadSpec("api.yaml", { cwd: dir })).toThrow(/is not supported/);
+    await expect(loadSpec("api.yaml", { cwd: dir })).rejects.toThrow(/is not supported/);
   });
 
-  it("reads a spec whose operations are all that is in it, and no components", () => {
+  it("reads a spec whose operations are all that is in it, and no components", async () => {
     const dir = write({ "api.yaml": `${MINIMAL}paths:\n  /a:\n    get: {operationId: a, responses: {'200': {description: ok}}}\n` });
-    const spec = loadSpec("api.yaml", { cwd: dir });
+    const spec = await loadSpec("api.yaml", { cwd: dir });
     expect(spec.schemas).toEqual([]);
     expect(spec.servers).toEqual([]);
   });
 });
 
 describe("isSpecError", () => {
-  it("recognises a SpecError, and nothing else", () => {
+  it("recognises a SpecError, and nothing else", async () => {
     const error = new SpecError([{ code: AM4414, severity: "error", message: "No operation" }]);
     expect(isSpecError(error)).toBe(true);
     expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError", diagnostics: [] }))).toBe(true);

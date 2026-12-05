@@ -1491,7 +1491,7 @@ AM4401 specs/cafe.yaml Cannot read the OpenAPI spec (ENOENT).
 **Triggered by.**
 
 ```ts
-loadSpec("specs/cafe.yaml"); // the file is not there
+await loadSpec("specs/cafe.yaml"); // the file is not there
 ```
 
 **Fix.** Check the path. A relative path is read from the folder you pass as `cwd`, which is the folder you run from by default.
@@ -1593,6 +1593,8 @@ schema:
 ```
 
 **Fix.** Add the missing definition, or correct the name. Names are case-sensitive.
+
+A `$ref` to a `$anchor` in another file (`./defs.json#thing`) is also reported here, as is a mapping value naming an anchor that file does not declare. References to an anchor in the same file work, and so does a `discriminator.mapping` value that names an anchor in another file; across files, point at the schema with a JSON pointer (`./defs.json#/$defs/thing`).
 
 ### `AM4406` {#am4406}
 
@@ -1772,7 +1774,7 @@ AM4414 No operation "getOrders" in cafe. Did you mean getOrder?
 **Triggered by.**
 
 ```ts
-loadSpec("specs/cafe.yaml").operation("getOrders");
+(await loadSpec("specs/cafe.yaml")).operation("getOrders");
 ```
 
 **Fix.** Use an id the spec has; `spec.ids` lists them.

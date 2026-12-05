@@ -12,25 +12,13 @@ export type Context =
   | "response"
   | "header"
   | "mediaType"
+  | "encoding"
   | "schema"
   | "example"
   | "link"
   | "callback"
   | "securityScheme"
   | "data";
-
-/** The `components` section a `$ref` in a context is hoisted into, or `undefined` if it is inlined. */
-export const SECTION_OF: Partial<Record<Context, string>> = {
-  schema: "schemas",
-  parameter: "parameters",
-  requestBody: "requestBodies",
-  response: "responses",
-  header: "headers",
-  example: "examples",
-  link: "links",
-  callback: "callbacks",
-  securityScheme: "securitySchemes",
-};
 
 const COMPONENT_CONTEXT: Readonly<Record<string, Context>> = {
   schemas: "schema",
@@ -68,14 +56,13 @@ export const SCHEMA_LIST_KEYS = new Set(["allOf", "anyOf", "oneOf", "prefixItems
 export const SCHEMA_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
 
 /** How a `$ref` found while walking is rewritten. */
-export type RefRewrite =
-  | { readonly ref: string }
-  /** The referenced value replaces the object (path items are inlined). */
-  | { readonly inline: JsonValue };
+export interface RefRewrite {
+  readonly ref: string;
+}
 
 export interface WalkHooks {
   /** Called for every `$ref` in a position that can hold one. Return `undefined` to keep it. */
-  readonly ref?: (ref: string, context: Context, path: readonly string[], siblings: boolean) => RefRewrite | undefined;
+  readonly ref?: (ref: string, context: Context, path: readonly string[]) => RefRewrite | undefined;
   /** Called for every Schema Object after its children are done. */
   readonly schema?: (schema: JsonObject, path: readonly string[]) => JsonObject;
 }
@@ -96,17 +83,8 @@ export const rewrite = (
   }
 
   if (typeof value.$ref === "string" && hooks.ref) {
-    const result = hooks.ref(value.$ref, context, path, Object.keys(value).length > 1);
-    if (result !== undefined) {
-      const { $ref: _ignored, ...siblings } = value;
-      if ("inline" in result) {
-        // The inlined value was walked by the hook; only the siblings are left to do.
-        const inlined = result.inline;
-        const walked = rewriteKeys(siblings, context, path, hooks);
-        return isObject(inlined) ? { ...inlined, ...walked } : inlined;
-      }
-      return rewriteKeys({ ...value, $ref: result.ref }, context, path, hooks);
-    }
+    const result = hooks.ref(value.$ref, context, path);
+    if (result !== undefined) return rewriteKeys({ ...value, $ref: result.ref }, context, path, hooks);
   }
   return rewriteKeys(value, context, path, hooks);
 };
@@ -124,48 +102,95 @@ const rewriteKeys = (
   return context === "schema" && hooks.schema ? hooks.schema(out, path) : out;
 };
 
-const mapOf = (
-  value: JsonValue,
-  context: Context,
-  path: readonly string[],
-  hooks: WalkHooks
-): JsonValue => {
-  if (!isObject(value)) {
-    return value;
-  }
-  const out: JsonObject = {};
-  for (const [name, child] of Object.entries(value)) {
-    setOwn(out, name, rewrite(child, context, [...path, name], hooks));
-  }
-  return out;
-};
+/** Where a child sits in its parent: one object, a list of them, or a map from author-chosen names to them. */
+export interface Slot {
+  readonly shape: "one" | "list" | "map";
+  readonly context: Context;
+}
 
-/** Whether a `discriminator.mapping` value is a reference rather than a bare schema name. */
-const isMappingReference = (value: string): boolean =>
-  value.includes("/") || value.includes("#") || /\.(json|ya?ml)$/i.test(value);
+const one = (context: Context): Slot => ({ shape: "one", context });
+const list = (context: Context): Slot => ({ shape: "list", context });
+const map = (context: Context): Slot => ({ shape: "map", context });
 
-/** Mapping values that are references are rewritten like the `$ref`s of the `oneOf` they sit beside. */
-const discriminatorOf = (value: JsonValue, path: readonly string[], hooks: WalkHooks): JsonValue => {
-  if (!isObject(value) || !isObject(value.mapping)) return value;
-  const mapping: JsonObject = {};
-  for (const [name, target] of Object.entries(value.mapping)) {
-    if (typeof target !== "string" || !isMappingReference(target)) {
-      setOwn(mapping, name, target);
-      continue;
+/**
+ * The OpenAPI grammar, described once: what the value under `key` of an object of kind `context` is.
+ * `undefined` means the value is data (an example, a literal in a Link Object, an `x-*` extension) and is
+ * never read as OpenAPI structure. Every traversal below asks this and nothing else.
+ */
+export const slotOf = (context: Context, key: string): Slot | undefined => {
+  switch (context) {
+    case "document":
+      if (key === "paths") return one("paths");
+      if (key === "components") return one("components");
+      if (key === "webhooks") return map("pathItem");
+      return undefined;
+    case "components": {
+      const inner = COMPONENT_CONTEXT[key];
+      return inner ? map(inner) : undefined;
     }
-    const rewritten = rewrite({ $ref: target }, "schema", [...path, "mapping", name], hooks);
-    setOwn(mapping, name, isObject(rewritten) && typeof rewritten.$ref === "string" ? rewritten.$ref : target);
+    // Every key of `paths` and of a callback is a path (or an expression) holding a path item; `x-*` entries are data.
+    case "paths":
+    case "callback":
+      return key.startsWith("x-") ? undefined : one("pathItem");
+    case "pathItem":
+      if (key === "parameters") return list("parameter");
+      return (METHODS as readonly string[]).includes(key) ? one("operation") : undefined;
+    case "operation":
+      if (key === "parameters") return list("parameter");
+      if (key === "requestBody") return one("requestBody");
+      if (key === "responses") return map("response");
+      if (key === "callbacks") return map("callback");
+      return undefined;
+    case "parameter":
+    case "header":
+      if (key === "schema") return one("schema");
+      if (key === "content") return map("mediaType");
+      if (key === "examples") return map("example");
+      return undefined;
+    case "requestBody":
+      return key === "content" ? map("mediaType") : undefined;
+    case "response":
+      if (key === "headers") return map("header");
+      if (key === "content") return map("mediaType");
+      if (key === "links") return map("link");
+      return undefined;
+    case "mediaType":
+      if (key === "schema") return one("schema");
+      if (key === "examples") return map("example");
+      if (key === "encoding") return map("encoding");
+      return undefined;
+    case "encoding":
+      return key === "headers" ? map("header") : undefined;
+    case "schema":
+      if (SCHEMA_VALUE_KEYS.has(key)) return one("schema");
+      if (SCHEMA_LIST_KEYS.has(key)) return list("schema");
+      if (SCHEMA_MAP_KEYS.has(key)) return map("schema");
+      return undefined;
+    default:
+      return undefined;
   }
-  return { ...value, mapping };
 };
 
-const listOf = (
+/** Calls `visit` for every object that is OpenAPI structure, with what it is and where it is. Data is not visited. */
+export const walkDocument = (
   value: JsonValue,
   context: Context,
   path: readonly string[],
-  hooks: WalkHooks
-): JsonValue =>
-  Array.isArray(value) ? value.map((child, index) => rewrite(child, context, [...path, String(index)], hooks)) : value;
+  visit: (node: JsonObject, context: Context, path: readonly string[]) => void
+): void => {
+  if (!isObject(value)) return;
+  visit(value, context, path);
+  for (const [key, child] of Object.entries(value)) {
+    const slot = slotOf(context, key);
+    if (slot === undefined) continue;
+    if (slot.shape === "one") walkDocument(child, slot.context, [...path, key], visit);
+    else if (slot.shape === "list" && Array.isArray(child)) {
+      child.forEach((item, index) => walkDocument(item, slot.context, [...path, key, String(index)], visit));
+    } else if (slot.shape === "map" && isObject(child)) {
+      for (const [name, entry] of Object.entries(child)) walkDocument(entry, slot.context, [...path, key, name], visit);
+    }
+  }
+};
 
 const rewriteChild = (
   key: string,
@@ -174,68 +199,15 @@ const rewriteChild = (
   path: readonly string[],
   hooks: WalkHooks
 ): JsonValue => {
-  switch (context) {
-    case "document":
-      if (key === "paths") return rewrite(child, "paths", path, hooks);
-      if (key === "components") return rewrite(child, "components", path, hooks);
-      if (key === "webhooks") return mapOf(child, "pathItem", path, hooks);
-      return child;
-    case "components": {
-      const inner = COMPONENT_CONTEXT[key];
-      return inner ? mapOf(child, inner, path, hooks) : child;
-    }
-    case "paths":
-      // `x-*` entries hold data, not path items: a `$ref` inside one is never followed.
-      return key.startsWith("x-") ? child : rewrite(child, "pathItem", path, hooks);
-    case "pathItem":
-      if (key === "parameters") return listOf(child, "parameter", path, hooks);
-      if ((METHODS as readonly string[]).includes(key)) return rewrite(child, "operation", path, hooks);
-      return child;
-    case "operation":
-      if (key === "parameters") return listOf(child, "parameter", path, hooks);
-      if (key === "requestBody") return rewrite(child, "requestBody", path, hooks);
-      if (key === "responses") return mapOf(child, "response", path, hooks);
-      if (key === "callbacks") return mapOf(child, "callback", path, hooks);
-      return child;
-    case "callback":
-      return key.startsWith("x-") ? child : rewrite(child, "pathItem", path, hooks);
-    case "parameter":
-    case "header":
-      if (key === "schema") return rewrite(child, "schema", path, hooks);
-      if (key === "content") return mapOf(child, "mediaType", path, hooks);
-      if (key === "examples") return mapOf(child, "example", path, hooks);
-      return child;
-    case "requestBody":
-      return key === "content" ? mapOf(child, "mediaType", path, hooks) : child;
-    case "response":
-      if (key === "headers") return mapOf(child, "header", path, hooks);
-      if (key === "content") return mapOf(child, "mediaType", path, hooks);
-      if (key === "links") return mapOf(child, "link", path, hooks);
-      return child;
-    case "mediaType":
-      if (key === "schema") return rewrite(child, "schema", path, hooks);
-      if (key === "examples") return mapOf(child, "example", path, hooks);
-      if (key === "encoding" && isObject(child)) {
-        const out: JsonObject = {};
-        for (const [name, encoding] of Object.entries(child)) {
-          setOwn(
-            out,
-            name,
-            isObject(encoding) && encoding.headers !== undefined
-              ? { ...encoding, headers: mapOf(encoding.headers, "header", [...path, name, "headers"], hooks) }
-              : encoding
-          );
-        }
-        return out;
-      }
-      return child;
-    case "schema":
-      if (key === "discriminator") return discriminatorOf(child, path, hooks);
-      if (SCHEMA_VALUE_KEYS.has(key)) return rewrite(child, "schema", path, hooks);
-      if (SCHEMA_LIST_KEYS.has(key)) return listOf(child, "schema", path, hooks);
-      if (SCHEMA_MAP_KEYS.has(key)) return mapOf(child, "schema", path, hooks);
-      return child;
-    default:
-      return child;
+  const slot = slotOf(context, key);
+  if (slot === undefined) return child;
+  const at = path; // already ends with `key`
+  if (slot.shape === "one") return rewrite(child, slot.context, at, hooks);
+  if (slot.shape === "list") {
+    return Array.isArray(child) ? child.map((item, index) => rewrite(item, slot.context, [...at, String(index)], hooks)) : child;
   }
+  if (!isObject(child)) return child;
+  const out: JsonObject = {};
+  for (const [name, entry] of Object.entries(child)) setOwn(out, name, rewrite(entry, slot.context, [...at, name], hooks));
+  return out;
 };

@@ -71,7 +71,7 @@ export async function generateOpenapi(options: GenerateOpenapiOptions = {}): Pro
   });
 
   const { runGenerateOpenapi, formatRunDiagnostics } = await loadOpenapiRunner();
-  const result = runGenerateOpenapi({
+  const result = await runGenerateOpenapi({
     root: loaded.root,
     specs: loaded.resolved.openapi?.specs ?? {},
     ...(options.specs && options.specs.length > 0 ? { only: options.specs } : {}),

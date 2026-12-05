@@ -7,6 +7,17 @@ const COMPONENT_PREFIX = "#/components/schemas/";
 /** Keys whose values are data, not schemas: a `$ref` written inside them is not a reference. */
 const DATA_KEYS = new Set(["example", "examples", "enum", "const", "default"]);
 
+/** One pointer segment as it is written in a URI fragment: the pointer escapes, then percent-encoding (`%` itself included). */
+const fragmentSegment = (segment: string): string => {
+  const escaped = escapeSegment(segment);
+  try {
+    return encodeURI(escaped).replace(/#/g, "%23");
+  } catch {
+    // A lone surrogate cannot be encoded; the bytes it would stand for do not exist, so leave it.
+    return escaped.replace(/%/g, "%25").replace(/#/g, "%23");
+  }
+};
+
 /**
  * A JSON Schema that stands alone, for the schema at `pointer` in the document. The schema keeps
  * its shape; every local schema it reaches moves into `$defs`, so the result can be handed to a
@@ -27,11 +38,11 @@ export const standaloneSchema = (document: OpenApiDocument, pointer: string): Js
     if (ref.startsWith(COMPONENT_PREFIX) && segments.length >= 3) {
       const name = segments[2] as string;
       pending.push({ name, at: ["components", "schemas", name] });
-      return `#/$defs/${[name, ...segments.slice(3)].map(escapeSegment).join("/")}`;
+      return `#/$defs/${[name, ...segments.slice(3)].map(fragmentSegment).join("/")}`;
     }
     const name = `ref:${segments.join("/")}`;
     pending.push({ name, at: segments });
-    return `#/$defs/${escapeSegment(name)}`;
+    return `#/$defs/${fragmentSegment(name)}`;
   };
 
   /** A schema: its `$ref`, and the keywords whose values are schemas. Everything else is copied as it is. */
