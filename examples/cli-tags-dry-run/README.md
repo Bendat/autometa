@@ -17,6 +17,8 @@ configs/
   autometa.smoke.config.ts  a second config in its own folder (paths relative to configs/)
   http-ledger/             a project of its own (config, feature, steps): HTTP calls to a local service,
                            recorded by the ledger (integration/http-ledger.test.ts)
+  recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
+                           group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
   autometa.unknown.config.ts carries a key with no close match (experimental)
 sub/features/            a folder that makes `autometa run` from sub/ print the AM1006 warning
@@ -93,6 +95,20 @@ List the failed steps of a run with `jq`:
 ```bash
 jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFinished.testStepResult.exception.message' reports/typo.ndjson
 ```
+
+### Recorded bindings (Vitest and the standalone runtime, `integration/recorded-bindings.test.ts`)
+
+`autometa run` plans the project once and writes the definition each step line is bound to into the
+manifest its workers read. `configs/recorded-bindings` defines "the customer asks for a refund" twice, at the
+root and in the group `returns`; its feature runs the group's own. To show a worker runs the manifest's binding
+and does not match the step again, the playbook hands the workers a copy of the manifest with one binding changed.
+
+| Command | Expected result |
+| --- | --- |
+| `cd configs/recorded-bindings && pnpm autometa run --verbose` | One scenario passes and runs the group's definition (`express refund policy`). The verbose output names the manifest it wrote. |
+| the same, with `AUTOMETA_MANIFEST` naming a copy whose `When` line is bound to the root's definition | Passes, and runs the root's (`standard refund policy`): the worker ran what the manifest records. |
+| `pnpm autometa run --standalone --no-preflight` with the same `AUTOMETA_MANIFEST` | The same result in the standalone runtime. |
+| `AUTOMETA_MANIFEST` naming a copy whose `Then` line is bound to a `Given` of the same sentence | Fails with `AM1018` ("is a Given step, but the step is now written with Then"); neither definition runs. |
 
 ### HTTP exchange ledger (standalone runtime, `integration/http-ledger.test.ts`)
 
