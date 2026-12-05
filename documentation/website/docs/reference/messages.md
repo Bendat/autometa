@@ -256,7 +256,7 @@ await attach(body, mediaType);
 
 **Assertion** (`version` 1): `matcher`, `mode` (`hard`, `soft` or `polled`), `passed`, and optionally `label`, `source` (`file:line`), `expected` (a short text a passing row can read as a sentence), `activityId` (the activity the asserted value came from), `attempts`, `folded` (`{ checked, failed }` when a repeat was folded into one record) and, on a failure only, `failure` (`message`, `expected`, `actual`). A passing record never carries the actual value.
 
-**HTTP exchange** (`version` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`) and `error` (`type`). It holds no header or body value, so it is safe to keep. It names no scenario: the attachment already links to its test step, test case and pickle (`testStepId`, `testCaseStartedId`), and that is the join to use. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http`.
+**HTTP exchange** (`version` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`), `error` (`type`), and `fields` and `fieldsTruncated` (the field shape of a JSON response body: `path:type` entries, never values). It holds no header or body value, so it is safe to keep. It names no scenario: the attachment already links to its test step, test case and pickle (`testStepId`, `testCaseStartedId`), and that is the join to use. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http` (for readers: it accepts unknown fields), and `HTTP_EXCHANGE_STRICT_SCHEMA` refuses them (for the writer's own tests).
 
 ```json
 {
@@ -268,7 +268,8 @@ await attach(body, mediaType);
   "durationMs": 184,
   "attempts": 1,
   "params": { "query": ["dryRun"], "header": ["authorization", "content-type"] },
-  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" }
+  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" },
+  "fields": ["data:object", "data.id:string"]
 }
 ```
 

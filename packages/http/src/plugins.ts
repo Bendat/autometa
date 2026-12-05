@@ -23,6 +23,18 @@ export interface HTTPRequestContext<TOptions = HTTPAdditionalOptions> {
   exchange?: HTTPExchangeInfo;
 }
 
+/**
+ * What a plugin learns when a response's body has been read and parsed: before any `onReceive`
+ * hook and before schema validation, so it sees the body as the server sent it.
+ */
+export interface HTTPParsedContext<TOptions = HTTPAdditionalOptions> {
+  request: HTTPRequest<unknown>;
+  /** `data` is the parsed body (JSON turned into objects). Treat it as read-only. */
+  response: HTTPResponse<unknown>;
+  options: HTTPAdditionalOptions<TOptions>;
+  exchange?: HTTPExchangeInfo;
+}
+
 export interface HTTPResponseContext<
   TResponse = unknown,
   TOptions = HTTPAdditionalOptions
@@ -63,6 +75,12 @@ export interface HTTPSettledContext<TOptions = HTTPAdditionalOptions> {
 export interface HTTPPlugin {
   name?: string;
   onRequest?(context: HTTPRequestContext): Promise<void> | void;
+  /**
+   * Called for each attempt that gets a response, right after its body is parsed and before
+   * `onReceive` hooks and schema validation (also for a 5xx that `throwOnServerError` is about to
+   * throw). Not called for streamed responses. A plugin that throws here fails the attempt.
+   */
+  onParsed?(context: HTTPParsedContext): Promise<void> | void;
   onResponse?(context: HTTPResponseContext): Promise<void> | void;
   onError?(context: HTTPErrorContext): Promise<void> | void;
   /**

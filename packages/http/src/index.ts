@@ -35,6 +35,7 @@ export {
 	type HTTPLogEvent,
 	type HTTPLogSink,
 	type HTTPExchangeInfo,
+	type HTTPParsedContext,
 	type HTTPSettledContext,
 	createLoggingPlugin,
 } from "./plugins";
@@ -93,6 +94,7 @@ export { ledgerPlugin, scenarioExchanges } from "./ledger/ledger";
 export {
 	HTTP_EXCHANGE_MEDIA_TYPE,
 	HTTP_EXCHANGE_SCHEMA,
+	HTTP_EXCHANGE_STRICT_SCHEMA,
 	httpExchangeAttachment,
 	type HttpExchangeMatch,
 	type HttpExchangeRecord,

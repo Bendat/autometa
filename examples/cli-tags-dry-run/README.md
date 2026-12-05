@@ -103,7 +103,7 @@ stream as an `application/vnd.autometa.http-exchange+json` attachment on the ste
 
 | Command | Expected result |
 | --- | --- |
-| `pnpm autometa run --standalone -c configs/http-ledger/autometa.config.ts --format messages:reports/ledger.ndjson` | Two scenarios pass. The stream holds two exchange records: a plain `GET` (`attempts: 1`, `params.query: ["size"]`, `params.header: ["authorization"]`) and one that needed a retry (`attempts: 2`). Each sits on its `When` step and validates against `HTTP_EXCHANGE_SCHEMA`. |
+| `pnpm autometa run --standalone -c configs/http-ledger/autometa.config.ts --format messages:reports/ledger.ndjson` | Two scenarios pass. The stream holds two exchange records: a plain `GET` (`attempts: 1`, `params.query: ["size"]`, `params.header: ["authorization"]`) and one that needed a retry (`attempts: 2`). Each sits on its `When` step and validates against the strict schema. Each also lists the shape of the service's answer (`fields: ["item:string", "price:number"]`). |
 | the same, searching the stream for the header and query values the steps sent | Not found: a record lists names, never values. |
 | `pnpm autometa run --standalone --tags @smoke --format messages:reports/smoke.ndjson` | No exchange records: a project whose clients have no ledger is unchanged. |
 

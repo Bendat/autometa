@@ -1,6 +1,7 @@
-import type { HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
+import type { HTTPParsedContext, HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
 import { attachToCurrent, currentLedgerContext } from "./context";
 import { httpExchangeAttachment, type HttpExchangeRecord } from "./record";
+import { describeShape, type FieldShape } from "./shape";
 
 const SCENARIOS_KEY = Symbol.for("@autometa/http/ledger/scenarios");
 
@@ -40,13 +41,20 @@ export function scenarioExchanges(): readonly HttpExchangeRecord[] {
  */
 export function ledgerPlugin(): HTTPPlugin {
   const started = new WeakMap<object, number>();
+  // The shape of the latest attempt's body, taken when it arrived and kept until the call settles.
+  const shapes = new WeakMap<object, FieldShape>();
 
   return {
     name: "http-ledger",
 
     onRequest({ exchange }: HTTPRequestContext) {
       // Only the first attempt starts a record: the retries belong to the same call.
-      if (!exchange || exchange.attempt !== 1) {
+      if (!exchange) {
+        return;
+      }
+      // A new attempt starts without the body of the one before it.
+      shapes.delete(exchange.key);
+      if (exchange.attempt !== 1) {
         return;
       }
       // Outside a run there is nothing to record into: do nothing, as if the plugin were absent.
@@ -54,6 +62,17 @@ export function ledgerPlugin(): HTTPPlugin {
         return;
       }
       started.set(exchange.key, performance.now());
+    },
+
+    // Before any `onReceive` hook or validator can read, change or strip the body.
+    onParsed({ response, exchange }: HTTPParsedContext) {
+      if (!exchange || !started.has(exchange.key)) {
+        return;
+      }
+      const shape = describeShape(response.data);
+      if (shape) {
+        shapes.set(exchange.key, shape);
+      }
     },
 
     // The call as a whole, once: after the last attempt, with the response that arrived (if one
@@ -65,6 +84,8 @@ export function ledgerPlugin(): HTTPPlugin {
         return;
       }
       started.delete(exchange.key);
+      const shape = response ? shapes.get(exchange.key) : undefined;
+      shapes.delete(exchange.key);
       // The step may have ended while the call was in flight (a promise nobody awaited). Its
       // context is closed then, and a record would belong to a step that is already reported.
       const context = currentLedgerContext();
@@ -89,6 +110,9 @@ export function ledgerPlugin(): HTTPPlugin {
           : {}),
         scenario: context.pickle.id,
         ...(!response && error !== undefined ? { error: { type: errorTypeOf(error) } } : {}),
+        ...(shape
+          ? { fields: shape.fields, ...(shape.truncated > 0 ? { fieldsTruncated: shape.truncated } : {}) }
+          : {}),
       };
       const store = scenarioStore();
       const records = store.get(context.pickle) ?? [];

@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA, type HttpExchangeRecord } from "@autometa/http";
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_STRICT_SCHEMA, type HttpExchangeRecord } from "@autometa/http";
 import { assertValidRecord, recordsOf } from "@autometa/messages/testing";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -60,7 +60,7 @@ describe("the HTTP exchange ledger (standalone run, --format messages)", () => {
     const found = recordsOf<HttpExchangeRecord>(envelopes, HTTP_EXCHANGE_MEDIA_TYPE);
     expect(found).toHaveLength(2);
     for (const { record } of found) {
-      assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+      assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
     }
 
     const [single] = found;
@@ -78,6 +78,8 @@ describe("the HTTP exchange ledger (standalone run, --format messages)", () => {
         text: "I ask the menu service for the espresso price",
       },
       scenario: expect.any(String),
+      // The shape of the service's answer, `{ item, price }`: names and types, no value.
+      fields: ["item:string", "price:number"],
     });
 
     // The attachment sits on that step in the stream, which is where a reader finds it.

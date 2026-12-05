@@ -8,6 +8,7 @@ import { HTTPResponse, HTTPResponseBuilder } from "./http-response";
 import { MetaConfig, MetaConfigBuilder } from "./request-meta.config";
 import type {
   HTTPErrorContext,
+  HTTPParsedContext,
   HTTPPlugin,
   HTTPRequestContext,
   HTTPResponseContext,
@@ -874,6 +875,7 @@ export class HTTP {
         const isStreaming = meta.streamResponse;
         if (!isStreaming) {
           response.data = transformResponse(meta.allowPlainText, response.data);
+          await this.runParsedPlugins({ request, response, options: attemptOptions, exchange });
         }
 
         if (meta.throwOnServerError && response.status >= 500) {
@@ -952,6 +954,14 @@ export class HTTP {
     for (const plugin of this.plugins()) {
       if (plugin.onRequest) {
         await plugin.onRequest(context);
+      }
+    }
+  }
+
+  private async runParsedPlugins(context: HTTPParsedContext) {
+    for (const plugin of this.plugins()) {
+      if (plugin.onParsed) {
+        await plugin.onParsed(context);
       }
     }
   }

@@ -6,7 +6,7 @@ import { assertValidRecord } from "@autometa/messages/testing";
 
 import { HTTP } from "../http";
 import type { HTTPRequest } from "../http-request";
-import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA, type HttpExchangeRecord } from "../ledger/record";
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_STRICT_SCHEMA, type HttpExchangeRecord } from "../ledger/record";
 import { ledgerPlugin, scenarioExchanges } from "../ledger/ledger";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../types";
@@ -87,7 +87,7 @@ function transportOf(replies: Reply[], seen: HTTPRequest<unknown>[] = []): HTTPT
         status: (reply?.status ?? 200) as StatusCode,
         statusText: "",
         headers: { "content-type": "application/json" },
-        data: (reply?.data ?? { ok: true }) as unknown as TResponse,
+        data: (reply && "data" in reply ? reply.data : { ok: true }) as unknown as TResponse,
       };
     },
   };
@@ -119,7 +119,7 @@ describe("the ledger plugin, in a run", () => {
     expect(attached).toHaveLength(1);
     expect(attached[0]?.mediaType).toBe("application/vnd.autometa.http-exchange+json");
     const record = recordsAttached()[0] as HttpExchangeRecord;
-    assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
     expect(record).toEqual({
       v: 1,
       method: "POST",
@@ -130,6 +130,7 @@ describe("the ledger plugin, in a run", () => {
       params: { query: ["dryRun"], header: [] },
       step: { id: "step-1", keyword: "When", text: "I order an espresso" },
       scenario: "pickle-1",
+      fields: ["ok:boolean"],
     });
   });
 
@@ -223,7 +224,7 @@ describe("the ledger plugin, in a run", () => {
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ method: "GET", attempts: 1, error: { type: "HTTPTransportError" } });
     expect(records[0]?.status).toBeUndefined();
-    assertValidRecord(HTTP_EXCHANGE_SCHEMA, records[0]);
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, records[0]);
   });
 
   it("settles a call when a retry callback rejects: the delay, or retryOn", async () => {
@@ -291,7 +292,7 @@ describe("the ledger plugin, in a run", () => {
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ attempts: 2, status: 503 });
     expect(records[0]?.error).toBeUndefined();
-    assertValidRecord(HTTP_EXCHANGE_SCHEMA, records[0]);
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, records[0]);
   });
 
   it("records a call that never got a response with the error's class and no status or message", async () => {
@@ -304,7 +305,7 @@ describe("the ledger plugin, in a run", () => {
     expect(record?.status).toBeUndefined();
     expect(attached[0]?.body).not.toContain("ECONNREFUSED");
     expect(attached[0]?.body).not.toContain("10.0.0.12");
-    assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
   });
 
   it("records a response that failed schema validation with its status", async () => {
@@ -344,7 +345,7 @@ describe("the ledger plugin, in a run", () => {
     const [record] = recordsAttached();
     expect(record).toMatchObject({ method: "POST", status: 204, scenario: "pickle-1" });
     expect(record?.step).toBeUndefined();
-    assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
   });
 
   it("records nothing for a call that finishes after its step has ended", async () => {
@@ -428,6 +429,122 @@ describe("the ledger plugin, in a run", () => {
     await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow();
 
     expect(recordsAttached()).toEqual([expect.objectContaining({ status: 200 })]);
+  });
+});
+
+describe("the response body's field shape", () => {
+  const BODY = {
+    data: { id: "ord-secret-7731", total: 12.5, items: [{ sku: "latte" }, { sku: "mocha", legacyId: 9 }] },
+    byEmail: { "ana@example.test": { seen: true } },
+  };
+
+  it("records paths and types of a JSON body, never a value", async () => {
+    const http = clientOf([{ status: 200, data: BODY }]);
+
+    await inStep(PICKLE, STEP, () => http.route("orders").get());
+
+    const [record] = recordsAttached();
+    expect(record?.fields).toEqual([
+      "byEmail:object",
+      "byEmail.*:object",
+      "byEmail.*.seen:boolean",
+      "data:object",
+      "data.id:string",
+      "data.items:array",
+      "data.items[]:object",
+      "data.items[].legacyId:number",
+      "data.items[].sku:string",
+      "data.total:number",
+    ]);
+    expect(record?.fieldsTruncated).toBeUndefined();
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
+    const text = attached[0]?.body ?? "";
+    for (const value of ["ord-secret", "latte", "mocha", "ana@", "example.test", "12.5"]) {
+      expect(text).not.toContain(value);
+    }
+  });
+
+  it("records what arrived, not what a validator or an onReceive hook made of it", async () => {
+    // A validator that strips unknown fields, and a hook that rewrites the body: both run after.
+    const stripping = { parse: (data: unknown) => ({ id: (data as { data: { id: string } }).data.id }) };
+    const validated = clientOf([{ status: 200, data: BODY }]);
+    const rewritten = clientOf([{ status: 200, data: BODY }]).onReceive("rewrite", (response) => {
+      (response as { data: unknown }).data = { rewritten: true };
+    });
+
+    const response = await inStep(PICKLE, STEP, () => validated.route("orders").schema(stripping, 200).get());
+    await inStep(PICKLE, STEP, () => rewritten.route("orders").get());
+
+    expect(response.data).toEqual({ id: "ord-secret-7731" });
+    const [afterValidator, afterHook] = recordsAttached();
+    expect(afterValidator?.fields).toContain("data.items[].legacyId:number");
+    expect(afterHook?.fields).toContain("data.items[].legacyId:number");
+    expect(afterHook?.fields).not.toContain("rewritten:boolean");
+  });
+
+  it("marks a body the caps cut", async () => {
+    const wide = { rows: Array.from({ length: 6 }, (_, row) => Object.fromEntries(Array.from({ length: 45 }, (_, field) => [`f${String.fromCharCode(97 + row)}${String.fromCharCode(97 + (field % 26))}${String.fromCharCode(97 + Math.floor(field / 26))}`, 1]))) };
+    const http = clientOf([{ status: 200, data: wide }]);
+
+    await inStep(PICKLE, STEP, () => http.route("orders").get());
+
+    const [record] = recordsAttached();
+    expect(record?.fields).toHaveLength(200);
+    // rows, rows[] and 270 distinct names, 72 over the limit.
+    expect(record?.fieldsTruncated).toBe(72);
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
+  });
+
+  it.each([
+    ["an empty body", null],
+    ["plain text", "created"],
+  ])("leaves fields out for %s", async (_name, data) => {
+    const http = HTTP.create({
+      transport: transportOf([{ status: 201, data }]),
+      plugins: [ledgerPlugin()],
+    })
+      .url("https://api.example.test")
+      .sharedOptions({});
+    // Plain text is refused unless the client allows it.
+    const client = http.allowPlainText(true);
+
+    await inStep(PICKLE, STEP, () => client.route("orders").get());
+
+    expect(recordsAttached()[0]).toMatchObject({ status: 201 });
+    expect(recordsAttached()[0]).not.toHaveProperty("fields");
+  });
+
+  it("uses the final attempt's body, and none when the final attempt got no response", async () => {
+    // A plugin after the ledger rejects the first response, and retryOn retries it.
+    const failFirst = () => {
+      let seen = 0;
+      return {
+        onResponse() {
+          seen += 1;
+          if (seen === 1) throw new Error("rejected by a later plugin");
+        },
+      };
+    };
+    const retried = HTTP.create({
+      transport: transportOf([{ status: 200, data: { first: 1 } }, { status: 200, data: { second: "x" } }]),
+      plugins: [ledgerPlugin(), failFirst()],
+    })
+      .url("https://api.example.test")
+      .retry({ attempts: 1, delay: () => 0, retryOn: () => true });
+    const flaky = HTTP.create({
+      transport: transportOf([{ status: 200, data: { first: 1 } }, new Error("reset")]),
+      plugins: [ledgerPlugin(), failFirst()],
+    })
+      .url("https://api.example.test")
+      .retry({ attempts: 1, delay: () => 0, retryOn: () => true });
+
+    await inStep(PICKLE, STEP, () => retried.route("a").get());
+    await inStep(PICKLE, STEP, () => flaky.route("b").get().catch(() => undefined));
+
+    const [afterRetry, afterFailure] = recordsAttached();
+    expect(afterRetry).toMatchObject({ attempts: 2, fields: ["second:string"] });
+    expect(afterFailure).toMatchObject({ attempts: 2, error: { type: "HTTPTransportError" } });
+    expect(afterFailure).not.toHaveProperty("fields");
   });
 });
 

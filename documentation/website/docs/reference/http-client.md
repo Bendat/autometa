@@ -494,7 +494,8 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
     "keyword": "When",
     "text": "I ask the menu service for the espresso price"
   },
-  "scenario": "pickle-a-price-lookup-is-recorded-on-the-step-that-made-it-788f9537b0f3c2a8"
+  "scenario": "pickle-a-price-lookup-is-recorded-on-the-step-that-made-it-788f9537b0f3c2a8",
+  "fields": ["item:string", "price:number"]
 }
 ```
 
@@ -512,9 +513,33 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `params` | The **names** of the query parameters and headers the request carried when it was sent (after `onSend` hooks, with the per-call `headers` option merged in), sorted; header names are lower case. A header a transport adds on its own, such as `content-type` for a JSON body, is not listed. |
 | `step` | The step's `id`, `keyword` (`When`, `And`, without trailing space) and `text`. Absent in a hook. |
 | `scenario` | The scenario run's id (the executor's pickle id). To find the scenario in the stream, follow the attachment's `testStepId`, not this field. |
+| `fields` | The field shape of a JSON response body, as it arrived (see below). Absent when the body is not JSON. |
+| `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
 
-**What a record never holds.** No header value, query value, request body, response body or URL: a record says which headers and parameters were sent, never what they carried, and an error message (which can contain a host name or a credential) is replaced by the error's class. That makes the record safe to keep, merge and upload without redaction. Bodies and headers will appear only in failure output and capture attachments, after redaction.
+**The response's field shape.** `fields` lists the paths in a JSON response body and the JSON type at each, never a value. It is taken when the response arrives, before an `onReceive` hook, your schema or any other code reads it, so it says what the server sent even when your validator strips fields or rejects the body. The validator still decides whether the step passes; coverage later uses `fields` to say *why* a response did not match the spec (a missing `data.total`, an undocumented `data.legacyId`; OpenAPI design 7.7), which a validator's error message cannot say reliably. Comparing with a spec is not part of this release.
+
+```json
+{
+  "data": { "id": "ord_1042", "total": 12.5, "items": [{ "sku": "latte" }, { "sku": "mocha", "legacyId": 9 }] },
+  "byEmail": { "ana@example.test": { "seen": true }, "ben@example.test": { "seen": false } }
+}
+```
+
+becomes
+
+```json
+["byEmail:object", "byEmail.*:object", "byEmail.*.seen:boolean",
+ "data:object", "data.id:string", "data.items:array", "data.items[]:object",
+ "data.items[].legacyId:number", "data.items[].sku:string", "data.total:number"]
+```
+
+- A path is the keys from the root joined with `.`; `[]` stands for the elements of an array. All elements merge into one `[]` path, so a list of 10,000 orders is as small as a list of one, and a path that has two types in a mixed array appears twice. Entries are unique and sorted, a parent before its children.
+- **Keys can be data**, and with no spec attached the ledger cannot tell. An object is recorded as a map, `path.*`, with all its values merged under `*`, when it has more than 50 keys or any key that is not a plain property name: the key does not match `/^[A-Za-z_$][A-Za-z0-9_$-]*$/` (an email, a date, a number, anything with a space or a dot), is longer than 40 characters, contains three digits in a row (`ord_123`), or is a long hex string (a UUID). The rule is deliberately conservative: a real name such as `sha256` is recorded as a map and loses its name, but a key is never written that looks like an email, a UUID or a number. A key that looks like a word (`ana`, `usr_abc`) cannot be told from a property name and is written.
+- Caps: 8 levels deep and 200 paths (the first 200 found). When a cap cuts something, `fieldsTruncated` says how many values were left out.
+- Only a parsed JSON object or array is described. Plain text, an empty body, a stream and a binary body have no `fields`. The request body is not described yet.
+
+**What a record never holds.** No header value, query value, request body, response body value or URL: a record says which headers and parameters were sent, never what they carried, and an error message (which can contain a host name or a credential) is replaced by the error's class. That makes the record safe to keep, merge and upload without redaction. Bodies and headers will appear only in failure output and capture attachments, after redaction.
 
 **Retries are one record.** With `http.retry({ attempts: 2 })`, a call that fails twice and then succeeds is one record with `attempts: 3` and the final `status`:
 
@@ -532,7 +557,8 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
     "keyword": "When",
     "text": "I ask the menu service for the espresso price, retrying once"
   },
-  "scenario": "pickle-a-lookup-that-needed-a-retry-is-one-record-with-two-attempts-e31596348fdbcd35"
+  "scenario": "pickle-a-lookup-that-needed-a-retry-is-one-record-with-two-attempts-e31596348fdbcd35",
+  "fields": ["item:string", "price:number"]
 }
 ```
 
@@ -552,14 +578,15 @@ Then("the menu service was asked once", () => {
 
 This is the base of `ensure.http.last({ method, path })`, which will filter the same list by method, path template, operation id or response slot. Outside a run it returns an empty list.
 
-**Checking the schema in your own tests.** `HTTP_EXCHANGE_SCHEMA` is the record's JSON Schema, and `@autometa/messages/testing` checks records against it (see [Testing a record you own](./messages.md#testing-a-record-you-own)):
+**Checking the schema in your own tests.** There are two JSON Schemas. `HTTP_EXCHANGE_SCHEMA` is for **readers**: it accepts fields it does not know, so records from a newer version still parse (in a zod or Standard Schema reader, use a loose object, never a strict one). `HTTP_EXCHANGE_STRICT_SCHEMA` is the same schema with `additionalProperties: false` on every object; this package's own tests validate with it, so a field the record does not declare (a header value, a URL) fails the test. `@autometa/messages/testing` checks records against either (see [Testing a record you own](./messages.md#testing-a-record-you-own)):
 
 ```ts
-import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA } from "@autometa/http";
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_STRICT_SCHEMA } from "@autometa/http";
 import { assertValidRecord, recordsOf } from "@autometa/messages/testing";
 
+// In a test of what the ledger wrote: strict, so an unexpected field fails.
 for (const { record } of recordsOf(envelopes, HTTP_EXCHANGE_MEDIA_TYPE)) {
-  assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+  assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
 }
 ```
 
@@ -582,7 +609,7 @@ const timer: HTTPPlugin = {
 };
 ```
 
-A plugin that throws from `onSettled` fails the call; it is never mistaken for a failed attempt and retried.
+A plugin that throws from `onSettled` fails the call; it is never mistaken for a failed attempt and retried. `onParsed` fires for each attempt that gets a response, right after the body is parsed and before `onReceive` hooks and schema validation (not for streamed responses); the ledger reads the body shape there.
 
 The `http` fixture of the runner integration will install the ledger for you; until then, add `ledgerPlugin()` to the clients whose calls you want recorded.
 
