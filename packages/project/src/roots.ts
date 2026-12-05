@@ -134,14 +134,22 @@ const planRoots = (config: RootConfig): RootPlan => {
 };
 
 const collectRoots = (plan: RootPlan, matched: readonly (readonly string[])[], features: readonly string[]): RootFiles => {
+  // A file is listed once, at its first place in the load order, but a steps root always lists the
+  // files it matches, even when an earlier root (support, events, an `app` folder that holds the step
+  // folder) matched them first. Which step files a feature's node can see is decided from the steps
+  // list; the adapters, which load events and steps and not support, would otherwise never import a
+  // step file that a support root also matches. A file in two lists is imported once.
   const seen = new Set<string>();
   const lists = { events: [] as string[], support: [] as string[], steps: [] as string[] };
   plan.code.forEach((group, index) => {
     for (const file of matched[index] ?? []) {
-      if (isCodeFile(file) && !seen.has(file)) {
-        seen.add(file);
+      if (!isCodeFile(file)) {
+        continue;
+      }
+      if (group.kind === "steps" ? !lists.steps.includes(file) : !seen.has(file)) {
         lists[group.kind].push(file);
       }
+      seen.add(file);
     }
   });
   return {
@@ -153,8 +161,9 @@ const collectRoots = (plan: RootPlan, matched: readonly (readonly string[])[], f
 /**
  * The files a resolved config's roots match, in the order the CLI loads them: events, then the
  * `parameterTypes`, `support`, `hooks` and `app` roots, then any other root, then `steps`. A file
- * that more than one root matches is listed once, at its first place. Feature files are listed
- * separately.
+ * that more than one root matches is listed once, at its first place, except that the `steps` list
+ * keeps every file the steps root matches, so a step file under an `app` or `support` folder stays a
+ * step file. Feature files are listed separately.
  */
 export const expandRoots = async (config: RootConfig, root: string): Promise<RootFiles> => {
   const plan = planRoots(config);

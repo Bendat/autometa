@@ -82,6 +82,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
 | [`AM1013`](#am1013) | warning | `@autometa/cli` | emitted |
 | [`AM1014`](#am1014) | warning | `@autometa/cli` | emitted |
+| [`AM1015`](#am1015) | error | `@autometa/project` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -150,6 +151,8 @@ These codes predate the registry. They are kept as they are in the RC line. The 
 | [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
 | [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
 | [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
+| [`AUTOMETA_MESSAGES_FEATURE_UNREADABLE`](#autometa_messages_feature_unreadable) | `@autometa/messages` | emitted | `AM3105` (execution) |
+| [`AUTOMETA_MESSAGES_FINISH_FAILED`](#autometa_messages_finish_failed) | `@autometa/messages` | emitted | `AM3106` (execution) |
 | [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
 | [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
 
@@ -279,7 +282,7 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 **Message.**
 
 ```text
-AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
+AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
 ```
 
 **Triggered by.**
@@ -287,7 +290,7 @@ AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/3f9c
 ```bash
 pnpm exec autometa run                      # writes the manifest, starts the runner
 sed -i 's/orders are listed/orders are shown/' src/steps/orders.steps.ts   # change a step expression
-AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json pnpm exec vitest run                        # the feature fails with AM1010; Vitest reports its own exit code
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run                        # the feature fails with AM1010; Vitest reports its own exit code
 ```
 
 **Fix.** Run through `autometa run` again, which writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself from the files on disk. See [Running without the CLI](../architecture/running-without-the-cli.md).
@@ -383,6 +386,30 @@ pnpm exec autometa run     # a feature file has a table whose rows have differen
 ```
 
 **Fix.** Fix the error in the message. To see what the preflight skipped, run [`autometa steps`](./cli.md#autometa-steps). `--no-preflight` skips the preflight entirely.
+
+### `AM1015` {#am1015}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3`.
+
+**Meaning.** A host that loads synchronously called `featureEntrySync` with a `load` function that returned a promise. A synchronous host (Jest's transform output, Playwright in CommonJS mode) cannot wait for the import, and collecting from a promise would register nothing. The error names the file; use `featureEntry` where the host can wait, or pass a loader that returns the module's exports (`require`).
+
+**Emitted by.** `@autometa/project` (`featureEntrySync`, `packages/project/src/runtime/feature-entry.ts`).
+
+**Message.**
+
+```text
+AM1015 error: featureEntrySync: loading "steps/orders.steps.ts" returned a promise. A synchronous host must pass a loader that returns the module's exports (require); use featureEntry where the host can wait.
+```
+
+**Triggered by.**
+
+```ts
+import { featureEntrySync } from "@autometa/project/runtime";
+
+featureEntrySync("features/orders.feature", (file) => import(file)); // import() returns a promise
+```
+
+**Fix.** Pass `require`, or call the asynchronous `featureEntry`.
 
 ### `AM1101` {#am1101}
 
@@ -1805,6 +1832,42 @@ registerTestListener({
 **Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
 
 **Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
+
+### `AUTOMETA_MESSAGES_FEATURE_UNREADABLE` {#autometa_messages_feature_unreadable}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`; the CLI prints it after `AM3104`). **Planned AM code:** `AM3105`.
+
+**Meaning.** The Messages writer could not read a feature file, so it could not parse it. The scenarios of that file are still written, each with a pickle built from the run's events, but without the `source` and `gherkinDocument` messages. The run continues.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/mapper.ts`, `FEATURE_UNREADABLE_WARNING_CODE`). The package exports the constant, so a caller can recognise the warning without matching its wording.
+
+**Message.**
+
+```text
+AUTOMETA_MESSAGES_FEATURE_UNREADABLE: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
+```
+
+**Triggered by.** A `readSource` callback that returns `undefined` for a feature file: the file was deleted or moved during the run, or the path is outside what the callback can read.
+
+**Fix.** Check that the feature file exists at the path in the message and is readable. Re-run to get the source and Gherkin document in the stream.
+
+### `AUTOMETA_MESSAGES_FINISH_FAILED` {#autometa_messages_finish_failed}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`, or a Node warning when none is given; the CLI prints it after `AM3104`). **Planned AM code:** `AM3106`.
+
+**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink. The run is not affected, and the sink is still closed. The file may be missing its last messages. The message names the file when the sink writes one.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/formatter.ts`, `FINISH_FAILED_WARNING_CODE`). The package exports the constant.
+
+**Message.**
+
+```text
+AUTOMETA_MESSAGES_FINISH_FAILED: Could not write the end of the Messages stream "reports/run.ndjson": ENOSPC: no space left on device. The file may be missing its last messages.
+```
+
+**Triggered by.** A full disk, a revoked permission or a removed folder while the last messages are written or the file is closed.
+
+**Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
 
 ### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
 

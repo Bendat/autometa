@@ -31,6 +31,7 @@ export {
   type RecordSchema,
 } from "./schemas.js";
 export {
+  FEATURE_UNREADABLE_WARNING_CODE,
   MessagesMapper,
   parseSourceReference,
   type DefinitionCatalogue,
@@ -53,6 +54,7 @@ export {
 export { REDACTION_MASK, createLiteralRedactor, type Redactor } from "./redact.js";
 export { toDuration, toTimestamp } from "./timestamps.js";
 export {
+  FINISH_FAILED_WARNING_CODE,
   startMessagesFormatter,
   type MessagesFormatter,
   type MessagesFormatterOptions,

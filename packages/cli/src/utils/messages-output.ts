@@ -134,10 +134,12 @@ function projectLocation(
   if (source?.file === undefined) {
     return {};
   }
-  const uri = toProjectPath(source.file);
+  // Look at one separator at a time, whatever the platform wrote (`..\\..\\dist\\index.cjs`).
+  const uri = toProjectPath(source.file).split("\\").join("/");
   // A definition recorded inside a dependency (for example Autometa's own bundle) says nothing
-  // about the project's code, so it is left out rather than pointing at the wrong file.
-  if (uri === ".." || uri.startsWith("../")) {
+  // about the project's code, so it is left out rather than pointing at the wrong file. A path
+  // that is still absolute (another drive on Windows) is outside the project too.
+  if (uri === ".." || uri.startsWith("../") || uri.startsWith("/") || /^[A-Za-z]:/u.test(uri)) {
     return {};
   }
   return { uri, ...(source.line !== undefined ? { line: source.line } : {}) };
