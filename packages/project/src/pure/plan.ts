@@ -1,3 +1,5 @@
+import type { ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
+
 import {
   AM2101,
   AM2102,
@@ -156,8 +158,14 @@ const rankOf = (node: NodeModel | undefined): number => {
   return node.kind === "group" ? 100 : 200 + node.id.split("/").length - 1;
 };
 
+/**
+ * Whether a step as written can run a definition. An `And`, `But` or `*` step (`Step` here) tries every
+ * definition; a `Given`, `When` or `Then` step only one registered with that same keyword. A
+ * definition the model calls `Step` was registered with `And` or `But`, which a run never offers to a
+ * `Given`, `When` or `Then` step (the test builder compares the keywords exactly).
+ */
 const keywordFits = (use: ScenarioStep["keyword"], definition: StepDef["keyword"]): boolean =>
-  use === "Step" || definition === "Step" || use === definition;
+  use === "Step" || use === definition;
 
 /**
  * Binds every step of every selected scenario to a definition, or says why it cannot be, and checks
@@ -208,25 +216,80 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return live.environments.find((entry) => entry.kind === "group" && entry.group === group)?.environment;
   };
 
-  const compilers = new Map<unknown, ReturnType<typeof createExpressionCompiler>>();
-  const compiled = new Map<StepId, CompiledExpression>();
-  const compile = (step: StepDef): CompiledExpression => {
-    const known = compiled.get(step.id);
-    if (known) {
-      return known;
+  /**
+   * The order in which the environment a feature on `node` runs in holds its definitions, from the live
+   * table. `undefined` when there is no live table, or the environment lists no definition the table can
+   * name, so a plan built from a partial table still has the folder stand-in to fall back on.
+   */
+  const orderCache = new Map<unknown, ReadonlyMap<StepId, number> | undefined>();
+  const environmentOrder = (node: NodeId): ReadonlyMap<StepId, number> | undefined => {
+    const environment = environmentFor(node);
+    if (!live || !environment) {
+      return undefined;
     }
-    const registry = registryFrom(environmentFor(step.node)?.getPlan().parameterRegistry);
+    if (orderCache.has(environment)) {
+      return orderCache.get(environment);
+    }
+    const order = new Map<StepId, number>();
+    for (const object of environment.getPlan().stepsById?.values() ?? []) {
+      const id = live.idOf.get(object);
+      if (id !== undefined && !order.has(id)) {
+        order.set(id, order.size);
+      }
+    }
+    const result = order.size > 0 ? order : undefined;
+    orderCache.set(environment, result);
+    return result;
+  };
+
+  // `getPlan()` on a derived group environment rebuilds its inherited plan on every call, so the registry
+  // is read once per environment for the whole plan, not once per candidate match.
+  const registries = new Map<PlanLiveEnvironment | undefined, ParameterTypeRegistry | undefined>();
+  const registryOf = (node: NodeId): ParameterTypeRegistry | undefined => {
+    const environment = environmentFor(node);
+    if (registries.has(environment)) {
+      return registries.get(environment);
+    }
+    const registry = registryFrom(environment?.getPlan().parameterRegistry);
+    registries.set(environment, registry);
+    return registry;
+  };
+
+  const compilers = new Map<ParameterTypeRegistry | undefined, ReturnType<typeof createExpressionCompiler>>();
+  const compiledBy = new Map<ParameterTypeRegistry | undefined, Map<StepId, CompiledExpression>>();
+  const compileWith = (step: StepDef, registry: ParameterTypeRegistry | undefined): CompiledExpression => {
+    let known = compiledBy.get(registry);
+    if (!known) {
+      known = new Map();
+      compiledBy.set(registry, known);
+    }
+    const cached = known.get(step.id);
+    if (cached) {
+      return cached;
+    }
     let compiler = compilers.get(registry);
     if (!compiler) {
       compiler = createExpressionCompiler(registry);
       compilers.set(registry, compiler);
     }
     const result = compiler(step.expression);
-    compiled.set(step.id, result);
+    known.set(step.id, result);
     return result;
   };
+  /** The definition against the parameter types of the environment it was registered on. */
+  const compile = (step: StepDef): CompiledExpression => compileWith(step, registryOf(step.node));
+  /**
+   * The definition as a feature on `featureNode` runs it: against that feature's own environment, whose
+   * parameter types are independent of the environment that registered the definition (a group's are not
+   * its parent's), so `{drinkSize}` in an inherited expression resolves where the group defines it. An
+   * environment that exposes no registry falls back to the definition's own.
+   */
+  const compileFor = (step: StepDef, featureNode: NodeId): CompiledExpression =>
+    compileWith(step, registryOf(featureNode) ?? registryOf(step.node));
 
   const allSteps = Object.values(model.steps);
+  /** Registration order: `model.steps` is built in the order the definitions registered. */
+  const position = new Map<StepId, number>(allSteps.map((step, index) => [step.id, index] as const));
   const visibleCache = new Map<NodeId, { readonly list: readonly StepDef[]; readonly ids: ReadonlySet<StepId> }>();
   const visibleFor = (id: NodeId): { readonly list: readonly StepDef[]; readonly ids: ReadonlySet<StepId> } => {
     let entry = visibleCache.get(id);
@@ -248,15 +311,45 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       return cached;
     }
     const visible = visibleFor(node);
-    const matching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compile(step).matches(text);
+    const matching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compileFor(step, node).matches(text);
+    // A definition the feature cannot see is judged by the registry it was registered with: the feature's
+    // own environment does not run it, so its parameter types say nothing about whether it is defined.
+    const hiddenMatching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compile(step).matches(text);
     const found = visible.list.filter(matching);
 
     let result: Resolution;
     if (found.length === 0) {
-      const hidden = allSteps.filter((step) => !visible.ids.has(step.id) && matching(step));
+      const hidden = allSteps.filter((step) => !visible.ids.has(step.id) && hiddenMatching(step));
       result = hidden.length > 0 ? { status: "out-of-scope", candidates: hidden.map((step) => step.id) } : { status: "undefined" };
+    } else if (model.scoping === "global") {
+      // Under `global` scoping nothing is ranked by specificity: a run offers the feature's own
+      // environment's definitions in the order that environment holds them (its own before the ones it
+      // inherits) and takes the first that matches. With a live table that order is read from the
+      // environment itself. Without one, the top-level folder stands in for the environment and
+      // registration order for the order inside it, which is how a project with a root and group
+      // environments is laid out. A definition outside the environment is tried after its own.
+      const held = environmentOrder(node);
+      const environmentOf = (id: NodeId): unknown => environmentFor(id) ?? id.split("/")[0];
+      const featureEnvironment = environmentOf(node);
+      const rank = (step: StepDef): readonly [number, number] => {
+        if (held) {
+          const index = held.get(step.id);
+          return index !== undefined ? [0, index] : [1, position.get(step.id) ?? 0];
+        }
+        return [environmentOf(step.node) === featureEnvironment ? 0 : 1, position.get(step.id) ?? 0];
+      };
+      const ordered = found
+        .map((step) => ({ step, key: rank(step) }))
+        .sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1])
+        .map((entry) => entry.step);
+      const [winner] = ordered as [StepDef, ...StepDef[]];
+      const tied = ordered.filter((step) => step.node === winner.node);
+      result =
+        tied.length > 1
+          ? { status: "ambiguous", candidates: tied.map((step) => step.id) }
+          : { status: "bound", step: winner.id, shadows: ordered.slice(1).map((step) => step.id) };
     } else {
-      // Prefer a definition on the feature's own node or above it; under `global` scoping the rest are visible too.
+      // Scoped: a definition on the feature's own node or above it wins over one that is only visible.
       const chain = chainOf(node);
       const near = found.filter((step) => chain.has(step.node));
       const pool = (near.length > 0 ? near : found)
@@ -277,8 +370,13 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return result;
   };
 
-  // What one step of a scenario on `node` binds to. Pure of side effects: the caller counts and reports.
-  const bindUse = (node: NodeId, use: ScenarioStep): PlanStep => {
+  // What one step of a scenario on `node` binds to, and every definition any of its example rows refers
+  // to. The displayed status is the worst result of the rows, but usage is the union of all of them: an
+  // outline whose `small` row binds and whose `large` row is undefined still runs the `small` definition.
+  const bindUse = (
+    node: NodeId,
+    use: ScenarioStep
+  ): { readonly step: PlanStep; readonly uses: readonly StepId[]; readonly blocked: readonly StepId[] } => {
     const base = {
       keyword: use.written,
       text: use.text,
@@ -286,11 +384,24 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       ...(use.background ? { background: true as const } : {}),
     };
     if (!definitions) {
-      return { ...base, status: "unchecked" };
+      return { step: { ...base, status: "unchecked" }, uses: [], blocked: [] };
     }
 
     const texts = use.expansions && use.expansions.length > 0 ? use.expansions : [use.text];
     const results = texts.map((text) => ({ text, resolution: resolveText(node, use.keyword, text) }));
+    const uses = new Set<StepId>();
+    const blocked = new Set<StepId>();
+    for (const { resolution } of results) {
+      if (resolution.status === "bound") {
+        uses.add(resolution.step);
+      } else if (resolution.status === "ambiguous") {
+        resolution.candidates.forEach((id) => uses.add(id));
+      } else if (resolution.status === "out-of-scope") {
+        resolution.candidates.forEach((id) => blocked.add(id));
+      }
+    }
+    const refs = { uses: Array.from(uses), blocked: Array.from(blocked) };
+
     const failing = results
       .filter((entry) => entry.resolution.status !== "bound")
       .sort((a, b) => STATUS_ORDER[a.resolution.status] - STATUS_ORDER[b.resolution.status])[0];
@@ -298,27 +409,29 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     if (failing) {
       const resolution = failing.resolution as Exclude<Resolution, { status: "bound" }>;
       return {
-        ...base,
-        status: resolution.status,
-        ...("candidates" in resolution ? { candidates: resolution.candidates } : {}),
-        ...(failing.text !== use.text ? { example: failing.text } : {}),
+        step: {
+          ...base,
+          status: resolution.status,
+          ...("candidates" in resolution ? { candidates: resolution.candidates } : {}),
+          ...(failing.text !== use.text ? { example: failing.text } : {}),
+        },
+        ...refs,
       };
     }
     const bound = results.map((entry) => entry.resolution as Extract<Resolution, { status: "bound" }>);
     const ids = Array.from(new Set(bound.map((entry) => entry.step)));
     const shadows = Array.from(new Set(bound.flatMap((entry) => entry.shadows)));
     return {
-      ...base,
-      status: "bound",
-      step: ids[0] as StepId,
-      ...(ids.length > 1 ? { steps: ids } : {}),
-      ...(shadows.length > 0 ? { shadows } : {}),
+      step: {
+        ...base,
+        status: "bound",
+        step: ids[0] as StepId,
+        ...(ids.length > 1 ? { steps: ids } : {}),
+        ...(shadows.length > 0 ? { shadows } : {}),
+      },
+      ...refs,
     };
   };
-
-  // The definitions a step refers to: the one it binds, or every candidate of an ambiguous or out-of-scope step.
-  const referencedBy = (step: PlanStep): readonly StepId[] =>
-    step.status === "bound" ? (step.steps ?? [step.step as StepId]) : (step.candidates ?? []);
 
   // --- Bind every step of every selected scenario.
   const scenarios: PlanScenario[] = [];
@@ -342,19 +455,26 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       if (!feature.selected || !scenario.selected) {
         if (definitions) {
           for (const use of scenario.steps ?? []) {
-            for (const id of referencedBy(bindUse(feature.node, use))) {
-              referenced.add(id);
-            }
+            const bound = bindUse(feature.node, use);
+            [...bound.uses, ...bound.blocked].forEach((id) => referenced.add(id));
           }
         }
         continue;
       }
+      // Usage counts the scenarios that run a definition, once each, however many of its steps and
+      // example rows refer to it; a Background step counts in every scenario it precedes.
+      const scenarioUses = new Set<StepId>();
+      const scenarioBlocked = new Set<StepId>();
       const steps: PlanStep[] = (scenario.steps ?? []).map((use) => {
-        const step = bindUse(feature.node, use);
-        // Usage counts each scenario that runs a step; a Background step counts in every scenario it precedes.
-        for (const id of referencedBy(step)) {
+        const bound = bindUse(feature.node, use);
+        const { step } = bound;
+        for (const id of bound.uses) {
           referenced.add(id);
-          count(id, step.status === "out-of-scope" ? "blocked" : "uses");
+          scenarioUses.add(id);
+        }
+        for (const id of bound.blocked) {
+          referenced.add(id);
+          scenarioBlocked.add(id);
         }
 
         // One finding per step in the file, however many scenarios a Background step runs in.
@@ -367,6 +487,8 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
         }
         return step;
       });
+      scenarioUses.forEach((id) => count(id, "uses"));
+      scenarioBlocked.forEach((id) => count(id, "blocked"));
       scenarios.push({
         uri: feature.uri,
         scenario: scenario.id,
@@ -430,7 +552,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     );
   }
   if (definitions && !live) {
-    const approximate = allSteps.filter((step) => compiled.get(step.id)?.approximate === true);
+    const approximate = allSteps.filter((step) => compile(step).approximate);
     if (approximate.length > 0) {
       limits.push(
         `No live table was given, so ${approximate.length} expression${approximate.length === 1 ? " uses" : "s use"} a parameter type this plan does not know (${approximate.map((step) => expressionText(step)).join(", ")}). ` +
@@ -546,15 +668,18 @@ const stepFinding = (
 
 /**
  * AM2105: a step file whose folder implies one node, but whose steps are registered on another
- * node's environment. Needs the live table, and only matters under `stepScoping: scoped`, where the
- * environment decides which steps a worker loads.
+ * node's environment. Needs the live table, and only matters under `stepScoping: scoped` with more than
+ * one environment, where the environment decides which steps a worker loads.
  */
 const registrationFindings = (
   model: ProjectModel,
   live: PlanLive | undefined,
   nodes: ReadonlyMap<NodeId, NodeModel>
 ): ProjectDiagnostic[] => {
-  if (!live || model.scoping !== "scoped" || nodes.size < 2) {
+  // A project that exports a single environment runs every feature in it, whatever its node: the
+  // runtime's `selectEnvironment` uses the sole environment and filters its definitions by file scope,
+  // so a group's step file registered on it is found. There is no wrong environment to be on.
+  if (!live || model.scoping !== "scoped" || nodes.size < 2 || live.allEnvironments.length === 1) {
     return [];
   }
   const found: ProjectDiagnostic[] = [];

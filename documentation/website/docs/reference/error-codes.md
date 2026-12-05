@@ -764,7 +764,7 @@ When the admin repairs the contract
 
 **Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs.
+**Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs. A definition registered with `And` or `But` is not a tie for a `Given`, `When` or `Then` step, which only a definition of that same keyword can run.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
@@ -824,7 +824,7 @@ Move the definition up to the parent group or the root, or export it from there.
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it).
+**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it), and only when the project exports more than one steps environment. A project that exports a single environment runs every feature in it and finds a group's step file there, so there is no wrong environment to be on.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
