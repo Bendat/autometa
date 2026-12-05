@@ -1,5 +1,6 @@
-import { isObject, type JsonObject, type JsonValue, type OpenApiDocument } from "../json";
-import { escapeSegment, getAt, parsePointer } from "../pointer";
+import { isObject, setOwn, type JsonObject, type JsonValue, type OpenApiDocument } from "../json";
+import { SCHEMA_LIST_KEYS, SCHEMA_MAP_KEYS, SCHEMA_VALUE_KEYS } from "../load/walk";
+import { escapeSegment, getAt, parsePointer, type Segments } from "../pointer";
 
 const COMPONENT_PREFIX = "#/components/schemas/";
 
@@ -8,25 +9,57 @@ const DATA_KEYS = new Set(["example", "examples", "enum", "const", "default"]);
 
 /**
  * A JSON Schema that stands alone, for the schema at `pointer` in the document. The schema keeps
- * its shape; every `#/components/schemas/X` it reaches moves into `$defs`, so the result can be
- * handed to a tool that has never seen the spec. Draft 2020-12, which is what OpenAPI 3.1 uses.
+ * its shape; every local schema it reaches moves into `$defs`, so the result can be handed to a
+ * tool that has never seen the spec. A component keeps its name (`#/components/schemas/X` is
+ * `#/$defs/X`, and a pointer below it keeps its tail); a schema anywhere else in the document
+ * (`#/components/parameters/Limit/schema`) is named `ref:` plus its pointer. Draft 2020-12, which
+ * is what OpenAPI 3.1 uses.
  */
 export const standaloneSchema = (document: OpenApiDocument, pointer: string): JsonObject => {
   const defs: JsonObject = {};
-  const pending: string[] = [];
+  /** Def name to where the schema is in the document. */
+  const pending: Array<{ readonly name: string; readonly at: Segments }> = [];
 
-  const rewrite = (value: JsonValue): JsonValue => {
-    if (Array.isArray(value)) return value.map(rewrite);
+  /** The `$defs` reference for a local `$ref`, collecting what it reaches. `undefined` for any other kind. */
+  const relocate = (ref: string): string | undefined => {
+    if (!ref.startsWith("#/")) return undefined;
+    const segments = parsePointer(ref);
+    if (ref.startsWith(COMPONENT_PREFIX) && segments.length >= 3) {
+      const name = segments[2] as string;
+      pending.push({ name, at: ["components", "schemas", name] });
+      return `#/$defs/${[name, ...segments.slice(3)].map(escapeSegment).join("/")}`;
+    }
+    const name = `ref:${segments.join("/")}`;
+    pending.push({ name, at: segments });
+    return `#/$defs/${escapeSegment(name)}`;
+  };
+
+  /** A schema: its `$ref`, and the keywords whose values are schemas. Everything else is copied as it is. */
+  const rewriteSchema = (value: JsonValue): JsonValue => {
     if (!isObject(value)) return value;
     const copy: JsonObject = {};
     for (const [key, item] of Object.entries(value)) {
-      if (key === "$ref" && typeof item === "string" && item.startsWith(COMPONENT_PREFIX)) {
-        const name = parsePointer(item)[2] as string;
-        pending.push(name);
-        copy[key] = `#/$defs/${escapeSegment(name)}`;
-      } else {
-        copy[key] = DATA_KEYS.has(key) ? item : rewrite(item);
+      let next: JsonValue = item;
+      if (key === "$ref" && typeof item === "string") {
+        next = relocate(item) ?? item;
+      } else if (DATA_KEYS.has(key)) {
+        next = item;
+      } else if (SCHEMA_VALUE_KEYS.has(key)) {
+        next = rewriteSchema(item);
+      } else if (SCHEMA_LIST_KEYS.has(key) && Array.isArray(item)) {
+        next = item.map(rewriteSchema);
+      } else if (SCHEMA_MAP_KEYS.has(key) && isObject(item)) {
+        const map: JsonObject = {};
+        for (const [name, entry] of Object.entries(item)) setOwn(map, name, rewriteSchema(entry));
+        next = map;
+      } else if (key === "discriminator" && isObject(item) && isObject(item.mapping)) {
+        const mapping: JsonObject = {};
+        for (const [name, target] of Object.entries(item.mapping)) {
+          setOwn(mapping, name, (typeof target === "string" ? relocate(target) : undefined) ?? target);
+        }
+        next = { ...item, mapping };
       }
+      setOwn(copy, key, next);
     }
     return copy;
   };
@@ -34,23 +67,23 @@ export const standaloneSchema = (document: OpenApiDocument, pointer: string): Js
   const asSchema = (value: JsonValue | undefined): JsonObject => {
     if (value === undefined || value === true) return {};
     if (value === false) return { not: {} };
-    return rewrite(value) as JsonObject;
+    return rewriteSchema(value) as JsonObject;
   };
 
   const segments = parsePointer(pointer);
   let root: JsonObject;
   if (pointer.startsWith(COMPONENT_PREFIX) && segments.length === 3) {
-    const name = segments[2] as string;
-    pending.push(name);
-    root = { $ref: `#/$defs/${escapeSegment(name)}` };
+    root = { $ref: relocate(pointer) as string };
   } else {
     root = asSchema(getAt(document, segments));
   }
 
-  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-    const key = escapeSegment(name);
-    if (key in defs) continue;
-    defs[key] = asSchema(getAt(document, ["components", "schemas", name]));
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const key = entry.name;
+    // An own-property check: `constructor` and `toString` are names a component may have.
+    if (Object.prototype.hasOwnProperty.call(defs, key)) continue;
+    setOwn(defs, key, {});
+    setOwn(defs, key, asSchema(getAt(document, entry.at)));
   }
 
   return {

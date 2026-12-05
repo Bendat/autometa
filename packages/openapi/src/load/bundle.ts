@@ -1,7 +1,7 @@
 import { basename, dirname, extname, resolve } from "node:path";
 
 import { AM4405, AM4406, type SpecDiagnostic } from "../errors";
-import { isObject, type JsonObject, type JsonValue } from "../json";
+import { isObject, setOwn, type JsonObject, type JsonValue } from "../json";
 import { escapeSegment, getAt, parsePointer, toRef, type Segments } from "../pointer";
 
 import { readSource, type SourceFile } from "./source";
@@ -33,6 +33,27 @@ const splitRef = (ref: string): { readonly file: string; readonly fragment: stri
 };
 
 const MAX_INLINE_DEPTH = 32;
+
+/** `#thing` names a schema by its `$anchor`; `#/a/b` and `#` are JSON pointers. */
+const isAnchor = (fragment: string): boolean => fragment.length > 1 && fragment.startsWith("#") && fragment[1] !== "/";
+
+/** The place in `data` of the schema with this `$anchor`, depth first, or `undefined`. */
+const findAnchor = (data: JsonValue, anchor: string, path: Segments = []): Segments | undefined => {
+  if (Array.isArray(data)) {
+    for (let index = 0; index < data.length; index += 1) {
+      const found = findAnchor(data[index] as JsonValue, anchor, [...path, String(index)]);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isObject(data)) return undefined;
+  if (data.$anchor === anchor && typeof data.$anchor === "string") return path;
+  for (const [key, child] of Object.entries(data)) {
+    const found = findAnchor(child, anchor, [...path, key]);
+    if (found) return found;
+  }
+  return undefined;
+};
 
 /**
  * Reads the spec at `rootPath` and bundles the local files it references into one document.
@@ -106,7 +127,7 @@ export const bundle = (rootPath: string): Bundle => {
   };
 
   const hooks: WalkHooks = {
-    ref: (ref, context: Context, path) => {
+    ref: (ref, context: Context, path, siblings) => {
       if (REMOTE.test(ref)) {
         report(
           AM4406,
@@ -131,12 +152,14 @@ export const bundle = (rootPath: string): Bundle => {
 
       if (targetFile === root) {
         // The root's own structure is kept, so its pointers stay valid in the bundle.
-        const final = fragment === "" ? "#" : fragment;
+        // An anchor reference becomes the pointer of the schema it names, which every reader of the bundle can follow.
+        const anchored = isAnchor(fragment) ? findAnchor(root.data, fragment.slice(1)) : undefined;
+        const final = anchored ? toRef(anchored) : fragment === "" ? "#" : fragment;
         kept.push({ ref: final, path });
         return final === ref ? undefined : { ref: final };
       }
 
-      const target = parsePointer(fragment);
+      const target = isAnchor(fragment) ? (findAnchor(targetFile.data, fragment.slice(1)) ?? parsePointer(fragment)) : parsePointer(fragment);
       const section = SECTION_OF[context];
       if (context !== "pathItem" && section === undefined) {
         return undefined;
@@ -173,7 +196,9 @@ export const bundle = (rootPath: string): Bundle => {
 
       // `components.schemas.Order: { $ref: ./order.yaml }` names the file's content: the schema
       // becomes `Order` itself, not an alias of a second copy under the file's name.
-      const isAlias = path.length === 3 && path[0] === "components" && path[1] === section;
+      // An alias that adds constraints of its own is not the file's content: it is hoisted like any
+      // other reference, so a later plain `$ref` to the file does not inherit those constraints.
+      const isAlias = !siblings && path.length === 3 && path[0] === "components" && path[1] === section;
       if (known === undefined && isAlias) {
         hoisted.set(key, path[2] as string);
         origins.set(originKey(path), { file: targetFile, segments: target });
@@ -193,12 +218,12 @@ export const bundle = (rootPath: string): Bundle => {
       const name = nameFor(section as string, targetFile, target);
       hoisted.set(key, name);
       const bucket = (added[section as string] ??= {});
-      bucket[name] = null; // Reserve the name and the order before descending, so cycles terminate.
+      setOwn(bucket, name, null); // Reserve the name and the order before descending, so cycles terminate.
       const home = ["components", section as string, name];
       origins.set(originKey(home), { file: targetFile, segments: target });
       const previous = current;
       current = targetFile;
-      bucket[name] = rewrite(value, context, home, hooks);
+      setOwn(bucket, name, rewrite(value, context, home, hooks));
       current = previous;
       const final = toRef(home);
       kept.push({ ref: final, path });
@@ -213,7 +238,7 @@ export const bundle = (rootPath: string): Bundle => {
   const rewritten = rewrite(walkOrder, "document", [], hooks);
   const document: JsonObject = {};
   for (const key of Object.keys(data)) {
-    document[key] = (rewritten as JsonObject)[key] as JsonValue;
+    setOwn(document, key, (rewritten as JsonObject)[key] as JsonValue);
   }
 
   if (Object.keys(added).length > 0) {
@@ -226,7 +251,8 @@ export const bundle = (rootPath: string): Bundle => {
   }
 
   for (const { ref, path } of kept) {
-    if (getAt(document, parsePointer(ref)) === undefined) {
+    const resolved = isAnchor(ref) ? findAnchor(document, ref.slice(1)) !== undefined : getAt(document, parsePointer(ref)) !== undefined;
+    if (!resolved) {
       report(AM4405, `Cannot resolve "$ref: ${ref}": nothing is there.`, path);
     }
   }

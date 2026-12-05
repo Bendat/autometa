@@ -37,7 +37,7 @@ Reads `source` and every local file it refers to, and returns a [spec handle](#t
 ### What loading does
 
 1. **Reads** the file. JSON is read as YAML, which accepts it. A syntax error is `AM4402` with the line.
-2. **Bundles** the files it refers to into one document. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference is inlined. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are not followed (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
+2. **Bundles** the files it refers to into one document. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference is inlined. A mapping value in `discriminator.mapping` that is a reference (`./types.json#/Cat`) moves with the `oneOf` entries it names. A `$anchor` reference (`#thing`) is found by its anchor, in this file or the referenced one. `x-*` entries of `paths` are data: a `$ref` inside one is never followed. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are not followed (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
 3. **Checks** the document against the OpenAPI Initiative's JSON Schema for its version, and checks references, `operationId`s and path parameters. Every problem is collected, with its file and line.
 4. **Upgrades** the document to OpenAPI 3.1 ([the rules](#how-30-becomes-31)). A 3.1 document is copied unchanged.
 5. **Reads the model**: operations, parameters, request bodies, responses and component schemas.
@@ -96,7 +96,7 @@ interface SpecOperation {
 }
 ```
 
-- **Parameters** are the path item's and the operation's together. An operation's own parameter replaces a path-level one with the same name and location. A `$ref` parameter is resolved. Each has `name`, `in` (`path`, `query`, `header` or `cookie`), `required` (always true for a path parameter), `deprecated`, `description` and `schema`.
+- **Parameters** are the path item's and the operation's together. An operation's own parameter replaces a path-level one with the same name and location. A `$ref` parameter is resolved, and a `description` beside the `$ref` (OpenAPI 3.1) replaces the target's for that operation; the same holds for request bodies and responses. Each has `name`, `in` (`path`, `query`, `header` or `cookie`), `required` (always true for a path parameter), `deprecated`, `description` and `schema`.
 - **Request body and responses** carry their `content`, one entry per media type, each with the schema it declares. A `$ref` body or response is resolved. Response `status` is `"200"`, a lower-case class (`"4xx"`) or `"default"`.
 - **A schema** is `{ schema, pointer }`: the schema as written, with its `$ref`s, and where it lives. A schema that is only a `$ref` points at its target (`#/components/schemas/Order`); an inline schema points at the place it is written (`#/paths/~1orders/post/requestBody/content/application~1json/schema`).
 - **`location`** is the file, line and column of the operation, in whichever file it was written, when the spec was read from a file.
@@ -130,7 +130,7 @@ if (result.issues) {
 
 - **Issues** are plain: `expected integer, got string`, `missing required property "currency"`, `must be one of: "placed", "preparing"`, `unexpected property "extra"`. `path` runs from the value down to the problem, with numbers for array indexes (`["lines", 0, "quantity"]`). Each issue also carries the Ajv `keyword` and the `schemaPath` of the rule that failed.
 - **A `oneOf` or `anyOf`** that nothing matches gives one issue, `does not match any of the allowed shapes`, not one per alternative.
-- **`["~standard"].jsonSchema.input(...)` and `.output(...)`** give the schema as a standalone JSON Schema: every `#/components/schemas/X` it reaches moves into `$defs`, and `$schema` is draft 2020-12. Only `target: "draft-2020-12"` is supported; any other target throws [`AM4413`](./error-codes.md#am4413).
+- **`["~standard"].jsonSchema.input(...)` and `.output(...)`** give the schema as a standalone JSON Schema: every local schema it reaches moves into `$defs` (`#/components/schemas/X` becomes `#/$defs/X`, keeping any pointer below it, and a schema elsewhere in the document, such as a parameter's, is named `ref:` plus its pointer), and `$schema` is draft 2020-12. Only `target: "draft-2020-12"` is supported; any other target throws [`AM4413`](./error-codes.md#am4413).
 - **Compiling** happens on the first check, once per schema and spec, so importing a spec costs nothing until a value is checked.
 
 ## Generating code
@@ -182,10 +182,11 @@ Every file starts with `// @generated by autometa from specs/cafe.yaml (sha256 7
 | `additionalProperties` a schema, with no properties | `Record<string, T>` |
 | `additionalProperties: true` beside properties | adds `[key: string]: unknown` |
 | `items` | `T[]` |
-| `prefixItems` | a tuple (`[string, string]`), with `...T[]` when `items` is a schema |
+| `prefixItems` | a tuple: `minItems` says how many positions are required, the rest are optional (`[string, number?]`); `items` types what follows, and no `items` leaves it open (`...unknown[]`); `items: false` or a `maxItems` that is reached ends it |
 | `oneOf`, `anyOf` | a union |
 | `allOf` | an intersection |
 | `$ref` to a component | that component's type name |
+| `$ref` with constraints beside it (OpenAPI 3.1) | the type name intersected with the type the siblings describe (`Base & { tag: string }`); `description` and other annotations change nothing |
 | a schema with no `type` and nothing else | `unknown` (`false` is `never`) |
 
 Descriptions become comments, and `deprecated: true` becomes `@deprecated`. `readOnly`, `writeOnly`, `format`, string and number limits and `patternProperties` do not change a type; the schemas in `schemas.ts` still check them. A request body or response with several media types is typed by its JSON one, or the first that has a schema.
