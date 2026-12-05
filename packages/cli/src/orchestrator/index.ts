@@ -1,6 +1,6 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { isAbsolute, join, resolve } from "node:path";
-import { existsSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, statSync } from "node:fs";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { expandFilePatterns } from "../utils/glob";
@@ -390,6 +390,31 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
 }
 
 /**
+ * What Playwright is given for one command-line argument. Playwright reads its filters as regular
+ * expressions matched against the whole file path, so `features/case+1.feature` would not match itself.
+ * An argument that names an existing file is passed as an anchored, escaped path: a path separator, the
+ * file's path from the working folder with every regular-expression character escaped, then the end of
+ * the path. Anything else (a folder, a pattern the user meant as a filter) passes unchanged.
+ */
+export function playwrightFilter(argument: string, cwd: string): string {
+  const absolute = resolve(cwd, argument);
+  let isFile = false;
+  try {
+    isFile = statSync(absolute).isFile();
+  } catch {
+    isFile = false;
+  }
+  if (!isFile) {
+    return argument;
+  }
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const segments = relative(cwd, absolute).split(sep).filter((segment) => segment.length > 0);
+  // `..` segments cannot be matched as a suffix of an absolute path; use the folder-free tail.
+  const tail = segments.filter((segment) => segment !== "..");
+  return `[\\\\/]${tail.map(escape).join("[\\\\/]")}$`;
+}
+
+/**
  * Spawns Playwright with the autometa loader.
  * 
  * Playwright requires Node.js module hooks to transform .feature files.
@@ -403,7 +428,7 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
   // Add pattern filters if provided (Playwright uses grep or file patterns)
   if (patterns.length > 0) {
     // Playwright accepts file patterns directly after 'test'
-    args.push(...patterns);
+    args.push(...patterns.map((pattern) => playwrightFilter(pattern, cwd)));
   }
 
   // Watch mode - Playwright uses --ui for interactive mode
