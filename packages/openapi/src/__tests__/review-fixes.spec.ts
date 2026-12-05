@@ -316,3 +316,34 @@ components:
     expect(result.issues?.filter((issue) => issue.message === "does not match any of the allowed shapes")).toHaveLength(2);
   });
 });
+
+describe("review follow-ups", () => {
+  it("parenthesizes compound tuple entries before making them optional", async () => {
+    const { TypeEmitter } = await import("../generate/typescript");
+    const emitter = new TypeEmitter({ document: {}, componentNames: new Map() });
+    const text = emitter.typeOf({ type: "array", prefixItems: [{ type: ["string", "number"] }], items: false });
+    expect(text).toBe("[(string | number)?]");
+    const ts = (await import("typescript")).default;
+    const source = `const ok: ${text} = [1]; const empty: ${text} = [];`;
+    const result = ts.transpileModule(source, { reportDiagnostics: true, compilerOptions: { strict: true } });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("rewrites a root $anchor reference to its pointer, for the emitter and the standalone schema", async () => {
+    const spec = load(`openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {}
+components:
+  schemas:
+    Thing: {$anchor: thing, type: string}
+    Other: {$ref: '#thing'}
+`);
+    expect((spec.document.components as Loose).schemas.Other.$ref).toBe("#/components/schemas/Thing");
+    const { TypeEmitter } = await import("../generate/typescript");
+    const emitter = new TypeEmitter({ document: spec.document, componentNames: new Map() });
+    expect(emitter.typeOf((spec.document.components as Loose).schemas.Other)).toBe("string");
+    const standalone = standaloneSchema(spec.document, "#/components/schemas/Other") as Loose;
+    expect(standalone.$defs.Thing).toMatchObject({ type: "string" });
+    expect(JSON.stringify(standalone)).not.toContain('"#thing"');
+  });
+});

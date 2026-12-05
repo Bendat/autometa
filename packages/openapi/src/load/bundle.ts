@@ -152,7 +152,9 @@ export const bundle = (rootPath: string): Bundle => {
 
       if (targetFile === root) {
         // The root's own structure is kept, so its pointers stay valid in the bundle.
-        const final = fragment === "" ? "#" : fragment;
+        // An anchor reference becomes the pointer of the schema it names, which every reader of the bundle can follow.
+        const anchored = isAnchor(fragment) ? findAnchor(root.data, fragment.slice(1)) : undefined;
+        const final = anchored ? toRef(anchored) : fragment === "" ? "#" : fragment;
         kept.push({ ref: final, path });
         return final === ref ? undefined : { ref: final };
       }

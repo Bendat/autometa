@@ -182,7 +182,7 @@ export class TypeEmitter {
       const minItems = typeof schema.minItems === "number" ? schema.minItems : 0;
       const maxItems = typeof schema.maxItems === "number" ? schema.maxItems : undefined;
       const positions = maxItems === undefined ? schema.prefixItems : schema.prefixItems.slice(0, maxItems);
-      const fixed = positions.map((entry, index) => `${item(entry).text}${index < minItems ? "" : "?"}`);
+      const fixed = positions.map((entry, index) => `${index < minItems ? item(entry).text : `${wrap(item(entry), Binding.Atom)}?`}`);
       const closed = schema.items === false || (maxItems !== undefined && maxItems <= schema.prefixItems.length);
       const rest = closed ? [] : [`...${wrap(schema.items === undefined ? atom("unknown") : item(schema.items), Binding.Atom)}[]`];
       return atom(`[${[...fixed, ...rest].join(", ")}]`);
