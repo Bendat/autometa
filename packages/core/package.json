@@ -139,6 +139,9 @@
     }
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "dependencies": {
     "@autometa/assertions": "workspace:*",
     "@autometa/http": "workspace:*",

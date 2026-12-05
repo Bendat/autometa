@@ -67,7 +67,7 @@ pnpm autometa run
 
 ## Requirements
 
-- Node.js 18.19+ or 20.6+ (for module customization hooks)
+- Node.js 22.19+ (module customization hooks)
 - Playwright 1.40+
 - TypeScript (recommended)
 

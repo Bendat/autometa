@@ -120,6 +120,28 @@ describe("buildCatalogue", () => {
   });
 });
 
+describe("buildCatalogue on Windows paths", () => {
+  const environment = (step: unknown) =>
+    ({ getPlan: () => ({ stepsById: new Map([["s1", step]]), hooksById: new Map() }) }) as never;
+
+  it.each([
+    ["backslashes", "..\\..\\packages\\scopes\\dist\\index.cjs"],
+    ["a mix of separators", "..\\shared/steps.ts"],
+    ["another drive", "D:/shared/steps.ts"],
+    ["an absolute path", "/shared/steps.ts"],
+  ])("leaves out a source outside the project written with %s", (_name, file) => {
+    const step = { id: "s1", expression: "x", source: { file, line: 1 } };
+    expect(buildCatalogue([environment(step)], (value) => value).steps).toEqual([{ id: "s1", expression: "x" }]);
+  });
+
+  it("keeps a project source written with backslashes, as forward slashes", () => {
+    const step = { id: "s1", expression: "x", source: { file: "src\\steps\\orders.ts", line: 4 } };
+    expect(buildCatalogue([environment(step)], (value) => value).steps).toEqual([
+      { id: "s1", expression: "x", uri: "src/steps/orders.ts", line: 4 },
+    ]);
+  });
+});
+
 describe("startMessagesOutput", () => {
   let dir: string | undefined;
   afterEach(() => {

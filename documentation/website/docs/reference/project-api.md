@@ -335,9 +335,11 @@ A step in `scenarios[].steps` is `{ keyword, text, line, background?, status, ..
 
 The rules are the ones a run uses, so a plan that binds a step is a run that finds it.
 
-- **Keywords.** `And`, `But`, `*` and a keyword that is not English match a definition of any keyword. `Given`, `When` and `Then` match a definition of that keyword, or a `Step` definition.
-- **Scope.** Only the definitions the feature's node sees (`node.visible.steps`) are candidates; a match elsewhere in the project is `out-of-scope`, not `undefined`. When several visible definitions match, the most specific node wins (module over group over root) and the others are recorded as `shadows`, which is how a group overrides a root step on purpose. Two matches on the same node are ambiguous. Under `stepScoping: "global"` every definition is visible, but one on the feature's own node or above it still wins over one on a node elsewhere.
-- **Outlines.** A step such as `Given a <size> coffee` is matched once per distinct example text (`Given a small coffee`, `Given a large coffee`), up to 25 texts per step. `example` on the result says which text failed.
+- **Keywords.** `And`, `But`, `*` and a keyword that is not English try every definition. `Given`, `When` and `Then` match only a definition registered with that same keyword: a definition registered with `And` or `But` (the model calls its keyword `Step`) runs an `And`, `But` or `*` step and never a `Given`, `When` or `Then`, exactly as the test builder compares them. So `Given("a thing", ...)` and `And("a thing", ...)` together are not ambiguous for `Given a thing`, but they are for `And a thing`.
+- **Scope.** Only the definitions the feature's node sees (`node.visible.steps`) are candidates; a match elsewhere in the project is `out-of-scope`, not `undefined`. Under `stepScoping: "scoped"`, when several visible definitions match, the most specific node wins (module over group over root) and the others are recorded as `shadows`, which is how a group overrides a root step on purpose. Two matches on the same node are ambiguous.
+- **Global scoping.** Under `stepScoping: "global"` nothing is ranked by specificity. A run offers the definitions of the feature's own steps environment in the order that environment holds them (its own before the ones it inherits from its parent) and takes the first that matches, so the plan does the same. With the live table the order is read from the environment itself, so a module's override wins over the group definition it inherits even when the group's file registered first. Without the live table the top-level folder stands in for the environment and registration order for the order inside it. A definition outside the environment is only tried after its own.
+- **Parameter types.** With the live table, an expression is compiled against the parameter types of the environment the feature runs in, not the one that registered the definition, so a root expression using `{drinkSize}` matches in a group whose environment defines that type. A definition the feature cannot see is judged by its own environment's types, so a step that only another group's definition matches is `out-of-scope` (AM2103), not `undefined`.
+- **Outlines.** A step such as `Given a <size> coffee` is matched once per distinct example text (`Given a small coffee`, `Given a large coffee`), up to 25 texts per step. `example` on the result says which text failed. The step shows its worst row, but usage is the union of every row: a definition one row runs is not `unused` because another row is undefined, and a definition is counted once per scenario however many steps and rows refer to it.
 - **Background.** A Background step is part of every scenario that runs it, so it is bound and counted in each, and reported once in `diagnostics`.
 - **Expressions.** A Cucumber expression that does not compile is compared as plain text, which is what a run does ([AM2106](./error-codes.md#am2106)).
 
@@ -572,6 +574,10 @@ export function buildHttpFixture(baseUrl: string) {
   // ...
 }
 ```
+
+The HTTP client of `@autometa/http` is the first caller: sending a request during an introspection load throws AM1108, so a step file that calls a service at its top level fails with the file named instead of reaching the service. `autometa steps` and the `run` preflight both load in this mode.
+
+An async call that a file starts and does not await (`void http.poll(...)`) rejects after the import has returned. The loader holds `unhandledRejection` for each import and for the tick after it, attributes what it collects to that file (a guard refusal is the file's AM1108, any other rejection its AM1109), and gives the previous listeners back, so no entry point has to be special-cased.
 
 The guard reads one flag on `globalThis` (`Symbol.for("autometa.introspection")`), so every copy of the package in a process agrees, and a package that cannot depend on `@autometa/project` can read the same flag.
 

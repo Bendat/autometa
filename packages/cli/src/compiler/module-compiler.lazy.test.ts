@@ -1,9 +1,10 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { importUrl } from "../loaders/import-url";
 
 import { compileModules } from "./module-compiler";
 
@@ -30,7 +31,7 @@ describe("compileModules with lazy: true", () => {
 
   const compile = async (files: string[], format: "cjs" | "esm"): Promise<Loaders> => {
     const result = await compileModules(files, { cwd: dir, cacheDir: join(dir, ".cache"), lazy: true, builder: { format } });
-    const bundle = (await import(pathToFileURL(result.bundlePath).href)) as { loaders?: Loaders; default?: Loaders };
+    const bundle = (await import(importUrl(result.bundlePath))) as { loaders?: Loaders; default?: Loaders };
     return (bundle.loaders ?? bundle.default) as Loaders;
   };
 

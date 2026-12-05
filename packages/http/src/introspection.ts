@@ -1,0 +1,43 @@
+/**
+ * Autometa loads a project's step files in introspection mode to learn which steps they define
+ * (`autometa steps`, the `autometa run` preflight). An import must not call a service, so the HTTP
+ * client refuses to send while one is running.
+ *
+ * `@autometa/project` owns the contract: while it loads, it sets one flag on `globalThis` under
+ * `Symbol.for("autometa.introspection")`, and an API that needs a running scenario refuses (AM1108) when
+ * it sees the flag. This package cannot depend on `@autometa/project`, so it reads the flag the way the
+ * contract allows, and throws an error with the same code and message shape as `guardIntrospection`.
+ */
+const INTROSPECTION_KEY: symbol = Symbol.for("autometa.introspection");
+
+interface IntrospectionState {
+  readonly onGuard: (operation: string, hint: string | undefined, error: Error) => void;
+}
+
+/** What is thrown when a request is sent during introspection. It carries `code: "AM1108"`. */
+export class IntrospectionRefusal extends Error {
+  readonly code = "AM1108";
+  readonly operation: string;
+  readonly hint: string | undefined;
+
+  constructor(operation: string, hint?: string) {
+    super(
+      `${operation} needs a running scenario, and Autometa is only loading the project to learn which steps it defines.` +
+        (hint ? ` ${hint}` : " Call it from a hook or a step.")
+    );
+    this.name = "IntrospectionGuardError";
+    this.operation = operation;
+    this.hint = hint;
+  }
+}
+
+/** Throws AM1108 while a project is loading in introspection mode, and does nothing otherwise. */
+export const refuseDuringIntrospection = (operation: string, hint?: string): void => {
+  const state = (globalThis as unknown as Record<symbol, IntrospectionState | undefined>)[INTROSPECTION_KEY];
+  if (!state) {
+    return;
+  }
+  const error = new IntrospectionRefusal(operation, hint);
+  state.onGuard(operation, hint, error);
+  throw error;
+};

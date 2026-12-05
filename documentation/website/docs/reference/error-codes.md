@@ -152,6 +152,8 @@ These codes predate the registry. They are kept as they are in the RC line. The 
 | [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
 | [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
 | [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
+| [`AUTOMETA_MESSAGES_FEATURE_UNREADABLE`](#autometa_messages_feature_unreadable) | `@autometa/messages` | emitted | `AM3105` (execution) |
+| [`AUTOMETA_MESSAGES_FINISH_FAILED`](#autometa_messages_finish_failed) | `@autometa/messages` | emitted | `AM3106` (execution) |
 | [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
 | [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
 
@@ -570,7 +572,7 @@ setInterval(() => refreshToken(), 60_000);   // still running when the import se
 
 **Meaning.** A project file called an Autometa API that needs a running scenario (reading a fixture, building a client, running a hook) while Autometa was only importing the project. Unlike the detectors ([AM1101](#am1101) to [AM1105](#am1105)), which are warnings in the preflight until 1.0, this is an error everywhere from the start: the call went through an Autometa API, so there is no doubt about it. The API calls `guardIntrospection(operation, hint)` from `@autometa/project/runtime`, which throws this error only while a project is being introspected and does nothing otherwise.
 
-**Emitted by.** `@autometa/project` (`guardIntrospection` in `packages/project/src/introspect-guard.ts`; the loader records it). No Autometa API calls the guard yet: the env module and the fixtures that will are not built, so the code is reserved for them and exercised by tests.
+**Emitted by.** `@autometa/project` (`guardIntrospection` in `packages/project/src/introspect-guard.ts`; the loader records it), through [`autometa steps`](./cli.md#autometa-steps) and the preflight. One Autometa API calls the guard so far: the HTTP client of `@autometa/http` refuses to send a request while a project is being imported (`packages/http/src/introspection.ts`, which reads the same flag because that package cannot depend on `@autometa/project`). The env module and the fixtures that will call it are not built yet.
 
 **Message.**
 
@@ -580,7 +582,13 @@ AM1108  An Autometa API that needs a running scenario was called while Autometa 
     steps/auth.steps.ts:6  Building the http fixture
 ```
 
-**Triggered by.** A step file that calls, at its top level, an API that uses `guardIntrospection`.
+**Triggered by.** A step file that calls, at its top level, an API that uses `guardIntrospection`, such as sending an HTTP request:
+
+```ts title="src/steps/seed.steps.ts"
+import { HTTP } from "@autometa/http";
+
+void HTTP.create().url("https://api.example.test").get();   // AM1108: Sending an HTTP GET request ...
+```
 
 **Fix.** Call it from a hook or a step.
 
@@ -588,7 +596,7 @@ AM1108  An Autometa API that needs a running scenario was called while Autometa 
 
 **Status:** emitted. **Severity:** error (a warning for a file no selected feature can see). **Exit code:** 3.
 
-**Meaning.** A step, support or event file threw, or failed to compile, while it was being imported. Two places raise it. The [preflight](./cli.md#the-preflight) of `autometa run` imports every file the project lists and reports each one that threw, after going through all of them, before any service starts; it stops the run with exit code 3. A file that no selected feature can see (`stepScoping: scoped`, a group the run does not use) cannot affect the run, so it is reported as a warning there. The standalone runtime raises it too, when it imports the files a feature's node can see: all the files are bundled first, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. A native runner (Vitest, Jest, Playwright) loads the files itself, after the preflight.
+**Meaning.** A step, support or event file threw, or failed to compile, while it was being imported. Three places raise it. [`autometa steps`](./cli.md#autometa-steps) imports every file the project lists, reports each one that threw (the file and what it threw) and exits `3`. The [preflight](./cli.md#the-preflight) of `autometa run` imports every file the project lists and reports each one that threw, after going through all of them, before any service starts; it stops the run with exit code 3. A file that no selected feature can see (`stepScoping: scoped`, a group the run does not use) cannot affect the run, so it is reported as a warning there. The standalone runtime raises it too, when it imports the files a feature's node can see: all the files are bundled first, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. A native runner (Vitest, Jest, Playwright) loads the files itself, after the preflight.
 
 **Emitted by.** `@autometa/project` (`importIntrospected`, the preflight) and `@autometa/cli` (`packages/cli/src/runtime/step-load-error.ts`, `StepLoadError`, the standalone runtime).
 
@@ -621,7 +629,7 @@ pnpm exec autometa run     # a step file throws at import time
 echo $?   # 3
 ```
 
-**Fix.** Fix the error the stack shows. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
+**Fix.** Fix the error the stack shows. If it is "Cannot find module" for something the runner resolves (a Vite alias, a path mapped only by the runner), import it by a relative path or a package name Node resolves: step files are imported by Autometa with jiti, not through the runner, so the AM1109 detail says so. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
 
 ### `AM1201` {#am1201}
 
@@ -788,7 +796,7 @@ When the admin repairs the contract
 
 **Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs.
+**Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs. A definition registered with `And` or `But` is not a tie for a `Given`, `When` or `Then` step, which only a definition of that same keyword can run.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
@@ -848,7 +856,7 @@ Move the definition up to the parent group or the root, or export it from there.
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it).
+**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it), and only when the project exports more than one steps environment. A project that exports a single environment runs every feature in it and finds a group's step file there, so there is no wrong environment to be on.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
@@ -1854,6 +1862,42 @@ registerTestListener({
 **Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
 
 **Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
+
+### `AUTOMETA_MESSAGES_FEATURE_UNREADABLE` {#autometa_messages_feature_unreadable}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`; the CLI prints it after `AM3104`). **Planned AM code:** `AM3105`.
+
+**Meaning.** The Messages writer could not read a feature file, so it could not parse it. The scenarios of that file are still written, each with a pickle built from the run's events, but without the `source` and `gherkinDocument` messages. The run continues.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/mapper.ts`, `FEATURE_UNREADABLE_WARNING_CODE`). The package exports the constant, so a caller can recognise the warning without matching its wording.
+
+**Message.**
+
+```text
+AUTOMETA_MESSAGES_FEATURE_UNREADABLE: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
+```
+
+**Triggered by.** A `readSource` callback that returns `undefined` for a feature file: the file was deleted or moved during the run, or the path is outside what the callback can read.
+
+**Fix.** Check that the feature file exists at the path in the message and is readable. Re-run to get the source and Gherkin document in the stream.
+
+### `AUTOMETA_MESSAGES_FINISH_FAILED` {#autometa_messages_finish_failed}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`, or a Node warning when none is given; the CLI prints it after `AM3104`). **Planned AM code:** `AM3106`.
+
+**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink. The run is not affected, and the sink is still closed. The file may be missing its last messages. The message names the file when the sink writes one.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/formatter.ts`, `FINISH_FAILED_WARNING_CODE`). The package exports the constant.
+
+**Message.**
+
+```text
+AUTOMETA_MESSAGES_FINISH_FAILED: Could not write the end of the Messages stream "reports/run.ndjson": ENOSPC: no space left on device. The file may be missing its last messages.
+```
+
+**Triggered by.** A full disk, a revoked permission or a removed folder while the last messages are written or the file is closed.
+
+**Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
 
 ### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
 

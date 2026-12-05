@@ -6,7 +6,6 @@
  */
 import { promises as fs } from "node:fs";
 import { relative, resolve as resolvePath } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
@@ -24,6 +23,7 @@ import {
 import type { ScopePlan, ScopeNode } from "@autometa/scopes";
 
 import { compileModules } from "../compiler/module-compiler";
+import { importUrl } from "../loaders/import-url";
 import { expandFilePatterns } from "../utils/glob";
 import { StepLoadError } from "./step-load-error";
 import type { RegisterFeaturesOptions, RegisteredFeatures } from "./standalone-features";
@@ -226,7 +226,7 @@ export async function registerFeaturesLegacy(options: RegisterFeaturesOptions): 
     const compileResult = await compileModules(modulePlan.orderedFiles, compileOptions);
 
     if (modulePlan.orderedFiles.length > 0) {
-      const imported = await import(pathToFileURL(compileResult.bundlePath).href);
+      const imported = await import(importUrl(compileResult.bundlePath));
       const loaded = collectStepsEnvironments(imported);
       if (loaded.length > 0) {
         stepsEnvironments = loaded;

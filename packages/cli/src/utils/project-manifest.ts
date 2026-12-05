@@ -87,16 +87,21 @@ export const selectionPaths = async (options: {
       paths.push(toProjectPath(options.projectRoot, resolvePath(options.cwd, pattern)));
     }
   }
-  if (globs.length > 0) {
-    // fast-glob wants forward slashes, so give it absolute patterns written that way (Windows).
-    const absolute = globs.map((glob) => {
-      const full = resolvePath(options.cwd, glob);
-      return sep === "\\" ? full.split("\\").join("/") : full;
-    });
-    for (const file of await expandFilePatterns(absolute, options.cwd)) {
-      if (file.toLowerCase().endsWith(".feature")) {
-        paths.push(toProjectPath(options.projectRoot, file));
-      }
+  for (const glob of globs) {
+    // fast-glob wants forward slashes, so give it an absolute pattern written that way (Windows).
+    const full = resolvePath(options.cwd, glob);
+    const absolute = sep === "\\" ? full.split("\\").join("/") : full;
+    const matched = (await expandFilePatterns([absolute], options.cwd)).filter((file) =>
+      file.toLowerCase().endsWith(".feature")
+    );
+    if (matched.length === 0) {
+      // A glob that matches nothing selects nothing. Dropping it would leave no path at all, which the
+      // model reads as "no restriction" and so as the whole project. Keep the pattern as a path no
+      // feature is under, so the selection stays empty (AM1205 says so).
+      paths.push(toProjectPath(options.projectRoot, full));
+    }
+    for (const file of matched) {
+      paths.push(toProjectPath(options.projectRoot, file));
     }
   }
   return Array.from(new Set(paths));
