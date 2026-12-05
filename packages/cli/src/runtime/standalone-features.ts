@@ -3,7 +3,13 @@ import { relative, resolve } from "node:path";
 import type { Config, ExecutorConfig } from "@autometa/config";
 import { CucumberRunner } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
-import { getProject, featureEntry, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
+import {
+  getProject,
+  featureEntry,
+  type FeatureEntry,
+  type ProjectHandle,
+  type ProjectModel,
+} from "@autometa/project/runtime";
 
 import { compileModules } from "../compiler/module-compiler";
 import { importUrl } from "../loaders/import-url";
@@ -36,6 +42,12 @@ export interface RegisterFeaturesOptions {
   readonly runtime: ReturnType<typeof createCliRuntime>["runtime"];
   readonly hookLogger: ReturnType<typeof createCliRuntime>["hookLogger"];
   readonly dryRun?: boolean;
+  /**
+   * The model the run's preflight resolved, with every definition and the plan's recorded bindings. The
+   * project is taken from it as it is, so nothing is resolved twice and each step runs the definition
+   * the plan bound it to. Without it the project is resolved here, as it was before the preflight.
+   */
+  readonly model?: ProjectModel | undefined;
 }
 
 export interface RegisteredFeatures {
@@ -48,6 +60,12 @@ export interface RegisteredFeatures {
    */
   readonly ids?: ReadonlyMap<object, string>;
 }
+
+/** The model as a static one: no definitions to check against, and so no recorded bindings. */
+const withoutDefinitions = (model: ProjectModel): ProjectModel => {
+  const { bindings: _bindings, ...rest } = model;
+  return { ...rest, definitions: false };
+};
 
 /** `AUTOMETA_STANDALONE_LEGACY=1` (or `true`, `yes`, `on`) selects the earlier loading and scoping code. */
 export const standaloneLegacyRequested = (env: NodeJS.ProcessEnv = process.env): boolean =>
@@ -145,6 +163,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     profile: options.environment,
     groups: options.groups,
     modules: options.modules,
+    model: options.model,
   });
   // The support roots load too, as they always have in this runtime (the adapters skip them).
   const { events = [], support = [], steps = [] } = resolved.model.files ?? {};
@@ -159,9 +178,11 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   // cannot (a custom cache folder, a different source map setting), every step would report the
   // bundle as its file and a current manifest would read as stale: the check is skipped, and the file
   // lists, profile and scope rules are still the manifest's.
+  // The recorded bindings go with it: they name definitions by the same ids, which the bundle's file
+  // names would change, so each step is matched here as it was.
   const project: ProjectHandle =
     resolved.model.definitions === true && !mapsToSource
-      ? { ...resolved, model: { ...resolved.model, definitions: false } }
+      ? { ...resolved, model: withoutDefinitions(resolved.model) }
       : resolved;
 
   const load = (file: string): unknown => {

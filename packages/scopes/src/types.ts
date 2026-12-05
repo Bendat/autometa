@@ -227,6 +227,26 @@ export interface NormalizedHookOptions {
   readonly data?: Record<string, unknown>;
 }
 
+/**
+ * The definition a feature's step is bound to, recorded by the plan that ran before the worker did.
+ * `step` is the definition's id, or `null` when the plan found none (undefined, or out of scope), so the
+ * step is reported undefined as it always was. `rows` is for an outline step whose example rows bind
+ * differently: the id (or `null`) by the step's text with the placeholders filled in.
+ */
+export type RecordedStepBinding =
+  | { readonly step: string | null }
+  | { readonly rows: { readonly [text: string]: string | null } };
+
+/**
+ * What the plan recorded for one feature (project-model 4.5): the binding of each step, by the line it
+ * is written on. A worker that is given these executes them and never matches a step again.
+ */
+export interface RecordedBindings {
+  /** Where they came from, named in the errors a worker raises (the manifest's path). */
+  readonly source?: string;
+  readonly lines: { readonly [line: number]: RecordedStepBinding | undefined };
+}
+
 export interface ScopeNode<World> {
   readonly id: string;
   readonly kind: ScopeKind;
@@ -243,6 +263,8 @@ export interface ScopeNode<World> {
   readonly steps: StepDefinition<World>[];
   readonly hooks: HookDefinition<World>[];
   readonly children: ScopeNode<World>[];
+  /** On a feature scope: the bindings the plan recorded for its steps. Absent when the worker matches for itself. */
+  readonly bindings?: RecordedBindings;
 }
 
 export interface ScopePlan<World> {

@@ -10,6 +10,7 @@ import type {
   NormalizedStepOptions,
   ExecutionMode,
   ParameterRegistryLike,
+  RecordedBindings,
 } from "@autometa/scopes";
 import type {
   SimpleFeature,
@@ -58,6 +59,7 @@ import {
   isScenario,
   isScenarioOutline,
 } from "./utils";
+import { RecordedBindingError } from "../recorded-bindings";
 import { findChildScope } from "./scope-resolution";
 import { scoreStepAgainstExpression } from "./step-similarity";
 
@@ -511,6 +513,11 @@ export class TestPlanBuilder<World> {
     gherkinSteps: readonly SimpleStep[],
     context: StepResolutionContext
   ): StepDefinition<World>[] {
+    const recorded = this.featureScope.bindings;
+    if (recorded) {
+      return this.executeRecordedBindings(recorded, summary, gherkinSteps, context);
+    }
+
     if (summary.steps.length === 0) {
       if (gherkinSteps.length === 0) {
         return [];
@@ -556,6 +563,66 @@ export class TestPlanBuilder<World> {
     }
 
     return ordered;
+  }
+
+  /**
+   * Runs the bindings the plan recorded for this feature, and matches nothing. Each step gets the
+   * definition the plan chose, or the usual undefined step when the plan found none. A step the plan has
+   * no binding for (the feature changed after the plan was made), a recorded definition this scenario
+   * does not have, and one whose expression no longer matches the text all stop with a code: a second
+   * match would silently pick a definition the plan, and so the other workers, did not.
+   */
+  private executeRecordedBindings(
+    recorded: RecordedBindings,
+    summary: ScenarioSummary<World>,
+    gherkinSteps: readonly SimpleStep[],
+    context: StepResolutionContext
+  ): StepDefinition<World>[] {
+    const uri = this.feature.uri ?? this.feature.name;
+    const where = (step: SimpleStep): string =>
+      `"${(step.keyword ?? "").trim()} ${step.text}" (${uri}${step.location?.line !== undefined ? `:${step.location.line}` : ""})`;
+    const details = (step: SimpleStep) => ({
+      ...(recorded.source !== undefined ? { manifestPath: recorded.source } : {}),
+      uri,
+      ...(step.location?.line !== undefined ? { line: step.location.line } : {}),
+    });
+    const manifest = recorded.source ? `the manifest at "${recorded.source}"` : "the manifest";
+    const rerun = "Run the command through `autometa run` again to write a new manifest.";
+
+    const byId = new Map(summary.steps.map((definition) => [definition.id, definition] as const));
+    const matchers = new Map<StepDefinition<World>, StepMatcher>();
+    return gherkinSteps.map((step, index) => {
+      const line = step.location?.line;
+      const entry = line !== undefined ? recorded.lines[line] : undefined;
+      const id = entry === undefined ? undefined : "rows" in entry ? entry.rows[step.text] : entry.step;
+      if (id === undefined) {
+        throw new RecordedBindingError(
+          "AM1010",
+          `${manifest} is stale: it records no binding for ${where(step)}, so the feature changed after it was written. ${rerun}`,
+          details(step)
+        );
+      }
+      if (id === null) {
+        return this.createMissingStepDefinition(summary, context, step, index);
+      }
+      const definition = byId.get(id);
+      if (!definition) {
+        throw new RecordedBindingError(
+          "AM1016",
+          `${manifest} binds ${where(step)} to the step definition ${id}, but scenario '${context.scenario}' has no such definition: ` +
+            `its file was not imported here, or it is not visible to this feature. ${rerun}`,
+          details(step)
+        );
+      }
+      if (!this.matchesStepExpression(definition, step.text, matchers)) {
+        throw new RecordedBindingError(
+          "AM1016",
+          `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which does not match that text: the feature file has changed since the manifest was written. ${rerun}`,
+          details(step)
+        );
+      }
+      return definition;
+    });
   }
 
   /**

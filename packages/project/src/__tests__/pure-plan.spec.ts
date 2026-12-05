@@ -684,3 +684,97 @@ describe("planProject: compile errors", () => {
     expect(messages.join("")).not.toContain("^");
   });
 });
+
+describe("planProject: recorded bindings", () => {
+  const idOf = (model: ProjectModel, expression: string): string =>
+    Object.values(model.steps).find((entry) => entry.expression.source === expression)?.id as string;
+
+  it("records the definition each step line binds to, by feature and line", () => {
+    const model = build(STEPS, [
+      { uri: REPAIR, scenarios: [[use("the service is up", 4), use("a contract needs repair", 5, "When")]] },
+      { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
+    ]);
+    const { bindings } = planProject(model);
+    expect(bindings).toEqual({
+      [REPAIR]: {
+        4: { step: idOf(model, "the service is up") },
+        5: { step: idOf(model, "a contract needs repair") },
+      },
+      [CART]: { 4: { step: idOf(model, "the shopper pays") } },
+    });
+  });
+
+  it("records null for a step nothing defines and for one that is out of scope", () => {
+    const model = build(STEPS, [
+      { uri: CART, scenarios: [[use("the moon is full", 4), use("an admin signs in", 5)]] },
+    ]);
+    expect(planProject(model).bindings?.[CART]).toEqual({ 4: { step: null }, 5: { step: null } });
+  });
+
+  it("records the first of two definitions that tie, which is the one a run takes", () => {
+    const model = build(
+      [step("a user is signed in", "src/steps/a.ts"), step("a user is signed in", "src/steps/b.ts")],
+      [{ uri: "features/k.feature", scenarios: [[use("a user is signed in", 4)]] }],
+      { selection: undefined }
+    );
+    const [first] = Object.values(model.steps);
+    expect(planProject(model).bindings?.["features/k.feature"]?.[4]).toEqual({ step: first?.id });
+  });
+
+  it("records the specific node's definition where a broader one also matches", () => {
+    const model = build(
+      [step("a user is signed in", "src/steps/root.ts"), step("a user is signed in", "src/groups/admin-api/admin.ts")],
+      [{ uri: "src/groups/admin-api/login.feature", scenarios: [[use("a user is signed in", 4)]] }]
+    );
+    const winner = Object.values(model.steps).find((entry) => entry.node === "admin-api")?.id;
+    expect(planProject(model).bindings?.["src/groups/admin-api/login.feature"]?.[4]).toEqual({ step: winner });
+  });
+
+  it("records one binding for an outline step whose rows all bind alike, and one per text when they differ", () => {
+    const model = build(
+      [step("a {word} is in the cart", "src/steps/cart.ts"), step("a tea is in the cart", "src/groups/admin-api/tea.ts")],
+      [
+        {
+          uri: REPAIR,
+          scenarios: [
+            [use("a <drink> is in the cart", 5, "Given", { expansions: ["a coffee is in the cart", "a cocoa is in the cart"] })],
+            [use("a <drink> is in the cart", 6, "Given", { expansions: ["a coffee is in the cart", "a tea is in the cart"] })],
+          ],
+        },
+      ]
+    );
+    const word = idOf(model, "a {word} is in the cart");
+    const tea = idOf(model, "a tea is in the cart");
+    const lines = planProject(model).bindings?.[REPAIR];
+    expect(lines?.[5]).toEqual({ step: word });
+    expect(lines?.[6]).toEqual({ rows: { "a coffee is in the cart": word, "a tea is in the cart": tea } });
+  });
+
+  it("covers the whole project, not only the selected scenarios", () => {
+    const model = build(
+      STEPS,
+      [
+        { uri: REPAIR, scenarios: [[use("the service is up", 4)]] },
+        { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
+      ],
+      { selection: { groups: ["shop"] } }
+    );
+    const plan = planProject(model);
+    expect(plan.scenarios.map((scenario) => scenario.uri)).toEqual([CART]);
+    expect(Object.keys(plan.bindings ?? {}).sort()).toEqual([CART, REPAIR].sort());
+  });
+
+  it("is left out when the model has no definitions or a scenario has no step text", () => {
+    const staticModel = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the service is up", 4)]] }], { definitions: false });
+    expect(planProject(staticModel).bindings).toBeUndefined();
+
+    const noText = resolveProject({
+      root: "/work/project",
+      config: config("scoped"),
+      features: [{ uri: REPAIR, name: REPAIR, scenarios: [{ id: "s1", name: "no steps listed", line: 3, kind: "scenario" as const }] }],
+      steps: STEPS,
+      definitions: true,
+    });
+    expect(planProject(noText).bindings).toBeUndefined();
+  });
+});

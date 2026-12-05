@@ -1,6 +1,6 @@
 import type { SimpleFeature, SimpleRule } from "@autometa/gherkin";
 
-import type { RcHook, RcPlan, RcScope, RcStep } from "./types";
+import type { RcHook, RcPlan, RcScope, RcStep, RecordedBindings } from "./types";
 
 type Element = SimpleFeature["elements"][number];
 
@@ -26,7 +26,12 @@ const isRule = (element: Element): element is SimpleRule =>
 export const createFeatureScopePlan = <Plan extends RcPlan>(
   feature: SimpleFeature,
   basePlan: Plan,
-  options: { readonly visible: readonly RcStep[]; readonly restrictSteps: boolean }
+  options: {
+    readonly visible: readonly RcStep[];
+    readonly restrictSteps: boolean;
+    /** What the project plan recorded for this feature: set on the feature's scope for the test builder to execute. */
+    readonly bindings?: RecordedBindings | undefined;
+  }
 ): Plan => {
   const visible = options.visible;
   const scopedStepsById = options.restrictSteps
@@ -96,6 +101,7 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
     hooks: [],
     children: featureChildren,
     pending: false,
+    ...(options.bindings ? { bindings: options.bindings } : {}),
   };
 
   const updatedRoot: RcScope = {
