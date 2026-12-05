@@ -30,7 +30,7 @@ Prioritise findings that would break users or CI. In rough order:
 3. **Module format.** Packages ship ESM and CJS (`dist/index.js` and `dist/index.cjs`) built with tsup. Flag runtime imports of ESM-only dependencies from CJS output, `require()` of ESM, and syntax the repo's esbuild versions can't parse (for example import attributes `with { type: "json" }` in code that the CLI's module compiler or tsup bundles).
 4. **Project root and config discovery.** Relative paths in `autometa.config.*` resolve against the config file's folder (the project root, `@autometa/project`), not the working folder. Paths typed on the command line resolve against the working folder. Flag code that mixes the two, including in the Vitest plugin, the Jest transformer and the Playwright loader.
 5. **Async correctness.** Un-awaited promises, swallowed rejections, timers or polls that outlive their step, and step-end finalizers (`runInStepScope` in `@autometa/executor`) that can be skipped.
-6. **Concurrency and caches.** Shared cache directories (`resolveCliCacheDir`) and generated files must not collide between projects or concurrent runs.
+6. **Concurrency and caches.** Shared cache directories (`resolveProjectCacheDir`) and generated files must not collide between projects or concurrent runs.
 7. **Assertion chains.** Matchers must behave the same under `.not`, `ensure.soft`, `ensure.all`, `resolves`/`rejects` and `ensure.eventually`, and failure messages must say what failed and why.
 8. **Diagnostics.** User-facing errors and warnings carry a stable code (`AM####` or a descriptive `AUTOMETA_*` code) and name the file or scenario involved.
 

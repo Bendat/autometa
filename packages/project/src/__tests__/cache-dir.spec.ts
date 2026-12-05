@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -44,6 +45,26 @@ describe("resolveProjectCacheDir", () => {
     expect(dirname(shared)).toBe(join(workspace, "node_modules", ".cache", "autometa"));
     expect(shared).not.toBe(resolveProjectCacheDir(join(workspace, "packages", "third"), {}));
     expect(resolveProjectCacheDir(other, {})).toBe(shared);
+  });
+
+  it("names a project's folder under a shared node_modules by the first 16 hex digits of the root's sha1", () => {
+    // The CLI's compiled modules already live at this path, so the name must not change.
+    const workspace = join(base, "named");
+    const pkg = join(workspace, "packages", "app");
+    mkdirSync(join(workspace, "node_modules"), { recursive: true });
+    mkdirSync(pkg, { recursive: true });
+    const folder = createHash("sha1").update(resolve(pkg)).digest("hex").slice(0, 16);
+
+    expect(resolveProjectCacheDir(pkg, {})).toBe(join(workspace, "node_modules", ".cache", "autometa", folder));
+  });
+
+  it("prefers the nearest node_modules over one further up", () => {
+    const workspace = join(base, "nearest");
+    const pkg = join(workspace, "packages", "app");
+    mkdirSync(join(workspace, "node_modules"), { recursive: true });
+    mkdirSync(join(pkg, "node_modules"), { recursive: true });
+
+    expect(resolveProjectCacheDir(pkg, {})).toBe(join(pkg, "node_modules", ".cache", "autometa"));
   });
 
   it("falls back to a per-project folder in the OS cache when there is no node_modules", () => {

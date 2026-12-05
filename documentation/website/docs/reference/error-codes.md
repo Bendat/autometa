@@ -80,6 +80,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
+| [`AM1013`](#am1013) | warning | `@autometa/cli` | emitted |
 | [`AM1109`](#am1109) | error | `@autometa/cli` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
@@ -322,6 +323,29 @@ echo $?   # 2
 ```
 
 **Fix.** Use `--format messages` or `--format messages:<path>`. See [Cucumber Messages](./messages.md).
+
+### `AM1013` {#am1013}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** none; the run goes on.
+
+**Meaning.** `autometa run` could not write the project manifest it hands to Vitest, Jest or Playwright (the cache folder is read-only, the disk is full, or the path is not a folder). Nothing is lost: no `AUTOMETA_MANIFEST` is set, so each worker resolves the project itself from the config, as it does when you start the runner without the CLI. Only the saving a manifest brings (one load instead of one per worker) is given up.
+
+**Emitted by.** `@autometa/cli` (`prepareRunManifest` in `packages/cli/src/utils/project-manifest.ts`).
+
+**Message.**
+
+```text
+AM1013 warning: Could not write the project manifest (EACCES: permission denied, mkdir '/repo/node_modules/.cache/autometa/manifests'). The runner will resolve the project itself from the config, as it does without `autometa run`.
+```
+
+**Triggered by.**
+
+```bash
+chmod -R a-w node_modules/.cache/autometa
+pnpm exec autometa run                 # warns, then runs the tests
+```
+
+**Fix.** Make the cache folder writable, or point it somewhere that is: `AUTOMETA_CACHE_DIR=/tmp/autometa-cache pnpm exec autometa run`. See [The project manifest](./cli.md#the-project-manifest).
 
 ### `AM1109` {#am1109}
 

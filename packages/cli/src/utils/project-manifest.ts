@@ -1,0 +1,159 @@
+import { relative, resolve as resolvePath, sep } from "node:path";
+
+import type { Config } from "@autometa/config";
+import {
+  MANIFEST_ENV_VAR,
+  loadProject,
+  resolveLoadedProject,
+  writeManifest,
+  type SelectionInput,
+} from "@autometa/project";
+import { hasGlobMagic } from "@autometa/project/pure";
+
+import { expandFilePatterns } from "./glob";
+
+/** The diagnostic code for a manifest the CLI could not write. See the error-code registry. */
+export const AM1013 = "AM1013";
+
+export interface RunManifestOptions {
+  /** The working folder: where the runner starts and what command-line patterns are relative to. */
+  readonly cwd: string;
+  /** The config file's folder. */
+  readonly projectRoot: string;
+  /** The config instance the CLI already loaded, so the config file is not run a second time. */
+  readonly config: Config;
+  /** Absolute path of the config file. */
+  readonly configPath: string;
+  /** `-e`: the profile. The resolved profile is also in `AUTOMETA_ENVIRONMENT` for the runner. */
+  readonly environment?: string | undefined;
+  /** `--tags`. Else `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, then `test.tagFilter`. */
+  readonly tags?: string | undefined;
+  /** `-g`. */
+  readonly groups?: readonly string[] | undefined;
+  /** `-m`. */
+  readonly modules?: readonly string[] | undefined;
+  /** Feature files, folders or globs typed on the command line, relative to `cwd`. */
+  readonly patterns?: readonly string[] | undefined;
+  /** The tag expression the run resolved (flag, environment, then config). Recorded as the selection's tags. */
+  readonly effectiveTags?: string | undefined;
+  /** The cache folder, when `--cache-dir` was given. Else the project package's rule. */
+  readonly cacheDir?: string | undefined;
+  /** `--strict`: unknown config keys are errors. */
+  readonly strict?: boolean | undefined;
+  /** Environment to read `AUTOMETA_MANIFEST` and the cache variables from. Defaults to `process.env`. */
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  /** Where a warning goes. Defaults to `console.warn`. */
+  readonly warn?: ((message: string) => void) | undefined;
+}
+
+export interface RunManifest {
+  /**
+   * `written`: the CLI wrote a static manifest and sets `AUTOMETA_MANIFEST` for the runner.
+   * `user`: `AUTOMETA_MANIFEST` was already set, so nothing was written and the value is passed on as it is.
+   * `failed`: the manifest could not be written (AM1013); the runner resolves the project itself.
+   */
+  readonly status: "written" | "user" | "failed";
+  /** The manifest the runner reads, absolute. Absent when `status` is `failed`. */
+  readonly path?: string;
+  /** The profile the manifest records. */
+  readonly profile?: string;
+  /** The model's revision: the manifest's file name without `.json`. */
+  readonly rev?: string;
+}
+
+const nonEmpty = (value: string | undefined): value is string => typeof value === "string" && value.trim().length > 0;
+
+/** `path` relative to the project root with forward slashes, as the model's selection records it. */
+const toProjectPath = (projectRoot: string, path: string): string =>
+  relative(projectRoot, path).split("\\").join("/");
+
+/**
+ * The feature paths a selection records. The model wants files and folders relative to the project
+ * root, with globs already expanded, while the command line gives them relative to the working folder.
+ */
+const selectionPaths = async (options: RunManifestOptions): Promise<string[]> => {
+  const patterns = (options.patterns ?? []).filter(nonEmpty);
+  const paths: string[] = [];
+  const globs: string[] = [];
+  for (const pattern of patterns) {
+    if (hasGlobMagic(pattern)) {
+      globs.push(pattern);
+    } else {
+      paths.push(toProjectPath(options.projectRoot, resolvePath(options.cwd, pattern)));
+    }
+  }
+  if (globs.length > 0) {
+    // fast-glob wants forward slashes, so give it absolute patterns written that way (Windows).
+    const absolute = globs.map((glob) => {
+      const full = resolvePath(options.cwd, glob);
+      return sep === "\\" ? full.split("\\").join("/") : full;
+    });
+    for (const file of await expandFilePatterns(absolute, options.cwd)) {
+      if (file.toLowerCase().endsWith(".feature")) {
+        paths.push(toProjectPath(options.projectRoot, file));
+      }
+    }
+  }
+  return Array.from(new Set(paths));
+};
+
+/**
+ * The step `autometa run` takes before it starts a Vitest, Jest or Playwright process: load the
+ * project once, write it as a static manifest (`autometa.project/v1`), and give the path back so the
+ * runner is started with `AUTOMETA_MANIFEST` set. Every worker then reads the same project instead
+ * of finding the config and listing the roots again.
+ *
+ * The manifest records what this run resolved, not what a worker would find on its own: the profile
+ * (`-e`), the tag filter (`--tags` over the environment over the config) and the selection (`-g`,
+ * `-m`, `--tags` and paths). Its `rev` includes the profile and the resolved config, so two profiles
+ * never share a file.
+ *
+ * Only a static manifest is written: no step file is imported here, so it lists no steps. An
+ * `AUTOMETA_MANIFEST` the user already set is respected: nothing is loaded or written, and the runner
+ * inherits it.
+ *
+ * @returns what the runner should be given; never throws for a failure to write (AM1013 is a warning).
+ */
+export const prepareRunManifest = async (options: RunManifestOptions): Promise<RunManifest> => {
+  const env = options.env ?? process.env;
+  const own = env[MANIFEST_ENV_VAR]?.trim();
+  if (own) {
+    return { status: "user", path: resolvePath(options.cwd, own) };
+  }
+
+  const warn = options.warn ?? ((message: string) => console.warn(message));
+  const selection: SelectionInput = {
+    ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
+    ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
+    ...(nonEmpty(options.effectiveTags) ? { tags: options.effectiveTags.trim() } : {}),
+    paths: await selectionPaths(options),
+  };
+
+  const loaded = await loadProject({
+    cwd: options.cwd,
+    loaded: { config: options.config, path: options.configPath },
+    ...(nonEmpty(options.environment) ? { profile: options.environment.trim() } : {}),
+    ...(nonEmpty(options.tags) ? { tags: options.tags.trim() } : {}),
+    env,
+    // Static: the step files are not imported here, and a feature that does not parse is the runner's
+    // to report, file by file, not a reason to stop every file.
+    definitions: false,
+    features: false,
+    strict: options.strict === true,
+  });
+  const model = resolveLoadedProject(loaded, selection);
+
+  try {
+    const path = writeManifest(model, {
+      ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
+      env,
+    });
+    return { status: "written", path, ...(model.profile ? { profile: model.profile.name } : {}), rev: model.rev };
+  } catch (error) {
+    warn(
+      `${AM1013} warning: Could not write the project manifest (${error instanceof Error ? error.message : String(error)}). ` +
+        "The runner will resolve the project itself from the config, as it does without `autometa run`."
+    );
+    return { status: "failed" };
+  }
+};

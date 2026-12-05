@@ -5,7 +5,7 @@ import { dirname, extname, isAbsolute, join, resolve } from "path";
 import { pathToFileURL } from "url";
 import { build, type OutputFile } from "esbuild";
 
-import { resolveCliCacheDir } from "../utils/cache-dir";
+import { resolveProjectCacheDir } from "@autometa/project";
 
 const TS_EXTENSIONS = new Set([".ts", ".tsx", ".cts", ".mts"]);
 const BUILTIN_EXTERNALS = new Set<string>([
@@ -74,7 +74,7 @@ async function loadTranspiledModule(
   filePath: string,
   options: ModuleLoadOptions
 ): Promise<Record<string, unknown>> {
-  const cacheDirectory = options.cacheDir ?? await resolveCliCacheDir(options.cwd);
+  const cacheDirectory = options.cacheDir ?? resolveProjectCacheDir(options.cwd);
   await fs.mkdir(cacheDirectory, { recursive: true });
 
   const stats = await fs.stat(filePath);
