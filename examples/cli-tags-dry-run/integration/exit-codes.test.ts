@@ -55,6 +55,16 @@ describe("exit codes", () => {
     const run = await autometa(["run", "--standalone", "-c", "configs/autometa.load-error.config.ts"]);
 
     expect(run.exitCode, run.output).toBe(3);
+    // The preflight stops the run before it starts and names the file.
+    expect(run.output).toContain("AM1109  A project file threw while Autometa was loading it");
+    expect(run.output).toContain("The run did not start (exit code 3).");
+    expect(run.output).toContain("support file failed to load");
+  });
+
+  it("exits 3 with the runtime's own AM1109 when the preflight is skipped", async () => {
+    const run = await autometa(["run", "--standalone", "--no-preflight", "-c", "configs/autometa.load-error.config.ts"]);
+
+    expect(run.exitCode, run.output).toBe(3);
     expect(run.output).toContain("AM1109 error: A step or support file failed to load");
     expect(run.output).toContain("support file failed to load");
   });

@@ -13,6 +13,13 @@
  * - `AM1006`: a relative path now resolves against the config's folder, not the working folder.
  * - `AM1010`: the manifest is stale: the step definitions a worker loaded differ from the manifest's.
  * - `AM1011`: the manifest is unreadable, or names a schema version this package does not know.
+ * - `AM1101`: a project file opened a network connection or started a server while it was loading.
+ * - `AM1102`: a project file read an environment variable while it was loading.
+ * - `AM1103`: a project file started a process while it was loading.
+ * - `AM1104`: a project file wrote a file outside the cache and temp folders while it was loading.
+ * - `AM1105`: a project file left a timer, listener or socket running once it had loaded.
+ * - `AM1108`: an Autometa API that needs a running scenario was called while loading.
+ * - `AM1109`: a project file threw while it was loading.
  * - `AM1201`: unknown group in `-g`.
  * - `AM1202`: unknown module in `-m`.
  * - `AM1203`: ambiguous module suffix in `-m`.
@@ -37,6 +44,13 @@ export const AM1004 = "AM1004";
 export const AM1006 = "AM1006";
 export const AM1010 = "AM1010";
 export const AM1011 = "AM1011";
+export const AM1101 = "AM1101";
+export const AM1102 = "AM1102";
+export const AM1103 = "AM1103";
+export const AM1104 = "AM1104";
+export const AM1105 = "AM1105";
+export const AM1108 = "AM1108";
+export const AM1109 = "AM1109";
 export const AM1201 = "AM1201";
 export const AM1202 = "AM1202";
 export const AM1203 = "AM1203";
@@ -59,6 +73,13 @@ export type ProjectDiagnosticCode =
   | typeof AM1006
   | typeof AM1010
   | typeof AM1011
+  | typeof AM1101
+  | typeof AM1102
+  | typeof AM1103
+  | typeof AM1104
+  | typeof AM1105
+  | typeof AM1108
+  | typeof AM1109
   | typeof AM1201
   | typeof AM1202
   | typeof AM1203
@@ -90,6 +111,8 @@ export interface ProjectDiagnostic {
   readonly suggestion?: string;
   /** For AM2108 and AM1204: the feature file or path the finding is about, relative to the project root. */
   readonly uri?: string;
+  /** For AM1101 to AM1109: what was found, for example `127.0.0.1:5432`, `BASE_URL`, or the error's stack. */
+  readonly detail?: string;
   /** For AM1010 and AM1011: the manifest file the finding is about. */
   readonly manifestPath?: string;
   /** For AM1010: the project files whose step definitions differ from the manifest's. */
@@ -109,3 +132,41 @@ export interface ProjectDiagnostic {
 /** `AM1004 error: ...`, the one-line form the CLI prints. */
 export const formatDiagnostic = (diagnostic: ProjectDiagnostic): string =>
   `${diagnostic.code} ${diagnostic.severity}: ${diagnostic.message}`;
+
+/**
+ * What each introspection finding means and how to fix it, in words a person can act on. The CLI
+ * prints one block per code, then the files: the explanation is the same for every file.
+ */
+export const INTROSPECTION_RULES: Readonly<Record<string, { readonly summary: string; readonly fix: string }>> = {
+  AM1101: {
+    summary: "A project file opened a connection or started a server while Autometa was loading it",
+    fix: "Build clients in a hook or a step, which run for a scenario, and start servers in a hook.",
+  },
+  AM1102: {
+    summary: "A project file read an environment variable while Autometa was loading it",
+    fix: "Read the variable in a hook or a step, where the profile is chosen.",
+  },
+  AM1103: {
+    summary: "A project file started a process while Autometa was loading it",
+    fix: "Start the process in a hook.",
+  },
+  AM1104: {
+    summary: "A project file wrote a file while Autometa was loading it",
+    fix: "Write in a hook or a step. Writes under the cache folder and the temp folder are allowed.",
+  },
+  AM1105: {
+    summary: "A project file left a timer, listener or socket running after it loaded",
+    fix: "Start it in a hook (BeforeFeature, say) and close it in the matching After hook, so the loading process can exit on its own.",
+  },
+  AM1108: {
+    summary: "An Autometa API that needs a running scenario was called while Autometa was loading the project",
+    fix: "Call it from a hook or a step.",
+  },
+  AM1109: {
+    summary: "A project file threw while Autometa was loading it",
+    fix: "Fix the error the stack shows.",
+  },
+};
+
+/** The introspection codes. AM1108 and AM1109 are errors always; the others follow the strictness schedule. */
+export const INTROSPECTION_CODES: readonly string[] = Object.keys(INTROSPECTION_RULES);

@@ -1,0 +1,78 @@
+import {
+  AM1004,
+  AM2101,
+  AM2102,
+  AM2103,
+  AM2104,
+  exitCodeOfDiagnostics,
+  type ProjectDiagnostic,
+} from "@autometa/project";
+
+/** Exit code when `--strict` stops a run on a warning or a step finding (D-33). */
+export const STRICT_EXIT_CODE = 4;
+
+/** `AUTOMETA_PREFLIGHT=0` (or `false`, `off`, `no`) turns the preflight off, as `--no-preflight` does. */
+export const PREFLIGHT_ENV_VAR = "AUTOMETA_PREFLIGHT";
+
+/**
+ * The step diagnostics of the plan. Until 1.0 they are printed and the run goes on, so the scenarios
+ * that use them fail as they do today (Q-56, D-46).
+ */
+const STEP_CODES: ReadonlySet<string> = new Set([AM2101, AM2102, AM2103, AM2104]);
+
+/**
+ * Whether `autometa run` runs its preflight. `--no-preflight` is `flag === false`. The environment
+ * variable is the opt-out for a CI job that cannot change its command line. The opt-out is for one
+ * minor release: the preflight is what makes the run's errors appear before the first service starts.
+ */
+export const preflightEnabled = (flag: boolean | undefined, env: NodeJS.ProcessEnv = process.env): boolean => {
+  if (flag === false) {
+    return false;
+  }
+  return !/^(0|false|off|no)$/iu.test(env[PREFLIGHT_ENV_VAR]?.trim() ?? "");
+};
+
+export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP_CODES.has(diagnostic.code);
+
+/**
+ * The findings that stop the run whatever else is true: errors that are not step diagnostics. A
+ * config, selection or load error cannot be run past (a load error means a file's steps are unknown),
+ * so they stop before any service starts. AM1004 is left out because `autometa run` has already
+ * printed or thrown it before the preflight starts.
+ */
+export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
+  diagnostics.filter((diagnostic) => diagnostic.severity === "error" && diagnostic.code !== AM1004 && !isStepDiagnostic(diagnostic));
+
+export type PreflightDecision =
+  | { readonly stop: false }
+  | {
+      readonly stop: true;
+      /** 3 for a load error, 2 for a config or selection error, 4 under `--strict`. Exit 3 outranks 2. */
+      readonly exitCode: number;
+      /** What stopped it: an error to fix, or `--strict` refusing a warning or a step finding. */
+      readonly reason: "error" | "strict";
+      /** The diagnostics that stopped it. */
+      readonly diagnostics: readonly ProjectDiagnostic[];
+    };
+
+/**
+ * What the preflight does with a set of diagnostics. Errors that are not step diagnostics stop the
+ * run (exit 3 for a load error, else 2). Step diagnostics and warnings print and the run continues,
+ * unless `--strict`, which stops on any warning or error that is left (exit 4). Information never fails.
+ */
+export const decidePreflight = (
+  diagnostics: readonly ProjectDiagnostic[],
+  options: { readonly strict?: boolean } = {}
+): PreflightDecision => {
+  const errors = stoppingErrors(diagnostics);
+  if (errors.length > 0) {
+    return { stop: true, exitCode: exitCodeOfDiagnostics(errors), reason: "error", diagnostics: errors };
+  }
+  if (options.strict) {
+    const left = diagnostics.filter((diagnostic) => diagnostic.severity !== "info" && diagnostic.code !== AM1004);
+    if (left.length > 0) {
+      return { stop: true, exitCode: STRICT_EXIT_CODE, reason: "strict", diagnostics: left };
+    }
+  }
+  return { stop: false };
+};

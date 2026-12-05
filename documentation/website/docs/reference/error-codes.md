@@ -55,9 +55,9 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes. [AM1109](#am1109) in the standalone runtime, when a step or support file throws or fails to compile while loading. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
-| `4` | Diagnostics under `--strict` | Only for [`autometa steps --strict`](./cli.md#autometa-steps): an undefined, ambiguous or out-of-scope step, or a warning. In `autometa run`, `--strict` only turns unknown config keys into errors, which exit `2`. |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
+| `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
 | `7` | Env check partial | No |
@@ -81,7 +81,14 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
 | [`AM1013`](#am1013) | warning | `@autometa/cli` | emitted |
-| [`AM1109`](#am1109) | error | `@autometa/cli` | emitted |
+| [`AM1014`](#am1014) | warning | `@autometa/cli` | emitted |
+| [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
+| [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
+| [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
+| [`AM1104`](#am1104) | warning | `@autometa/project` | emitted |
+| [`AM1105`](#am1105) | warning | `@autometa/project` | emitted |
+| [`AM1108`](#am1108) | error | `@autometa/project` | emitted |
+| [`AM1109`](#am1109) | error, warning | `@autometa/cli`, `@autometa/project` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
@@ -352,15 +359,200 @@ pnpm exec autometa run                 # warns, then runs the tests
 
 **Fix.** Make the cache folder writable, or point it somewhere that is: `AUTOMETA_CACHE_DIR=/tmp/autometa-cache pnpm exec autometa run`. See [The project manifest](./cli.md#the-project-manifest).
 
-### `AM1109` {#am1109}
+### `AM1014` {#am1014}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** none; the run goes on (4 under `--strict`).
+
+**Meaning.** The [preflight](./cli.md#the-preflight) of `autometa run` could not finish, for a reason that is not a project error: a feature file that does not parse, for example. The preflight never stops a run that would have worked without it, so it says so and the run goes ahead, and the runner reports the problem as it always has.
+
+**Emitted by.** `@autometa/cli` (`runPreflight` in `packages/cli/src/preflight/index.ts`).
+
+**Message.**
+
+```text
+AM1014 warning: The preflight could not check the project, so the run goes ahead without it: Failed to parse gherkin content
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run     # a feature file has a table whose rows have different widths
+```
+
+**Fix.** Fix the error in the message. To see what the preflight skipped, run [`autometa steps`](./cli.md#autometa-steps). `--no-preflight` skips the preflight entirely.
+
+### `AM1101` {#am1101}
+
+**Status:** emitted. **Severity:** warning in the preflight until 1.0, error elsewhere. **Exit code:** none for a warning (4 under `--strict`).
+
+**Meaning.** A project file opened a network connection or started a server while Autometa was importing it to learn which steps it defines. Importing a step, support or event file must only register things: Autometa loads them before any service is touched, often on every save in an editor, and a load must be able to finish on its own. The call is stopped, so nothing was reached, and the file's steps are unknown: the preflight does not report a step as undefined under a file it could not finish loading. The run itself is not changed, and imports the file as it always has.
+
+**Emitted by.** `@autometa/project` (`importIntrospected` in `packages/project/src/introspect.ts`). The call is caught on `net.Socket.prototype.connect` and `net.Server.prototype.listen`, which `fetch`, `http` and database drivers go through.
+
+**Message.**
+
+```text
+AM1101  A project file opened a connection or started a server while Autometa was loading it (1)
+  Build clients in a hook or a step, which run for a scenario, and start servers in a hook.
+    steps/db.steps.ts:3  127.0.0.1:5432
+```
+
+**Triggered by.**
+
+```ts
+// steps/db.steps.ts
+import { Pool } from "pg";
+export const pool = new Pool({ host: "127.0.0.1" });   // connects at import
+await pool.query("select 1");
+```
+
+**Fix.** Build the client lazily: in a hook (`BeforeFeature`) or the step that needs it. See [The preflight](./cli.md#the-preflight).
+
+### `AM1102` {#am1102}
+
+**Status:** emitted. **Severity:** warning in the preflight until 1.0, error elsewhere. **Exit code:** none for a warning (4 under `--strict`).
+
+**Meaning.** A project file read an environment variable while Autometa was importing it. No profile is chosen yet when an editor or `autometa steps` loads the project, and the value would be frozen into the loaded module for the whole process. Only a read made by a project file is reported: a dependency that reads env when it is imported (`debug` does) is not, and the config file is exempt, because choosing a profile reads env. Unlike a blocked connection, an env read is let through in the preflight (it has no side effect to prevent), so the file's steps are still checked.
+
+**Emitted by.** `@autometa/project` (`importIntrospected`, through a proxy on `process.env` for the length of the load).
+
+**Message.**
+
+```text
+AM1102  A project file read an environment variable while Autometa was loading it (1)
+  Read the variable in a hook or a step, where the profile is chosen.
+    steps/auth.steps.ts:4  ADMIN_API_URL
+```
+
+**Triggered by.**
+
+```ts
+// steps/auth.steps.ts
+const baseUrl = process.env.ADMIN_API_URL;   // read at import
+```
+
+**Fix.** Move the read into a hook or a step: `const baseUrl = () => process.env.ADMIN_API_URL;` and call it from the step.
+
+### `AM1103` {#am1103}
+
+**Status:** emitted. **Severity:** warning in the preflight until 1.0, error elsewhere. **Exit code:** none for a warning (4 under `--strict`).
+
+**Meaning.** A project file started a process (`spawn`, `exec`, `execFile`, `fork` or their synchronous forms) while Autometa was importing it. The call is stopped; the file's steps are unknown, as for [AM1101](#am1101).
+
+**Emitted by.** `@autometa/project` (`importIntrospected`, on `child_process`).
+
+**Message.**
+
+```text
+AM1103  A project file started a process while Autometa was loading it (1)
+  Start the process in a hook.
+    steps/server.steps.ts:2  node
+```
+
+**Triggered by.**
+
+```ts
+// steps/server.steps.ts
+import { spawn } from "node:child_process";
+spawn("node", ["server.js"]);   // starts at import
+```
+
+**Fix.** Start it in a `BeforeFeature` hook and stop it in `AfterFeature`.
+
+### `AM1104` {#am1104}
+
+**Status:** emitted. **Severity:** warning in the preflight until 1.0, error elsewhere. **Exit code:** none for a warning (4 under `--strict`).
+
+**Meaning.** A project file wrote, created, renamed or deleted a file while Autometa was importing it. Writes under the OS temp folder, under any `node_modules/.cache` folder and under the CLI's cache folder are allowed. The call is stopped.
+
+**Emitted by.** `@autometa/project` (`importIntrospected`, on the `fs` and `fs.promises` write functions).
+
+**Message.**
+
+```text
+AM1104  A project file wrote a file while Autometa was loading it (1)
+  Write in a hook or a step. Writes under the cache folder and the temp folder are allowed.
+    steps/report.steps.ts:2  reports/started.txt
+```
+
+**Triggered by.**
+
+```ts
+// steps/report.steps.ts
+import { writeFileSync } from "node:fs";
+writeFileSync("reports/started.txt", new Date().toISOString());
+```
+
+**Fix.** Write in a hook or a step.
+
+### `AM1105` {#am1105}
+
+**Status:** emitted. **Severity:** warning in the preflight until 1.0, error elsewhere. **Exit code:** none for a warning (4 under `--strict`).
+
+**Meaning.** A project file left a timer, listener or socket running once it had been imported, so the loading process could not exit on its own. The resources are named by type (`Timeout`, `TCPSocketWrap`). A handle that was closed again before the import settled, or that was `unref`'d, is not reported.
+
+**Emitted by.** `@autometa/project` (`importIntrospected`, by comparing `process.getActiveResourcesInfo()` before and after each import; Node 17.3 and later).
+
+**Message.**
+
+```text
+AM1105  A project file left a timer, listener or socket running after it loaded (1)
+  Start it in a hook (BeforeFeature, say) and close it in the matching After hook, so the loading process can exit on its own.
+    steps/poll.steps.ts  Timeout
+```
+
+**Triggered by.**
+
+```ts
+// steps/poll.steps.ts
+setInterval(() => refreshToken(), 60_000);   // still running when the import settles
+```
+
+**Fix.** Start it in a `BeforeFeature` hook and clear it in `AfterFeature`, or `unref()` it.
+
+### `AM1108` {#am1108}
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3.
 
-**Meaning.** A step or support file threw, or failed to compile, while the standalone runtime was loading the project's `events`, support and step files. All the files are bundled first and a file runs only when a feature on a node that can see it is registered, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. The message carries the error's message; the cause's stack is printed under it and names the file that threw. A step file that no feature can see is never run, so it cannot raise this code. A native runner (Vitest, Jest, Playwright) loads the files itself, so under one the runner reports the failure and its own exit code applies.
+**Meaning.** A project file called an Autometa API that needs a running scenario (reading a fixture, building a client, running a hook) while Autometa was only importing the project. Unlike the detectors ([AM1101](#am1101) to [AM1105](#am1105)), which are warnings in the preflight until 1.0, this is an error everywhere from the start: the call went through an Autometa API, so there is no doubt about it. The API calls `guardIntrospection(operation, hint)` from `@autometa/project/runtime`, which throws this error only while a project is being introspected and does nothing otherwise.
 
-**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/step-load-error.ts`, `StepLoadError`).
+**Emitted by.** `@autometa/project` (`guardIntrospection` in `packages/project/src/introspect-guard.ts`; the loader records it). No Autometa API calls the guard yet: the env module and the fixtures that will are not built, so the code is reserved for them and exercised by tests.
 
 **Message.**
+
+```text
+AM1108  An Autometa API that needs a running scenario was called while Autometa was loading the project (1)
+  Call it from a hook or a step.
+    steps/auth.steps.ts:6  Building the http fixture
+```
+
+**Triggered by.** A step file that calls, at its top level, an API that uses `guardIntrospection`.
+
+**Fix.** Call it from a hook or a step.
+
+### `AM1109` {#am1109}
+
+**Status:** emitted. **Severity:** error (a warning for a file no selected feature can see). **Exit code:** 3.
+
+**Meaning.** A step, support or event file threw, or failed to compile, while it was being imported. Two places raise it. The [preflight](./cli.md#the-preflight) of `autometa run` imports every file the project lists and reports each one that threw, after going through all of them, before any service starts; it stops the run with exit code 3. A file that no selected feature can see (`stepScoping: scoped`, a group the run does not use) cannot affect the run, so it is reported as a warning there. The standalone runtime raises it too, when it imports the files a feature's node can see: all the files are bundled first, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. A native runner (Vitest, Jest, Playwright) loads the files itself, after the preflight.
+
+**Emitted by.** `@autometa/project` (`importIntrospected`, the preflight) and `@autometa/cli` (`packages/cli/src/runtime/step-load-error.ts`, `StepLoadError`, the standalone runtime).
+
+**Message.** From the preflight:
+
+```text
+Preflight: 1 error.
+
+Errors (1)
+  AM1109  A project file threw while Autometa was loading it (1)
+    Fix the error the stack shows.
+      steps/broken.steps.ts  Error: the ledger is offline
+        at /repo/steps/broken.steps.ts:1:7
+
+The run did not start (exit code 3).
+```
+
+From the standalone runtime:
 
 ```text
 AM1109 error: A step or support file failed to load while loading "src/broken-steps/throws.ts": support file failed to load
@@ -371,11 +563,11 @@ Error: support file failed to load
 **Triggered by.**
 
 ```bash
-pnpm exec autometa run --standalone   # a step file throws at import time
+pnpm exec autometa run     # a step file throws at import time
 echo $?   # 3
 ```
 
-**Fix.** Fix the error the stack shows. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports.
+**Fix.** Fix the error the stack shows. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
 
 ### `AM1201` {#am1201}
 

@@ -61,7 +61,7 @@ function parseSummary(output) {
 function parseScenarios(output) {
   const passed = [];
   const failed = [];
-  for (const match of output.matchAll(/^\s*([✓✗]) Scenario: (.+?) \(\d+ ms\)\s*$/gmu)) {
+  for (const match of output.matchAll(/^\s*([✓✗]) Scenario: (.+?) \(\d+(?:\.\d+)? ms\)\s*$/gmu)) {
     (match[1] === "✓" ? passed : failed).push(match[2]);
   }
   return { passed: passed.sort(), failed: failed.sort() };

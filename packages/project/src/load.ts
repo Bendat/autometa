@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
 import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
@@ -7,6 +8,7 @@ import { parseGherkin, type SimpleFeature, type SimpleRule, type SimpleStep } fr
 import jiti from "jiti";
 
 import { ProjectError, configLoadFailure } from "./diagnostics";
+import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import {
   MAX_EXPANSIONS,
@@ -54,6 +56,22 @@ export interface LoadProjectOptions {
    * runner's fallback need.
    */
   readonly definitions?: boolean | undefined;
+  /**
+   * `"introspect"` (section 5 of the project-model design) imports the files with the detectors on:
+   * a file that throws, opens a connection, starts a process, writes a file or reads env (while
+   * loading) becomes a diagnostic (AM1101 to AM1105, AM1108, AM1109) on `LoadedProject`'s model, and
+   * the load goes on with the next file. Without it the first file that throws stops the load, as
+   * before. Needs `definitions`.
+   */
+  readonly mode?: "introspect" | undefined;
+  /**
+   * With `mode: "introspect"`: what a detector finding (AM1101 to AM1105) is. `"error"` for the
+   * editor, `steps` and `verify`; `"warn"` for `autometa run`'s preflight until 1.0 (Q-53, D-46).
+   * Autometa's own guard (AM1108) is an error either way. Default `"error"`.
+   */
+  readonly detectors?: DetectorStrictness | undefined;
+  /** With `mode: "introspect"`: folders a file may write to while loading, besides the temp folder and `node_modules/.cache`. */
+  readonly writable?: readonly string[] | undefined;
   /** Parse the feature files. Default `true`. */
   readonly features?: boolean | undefined;
   /** Hash the config and the loaded files, for `rev`. Default `true`. */
@@ -81,7 +99,24 @@ export interface LoadedProject {
   readonly parsedFeatures: ReadonlyMap<string, SimpleFeature>;
   /** The live handlers, when `definitions` was on. They stay in this process. */
   readonly live?: LiveDefinitions | undefined;
+  /**
+   * With `mode: "introspect"`: the files (relative to the root) that threw or were stopped while loading.
+   * Their definitions are unknown, so a step that looks undefined under their node may not be.
+   */
+  readonly incomplete?: readonly string[] | undefined;
 }
+
+/** Forgets the modules under `root` (not `node_modules`) in Node's require cache, so importing them runs them again. */
+const evictProjectModules = (root: string): void => {
+  const { cache } = createRequire(resolve(root, "package.json"));
+  const prefix = `${root.split("\\").join("/").replace(/\/$/u, "")}/`;
+  for (const key of Object.keys(cache)) {
+    const path = key.split("\\").join("/");
+    if (path.startsWith(prefix) && !path.includes("/node_modules/")) {
+      delete cache[key];
+    }
+  }
+};
 
 const sha1 = (text: string): string => createHash("sha1").update(text).digest("hex");
 
@@ -322,7 +357,8 @@ const assemble = (
   prepared: Prepared,
   read: Read,
   options: LoadProjectOptions,
-  live: LiveDefinitions | undefined
+  live: LiveDefinitions | undefined,
+  incomplete?: readonly string[]
 ): LoadedProject => {
   const { root, configPath, resolved, configData, profile, diagnostics } = prepared;
   const fingerprints = options.fingerprints !== false;
@@ -344,7 +380,15 @@ const assemble = (
     ...(fingerprints ? { fileHashes: read.fileHashes } : {}),
     ...(diagnostics.length > 0 ? { diagnostics } : {}),
   };
-  return { root, configPath, input, resolved, parsedFeatures: read.parsedFeatures, live };
+  return {
+    root,
+    configPath,
+    input,
+    resolved,
+    parsedFeatures: read.parsedFeatures,
+    live,
+    ...(incomplete ? { incomplete } : {}),
+  };
 };
 
 /**
@@ -362,6 +406,7 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
   const read = readFiles(prepared, roots, options);
 
   let live: LiveDefinitions | undefined;
+  let incomplete: readonly string[] | undefined;
   if (options.definitions === true) {
     const importFile =
       options.importFile ??
@@ -369,13 +414,36 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
         const loader = jiti(root, { interopDefault: true });
         return (file: string): unknown => loader(file);
       })());
-    const imported: unknown[] = [];
-    for (const file of [...roots.events, ...roots.support, ...roots.steps]) {
-      imported.push(await importFile(file));
+    const files = [...roots.events, ...roots.support, ...roots.steps];
+    let imported: readonly unknown[];
+    if (options.mode === "introspect") {
+      // What a load reads is what the files register as they run, so a second load in this process must
+      // run them again. The default loader shares Node's require cache; drop the project's own entries.
+      if (!options.importFile) {
+        evictProjectModules(root);
+      }
+      const result = await importIntrospected(files, importFile, {
+        root,
+        detectors: options.detectors ?? "error",
+        ...(options.writable ? { writable: options.writable } : {}),
+        display: (file) => toRelative(root, file),
+      });
+      if (!options.importFile) {
+        evictProjectModules(root);
+      }
+      imported = result.imported;
+      incomplete = result.incomplete.map((file) => toRelative(root, file));
+      prepared.diagnostics.push(...result.diagnostics);
+    } else {
+      const collected: unknown[] = [];
+      for (const file of files) {
+        collected.push(await importFile(file));
+      }
+      imported = collected;
     }
     live = collectDefinitions(imported, { root, index: scopeIndexFor(root, prepared.configData) });
   }
-  return assemble(prepared, read, options, live);
+  return assemble(prepared, read, options, live, incomplete);
 };
 
 /** What `loadProjectSync` takes: everything but the options that import step files, which may be asynchronous. */

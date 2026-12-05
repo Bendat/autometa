@@ -30,6 +30,7 @@ import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
+import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { prepareRunManifest } from "../utils/project-manifest";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import {
@@ -69,6 +70,12 @@ export interface RunCommandOptions {
    * like a misspelling of a known key is an error and other unknown keys are warnings (AM1004).
    */
   readonly strict?: boolean;
+  /**
+   * Run the preflight before anything starts (default). `false` (`--no-preflight`, or
+   * `AUTOMETA_PREFLIGHT=0`) skips it: the project is then first loaded by the runner, as before. The
+   * opt-out is for one minor release. It is also skipped under `--dry-run`, which is itself a check.
+   */
+  readonly preflight?: boolean;
   readonly patterns?: readonly string[];
   /**
    * Extra args to pass directly to the detected native runner.
@@ -165,7 +172,11 @@ export function registerRunCommand(program: Command): Command {
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
-      "Treat every unknown config key as an error (AM1004); without it only likely misspellings are errors"
+      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning or an undefined, ambiguous or out-of-scope step"
+    )
+    .option(
+      "--no-preflight",
+      `Skip the check that loads the step files and reports undefined steps and loading errors before the run starts (or set ${PREFLIGHT_ENV_VAR}=0)`
     )
     .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
     .option("-e, --environment <environment>", "Select config environment")
@@ -194,6 +205,7 @@ export function registerRunCommand(program: Command): Command {
         verbose?: boolean;
         standalone?: boolean;
         strict?: boolean;
+        preflight?: boolean;
         module?: string[];
         group?: string[];
         environment?: string;
@@ -223,6 +235,7 @@ export function registerRunCommand(program: Command): Command {
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
           ...(flags?.strict ? { strict: true } : {}),
+          ...(flags?.preflight === false ? { preflight: false } : {}),
           ...(typeof flags?.environment === "string" && flags.environment.trim().length > 0
             ? { environment: flags.environment }
             : {}),
@@ -330,6 +343,28 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   if (rootShiftWarning) {
     // eslint-disable-next-line no-console -- CLI warning
     console.warn(formatDiagnostic(rootShiftWarning));
+  }
+
+  // The preflight (D-46): load the project with its step definitions, resolve and plan it in this
+  // process, and print what is wrong before any service starts or runner spawns. A config, selection or
+  // load error stops here (exit code 2, or 3); step findings print and the run continues; `--strict`
+  // stops on any of them (exit code 4). A dry run is itself a check, so it skips this.
+  if (preflightEnabled(options.preflight) && !options.dryRun) {
+    await runPreflight({
+      cwd,
+      projectRoot,
+      config,
+      configPath: loadedConfigPath,
+      cacheDir,
+      effectiveTags: typeof tagExpression === "string" ? tagExpression : undefined,
+      environment: options.environment,
+      tags: options.tags,
+      groups: options.groups,
+      modules: options.modules,
+      patterns: options.patterns,
+      strict: options.strict,
+      verbose: options.verbose,
+    });
   }
 
   // =========================================================================

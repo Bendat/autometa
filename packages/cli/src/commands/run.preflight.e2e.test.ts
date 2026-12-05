@@ -1,0 +1,273 @@
+/* eslint-disable turbo/no-undeclared-env-vars -- the test sets the variables it hands to the process it starts */
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PreflightError } from "../preflight";
+
+import { runFeatures } from "./run";
+
+/**
+ * The preflight through `autometa run`, with a real Vitest process and with the standalone runtime.
+ * The step files append to a trace file when a scenario's step runs, so a test can say whether the
+ * runner started at all, and what it ran. The preflight's report goes to standard error, which the
+ * test captures with a spy and orders against the trace by time.
+ *
+ * The scratch folders sit under `packages/cli/.conformance`, below this package's `node_modules`.
+ * The Vitest plugin is loaded from the sibling package's source, and the executor it generates imports
+ * is linked into the scratch folder. The orchestrator starts `vitest` from the PATH, which a package
+ * script (`pnpm test`) extends with this package's `node_modules/.bin`.
+ */
+
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const pluginEntry = join(packageDir, "..", "vitest-plugins", "src", "index.ts").replace(/\\/gu, "/");
+const workRoot = join(packageDir, ".conformance", "run-preflight");
+
+const VITEST_CONFIG = `import { defineConfig } from "vitest/config";
+import { autometa } from ${JSON.stringify(pluginEntry)};
+
+export default defineConfig({
+  plugins: [autometa()],
+  test: { include: ["**/*.feature"], pool: "forks", reporters: ["dot"] },
+});
+`;
+
+const CONFIG = (extra = ""): string => `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] }${extra} },
+});
+`;
+
+const STEPS = `import { appendFileSync } from "node:fs";
+
+import { CucumberRunner } from "@autometa/runner";
+
+export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
+export const { Given } = stepsEnvironment;
+
+Given("a customer has a basket", () => {
+  appendFileSync(process.env.AUTOMETA_KIT_TRACE as string, \`\${Date.now()} basket\\n\`);
+});
+`;
+
+// The second scenario's step has no definition.
+const FEATURE = `Feature: Orders
+
+  Scenario: A customer has a basket
+    Given a customer has a basket
+
+  Scenario: A customer is refunded
+    Given a customer has a basket
+    Then the refund reaches the customer's card
+`;
+
+const environmentKeys = ["AUTOMETA_MANIFEST", "AUTOMETA_ENVIRONMENT", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_CONFIG", "AUTOMETA_DRY_RUN", "AUTOMETA_PREFLIGHT"];
+
+describe("autometa run: the preflight", () => {
+  const saved: Record<string, string | undefined> = {};
+  let dir: string;
+  let cache: string;
+  let trace: string;
+  let counter = 0;
+  /** `[time, text]` of what the preflight printed to standard error. */
+  let printed: Array<[number, string]>;
+
+  beforeAll(() => {
+    rmSync(workRoot, { recursive: true, force: true });
+    const scope = join(workRoot, "node_modules", "@autometa");
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(join(packageDir, "..", "vitest-executor"), join(scope, "vitest-executor"), "junction");
+  });
+
+  const scaffold = (files: Record<string, string>): void => {
+    for (const [path, content] of Object.entries({
+      "autometa.config.ts": CONFIG(),
+      "vitest.config.ts": VITEST_CONFIG,
+      "features/orders.feature": FEATURE,
+      "steps/orders.steps.ts": STEPS,
+      ...files,
+    })) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+  };
+
+  beforeEach(() => {
+    const nested = Object.keys(process.env).filter((key) => key.startsWith("VITEST") || key === "NODE_ENV");
+    for (const key of [...environmentKeys, ...nested, "AUTOMETA_CACHE_DIR", "AUTOMETA_KIT_TRACE"]) {
+      saved[key] = process.env[key];
+    }
+    for (const key of [...environmentKeys, ...nested]) {
+      delete process.env[key];
+    }
+    dir = join(workRoot, `project-${++counter}`);
+    cache = join(dir, ".cache");
+    trace = join(dir, "trace.txt");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(trace, "");
+    process.env.AUTOMETA_CACHE_DIR = cache;
+    process.env.AUTOMETA_KIT_TRACE = trace;
+    printed = [];
+    vi.spyOn(console, "warn").mockImplementation((text: unknown) => {
+      printed.push([Date.now(), String(text)]);
+    });
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+
+  const ran = (): number[] =>
+    readFileSync(trace, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => Number(line.split(" ")[0]));
+
+  const preflightText = (): string => printed.map(([, text]) => text).join("\n");
+
+  describe("with a native runner (Vitest)", () => {
+    it("prints an undefined step before the runner starts, and the run goes on", async () => {
+      scaffold({});
+
+      const result = await runFeatures({ cwd: dir });
+
+      // The scenarios whose steps are all defined ran; the other failed, as it does without a preflight.
+      expect(result.exitCode).toBe(1);
+      expect(ran().length).toBeGreaterThanOrEqual(1);
+      const text = preflightText();
+      expect(text).toContain("Preflight: 1 undefined step.");
+      expect(text).toContain("features/orders.feature");
+      expect(text).toContain("line 8  Then the refund reaches the customer's card");
+      expect(text).toContain("AM2101: no definition matches; runs on the root");
+      expect(text).toContain("The run continues");
+      // Printed up front: before the first step ran in the worker.
+      const firstReport = printed.find(([, line]) => line.includes("Preflight:"))?.[0] as number;
+      expect(firstReport).toBeLessThanOrEqual(Math.min(...ran()));
+    }, 120_000);
+
+    it("says nothing when every step is defined", async () => {
+      scaffold({ "features/orders.feature": FEATURE.replace("    Then the refund reaches the customer's card\n", "") });
+
+      const result = await runFeatures({ cwd: dir });
+
+      expect(result.exitCode).toBe(0);
+      expect(preflightText()).not.toContain("Preflight");
+    }, 120_000);
+
+    it("stops before the runner spawns, with exit code 3, when a step file throws", async () => {
+      scaffold({ "steps/broken.steps.ts": `throw new Error("the ledger is offline");\n` });
+
+      const error = await runFeatures({ cwd: dir }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(PreflightError);
+      expect((error as PreflightError).exitCode).toBe(3);
+      expect((error as PreflightError).message).toContain("AM1109");
+      expect((error as PreflightError).message).toContain("steps/broken.steps.ts");
+      expect((error as PreflightError).message).toContain("the ledger is offline");
+      // Nothing started: no worker ran a step and no manifest was written for one.
+      expect(ran()).toEqual([]);
+      expect(existsSync(join(cache, "manifests"))).toBe(false);
+    }, 120_000);
+
+    it("stops before the runner spawns, with exit code 2, for a feature on a group the config does not declare", async () => {
+      scaffold({
+        "autometa.config.ts": CONFIG(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
+        "features/orders.feature": `@scope(ghost)\n${FEATURE}`,
+      });
+
+      const error = await runFeatures({ cwd: dir }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+
+      expect(error).toBeInstanceOf(PreflightError);
+      expect((error as PreflightError).exitCode).toBe(2);
+      expect((error as PreflightError).message).toContain("AM2108");
+      expect(ran()).toEqual([]);
+    }, 120_000);
+
+    it("stops under --strict with exit code 4 before the runner starts", async () => {
+      scaffold({});
+
+      const error = await runFeatures({ cwd: dir, strict: true }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+
+      expect((error as PreflightError).exitCode).toBe(4);
+      expect(ran()).toEqual([]);
+    }, 120_000);
+
+    it("is skipped by preflight: false and by AUTOMETA_PREFLIGHT=0", async () => {
+      scaffold({});
+
+      await runFeatures({ cwd: dir, preflight: false });
+      expect(preflightText()).not.toContain("Preflight");
+
+      process.env.AUTOMETA_PREFLIGHT = "0";
+      await runFeatures({ cwd: dir });
+      expect(preflightText()).not.toContain("Preflight");
+
+      // Skipped, a broken step file reaches the runner, as it did before the preflight.
+      scaffold({ "steps/broken.steps.ts": `throw new Error("the ledger is offline");\n` });
+      const result = await runFeatures({ cwd: dir });
+      expect(result.exitCode).not.toBe(0);
+    }, 180_000);
+  });
+
+  describe("with the standalone runtime", () => {
+    it("prints an undefined step before any scenario runs, and the run goes on", async () => {
+      scaffold({});
+
+      const result = await runFeatures({ cwd: dir, mode: "standalone" });
+
+      expect(result.success).toBe(false);
+      expect(result).toMatchObject({ total: 2, passed: 1, failed: 1 });
+      expect(preflightText()).toContain("Undefined steps (1)");
+      expect(preflightText()).toContain("line 8  Then the refund reaches the customer's card");
+      expect(ran()).toHaveLength(2);
+      const firstReport = printed.find(([, line]) => line.includes("Preflight:"))?.[0] as number;
+      expect(firstReport).toBeLessThanOrEqual(Math.min(...ran()));
+    }, 60_000);
+
+    it("stops before any scenario runs, with exit code 2, for a feature on a group the config does not declare", async () => {
+      scaffold({
+        "autometa.config.ts": CONFIG(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
+        "features/orders.feature": `@scope(ghost)\n${FEATURE}`,
+      });
+
+      const error = await runFeatures({ cwd: dir, mode: "standalone" }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+
+      expect((error as PreflightError).exitCode).toBe(2);
+      expect(ran()).toEqual([]);
+    }, 60_000);
+
+    it("runs the step files once more afterwards without a clash: the same project, preflight on and off", async () => {
+      scaffold({ "features/orders.feature": FEATURE.replace("    Then the refund reaches the customer's card\n", "") });
+
+      const on = await runFeatures({ cwd: dir, mode: "standalone" });
+      const off = await runFeatures({ cwd: dir, mode: "standalone", preflight: false });
+
+      expect(on).toMatchObject({ success: true, total: 2, passed: 2 });
+      expect(off).toMatchObject({ success: true, total: 2, passed: 2 });
+    }, 60_000);
+  });
+});

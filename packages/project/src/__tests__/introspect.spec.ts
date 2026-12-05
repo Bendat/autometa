@@ -1,0 +1,426 @@
+import childProcess from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import jiti from "jiti";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ProjectError } from "../diagnostics";
+import { loadProject, resolveLoadedProject } from "../load";
+import { importIntrospected, type IntrospectedImport } from "../introspect";
+import { INTROSPECTION_STATE_KEY, guardIntrospection, isIntrospecting } from "../introspect-guard";
+
+const load = createRequire(import.meta.url);
+
+let base: string;
+let root: string;
+const realSpawn = childProcess.spawn;
+const realConnect = net.Socket.prototype.connect;
+const realListen = net.Server.prototype.listen;
+
+beforeAll(() => {
+  base = realpathSync(mkdtempSync(join(tmpdir(), "autometa-introspect-")));
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+/** Writes a project of CommonJS files and returns the absolute paths in the order given. */
+const project = (files: Record<string, string>): string[] => {
+  root = realpathSync(mkdtempSync(join(base, "p-")));
+  return Object.entries(files).map(([path, content]) => {
+    const target = join(root, ...path.split("/"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content, "utf8");
+    return target;
+  });
+};
+
+const run = (files: string[], detectors: "error" | "warn" = "warn", temp?: string): Promise<IntrospectedImport> =>
+  importIntrospected(files, (file) => load(file), {
+    root,
+    detectors,
+    ...(temp ? { temp } : {}),
+    display: (file) => file.slice(root.length + 1),
+  });
+
+const codes = (result: IntrospectedImport): string[] => result.diagnostics.map((diagnostic) => diagnostic.code);
+
+describe("introspection mode", () => {
+  it("imports a clean file with no findings", async () => {
+    const files = project({ "steps/clean.cjs": "module.exports = { steps: [] };" });
+    const result = await run(files);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.incomplete).toEqual([]);
+    expect(result.imported).toEqual([{ steps: [] }]);
+  });
+
+  it("blocks a spawn (AM1103), names the file and line, and leaves the process alone", async () => {
+    const files = project({
+      "steps/spawns.cjs": "const { spawn } = require('node:child_process');\nspawn('true');\nmodule.exports = 1;",
+    });
+    const result = await run(files);
+    expect(codes(result)).toEqual(["AM1103"]);
+    expect(result.diagnostics[0]).toMatchObject({ severity: "warning", file: "steps/spawns.cjs", line: 2, detail: "true" });
+    expect(result.incomplete).toEqual(files);
+    expect(childProcess.spawn).toBe(realSpawn);
+  });
+
+  it("shows every file with forward slashes, whatever the display function returns", async () => {
+    const files = project({ "steps/spawns.cjs": "require('node:child_process').spawn('true');" });
+    const result = await importIntrospected(files, (file) => load(file), {
+      root,
+      detectors: "warn",
+      display: (file) => file.slice(root.length + 1).split("/").join("\\"),
+    });
+    expect(result.diagnostics.map((diagnostic) => diagnostic.file)).toEqual(["steps/spawns.cjs"]);
+  });
+
+  it("blocks a connection (AM1101) and a server (AM1101), restoring net afterwards", async () => {
+    const files = project({
+      "steps/connects.cjs": "require('node:net').connect(54321, '127.0.0.1');",
+      "steps/listens.cjs": "require('node:http').createServer().listen(0);",
+    });
+    const result = await run(files);
+    expect(codes(result)).toEqual(["AM1101", "AM1101"]);
+    expect(result.diagnostics[0]?.detail).toBe("127.0.0.1:54321");
+    expect(result.incomplete).toEqual(files);
+    expect(net.Socket.prototype.connect).toBe(realConnect);
+    expect(net.Server.prototype.listen).toBe(realListen);
+  });
+
+  it("blocks a write outside the temp folder (AM1104) and allows one inside it", async () => {
+    const other = realpathSync(mkdtempSync(join(base, "tmp-")));
+    const files = project({
+      "steps/writes.cjs": `require('node:fs').writeFileSync(require('node:path').join(${JSON.stringify(join(base, "out.txt"))}), 'x');`,
+      "steps/writes-temp.cjs": `require('node:fs').writeFileSync(require('node:path').join(${JSON.stringify(other)}, 'ok.txt'), 'x');`,
+    });
+    // The project sits inside the real temp folder, so name another folder as "the temp folder" for this load.
+    const result = await run(files, "warn", other);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])).toEqual([["AM1104", "steps/writes.cjs"]]);
+    expect(result.incomplete).toEqual([files[0]]);
+  });
+
+  it("records an env read from a project file and lets it through under 'warn' (AM1102)", async () => {
+    const files = project({ "steps/env.cjs": "module.exports = { url: process.env.AUTOMETA_TEST_URL ?? 'none' };" });
+    const result = await run(files);
+    expect(codes(result)).toEqual(["AM1102"]);
+    expect(result.diagnostics[0]).toMatchObject({ severity: "warning", detail: "AUTOMETA_TEST_URL", line: 1 });
+    expect(result.imported).toEqual([{ url: "none" }]);
+    expect(result.incomplete).toEqual([]);
+  });
+
+  it("describes the endpoint of a connection or a server in each form Node accepts", async () => {
+    const files = project({
+      "steps/path.cjs": "require('node:net').connect('/tmp/gateway.sock');",
+      "steps/options.cjs": "require('node:net').connect({ host: 'gateway.local', port: 4000 });",
+      "steps/bare.cjs": "require('node:net').connect({ port: 4001 });",
+      "steps/port-host.cjs": "require('node:net').connect(4002, 'gateway.local');",
+      "steps/port.cjs": "require('node:net').connect(4003);",
+      "steps/listen-path.cjs": "require('node:http').createServer().listen('/tmp/server.sock');",
+      "steps/listen-array.cjs": "const net = require('node:net'); new net.Server().listen([{ port: 4004 }]);",
+      "steps/listen-none.cjs": "new (require('node:net').Server)().listen();",
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.detail)).toEqual([
+      "/tmp/gateway.sock",
+      "gateway.local:4000",
+      "localhost:4001",
+      "gateway.local:4002",
+      "localhost:4003",
+      "/tmp/server.sock",
+      "localhost:4004",
+      "",
+    ]);
+  });
+
+  it("checks every write function, both paths of a rename, and paths given as a Buffer or a file URL", async () => {
+    const outside = join(base, "outside");
+    const files = project({
+      "steps/rename.cjs": `require('node:fs').renameSync(${JSON.stringify(join(root, "a"))}, ${JSON.stringify(join(outside, "b"))});`,
+      "steps/buffer.cjs": `require('node:fs').mkdirSync(Buffer.from(${JSON.stringify(join(outside, "c"))}));`,
+      "steps/url.cjs": `require('node:fs').rmSync(require('node:url').pathToFileURL(${JSON.stringify(join(outside, "d"))}));`,
+      "steps/promise.cjs": `require('node:fs').promises.writeFile(${JSON.stringify(join(outside, "e"))}, 'x').catch(() => {});`,
+      "steps/handle.cjs": "try { require('node:fs').writeFileSync(99999, 'x'); } catch {}",
+      "steps/cache.cjs": `try { require('node:fs').mkdirSync(${JSON.stringify(join(root, "node_modules", ".cache", "autometa"))}, { recursive: true }); } catch {}`,
+    });
+    const result = await run(files, "warn", join(base, "no-temp-here"));
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])).toEqual([
+      ["AM1104", "steps/rename.cjs"],
+      ["AM1104", "steps/buffer.cjs"],
+      ["AM1104", "steps/url.cjs"],
+      ["AM1104", "steps/promise.cjs"],
+    ]);
+  });
+
+  it("allows a write into a folder the caller names as writable", async () => {
+    const folder = realpathSync(mkdtempSync(join(base, "writable-")));
+    const files = project({ "steps/writes.cjs": `require('node:fs').writeFileSync(${JSON.stringify(join(folder, "out.txt"))}, 'x');` });
+    const result = await importIntrospected(files, (file) => load(file), { root, detectors: "warn", temp: join(base, "elsewhere"), writable: [folder] });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("passes env reads, writes and deletes of a dependency or a symbol through, and keeps what a file sets", async () => {
+    const files = project({
+      "steps/sets.cjs": "process.env.AUTOMETA_TEST_SET = 'on'; const kept = process.env.AUTOMETA_TEST_SET; delete process.env.AUTOMETA_TEST_SET; module.exports = { kept, symbol: process.env[Symbol.iterator] };",
+    });
+    const result = await run(files);
+    expect(result.imported).toEqual([{ kept: "on", symbol: undefined }]);
+    expect(codes(result)).toEqual(["AM1102"]);
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- the file under test sets and deletes it
+    expect(process.env.AUTOMETA_TEST_SET).toBeUndefined();
+  });
+
+  it("falls back to counting active resources when async hooks cannot be used", async () => {
+    const hooks = load("node:async_hooks") as { createHook: unknown };
+    const real = hooks.createHook;
+    hooks.createHook = () => {
+      throw new Error("no hooks here");
+    };
+    const files = project({ "steps/timer.cjs": "globalThis.__autometaFallback = setInterval(() => {}, 1000);" });
+    try {
+      const result = await run(files);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1105", "Timeout"]]);
+    } finally {
+      hooks.createHook = real;
+      clearInterval((globalThis as { __autometaFallback?: NodeJS.Timeout }).__autometaFallback);
+    }
+  });
+
+  it("reports the same blocked call once, and a call made with no arguments", async () => {
+    const files = project({
+      "steps/twice.cjs": "const cp = require('node:child_process'); try { cp.spawn('same'); } catch {} try { cp.spawn('same'); } catch {}\ntry { cp.spawn(); } catch {}",
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.line, diagnostic.detail])).toEqual([
+      ["AM1103", 1, "same"],
+      ["AM1103", 2, "spawn"],
+    ]);
+  });
+
+  it("describes a socket connected directly with a port and a host, or with options that name no port", async () => {
+    const files = project({
+      "steps/direct.cjs": "new (require('node:net').Socket)().connect(4005, 'gateway.local');",
+      "steps/no-port.cjs": "new (require('node:net').Socket)().connect({ host: 'gateway.local' });",
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.detail)).toEqual(["gateway.local:4005", "gateway.local:"]);
+  });
+
+  it("makes a leaked timer an error under 'error'", async () => {
+    const files = project({ "steps/timer.cjs": "globalThis.__autometaStrict = setInterval(() => {}, 1000);" });
+    try {
+      const result = await run(files, "error");
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1105", "error"]]);
+    } finally {
+      clearInterval((globalThis as { __autometaStrict?: NodeJS.Timeout }).__autometaStrict);
+    }
+  });
+
+  it("reports a file that throws something that is not an Error, and accepts a root that ends in a slash", async () => {
+    const files = project({ "steps/plain.cjs": "throw 'the ledger is offline';" });
+    const result = await importIntrospected(files, (file) => load(file), { root: `${root}/`, detectors: "warn" });
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1109", "the ledger is offline"]]);
+    expect(result.diagnostics[0]?.file).toBe(files[0]?.split("\\").join("/"));
+  });
+
+  it("makes every detector finding an error under 'error', and stops an env read", async () => {
+    const files = project({ "steps/env.cjs": "module.exports = process.env.AUTOMETA_TEST_URL;" });
+    const result = await run(files, "error");
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1102", "error"]]);
+    expect(result.incomplete).toEqual(files);
+  });
+
+  it("does not blame a dependency for reading env", async () => {
+    const files = project({
+      "node_modules/dep/index.js": "module.exports = process.env.AUTOMETA_TEST_DEP ?? 'x';",
+      "steps/uses-dep.cjs": "module.exports = require('dep');",
+    });
+    const result = await run(files.slice(1));
+    expect(codes(result)).toEqual([]);
+  });
+
+  it("flags a timer left running (AM1105) and stays quiet about an unref'd one", async () => {
+    const files = project({
+      "steps/timer.cjs": "globalThis.__autometaTimer = setInterval(() => {}, 1000);",
+      "steps/quiet.cjs": "setInterval(() => {}, 1000).unref();",
+    });
+    try {
+      const result = await run(files);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file, diagnostic.detail])).toEqual([
+        ["AM1105", "steps/timer.cjs", "Timeout"],
+      ]);
+    } finally {
+      clearInterval((globalThis as { __autometaTimer?: NodeJS.Timeout }).__autometaTimer);
+    }
+  });
+
+  it("still sees a leaked timer when the host clears one of its own during the import", async () => {
+    const globals = globalThis as { __autometaHost?: NodeJS.Timeout; __autometaLeak?: NodeJS.Timeout };
+    globals.__autometaHost = setTimeout(() => undefined, 60_000);
+    const files = project({
+      "steps/leaks.cjs": "clearTimeout(globalThis.__autometaHost);\nglobalThis.__autometaLeak = setInterval(() => {}, 1000);",
+    });
+    try {
+      const result = await run(files);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1105", "Timeout"]]);
+    } finally {
+      clearTimeout(globals.__autometaHost);
+      clearInterval(globals.__autometaLeak);
+    }
+  });
+
+  it("does not blame a timer the host starts while a file loads", async () => {
+    const host = setInterval(() => undefined, 1000);
+    const files = project({ "steps/slow.cjs": "module.exports = 1;" });
+    try {
+      const pending = run(files);
+      const other = setInterval(() => undefined, 1000);
+      clearInterval(other);
+      const result = await pending;
+      expect(result.diagnostics).toEqual([]);
+    } finally {
+      clearInterval(host);
+    }
+  });
+
+  it("reports a file that throws (AM1109), goes on to the next, and restores the built-ins", async () => {
+    const files = project({
+      "steps/a.cjs": "throw new Error('boom');",
+      "steps/b.cjs": "module.exports = { ok: true };",
+    });
+    const result = await run(files);
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]).toMatchObject({ code: "AM1109", severity: "error", file: "steps/a.cjs" });
+    expect(result.diagnostics[0]?.detail).toContain("boom");
+    expect(result.imported).toEqual([{ ok: true }]);
+    expect(result.incomplete).toEqual([files[0]]);
+    expect(isIntrospecting()).toBe(false);
+  });
+
+  it("does not report AM1109 on top of the blocked call a file then failed on", async () => {
+    const files = project({
+      "steps/spawns.cjs": "require('node:child_process').execSync('true');",
+    });
+    expect(codes(await run(files))).toEqual(["AM1103"]);
+  });
+
+  it("still reports AM1109 for a file that read env and then threw, because the env read did not stop it", async () => {
+    const files = project({ "steps/needs-env.cjs": "if (!process.env.AUTOMETA_TEST_UNSET) { throw new Error('not configured'); }" });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([
+      ["AM1102", "warning"],
+      ["AM1109", "error"],
+    ]);
+  });
+
+  it("makes Autometa's own guard an error under either strictness (AM1108)", async () => {
+    (globalThis as { __guard?: () => void }).__guard = () => guardIntrospection("Building the http fixture");
+    try {
+      const files = project({ "steps/fixture.cjs": "globalThis.__guard();" });
+      for (const detectors of ["warn", "error"] as const) {
+        const result = await run(files, detectors);
+        expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.line])).toEqual([["AM1108", "error", 1]]);
+        expect(result.incomplete).toEqual(files);
+      }
+    } finally {
+      delete (globalThis as { __guard?: () => void }).__guard;
+    }
+    expect(() => guardIntrospection("outside a load")).not.toThrow();
+    expect((globalThis as Record<symbol, unknown>)[INTROSPECTION_STATE_KEY]).toBeUndefined();
+  });
+
+  it("names the file and the line of a TypeScript file loaded through jiti", async () => {
+    const files = project({
+      "steps/typed.ts": "const url: string = process.env.AUTOMETA_TEST_URL ?? 'x';\n\nrequire('node:net').connect(1, '127.0.0.1');\nexport const steps = url;\n",
+    });
+    const loader = jiti(root, { interopDefault: true });
+    const result = await importIntrospected(files, (file) => loader(file), { root, detectors: "warn", display: (file) => file.slice(root.length + 1) });
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file, diagnostic.line])).toEqual([
+      ["AM1102", "steps/typed.ts", 1],
+      ["AM1101", "steps/typed.ts", 3],
+    ]);
+  });
+
+  it("shows a thrown error with the project's own frames, relative to the root", async () => {
+    const files = project({ "steps/broken.ts": "const x: number = 1;\nthrow new Error('the ledger is offline');\n" });
+    const loader = jiti(root, { interopDefault: true });
+    const result = await importIntrospected(files, (file) => loader(file), { root, detectors: "warn", display: (file) => file.slice(root.length + 1) });
+    expect(result.diagnostics[0]?.detail).toBe("Error: the ledger is offline\n    at steps/broken.ts:2:7");
+  });
+
+  it("runs one load at a time", async () => {
+    const files = project({ "steps/clean.cjs": "module.exports = 1;" });
+    const results = await Promise.all([run(files), run(files), run(files)]);
+    expect(results.map((result) => result.imported)).toEqual([[1], [1], [1]]);
+  });
+});
+
+describe("loadProject in introspection mode", () => {
+  const config = `import { defineConfig } from "@autometa/config";
+export default defineConfig({ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } });
+`;
+  const feature = "Feature: Orders\n  Scenario: Place\n    Given a basket\n";
+
+  const setup = (steps: Record<string, string>): string => {
+    root = realpathSync(mkdtempSync(join(base, "l-")));
+    const files: Record<string, string> = { "autometa.config.ts": config, "features/orders.feature": feature };
+    for (const [name, text] of Object.entries(steps)) {
+      files[`steps/${name}`] = text;
+    }
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(root, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    return root;
+  };
+
+  it("puts the findings on the model, marks the file incomplete and keeps loading", async () => {
+    const cwd = setup({
+      "a.steps.ts": "throw new Error('boom');\n",
+      "b.steps.ts": "export const fine = 1;\n",
+      "c.steps.ts": "const x = process.env.AUTOMETA_TEST_URL;\nexport { x };\n",
+    });
+    const loaded = await loadProject({ cwd, definitions: true, mode: "introspect", detectors: "warn", fingerprints: false });
+    expect(loaded.incomplete).toEqual(["steps/a.steps.ts"]);
+    const model = resolveLoadedProject(loaded);
+    expect(model.diagnostics.map((d) => [d.code, d.severity, d.file, d.line])).toEqual([
+      ["AM1109", "error", "steps/a.steps.ts", undefined],
+      ["AM1102", "warning", "steps/c.steps.ts", 1],
+    ]);
+  });
+
+  it("shares a module between the files of one load, and runs the files again for the next load", async () => {
+    const counter = globalThis as { __autometaShared?: number };
+    counter.__autometaShared = 0;
+    const cwd = setup({
+      "shared.ts": "(globalThis as { __autometaShared?: number }).__autometaShared = ((globalThis as { __autometaShared?: number }).__autometaShared ?? 0) + 1;\nexport const value = 1;\n",
+      "a.steps.ts": "import { value } from './shared';\nexport const a = value;\n",
+      "b.steps.ts": "import { value } from './shared';\nexport const b = value;\n",
+    });
+    const options = { cwd, definitions: true, mode: "introspect", detectors: "warn", fingerprints: false } as const;
+    await loadProject(options);
+    expect(counter.__autometaShared).toBe(1);
+    await loadProject(options);
+    expect(counter.__autometaShared).toBe(2);
+    delete counter.__autometaShared;
+  });
+
+  it("throws on the first failing file without the mode, as before", async () => {
+    const cwd = setup({ "a.steps.ts": "throw new Error('boom');\n" });
+    await expect(loadProject({ cwd, definitions: true, fingerprints: false })).rejects.toThrow(/boom/u);
+  });
+
+  it("gives AM11xx errors exit code 3, above the 2 of a selection error", async () => {
+    const error = new ProjectError([
+      { code: "AM1201", severity: "error", message: "unknown group" },
+      { code: "AM1109", severity: "error", message: "threw" },
+    ]);
+    expect(error.exitCode).toBe(3);
+  });
+});

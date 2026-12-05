@@ -71,7 +71,7 @@ describe("runFeatures project root", () => {
 
   it("resolves config feature roots against the config's folder, not the working folder", async () => {
     load(config());
-    await expect(runFeatures({ cwd: subfolder, mode: "standalone" })).rejects.toThrow(
+    await expect(runFeatures({ cwd: subfolder, mode: "standalone", preflight: false })).rejects.toThrow(
       "No feature files found"
     );
     expect(expandFilePatternsMock.mock.calls[0]?.[1]).toBe(projectRoot);
@@ -80,7 +80,7 @@ describe("runFeatures project root", () => {
   it("resolves patterns typed on the command line against the working folder", async () => {
     load(config());
     await expect(
-      runFeatures({ cwd: subfolder, mode: "standalone", patterns: ["local/*.feature"] })
+      runFeatures({ cwd: subfolder, mode: "standalone", preflight: false, patterns: ["local/*.feature"] })
     ).rejects.toThrow("No feature files found");
     expect(expandFilePatternsMock.mock.calls[0]?.[0]).toEqual(["local/*.feature"]);
     expect(expandFilePatternsMock.mock.calls[0]?.[1]).toBe(subfolder);
@@ -91,7 +91,7 @@ describe("runFeatures project root", () => {
     mkdirSync(otherRoot);
     load(config(), join(otherRoot, "autometa.ci.config.ts"));
     await expect(
-      runFeatures({ cwd: subfolder, mode: "standalone", configPath: "../../elsewhere/autometa.ci.config.ts" })
+      runFeatures({ cwd: subfolder, mode: "standalone", preflight: false, configPath: "../../elsewhere/autometa.ci.config.ts" })
     ).rejects.toThrow("No feature files found");
     expect(expandFilePatternsMock.mock.calls[0]?.[1]).toBe(otherRoot);
   });

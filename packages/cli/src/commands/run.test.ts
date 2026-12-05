@@ -22,6 +22,7 @@ const compileModulesMock = vi.fn();
 const setStepsMock = vi.fn();
 const orchestrateMock = vi.fn();
 const prepareRunManifestMock = vi.fn();
+const runPreflightMock = vi.fn();
 
 vi.mock("../loaders/config", () => ({
   loadExecutorConfig: (...args: unknown[]) => loadExecutorConfigMock(...args),
@@ -66,6 +67,15 @@ vi.mock("../compiler/module-compiler", () => ({
 vi.mock("../utils/project-manifest", () => ({
   prepareRunManifest: (...args: unknown[]) => prepareRunManifestMock(...args),
 }));
+
+vi.mock("../preflight", async () => {
+  const policy = await vi.importActual<typeof import("../preflight/policy")>("../preflight/policy");
+  return {
+    PREFLIGHT_ENV_VAR: policy.PREFLIGHT_ENV_VAR,
+    preflightEnabled: policy.preflightEnabled,
+    runPreflight: (...args: unknown[]) => runPreflightMock(...args),
+  };
+});
 
 vi.mock("../orchestrator", () => ({
   orchestrate: (...args: unknown[]) => orchestrateMock(...args),
@@ -257,6 +267,110 @@ describe("runFeatures", () => {
     orchestrateMock.mockClear();
     await runFeatures({ cwd });
     expect(orchestrateMock.mock.calls[0]?.[0]).not.toHaveProperty("environment");
+  });
+
+  describe("the preflight", () => {
+    const preflightConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+      test: { tagFilter: "@smoke" },
+    };
+    const configFile = (): string => join(cwd, "config", "autometa.ci.config.ts");
+
+    const start = async (options: Parameters<typeof runFeatures>[0] = {}): Promise<void> => {
+      loadExecutorConfigMock.mockResolvedValue({
+        filePath: configFile(),
+        config: { label: "config" } as never,
+        resolved: { environment: "ci", config: preflightConfig },
+      } satisfies LoadedExecutorConfig);
+      orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+      runPreflightMock.mockResolvedValue({ status: "clean", durationMs: 1 });
+      await runFeatures({ cwd, ...options });
+    };
+
+    it("runs before the orchestrator starts a runner, with what this run resolved", async () => {
+      const order: string[] = [];
+      runPreflightMock.mockImplementation(async () => {
+        order.push("preflight");
+        return { status: "clean", durationMs: 1 };
+      });
+      orchestrateMock.mockImplementation(async () => {
+        order.push("orchestrate");
+        return { success: true, exitCode: 0, runner: "vitest" };
+      });
+      loadExecutorConfigMock.mockResolvedValue({
+        filePath: configFile(),
+        config: { label: "config" } as never,
+        resolved: { environment: "ci", config: preflightConfig },
+      } satisfies LoadedExecutorConfig);
+
+      await runFeatures({ cwd, environment: "ci", tags: "@smoke", groups: ["billing"], patterns: ["features/a.feature"], strict: true, verbose: true });
+
+      expect(order).toEqual(["preflight", "orchestrate"]);
+      expect(runPreflightMock).toHaveBeenCalledWith({
+        cwd,
+        projectRoot: join(cwd, "config"),
+        config: { label: "config" },
+        configPath: configFile(),
+        cacheDir: expect.any(String),
+        effectiveTags: "@smoke",
+        environment: "ci",
+        tags: "@smoke",
+        groups: ["billing"],
+        modules: undefined,
+        patterns: ["features/a.feature"],
+        strict: true,
+        verbose: true,
+      });
+    });
+
+    it("runs before the standalone runtime too", async () => {
+      expandFilePatternsMock.mockResolvedValue([]);
+      loadExecutorConfigMock.mockResolvedValue({
+        filePath: configFile(),
+        config: { label: "config" } as never,
+        resolved: { environment: "ci", config: preflightConfig },
+      } satisfies LoadedExecutorConfig);
+      runPreflightMock.mockResolvedValue({ status: "clean", durationMs: 1 });
+
+      await expect(runFeatures({ cwd, mode: "standalone" })).rejects.toThrow("No feature files found");
+
+      expect(runPreflightMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("is skipped with preflight: false, under a dry run, and by AUTOMETA_PREFLIGHT=0", async () => {
+      await start({ preflight: false });
+      await start({ dryRun: true });
+      expect(runPreflightMock).not.toHaveBeenCalled();
+
+      const previous = process.env.AUTOMETA_PREFLIGHT;
+      try {
+        process.env.AUTOMETA_PREFLIGHT = "0";
+        await start();
+      } finally {
+        if (previous === undefined) {
+          delete process.env.AUTOMETA_PREFLIGHT;
+        } else {
+          process.env.AUTOMETA_PREFLIGHT = previous;
+        }
+      }
+      expect(runPreflightMock).not.toHaveBeenCalled();
+    });
+
+    it("stops the run before any runner starts when the preflight throws", async () => {
+      const stop = Object.assign(new Error("Preflight: 1 error."), { exitCode: 3 });
+      loadExecutorConfigMock.mockResolvedValue({
+        filePath: configFile(),
+        config: { label: "config" } as never,
+        resolved: { environment: "ci", config: preflightConfig },
+      } satisfies LoadedExecutorConfig);
+      runPreflightMock.mockRejectedValue(stop);
+
+      await expect(runFeatures({ cwd })).rejects.toBe(stop);
+
+      expect(orchestrateMock).not.toHaveBeenCalled();
+      expect(prepareRunManifestMock).not.toHaveBeenCalled();
+    });
   });
 
   describe("the project manifest", () => {
