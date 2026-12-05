@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { isAbsolute, join, resolve } from "node:path";
-import { existsSync } from "node:fs";
+import { isAbsolute, join, parse, resolve, sep } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { expandFilePatterns } from "../utils/glob";
@@ -372,9 +373,9 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
     args.push("--watch");
   }
 
-  // Add pattern filters if provided
+  // Add pattern filters if provided. Jest reads them as regular expressions.
   if (patterns.length > 0) {
-    args.push(...patterns);
+    args.push(...(await nativeRunnerFilters(patterns, cwd)));
   }
 
   if (runnerArgs.length > 0) {
@@ -387,6 +388,82 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
 
   const result = await spawnRunner("jest", args, { cwd, env: buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}) }) });
   return { ...result, runner: "jest" };
+}
+
+/**
+ * What Jest and Playwright are given for the feature arguments. Both read a filter as a regular
+ * expression matched against the file's path, so `features/case+1.feature` would not match itself, and
+ * neither expands a glob such as the `case[[]1[]].feature` that `autometa list` writes for a file named
+ * `case[1].feature`. Each argument is expanded the way `autometa run` expands it everywhere else (glob,
+ * relative to the working folder), and every file it names is passed as a regular expression for exactly
+ * that file (see {@link anchoredFilter}). An argument that matches no file passes unchanged, so a folder
+ * or a filter the user meant as a pattern still works. Vitest and the standalone runtime expand globs
+ * themselves and are left alone.
+ */
+export async function nativeRunnerFilters(patterns: readonly string[], cwd: string): Promise<string[]> {
+  const filters: string[] = [];
+  const isFile = (file: string): boolean => {
+    try {
+      return statSync(resolve(cwd, file)).isFile();
+    } catch {
+      return false;
+    }
+  };
+  for (const pattern of patterns) {
+    // A name that is a file as written wins over a glob reading: `a (b).feature` is a file, not a group.
+    const files = isFile(pattern) ? [pattern] : (await expandFilePatterns([pattern], cwd)).filter(isFile);
+    if (files.length === 0) {
+      filters.push(pattern);
+      continue;
+    }
+    for (const file of files) {
+      filters.push(anchoredFilter(resolve(cwd, file)));
+    }
+  }
+  return Array.from(new Set(filters));
+}
+
+/**
+ * A regular expression for exactly one existing file: its whole absolute path, every
+ * regular-expression character escaped, either separator accepted, anchored at both ends (a suffix would
+ * also select `nested/features/case.feature`). When the real path differs (a symlinked folder, `/var` and
+ * `/private/var` on macOS), either form matches.
+ */
+export function anchoredFilter(absolute: string): string {
+  let real = absolute;
+  try {
+    real = realpathSync(absolute);
+  } catch {
+    real = absolute;
+  }
+  const forms = [...new Set([fileFilter(absolute), fileFilter(real)])];
+  return forms.length === 1 ? (forms[0] as string) : `(?:${forms.join("|")})`;
+}
+
+/**
+ * The anchored Playwright filter for one absolute file path. A Windows drive letter matches in either
+ * case. `pathApi` is `node:path` except in tests, which pass `path.win32` or `path.posix`.
+ */
+export function fileFilter(absolute: string, pathApi: Pick<typeof import("node:path"), "parse" | "sep"> = { parse, sep }): string {
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const separator = "[\\\\/]";
+  const { root } = pathApi.parse(absolute);
+  const rootPattern = Array.from(root)
+    .map((char, index) => {
+      if (char === "/" || char === "\\") {
+        return separator;
+      }
+      if (index === 0 && /^[A-Za-z]$/u.test(char) && root[1] === ":") {
+        return `[${char.toUpperCase()}${char.toLowerCase()}]`;
+      }
+      return escape(char);
+    })
+    .join("");
+  const segments = absolute
+    .slice(root.length)
+    .split(pathApi.sep)
+    .filter((segment) => segment.length > 0);
+  return `^${rootPattern}${segments.map(escape).join(separator)}$`;
 }
 
 /**
@@ -403,7 +480,7 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
   // Add pattern filters if provided (Playwright uses grep or file patterns)
   if (patterns.length > 0) {
     // Playwright accepts file patterns directly after 'test'
-    args.push(...patterns);
+    args.push(...(await nativeRunnerFilters(patterns, cwd)));
   }
 
   // Watch mode - Playwright uses --ui for interactive mode
@@ -441,16 +518,72 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
 /**
  * Generic runner spawner with promise-based completion.
  */
+/** The npm packages whose `bin` is each native runner's command line, tried in order. */
+const RUNNER_PACKAGES: Readonly<Record<string, readonly { readonly name: string; readonly bin: string }[]>> = {
+  vitest: [{ name: "vitest", bin: "vitest" }],
+  jest: [{ name: "jest", bin: "jest" }],
+  playwright: [
+    { name: "@playwright/test", bin: "playwright" },
+    { name: "playwright", bin: "playwright" },
+  ],
+};
+
+/**
+ * The JavaScript file a native runner starts from, found the way the project would resolve the package
+ * (so a pnpm or workspace layout works), or `undefined` when it cannot be found. Running this file with
+ * `process.execPath` needs no shell, so no shell rewrites the arguments (the anchored filters hold `\`,
+ * `(`, `|` and `$`), and no `.cmd` shim is needed on Windows.
+ */
+export function resolveRunnerEntry(runner: string, cwd: string): string | undefined {
+  const require = createRequire(join(cwd, "package.json"));
+  for (const candidate of RUNNER_PACKAGES[runner] ?? []) {
+    try {
+      const manifestPath = require.resolve(`${candidate.name}/package.json`);
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { bin?: string | Record<string, string> };
+      const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[candidate.bin];
+      if (bin) {
+        const entry = resolve(manifestPath, "..", bin);
+        if (existsSync(entry)) {
+          return entry;
+        }
+      }
+    } catch {
+      // Not installed here; try the next one.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * How a native runner is launched: its JavaScript entry under Node, with the arguments as an array and
+ * no shell. Only when the entry cannot be found does it fall back to the `.bin` shim (or the bare command
+ * on the PATH), and only on Windows, where a `.cmd` shim cannot be started without a shell, does that
+ * fallback use one. Arguments there pass through the shell's quoting, so the fallback is a last resort.
+ */
+export function runnerLaunch(
+  runner: string,
+  args: readonly string[],
+  cwd: string
+): { readonly command: string; readonly args: string[]; readonly shell: boolean } {
+  const entry = resolveRunnerEntry(runner, cwd);
+  if (entry) {
+    return { command: process.execPath, args: [entry, ...args], shell: false };
+  }
+  const binPath = join(cwd, "node_modules", ".bin", runner);
+  return { command: existsSync(binPath) ? binPath : runner, args: [...args], shell: process.platform === "win32" };
+}
+
 function spawnRunner(
   command: string,
   args: string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv }
 ): Promise<{ success: boolean; exitCode: number }> {
   return new Promise((resolve) => {
+    const launch = runnerLaunch(command, args, options.cwd);
     const spawnOptions: SpawnOptions = {
       cwd: options.cwd,
       stdio: "inherit",
-      shell: true,
+      shell: launch.shell,
       env: {
         ...process.env,
         FORCE_COLOR: process.env.FORCE_COLOR ?? "1",
@@ -458,11 +591,7 @@ function spawnRunner(
       },
     };
 
-    // Try to find the command in node_modules/.bin first
-    const binPath = join(options.cwd, "node_modules", ".bin", command);
-    const actualCommand = existsSync(binPath) ? binPath : command;
-
-    const child = spawn(actualCommand, args, spawnOptions);
+    const child = spawn(launch.command, launch.args, spawnOptions);
 
     child.on("close", (code, signal) => {
       const exitCode = runnerExitCode(code, signal);

@@ -351,7 +351,7 @@ The rules are the ones a run uses, so a plan that binds a step is a run that fin
 | [AM2102](./error-codes.md#am2102) | error | a step that two definitions on one node match |
 | [AM2103](./error-codes.md#am2103) | error | a step defined only on a node the feature cannot see |
 | [AM2104](./error-codes.md#am2104) | error | the same, where the definition is in a sibling module of the same group |
-| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`) |
+| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`; a single environment is judged like any other) |
 | [AM2106](./error-codes.md#am2106) | warning | a Cucumber expression that does not compile |
 | [AM2107](./error-codes.md#am2107) | warning | two definitions with the same expression on one node |
 | [AM2109](./error-codes.md#am2109) | info | a definition no selected scenario uses |
@@ -669,7 +669,7 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 // entry.environment and entry.plan are what the host hands its executor.
 ```
 
-Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a host that loads only events and steps still imports it.
+Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Every runner loads the events, the support roots and the steps, in that order; pass `roots: ["events", "steps"]` to skip the support roots in a tool that does not need them. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a tool that loads only events and steps still imports it.
 
 `featureEntrySync` is `featureEntry` for a host that cannot wait. Its `load` must return the module's exports (pass `require`). A loader that returns a promise throws [AM1015](./error-codes.md#am1015), naming the file.
 
@@ -701,7 +701,7 @@ const project = getProjectSync();     // same cache as getProject
 const entry = featureEntrySync(
   "src/features/admin-api/get-admin.feature",
   (file) => require(file),            // the module's own require: Jest's transforms and registry apply
-  { roots: ["events", "steps"] }
+  { roots: ["events", "support", "steps"] }   // the default
 );
 console.log(entry.node, entry.visibleStepIds);
 ```

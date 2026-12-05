@@ -16,9 +16,9 @@ export interface LoadFeatureOptions {
 }
 
 /**
- * Places a feature on its node, imports the events and step files that node can see through Vite's
- * own loaders, and returns what the host needs to register the feature. The support roots are not
- * imported, as the Vitest adapter never has.
+ * Places a feature on its node, imports the events, support and step files that node can see through
+ * Vite's own loaders (in that order, as the standalone runtime does), and returns what the host needs
+ * to register the feature.
  */
 export const loadFeature = (options: LoadFeatureOptions): Promise<FeatureEntry> =>
   featureEntry(
@@ -33,7 +33,7 @@ export const loadFeature = (options: LoadFeatureOptions): Promise<FeatureEntry> 
       }
       return load();
     },
-    { cwd: options.cwd, source: options.source, roots: ["events", "steps"] }
+    { cwd: options.cwd, source: options.source }
   );
 
 export type { FeatureEntry };

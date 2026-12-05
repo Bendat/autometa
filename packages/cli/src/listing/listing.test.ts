@@ -1,7 +1,18 @@
 import { resolveProject, type ProjectInput } from "@autometa/project/pure";
 import { describe, expect, it } from "vitest";
 
-import { LISTING_SCHEMA, buildListing, buildMatrix, commandFor, formatListingText, shellQuote } from "./listing";
+import {
+  LISTING_SCHEMA,
+  buildListing,
+  buildMatrix,
+  commandFor,
+  formatListingText,
+  shellQuote,
+  splitIntoShards,
+  escapeGlob,
+  featureArgument,
+  type ListedFeature,
+} from "./listing";
 
 const scenario = (id: string, tags: string[] = []) => ({ id, name: id, line: 1, kind: "scenario" as const, tags });
 
@@ -220,5 +231,264 @@ describe("shell quoting", () => {
     expect(shellQuote("a b")).toBe("'a b'");
     expect(shellQuote("it's")).toBe("'it'\\''s'");
     expect(commandFor(["-g", "api"])).toBe("autometa run -g api");
+  });
+});
+
+describe("features and shards", () => {
+  const withFeatures = (selection = {}, shards?: number, baseArgs: string[] = []) =>
+    buildListing(resolveProject(input, selection), {
+      include: { groups: false, modules: false, features: true },
+      shards,
+      baseArgs,
+    });
+
+  it("lists the feature files that have something to run, sorted by path, each with its own run arguments", () => {
+    const listing = withFeatures({ tags: "not @slow" }, undefined, ["-t", "not @slow"]);
+
+    expect(listing.groups).toBeUndefined();
+    expect(listing.features?.map((feature) => [feature.path, feature.node, feature.scenarios])).toEqual([
+      ["features/health.feature", "root", 1],
+      ["src/api/cities/list.feature", "api/cities", 1],
+      ["src/api/countries/list.feature", "api/countries", 2],
+    ]);
+    expect(listing.features?.[0]?.args).toEqual(["-t", "not @slow", "features/health.feature"]);
+    expect(listing.features?.[0]?.command).toBe("autometa run -t 'not @slow' features/health.feature");
+  });
+
+  it("writes paths the way the caller asks, for a working folder below the project root", () => {
+    const listing = buildListing(resolveProject(input, {}), {
+      include: { groups: false, modules: false, features: true },
+      featurePath: (uri) => `../${uri}`,
+    });
+
+    expect(listing.features?.[0]?.path).toBe("../features/health.feature");
+  });
+
+  it("weighs an outline by its example rows, so a long outline is not mistaken for one scenario", () => {
+    const heavy: ProjectInput = {
+      ...input,
+      features: [
+        {
+          uri: "src/api/countries/rates.feature",
+          name: "Rates",
+          scenarios: [{ id: "o", name: "o", line: 1, kind: "outline", tags: [], examples: 6 }],
+        },
+        { uri: "src/api/countries/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
+      ],
+    };
+    const listing = buildListing(resolveProject(heavy, {}), {
+      include: { groups: false, modules: false, features: true },
+    });
+
+    expect(listing.features?.map((feature) => [feature.path, feature.scenarios, feature.weight])).toEqual([
+      ["src/api/countries/list.feature", 2, 2],
+      ["src/api/countries/rates.feature", 1, 6],
+    ]);
+  });
+
+  it("splits into balanced shards: heaviest first, each into the lightest shard", () => {
+    const feature = (path: string, weight: number): ListedFeature => ({
+      path,
+      node: "root",
+      scenarios: weight,
+      weight,
+      pattern: path,
+      args: [path],
+      command: path,
+    });
+    const shards = splitIntoShards([feature("a", 5), feature("b", 4), feature("c", 3), feature("d", 3), feature("e", 1)], 2, []);
+
+    expect(shards.map((shard) => [shard.shard, shard.of, shard.features, shard.weight])).toEqual([
+      [1, 2, ["a", "d"], 8],
+      [2, 2, ["b", "c", "e"], 8],
+    ]);
+  });
+
+  it("gives the same shards for the same project, whatever order the features arrive in", () => {
+    const reversed: ProjectInput = { ...input, features: [...input.features].reverse() };
+    const a = buildListing(resolveProject(input, {}), { include: { groups: false, modules: false }, shards: 3 });
+    const b = buildListing(resolveProject(reversed, {}), { include: { groups: false, modules: false }, shards: 3 });
+
+    expect(JSON.stringify(a.shards)).toBe(JSON.stringify(b.shards));
+  });
+
+  it("makes no empty shard when there are fewer features than shards", () => {
+    const listing = withFeatures({}, 20);
+
+    expect(listing.shards).toHaveLength(5);
+    expect(listing.shards?.every((shard) => shard.features.length === 1 && shard.of === 5)).toBe(true);
+  });
+
+  it("makes no shard at all when the tags leave nothing to run", () => {
+    const listing = withFeatures({ tags: "@nothing" }, 3);
+
+    expect(listing.shards).toEqual([]);
+    expect(buildMatrix(listing, "feature").include).toEqual([]);
+  });
+
+  it("keeps every feature in exactly one shard, with the shared flags before the paths", () => {
+    const listing = withFeatures({}, 2, ["-e", "ci"]);
+    const all = (listing.shards ?? []).flatMap((shard) => shard.features).sort();
+
+    expect(all).toEqual((listing.features ?? []).map((feature) => feature.path));
+    expect(listing.shards?.[0]?.args.slice(0, 2)).toEqual(["-e", "ci"]);
+    expect(listing.shards?.reduce((sum, shard) => sum + shard.scenarios, 0)).toBe(6);
+  });
+
+  it("moves few features when one is added: most shards keep what they had", () => {
+    const many = (count: number): ListedFeature[] =>
+      Array.from({ length: count }, (_, index) => {
+        const path = `f${String(index).padStart(2, "0")}`;
+        const weight = (index % 5) + 1;
+        return { path, node: "root", scenarios: weight, weight, pattern: path, args: [path], command: path };
+      });
+    const before = splitIntoShards(many(20), 4, []);
+    const after = splitIntoShards([...many(20), ...many(21).slice(20)], 4, []);
+    const shardOf = (shards: typeof before) =>
+      new Map(shards.flatMap((shard) => shard.features.map((path) => [path, shard.shard] as const)));
+    const was = shardOf(before);
+    const now = shardOf(after);
+    const moved = [...was].filter(([path, shard]) => now.get(path) !== shard).length;
+
+    expect(now.size).toBe(21);
+    // Not a promise of consistent hashing, but one added feature should not reshuffle the suite.
+    expect(moved).toBeLessThanOrEqual(10);
+  });
+
+  it("makes a matrix of features, with group and run arguments, and of shards", () => {
+    const features = withFeatures({}, undefined, ["-e", "ci"]);
+    const entry = buildMatrix(features, "feature").include.find((job) => job.feature === "src/api/countries/list.feature");
+
+    expect(entry).toEqual({
+      name: "src/api/countries/list.feature",
+      group: "api",
+      feature: "src/api/countries/list.feature",
+      scenarios: 2,
+      args: "-e ci src/api/countries/list.feature",
+    });
+    expect(buildMatrix(features, "feature").include.find((job) => job.feature === "features/health.feature")).not.toHaveProperty("group");
+
+    const sharded = buildMatrix(withFeatures({}, 2), "feature").include;
+    expect(sharded.map((job) => [job.name, job.shard, job.shards, job.features, job.scenarios])).toEqual([
+      ["shard 1/2", 1, 2, 2, 3],
+      ["shard 2/2", 2, 2, 3, 3],
+    ]);
+    expect(sharded[0]?.args.split(" ").every((word) => !word.startsWith("-"))).toBe(true);
+  });
+
+  it("prints features and shards as text", () => {
+    expect(formatListingText(withFeatures({ tags: "@smoke" }))).toContain(
+      "Features:\n  src/api/countries/list.feature  1 scenario\n"
+    );
+    expect(formatListingText(withFeatures({}, 2))).toContain("Shards:\n  1/2  2 features, 3 scenarios\n    src/api/cities/list.feature\n");
+  });
+});
+
+describe("a listing narrowed with -m below an unselected parent", () => {
+  const nested = (include = both) => listingFor({ modules: ["api/cities/districts"] }, include);
+
+  it("rolls the submodule's scenarios up into its group, though the parent module is not selected", () => {
+    const api = nested().groups?.find((group) => group.name === "api");
+
+    expect(api).toMatchObject({ features: 1, scenarios: 1, empty: false });
+  });
+
+  it("makes a job for a selected submodule whose parent is not listed", () => {
+    const matrix = buildMatrix(nested({ groups: false, modules: true }), "module");
+
+    expect(matrix.include).toEqual([
+      { name: "api/cities/districts", group: "api", module: "api/cities/districts", args: "-g api -m api/cities/districts" },
+    ]);
+  });
+
+  it("still gives a submodule no job of its own when its parent is listed", () => {
+    const matrix = buildMatrix(listingFor({ modules: ["api/cities", "api/cities/districts"] }, { groups: false, modules: true }), "module");
+
+    expect(matrix.include.map((job) => job.module)).toEqual(["api/cities"]);
+  });
+
+  it("keeps -m in a group's arguments, so its job runs only what the listing counted", () => {
+    const listing = listingFor({ modules: ["api/cities"] }, both, ["-e", "ci"]);
+    const api = listing.groups?.find((group) => group.name === "api");
+
+    expect(api?.args).toEqual(["-e", "ci", "-g", "api", "-m", "api/cities"]);
+    expect(api?.command).toBe("autometa run -e ci -g api -m api/cities");
+    expect(api).toMatchObject({ features: 2, scenarios: 2 });
+  });
+
+  it("leaves a group's arguments at -g when no -m narrowed the listing", () => {
+    expect(listingFor().groups?.find((group) => group.name === "api")?.args).toEqual(["-g", "api"]);
+  });
+});
+
+describe("feature paths with glob characters", () => {
+  const odd: ProjectInput = {
+    ...input,
+    features: [{ uri: "src/api/countries/case[1] (new).feature", name: "Odd", scenarios: [scenario("a")] }],
+  };
+  const listed = buildListing(resolveProject(odd, {}), {
+    include: { groups: false, modules: false, features: true },
+    shards: 1,
+  });
+
+  it("escapes them in the run arguments and keeps the path readable", () => {
+    expect(escapeGlob("a/case+[1] (new){x}*?.feature")).toBe("a/case[+][[]1[]] [(]new[)][{]x[}][*][?].feature");
+    expect(listed.features?.[0]).toMatchObject({
+      path: "src/api/countries/case[1] (new).feature",
+      pattern: "src/api/countries/case[[]1[]] [(]new[)].feature",
+    });
+    expect(listed.features?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
+    expect(listed.shards?.[0]?.features).toEqual(["src/api/countries/case[1] (new).feature"]);
+    expect(listed.shards?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
+  });
+
+  it("puts ./ in front of a path that starts with a dash, so it is not read as an option", () => {
+    expect(featureArgument("-smoke.feature")).toBe("./-smoke.feature");
+    expect(featureArgument("-case[1].feature")).toBe("./-case[[]1[]].feature");
+    expect(featureArgument("features/-smoke.feature")).toBe("features/-smoke.feature");
+  });
+
+  it("matches only that file when `autometa run` expands the pattern", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { expandFilePatterns } = await import("../utils/glob");
+    const dir = mkdtempSync(join(tmpdir(), "glob-"));
+    try {
+      writeFileSync(join(dir, "case[1].feature"), "");
+      writeFileSync(join(dir, "case1.feature"), "");
+      const files = await expandFilePatterns([escapeGlob("case[1].feature")], dir);
+      expect(files.map((file) => file.split("/").pop())).toEqual(["case[1].feature"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("weight of an outline under a tag expression", () => {
+  it("counts only the rows of the Examples blocks the expression keeps", () => {
+    const big: ProjectInput = {
+      ...input,
+      features: [
+        {
+          uri: "src/api/countries/rates.feature",
+          name: "Rates",
+          scenarios: [
+            { id: "o", name: "o", line: 1, kind: "outline", tags: [], examples: 1000, exampleTags: [["@smoke"], []], exampleRows: [1, 999] },
+          ],
+        },
+        { uri: "src/api/countries/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
+      ],
+    };
+    const weights = (tags?: string) =>
+      buildListing(resolveProject(big, tags ? { tags } : {}), { include: { groups: false, modules: false, features: true } }).features?.map(
+        (feature) => [feature.path, feature.weight]
+      );
+
+    expect(weights("@smoke")).toEqual([["src/api/countries/rates.feature", 1]]);
+    expect(weights()).toEqual([
+      ["src/api/countries/list.feature", 2],
+      ["src/api/countries/rates.feature", 1000],
+    ]);
   });
 });

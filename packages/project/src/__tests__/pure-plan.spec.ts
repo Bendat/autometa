@@ -619,7 +619,7 @@ describe("planProject: AM2105", () => {
     expect(planProject(model).diagnostics.filter((entry) => entry.code === "AM2105")).toEqual([]);
   });
 
-  it("does not flag a group's step file when the project exports a single environment", () => {
+  it("flags a group's step file registered on the only environment, as it would with several", () => {
     const registry = new ParameterTypeRegistry();
     const shopStep = {};
     const model = build([step("the shopper pays", "src/groups/shop/shop.ts")], [
@@ -634,7 +634,7 @@ describe("planProject: AM2105", () => {
       idOf: new Map<unknown, string>([[shopStep, shop?.id as string]]),
       nodeOf: new Map([[shop?.id as string, "shop"]]),
     };
-    expect(planProject(model, { live }).diagnostics.filter((entry) => entry.code === "AM2105")).toEqual([]);
+    expect(planProject(model, { live }).diagnostics.filter((entry) => entry.code === "AM2105")).toHaveLength(1);
   });
 });
 

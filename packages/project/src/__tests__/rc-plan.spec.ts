@@ -1,7 +1,7 @@
 import { parseGherkin } from "@autometa/gherkin";
 import { describe, expect, it } from "vitest";
 
-import { createFeatureScopePlan, withStableIds, type RcHook, type RcPlan, type RcScope, type RcStep } from "../rc";
+import { createFeatureScopePlan, orderHooksByRank, withStableIds, type RcHook, type RcPlan, type RcScope, type RcStep } from "../rc";
 
 const step = (id: string): RcStep => ({ id, keyword: "Given", expression: id });
 
@@ -151,5 +151,24 @@ describe("withStableIds", () => {
     expect(stable.root.steps).toEqual([]);
     expect(stable.root.hooks).toEqual([]);
     expect(stable.root.children).toEqual([]);
+  });
+});
+
+describe("hook order (D-53 item 5)", () => {
+  const hook = (id: string, file?: string): RcHook => ({ id, type: "beforeScenario", ...(file ? { source: { file } } : {}) });
+  const rankByFolder = (entry: RcHook): number => (entry.source?.file?.startsWith("module/") ? 2 : entry.source?.file?.startsWith("group/") ? 1 : 0);
+
+  it("sorts by rank and keeps registration order within a rank", () => {
+    const hooks = [hook("m1", "module/a.ts"), hook("g1", "group/a.ts"), hook("r1", "root.ts"), hook("m2", "module/b.ts"), hook("g2", "group/b.ts")];
+    expect(orderHooksByRank(hooks, rankByFolder).map((entry) => entry.id)).toEqual(["r1", "g1", "g2", "m1", "m2"]);
+  });
+
+  it("orders the root scope's hooks in the feature plan, and leaves them alone without a rank", () => {
+    const hooks = [hook("m", "module/a.ts"), hook("g", "group/a.ts"), hook("r", "root.ts")];
+    const base = basePlan({ root: { ...basePlan().root, hooks } });
+    const ranked = createFeatureScopePlan(feature, base, { visible: [], restrictSteps: false, hookRank: rankByFolder });
+    expect((ranked.root.hooks as RcHook[]).map((entry) => entry.id)).toEqual(["r", "g", "m"]);
+    const plain = createFeatureScopePlan(feature, base, { visible: [], restrictSteps: false });
+    expect((plain.root.hooks as RcHook[]).map((entry) => entry.id)).toEqual(["m", "g", "r"]);
   });
 });

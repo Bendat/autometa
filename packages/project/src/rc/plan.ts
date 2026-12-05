@@ -2,6 +2,13 @@ import type { SimpleFeature, SimpleRule } from "@autometa/gherkin";
 
 import type { RcHook, RcPlan, RcScope, RcStep } from "./types";
 
+/** `hooks` ordered by `rank`, lowest first; equal ranks keep their place. */
+export const orderHooksByRank = <Hook>(hooks: readonly Hook[], rank: (hook: Hook) => number): Hook[] =>
+  hooks
+    .map((hook, position) => ({ hook, position, rank: rank(hook) }))
+    .sort((a, b) => a.rank - b.rank || a.position - b.position)
+    .map((entry) => entry.hook);
+
 type Element = SimpleFeature["elements"][number];
 
 const isScenario = (element: Element): boolean =>
@@ -21,12 +28,20 @@ const isRule = (element: Element): element is SimpleRule =>
  * set, `stepsById` is cut down to those definitions, so a lookup by id cannot reach a step the
  * feature cannot see; otherwise the environment's steps stay as they were.
  *
- * Hooks stay on the plan as the environment holds them: the scopes this adds carry none.
+ * Hooks stay on the plan as the environment holds them: the scopes this adds carry none. The root
+ * scope's hooks keep their registration order, except that `hookRank` (when given) sorts them first:
+ * a hook with a lower rank comes before one with a higher rank, and equal ranks keep the order
+ * they were registered in (D-53 item 5). The executor breaks every other tie by position in this
+ * list, so this is the order hooks of equal `order` run in, before and after alike.
  */
 export const createFeatureScopePlan = <Plan extends RcPlan>(
   feature: SimpleFeature,
   basePlan: Plan,
-  options: { readonly visible: readonly RcStep[]; readonly restrictSteps: boolean }
+  options: {
+    readonly visible: readonly RcStep[];
+    readonly restrictSteps: boolean;
+    readonly hookRank?: ((hook: RcHook) => number) | undefined;
+  }
 ): Plan => {
   const visible = options.visible;
   const scopedStepsById = options.restrictSteps
@@ -100,6 +115,7 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
 
   const updatedRoot: RcScope = {
     ...basePlan.root,
+    ...(options.hookRank ? { hooks: orderHooksByRank((basePlan.root.hooks ?? []) as readonly RcHook[], options.hookRank) } : {}),
     children: [...basePlan.root.children, featureScope],
   };
   scopesById.set(featureScope.id, featureScope);

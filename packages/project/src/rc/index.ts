@@ -12,5 +12,5 @@ export {
   type EnvironmentKind,
   type LiveDefinitions,
 } from "./collect";
-export { createFeatureScopePlan, withStableIds, type StableIds } from "./plan";
+export { createFeatureScopePlan, orderHooksByRank, withStableIds, type StableIds } from "./plan";
 export type { RcEnvironment, RcHook, RcPlan, RcScope, RcSourceRef, RcStep } from "./types";
