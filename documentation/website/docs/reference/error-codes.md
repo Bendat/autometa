@@ -55,7 +55,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes. [AM1109](#am1109) in the standalone runtime, when a step or support file throws or fails to compile while loading. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config file that throws. |
+| `3` | Load error | Yes. [AM1109](#am1109) in the standalone runtime, when a step or support file throws or fails to compile while loading. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -73,6 +73,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | Code | Severity | Package | Status |
 | --- | --- | --- | --- |
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
+| [`AM1002`](#am1002) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
@@ -102,6 +103,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
+| [`AM3303`](#am3303) | error | not assigned | planned |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 
 ## Descriptive codes
@@ -145,6 +147,41 @@ echo $?   # 2
 ```
 
 **Fix.** Create `autometa.config.ts` at the project root, or pass the right file with `-c`. A `-c` path is relative to the folder you run from. See [Config discovery and the project root](./cli.md#config-discovery-and-the-project-root).
+
+### `AM1002` {#am1002}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`), under any runner, because the CLI loads the config before it starts one.
+
+**Meaning.** The config file threw while it was loading: an exception from its own code or from a module it imports (a missing environment variable it insists on, a failed import, a syntax error). The message names the config file and carries the error's message; the cause's stack is printed under it and names the line that threw.
+
+This is not the same as a config that loads but is wrong. A config that fails schema validation (for example `runner: "mocha"`, which `defineConfig` rejects) is reported as the validation error itself, with no `AM` code, and exits `1`. An unknown key is [AM1004](#am1004) (exit `2`), and a file that loads but exports no config is a plain error (exit `1`). Only an exception from the file's own code is AM1002.
+
+**Emitted by.** `@autometa/project` (`configLoadFailure` in `packages/project/src/diagnostics.ts`), called by the CLI's config loader (`packages/cli/src/loaders/config.ts`).
+
+**Message.**
+
+```text
+AM1002 error: The config file "/repo/configs/autometa.throws.config.ts" threw while loading: ORDERS_API_URL is not set
+Error: ORDERS_API_URL is not set
+    at Object.<anonymous> (/repo/configs/autometa.throws.config.ts:6:9)
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts
+const endpoint = process.env.ORDERS_API_URL;
+if (!endpoint) {
+  throw new Error("ORDERS_API_URL is not set");
+}
+export default defineConfig({ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } });
+```
+
+```bash
+pnpm exec autometa run -c configs/autometa.throws.config.ts; echo $?   # AM1002 ..., then 3
+```
+
+**Fix.** Fix the error the stack shows. A config file should not do work that can fail beyond building its settings: read optional environment variables with a default instead of throwing, and keep connections and file reads out of it.
 
 ### `AM1004` {#am1004}
 
@@ -816,6 +853,36 @@ const strict = defineTableType({ name: "strict", row: () => { throw new Error("a
 ```
 
 **Fix.** Fix the converter, or the row it rejects.
+
+### `AM3303` {#am3303}
+
+**Status:** planned. **Severity:** error.
+
+**Meaning.** A `DataTable` accessor was asked for a row or column that is not in the table: an index below 0, a fraction, or past the last row or column. Row 0 is the header. The data-tables design gives this error the code `AM3303`.
+
+**Emitted by.** Not emitted yet. Today `DataTable` in `@autometa/gherkin` (`assertIndex` in `packages/gherkin/src/tables/data-table.ts`) throws a `RangeError` with the message below and no code, so it shows without the `AM3303:` prefix. The text is stable; the code is added when the accessors move to a coded error. See the [data tables reference](./data-tables.md).
+
+**Message.**
+
+```text
+cell(5, 0) is outside the table: it has 4 rows (0 to 3; row 0 is the header) and 3 columns (0 to 2).
+```
+
+**Triggered by.**
+
+```gherkin
+Given the drinks are
+  | drink      | size | shots |
+  | Flat White | M    | 2     |
+  | Latte      | L    | 1     |
+  | Mocha      | S    | 1     |
+```
+
+```ts
+table.cell(5, 0);   // the table has 4 rows (0 to 3)
+```
+
+**Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`.
 
 ## AM5xxx: assertions and test quality
 
