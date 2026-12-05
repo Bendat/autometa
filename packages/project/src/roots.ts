@@ -158,6 +158,19 @@ const collectRoots = (plan: RootPlan, matched: readonly (readonly string[])[], f
   };
 };
 
+/** The patterns `roots.steps` expands to: what a definitions manifest records so a later run can expand them again. */
+export const stepRootPatterns = (config: RootConfig): string[] =>
+  toGlobPatterns((config.roots ?? {}).steps, CODE_FALLBACK_GLOB);
+
+/**
+ * The step files a list of patterns matches under `root`, as `expandRoots` lists them: code files only,
+ * sorted, relative to the root with forward slashes. Synchronous, because `bind` is.
+ */
+export const expandStepFilesSync = (patterns: readonly string[], root: string): string[] =>
+  expandPatternsSync(patterns, root)
+    .filter(isCodeFile)
+    .map((file) => toRelative(root, file));
+
 /**
  * The files a resolved config's roots match, in the order the CLI loads them: events, then the
  * `parameterTypes`, `support`, `hooks` and `app` roots, then any other root, then `steps`. A file

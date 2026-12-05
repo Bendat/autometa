@@ -77,6 +77,7 @@ export {
 export {
   MANIFEST_ENV_VAR,
   MANIFEST_SCHEMA,
+  MANIFESTS_KEPT,
   manifestPathFor,
   readManifest,
   writeManifest,
@@ -101,6 +102,7 @@ export {
 export {
   createScopeIndex,
   createTagMatcher,
+  deriveHookIds,
   deriveScenarioId,
   deriveStepId,
   deriveStepIds,

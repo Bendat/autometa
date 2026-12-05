@@ -1,5 +1,6 @@
 import { AM1010, ProjectError } from "../diagnostics";
 import type { NodeId, ProjectModel, StepId } from "../pure/core";
+import { expandStepFilesSync } from "../roots";
 
 /** One step definition the running process registered, identified by its derived id. */
 export interface LiveStep<Definition> {
@@ -20,6 +21,12 @@ export interface BindOptions {
   readonly loadedFiles?: ReadonlySet<string> | undefined;
   /** The manifest the model was read from, named in the error. */
   readonly manifestPath?: string | undefined;
+  /**
+   * The project root. With it, a definitions manifest that recorded its step roots' globs
+   * (`files.stepGlobs`) is checked against the files those globs match now: a step file that was
+   * added or removed since the manifest was written is AM1010. Without it the glob check is skipped.
+   */
+  readonly root?: string | undefined;
 }
 
 /** The live definitions, looked up by the ids the model uses. */
@@ -29,6 +36,34 @@ export interface BoundSteps<Definition> {
 }
 
 const unique = <T>(values: Iterable<T>): T[] => Array.from(new Set(values));
+
+/** What the step roots' globs matched the first time a process looked, by model: one glob per process, not per feature. */
+const expansions = new WeakMap<ProjectModel, { readonly root: string; readonly files: readonly string[] }>();
+
+/**
+ * The step files the globs a manifest recorded match now, compared with the files it lists. Returns
+ * the files only one side has: `added` matched and are not listed, `removed` are listed and no longer match.
+ */
+const stepFileChanges = (
+  model: ProjectModel,
+  root: string
+): { readonly added: readonly string[]; readonly removed: readonly string[] } => {
+  const globs = model.files?.stepGlobs;
+  if (!globs) {
+    return { added: [], removed: [] };
+  }
+  let seen = expansions.get(model);
+  if (!seen || seen.root !== root) {
+    seen = { root, files: expandStepFilesSync(globs, root) };
+    expansions.set(model, seen);
+  }
+  const listed = new Set(model.files?.steps ?? []);
+  const now = new Set(seen.files);
+  return {
+    added: seen.files.filter((file) => !listed.has(file)),
+    removed: Array.from(listed).filter((file) => !now.has(file)),
+  };
+};
 
 /**
  * Joins the live half of the project to the model: after a process imports a node's files and
@@ -75,19 +110,40 @@ export const bind = <Definition>(
 
     const missing = Array.from(expected.keys()).filter((id) => !registered.has(id));
     const extra = Array.from(registered.keys()).filter((id) => !expected.has(id));
-    if (missing.length > 0 || extra.length > 0) {
+    const changes = options.root ? stepFileChanges(model, options.root) : { added: [], removed: [] };
+    if (missing.length > 0 || extra.length > 0 || changes.added.length > 0 || changes.removed.length > 0) {
       const files = unique([
         ...missing.map((id) => expected.get(id) as string),
         ...extra.map((id) => registered.get(id) as string),
+        ...changes.added,
+        ...changes.removed,
       ]).sort();
       const where = options.manifestPath ? `The manifest at "${options.manifestPath}"` : "The manifest";
+      const reasons: string[] = [];
+      if (missing.length > 0 || extra.length > 0) {
+        reasons.push(
+          `${missing.length} step definition${missing.length === 1 ? "" : "s"} it lists ` +
+            `${missing.length === 1 ? "was" : "were"} not registered, and ${extra.length} registered that it does not list`
+        );
+      }
+      if (changes.added.length > 0) {
+        reasons.push(
+          `${changes.added.length} step file${changes.added.length === 1 ? "" : "s"} matched by the step roots ` +
+            `${changes.added.length === 1 ? "was" : "were"} added since it was written`
+        );
+      }
+      if (changes.removed.length > 0) {
+        reasons.push(
+          `${changes.removed.length} step file${changes.removed.length === 1 ? "" : "s"} it lists ` +
+            `${changes.removed.length === 1 ? "is" : "are"} gone`
+        );
+      }
       throw new ProjectError([
         {
           code: AM1010,
           severity: "error",
           message:
-            `${where} is stale: ${missing.length} step definition${missing.length === 1 ? "" : "s"} it lists ` +
-            `${missing.length === 1 ? "was" : "were"} not registered, and ${extra.length} registered that it does not list. ` +
+            `${where} is stale: ${reasons.join("; ")}. ` +
             `These files changed since it was written: ${files.join(", ")}. ` +
             `Run the command through \`autometa run\` again to write a new manifest.`,
           files,

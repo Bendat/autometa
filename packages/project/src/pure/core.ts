@@ -67,7 +67,7 @@ export {
   type NodeSelection,
   type NodeSelectionRequest,
 } from "./select";
-export { deriveScenarioId, deriveStepId, deriveStepIds, resolveProject } from "./resolve";
+export { deriveHookIds, deriveScenarioId, deriveStepId, deriveStepIds, resolveProject } from "./resolve";
 export { explain, formatExplanation, type Explanation, type HiddenStep } from "./explain";
 export { MAX_EXPANSIONS } from "./model";
 export type {

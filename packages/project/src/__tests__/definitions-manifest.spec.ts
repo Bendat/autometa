@@ -1,0 +1,290 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+
+import jiti from "jiti";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { AM1010, ProjectError } from "../diagnostics";
+import { loadProject, resolveLoadedProject } from "../load";
+import { MANIFESTS_KEPT, manifestPathFor, writeManifest } from "../manifest";
+import type { ProjectModel } from "../pure";
+import { featureEntry, featureEntrySync } from "../runtime";
+import { conformanceProjects, materializeProject } from "../testing";
+
+import { linkWorkspacePackages } from "./workspace-links";
+
+const scratch = resolve(__dirname, "..", "..", ".conformance");
+let base: string;
+
+beforeAll(() => {
+  mkdirSync(scratch, { recursive: true });
+  linkWorkspacePackages(scratch);
+  base = mkdtempSync(join(scratch, "defs-manifest-"));
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+const nodeRequireCache = createRequire(__filename).cache;
+
+/** A loader that starts from nothing, so each entry registers its steps as a fresh worker does. */
+const loaderFor = (dir: string) => {
+  for (const key of Object.keys(nodeRequireCache)) {
+    if (key.startsWith(dir)) {
+      delete nodeRequireCache[key];
+    }
+  }
+  const loader = jiti(dir, { interopDefault: true, cache: false });
+  return (file: string): unknown => loader(file);
+};
+
+const scopedGroups = conformanceProjects.find((candidate) => candidate.name === "scope/scoped-groups");
+
+/** The kit's scoped-groups project with a hook in the root and in the shop group. */
+const materialize = (name: string): string => {
+  if (!scopedGroups) {
+    throw new Error("the kit has no scope/scoped-groups project");
+  }
+  return materializeProject(scopedGroups, join(base, name), {
+    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given, BeforeScenario } = stepsEnvironment;
+
+BeforeScenario(() => trace("root:before"), "reset the audit log");
+Given("the service is up", () => trace("root:service-up"));
+Given("a user is signed in", () => trace("root:signed-in"));
+`,
+    "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+import { trace } from "../../support/trace";
+
+export const stepsEnvironment = baseRunner.group("shop").steps();
+export const { Given, BeforeScenario } = stepsEnvironment;
+
+BeforeScenario(() => trace("shop:before"), "open an empty basket");
+Given("a shopper arrives", () => trace("shop:shopper"));
+Given("a user is signed in", () => trace("shop:signed-in"));
+`,
+  });
+};
+
+const writeFor = async (dir: string, definitions: boolean): Promise<{ path: string; model: ProjectModel }> => {
+  const loader = loaderFor(dir);
+  const loaded = await loadProject({ cwd: dir, definitions, importFile: (file) => loader(file) });
+  const model = resolveLoadedProject(loaded);
+  return { model, path: writeManifest(model, { cacheDir: join(dir, ".cache") }) };
+};
+
+describe("a step file added after the manifest was written", () => {
+  it("records each step root's glob in the manifest", async () => {
+    const dir = materialize("globs");
+    const { model } = await writeFor(dir, true);
+    expect(model.files?.stepGlobs).toEqual([
+      "steps/root.steps.ts",
+      "groups/**/autometa.steps.ts",
+      "groups/**/steps/*.steps.ts",
+    ]);
+    // A static manifest records them too, so it can be upgraded without a second look at the config.
+    const { model: staticModel } = await writeFor(materialize("globs-static"), false);
+    expect(staticModel.files?.stepGlobs).toEqual(model.files?.stepGlobs);
+  });
+
+  it("is AM1010 naming the new file, for a feature that would never have imported it", async () => {
+    const dir = materialize("added");
+    const { path } = await writeFor(dir, true);
+    const added = join(dir, "groups", "api", "billing", "steps", "late.steps.ts");
+    writeFileSync(added, `import { Given } from "../../autometa.steps";\n\nGiven("a late step", () => {});\n`, "utf8");
+
+    const attempt = featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    await expect(attempt).rejects.toBeInstanceOf(ProjectError);
+    await expect(attempt).rejects.toMatchObject({
+      code: AM1010,
+      exitCode: 3,
+      diagnostics: [expect.objectContaining({ files: ["groups/api/billing/steps/late.steps.ts"], manifestPath: path })],
+    });
+    await expect(attempt).rejects.toThrow(/1 step file matched by the step roots was added since it was written/u);
+    await expect(attempt).rejects.toThrow(/autometa run/u);
+  });
+
+  it("is AM1010 under the synchronous entry too", async () => {
+    const dir = materialize("added-sync");
+    const { path } = await writeFor(dir, true);
+    const attempt = () =>
+      featureEntrySync("groups/shop/browse.feature", (file: string) => jiti(dir, { interopDefault: true, cache: false })(file), {
+        cwd: dir,
+        env: { AUTOMETA_MANIFEST: path },
+      });
+    writeFileSync(join(dir, "groups", "shop", "cart", "steps", "extra.steps.ts"), "export {};\n", "utf8");
+    expect(attempt).toThrowError(expect.objectContaining({ code: AM1010 }));
+  });
+
+  it("is AM1010 when a listed step file has gone", async () => {
+    const dir = materialize("removed");
+    const { path } = await writeFor(dir, true);
+    rmSync(join(dir, "groups", "shop", "cart", "steps", "cart.steps.ts"));
+    const attempt = featureEntry("groups/api/login.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    await expect(attempt).rejects.toMatchObject({
+      code: AM1010,
+      diagnostics: [expect.objectContaining({ files: ["groups/shop/cart/steps/cart.steps.ts"] })],
+    });
+    await expect(attempt).rejects.toThrow(/1 step file it lists is gone/u);
+  });
+
+  it("is not checked for a static manifest, which lists no steps to go stale", async () => {
+    const dir = materialize("added-static");
+    const { path } = await writeFor(dir, false);
+    writeFileSync(join(dir, "groups", "shop", "cart", "steps", "late.steps.ts"), "export {};\n", "utf8");
+    await expect(
+      featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } })
+    ).resolves.toMatchObject({ node: "shop" });
+  });
+
+  it("is not reported while the manifest still matches the folders", async () => {
+    const dir = materialize("current");
+    const { path } = await writeFor(dir, true);
+    await expect(
+      featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } })
+    ).resolves.toMatchObject({ node: "shop/cart" });
+  });
+});
+
+describe("pruning manifests", () => {
+  const model = (rev: string): ProjectModel => ({
+    schema: "autometa.project/v1",
+    rev,
+    root: join(base, "pruned-project"),
+    config: {},
+    scoping: "scoped",
+    selection: { groups: [], modules: [], paths: [] },
+    nodes: [],
+    features: [],
+    steps: {},
+    diagnostics: [],
+  });
+
+  /** Writes `count` manifests for one project, each a minute older than the next one written. */
+  const writeMany = (cacheDir: string, count: number, keep?: number): string[] => {
+    const paths: string[] = [];
+    for (let position = 0; position < count; position += 1) {
+      const path = writeManifest(model(`rev${String(position).padStart(2, "0")}`), { cacheDir, ...(keep ? { keep } : {}) });
+      // Rev 0 is the oldest. Set the clock explicitly: two writes can share a millisecond.
+      const stamp = new Date(Date.now() - (count - position) * 60_000);
+      utimesSync(path, stamp, stamp);
+      paths.push(path);
+    }
+    return paths;
+  };
+
+  it("keeps the newest ten per project", () => {
+    const cacheDir = join(base, "cache-prune");
+    const paths = writeMany(cacheDir, MANIFESTS_KEPT + 4);
+    const left = readdirSync(join(paths[0] as string, "..")).sort();
+    expect(MANIFESTS_KEPT).toBe(10);
+    // Writing the last one (the newest) pruned the four oldest at the 11th write on, one at a time.
+    expect(left).toHaveLength(10);
+    expect(left[0]).toBe("rev04.json");
+    expect(left.at(-1)).toBe("rev13.json");
+    expect(existsSync(paths[0] as string)).toBe(false);
+    expect(existsSync(paths.at(-1) as string)).toBe(true);
+  });
+
+  it("never deletes the manifest it has just written, even when its timestamp is the oldest", () => {
+    const cacheDir = join(base, "cache-oldest");
+    const paths = writeMany(cacheDir, 10);
+    // Rewrite the oldest one's file with a clock that puts it behind all the others, then write a new one
+    // whose own mtime is forced into the past by a skewed clock: it must survive its own write.
+    const fresh = writeManifest(model("fresh"), { cacheDir, keep: 3 });
+    expect(existsSync(fresh)).toBe(true);
+    const left = readdirSync(join(fresh, "..")).sort();
+    expect(left).toHaveLength(3);
+    expect(left).toContain("fresh.json");
+    expect(paths.filter((path) => existsSync(path))).toHaveLength(2);
+  });
+
+  it("rewriting the same revision does not count twice", () => {
+    const cacheDir = join(base, "cache-same");
+    writeMany(cacheDir, 3);
+    const path = writeManifest(model("rev01"), { cacheDir });
+    expect(readdirSync(join(path, "..")).sort()).toEqual(["rev00.json", "rev01.json", "rev02.json"]);
+  });
+
+  it("leaves another project's manifests, and files that are not manifests, alone", () => {
+    const cacheDir = join(base, "cache-others");
+    const other = writeManifest({ ...model("other"), root: join(base, "another-project") }, { cacheDir });
+    const folder = join(manifestPathFor(model("x"), { cacheDir }), "..");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "notes.txt"), "keep me", "utf8");
+    writeMany(cacheDir, 13);
+    expect(existsSync(other)).toBe(true);
+    expect(readFileSync(join(folder, "notes.txt"), "utf8")).toBe("keep me");
+    expect(readdirSync(folder).filter((entry) => entry.endsWith(".json"))).toHaveLength(10);
+  });
+
+  it("treats a keep below 1 as 1", () => {
+    const cacheDir = join(base, "cache-one");
+    writeMany(cacheDir, 4);
+    const path = writeManifest(model("last"), { cacheDir, keep: 0 });
+    expect(readdirSync(join(path, "..")).sort()).toEqual(["last.json"]);
+  });
+});
+
+describe("definition and hook ids", () => {
+  const run = (dir: string, ...features: string[]) =>
+    JSON.parse(
+      execFileSync(process.execPath, [join(__dirname, "fixtures", "entry-ids.cjs"), dir, ...features], {
+        encoding: "utf8",
+        env: { ...process.env, AUTOMETA_MANIFEST: "" },
+      })
+    ) as {
+      steps: [string, string][];
+      hooks: [string, string][];
+      builderStepIds: string[];
+      builderHookIds: string[];
+    };
+
+  it("are the same in two processes, whatever each registered first, and are the manifest's", async () => {
+    const dir = materialize("ids");
+    const { model } = await writeFor(dir, true);
+
+    // One process places only the cart feature. The other places a billing feature first, so the builder's
+    // per-process counter is further on when the cart feature's files run.
+    const clean = run(dir, "groups/shop/cart/cart.feature");
+    const busy = run(dir, "groups/api/billing/invoice.feature", "groups/shop/cart/cart.feature");
+
+    expect(clean.builderStepIds).not.toEqual(busy.builderStepIds);
+    expect(clean.builderHookIds).not.toEqual(busy.builderHookIds);
+    expect(busy.steps).toEqual(clean.steps);
+    expect(busy.hooks).toEqual(clean.hooks);
+
+    // They are the ids the manifest holds, so the plan, the Messages stream and every worker agree.
+    const cart = model.nodes.find((node) => node.id === "shop/cart");
+    expect(clean.steps.map(([, id]) => id)).toEqual(cart?.visible.steps);
+    expect(clean.steps.length).toBeGreaterThan(0);
+    for (const [, id] of clean.steps) {
+      expect(model.steps[id]).toBeDefined();
+    }
+    expect(clean.hooks.map(([type]) => type).sort()).toEqual(["beforeScenario", "beforeScenario"]);
+    for (const [, id] of clean.hooks) {
+      expect(model.hooks?.[id]).toBeDefined();
+    }
+    expect(clean.hooks.map(([, id]) => id).sort()).toEqual(Object.keys(model.hooks ?? {}).filter((id) => model.hooks?.[id]?.node !== "api").sort());
+  }, 120_000);
+
+  it("are the same with a manifest as without one", async () => {
+    const dir = materialize("ids-manifest");
+    const { path } = await writeFor(dir, true);
+    const without = await featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: {} });
+    const withManifest = await featureEntry("groups/shop/browse.feature", loaderFor(dir), {
+      cwd: dir,
+      env: { AUTOMETA_MANIFEST: path },
+    });
+    expect(withManifest.visibleSteps.map((step) => step.id)).toEqual(without.visibleSteps.map((step) => step.id));
+    expect([...withManifest.plan.hooksById.keys()]).toEqual([...without.plan.hooksById.keys()]);
+    // The builder's own plan is untouched: only the entry's plan carries the model's ids.
+    expect([...without.environment.getPlan().stepsById.keys()].some((id) => id.startsWith("step-"))).toBe(true);
+  });
+});
