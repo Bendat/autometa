@@ -44,7 +44,7 @@ A manifest written for a static project (config and file lists only) lists no st
 
 ## Registering a feature from a host
 
-A runner adapter turns one feature file into a registered suite with `featureEntry`:
+A runner adapter turns one feature file into a registered suite with `featureEntry`, or with `featureEntrySync` where the host collects tests without being able to wait (Jest, and Playwright when it loads CommonJS):
 
 ```ts
 import { featureEntry } from "@autometa/project/runtime";
@@ -52,6 +52,15 @@ import { featureEntry } from "@autometa/project/runtime";
 const entry = await featureEntry("src/features/admin-api/get-admin.feature", (file) => import(file));
 console.log(entry.node, entry.files, entry.visibleStepIds);
 ```
+
+```ts
+import { featureEntrySync } from "@autometa/project/runtime";
+
+// `require` is the module's own, so the host's transforms and registry apply.
+const entry = featureEntrySync("src/features/admin-api/get-admin.feature", (file) => require(file));
+```
+
+The two run the same code in the same order; only the file lists are read with the synchronous glob and `load` must return the module itself, not a promise. `getProjectSync` is the matching form of `getProject`.
 
 The `load` function you pass imports each file, so the host's own transforms and caches apply. See the [project API reference](../reference/project-api.md#registering-a-feature-featureentry) for the options.
 
@@ -112,3 +121,59 @@ The conformance kit (`@autometa/project/testing`) holds eight small projects: co
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
 
 `known` is a case Vitest has never handled: step files in the `support` root are not imported by the Vitest adapter. The kit records it as a known failure, so it does not fail CI until a later change fixes it and removes the entry.
+
+## Jest
+
+The Jest transformer (`@autometa/jest-transformer`) is the second adapter on this path. For each `.feature` file it generates a module that requires `loadFeature` from the transformer's own `runtime` file, calls it with Jest's `require`, and registers the result with `coordinateRunnerFeature` and `execute`. Jest collects tests synchronously, so `loadFeature` is `featureEntrySync`.
+
+```js title="jest.config.cjs"
+module.exports = {
+  transform: {
+    "^.+\\.feature$": "@autometa/jest-transformer",
+    "^.+\\.tsx?$": ["ts-jest", { useESM: true }],
+  },
+  testMatch: ["**/*.feature"],
+};
+```
+
+`pnpm jest` and `pnpm exec autometa run` load the same files for the same feature. Without `AUTOMETA_MANIFEST` every test file resolves the project itself (Jest gives each test file its own module registry), which costs one config load and one directory listing per feature. Point `AUTOMETA_MANIFEST` at a static manifest to skip that.
+
+Behaviour that differs from the earlier transformer:
+
+- **Step roots are expanded.** The earlier transformer required each `roots.steps` entry as written. A glob such as `groups/**/steps/*.steps.ts` matched nothing, and a folder failed unless it held an `index` file. The new one loads every file the roots match, as the CLI and Vitest do. A project that listed a single file is unchanged.
+- **Scoping applies.** With `stepScoping: "scoped"` a feature loads only the root's step files and its own group's, and runs in its group's steps environment, as the config always said. A step that lives in another group is now an undefined step (`AM2103`) instead of silently available. With `"global"` every file loads but the feature still runs in its group's environment.
+- **A feature's uri is relative to the project root** (the config's folder), not to Jest's `rootDir`. They are the same unless the config sits above `rootDir`. The uri shows in dry-run output and in pickles.
+- **The config is read when the feature loads, not when it is transformed.** A missing config (`AM1001`) or manifest (`AM1011`) fails the suite when Jest runs it; `transformerConfig.configPath` and `AUTOMETA_CONFIG` still pick the file.
+- **Support roots are not loaded**, as before. The kit records `resolution/support-root` as a known failure for Jest, as it does for Vitest.
+- **Unplaceable features fail with `AM2108`**, naming the group a `@scope` tag or folder names that the config does not declare.
+
+### Going back for one release
+
+The earlier transformer is kept for one minor release. Use either switch:
+
+```js title="jest.config.cjs"
+"^.+\\.feature$": ["@autometa/jest-transformer", { legacy: true }],
+```
+
+```bash
+AUTOMETA_JEST_LEGACY=1 pnpm jest
+```
+
+The option wins over the variable. The two transformers keep separate Jest cache entries.
+
+### How the two are checked against each other
+
+A test in `packages/jest-transformer` writes each conformance project to disk and runs a real Jest process over it four ways, as the Vitest test does: the earlier transformer, and the new one with no manifest, with a static manifest and with a manifest that lists every step. For every project the new modes must meet the project's expectations and report the same scenarios and trace as each other. Where the earlier transformer reports something else, the test records how, and fails if it ever stops differing.
+
+| Case | legacy | no manifest | static manifest | definitions manifest |
+| --- | --- | --- | --- | --- |
+| `resolution/named-config` | known | pass | pass | pass |
+| `resolution/profile-default` | pass | pass | pass | pass |
+| `resolution/profile-env-var` | pass | pass | pass | pass |
+| `resolution/support-root` | known | known | known | known |
+| `scope/scoped-groups` | known | pass | pass | pass |
+| `scope/global-groups` | known | pass | pass | pass |
+| `scope/hoisted-directory` | known | pass | pass | pass |
+| `scope/equal-rank-tie` | known | pass | pass | pass |
+
+`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `known` in the other columns is `support-root`, which neither transformer loads. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
