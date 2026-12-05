@@ -1,0 +1,207 @@
+import { execFile } from "node:child_process";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+
+import type { LoadedProject } from "@autometa/project";
+import { nodeIdOf, nodeForFile } from "@autometa/project";
+import { toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
+
+import { feeds } from "../preflight";
+
+import type { VerifyChanged } from "./types";
+
+const run = promisify(execFile);
+
+/** The code for a `--changed` or `--since` that git could not answer. See the error-code registry. */
+export const AM1017 = "AM1017";
+
+/** Thrown when git cannot say what changed. Exit code 2: it is a usage problem, not a finding. */
+export class ChangedError extends Error {
+  readonly code = AM1017;
+  readonly exitCode = 2;
+
+  constructor(message: string) {
+    super(`${AM1017} error: ${message}`);
+    this.name = "ChangedError";
+  }
+}
+
+const git = async (cwd: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<string> => {
+  try {
+    const { stdout } = await run("git", [...args], { cwd, env, maxBuffer: 64 * 1024 * 1024, encoding: "utf8" });
+    return stdout;
+  } catch (error) {
+    const stderr = (error as { stderr?: unknown }).stderr;
+    const detail = typeof stderr === "string" && stderr.trim().length > 0 ? stderr.trim() : (error as Error).message;
+    throw new ChangedError(`git ${args.join(" ")} failed in "${cwd}": ${detail}`);
+  }
+};
+
+/** The changed files of a project, from git: what differs from `ref` in the working tree, and the untracked files. */
+export interface GitChanges {
+  readonly since: string;
+  /** Relative to the project root, forward slashes; files outside the root are left out. */
+  readonly changed: readonly string[];
+  /** The subset of `changed` that no longer exists. */
+  readonly deleted: readonly string[];
+}
+
+const splitNul = (text: string): string[] => text.split("\0").filter((entry) => entry.length > 0);
+
+/**
+ * The files changed since `since` (default `HEAD`), as `git diff` sees them, plus untracked files that
+ * are not ignored. Renames are reported as a delete and an add, so the old step file is known to be gone.
+ * Paths are made relative to `root`, the config's folder.
+ *
+ * @throws ChangedError (AM1017) when `root` is not in a git work tree, the ref does not exist, or the
+ *   repository has no commits and no ref was given.
+ */
+export const gitChanges = async (root: string, since: string | undefined, env: NodeJS.ProcessEnv): Promise<GitChanges> => {
+  const ref = since?.trim() ? since.trim() : "HEAD";
+  if (ref.startsWith("-")) {
+    throw new ChangedError(`"${ref}" is not a git ref; --since takes a branch, tag or commit.`);
+  }
+  // Both sides as the file system names them: a temp folder may sit behind a symlink (macOS) or a short name (Windows).
+  const top = await realpath(resolve((await git(root, ["rev-parse", "--show-toplevel"], env)).trim()));
+  const base = await realpath(root);
+  try {
+    await git(top, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], env);
+  } catch {
+    throw new ChangedError(
+      since?.trim()
+        ? `"${ref}" is not a commit in this repository, so --since cannot compare against it.`
+        : "This repository has no commits yet, so there is no HEAD to compare against. Pass --since <ref>, or verify without --changed."
+    );
+  }
+
+  const status = splitNul(await git(top, ["diff", "--name-status", "--no-renames", "-z", ref, "--"], env));
+  const untracked = splitNul(await git(top, ["ls-files", "--others", "--exclude-standard", "-z"], env));
+
+  const changed = new Map<string, boolean>();
+  for (let index = 0; index + 1 < status.length; index += 2) {
+    const code = (status[index] as string).charAt(0);
+    changed.set(status[index + 1] as string, code === "D");
+  }
+  for (const file of untracked) {
+    changed.set(file, false);
+  }
+
+  const inside = (file: string): string | undefined => {
+    const path = relative(base, join(top, file));
+    return path.length > 0 && !path.startsWith("..") && !isAbsolute(path) ? toPosix(path) : undefined;
+  };
+  const files: string[] = [];
+  const deleted: string[] = [];
+  for (const [file, isDeleted] of changed) {
+    const project = inside(file);
+    if (project !== undefined) {
+      files.push(project);
+      if (isDeleted) {
+        deleted.push(project);
+      }
+    }
+  }
+  return { since: ref, changed: files.sort(), deleted: deleted.sort() };
+};
+
+const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
+
+/** What the changed files reach in the project. */
+export interface Affected {
+  /** The features to verify, from those the plan covers. */
+  readonly features: readonly string[];
+  readonly notes: readonly string[];
+}
+
+/**
+ * Maps changed files to the features worth verifying, using the plan of the whole selection:
+ *
+ * - a changed feature file is itself;
+ * - a changed step file reaches every feature with a scenario that binds to, is ambiguous between, or
+ *   cannot see (out of scope) one of its definitions, and every feature the file's node feeds that still has an undefined
+ *   step, because a new definition may fix it or may be the wrong one;
+ * - a deleted step file reaches every feature its node feeds, since its definitions are gone;
+ * - the config, a support file or an event file reaches every feature: they apply everywhere;
+ * - any other code file is left out and named in the notes, because only an import graph could place it.
+ *
+ * Only features the plan covers (selected scenarios) are returned.
+ */
+export const affectedFeatures = (
+  changes: GitChanges,
+  model: ProjectModel,
+  plan: ProjectPlan,
+  loaded: LoadedProject
+): Affected => {
+  const covered = new Set(plan.scenarios.map((scenario) => scenario.uri));
+  const configFile = toPosix(relative(loaded.root, loaded.configPath));
+  const stepFiles = new Set(model.files?.steps ?? []);
+  const everywhere = new Set([...(model.files?.support ?? []), ...(model.files?.events ?? []), configFile]);
+  const deleted = new Set(changes.deleted);
+  const nodeOfFeature = new Map(model.features.map((feature) => [feature.uri, feature.node]));
+  const index = loaded.live?.index;
+
+  const features = new Set<string>();
+  const notes: string[] = [];
+  const unmapped: string[] = [];
+  let all: string | undefined;
+
+  const reachedBy = (node: string, ids: ReadonlySet<StepId>): void => {
+    for (const scenario of plan.scenarios) {
+      const fed = feeds(node, scenario.node, model);
+      for (const step of scenario.steps) {
+        const used = [step.step, ...(step.steps ?? []), ...(step.shadows ?? []), ...(step.candidates ?? [])];
+        if (used.some((id) => id !== undefined && ids.has(id)) || (step.status === "undefined" && fed)) {
+          features.add(scenario.uri);
+          break;
+        }
+      }
+    }
+  };
+
+  for (const file of changes.changed) {
+    if (nodeOfFeature.has(file)) {
+      features.add(file);
+    } else if (everywhere.has(file)) {
+      all ??= file;
+    } else if (stepFiles.has(file)) {
+      const ids = new Set(
+        Object.entries(model.steps)
+          .filter(([, step]) => step.source.file === file)
+          .map(([id]) => id)
+      );
+      const node = index ? nodeIdOf(nodeForFile(index, file)) : "root";
+      reachedBy(node, ids);
+    } else if (deleted.has(file) && CODE_FILE.test(file) && index) {
+      const node = nodeIdOf(nodeForFile(index, file));
+      for (const scenario of plan.scenarios) {
+        if (feeds(node, scenario.node, model)) {
+          features.add(scenario.uri);
+        }
+      }
+      notes.push(`${file} was deleted: every feature its folder feeds is verified.`);
+    } else if (CODE_FILE.test(file)) {
+      unmapped.push(file);
+    }
+  }
+
+  if (all !== undefined) {
+    for (const uri of covered) {
+      features.add(uri);
+    }
+    notes.push(`${all} applies to every feature: the whole selection is verified.`);
+  }
+  if (unmapped.length > 0) {
+    notes.push(
+      `Left out, because they are not a feature, step, support, event or config file and no import graph places them: ${unmapped.join(", ")}.`
+    );
+  }
+  return { features: Array.from(features).filter((uri) => covered.has(uri)).sort(), notes };
+};
+
+export const changedSummary = (changes: GitChanges, affected: Affected): VerifyChanged => ({
+  since: changes.since,
+  files: changes.changed,
+  features: affected.features,
+  notes: affected.notes,
+});

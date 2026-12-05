@@ -1,0 +1,208 @@
+import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor";
+import type { LoadedProject } from "@autometa/project";
+import { selectEnvironment, type RcStep } from "@autometa/project/rc";
+import {
+  createExpressionCompiler,
+  registryFrom,
+  type ProjectModel,
+  type ProjectPlan,
+  type ScenarioModel,
+  type StepId,
+} from "@autometa/project/pure";
+
+/** The code for a parameter transform that throws on the arguments a feature gives it. See the error-code registry. */
+export const AM2110 = "AM2110";
+
+/** One step of a feature whose arguments a parameter type could not convert. */
+export interface ConversionFailure {
+  readonly feature: string;
+  readonly line: number;
+  /** The step as written (for an outline, the example text), keyword included. */
+  readonly step: string;
+  readonly node: string;
+  /** What the transform threw. */
+  readonly reason: string;
+  /** The definition the step binds to. */
+  readonly definition?: { readonly file?: string; readonly line?: number } | undefined;
+}
+
+export interface BindResult {
+  readonly failures: readonly ConversionFailure[];
+  /** Steps whose arguments were converted. */
+  readonly checked: number;
+  /** Steps whose conversion needs the scenario's world, left for the run. */
+  readonly needsWorld: number;
+  /** Steps that could not be checked because no parameter registry was reachable. */
+  readonly unreachable: number;
+}
+
+/** What a transform reads from the world; a stand-in for one throws this, so the step is left for the run. */
+class WorldNeeded extends Error {
+  constructor(property: string) {
+    super(`a parameter transform read "${property}" from the scenario's world`);
+    this.name = "WorldNeeded";
+  }
+}
+
+/**
+ * A world that holds nothing. A parameter transform that only converts text never touches it; one that
+ * reads the scenario's world (`runtime.world.app`) cannot be judged without a scenario, so the read is
+ * recognised and the step is counted as left for the run rather than failed.
+ */
+const absentWorld = (): object =>
+  new Proxy(
+    {},
+    {
+      get: (_target, property) => {
+        throw new WorldNeeded(String(property));
+      },
+    }
+  );
+
+const needsWorld = (error: unknown): boolean => {
+  for (let current: unknown = error, depth = 0; current !== undefined && depth < 5; depth += 1) {
+    if (current instanceof WorldNeeded) {
+      return true;
+    }
+    current = (current as { cause?: unknown } | null)?.cause;
+  }
+  return false;
+};
+
+const SETTLE_MS = 5000;
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function";
+
+/** Waits for a converted value that is a promise (an async transform), so a rejection is a finding and not an unhandled rejection. */
+const settle = async (values: readonly unknown[]): Promise<void> => {
+  const pending = values.filter(isThenable);
+  if (pending.length === 0) {
+    return;
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`an async parameter transform did not settle within ${SETTLE_MS} ms`)), SETTLE_MS);
+    timer.unref();
+  });
+  try {
+    await Promise.race([Promise.all(pending), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const reasonOf = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split("\n")[0]?.trim() || "it threw";
+};
+
+/**
+ * The `bind` stage's argument check: for every step the plan bound, run the definition's parameter types
+ * over the arguments the feature gives it, with the registry its own runner uses, exactly as the
+ * executor does before it calls a handler (`createStepArgumentMatcher`). A transform that throws, or
+ * rejects, is a finding naming the feature line. An outline step is checked once per distinct example text.
+ * No handler, hook or fixture factory is called.
+ */
+export const checkArguments = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedProject): Promise<BindResult> => {
+  const live = loaded.live;
+  const failures: ConversionFailure[] = [];
+  let checked = 0;
+  let worldBound = 0;
+  let unreachable = 0;
+  if (!live) {
+    return { failures, checked, needsWorld: worldBound, unreachable };
+  }
+
+  const liveById = new Map<StepId, RcStep>();
+  for (const definition of live.definitions) {
+    const id = live.idOf.get(definition);
+    if (id !== undefined && !liveById.has(id)) {
+      liveById.set(id, definition);
+    }
+  }
+
+  const scenarios = new Map<string, ScenarioModel>();
+  for (const feature of model.features) {
+    for (const scenario of feature.scenarios) {
+      scenarios.set(`${feature.uri}\0${scenario.id}`, scenario);
+    }
+  }
+
+  const compilers = new Map<unknown, ReturnType<typeof createExpressionCompiler>>();
+  const matchers = new Map<unknown, Map<StepId, StepArgumentMatcher<object>>>();
+  const seen = new Set<string>();
+  const world = absentWorld();
+
+  for (const scenario of plan.scenarios) {
+    const environment = selectEnvironment(
+      live,
+      scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string }
+    );
+    const registry = registryFrom(environment?.getPlan().parameterRegistry);
+    const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
+
+    for (const [position, step] of scenario.steps.entries()) {
+      if (step.status !== "bound" || step.step === undefined) {
+        continue;
+      }
+      const key = `${scenario.uri}\0${step.line}\0${step.example ?? ""}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      if (!registry) {
+        unreachable += 1;
+        continue;
+      }
+      let compile = compilers.get(registry);
+      if (!compile) {
+        compile = createExpressionCompiler(registry);
+        compilers.set(registry, compile);
+      }
+
+      const authored = modelled?.steps?.[position];
+      const texts = authored?.expansions && authored.expansions.length > 0 ? authored.expansions : [step.example ?? step.text];
+      const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
+      for (const text of texts) {
+        const id = ids.find((candidate) => {
+          const spec = model.steps[candidate]?.expression;
+          return spec !== undefined && liveById.has(candidate) && compile?.(spec).matches(text) === true;
+        });
+        const definition = id !== undefined ? liveById.get(id) : undefined;
+        if (id === undefined || definition === undefined) {
+          continue;
+        }
+        let byDefinition = matchers.get(registry);
+        if (!byDefinition) {
+          byDefinition = new Map();
+          matchers.set(registry, byDefinition);
+        }
+        let matcher = byDefinition.get(id);
+        if (!matcher) {
+          matcher = createStepArgumentMatcher<object>(definition.expression, registry);
+          byDefinition.set(id, matcher);
+        }
+        try {
+          await settle(matcher(text, world));
+          checked += 1;
+        } catch (error) {
+          if (needsWorld(error)) {
+            worldBound += 1;
+            continue;
+          }
+          const source = model.steps[id]?.source;
+          failures.push({
+            feature: scenario.uri,
+            line: step.line,
+            step: `${step.keyword} ${text}`.trim(),
+            node: scenario.node,
+            reason: reasonOf(error),
+            definition: { ...(source?.file !== undefined ? { file: source.file } : {}), ...(source?.line !== undefined ? { line: source.line } : {}) },
+          });
+        }
+      }
+    }
+  }
+  return { failures, checked, needsWorld: worldBound, unreachable };
+};
