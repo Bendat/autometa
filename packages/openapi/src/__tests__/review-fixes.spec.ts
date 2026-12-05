@@ -721,6 +721,61 @@ components:
     expect((result.document.components as Loose).schemas.cat).toEqual({ type: "object" });
   });
 
+  const SCHEMA_WITH_MAPPING = "type: object\ndiscriminator: {propertyName: k, mapping: {cat: './cat.yaml'}}\n";
+
+  it("follows a component through two aliases to the folder that holds its mapping (4811767632)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: './sub/a.yaml'}\n`,
+      "sub/a.yaml": "$ref: '../deep/b.yaml'\n",
+      "deep/b.yaml": SCHEMA_WITH_MAPPING,
+      "deep/cat.yaml": "type: string\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    const schemas = (result.document.components as Loose).schemas;
+    expect(schemas.A.discriminator.mapping.cat).toBe("#/components/schemas/cat");
+    expect(schemas.cat).toEqual({ type: "string" });
+    expect(result.locate(["components", "schemas", "A", "type"]).file).toBe(join(dir, "deep/b.yaml"));
+  });
+
+  it("follows three aliases across three folders (4811767632)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: './one/a.yaml'}\n`,
+      "one/a.yaml": "$ref: '../two/b.yaml'\n",
+      "two/b.yaml": "$ref: '../three/c.yaml'\n",
+      "three/c.yaml": SCHEMA_WITH_MAPPING,
+      "three/cat.yaml": "type: string\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    const schemas = (result.document.components as Loose).schemas;
+    expect(schemas.A.discriminator.mapping.cat).toBe("#/components/schemas/cat");
+    expect(schemas.cat).toEqual({ type: "string" });
+    expect(JSON.stringify(result.document)).not.toContain("./cat.yaml");
+  });
+
+  it("follows an alias chain that ends in a path item under a nested callback (4811767632)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    post:
+      operationId: a
+      responses: {${OK}}
+      callbacks:
+        outer: {$ref: './sub/outer.yaml'}
+`,
+      "sub/outer.yaml": `'{$a}':\n  post:\n    responses: {${OK}}\n    callbacks:\n      inner: {$ref: './inner.yaml'}\n`,
+      "sub/inner.yaml": "'{$b}':\n  $ref: '../mid/p.yaml'\n",
+      "mid/p.yaml": "$ref: '../deep/pi.yaml'\n",
+      "deep/pi.yaml": `post:\n  responses: {${OK}}\n  requestBody:\n    content:\n      application/json:\n        schema:\n          type: object\n          discriminator: {propertyName: k, mapping: {x: './cat.yaml'}}\n`,
+      "deep/cat.yaml": "type: object\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    expect(JSON.stringify(result.document)).not.toContain("./cat.yaml");
+    expect((result.document.components as Loose).schemas.cat).toEqual({ type: "object" });
+  });
+
   it("checks an external target that is not an object (4811743933)", async () => {
     for (const body of ['"not a schema"', "[1, 2]"]) {
       const dir = write({

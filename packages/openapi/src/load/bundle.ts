@@ -98,13 +98,19 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
   let result: Awaited<ReturnType<typeof bundleWithDiagnostics>>;
   let document: JsonObject;
   let fileOfEntry: ReadonlyMap<string, SourceFile> = new Map();
-  /** A moved or inlined path (as `JSON.stringify` of its segments) to the `x-ext` path it came from. */
-  let moved = new Map<string, Segments>();
+  /** The `x-ext` path each object that came from another file started at. */
+  let origins = new WeakMap<object, Segments>();
   const locate: Bundle["locate"] = (segments) => {
-    // The longest path that was moved or inlined from another file decides where the rest of it is.
-    for (let length = segments.length; length >= 2; length -= 1) {
-      const origin = moved.get(JSON.stringify(segments.slice(0, length)));
-      if (origin) return locate([...origin, ...segments.slice(length)]);
+    if (segments[0] !== EXTERNAL) {
+      // The deepest object on the way that came from another file decides where the rest of it is.
+      let at: unknown = document;
+      let found: { origin: Segments; depth: number } | undefined;
+      for (let depth = 0; depth <= segments.length && typeof at === "object" && at !== null; depth += 1) {
+        const origin = origins.get(at);
+        if (origin) found = { origin, depth };
+        at = (at as Record<string, unknown>)[segments[depth] as string];
+      }
+      if (found) return locate([...found.origin, ...segments.slice(found.depth)]);
     }
     const entry = segments[0] === EXTERNAL && segments[1] !== undefined ? fileOfEntry.get(segments[1]) : undefined;
     if (entry) return { file: entry.path, ...entry.locate(segments.slice(2)) };
@@ -138,11 +144,11 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     for (const name of carriers) delete bundledSchemas[name];
     delete document[EXTERNAL_URLS];
 
-    moved = new Map();
+    origins = new WeakMap();
     found = [];
     reportPathItemCycles(document, found, locate);
     const requested = new Set(extra.map((file) => resolve(dirname(root.path), file)));
-    const wanted = hoistExternals(document, { root, files, fileOfEntry, requested, moved, diagnostics: found, locate });
+    const wanted = hoistExternals(document, { root, files, fileOfEntry, requested, origins, diagnostics: found, locate });
     // Files already asked for are not asked for again, so a chain ends and a cycle stops without a round limit.
     const fresh = wanted.map((file) => referenceTo(root, file)).filter((file) => !extra.includes(file));
     if (fresh.length === 0) break;

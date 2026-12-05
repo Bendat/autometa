@@ -55,8 +55,8 @@ export interface HoistEnv {
   readonly fileOfEntry: ReadonlyMap<string, SourceFile>;
   /** Files already asked for as extra references; one of them that is still missing is a finding, not a reason to ask again. */
   readonly requested: ReadonlySet<string>;
-  /** A moved or inlined path (as `JSON.stringify` of its segments) to the `x-ext` path it came from. Filled in here. */
-  readonly moved: Map<string, Segments>;
+  /** The `x-ext` path each object of an external file came from. Filled in here, once, and carried to whatever copies the object's content. */
+  readonly origins: WeakMap<object, Segments>;
   readonly diagnostics: SpecDiagnostic[];
   locate(segments: Segments): { readonly file: string; readonly line: number; readonly column: number };
 }
@@ -71,7 +71,21 @@ export interface HoistEnv {
  * Returns the files that only a mapping names and that the bundle does not hold yet.
  */
 export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] => {
-  const { root, files, fileOfEntry, moved, diagnostics } = env;
+  const { root, files, fileOfEntry, origins, diagnostics } = env;
+  // Every object of an external file is marked with where it is in the bundle. Hoisting and inlining move these very
+  // objects, and copy an object's content onto the node that referred to it with `inherit`, so an object always
+  // knows its true file, however many files the references passed through.
+  const mark = (value: unknown, path: Segments, seen = new Set<object>()): void => {
+    if (typeof value !== "object" || value === null || seen.has(value)) return;
+    seen.add(value);
+    if (!origins.has(value)) origins.set(value, path);
+    for (const [key, child] of Object.entries(value)) mark(child, [...path, key], seen);
+  };
+  if (isObject(document[EXTERNAL])) for (const [id, content] of Object.entries(document[EXTERNAL] as JsonObject)) mark(content, [EXTERNAL, id]);
+  const inherit = (node: JsonObject, from: JsonValue): void => {
+    const origin = typeof from === "object" && from !== null ? origins.get(from) : undefined;
+    if (origin) origins.set(node, origin);
+  };
   const entryOfFile = new Map<string, string>();
   for (const [id, file] of fileOfEntry) entryOfFile.set(file.path, id);
   const hoisted = new Map<string, string>();
@@ -111,17 +125,7 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
     const name = nameFor(section, ref);
     setOwn(home, name, target);
     hoisted.set(`${section}:${ref}`, name);
-    moved.set(JSON.stringify(["components", section, name]), parsePointer(ref));
     return name;
-  };
-
-  /** The file a moved path belongs to: where its nearest moved ancestor came from, or the root file. */
-  const ownerOf = (path: readonly string[]): SourceFile => {
-    for (let length = path.length; length >= 2; length -= 1) {
-      const origin = moved.get(JSON.stringify(path.slice(0, length)));
-      if (origin && origin[0] === EXTERNAL && origin[1] !== undefined) return fileOfEntry.get(origin[1]) ?? root;
-    }
-    return root;
   };
 
   // A component that is only a reference to another file becomes that file's content, before any other reference claims a name.
@@ -139,10 +143,9 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
           break;
         }
         hoisted.set(`${section}:${ref}`, name);
-        const home = JSON.stringify(["components", section, name]);
-        if (!moved.has(home)) moved.set(home, parsePointer(ref));
         delete node.$ref;
         for (const [key, value] of Object.entries(target)) setOwn(node, key, value);
+        inherit(node, target);
       }
     }
   }
@@ -171,7 +174,8 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
       const { file, fragment } = splitRef(target);
       if (isAnchor(fragment) || target.startsWith(PREFIX)) continue;
       const at = [...path, "discriminator", "mapping", name];
-      const owner = ownerOf(path);
+      const origin = origins.get(node);
+      const owner = (origin && origin[1] !== undefined ? fileOfEntry.get(origin[1]) : undefined) ?? root;
       const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
       const rest = fragment === "" ? [] : parsePointer(fragment);
       let value: string;
@@ -232,10 +236,10 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
         const hops = (inlined.get(path.join("/")) ?? 0) + 1;
         if (hops > 100) return; // a path item that refers back to itself was reported already
         inlined.set(path.join("/"), hops);
-        moved.set(JSON.stringify(path), parsePointer(ref));
         const { $ref: _ref, ...own } = node;
         delete node.$ref;
         for (const [key, value] of Object.entries(target)) setOwn(node, key, value);
+        inherit(node, target);
         for (const [key, value] of Object.entries(own)) setOwn(node, key, value);
         changed = true;
         return;
