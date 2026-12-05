@@ -9,8 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AM1010, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { MANIFESTS_KEPT, manifestPathFor, readManifest, writeManifest } from "../manifest";
-import { toPosix, type ProjectModel } from "../pure";
-import { featureEntry, featureEntrySync } from "../runtime";
+import { planProject, toPosix, type ProjectModel } from "../pure";
+import { featureEntry, featureEntrySync, getProject } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -78,6 +78,91 @@ const writeFor = async (dir: string, definitions: boolean): Promise<{ path: stri
   const model = resolveLoadedProject(loaded);
   return { model, path: writeManifest(model, { cacheDir: join(dir, ".cache") }) };
 };
+
+/** A definitions manifest as `autometa run` writes it: the model with the plan's recorded bindings. */
+const writeWithBindings = async (dir: string): Promise<{ path: string; model: ProjectModel }> => {
+  const loader = loaderFor(dir);
+  const loaded = await loadProject({ cwd: dir, definitions: true, importFile: (file) => loader(file) });
+  const model = resolveLoadedProject(loaded);
+  const { bindings } = planProject(model, { live: loaded.live });
+  const withBindings = { ...model, ...(bindings ? { bindings } : {}) };
+  return { model: withBindings, path: writeManifest(withBindings, { cacheDir: join(dir, ".cache") }) };
+};
+
+describe("recorded bindings in the manifest", () => {
+  const scopeOf = (entry: Awaited<ReturnType<typeof featureEntry>>) =>
+    entry.plan.root.children.find((child) => child.kind === "feature") as unknown as {
+      bindings?: { source?: string; lines: Record<number, unknown> };
+    };
+
+  it("round-trips through the manifest file", async () => {
+    const dir = materialize("bindings-roundtrip");
+    const { model, path } = await writeWithBindings(dir);
+    expect(Object.keys(model.bindings ?? {})).toContain("groups/shop/cart/cart.feature");
+    expect(readManifest(path).bindings).toEqual(model.bindings);
+    // The bindings are not part of the revision: the same project with and without them is one file name.
+    expect(path).toBe(manifestPathFor(model, { cacheDir: join(dir, ".cache") }));
+  });
+
+  it("puts the feature's recorded lines on its scope, naming the manifest as their source", async () => {
+    const dir = materialize("bindings-scope");
+    const { model, path } = await writeWithBindings(dir);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    const scope = scopeOf(entry);
+    expect(scope.bindings?.source).toBe(toPosix(path));
+    expect(scope.bindings?.lines).toEqual(model.bindings?.["groups/shop/cart/cart.feature"]);
+    // Every recorded id is a definition the feature can see, under the id the plan's steps carry.
+    const ids = new Set(entry.visibleSteps.map((visible) => visible.id));
+    for (const recorded of Object.values(scope.bindings?.lines ?? {}) as { step?: string | null }[]) {
+      if (recorded.step) {
+        expect(ids.has(recorded.step)).toBe(true);
+      }
+    }
+  });
+
+  it("is AM1010 for a feature file added after the manifest was written", async () => {
+    const dir = materialize("bindings-new-feature");
+    const { path } = await writeWithBindings(dir);
+    const added = join(dir, "groups", "shop", "cart", "late.feature");
+    writeFileSync(added, "Feature: Late\n  Scenario: Added later\n    Given a shopper arrives\n", "utf8");
+
+    const attempt = featureEntry("groups/shop/cart/late.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    await expect(attempt).rejects.toMatchObject({ code: AM1010, exitCode: 3 });
+    await expect(attempt).rejects.toThrow(/records no bindings for the feature "groups\/shop\/cart\/late\.feature"/u);
+    await expect(attempt).rejects.toThrow(/autometa run/u);
+  });
+
+  it("shows the manifest's path with forward slashes in the scope and in AM1010, whatever the platform gave", async () => {
+    const dir = materialize("bindings-posix");
+    const { path } = await writeWithBindings(dir);
+    const native = path.replace(/\//gu, "\\");
+    const project = { ...(await getProject({ cwd: dir, manifest: path })), manifestPath: native };
+
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { project });
+    expect(scopeOf(entry).bindings?.source).toBe(toPosix(path));
+
+    writeFileSync(join(dir, "groups", "shop", "cart", "later.feature"), "Feature: Later\n  Scenario: Added\n    Given a shopper arrives\n", "utf8");
+    const attempt = featureEntry("groups/shop/cart/later.feature", loaderFor(dir), { project });
+    await expect(attempt).rejects.toThrow(`The manifest at "${toPosix(path)}" is stale`);
+    await expect(attempt).rejects.toMatchObject({ diagnostics: [expect.objectContaining({ manifestPath: toPosix(path) })] });
+  });
+
+  it("is not recorded by a static manifest or one written without a plan, so a worker matches for itself", async () => {
+    const dir = materialize("bindings-none");
+    const { path } = await writeFor(dir, true);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(scopeOf(entry).bindings).toBeUndefined();
+  });
+
+  it("takes a model the caller already holds, so the standalone runtime reads no file", async () => {
+    const dir = materialize("bindings-model");
+    const { model } = await writeWithBindings(dir);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, model, env: { AUTOMETA_MANIFEST: "" } });
+    expect(entry.project.source).toBe("in-process");
+    expect(scopeOf(entry).bindings?.source).toBeUndefined();
+    expect(scopeOf(entry).bindings?.lines).toEqual(model.bindings?.["groups/shop/cart/cart.feature"]);
+  });
+});
 
 describe("a step file added after the manifest was written", () => {
   it("records each step root's glob in the manifest", async () => {

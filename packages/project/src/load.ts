@@ -160,7 +160,12 @@ const locationLine = (element: { readonly location?: { readonly line: number } }
 
 const STEP_KEYWORDS: Readonly<Record<string, StepKeyword>> = { given: "Given", when: "When", then: "Then" };
 
-const toScenarioStep = (step: SimpleStep, background: boolean, expansions?: readonly string[]): ScenarioStep => {
+const toScenarioStep = (
+  step: SimpleStep,
+  background: boolean,
+  expansions?: readonly string[],
+  truncated = false
+): ScenarioStep => {
   const written = (step.keyword ?? "").trim();
   return {
     keyword: STEP_KEYWORDS[written.toLowerCase()] ?? "Step",
@@ -169,6 +174,7 @@ const toScenarioStep = (step: SimpleStep, background: boolean, expansions?: read
     line: locationLine(step),
     ...(background ? { background: true as const } : {}),
     ...(expansions && expansions.length > 0 ? { expansions } : {}),
+    ...(truncated ? { expansionsTruncated: true as const } : {}),
   };
 };
 
@@ -189,13 +195,19 @@ const stepsOf = (
   const compiled = "compiledScenarios" in element ? element.compiledScenarios : [];
   own.forEach((step, position) => {
     const texts = new Set<string>();
+    let truncated = false;
     for (const row of compiled) {
       const expanded = row.steps[position]?.text;
-      if (expanded !== undefined && expanded !== step.text && texts.size < MAX_EXPANSIONS) {
+      if (expanded === undefined || expanded === step.text || texts.has(expanded)) {
+        continue;
+      }
+      if (texts.size < MAX_EXPANSIONS) {
         texts.add(expanded);
+      } else {
+        truncated = true;
       }
     }
-    steps.push(toScenarioStep(step, false, Array.from(texts)));
+    steps.push(toScenarioStep(step, false, Array.from(texts), truncated));
   });
   return steps;
 };

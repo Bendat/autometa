@@ -1,6 +1,6 @@
 import type { SimpleFeature, SimpleRule } from "@autometa/gherkin";
 
-import type { RcHook, RcPlan, RcScope, RcStep } from "./types";
+import type { RcHook, RcPlan, RcScope, RcStep, RecordedBindings } from "./types";
 
 /** `hooks` ordered by `rank`, lowest first; equal ranks keep their place. */
 export const orderHooksByRank = <Hook>(hooks: readonly Hook[], rank: (hook: Hook) => number): Hook[] =>
@@ -40,6 +40,8 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
   options: {
     readonly visible: readonly RcStep[];
     readonly restrictSteps: boolean;
+    /** What the project plan recorded for this feature: set on the feature's scope for the test builder to execute. */
+    readonly bindings?: RecordedBindings | undefined;
     readonly hookRank?: ((hook: RcHook) => number) | undefined;
   }
 ): Plan => {
@@ -111,6 +113,7 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
     hooks: [],
     children: featureChildren,
     pending: false,
+    ...(options.bindings ? { bindings: options.bindings } : {}),
   };
 
   const updatedRoot: RcScope = {

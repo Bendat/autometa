@@ -66,8 +66,8 @@ console.log(project.model.selection);      // { groups: [], modules: [], tags: "
 
 | | Written when | Lists | Checked by workers |
 | --- | --- | --- | --- |
-| **Definitions manifest** (`definitions: true`) | the [preflight](../getting-started/preflight.md) ran (the default) | the step definitions and hooks every step file registered, each with the id the model gives it, and every scenario's steps | yes: [AM1010](../reference/error-codes.md#am1010) when it no longer matches |
-| **Static manifest** (`definitions: false`) | `--no-preflight`, `AUTOMETA_PREFLIGHT=0`, `--dry-run`, or a preflight that could not finish | the config, the profile, the selection and the file lists only | no: it lists no steps, so it cannot go stale |
+| **Definitions manifest** (`definitions: true`) | the [preflight](../getting-started/preflight.md) ran (the default) | the step definitions and hooks every step file registered, each with the id the model gives it, every scenario's steps, and the definition the plan [bound each step to](#recorded-bindings-a-worker-runs-what-the-plan-chose) | yes: [AM1010](../reference/error-codes.md#am1010) when it no longer matches |
+| **Static manifest** (`definitions: false`) | `--no-preflight`, `AUTOMETA_PREFLIGHT=0`, `--dry-run`, or a preflight that could not finish | the config, the profile, the selection and the file lists only | no: it lists no steps, so it cannot go stale. It records no bindings either, so a worker matches each step for itself |
 
 The preflight already imports every step file, in introspection mode, to find undefined and ambiguous steps before anything starts. The CLI writes that same model as the manifest: **no step file is imported a second time**, so a definitions manifest costs only the write. A static manifest imports nothing and parses no feature file either (each worker reads its own feature file, and a feature that does not parse fails on its own, not the whole run).
 
@@ -95,6 +95,41 @@ AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a
 
 The check is over the whole project, not only the files the worker's feature can see, so the answer does not depend on which feature a worker happens to run first. A static manifest is not checked: it records the globs, but lists no steps to compare. A manifest written before this check existed has no globs, and gets the older check only.
 
+### Recorded bindings: a worker runs what the plan chose
+
+The preflight plans the project: it binds every step of every feature to the one definition that step runs, in this process, once. A definitions manifest records that choice (`bindings`, by the feature's uri and then the step's line), and a worker **executes it instead of matching the step again**. Every worker, the Messages stream and the preflight's plan therefore agree on which definition a step runs, whatever order each worker registered its files in.
+
+```ts title="what the manifest records"
+import { getProject } from "@autometa/project/runtime";
+
+const project = await getProject();
+console.log(project.model.bindings?.["features/orders/refund.feature"]);
+// {
+//   4: { step: "3f9a1c0b7d21" },            // "Given a customer has a paid order": this definition
+//   5: { step: "a41c88e02f6d" },            // "When the customer asks for a refund"
+//   6: { step: null },                      // "Then the refund reaches the card": no definition, reported undefined as before
+// }
+```
+
+An entry is `{ step: id }` (the definition every example row of the line runs), `{ step: null }` (none does: the step is undefined or out of scope, and fails as an undefined step always has), for an outline step whose example rows bind differently, `{ rows: { "<the row's text>": id | null } }`, or `{ unrecorded: true }` for an outline step with more distinct example texts than the model keeps (25): the plan saw only a sample of its rows, so that one step is matched by the worker as it always has been. Two definitions that tie at the same rank (the plan reports it as ambiguous) record the first registered, which is the one a run has always taken. The bindings cover the whole project, not only the selected scenarios, because a worker builds a feature's whole plan before it filters scenarios.
+
+A binding that cannot be honoured is never replaced by a second match. Each case has a code:
+
+| What the worker finds | Code | What happens |
+| --- | --- | --- |
+| The manifest has no bindings for the feature, or none for a step line (the feature was added or edited after the manifest was written) | [AM1010](../reference/error-codes.md#am1010) | the feature stops while it is registered, naming the manifest, the feature and the step |
+| The recorded definition is not in this scenario's steps environment (its file was not imported by this runner, or the environment does not register it) | [AM1017](../reference/error-codes.md#am1017) | the scenario fails at that step with the code, and the rest of the file runs |
+| The recorded definition's expression does not match the step's text (the feature was edited so its lines moved) | [AM1017](../reference/error-codes.md#am1017) | as above |
+
+```bash
+pnpm exec autometa run                                  # writes the manifest, with its bindings
+printf 'Feature: Late\n  Scenario: Added later\n    Given a customer has a paid order\n' > features/orders/late.feature
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run
+# AM1010 error: The manifest at ".../3f9c1a7b2d4e.json" is stale: it records no bindings for the feature "features/orders/late.feature", so the feature was added after the manifest was written. Run the command through `autometa run` again to write a new manifest.
+```
+
+The bindings are written only when there is something to bind: a [static manifest](#a-definitions-manifest-and-a-static-one), a model with no definitions, and a manifest written when a file was half-loaded carry none, and then a worker matches each step itself, as it does without the CLI.
+
 ### When no manifest is written
 
 - **You set `AUTOMETA_MANIFEST` yourself.** The CLI leaves it alone: it loads and writes nothing, and the runner reads your file. Use this to run against a manifest produced earlier, for example once per CI pipeline and shared by several jobs. A path that does not exist stops every worker with [AM1011](../reference/error-codes.md#am1011).
@@ -103,7 +138,7 @@ The check is over the whole project, not only the files the worker's feature can
   AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run   # the runner reads ci/project.json
   ```
 
-- **`--standalone`, or no native runner is found.** The built-in runtime loads the project itself, in the CLI process, through the same functions (see [The standalone runtime](#the-standalone-runtime)). It reads a manifest too, when you name one with `AUTOMETA_MANIFEST`.
+- **`--standalone`, or no native runner is found.** The built-in runtime runs in the CLI process that ran the preflight, so it takes the preflight's model, recorded bindings included, directly instead of reading a file (see [The standalone runtime](#the-standalone-runtime)). It reads a manifest too, when you name one with `AUTOMETA_MANIFEST`.
 - **`--watch`.** A manifest is fixed when it is written, while a watching worker must see step files that are added or removed, so in watch mode each worker resolves the project itself, as it does without the CLI.
 - **The manifest could not be written** (a read-only cache folder, for example). The CLI prints [AM1013](../reference/error-codes.md#am1013) as a warning and carries on: the runner resolves the project itself.
 
@@ -138,7 +173,7 @@ Because both paths run the same functions, a feature has the same node, the same
 
 ## Stale and unreadable manifests
 
-A manifest that lists step definitions is checked against what a worker registers and against the step roots' globs. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
+A manifest that lists step definitions is checked against what a worker registers, against the step roots' globs, and (when it records bindings) against the feature it is asked to run. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files; so it does for a feature the manifest has no bindings for. A binding the worker cannot honour is [AM1017](../reference/error-codes.md#am1017). A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
 
 A static manifest (config and file lists only) lists no steps. Workers then compute what each feature can see from the step definitions they registered, with the same `visibleSteps` rule, so nothing is left unchecked that was ever checked.
 
@@ -374,9 +409,13 @@ groups/shop/browse.feature -> steps/root.steps.ts, groups/shop/autometa.steps.ts
 
 The conformance kit's `resolution/support-root` case passes under every runner. This runtime has always loaded the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other root besides `features` and `steps`) and still does. `featureEntry` (its `files` and `visibleStepIds`) and `explain`, both from `@autometa/project`, show which files a feature loads and which steps it can use.
 
+### The preflight's model and its bindings
+
+When the run's [preflight](../getting-started/preflight.md) ran, the runtime is handed its model (the definitions it imported and the plan's [recorded bindings](#recorded-bindings-a-worker-runs-what-the-plan-chose)) instead of resolving the project again, so each step runs the definition the plan bound it to, as under the three adapters. With `--no-preflight` there is no model to hand over: the runtime resolves the project from the config it has already loaded and matches each step for itself, as it did before. If the bundle does not map steps back to your files (a `builder.sourcemap` other than `inline`), the ids the run registers would not be the model's, so the runtime drops the bindings for that run as it drops the AM1010 check.
+
 ### Reading a manifest
 
-The runtime resolves the project from the config it has already loaded, so the config file is not run a second time. When `AUTOMETA_MANIFEST` names a manifest, the profile and the file lists come from it instead, as under the adapters:
+The runtime resolves the project from the config it has already loaded, so the config file is not run a second time. When `AUTOMETA_MANIFEST` names a manifest, the profile, the file lists and the recorded bindings come from it instead, as under the adapters:
 
 ```bash
 AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone

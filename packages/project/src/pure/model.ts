@@ -120,7 +120,32 @@ export type ScenarioStep = {
    * example rows, at most {@link MAX_EXPANSIONS}. `text` keeps the placeholders as written.
    */
   readonly expansions?: readonly string[];
+  /**
+   * True when the rows give more distinct texts than {@link MAX_EXPANSIONS}, so `expansions` is a sample.
+   * The plan cannot record what every row binds to, and says so (`unrecorded`) instead of recording a
+   * sample as though it were all of them.
+   */
+  readonly expansionsTruncated?: true;
 };
+
+/**
+ * The binding the plan records for one step line of a feature, which a worker executes instead of
+ * matching again (project-model 4.5):
+ * - `step`: the definition every example row of the line runs, or `null` when none does (undefined or
+ *   out of scope), so the worker reports the step undefined as before. An ambiguous step records the
+ *   first of its tied definitions, which is the one a run takes (D-49).
+ * - `rows`: an outline step whose example rows bind differently, by the step's text after the
+ *   placeholders are filled in.
+ * - `unrecorded`: an outline step with more distinct example texts than the model keeps
+ *   ({@link MAX_EXPANSIONS}). The plan only saw a sample of its rows, so a worker matches this step itself.
+ */
+export type RecordedStep =
+  | { readonly step: StepId | null }
+  | { readonly rows: { readonly [text: string]: StepId | null } }
+  | { readonly unrecorded: true };
+
+/** A feature's recorded bindings, by the line the step is written on. */
+export type FeatureBindings = { readonly [line: number]: RecordedStep };
 
 /** The most distinct example-row texts the model keeps for one outline step. */
 export const MAX_EXPANSIONS = 25;
@@ -195,6 +220,12 @@ export type ProjectModel = {
   /** Hook definitions, present when the project was loaded with definitions. */
   readonly hooks?: { readonly [id: string]: HookDef };
   readonly diagnostics: readonly ProjectDiagnostic[];
+  /**
+   * What every step of every feature binds to, by the feature's uri: the recorded bindings a worker
+   * executes instead of matching a step again (`planProject` makes them). Only `autometa run` adds this,
+   * to the manifest it writes after its preflight; `resolveProject` never sets it, and `rev` leaves it out.
+   */
+  readonly bindings?: { readonly [uri: string]: FeatureBindings };
 };
 
 /** What the caller knows about one scenario or outline. */

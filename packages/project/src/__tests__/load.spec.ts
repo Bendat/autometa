@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
+import { MAX_EXPANSIONS } from "../pure";
 import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
@@ -425,6 +426,31 @@ describe("loadProject: scenario steps", () => {
     Scenario: Refund
       When they ask for a refund
 `;
+
+  it("marks an outline step whose rows give more distinct texts than the model keeps, and no other", async () => {
+    const rows = Array.from({ length: MAX_EXPANSIONS + 5 }, (_, position) => `      | ${position} | ${position % 2} |`).join("\n");
+    const root = write(join(base, "steps-truncated"), {
+      "autometa.config.ts": CONFIG(),
+      "features/many.feature": `Feature: Many
+  Scenario Outline: Counts
+    When they order <count> coffees
+    And they pay with card <flag>
+    Examples:
+      | count | flag |
+${rows}
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded).features[0]?.scenarios ?? [];
+    const [many, few] = outline?.steps ?? [];
+
+    expect(many?.expansions).toHaveLength(MAX_EXPANSIONS);
+    expect(many?.expansionsTruncated).toBe(true);
+    // Two distinct texts fit: nothing is missing, so nothing is marked.
+    expect(few?.expansions).toHaveLength(2);
+    expect(few?.expansionsTruncated).toBeUndefined();
+  });
 
   it("carries each scenario's steps, Background first, only when definitions are loaded", async () => {
     const root = write(join(base, "steps-text"), {

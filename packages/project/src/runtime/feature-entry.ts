@@ -3,12 +3,13 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
-import { AM1015, AM2108, ProjectError } from "../diagnostics";
+import { AM1010, AM1015, AM2108, ProjectError } from "../diagnostics";
 import {
   isVisible,
   nodeForFeature,
   nodeForFile,
   nodeIdOf,
+  toPosix,
   visibleSteps,
   type NodeId,
   type NodeOrigin,
@@ -205,10 +206,28 @@ const finishEntry = (
   const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
     step.source?.file ? toProjectPath(root, step.source.file) : undefined
   );
+  const recorded = project.model.bindings;
+  // Shown to people, so with forward slashes on every platform.
+  const manifestPath = project.manifestPath ? toPosix(project.manifestPath) : undefined;
+  if (recorded && recorded[uri] === undefined) {
+    throw new ProjectError([
+      {
+        code: AM1010,
+        severity: "error",
+        message:
+          `${manifestPath ? `The manifest at "${manifestPath}"` : "The manifest"} is stale: it records no bindings for ` +
+          `the feature "${uri}", so the feature was added after the manifest was written. ` +
+          "Run the command through `autometa run` again to write a new manifest.",
+        uri,
+        ...(manifestPath ? { manifestPath } : {}),
+      },
+    ]);
+  }
   const plan = createFeatureScopePlan(feature, basePlan, {
     visible,
     restrictSteps: index.scoped,
     hookRank: (hook) => (hook.source?.file ? hookNodeRank(nodeForFile(index, toProjectPath(root, hook.source.file))) : 0),
+    ...(recorded ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: recorded[uri] ?? {} } } : {}),
   });
 
   return {

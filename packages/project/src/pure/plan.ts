@@ -12,7 +12,9 @@ import {
   type ProjectDiagnostic,
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
-import type { NodeId, NodeModel, ProjectModel, ScenarioStep, StepDef, StepId } from "./model";
+import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
+
+export type { FeatureBindings, RecordedStep } from "./model";
 
 /** One steps environment of the live table, as far as the plan reads it. */
 export type PlanLiveEnvironment = {
@@ -114,6 +116,14 @@ export type ProjectPlan = {
    * narrowed selection does not make another group's step look unused. Empty when some scenario carries no step text.
    */
   readonly unused: readonly StepId[];
+  /**
+   * What every step of every feature binds to, by the feature's uri and then the step's line: the
+   * recorded bindings a worker executes (phase 5). Covers every scenario of the project, selected or
+   * not, because a worker builds a feature's whole plan before it filters scenarios. Present only when
+   * the model has definitions and every scenario carries its step text; without it a worker matches
+   * for itself.
+   */
+  readonly bindings?: { readonly [uri: string]: FeatureBindings };
   /** The plan's own findings (AM2101 to AM2107, AM2109); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
   /** What this plan could not know, in sentences. Empty when it checked everything it can. */
@@ -370,13 +380,34 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return result;
   };
 
+  /** What a worker runs for each distinct text of a step: the winner, the first of a tie, or none. */
+  const recordedStep = (results: readonly { readonly text: string; readonly resolution: Resolution }[]): RecordedStep => {
+    const idOf = (resolution: Resolution): StepId | null =>
+      resolution.status === "bound"
+        ? resolution.step
+        : resolution.status === "ambiguous"
+          ? (resolution.candidates[0] as StepId)
+          : null;
+    const ids = results.map((entry) => idOf(entry.resolution));
+    const [first] = ids;
+    if (results.length === 1 || ids.every((id) => id === first)) {
+      return { step: first ?? null };
+    }
+    return { rows: Object.fromEntries(results.map((entry, position) => [entry.text, ids[position] ?? null])) };
+  };
+
   // What one step of a scenario on `node` binds to, and every definition any of its example rows refers
   // to. The displayed status is the worst result of the rows, but usage is the union of all of them: an
   // outline whose `small` row binds and whose `large` row is undefined still runs the `small` definition.
   const bindUse = (
     node: NodeId,
     use: ScenarioStep
-  ): { readonly step: PlanStep; readonly uses: readonly StepId[]; readonly blocked: readonly StepId[] } => {
+  ): {
+    readonly step: PlanStep;
+    readonly uses: readonly StepId[];
+    readonly blocked: readonly StepId[];
+    readonly binding?: RecordedStep;
+  } => {
     const base = {
       keyword: use.written,
       text: use.text,
@@ -400,7 +431,12 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
         resolution.candidates.forEach((id) => blocked.add(id));
       }
     }
-    const refs = { uses: Array.from(uses), blocked: Array.from(blocked) };
+    // A sample of an outline's rows cannot stand for all of them: nothing is recorded, and a worker matches.
+    const refs = {
+      uses: Array.from(uses),
+      blocked: Array.from(blocked),
+      binding: use.expansionsTruncated ? ({ unrecorded: true } as const) : recordedStep(results),
+    };
 
     const failing = results
       .filter((entry) => entry.resolution.status !== "bound")
@@ -446,8 +482,18 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
 
   // Definitions that any scenario of the project refers to, selected or not: "unused" is about the project.
   const referenced = new Set<StepId>();
+  // The recorded bindings: every step line of every feature, whatever the selection.
+  const bindings: { [uri: string]: { [line: number]: RecordedStep } } = {};
+  const record = (uri: string, line: number, binding: RecordedStep | undefined): void => {
+    if (binding) {
+      (bindings[uri] ??= {})[line] ??= binding;
+    }
+  };
 
   for (const feature of model.features) {
+    if (definitions) {
+      bindings[feature.uri] ??= {};
+    }
     for (const scenario of feature.scenarios) {
       if (scenario.steps === undefined) {
         missingText = true;
@@ -457,6 +503,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
           for (const use of scenario.steps ?? []) {
             const bound = bindUse(feature.node, use);
             [...bound.uses, ...bound.blocked].forEach((id) => referenced.add(id));
+            record(feature.uri, use.line, bound.binding);
           }
         }
         continue;
@@ -468,6 +515,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       const steps: PlanStep[] = (scenario.steps ?? []).map((use) => {
         const bound = bindUse(feature.node, use);
         const { step } = bound;
+        record(feature.uri, use.line, bound.binding);
         for (const id of bound.uses) {
           referenced.add(id);
           scenarioUses.add(id);
@@ -600,6 +648,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     scenarios,
     usage: Object.fromEntries(usage),
     unused,
+    ...(definitions && !missingText ? { bindings } : {}),
     diagnostics: [...stepFindings, ...definitionFindings],
     limits,
   };

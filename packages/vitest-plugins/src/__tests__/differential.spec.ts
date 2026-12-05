@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+import { loadProject, planProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 import {
   conformanceProjects,
   judgeRun,
@@ -122,8 +122,13 @@ const driveProject = async (
   if (manifest === "missing") {
     env.AUTOMETA_MANIFEST = join(dir, ".cache", "manifests", "missing.json");
   } else if (manifest) {
-    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: false, definitions: manifest === "definitions" });
-    env.AUTOMETA_MANIFEST = writeManifest(resolveLoadedProject(loaded), { cacheDir: join(dir, ".cache"), env });
+    // A definitions manifest is what `autometa run` writes after its preflight: the features and every step
+    // definition, with the plan's recorded bindings, which each worker then runs without matching a step.
+    const definitions = manifest === "definitions";
+    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: definitions, definitions });
+    const model = resolveLoadedProject(loaded);
+    const bindings = definitions ? planProject(model, { live: loaded.live }).bindings : undefined;
+    env.AUTOMETA_MANIFEST = writeManifest(bindings ? { ...model, bindings } : model, { cacheDir: join(dir, ".cache"), env });
   }
   drive.afterManifest?.(dir);
 
@@ -271,4 +276,56 @@ describe("vitest and the manifest: failures name their code", () => {
     expect(outcome.output).toContain("ORDERS_API_URL is not set");
     expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(false);
   }, 120_000);
+});
+
+describe("vitest runs the bindings the manifest records", () => {
+  const ties = conformanceProjects.find((project) => project.name === "scope/equal-rank-tie") as ConformanceProject;
+
+  /** The manifest the run wrote, and the id of the second definition of "a tied step". */
+  const rebind = (dir: string): void => {
+    const folder = join(dir, ".cache", "manifests");
+    const [projectKey] = readdirSync(folder);
+    const [name] = readdirSync(join(folder, projectKey as string));
+    const path = join(folder, projectKey as string, name as string);
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as {
+      steps: Record<string, { expression: { source: string } }>;
+      bindings: Record<string, Record<string, { step?: string }>>;
+    };
+    const [first, second] = Object.entries(manifest.steps)
+      .filter(([, step]) => step.expression.source === "a tied step")
+      .map(([id]) => id);
+    const lines = manifest.bindings["features/ties.feature"] as Record<string, { step?: string }>;
+    const line = Object.keys(lines).find((key) => lines[key]?.step === first);
+    expect(line).toBeDefined();
+    (lines[line as string] as { step?: string }).step = second as string;
+    writeFileSync(path, JSON.stringify(manifest));
+  };
+
+  it("runs the recorded definition where matching again would have picked another", async () => {
+    const matched = await driveProject(ties, "definitions-manifest", { directory: join(workDir, "ties-matched") });
+    expect(matched.trace).toContain("tie:first");
+    expect(matched.trace).not.toContain("tie:second");
+
+    const recorded = await driveProject(ties, "definitions-manifest", {
+      directory: join(workDir, "ties-recorded"),
+      afterManifest: rebind,
+    });
+    expect(recorded.trace).toContain("tie:second");
+    expect(recorded.trace).not.toContain("tie:first");
+    expect(recorded.output).not.toContain("AM101");
+  }, 180_000);
+
+  it("stops a feature added after the manifest was written with AM1010", async () => {
+    const outcome = await driveProject(ties, "definitions-manifest", {
+      directory: join(workDir, "ties-new-feature"),
+      afterManifest: (dir) => {
+        writeFileSync(join(dir, "features", "late.feature"), "Feature: Late\n  Scenario: Added later\n    Given a tied step\n");
+      },
+    });
+    expect(outcome.output).toContain("AM1010");
+    expect(outcome.output).toContain("features/late.feature");
+    expect(outcome.scenarios.some((scenario) => scenario.title === "Added later" && scenario.status === "passed")).toBe(false);
+    // The features the manifest does know still run.
+    expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(true);
+  }, 180_000);
 });
