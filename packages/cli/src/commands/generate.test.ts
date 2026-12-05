@@ -226,6 +226,28 @@ describe("autometa generate openapi", () => {
       expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("size?: string;");
     });
 
+    it.each([
+      ["a different case", 'Cafe: { source: "specs/cafe.yaml" }'],
+      ["a trailing dot", '"cafe.": { source: "specs/cafe.yaml" }'],
+    ])("exits 2 with AM4417 and the config file when two spec names differ only by %s", async (_label, extra) => {
+      writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('bar: { source: "specs/bar.yaml" }', extra));
+      await run();
+      expect(process.exitCode).toBe(2);
+      const text = err.join("\n");
+      expect(text).toContain("AM4417");
+      expect(text).toContain("autometa.config.ts");
+      expect(text).not.toContain("ZodError");
+      expect(existsSync(join(dir, "src/generated/openapi"))).toBe(false);
+    });
+
+    it("exits 2 with AM4417 for `list` as well", async () => {
+      writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('bar: { source: "specs/bar.yaml" }', 'Cafe: { source: "specs/cafe.yaml" }'));
+      const program = await createCliProgram();
+      await program.parseAsync(["node", "autometa", "list"]);
+      expect(process.exitCode).toBe(2);
+      expect(err.join("\n")).toContain("AM4417");
+    });
+
     it("reports a config that throws while loading as AM1002 with exit code 3", async () => {
       writeFileSync(join(dir, "autometa.config.ts"), "throw new Error('broken config');\n");
       await run();
