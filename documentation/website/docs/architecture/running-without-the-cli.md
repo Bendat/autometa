@@ -68,7 +68,7 @@ The manifest is **static**: no step file is imported to write it, so it lists no
   AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run   # the runner reads ci/project.json
   ```
 
-- **`--standalone`, or no native runner is found.** The built-in runtime loads the project itself.
+- **`--standalone`, or no native runner is found.** The built-in runtime loads the project itself, in the CLI process, through the same functions (see [The standalone runtime](#the-standalone-runtime)). It reads a manifest too, when you name one with `AUTOMETA_MANIFEST`.
 - **`--watch`.** A manifest is fixed when it is written, while a watching worker must see step files that are added or removed, so in watch mode each worker resolves the project itself, as it does without the CLI.
 - **The manifest could not be written** (a read-only cache folder, for example). The CLI prints [AM1013](../reference/error-codes.md#am1013) as a warning and carries on: the runner resolves the project itself.
 
@@ -283,3 +283,80 @@ A test in `packages/playwright-loader` writes each conformance project to disk a
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
 
 `known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `known` in the other columns is `support-root`, which neither bridge loads. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
+
+## The standalone runtime
+
+`autometa run --standalone`, and `autometa run` when no Vitest, Jest or Playwright is found, use the CLI's own runtime. It is the fourth host on this path: for each feature file it calls `featureEntry` from `@autometa/project/runtime`, the function the three adapters call, to learn
+
+1. which **node** the feature runs on (its folder, hoisted directory or `@scope` tag),
+2. which **events, support and step files** that node loads, and in which order, and
+3. which **steps environment** it runs in and which steps it can use (`visibleSteps`, the rule from `@autometa/project/pure`).
+
+Then it hands the plan to the CLI's own executor runtime. What stays in the CLI is what only this runtime does: reading feature files by the patterns you typed or `roots.features` (and by `-g`/`-m`), bundling step files with esbuild from your `builder` settings, and reporting.
+
+```bash
+pnpm exec autometa run --standalone                       # every feature
+pnpm exec autometa run --standalone -g backoffice         # the backoffice group's modules
+pnpm exec autometa run --standalone features/orders/*.feature
+```
+
+The step files are bundled once, before any feature is registered, and a file runs only when a feature that can see it is registered. So a project with `stepScoping: "scoped"` and two groups imports the root's files and the group a feature belongs to, and not the other group's:
+
+```text
+groups/api/login.feature   -> steps/root.steps.ts, groups/api/autometa.steps.ts
+groups/shop/browse.feature -> steps/root.steps.ts, groups/shop/autometa.steps.ts
+```
+
+The conformance kit's `resolution/support-root` case passes here, and fails under the three adapters, because this runtime has always loaded the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other root besides `features` and `steps`) and still does. `featureEntry` (its `files` and `visibleStepIds`) and `explain`, both from `@autometa/project`, show which files a feature loads and which steps it can use.
+
+### Reading a manifest
+
+The runtime resolves the project from the config it has already loaded, so the config file is not run a second time. When `AUTOMETA_MANIFEST` names a manifest, the profile and the file lists come from it instead, as under the adapters:
+
+```bash
+AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
+```
+
+The runtime still uses the resolved config of the run for the executor (tag filter, timeouts, `builder`), because a manifest carries the config as JSON, without functions.
+
+A manifest that lists every step is read but **not checked** (AM1010 never appears under `--standalone`). The check compares each registered step's file with the manifest's, and a bundle reports its own path as the file of every step, so it would reject a manifest that is not stale. The same limitation is why a step's location in an ambiguous-step message points at the bundle (see [dry runs](../reference/cli.md#dry-run)).
+
+### What differs from the earlier runtime
+
+- **A step file that no feature can see is not imported.** The earlier runtime bundled and ran every file up front, so a group's step file that throws at import stopped a run in which no feature of that group was selected (`AM1109`). Now it runs only when a feature needs it. A file that fails to compile still stops the run, as before, and the message names the file that threw instead of every file in the bundle.
+- **A group feature runs in the only environment there is.** If a project exports a single steps environment and a feature belongs to a group, the earlier runtime stopped with `No steps environment found for group "backoffice". Available groups: <none>`. The project model uses the one environment, as the adapters do. This is what makes `examples/modules-optional-roots` run. When several environments are loaded and none belongs to the feature's group, the error names the node and the groups that have one:
+
+  ```text
+  Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: shop. If you are using per-group environments, ...
+  ```
+- **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
+- **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
+- **A feature that cannot be placed** still stops the whole run before any scenario, with `AM2108` and exit code 2. The adapters fail only that feature and run the rest, so the conformance kit lists `scope/hoisted-directory` as a known case for this host.
+- **A project with features and no step files** still runs and reports each step as undefined.
+
+### Going back for one release
+
+The earlier discovery and scoping code is kept for one minor release:
+
+```bash
+AUTOMETA_STANDALONE_LEGACY=1 pnpm exec autometa run --standalone
+```
+
+`1`, `true`, `yes` and `on` select it; anything else leaves the project model on. If you need the switch, please open an issue saying why: the old path will be removed.
+
+### How the two are checked against each other
+
+A test in `packages/cli` writes each conformance project to disk and runs the built CLI (`autometa run --standalone`, as you would) three ways: the earlier code, the project model with no manifest, and the project model reading a static manifest. Each run's scenarios come from its own Cucumber Messages output (`--format messages`) and its step handlers' trace. The new modes must meet each project's expectations and report the same scenarios, the same trace and the same exit code as the earlier code.
+
+| Case | legacy | no manifest | static manifest |
+| --- | --- | --- | --- |
+| `resolution/named-config` | pass | pass | pass |
+| `resolution/profile-default` | pass | pass | pass |
+| `resolution/profile-env-var` | pass | pass | pass |
+| `resolution/support-root` | pass | pass | pass |
+| `scope/scoped-groups` | pass | pass | pass |
+| `scope/global-groups` | pass | pass | pass |
+| `scope/hoisted-directory` | known | known | known |
+| `scope/equal-rank-tie` | pass | pass | pass |
+
+`known` is the unplaceable feature described above: the run stops with `AM2108` before any scenario instead of failing one feature, in the earlier code and in the new. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.

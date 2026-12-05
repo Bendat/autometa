@@ -257,7 +257,7 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
 
-**Meaning.** The manifest is stale. A runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists: a definition is missing, or one is registered that the manifest does not list. Only manifests that list step definitions are checked, and only the files the worker actually imported are compared. A step file edited after the manifest was written is the usual cause.
+**Meaning.** The manifest is stale. A runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists: a definition is missing, or one is registered that the manifest does not list. Only manifests that list step definitions are checked, and only the files the worker actually imported are compared. A step file edited after the manifest was written is the usual cause. The Vitest, Jest and Playwright adapters make this check; the standalone runtime reads such a manifest but does not (see [Running without the CLI](../architecture/running-without-the-cli.md#the-standalone-runtime)).
 
 **Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts`, called by `featureEntry`).
 
@@ -351,9 +351,9 @@ pnpm exec autometa run                 # warns, then runs the tests
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3.
 
-**Meaning.** A step or support file threw, or failed to compile, while the standalone runtime was loading the files under `roots.steps`. The message names the files being loaded (the first five, relative to the project root) and carries the error's message; the cause's stack is printed under it and names the file that threw. A native runner (Vitest, Jest, Playwright) loads the files itself, so under one the runner reports the failure and its own exit code applies.
+**Meaning.** A step or support file threw, or failed to compile, while the standalone runtime was loading the project's `events`, support and step files. All the files are bundled first and a file runs only when a feature on a node that can see it is registered, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. The message carries the error's message; the cause's stack is printed under it and names the file that threw. A step file that no feature can see is never run, so it cannot raise this code. A native runner (Vitest, Jest, Playwright) loads the files itself, so under one the runner reports the failure and its own exit code applies.
 
-**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/run.ts`, `StepLoadError`).
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/step-load-error.ts`, `StepLoadError`).
 
 **Message.**
 

@@ -22,6 +22,8 @@ flowchart TD
 
 This is why splitting “polyfills / setup” from “step registration” is useful: it lets you ensure types, globals, and listeners exist before any steps are registered.
 
+The order is the project's: `events`, then the support roots above, then `roots.steps`, each group sorted by path. The standalone runtime bundles all of these files first, and runs a file when a feature that can see it is registered. With `stepScoping: "scoped"` a feature on the `api` group runs the root's step files and the `api` group's, and never a sibling group's; with `"global"` every step file runs for every feature. A step file that no feature can see never runs. See [the standalone runtime](./running-without-the-cli.md#the-standalone-runtime).
+
 ## How steps are discovered
 
 Autometa expects your step entrypoint modules to export a `stepsEnvironment` (built via `CucumberRunner.builder().steps()`), and for your step modules to be imported for side effects.
