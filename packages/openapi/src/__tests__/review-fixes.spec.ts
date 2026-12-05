@@ -634,6 +634,72 @@ components:
     expect(JSON.stringify(cycle.document)).not.toContain("./");
   });
 
+  it("tells schema names from OpenAPI maps (4811273532, 4811273539)", async () => {
+    const dir = write({
+      "api.yaml": `openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {}
+components:
+  schemas:
+    Holder:
+      type: object
+      properties:
+        callbacks:
+          type: object
+          properties:
+            foo: {$ref: './string.yaml', minLength: 1}
+      $defs:
+        headers: {type: array, items: {$ref: './string.yaml'}}
+`,
+      "string.yaml": "type: string\nminLength: 5\n",
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    const components = loaded.document.components as Loose;
+    // The property keeps its own constraint on top of a reference, not instead of the file's schema.
+    const foo = components.schemas.Holder.properties.callbacks.properties.foo as Loose;
+    expect(foo.minLength).toBe(1);
+    expect(foo.$ref).toMatch(/^#\/components\/schemas\//);
+    expect(components.headers).toBeUndefined();
+  });
+
+  it("resolves a mapping to a local $anchor (4811273536)", async () => {
+    const dir = write({
+      "api.yaml": `openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+      discriminator: {propertyName: kind, mapping: {cat: '#cat'}}
+    Cat: {$anchor: cat, type: object}
+`,
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    const mapping = (((loaded.document.components as Loose).schemas.Pet as Loose).discriminator as Loose).mapping as Loose;
+    expect(mapping.cat).toBe("#/components/schemas/Cat");
+  });
+
+  it("leaves a Link Object's literal request body alone (4811340984)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    get:
+      operationId: list
+      responses: {'200': {description: ok}}
+components:
+  links:
+    L:
+      operationId: list
+      requestBody: {$ref: '#literal', $anchor: x}
+      parameters: {id: {$ref: '#also'}}
+`,
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    expect((((result.document.components as Loose).links as Loose).L as Loose).requestBody).toEqual({ $ref: "#literal", $anchor: "x" });
+  });
+
   it("never makes a network request for a remote reference (AM4406)", async () => {
     let requests = 0;
     const server = createServer((_request, response) => {

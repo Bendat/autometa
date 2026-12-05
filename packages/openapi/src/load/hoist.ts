@@ -5,7 +5,7 @@ import { getAt, parsePointer, type Segments } from "../pointer";
 
 import { EXTERNAL, eachNode } from "./nodes";
 import type { SourceFile } from "./source";
-import { SCHEMA_LIST_KEYS, SCHEMA_MAP_KEYS, SCHEMA_VALUE_KEYS } from "./walk";
+import { METHODS, SCHEMA_LIST_KEYS, SCHEMA_MAP_KEYS, SCHEMA_VALUE_KEYS } from "./walk";
 
 const PREFIX = `#/${EXTERNAL}/`;
 
@@ -23,9 +23,11 @@ const sectionAt = (path: readonly string[]): string | undefined => {
   }
   if (last === undefined) return undefined;
   // A name the author chose (a header called `schema`, a link called `items`) is read by the map it sits in, before it is taken for a keyword.
-  const named = before !== undefined && third !== "properties" ? NAMED_MAPS[before] : undefined;
+  // `third` being a schema map (`properties`, `$defs`, ...) means `before` is a schema the author named, not an OpenAPI map.
+  const inSchema = third !== undefined && SCHEMA_MAP_KEYS.has(third);
+  const named = before !== undefined && !inSchema ? NAMED_MAPS[before] : undefined;
   if (named !== undefined) return named;
-  if (before === "parameters" && /^\d+$/.test(last) && third !== "properties") return "parameters";
+  if (before === "parameters" && /^\d+$/.test(last) && !inSchema) return "parameters";
   if (last === "schema" || SCHEMA_VALUE_KEYS.has(last)) return "schemas";
   if (before !== undefined && (SCHEMA_LIST_KEYS.has(before) || SCHEMA_MAP_KEYS.has(before))) return "schemas";
   if (last === "requestBody") return "requestBodies";
@@ -36,7 +38,7 @@ const sectionAt = (path: readonly string[]): string | undefined => {
 const isPathItemAt = (path: readonly string[]): boolean =>
   (path.length === 2 && (path[0] === "paths" || path[0] === "webhooks")) ||
   (path.length === 3 && path[0] === "components" && path[1] === "pathItems") ||
-  path[path.length - 3] === "callbacks";
+  (path[path.length - 3] === "callbacks" && (path[path.length - 4] === "components" || (METHODS as readonly string[]).includes(path[path.length - 4] as string)));
 
 const eachRef = (value: JsonValue, path: readonly string[], visit: (node: JsonObject, path: readonly string[]) => void): void =>
   eachNode(value, path, (node, at) => {

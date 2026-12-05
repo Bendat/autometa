@@ -35,7 +35,10 @@ export const eachNode = (value: JsonValue, path: readonly string[], visit: (node
   }
   if (!isObject(value)) return;
   visit(value, path);
+  // A Link Object's `requestBody` and `parameters` hold literal values, not OpenAPI structure.
+  const isLink = path[path.length - 2] === "links" && !SCHEMA_MAP_KEYS.has(path[path.length - 3] as string);
   for (const [key, child] of Object.entries(value)) {
+    if (isLink && (key === "requestBody" || key === "parameters")) continue;
     if (DATA_KEYS.has(key) || (key.startsWith("x-") && key !== EXTERNAL) || key === EXTERNAL_URLS) continue;
     if (NAME_MAPS.has(key) && isObject(child)) {
       // The keys of these are names the author chose (a schema may be called `default`), not keywords.

@@ -341,11 +341,21 @@ const finishReferences = (
         });
         continue;
       }
+      const at = [...path, "discriminator", "mapping", name];
+      if (isAnchor(fragment)) {
+        // `#cat` names a $anchor, not a pointer segment: it is found the way a `$ref` to it is.
+        const anchored = anchors.get(fragment.slice(1));
+        if (anchored === undefined) {
+          diagnostics.push({ code: AM4405, severity: "error", message: `Cannot resolve "$ref: ${target}": no schema declares that $anchor.`, ...locate(at), pointer: toRef(at) });
+        } else {
+          Object.defineProperty(mapping, name, { value: toRef(anchored), enumerable: true, writable: true, configurable: true });
+        }
+        continue;
+      }
       const rest = fragment === "" ? [] : parsePointer(fragment);
       const into = id === undefined ? rest : [EXTERNAL, id as string, ...rest];
       if (rest.length > 0 && getAt(document, into) === undefined) {
         // The file is there but nothing is at the fragment: the same finding as a `$ref` to it.
-        const at = [...path, "discriminator", "mapping", name];
         diagnostics.push({
           code: AM4405,
           severity: "error",
