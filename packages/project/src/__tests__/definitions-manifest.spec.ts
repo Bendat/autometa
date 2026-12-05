@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { AM1010, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
-import { MANIFESTS_KEPT, manifestPathFor, writeManifest } from "../manifest";
-import type { ProjectModel } from "../pure";
+import { MANIFESTS_KEPT, manifestPathFor, readManifest, writeManifest } from "../manifest";
+import { toPosix, type ProjectModel } from "../pure";
 import { featureEntry, featureEntrySync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
@@ -104,10 +104,43 @@ describe("a step file added after the manifest was written", () => {
     await expect(attempt).rejects.toMatchObject({
       code: AM1010,
       exitCode: 3,
-      diagnostics: [expect.objectContaining({ files: ["groups/api/billing/steps/late.steps.ts"], manifestPath: path })],
+      diagnostics: [expect.objectContaining({ files: ["groups/api/billing/steps/late.steps.ts"], manifestPath: toPosix(path) })],
     });
     await expect(attempt).rejects.toThrow(/1 step file matched by the step roots was added since it was written/u);
     await expect(attempt).rejects.toThrow(/autometa run/u);
+  });
+
+  it("names the manifest with forward slashes, whatever the platform", async () => {
+    const dir = materialize("posix-message");
+    const { path } = await writeFor(dir, true);
+    writeFileSync(join(dir, "groups", "shop", "cart", "steps", "late.steps.ts"), "export {};\n", "utf8");
+    const attempt = featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    await expect(attempt).rejects.toThrow(`The manifest at "${toPosix(path)}" is stale`);
+    await expect(attempt).rejects.not.toThrow(/\\/u);
+  });
+
+  it("expands the globs once per manifest in a process, so many features scan the step roots once", async () => {
+    const dir = materialize("scan-once");
+    const { path } = await writeFor(dir, true);
+    const env = { AUTOMETA_MANIFEST: path };
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env });
+    // Every feature entry reads the manifest again; an unchanged file is the same parsed model, so the
+    // expansion made for the first feature serves the rest. A file added now is seen by the next process.
+    expect(readManifest(path)).toBe(readManifest(path));
+    writeFileSync(join(dir, "groups", "shop", "cart", "steps", "later.steps.ts"), "export {};\n", "utf8");
+    await expect(
+      featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env })
+    ).resolves.toMatchObject({ node: "shop" });
+  });
+
+  it("gives a project with another step file list another manifest, even when no definition changed", async () => {
+    const dir = materialize("rev-files");
+    const { path } = await writeFor(dir, true);
+    // A setup file that registers nothing: the definitions are the same, the files a worker imports are not.
+    writeFileSync(join(dir, "groups", "shop", "cart", "steps", "setup.steps.ts"), "export {};\n", "utf8");
+    const { path: next } = await writeFor(dir, true);
+    expect(next).not.toBe(path);
+    expect(existsSync(path)).toBe(true);
   });
 
   it("is AM1010 under the synchronous entry too", async () => {
@@ -203,7 +236,7 @@ describe("pruning manifests", () => {
   const writeMany = (cacheDir: string, count: number, keep?: number): string[] => {
     const paths: string[] = [];
     for (let position = 0; position < count; position += 1) {
-      const path = writeManifest(model(`rev${String(position).padStart(2, "0")}`), { cacheDir, ...(keep ? { keep } : {}) });
+      const path = writeManifest(model(`a${String(position).padStart(2, "0")}`), { cacheDir, ...(keep ? { keep } : {}) });
       // Rev 0 is the oldest. Set the clock explicitly: two writes can share a millisecond.
       const stamp = new Date(Date.now() - (count - position) * 60_000);
       utimesSync(path, stamp, stamp);
@@ -219,8 +252,8 @@ describe("pruning manifests", () => {
     expect(MANIFESTS_KEPT).toBe(10);
     // Writing the last one (the newest) pruned the four oldest at the 11th write on, one at a time.
     expect(left).toHaveLength(10);
-    expect(left[0]).toBe("rev04.json");
-    expect(left.at(-1)).toBe("rev13.json");
+    expect(left[0]).toBe("a04.json");
+    expect(left.at(-1)).toBe("a13.json");
     expect(existsSync(paths[0] as string)).toBe(false);
     expect(existsSync(paths.at(-1) as string)).toBe(true);
   });
@@ -230,38 +263,43 @@ describe("pruning manifests", () => {
     const paths = writeMany(cacheDir, 10);
     // Rewrite the oldest one's file with a clock that puts it behind all the others, then write a new one
     // whose own mtime is forced into the past by a skewed clock: it must survive its own write.
-    const fresh = writeManifest(model("fresh"), { cacheDir, keep: 3 });
+    const fresh = writeManifest(model("f2e5b"), { cacheDir, keep: 3 });
     expect(existsSync(fresh)).toBe(true);
     const left = readdirSync(join(fresh, "..")).sort();
     expect(left).toHaveLength(3);
-    expect(left).toContain("fresh.json");
+    expect(left).toContain("f2e5b.json");
     expect(paths.filter((path) => existsSync(path))).toHaveLength(2);
   });
 
   it("rewriting the same revision does not count twice", () => {
     const cacheDir = join(base, "cache-same");
     writeMany(cacheDir, 3);
-    const path = writeManifest(model("rev01"), { cacheDir });
-    expect(readdirSync(join(path, "..")).sort()).toEqual(["rev00.json", "rev01.json", "rev02.json"]);
+    const path = writeManifest(model("a01"), { cacheDir });
+    expect(readdirSync(join(path, "..")).sort()).toEqual(["a00.json", "a01.json", "a02.json"]);
   });
 
   it("leaves another project's manifests, and files that are not manifests, alone", () => {
     const cacheDir = join(base, "cache-others");
-    const other = writeManifest({ ...model("other"), root: join(base, "another-project") }, { cacheDir });
+    const other = writeManifest({ ...model("0ddba11"), root: join(base, "another-project") }, { cacheDir });
     const folder = join(manifestPathFor(model("x"), { cacheDir }), "..");
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "notes.txt"), "keep me", "utf8");
+    // A saved copy of a manifest, or metadata, is JSON too, but it is not named by a revision.
+    writeFileSync(join(folder, "saved-copy.json"), "{}", "utf8");
+    writeFileSync(join(folder, "ci-project.json"), "{}", "utf8");
     writeMany(cacheDir, 13);
     expect(existsSync(other)).toBe(true);
     expect(readFileSync(join(folder, "notes.txt"), "utf8")).toBe("keep me");
-    expect(readdirSync(folder).filter((entry) => entry.endsWith(".json"))).toHaveLength(10);
+    expect(readFileSync(join(folder, "saved-copy.json"), "utf8")).toBe("{}");
+    expect(readFileSync(join(folder, "ci-project.json"), "utf8")).toBe("{}");
+    expect(readdirSync(folder).filter((entry) => /^[0-9a-f]+\.json$/u.test(entry))).toHaveLength(10);
   });
 
   it("treats a keep below 1 as 1", () => {
     const cacheDir = join(base, "cache-one");
     writeMany(cacheDir, 4);
-    const path = writeManifest(model("last"), { cacheDir, keep: 0 });
-    expect(readdirSync(join(path, "..")).sort()).toEqual(["last.json"]);
+    const path = writeManifest(model("1a57"), { cacheDir, keep: 0 });
+    expect(readdirSync(join(path, "..")).sort()).toEqual(["1a57.json"]);
   });
 });
 

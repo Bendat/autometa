@@ -435,6 +435,12 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   if (input.fileHashes) {
     revParts.push(Object.entries(input.fileHashes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   }
+  // The file lists a worker imports, so a step file added or removed without changing a definition (a setup
+  // file that registers nothing) still gives a new revision and so a new manifest, not a rewrite of one that
+  // workers of an earlier run may still be reading.
+  if (input.files) {
+    revParts.push([input.files.events, input.files.support, input.files.steps, input.files.stepGlobs ?? []]);
+  }
   if (input.hooks) {
     revParts.push(hookDefs.map((hook) => [hook.id, hook.source.file ?? "", hook.source.line ?? 0]));
   }

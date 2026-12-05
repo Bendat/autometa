@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { projectCacheKey, resolveProjectCacheDir } from "./cache-dir";
 import { AM1011, ProjectError } from "./diagnostics";
-import type { ProjectModel } from "./pure/core";
+import { toPosix, type ProjectModel } from "./pure/core";
 
 /** The environment variable that names the manifest a runner should read; `autometa run` sets it. */
 export const MANIFEST_ENV_VAR = "AUTOMETA_MANIFEST";
@@ -41,6 +41,9 @@ export const manifestPathFor = (model: ProjectModel, options: WriteManifestOptio
     `${model.rev}.json`
   );
 
+/** A manifest's file name: the model's `rev` (a hex hash) and `.json`. Anything else in the folder is not ours to delete. */
+const REVISION_FILE = /^[0-9a-f]+\.json$/u;
+
 /**
  * Deletes all but the newest `keep` manifests (`<rev>.json`) in one project's folder, by modification
  * time, and never `except`, the file just written. A manifest the filesystem will not let go of stays; a
@@ -50,7 +53,7 @@ const pruneManifests = (folder: string, keep: number, except: string): string[] 
   const manifests: { readonly path: string; readonly modified: number }[] = [];
   try {
     for (const entry of readdirSync(folder)) {
-      if (!entry.endsWith(".json")) {
+      if (!REVISION_FILE.test(entry)) {
         continue;
       }
       const path = join(folder, entry);
@@ -113,10 +116,10 @@ const unreadable = (path: string, reason: string): ProjectError =>
       code: AM1011,
       severity: "error",
       message:
-        `The manifest at "${path}" cannot be used: ${reason}. ` +
+        `The manifest at "${toPosix(path)}" cannot be used: ${reason}. ` +
         `It was named by ${MANIFEST_ENV_VAR}. Run the command through \`autometa run\` again, ` +
         `or unset ${MANIFEST_ENV_VAR} so the runner resolves the project itself.`,
-      manifestPath: path,
+      manifestPath: toPosix(path),
     },
   ]);
 
