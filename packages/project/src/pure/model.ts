@@ -230,7 +230,7 @@ export type ProjectModel = {
 
 /** What the caller knows about one scenario or outline. */
 export type ScenarioInput = {
-  /** The id the Gherkin parser gave the scenario; the model hashes it with the feature's uri. */
+  /** A key for the scenario that is the same on every load (the loader gives its line); the model hashes it with the feature's uri. */
   readonly id: string;
   readonly name: string;
   readonly line: number;

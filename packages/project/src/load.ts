@@ -225,7 +225,9 @@ const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInp
     }
     const outline = "exampleGroups" in element;
     inputs.push({
-      id: element.id,
+      // The parser's own id is random per parse, which would give every load of the same file new scenario
+      // ids and so a new manifest. The line is unique in a feature and the same on every load.
+      id: `line-${locationLine(element)}`,
       name: element.name,
       line: locationLine(element),
       kind: outline ? "outline" : "scenario",

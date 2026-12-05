@@ -40,7 +40,7 @@ export const deriveStepId = (
   return ordinal > 1 ? `${base}-${ordinal}` : base;
 };
 
-/** The model's scenario id: a short hash of the feature's uri and the parser's id for the scenario. */
+/** The model's scenario id: a short hash of the feature's uri and the loader's key for the scenario. */
 export const deriveScenarioId = (uri: string, astId: string): string => shortHash(uri, astId);
 
 /**

@@ -98,6 +98,20 @@ describe("loadProject", () => {
     expect(model.config.data).toMatchObject({ runner: "vitest", roots: { steps: ["steps"] } });
   });
 
+  it("gives a scenario the same id on every load of the same file, so identical runs write one manifest", async () => {
+    const root = write(join(base, "stable-ids"), {
+      "autometa.config.ts": CONFIG(),
+      "features/loading.feature": FEATURE,
+    });
+    const ids = async (): Promise<string[]> =>
+      resolveLoadedProject(await loadProject({ cwd: root, env: {} })).features.flatMap((feature) =>
+        feature.scenarios.map((scenario) => scenario.id)
+      );
+    const first = await ids();
+    expect(await ids()).toEqual(first);
+    expect(new Set(first).size).toBe(3);
+  });
+
   it("resolves the profile from the flag, the environment variable, then the config's default, and names the others", async () => {
     const root = write(join(base, "profiles"), { "autometa.config.ts": CONFIG(), "features/f.feature": "Feature: F\n", "steps/x.ts": "" });
     expect((await loadProject({ cwd: root, env: {} })).input.profile).toEqual({
