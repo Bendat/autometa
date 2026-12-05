@@ -466,6 +466,26 @@ describe("verify: the bind stage", () => {
     expect(report.diagnostics[0]?.details?.step).toBe("Given a huge latte is ordered");
   });
 
+  it("leaves a step whose expression does not compile to resolve's AM2106 warning, instead of failing", async () => {
+    const root = write("bind-literal", {
+      "autometa.config.ts": BIND_CONFIG,
+      "steps/base-runner.ts": BIND_BASE,
+      "steps/odd.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("unbalanced (paren", () => {});
+`,
+      "features/odd.feature": "Feature: Odd\n\n  Scenario: Literal\n    Given unbalanced (paren\n",
+    });
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv() });
+
+    expect(codes(report)).toEqual(["AM2106"]);
+    expect(report.exitCode).toBe(0);
+    expect(stageStates(report).bind).toBe("ok");
+  });
+
   it("checks every example row of an outline, beyond the 25 the model keeps", async () => {
     const rows = Array.from({ length: 30 }, (_, index) => `      | ${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))} |`);
     rows[29] = "      | huge |";
@@ -631,6 +651,20 @@ describe("verify: --changed", () => {
     expect(report.summary.features).toBe(1);
   });
 
+  it("verifies the features a node feeds that use a broader definition, since a removed override leaves no id behind", async () => {
+    const root = write("changed-overridden", CLEAN, {
+      "groups/shop/cart/other.feature": "Feature: Other\n\n  Scenario: Only root steps\n    Given a user is signed in\n",
+    });
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "initial");
+    touch(root, "groups/shop/cart/steps/cart.steps.ts", `import { Given } from "../../autometa.steps";\n\n// the cart override was removed\n`);
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
+
+    // other.feature uses no definition from the file, but it runs under the cart module and binds to a root step.
+    expect(report.selection.changed?.features).toEqual(["groups/shop/cart/cart.feature", "groups/shop/cart/other.feature"]);
+  });
+
   it("verifies the features that still have an undefined step under a changed step file's node", async () => {
     const root = write("changed-undefined", BROKEN);
     git(root, "init", "-q");
@@ -724,6 +758,7 @@ describe("verify: --changed", () => {
     const missing = await verifyProject({ cwd: root, env: cleanEnv(), since: "no-such-ref" });
     expect(codes(missing.report)).toEqual(["AM1017"]);
     expect(missing.report.exitCode).toBe(2);
+    expect(missing.report.diagnostics[0]?.message).not.toContain("\\");
     expect(stageStates(missing.report).resolve).toBe("blocked-by:parse");
 
     const option = await verifyProject({ cwd: root, env: cleanEnv(), since: "--output=x" });

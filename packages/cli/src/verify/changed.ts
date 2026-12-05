@@ -9,6 +9,7 @@ import { toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@auto
 
 import { feeds } from "../preflight";
 
+import { rankOf } from "./nodes";
 import type { VerifyChanged } from "./types";
 
 const run = promisify(execFile);
@@ -34,7 +35,7 @@ const git = async (cwd: string, args: readonly string[], env: NodeJS.ProcessEnv)
   } catch (error) {
     const stderr = (error as { stderr?: unknown }).stderr;
     const detail = typeof stderr === "string" && stderr.trim().length > 0 ? stderr.trim() : (error as Error).message;
-    throw new ChangedError(`git ${args.join(" ")} failed in "${cwd}": ${detail}`);
+    throw new ChangedError(`git ${args.join(" ")} failed in "${toPosix(cwd)}": ${toPosix(detail)}`);
   }
 };
 
@@ -122,8 +123,9 @@ export interface Affected {
  *
  * - a changed feature file is itself;
  * - a changed step file reaches every feature with a scenario that binds to, is ambiguous between, or
- *   cannot see (out of scope) one of its definitions, and every feature the file's node feeds that still has an undefined
- *   step, because a new definition may fix it or may be the wrong one;
+ *   cannot see (out of scope) one of its definitions; every feature the file's node feeds that still has an undefined
+ *   step, because a new definition may fix it or may be the wrong one; and every feature the node feeds with a step
+ *   bound to a broader node's definition, because a definition removed from the file may have overridden it;
  * - a deleted step file reaches every feature its node feeds, since its definitions are gone;
  * - the config, a support file or an event file reaches every feature: they apply everywhere;
  * - any other code file is left out and named in the notes, because only an import graph could place it.
@@ -154,7 +156,11 @@ export const affectedFeatures = (
       const fed = feeds(node, scenario.node, model);
       for (const step of scenario.steps) {
         const used = [step.step, ...(step.steps ?? []), ...(step.shadows ?? []), ...(step.candidates ?? [])];
-        if (used.some((id) => id !== undefined && ids.has(id)) || (step.status === "undefined" && fed)) {
+        // A definition removed from the file leaves no id behind, and its consumers may now bind to a broader one:
+        // a step this node feeds that is bound to a broader node's definition might have been overridden here.
+        const mayHaveBeenOverridden =
+          fed && step.status === "bound" && step.step !== undefined && rankOf(model.steps[step.step]?.node ?? "root") < rankOf(node);
+        if (used.some((id) => id !== undefined && ids.has(id)) || (step.status === "undefined" && fed) || mayHaveBeenOverridden) {
           features.add(scenario.uri);
           break;
         }

@@ -11,6 +11,8 @@ import {
   type StepId,
 } from "@autometa/project/pure";
 
+import { rankOf } from "./nodes";
+
 /** The code for a parameter transform that throws on the arguments a feature gives it. See the error-code registry. */
 export const AM2110 = "AM2110";
 
@@ -90,12 +92,6 @@ const settle = async (values: readonly unknown[]): Promise<void> => {
   } finally {
     clearTimeout(timer);
   }
-};
-
-/** How specific a node id is: a module over its group over the root, a deeper module over a shallower one (`nodeRank`). */
-const rankOf = (node: string): number => {
-  const depth = node === "root" ? 0 : node.split("/").length;
-  return depth === 0 ? 0 : depth === 1 ? 100 : 100 + depth * 100;
 };
 
 /**
@@ -217,17 +213,22 @@ export const checkArguments = async (model: ProjectModel, plan: ProjectPlan, loa
         if (id === undefined || definition === undefined) {
           continue;
         }
-        let byDefinition = matchers.get(registry);
-        if (!byDefinition) {
-          byDefinition = new Map();
-          matchers.set(registry, byDefinition);
-        }
-        let matcher = byDefinition.get(id);
-        if (!matcher) {
-          matcher = createStepArgumentMatcher<object>(definition.expression, registry);
-          byDefinition.set(id, matcher);
-        }
         try {
+          // An expression that does not compile is matched as plain text, and `resolve` has warned (AM2106): nothing to convert.
+          let byDefinition = matchers.get(registry);
+          if (!byDefinition) {
+            byDefinition = new Map();
+            matchers.set(registry, byDefinition);
+          }
+          let matcher = byDefinition.get(id);
+          if (!matcher) {
+            try {
+              matcher = createStepArgumentMatcher<object>(definition.expression, registry);
+            } catch {
+              continue;
+            }
+            byDefinition.set(id, matcher);
+          }
           await settle(matcher(text, world));
           checked += 1;
         } catch (error) {

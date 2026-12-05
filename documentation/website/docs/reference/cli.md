@@ -1406,7 +1406,7 @@ The project is always loaded whole, because a step file anywhere may define what
 | Changed file | Features verified |
 | --- | --- |
 | a feature file | that feature |
-| a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; and every feature under a node the file feeds that still has an undefined step |
+| a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; every feature under a node the file feeds that still has an undefined step; and every feature under that node with a step bound to a broader node's definition (a definition removed from the file may have overridden it, and leaves no id to find) |
 | a deleted step file | every feature the file's node feeds |
 | the config file, a support file or an event file | every feature the other options select |
 | any other `.ts` or `.js` file | none: it is named in `selection.changed.notes`, because only an import graph could place it |

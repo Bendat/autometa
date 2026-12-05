@@ -114,7 +114,7 @@ The exit code is `0`, and there is no `Rerun` line because there is nothing to r
 On a large project, `--changed` verifies the features your edits reach. It asks git what differs from `HEAD` (edited, deleted and new files that are not ignored), and maps each file onto the features worth checking:
 
 - a changed **feature file** is itself;
-- a changed **step file** reaches every feature with a scenario that uses one of its definitions (or that matches one it cannot see, or two of them), and every feature under the same group or module that still has an undefined step, because a new definition may be the one that fixes it;
+- a changed **step file** reaches every feature with a scenario that uses one of its definitions (or that matches one it cannot see, or two of them), every feature under the same group or module that still has an undefined step, because a new definition may be the one that fixes it, and every feature under it that runs a broader (root or group) definition, because a definition you removed from the file may have been overriding it;
 - a deleted step file reaches every feature its folder fed;
 - the **config**, a **support** file or an **event** file applies everywhere, so the whole selection is verified;
 - any other code file (a page object or a helper a step imports) cannot be placed without an import graph, so it is left out and named in the output.
