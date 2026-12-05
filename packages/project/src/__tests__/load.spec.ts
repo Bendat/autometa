@@ -554,6 +554,36 @@ ${wip}
     expect(outline?.keptBlocks).toEqual([1]);
   });
 
+  it("keeps a kept block's row in the sample even when another block gives the same text first", async () => {
+    // Block 0 gives 26 distinct texts and the last of them is the only row of block 1.
+    const wip = Array.from({ length: MAX_EXPANSIONS + 1 }, (_, position) => `      | item ${position} |`).join("\n");
+    const root = write(join(base, "steps-blocks-duplicate"), {
+      "autometa.config.ts": CONFIG(),
+      "features/blocks.feature": `Feature: Blocks
+  Scenario Outline: Many
+    Given a <drink> is in the cart
+    @wip
+    Examples:
+      | drink |
+${wip}
+    @smoke
+    Examples:
+      | drink |
+      | item ${MAX_EXPANSIONS} |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded, { tags: "@smoke" }).features[0]?.scenarios ?? [];
+    const step = outline?.steps?.[0];
+
+    expect(step?.expansionsTruncated).toBe(true);
+    expect(step?.expansions).toHaveLength(MAX_EXPANSIONS);
+    expect(step?.expansions).toContain(`a item ${MAX_EXPANSIONS} is in the cart`);
+    const at = step?.expansions?.indexOf(`a item ${MAX_EXPANSIONS} is in the cart`) as number;
+    expect(step?.expansionBlocks?.[at]).toEqual([0, 1]);
+  });
+
   it("keeps a row whose text is the template's own among the expansions, when other rows differ", async () => {
     const root = write(join(base, "steps-template-row"), {
       "autometa.config.ts": CONFIG(),
