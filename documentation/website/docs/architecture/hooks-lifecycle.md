@@ -60,43 +60,65 @@ Hook ordering is determined by:
 
 1. `order` (lower runs first for `Before*`, higher runs first for `After*`)
 2. scope depth (more nested hooks run first for `Before*`, and last for `After*`)
+3. the node the hook's file sits on: for `Before*` the root's hooks, then the group's, then the module's; for `After*` the module's, then the group's, then the root's
+4. registration order, which is the order the files loaded in: `Before*` hooks in that order, `After*` hooks in the reverse of it
 
-3. the node the hook's file sits on: the root's hooks, then the group's, then the module's
-4. registration order, which is the order the files loaded in
-
-By default, hooks have an order of `5`.
+By default, hooks have an order of `5`. Teardown is the mirror image of setup: every comparison above runs the other way for `After*`, so what a `Before*` hook opened, the `After*` hooks of the same or a deeper node close first.
 
 ### Hooks across the root, a group and a module
 
-In a project with groups (`modules.groups` in the config), hooks of equal `order` run **root first, then group, then module**, whatever order the files happened to load in. Within one node they run in the order they were registered. This is the same rule that breaks a tie between steps ([discovery](./discovery.md)), and it holds under every runner: the standalone runtime, Vitest, Jest and Playwright. It covers `BeforeScenario`/`AfterScenario`, `BeforeStep`/`AfterStep` and `BeforeFeature`/`AfterFeature` alike. A hook belongs to the node its file sits on, as a step does: `src/steps/` is the root, `src/groups/api/hooks.ts` is the `api` group and `src/groups/api/billing/steps/billing.steps.ts` is its `billing` module.
+In a project with groups (`modules.groups` in the config), hooks of equal `order` run **root first, then group, then module** for `Before*`, and **module first, then group, then root** for `After*`. Whatever order the files happened to load in, a group's `After*` hook always runs before the root's `After*` hook closes what the root's `Before*` hook opened. Within one node, `Before*` hooks run in the order they were registered and `After*` hooks in the reverse. This is the same node rule that breaks a tie between steps ([discovery](./discovery.md)), and it holds under every runner: the standalone runtime, Vitest, Jest and Playwright. It covers `BeforeScenario`/`AfterScenario`, `BeforeStep`/`AfterStep` and `BeforeFeature`/`AfterFeature` alike. A hook belongs to the node its file sits on, as a step does: `src/steps/` is the root, `src/groups/api/hooks.steps.ts` is the `api` group and `src/groups/api/billing/steps/billing.steps.ts` is its `billing` module.
 
-`After*` hooks are not reversed. Equal-`order` `After*` hooks run in the same root, group, module sequence, as they did before.
+A complete project you can run. The trace helper writes each label to a file, so the order is easy to read:
 
-```ts title="steps/hooks.steps.ts (the root)"
-import { stepsEnvironment } from "./root.steps";
+```ts title="support/audit.ts"
+import { appendFileSync } from "node:fs";
 
-const { BeforeScenario } = stepsEnvironment;
-
-BeforeScenario("open the audit log", () => audit("root"));
+export const audit = (label: string): void => appendFileSync("audit.log", `${label}\n`);
 ```
 
-```ts title="groups/api/hooks.steps.ts (the api group)"
-import { stepsEnvironment } from "./autometa.steps";
+```ts title="steps/base-runner.ts"
+import { CucumberRunner } from "@autometa/runner";
 
-const { BeforeScenario } = stepsEnvironment;
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+```
 
-BeforeScenario("sign in as an api admin", () => audit("api"));
+```ts title="steps/root.steps.ts (the root's environment and hooks)"
+import { audit } from "../support/audit";
+import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+const { BeforeScenario, AfterScenario } = stepsEnvironment;
+
+BeforeScenario("open the connection", () => audit("before root"));
+AfterScenario("close the connection", () => audit("after root"));
+```
+
+```ts title="groups/api/autometa.steps.ts (the api group's environment and hooks)"
+import { audit } from "../../support/audit";
+import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("api").steps();
+const { BeforeScenario, AfterScenario } = stepsEnvironment;
+
+BeforeScenario("sign in as an api admin", () => audit("before api"));
+AfterScenario("sign out", () => audit("after api"));
 ```
 
 ```ts title="groups/api/billing/steps/billing.steps.ts (the billing module)"
+import { audit } from "../../../../support/audit";
 import { stepsEnvironment } from "../../autometa.steps";
 
-const { BeforeScenario } = stepsEnvironment;
+const { Given, BeforeScenario, AfterScenario } = stepsEnvironment;
 
-BeforeScenario("open an invoice", () => audit("api/billing"));
+BeforeScenario("open an invoice", () => audit("before api/billing"));
+AfterScenario("void the invoice", () => audit("after api/billing"));
+Given("an invoice is due", () => audit("step"));
 ```
 
 ```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
 export default defineConfig({
   default: {
     roots: {
@@ -116,7 +138,48 @@ export default defineConfig({
 });
 ```
 
-A scenario in `groups/api/billing/` logs `root`, `api`, `api/billing`. Give a hook an explicit `order` to place it elsewhere; `order` is compared before the node. The conformance kit's `hooks/order` case checks all six hook kinds under every runner.
+```gherkin title="groups/api/billing/invoice.feature"
+Feature: Invoices
+
+  Scenario: Setup runs outside in and teardown unwinds it
+    Given an invoice is due
+```
+
+After `pnpm exec autometa run`, `audit.log` reads:
+
+| Line | Phase | Node |
+| --- | --- | --- |
+| `before root` | setup | root |
+| `before api` | setup | group |
+| `before api/billing` | setup | module |
+| `step` | the scenario | module |
+| `after api/billing` | teardown | module |
+| `after api` | teardown | group |
+| `after root` | teardown | root |
+
+The module's `after` runs first and the root's last, so a group's teardown can still use a resource the root opened. The same trace comes out under Vitest, Jest, Playwright and `autometa run --standalone`; the conformance kit's `hooks/order` case checks all six hook kinds under every runner, and `hooks/teardown-unwinds-setup` checks the resource case above.
+
+### Needing the old order
+
+Before this change, `After*` hooks of equal `order` ran in the same root, group, module sequence as `Before*` hooks. If a teardown must still run root first, say so with explicit `order` values. Higher runs first for `After*`, so give the root the highest:
+
+```ts title="steps/root.steps.ts"
+AfterScenario("close the connection", () => audit("after root")).order(7);
+```
+
+```ts title="groups/api/autometa.steps.ts"
+AfterScenario("sign out", () => audit("after api")).order(6);
+```
+
+```ts title="groups/api/billing/steps/billing.steps.ts"
+AfterScenario("void the invoice", () => audit("after api/billing")).order(5);
+```
+
+`audit.log` then ends `after root`, `after api`, `after api/billing`. An explicit `order` is always compared before the node, so it means the same thing under both rules. Prefer the default: it is the order that lets a group's teardown use what the root's setup opened.
+
+### Setting an explicit order
+
+Give a hook an explicit `order` to place it elsewhere; `order` is compared before the node.
 
 ```ts
 BeforeScenario("start a stub server", ({ world }) => {

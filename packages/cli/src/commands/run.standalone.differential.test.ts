@@ -57,13 +57,12 @@ type Mode = (typeof MODES)[number];
 const STANDALONE_KNOWN: Readonly<Record<string, string>> = {
   "scope/hoisted-directory":
     "AM2108 stops the whole run with exit code 2 before any scenario runs; the adapters fail only the unplaceable feature",
-  "scope/single-environment":
-    "a group's feature that finds no steps environment stops the whole run before any scenario; the adapters fail only that feature",
 };
 
 /** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
-  "hooks/order": "the earlier runtime runs hooks in the order the files registered them",
+  "hooks/order": "the earlier runtime runs hooks in the order the files registered them, and unwinds nothing",
+  "scope/single-environment": "the earlier runtime stops the whole run when a group's feature finds no steps environment",
 };
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -127,6 +126,22 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
   });
 };
 
+/**
+ * A feature that fails before it has scenarios (no steps environment for its node) has no pickle, so
+ * the Messages output cannot name it. The console report does: a failed "scenario" titled by the
+ * feature's uri, as the adapters report the file.
+ */
+const failedFeaturesFrom = (output: string): HostRun["scenarios"][number][] =>
+  stripVTControlCharacters(output)
+    .split("\n")
+    .flatMap((line) => {
+      const marker = "✗ Scenario: ";
+      const at = line.indexOf(marker);
+      if (at < 0) return [];
+      const title = line.slice(at + marker.length).replace(/ \([\d.]+ ms\)$/u, "");
+      return title.endsWith(".feature") ? [{ file: title, title, status: "failed" as const }] : [];
+    });
+
 interface Drive {
   /** Write the manifest this way and name it with AUTOMETA_MANIFEST. */
   readonly manifest?: "static" | "definitions" | "missing";
@@ -178,7 +193,10 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
   drive.afterManifest?.(dir);
 
   const outcome = await execute(["run", "--standalone", "-f", `messages:${messagesFile}`, ...(drive.args ?? [])], dir, env);
-  const scenarios = existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : [];
+  const scenarios = [
+    ...(existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : []),
+    ...failedFeaturesFrom(outcome.output),
+  ];
   const trace = readFileSync(traceFile, "utf8").split("\n").filter(Boolean);
   return { scenarios, trace, output: outcome.output, exitCode: outcome.code };
 };
@@ -590,7 +608,9 @@ Given("a shopper arrives", () => {});
     const outcome = await driveProject(missing, "no-manifest", { directory: join(workDir, "extra-missing-env") });
     expect(outcome.output).toContain('(node "api")');
     expect(outcome.output).toContain("Groups with an environment: shop");
-    expect(outcome.scenarios).toEqual([]);
+    // D-63: the feature fails and the run goes on, as the adapters do (the whole run no longer aborts).
+    expect(outcome.scenarios).toEqual([{ file: "groups/api/api.feature", title: "groups/api/api.feature", status: "failed" }]);
+    expect(outcome.exitCode).toBe(1);
   }, 60_000);
 });
 

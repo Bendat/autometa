@@ -6,6 +6,7 @@ import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import {
   getProject,
   featureEntry,
+  NoStepsEnvironmentError,
   type FeatureEntry,
   type ProjectHandle,
   type ProjectModel,
@@ -148,6 +149,8 @@ const compileLoaders = async (
  * (profile, file lists) comes from that file instead of the config. `AUTOMETA_STANDALONE_LEGACY=1`
  * goes back to the earlier code for one minor release.
  *
+ * A feature whose node has no steps environment fails that feature, and the run goes on.
+ *
  * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws while it loads.
  * @throws ProjectError (AM2108) when a feature cannot be placed, (AM1010, AM1011) for a bad manifest.
  */
@@ -205,10 +208,25 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
   const ids = new Map<object, string>();
   for (const featureFile of featureFiles) {
-    const entry: FeatureEntry = await featureEntry(featureFile, load, {
-      project,
-      fallbackEnvironment,
-    });
+    let entry: FeatureEntry;
+    try {
+      entry = await featureEntry(featureFile, load, {
+        project,
+        fallbackEnvironment,
+      });
+    } catch (error) {
+      if (!(error instanceof NoStepsEnvironmentError)) {
+        throw error;
+      }
+      // A group feature whose group has no steps environment fails that feature, as the Vitest, Jest
+      // and Playwright adapters do (D-63); the other features still run.
+      // Registered as a load failure, so another feature's focus, a skip or a mode cannot hide it.
+      if (!runtime.loadFailure) {
+        throw error;
+      }
+      runtime.loadFailure(error.uri, error);
+      continue;
+    }
     const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
     for (const exported of entry.definitions.allEnvironments) {
       environments.add(exported as unknown as RunnerStepsSurface<GlobalWorld>);

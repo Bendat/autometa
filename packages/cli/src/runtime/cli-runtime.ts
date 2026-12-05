@@ -87,6 +87,8 @@ interface TestNode {
   readonly mode: SuiteMode;
   readonly kind: TestKind;
   readonly reason?: string;
+  /** A feature that failed to load: reported as failed whatever the focus, skip or mode. */
+  readonly loadFailure?: Error;
 }
 
 interface ExecutionContext {
@@ -195,6 +197,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     readonly mode: SuiteMode;
     readonly kind: TestKind;
     readonly reason?: string;
+    readonly loadFailure?: Error;
   }): void {
     const node: TestNode = {
       title: entry.title,
@@ -203,6 +206,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       ...(entry.handler ? { handler: entry.handler } : {}),
       ...(entry.timeout !== undefined ? { timeout: entry.timeout } : {}),
       ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+      ...(entry.loadFailure ? { loadFailure: entry.loadFailure } : {}),
     };
 
     if (node.mode === "only") {
@@ -364,6 +368,11 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       invokeHook(handler);
     },
     currentTestName: () => currentTestName,
+    loadFailure(title, error): void {
+      registerSuite("default", title, () => {
+        registerTest({ title, mode: "default", kind: "test", loadFailure: error });
+      });
+    },
     onCollected(callback, source): void {
       collectedCallbacks.push({ callback, source });
     },
@@ -514,6 +523,19 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       const suitePath = [...ancestors];
       const fullPath = [...suitePath, node.title];
       const fullName = fullPath.join(" › ");
+
+      if (node.loadFailure) {
+        // Not a scenario the user chose to run: focus, skip and dry run do not apply to it.
+        await record({
+          status: "failed",
+          name: node.title,
+          fullName,
+          path: suitePath,
+          durationMs: 0,
+          error: node.loadFailure,
+        });
+        return;
+      }
 
       if (node.kind === "todo" || node.kind === "pending") {
         await record({
