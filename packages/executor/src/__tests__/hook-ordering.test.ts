@@ -126,7 +126,7 @@ describe("hook ordering", () => {
     expect(calls).toEqual(["scenario", "feature", "root"]);
   });
 
-  it("keeps registration order for hooks in the same scope with the same order, past nine hooks", async () => {
+  it("runs setup hooks in registration order and teardown hooks in the reverse, past nine hooks", async () => {
     resetEventBus();
 
     const before: number[] = [];
@@ -167,7 +167,8 @@ describe("hook ordering", () => {
 
     const expected = Array.from({ length: 12 }, (_, index) => index);
     expect(before).toEqual(expected);
-    expect(after).toEqual(expected);
+    // Teardown unwinds setup (D-63): the hook registered last runs first.
+    expect(after).toEqual([...expected].reverse());
   });
 
   it("follows the plan's hook order on ties, not hook ids", async () => {
@@ -206,5 +207,55 @@ describe("hook ordering", () => {
     await lifecycle.runScenario(execution, hooks, async () => undefined);
 
     expect(calls).toEqual(["listed first", "registered first"]);
+  });
+
+  it("unwinds the plan's hook list in teardown, and an explicit order still decides first", async () => {
+    resetEventBus();
+
+    const calls: string[] = [];
+    const scopes = createScopes<unknown>();
+
+    // The plan lists hooks root, group, module (createFeatureScopePlan), so these stand for them.
+    for (const name of ["root", "group", "module"]) {
+      scopes.beforeScenario(name, async (_ctx: HookContext<unknown>) => {
+        calls.push(`before:${name}`);
+      });
+      scopes.afterScenario(name, async (_ctx: HookContext<unknown>) => {
+        calls.push(`after:${name}`);
+      });
+    }
+    // A higher order runs first in teardown, as the documentation says, whatever its place in the list.
+    scopes
+      .afterScenario("explicit", async (_ctx: HookContext<unknown>) => {
+        calls.push("after:explicit");
+      })
+      .order(9);
+
+    scopes.feature("Feature", () => {
+      scopes.scenario("Scenario", () => undefined);
+    });
+
+    const adapter = createExecutionAdapter(scopes.plan(), {
+      worldFactory: async () => ({}),
+    });
+    const lifecycle = new ScopeLifecycle(adapter);
+    const summary = adapter.listScenarios()[0];
+    if (!summary) {
+      throw new Error("Expected at least one scenario");
+    }
+    const execution = createExecution(summary);
+    const hooks = lifecycle.collectScenarioHooks(execution);
+
+    await lifecycle.runScenario(execution, hooks, async () => undefined);
+
+    expect(calls).toEqual([
+      "before:root",
+      "before:group",
+      "before:module",
+      "after:explicit",
+      "after:module",
+      "after:group",
+      "after:root",
+    ]);
   });
 });

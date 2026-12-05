@@ -39,6 +39,7 @@
  * - `AM2107`: two definitions with the same expression on one node.
  * - `AM2108`: a feature cannot be placed on the node its path or `@scope` tag names.
  * - `AM2109`: a step definition no selected scenario uses.
+ * - `AM2112`: a feature's node has no steps environment (thrown as `NoStepsEnvironmentError`; the feature fails, the run goes on).
  */
 export const AM1001 = "AM1001";
 export const AM1002 = "AM1002";
@@ -69,6 +70,7 @@ export const AM2106 = "AM2106";
 export const AM2107 = "AM2107";
 export const AM2108 = "AM2108";
 export const AM2109 = "AM2109";
+export const AM2112 = "AM2112";
 
 export type ProjectDiagnosticCode =
   | typeof AM1001
@@ -99,7 +101,8 @@ export type ProjectDiagnosticCode =
   | typeof AM2106
   | typeof AM2107
   | typeof AM2108
-  | typeof AM2109;
+  | typeof AM2109
+  | typeof AM2112;
 
 /** `info` is a finding that never fails a command (AM2109). */
 export type DiagnosticSeverity = "error" | "warning" | "info";

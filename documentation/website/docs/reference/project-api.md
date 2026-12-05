@@ -676,7 +676,7 @@ Under `stepScoping: "scoped"` a feature imports only the root's step files and i
 Two options serve a host that does part of the work itself, as the CLI's standalone runtime does:
 
 - `project` is a project you already read with `getProject`, so each feature does not look it up again (a manifest is read from disk on every lookup).
-- `fallbackEnvironment` supplies a steps environment when the imported files export none at all, so a project with features and no step files can still report undefined steps. Without it that is an error. It is not used when some environment was exported but none fits the feature's group: that error names the node and the groups that have one.
+- `fallbackEnvironment` supplies a steps environment when the imported files export none at all, so a project with features and no step files can still report undefined steps. Without it that is an error. It is not used when some environment was exported but none fits the feature's group: that error names the node and the groups that have one. The error is a `NoStepsEnvironmentError` ([AM2112](./error-codes.md#am2112)), exported from `@autometa/project/runtime`, with `code`, the feature's `uri` and its `node`: a host can fail that feature alone and run the rest, as all four runners do.
 
 ```ts
 import { featureEntry, getProject } from "@autometa/project/runtime";

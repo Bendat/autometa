@@ -41,10 +41,10 @@
       "path": "packages/overloaded/tsconfig.types.json"
     },
     {
-      "path": "packages/messages/tsconfig.types.json"
+      "path": "packages/openapi/tsconfig.types.json"
     },
     {
-      "path": "packages/openapi/tsconfig.types.json"
+      "path": "packages/messages/tsconfig.types.json"
     },
     {
       "path": "packages/jest-transformer/tsconfig.types.json"
