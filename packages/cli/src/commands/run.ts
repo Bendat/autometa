@@ -16,6 +16,7 @@ import {
   createTagMatcher,
   describeTagExpressionSource,
   formatDiagnostic,
+  resolveProjectCacheDir,
   resolveProjectRoot,
 } from "@autometa/project";
 import {
@@ -42,7 +43,6 @@ import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
-import { resolveCliCacheDir } from "../utils/cache-dir";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import {
   buildCatalogue,
@@ -551,8 +551,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // what patterns typed on the command line are relative to.
   const projectRoot = resolveProjectRoot(loadedConfigPath);
 
-  // The cache lives under the nearest node_modules at or above the project root.
-  const cacheDir = options.cacheDir ?? (await resolveCliCacheDir(projectRoot));
+  // The cache lives under the nearest node_modules at or above the project root. The rule is the
+  // project package's, so the manifest written next to it lands where a runner looks for it.
+  const cacheDir = options.cacheDir ?? resolveProjectCacheDir(projectRoot);
 
   // AM1006 (temporary): paths used to resolve against the working folder. Warn once per run.
   const rootShifts = findRootShifts(executorConfig, cwd, projectRoot);
