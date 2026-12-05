@@ -82,6 +82,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
 | [`AM1013`](#am1013) | warning | `@autometa/cli` | emitted |
 | [`AM1014`](#am1014) | warning | `@autometa/cli` | emitted |
+| [`AM1015`](#am1015) | error | `@autometa/project` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -279,7 +280,7 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 **Message.**
 
 ```text
-AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
+AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
 ```
 
 **Triggered by.**
@@ -287,7 +288,7 @@ AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/3f9c
 ```bash
 pnpm exec autometa run                      # writes the manifest, starts the runner
 sed -i 's/orders are listed/orders are shown/' src/steps/orders.steps.ts   # change a step expression
-AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json pnpm exec vitest run                        # the feature fails with AM1010; Vitest reports its own exit code
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run                        # the feature fails with AM1010; Vitest reports its own exit code
 ```
 
 **Fix.** Run through `autometa run` again, which writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself from the files on disk. See [Running without the CLI](../architecture/running-without-the-cli.md).
@@ -383,6 +384,30 @@ pnpm exec autometa run     # a feature file has a table whose rows have differen
 ```
 
 **Fix.** Fix the error in the message. To see what the preflight skipped, run [`autometa steps`](./cli.md#autometa-steps). `--no-preflight` skips the preflight entirely.
+
+### `AM1015` {#am1015}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3`.
+
+**Meaning.** A host that loads synchronously called `featureEntrySync` with a `load` function that returned a promise. A synchronous host (Jest's transform output, Playwright in CommonJS mode) cannot wait for the import, and collecting from a promise would register nothing. The error names the file; use `featureEntry` where the host can wait, or pass a loader that returns the module's exports (`require`).
+
+**Emitted by.** `@autometa/project` (`featureEntrySync`, `packages/project/src/runtime/feature-entry.ts`).
+
+**Message.**
+
+```text
+AM1015 error: featureEntrySync: loading "steps/orders.steps.ts" returned a promise. A synchronous host must pass a loader that returns the module's exports (require); use featureEntry where the host can wait.
+```
+
+**Triggered by.**
+
+```ts
+import { featureEntrySync } from "@autometa/project/runtime";
+
+featureEntrySync("features/orders.feature", (file) => import(file)); // import() returns a promise
+```
+
+**Fix.** Pass `require`, or call the asynchronous `featureEntry`.
 
 ### `AM1101` {#am1101}
 

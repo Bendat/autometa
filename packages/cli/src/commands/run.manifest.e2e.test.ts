@@ -1,6 +1,6 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- the test sets the variables it hands to the process it starts */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
@@ -148,9 +148,12 @@ describe("autometa run hands a manifest to a native runner", () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Seen);
 
+  /** The manifests written, as `<project key>/<rev>.json` under `manifests/`. */
   const manifests = (): string[] => {
     const folder = join(cache, "manifests");
-    return existsSync(folder) ? readdirSync(folder).sort() : [];
+    return existsSync(folder)
+      ? readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((name) => `${key}/${name}`)).sort()
+      : [];
   };
 
   it("writes a static manifest, sets AUTOMETA_MANIFEST, and every scenario's worker reads it", async () => {
@@ -172,7 +175,7 @@ describe("autometa run hands a manifest to a native runner", () => {
     }
     const manifest = JSON.parse(readFileSync(path, "utf8")) as { schema: string; rev: string; steps: object };
     expect(manifest.schema).toBe("autometa.project/v1");
-    expect(`${manifest.rev}.json`).toBe(files[0]);
+    expect(`${manifest.rev}.json`).toBe(basename(files[0] as string));
     expect(manifest.steps).toEqual({});
   }, 120_000);
 
@@ -211,7 +214,7 @@ describe("autometa run hands a manifest to a native runner", () => {
     const own = join(dir, "ci", "manifests");
     const loaded = await loadProject({ cwd: dir, profile: "staging", env: {}, features: false });
     const ownPath = writeManifest(resolveLoadedProject(loaded), { cacheDir: join(dir, "ci") });
-    expect(dirname(ownPath)).toBe(own);
+    expect(dirname(dirname(ownPath))).toBe(own);
     process.env.AUTOMETA_MANIFEST = ownPath;
 
     const result = await runFeatures({ cwd: dir });

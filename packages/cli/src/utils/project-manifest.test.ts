@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { defineConfig } from "@autometa/config";
+import { projectCacheKey } from "@autometa/project";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AM1013, prepareRunManifest } from "./project-manifest";
@@ -67,7 +68,7 @@ describe("prepareRunManifest", () => {
     const result = await prepareRunManifest({ cwd: root, projectRoot: root, config, configPath, cacheDir, env: {} });
 
     expect(result.status).toBe("written");
-    expect(result.path).toBe(join(cacheDir, "manifests", `${result.rev}.json`));
+    expect(result.path).toBe(join(cacheDir, "manifests", projectCacheKey(root), `${result.rev}.json`));
     const manifest = readModel(result.path);
     expect(manifest.schema).toBe("autometa.project/v1");
     expect(manifest.rev).toBe(result.rev);
@@ -81,7 +82,7 @@ describe("prepareRunManifest", () => {
     mkdirSync(join(root, "node_modules"));
     const result = await prepareRunManifest({ cwd: root, projectRoot: root, config, configPath, env: {} });
 
-    expect(dirname(result.path as string)).toBe(join(root, "node_modules", ".cache", "autometa", "manifests"));
+    expect(dirname(result.path as string)).toBe(join(root, "node_modules", ".cache", "autometa", "manifests", projectCacheKey(root)));
   });
 
   it("honours AUTOMETA_CACHE_DIR through the same rule", async () => {
@@ -94,7 +95,24 @@ describe("prepareRunManifest", () => {
       env: { AUTOMETA_CACHE_DIR: "elsewhere" },
     });
 
-    expect(result.path).toBe(join(root, "elsewhere", "manifests", `${result.rev}.json`));
+    expect(result.path).toBe(join(root, "elsewhere", "manifests", projectCacheKey(root), `${result.rev}.json`));
+  });
+
+  it("gives two checkouts with identical files their own manifests in one shared cache folder", async () => {
+    const shared = join(base, "shared-cache");
+    const first = project("checkout-a");
+    const second = project("checkout-b");
+    const env = { AUTOMETA_CACHE_DIR: shared };
+    const a = await prepareRunManifest({ cwd: first.root, projectRoot: first.root, config: first.config, configPath: first.configPath, env });
+    const b = await prepareRunManifest({ cwd: second.root, projectRoot: second.root, config: second.config, configPath: second.configPath, env });
+
+    // The revision leaves the root out, so the two are the same revision...
+    expect(a.rev).toBe(b.rev);
+    // ...and must still be two files, each recording its own checkout.
+    expect(a.path).not.toBe(b.path);
+    expect(readdirSync(join(shared, "manifests")).sort()).toEqual([projectCacheKey(first.root), projectCacheKey(second.root)].sort());
+    expect((readModel(a.path) as unknown as { root: string }).root).toBe(first.root);
+    expect((readModel(b.path) as unknown as { root: string }).root).toBe(second.root);
   });
 
   it("leaves a manifest the user already named alone: nothing is loaded or written", async () => {
@@ -130,7 +148,7 @@ describe("prepareRunManifest", () => {
       expect(readModel(alt.path).profile).toMatchObject({ name: "alt", source: "flag" });
       expect(alt.profile).toBe("alt");
       expect(alt.path).not.toBe(standard.path);
-      expect(readdirSync(join(cacheDir, "manifests")).sort()).toEqual(
+      expect(readdirSync(join(cacheDir, "manifests", projectCacheKey(root))).sort()).toEqual(
         [basename(standard.path as string), basename(alt.path as string)].sort()
       );
       // The resolved config is the profile's, so a worker sees the same steps root the CLI resolved.

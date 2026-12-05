@@ -5,7 +5,7 @@
  * - A usage error (an unknown option) exits 2.
  * - A step or support file that throws while loading exits 3 (standalone runtime).
  * - A config file that throws while loading is AM1002 and exits 3 (any runner).
- * - A config that fails schema validation keeps exit 1.
+ * - A config that fails schema validation keeps exit 1, also from an ES module config.
  * - Failed scenarios exit 1; a native runner's own exit code passes through.
  */
 import { describe, expect, it } from "vitest";
@@ -84,5 +84,13 @@ describe("exit codes", () => {
     expect(run.exitCode, run.output).toBe(1);
     expect(run.output).not.toContain("AM1002");
     expect(run.output).toContain("ZodError");
+  });
+
+  it("keeps exit 1 for a validation error that an ES module config raises, built by another copy of the errors package", async () => {
+    const run = await autometa(["run", "--standalone", "-c", "configs/autometa.esm-invalid.config.mjs"]);
+
+    expect(run.exitCode, run.output).toBe(1);
+    expect(run.output).not.toContain("AM1002");
+    expect(run.output).toContain("Environment name must be a non-empty string");
   });
 });
