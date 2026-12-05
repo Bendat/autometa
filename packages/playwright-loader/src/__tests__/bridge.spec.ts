@@ -39,8 +39,13 @@ describe("the bridge that asks the project", () => {
   });
 
   it("imports the runtime by a file URL, so it resolves wherever the feature file is, also on Windows", () => {
-    const match = /loadFeature \} from ("file:\/\/[^"]+runtime\.[a-z]+")/u.exec(generateBridgeCode(featurePath, FEATURE, root));
-    expect(match).not.toBeNull();
+    const line = generateBridgeCode(featurePath, FEATURE, root)
+      .split("\n")
+      .find((candidate) => candidate.includes("import { loadFeature } from "));
+    expect(line).toBeDefined();
+    const specifier = JSON.parse((line ?? "").slice((line ?? "").indexOf("from ") + "from ".length, (line ?? "").lastIndexOf(";"))) as string;
+    expect(specifier.startsWith("file://")).toBe(true);
+    expect(specifier).toContain("runtime.");
   });
 
   it("keeps the runtime tag filter override the legacy bridge had", () => {
