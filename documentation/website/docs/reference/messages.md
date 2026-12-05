@@ -46,6 +46,26 @@ a run that fails on the total writes these lines (long ones shortened). Each is 
 
 The steps in the `testCase` are the background step first, then the scenario's steps, exactly as in the pickle. Ids are strings that only mean something inside the file.
 
+## Writing it with the CLI
+
+Add `--format messages` to a standalone run. A path goes after the colon and is relative to the folder you run from; without one the file is `reports/run.ndjson`. The folder is created, and an existing file is replaced.
+
+```bash
+pnpm exec autometa run --standalone --format messages:reports/run.ndjson
+pnpm exec autometa run --standalone --tags @smoke --format messages     # reports/run.ndjson
+```
+
+The file is written as the run goes: everything up to `testRunStarted` before the first scenario, then each scenario as it finishes, then `testRunFinished`. The test run's exit code does not change.
+
+| Situation | What happens |
+| --- | --- |
+| `--format junit` (anything but `messages`), `messages:` or `messages` twice | The run stops before any scenario with [AM1012](./error-codes.md#am1012) and exit code 2. |
+| A native runner (Vitest, Jest, Playwright) runs the tests | Nothing is written; [AM3104](./error-codes.md#am3104) warns and the runner's own result stands. Add `--standalone`. |
+| `--dry-run` | No scenario runs, so nothing is written; AM3104 warns. |
+| The file cannot be opened | AM3104 warns and the tests run without a messages file. |
+
+Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` are masked wherever their values appear in the file (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
+
 ## Reading it
 
 Each line is independent JSON, so `jq` works without any setup. Which scenarios failed?
@@ -89,7 +109,7 @@ The chain is always the same: `testStepFinished.testCaseStartedId` leads to `tes
 
 ## Writing it from code
 
-Most projects will get the file from the CLI. A tool that runs scenarios itself can start the writer directly:
+The CLI does this for you (above). A tool that runs scenarios itself can start the writer directly:
 
 ```ts title="scripts/run-with-messages.ts"
 import { readFileSync } from "node:fs";
@@ -236,4 +256,4 @@ Everything the writer writes goes through the redactor you give it: attachment b
 - Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).
 - Retries: a scenario that runs again is written as the same `testCase` with the next `attempt`. `willBeRetried` is always `false` until the executor reports retries.
 - `stepMatchArguments` are not written yet, so a reader cannot highlight the matched parameters in a step.
-- Events are per process. Under Vitest, Jest or Playwright, each worker would need to write its own file, and the files merged; only the standalone runtime writes the stream today.
+- Events are per process. Only the standalone runtime writes the stream today. Under Vitest, Jest or Playwright each worker would write its own file and the files would be merged; that comes in a later release.

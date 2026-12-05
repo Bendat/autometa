@@ -54,7 +54,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109) in the standalone runtime, when a step or support file throws or fails to compile while loading. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config file that throws. |
 | `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -77,6 +77,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
+| [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
 | [`AM1109`](#am1109) | error | `@autometa/cli` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
@@ -100,6 +101,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2310`](#am2310) | error | `@autometa/gherkin` | emitted |
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
+| [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
@@ -243,6 +245,31 @@ AUTOMETA_MANIFEST=.autometa/missing.json pnpm exec vitest run   # stops at start
 ```
 
 **Fix.** Check the path. A manifest left from an older Autometa is replaced by running through `autometa run`. To work without a manifest, unset `AUTOMETA_MANIFEST`.
+
+### `AM1012` {#am1012}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The value of `--format` is not valid. The run stops before any scenario starts, whichever runner would follow. The only format is `messages`, optionally with a path (`messages:reports/run.ndjson`). An unknown format, an empty path (`messages:`) and `messages` given twice are errors.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/utils/messages-output.ts`, `FormatOptionError`).
+
+**Message.**
+
+```text
+AM1012 error: Unsupported format "junit" (from --format junit:report.xml). The only supported format is "messages", for example --format messages:reports/run.ndjson.
+AM1012 error: The format "messages" has an empty path (from --format messages:). Give a file, for example --format messages:reports/run.ndjson, or leave out the colon to use reports/run.ndjson.
+AM1012 error: The format "messages" is given more than once. Pass --format messages:<path> a single time.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --standalone --format junit:report.xml
+echo $?   # 2
+```
+
+**Fix.** Use `--format messages` or `--format messages:<path>`. See [Cucumber Messages](./messages.md).
 
 ### `AM1109` {#am1109}
 
@@ -770,6 +797,34 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 ```
 
 **Fix.** Rename one header, or map them with the `headers` option.
+
+## AM31xx: events and listeners
+
+### `AM3104` {#am3104}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** `--format messages` was given, and the run cannot write the file or will not write it. The run itself carries on. The message says which case it is: the runner is a native one (Vitest, Jest or Playwright), which does not write the stream yet; the run is a dry run, which runs no scenarios; the file cannot be opened (for example a folder in the path is a file, or the folder is read-only); a feature file could not be read, so its scenarios are written without a source or Gherkin document; or the file could not be finished, so it may be missing its last messages.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/utils/messages-output.ts`, `warnMessagesOutput`).
+
+**Message.**
+
+```text
+AM3104 warning: --format messages writes nothing under the "vitest" runner, so "reports/run.ndjson" was not written. Add --standalone to run with the built-in runtime.
+AM3104 warning: --format messages writes nothing in a dry run, so "reports/run.ndjson" was not written.
+AM3104 warning: Could not write "/repo/reports/run.ndjson": EACCES: permission denied, mkdir '/repo/reports'. The run continues without a messages file.
+AM3104 warning: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --format messages            # the project's runner is vitest
+pnpm exec autometa run --standalone --dry-run --format messages
+```
+
+**Fix.** Add `--standalone`, drop `--dry-run`, or choose a path the process can write.
 
 ## AM33xx: step data conversion
 
