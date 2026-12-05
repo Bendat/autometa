@@ -150,6 +150,8 @@ export async function runScenarioExecution<World>(
       });
       const cancelDeclaredData = new AbortController();
       const handlerStartedAt = performance.now();
+      // Taken when the handler settles, before `onError` listeners or after-step hooks run.
+      let handlerDurationMs: number | undefined;
       const groupLabel = groupStepLogging
         ? formatStepGroupLabel(gherkinStep)
         : undefined;
@@ -199,8 +201,10 @@ export async function runScenarioExecution<World>(
                 createError: () => new ExecutionTimeoutError("step", stepLabel, stepTimeoutMs),
               }
         );
+        handlerDurationMs = performance.now() - handlerStartedAt;
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {
+        handlerDurationMs ??= performance.now() - handlerStartedAt;
         skipRemaining = true;
         if (isScenarioPendingError(error)) {
           status = "skipped";
@@ -232,7 +236,7 @@ export async function runScenarioExecution<World>(
         stepEnded = true;
         attachmentScope.close();
         cancelDeclaredData.abort();
-        const durationMs = performance.now() - handlerStartedAt;
+        const durationMs = handlerDurationMs ?? performance.now() - handlerStartedAt;
         if (groupLabel !== undefined) {
           console.groupEnd();
         }

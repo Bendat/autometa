@@ -148,6 +148,7 @@ These codes predate the registry. They are kept as they are in the RC line. The 
 | [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
 | [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
 | [`AUTOMETA_MESSAGES_FEATURE_UNREADABLE`](#autometa_messages_feature_unreadable) | `@autometa/messages` | emitted | `AM3105` (execution) |
+| [`AUTOMETA_MESSAGES_FINISH_FAILED`](#autometa_messages_finish_failed) | `@autometa/messages` | emitted | `AM3106` (execution) |
 | [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
 | [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
 
@@ -1765,6 +1766,24 @@ AUTOMETA_MESSAGES_FEATURE_UNREADABLE: Could not read the feature file "features/
 **Triggered by.** A `readSource` callback that returns `undefined` for a feature file: the file was deleted or moved during the run, or the path is outside what the callback can read.
 
 **Fix.** Check that the feature file exists at the path in the message and is readable. Re-run to get the source and Gherkin document in the stream.
+
+### `AUTOMETA_MESSAGES_FINISH_FAILED` {#autometa_messages_finish_failed}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`, or a Node warning when none is given; the CLI prints it after `AM3104`). **Planned AM code:** `AM3106`.
+
+**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink. The run is not affected, and the sink is still closed. The file may be missing its last messages. The message names the file when the sink writes one.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/formatter.ts`, `FINISH_FAILED_WARNING_CODE`). The package exports the constant.
+
+**Message.**
+
+```text
+AUTOMETA_MESSAGES_FINISH_FAILED: Could not write the end of the Messages stream "reports/run.ndjson": ENOSPC: no space left on device. The file may be missing its last messages.
+```
+
+**Triggered by.** A full disk, a revoked permission or a removed folder while the last messages are written or the file is closed.
+
+**Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
 
 ### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
 

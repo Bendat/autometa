@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Envelope } from "@cucumber/messages";
 
-import { FEATURE_UNREADABLE_WARNING_CODE, createLiteralRedactor, parseNdjson, MemorySink, startMessagesFormatter } from "../index.js";
+import { FEATURE_UNREADABLE_WARNING_CODE, FINISH_FAILED_WARNING_CODE, createLiteralRedactor, parseNdjson, MemorySink, startMessagesFormatter } from "../index.js";
 import { META, mapRun } from "./fixtures.js";
 import { Clock, Script, failure, picklesOf } from "./script.js";
 
@@ -83,6 +83,30 @@ describe("hooks that first run on a later attempt", () => {
     expect(started.map((s) => s.testCaseId)).toEqual([cases[0]?.id, cases[1]?.id]);
     const failed = envelopes.filter((e) => e.testStepFinished?.testStepResult.status === "FAILED");
     expect(failed).toHaveLength(2);
+  });
+});
+
+describe("an ordinary retry", () => {
+  it("reuses the test step ids of the test case it refers to", () => {
+    const [pickle] = picklesOf(URI, SOURCE);
+    const clock = new Clock();
+    const attempt = (script: Script) =>
+      script.scenarioStarted().step(0).step(1, { status: "failed", error: failure("x") }).scenarioCompleted({ status: "failed" }).events;
+    const events = [
+      ...attempt(new Script(pickle!, clock).featureStarted()),
+      ...attempt(new Script(pickle!, clock)),
+    ];
+
+    const envelopes = mapRun({ sources: { [URI]: SOURCE }, events });
+
+    const cases = envelopes.flatMap((e) => (e.testCase ? [e.testCase] : []));
+    expect(cases).toHaveLength(1);
+    const known = new Set(cases[0]?.testSteps.map((step) => step.id));
+    const referenced = envelopes.flatMap((e) =>
+      e.testStepStarted ? [e.testStepStarted.testStepId] : e.testStepFinished ? [e.testStepFinished.testStepId] : []
+    );
+    expect(referenced.length).toBeGreaterThan(0);
+    expect(referenced.every((id) => known.has(id))).toBe(true);
   });
 });
 
@@ -182,6 +206,7 @@ describe("finishing the stream", () => {
     let closed = 0;
     let writes = 0;
     const sink = {
+      path: "reports/run.ndjson",
       write() {
         writes += 1;
         if (writes > 1) throw new Error("no space left on device");
@@ -202,6 +227,8 @@ describe("finishing the stream", () => {
 
     expect(closed).toBe(1);
     expect(warnings.join("\n")).toContain("no space left on device");
+    expect(warnings.every((warning) => warning.startsWith(`${FINISH_FAILED_WARNING_CODE}: `))).toBe(true);
+    expect(warnings[0]).toContain('"reports/run.ndjson"');
   });
 
   it("still writes the end of the stream when nothing fails", () => {

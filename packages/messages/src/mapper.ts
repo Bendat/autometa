@@ -691,8 +691,11 @@ export class MessagesMapper {
     const scenarioStatus = completed?.metadata?.status;
     const outerError = this.outerFailureOf(run, completed);
     const previous = binding.planned;
-    const planned = this.plan(run, outerError !== undefined, out);
-    if (previous === undefined || !samePlan(previous, planned)) {
+    let planned = this.plan(run, outerError !== undefined, out);
+    if (previous !== undefined && samePlan(previous, planned)) {
+      // An unchanged plan keeps the test case, and so its test step ids, that was written.
+      planned = previous;
+    } else {
       if (previous !== undefined) {
         // A later attempt ran a hook the earlier ones never reached: it gets a revised test case.
         binding.testCaseId = this.newId();

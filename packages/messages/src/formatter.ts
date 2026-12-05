@@ -1,4 +1,4 @@
-import { LISTENER_FAILED_WARNING_CODE, registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/events";
 import type { Meta } from "@cucumber/messages";
 
 import {
@@ -7,6 +7,12 @@ import {
   type MapperOptions,
 } from "./mapper.js";
 import type { EnvelopeSink } from "./ndjson.js";
+
+/**
+ * The code at the start of the warning given when the end of the stream cannot be written or the
+ * sink cannot be closed. Match it rather than the wording.
+ */
+export const FINISH_FAILED_WARNING_CODE = "AUTOMETA_MESSAGES_FINISH_FAILED";
 
 export interface MessagesFormatterOptions extends MapperOptions {
   readonly sink: EnvelopeSink;
@@ -50,11 +56,13 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
     },
     { name: "messages formatter" }
   );
-  const warn = (message: string): void => {
+  const where = options.sink.path !== undefined ? ` "${options.sink.path}"` : "";
+  const warn = (text: string): void => {
+    const message = `${FINISH_FAILED_WARNING_CODE}: ${text}`;
     if (options.onWarning) {
       options.onWarning(message);
     } else if (typeof process !== "undefined" && typeof process.emitWarning === "function") {
-      process.emitWarning(message, { code: LISTENER_FAILED_WARNING_CODE });
+      process.emitWarning(text, { code: FINISH_FAILED_WARNING_CODE });
     }
   };
   let finished = false;
@@ -76,12 +84,12 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
           })
         );
       } catch (error) {
-        warn(`Could not write the end of the Messages stream: ${describe(error)}. The file may be missing its last messages.`);
+        warn(`Could not write the end of the Messages stream${where}: ${describe(error)}. The file may be missing its last messages.`);
       } finally {
         try {
           options.sink.close();
         } catch (error) {
-          warn(`Could not close the Messages file: ${describe(error)}.`);
+          warn(`Could not close the Messages file${where}: ${describe(error)}.`);
         }
       }
     },

@@ -22,9 +22,7 @@ function createScopeNode(kind: ScopeNode<unknown>["kind"]): ScopeNode<unknown> {
   };
 }
 
-describe("runScenarioExecution events", () => {
-  it("emits step events when pickle context is provided", async () => {
-    resetEventBus();
+function fixture(handler: () => unknown) {
 
     const scenarioScope = createScopeNode("scenario");
     const featureScope = createScopeNode("feature");
@@ -50,7 +48,6 @@ describe("runScenarioExecution events", () => {
       steps: [],
     };
 
-    const handler = vi.fn();
     const steps: StepDefinition<unknown>[] = [
       {
         id: "step-1",
@@ -134,16 +131,6 @@ describe("runScenarioExecution events", () => {
       outline: undefined,
     } as unknown as ScenarioExecution<unknown>;
 
-    const seen: Array<{ type: string; status?: unknown }> = [];
-    const unsubscribe = registerTestListener({
-      onStepStarted({ event }) {
-        seen.push({ type: event.type });
-      },
-      onStepCompleted({ event }) {
-        seen.push({ type: event.type, status: event.metadata?.status });
-      },
-    });
-
     const invokeHooks = vi.fn(async () => undefined);
     const context: ScenarioRunContext<unknown> = {
       world: {},
@@ -154,6 +141,24 @@ describe("runScenarioExecution events", () => {
       invokeHooks,
     };
 
+    return { execution, context };
+}
+
+describe("runScenarioExecution events", () => {
+  it("emits step events when pickle context is provided", async () => {
+    resetEventBus();
+    const handler = vi.fn();
+    const { execution, context } = fixture(handler);
+    const seen: Array<{ type: string; status?: unknown }> = [];
+    const unsubscribe = registerTestListener({
+      onStepStarted({ event }) {
+        seen.push({ type: event.type });
+      },
+      onStepCompleted({ event }) {
+        seen.push({ type: event.type, status: event.metadata?.status });
+      },
+    });
+
     await runScenarioExecution(execution, context);
     unsubscribe();
 
@@ -162,5 +167,26 @@ describe("runScenarioExecution events", () => {
       { type: "step.started" },
       { type: "step.completed", status: "passed" },
     ]);
+  });
+
+  it("times a failing step before the onError listeners run", async () => {
+    resetEventBus();
+    const { execution, context } = fixture(async () => {
+      throw new Error("boom");
+    });
+    let durationMs: number | undefined;
+    const unsubscribe = registerTestListener({
+      onError: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      },
+      onStepCompleted({ event }) {
+        durationMs = event.metadata?.durationMs;
+      },
+    });
+
+    await expect(runScenarioExecution(execution, context)).rejects.toThrow("boom");
+    unsubscribe();
+
+    expect(durationMs).toBeLessThan(60);
   });
 });
