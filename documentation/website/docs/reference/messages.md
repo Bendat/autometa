@@ -214,14 +214,14 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 
 ## Autometa media types
 
-Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. The JSON Schemas are exported from `@autometa/messages` (`RECORD_SCHEMAS`).
+Autometa's own records are attachments with these media types. Each record is JSON with a version (`version`, or `v` in the compact HTTP exchange record). A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`), and `@autometa/http` exports the schema of the HTTP exchange.
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
 | `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
-| `application/vnd.autometa.http-exchange+json` | One HTTP exchange with redacted headers and a bounded body | Reserved |
+| `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Reserved (the record is defined; the ledger that writes it follows) |
 
 "Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes these yet; code that wants to can use the helpers:
 
@@ -256,7 +256,53 @@ await attach(body, mediaType);
 
 **Assertion** (`version` 1): `matcher`, `mode` (`hard`, `soft` or `polled`), `passed`, and optionally `label`, `source` (`file:line`), `expected` (a short text a passing row can read as a sentence), `activityId` (the activity the asserted value came from), `attempts`, `folded` (`{ checked, failed }` when a repeat was folded into one record) and, on a failure only, `failure` (`message`, `expected`, `actual`). A passing record never carries the actual value.
 
-**HTTP exchange** (`version` 1): `id`, `method`, `url`, `startedAt`, `durationMs`, `request` (`headers`, optional `body`, `bodyTruncated`), and optionally `operationId`, `attempts`, `response` (the same, plus `status`) and `error`.
+**HTTP exchange** (`v` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`), `scenario` (the scenario run's id) and `error` (`type`). It holds no header or body value, so it is safe to keep. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http`.
+
+```json
+{
+  "v": 1,
+  "method": "POST",
+  "template": "/v1/orders/{id}/items",
+  "match": "undocumented",
+  "status": 201,
+  "durationMs": 184,
+  "attempts": 1,
+  "params": { "query": ["dryRun"], "header": ["authorization", "content-type"] },
+  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" },
+  "scenario": "pickle-7"
+}
+```
+
+## Testing a record you own
+
+The package that writes a record also tests it against the schema it publishes (every record's owner defines its shape in its own package). `@autometa/messages/testing` is a test-only entry that does the checking and reads records back out of a stream. It needs `ajv` (an optional peer dependency), and the main entry never imports it.
+
+```ts title="src/__test__/exchange.test.ts"
+import { readFileSync } from "node:fs";
+
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA } from "@autometa/http";
+import { assertValidRecord, recordsOf, validateRecord } from "@autometa/messages/testing";
+
+// One record: an empty list means it matches.
+validateRecord(HTTP_EXCHANGE_SCHEMA, { v: 2, method: "GET" });
+// [
+//   "/v: must be equal to constant",
+//   "(record): must have required property 'durationMs' (durationMs)",
+//   ...
+// ]
+
+// The same check as an assertion: it throws with every problem and the record.
+assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+
+// Every record of one media type in a stream (the parsed `run.ndjson` lines), in order, with the
+// test step each was attached to.
+const lines = readFileSync("reports/run.ndjson", "utf8").trim().split("\n").map((line) => JSON.parse(line));
+for (const { record, testStepId } of recordsOf(lines, HTTP_EXCHANGE_MEDIA_TYPE)) {
+  assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+}
+```
+
+The schema is compiled in strict mode, so a typo in a schema (an unknown keyword) fails the test instead of letting every record through. Fields a schema does not list are fine, as they are for a reader.
 
 ## Redaction
 
