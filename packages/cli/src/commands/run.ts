@@ -570,6 +570,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     runtime,
     hookLogger,
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
+    ...(preflightModel ? { model: preflightModel } : {}),
   });
 
   // The stream starts after registration, when every definition and feature is known, and ends

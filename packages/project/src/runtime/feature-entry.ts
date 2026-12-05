@@ -9,6 +9,7 @@ import {
   nodeForFeature,
   nodeForFile,
   nodeIdOf,
+  toPosix,
   visibleSteps,
   type NodeId,
   type NodeOrigin,
@@ -225,10 +226,17 @@ const finishEntry = (
   const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
     step.source?.file ? toProjectPath(root, step.source.file) : undefined
   );
+  const recorded = project.model.bindings;
+  // Shown to people, so with forward slashes on every platform.
+  const manifestPath = project.manifestPath ? toPosix(project.manifestPath) : undefined;
+  // A feature the manifest does not list (added since, or one the roots never listed, such as a file run by an
+  // explicit path under a dot folder) has no recorded bindings, and its steps are matched as a worker always has.
+  const bindings = recorded?.[uri];
   const plan = createFeatureScopePlan(feature, basePlan, {
     visible,
     restrictSteps: index.scoped,
     hookRank: (hook) => (hook.source?.file ? hookNodeRank(nodeForFile(index, toProjectPath(root, hook.source.file))) : 0),
+    ...(bindings ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: bindings } } : {}),
   });
 
   return {

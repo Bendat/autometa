@@ -178,12 +178,20 @@ describe("autometa run hands a manifest to a native runner", () => {
       rev: string;
       steps: Record<string, { expression: { source: string } }>;
       files: { steps: string[]; stepGlobs: string[] };
+      bindings?: Record<string, Record<string, { step: string | null }>>;
     };
     expect(manifest.schema).toBe("autometa.project/v1");
-    expect(`${manifest.rev}.json`).toBe(basename(files[0] as string));
+    expect(basename(files[0] as string)).toMatch(new RegExp(`^${manifest.rev}-[0-9a-f]{16}\\.json$`, "u"));
     expect(Object.values(manifest.steps).map((step) => step.expression.source)).toEqual(["the worker reads the project"]);
     expect(manifest.files.steps).toEqual(["steps/orders.steps.ts"]);
     expect(manifest.files.stepGlobs).toEqual(["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]);
+    // The preflight's plan is in it too: each feature's step lines, bound to the definition each runs.
+    const [id] = Object.keys(manifest.steps);
+    const recorded = Object.values(manifest.bindings ?? {});
+    expect(recorded.length).toBeGreaterThan(0);
+    for (const lines of recorded) {
+      expect(Object.values(lines).map((binding) => binding.step)).toEqual(Array(Object.keys(lines).length).fill(id));
+    }
   }, 120_000);
 
   it("writes a static manifest under --no-preflight, which imports no step file in the CLI", async () => {
@@ -195,9 +203,12 @@ describe("autometa run hands a manifest to a native runner", () => {
     const manifest = JSON.parse(readFileSync(join(cache, "manifests", files[0] as string), "utf8")) as {
       definitions: boolean;
       steps: object;
+      bindings?: unknown;
     };
     expect(manifest.definitions).toBe(false);
     expect(manifest.steps).toEqual({});
+    // Nothing was matched, so nothing is recorded: a worker matches for itself.
+    expect(manifest.bindings).toBeUndefined();
     for (const worker of seen()) {
       expect(worker.definitions).toBe(false);
     }

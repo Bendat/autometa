@@ -181,7 +181,12 @@ const locationLine = (element: { readonly location?: { readonly line: number } }
 
 const STEP_KEYWORDS: Readonly<Record<string, StepKeyword>> = { given: "Given", when: "When", then: "Then" };
 
-const toScenarioStep = (step: SimpleStep, background: boolean, expansions?: readonly string[]): ScenarioStep => {
+const toScenarioStep = (
+  step: SimpleStep,
+  background: boolean,
+  expansions?: readonly string[],
+  truncated = false
+): ScenarioStep => {
   const written = (step.keyword ?? "").trim();
   return {
     keyword: STEP_KEYWORDS[written.toLowerCase()] ?? "Step",
@@ -190,6 +195,7 @@ const toScenarioStep = (step: SimpleStep, background: boolean, expansions?: read
     line: locationLine(step),
     ...(background ? { background: true as const } : {}),
     ...(expansions && expansions.length > 0 ? { expansions } : {}),
+    ...(truncated ? { expansionsTruncated: true as const } : {}),
   };
 };
 
@@ -210,13 +216,24 @@ const stepsOf = (
   const compiled = "compiledScenarios" in element ? element.compiledScenarios : [];
   own.forEach((step, position) => {
     const texts = new Set<string>();
+    let truncated = false;
     for (const row of compiled) {
       const expanded = row.steps[position]?.text;
-      if (expanded !== undefined && expanded !== step.text && texts.size < MAX_EXPANSIONS) {
+      if (expanded === undefined || texts.has(expanded)) {
+        continue;
+      }
+      if (texts.size < MAX_EXPANSIONS) {
         texts.add(expanded);
+      } else {
+        truncated = true;
       }
     }
-    steps.push(toScenarioStep(step, false, Array.from(texts)));
+    // A step whose every row gives its own text has no placeholder to expand: it lists none. Where some rows
+    // differ, a row whose value is the placeholder itself ("<a>") is a distinct text like any other.
+    if (texts.size === 1 && texts.has(step.text)) {
+      texts.clear();
+    }
+    steps.push(toScenarioStep(step, false, Array.from(texts), truncated));
   });
   return steps;
 };
@@ -229,7 +246,9 @@ const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInp
     }
     const outline = "exampleGroups" in element;
     inputs.push({
-      id: element.id,
+      // The parser's own id is random per parse, which would give every load of the same file new scenario
+      // ids and so a new manifest. The line is unique in a feature and the same on every load.
+      id: `line-${locationLine(element)}`,
       name: element.name,
       line: locationLine(element),
       kind: outline ? "outline" : "scenario",

@@ -10,6 +10,7 @@ import type {
   NormalizedStepOptions,
   ExecutionMode,
   ParameterRegistryLike,
+  RecordedBindings,
 } from "@autometa/scopes";
 import type {
   SimpleFeature,
@@ -58,6 +59,7 @@ import {
   isScenario,
   isScenarioOutline,
 } from "./utils";
+import { RecordedBindingError } from "../recorded-bindings";
 import { findChildScope } from "./scope-resolution";
 import { scoreStepAgainstExpression } from "./step-similarity";
 
@@ -511,6 +513,11 @@ export class TestPlanBuilder<World> {
     gherkinSteps: readonly SimpleStep[],
     context: StepResolutionContext
   ): StepDefinition<World>[] {
+    const recorded = this.featureScope.bindings;
+    if (recorded) {
+      return this.executeRecordedBindings(recorded, summary, gherkinSteps, context);
+    }
+
     if (summary.steps.length === 0) {
       if (gherkinSteps.length === 0) {
         return [];
@@ -556,6 +563,121 @@ export class TestPlanBuilder<World> {
     }
 
     return ordered;
+  }
+
+  /**
+   * Runs the bindings the plan recorded for this feature, and matches nothing. Each step gets the
+   * definition the plan chose, or the usual undefined step when the plan found none.
+   *
+   * - A step the plan has no binding for means the feature changed after the plan was made. That is
+   *   AM1010, thrown while the feature is registered, like a stale manifest.
+   * - A binding the scenario cannot honour is AM1018: the definition is not one this scenario's steps
+   *   environment holds (the plan counts a step visible that the environment never registered, or the
+   *   adapter did not import its file), its keyword is not the step's (a Given changed to a Then), or its expression does not match the text. The step fails with
+   *   the code when the scenario reaches it, so one scenario fails and the rest of the file runs, as an
+   *   undefined step always has. It is never matched again: a second match would pick a definition the
+   *   plan, and so the other workers and the Messages stream, did not.
+   */
+  private executeRecordedBindings(
+    recorded: RecordedBindings,
+    summary: ScenarioSummary<World>,
+    gherkinSteps: readonly SimpleStep[],
+    context: StepResolutionContext
+  ): StepDefinition<World>[] {
+    const uri = this.feature.uri ?? this.feature.name;
+    // Shown to people, so with forward slashes on every platform.
+    const source = recorded.source?.replace(/\\/gu, "/");
+    const where = (step: SimpleStep): string =>
+      `"${(step.keyword ?? "").trim()} ${step.text}" (${uri}${step.location?.line !== undefined ? `:${step.location.line}` : ""})`;
+    const details = (step: SimpleStep) => ({
+      ...(source !== undefined ? { manifestPath: source } : {}),
+      uri,
+      ...(step.location?.line !== undefined ? { line: step.location.line } : {}),
+    });
+    const manifest = source ? `the manifest at "${source}"` : "the manifest";
+    const rerun = "Run the command through `autometa run` again to write a new manifest.";
+
+    const byId = new Map(summary.steps.map((definition) => [definition.id, definition] as const));
+    const matchers = new Map<StepDefinition<World>, StepMatcher>();
+    return gherkinSteps.map((step, index) => {
+      const line = step.location?.line;
+      const entry = line !== undefined ? recorded.lines[line] : undefined;
+      if (entry !== undefined && "unrecorded" in entry) {
+        // The plan saw only a sample of this outline step's rows, and says so: match it as a worker always has.
+        return (
+          this.findMatchingStepDefinition(step, summary.steps, matchers) ??
+          this.createMissingStepDefinition(summary, context, step, index)
+        );
+      }
+      const id = entry === undefined ? undefined : "rows" in entry ? entry.rows[step.text] : entry.step;
+      if (id === undefined) {
+        throw new RecordedBindingError(
+          "AM1010",
+          `${manifest} is stale: it records no binding for ${where(step)}, so the feature changed after it was written. ${rerun}`,
+          details(step)
+        );
+      }
+      if (id === null) {
+        return this.createMissingStepDefinition(summary, context, step, index);
+      }
+      const definition = byId.get(id);
+      if (!definition) {
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1018",
+            `${manifest} binds ${where(step)} to the step definition ${id}, but the steps environment of scenario '${context.scenario}' does not have it: ` +
+              `its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, ${rerun.toLowerCase()}`,
+            details(step)
+          )
+        );
+      }
+      if (!this.keywordAccepts(step, definition)) {
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1018",
+            `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which is a ${definition.keyword} step, but the step is now written with ${(step.keyword ?? "").trim()}: the feature file has changed since the manifest was written. ${rerun}`,
+            details(step)
+          )
+        );
+      }
+      if (!this.matchesStepExpression(definition, step.text, matchers)) {
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1018",
+            `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which does not match that text: the feature file has changed since the manifest was written. ${rerun}`,
+            details(step)
+          )
+        );
+      }
+      return definition;
+    });
+  }
+
+  /** A step that fails with `error` when the scenario reaches it; the scenario runs up to there. */
+  private createRecordedFailure(
+    summary: ScenarioSummary<World>,
+    step: SimpleStep,
+    index: number,
+    error: RecordedBindingError
+  ): StepDefinition<World> {
+    return {
+      id: `${summary.id}:unbound-step:${index}`,
+      keyword: this.resolveStepKeyword(step),
+      expression: step.text,
+      handler: () => {
+        throw error;
+      },
+      options: this.createFallbackStepOptions(summary.scenario.mode),
+    } satisfies StepDefinition<World>;
   }
 
   /**
@@ -633,16 +755,19 @@ export class TestPlanBuilder<World> {
     step: SimpleStep,
     definitions: readonly StepDefinition<World>[]
   ): StepDefinition<World>[] {
-    const rawKeyword = normalizeKeyword(step.keyword ?? "");
-    const wildcard = isFlexibleKeyword(rawKeyword);
-    const keyword = wildcard ? undefined : normalizeGherkinStepKeyword(rawKeyword);
+    return definitions.filter((definition) => this.keywordAccepts(step, definition));
+  }
 
-    return definitions.filter((definition) => {
-      if (wildcard) {
-        return true;
-      }
-      return keyword ? definition.keyword === keyword : false;
-    });
+  /**
+   * Whether a definition's keyword fits a step's: `And`, `But` and `*` take any definition, any other
+   * keyword takes only a definition of its own. One rule, used by matching and by a recorded binding.
+   */
+  private keywordAccepts(step: SimpleStep, definition: StepDefinition<World>): boolean {
+    const rawKeyword = normalizeKeyword(step.keyword ?? "");
+    if (isFlexibleKeyword(rawKeyword)) {
+      return true;
+    }
+    return definition.keyword === normalizeGherkinStepKeyword(rawKeyword);
   }
 
   private findMatchingStepDefinition(
