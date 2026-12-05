@@ -187,8 +187,18 @@ describe("TypeEmitter", () => {
     expect(emitter.typeOf({ required: ["id"] })).toBe("{\n  id: unknown;\n}");
     expect(emitter.typeOf({ type: "array" })).toBe("unknown[]");
     expect(emitter.typeOf({ items: { oneOf: [{ type: "string" }, { type: "integer" }] } })).toBe("(string | number)[]");
-    expect(emitter.typeOf({ prefixItems: [{ type: "string" }], items: { type: "integer" } })).toBe("[string, ...number[]]");
-    expect(emitter.typeOf({ prefixItems: [{ type: "string" }], items: true })).toBe("[string, ...unknown[]]");
+    expect(emitter.typeOf({ prefixItems: [{ type: "string" }], minItems: 1, items: { type: "integer" } })).toBe("[string, ...number[]]");
+    expect(emitter.typeOf({ prefixItems: [{ type: "string" }], minItems: 1, items: true })).toBe("[string, ...unknown[]]");
+    // Positions are optional unless `minItems` asks for them; no `items` leaves the rest open; `maxItems` cuts it short.
+    expect(emitter.typeOf({ type: "array", prefixItems: [{ type: "string" }] })).toBe("[string?, ...unknown[]]");
+    expect(emitter.typeOf({ prefixItems: [{ type: "string" }, { type: "integer" }], minItems: 1, items: false })).toBe("[string, number?]");
+    expect(emitter.typeOf({ prefixItems: [{ type: "string" }, { type: "integer" }], minItems: 2, maxItems: 2 })).toBe("[string, number]");
+    expect(emitter.typeOf({ prefixItems: [{ type: "string" }, { type: "integer" }], maxItems: 1 })).toBe("[string?]");
+    // A reference with constraints of its own is intersected with them; annotations alone change nothing.
+    expect(emitter.typeOf({ $ref: "#/components/schemas/Named", description: "x" })).toBe("Named");
+    expect(emitter.typeOf({ $ref: "#/components/schemas/Named", required: ["tag"], properties: { tag: { type: "string" } } })).toBe(
+      "Named & {\n  tag: string;\n}"
+    );
   });
 
   it("combines alternatives and parts", () => {
