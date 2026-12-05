@@ -828,6 +828,14 @@ describe("a spec attached to the client", () => {
     expect(asked).toEqual([{ method: "GET", path: "/v1/orders/ord_1" }]);
   });
 
+  it("writes a ? or # inside a segment as path data, as the request URL does, so it is not taken for a query", async () => {
+    const { spec, asked } = fakeSpec();
+
+    await inStep(PICKLE, STEP, () => clientWith(spec).route("files", "report?one#two.json").get());
+
+    expect(asked).toEqual([{ method: "GET", path: "/files/report%3Fone%23two.json" }]);
+  });
+
   it("flags a match that needed the tie-break", async () => {
     const { spec } = fakeSpec({ byId: { operationId: "getOrder", template: "/v1/orders/{orderId}", ambiguous: true } });
 

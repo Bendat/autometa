@@ -102,6 +102,17 @@ describe("spec.match", () => {
     expect(spec.match("GET", "/tags/-iced")).toBeUndefined();
   });
 
+  it("matches a template whose literals are percent-encoded, and a request that is encoded or not", async () => {
+    const spec = await load({ "/files/a%20b.json": ["get"], "/tags/{tag}": ["get"] }, "https://api.example.test/my%20api");
+
+    expect(spec.match("GET", "/files/a%20b.json")?.template).toBe("/files/a%20b.json");
+    expect(spec.match("GET", "/files/a b.json")?.template).toBe("/files/a%20b.json");
+    expect(spec.match("GET", "/my%20api/tags/hot")?.template).toBe("/tags/{tag}");
+    expect(spec.match("GET", "/my api/tags/hot")?.template).toBe("/tags/{tag}");
+    // An encoded ? is path data, not the start of a query.
+    expect(spec.match("GET", "/tags/a%3Fb")?.template).toBe("/tags/{tag}");
+  });
+
   it("strips the path of the spec's first server when the request path starts with it", async () => {
     const spec = await load({ "/orders": ["get"] }, "https://api.example.test/v2");
 

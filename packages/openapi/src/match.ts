@@ -37,21 +37,22 @@ const partsOf = (segment: string): SegmentParts => {
     const open = rest.indexOf("{");
     const close = open < 0 ? -1 : rest.indexOf("}", open);
     if (open < 0 || close < 0) {
-      parts.push(rest);
+      parts.push(decode(rest));
       return parts;
     }
-    parts.push(rest.slice(0, open));
+    parts.push(decode(rest.slice(0, open)));
     rest = rest.slice(close + 1);
   }
 };
 
-const decode = (segment: string): string => {
+/** Percent-decoding, applied alike to request segments, template literals and server prefixes, so `a%20b` and `a b` are one name. */
+function decode(segment: string): string {
   try {
     return decodeURIComponent(segment);
   } catch {
     return segment;
   }
-};
+}
 
 /**
  * Whether a request segment fits a template segment. Placeholders match one or more characters
@@ -83,7 +84,7 @@ const serverPrefix = (servers: readonly SpecServer[]): string[] => {
   const path = origin ? url.slice(origin[0].length) : url;
   const slash = path.indexOf("/");
   if (origin ? slash < 0 : !path.startsWith("/")) return [];
-  return splitSegments(origin ? path.slice(slash) : path);
+  return splitSegments(origin ? path.slice(slash) : path).map(decode);
 };
 
 /**
