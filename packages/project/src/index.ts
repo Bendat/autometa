@@ -73,6 +73,7 @@ export {
   type LoadProjectOptions,
   type LoadProjectSyncOptions,
   type LoadedProject,
+  type UnparsedFeature,
 } from "./load";
 export {
   MANIFEST_ENV_VAR,

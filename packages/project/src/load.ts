@@ -4,7 +4,13 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
 import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
-import { parseGherkin, type SimpleFeature, type SimpleRule, type SimpleStep } from "@autometa/gherkin";
+import {
+  GherkinParseError,
+  parseGherkin,
+  type SimpleFeature,
+  type SimpleRule,
+  type SimpleStep,
+} from "@autometa/gherkin";
 import jiti from "jiti";
 
 import { ProjectError, configLoadFailure } from "./diagnostics";
@@ -74,6 +80,12 @@ export interface LoadProjectOptions {
   readonly writable?: readonly string[] | undefined;
   /** Parse the feature files. Default `true`. */
   readonly features?: boolean | undefined;
+  /**
+   * What a feature file that does not parse does. `"throw"` (the default) stops the load with the
+   * parser's error. `"collect"` leaves the file out of the model and lists it in `LoadedProject.unparsed`,
+   * so a command can report every broken file at once, each with its line (`autometa verify`).
+   */
+  readonly parseErrors?: "throw" | "collect" | undefined;
   /** Hash the config and the loaded files, for `rev`. Default `true`. */
   readonly fingerprints?: boolean | undefined;
   /** Treat every unknown config key as an error (AM1004). */
@@ -85,6 +97,13 @@ export interface LoadProjectOptions {
   readonly importFile?: ((absolutePath: string) => unknown) | undefined;
   /** A config the caller has already loaded, so nothing is searched for or imported. */
   readonly loaded?: { readonly config: Config; readonly path: string } | undefined;
+}
+
+/** A feature file that did not parse, as `parseErrors: "collect"` lists it. */
+export interface UnparsedFeature {
+  /** The feature file, relative to the project root with forward slashes. */
+  readonly uri: string;
+  readonly errors: readonly { readonly message: string; readonly line?: number | undefined; readonly column?: number | undefined }[];
 }
 
 export interface LoadedProject {
@@ -104,6 +123,8 @@ export interface LoadedProject {
    * Their definitions are unknown, so a step that looks undefined under their node may not be.
    */
   readonly incomplete?: readonly string[] | undefined;
+  /** With `parseErrors: "collect"`: the feature files that did not parse, in discovery order. They are not in `input.features`. */
+  readonly unparsed?: readonly UnparsedFeature[] | undefined;
 }
 
 /** Forgets the modules under `root` (not `node_modules`) in Node's require cache, so importing them runs them again. */
@@ -253,6 +274,18 @@ export const featureInputFor = (
 
 const readText = (file: string): string => readFileSync(file, "utf8");
 
+/** What a feature that failed to parse reports: the parser's errors with their lines, or the one message. */
+const parseFailures = (error: unknown): UnparsedFeature["errors"] => {
+  if (error instanceof GherkinParseError && error.errors.length > 0) {
+    return error.errors.map((entry) => ({
+      message: entry.message,
+      ...(entry.line !== undefined ? { line: entry.line } : {}),
+      ...(entry.column !== undefined ? { column: entry.column } : {}),
+    }));
+  }
+  return [{ message: error instanceof Error ? error.message : String(error) }];
+};
+
 /** What every load does before it touches the file system for the roots: the config and the profile. */
 interface Prepared {
   readonly cwd: string;
@@ -334,6 +367,7 @@ interface Read {
   readonly fileHashes: Record<string, string>;
   readonly parsedFeatures: Map<string, SimpleFeature>;
   readonly features: FeatureInput[];
+  readonly unparsed: UnparsedFeature[];
 }
 
 /** Lists, hashes and parses the files the roots matched. Synchronous. */
@@ -355,11 +389,21 @@ const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOpt
 
   const parsedFeatures = new Map<string, SimpleFeature>();
   const features: FeatureInput[] = [];
+  const unparsed: UnparsedFeature[] = [];
   if (options.features !== false) {
     for (const file of roots.features) {
       const uri = toRelative(root, file);
       const text = readText(file);
-      const feature = parseGherkin(text);
+      let feature: SimpleFeature;
+      try {
+        feature = parseGherkin(text);
+      } catch (error) {
+        if (options.parseErrors !== "collect") {
+          throw error;
+        }
+        unparsed.push({ uri, errors: parseFailures(error) });
+        continue;
+      }
       if (!feature.uri) {
         feature.uri = uri;
       }
@@ -369,7 +413,7 @@ const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOpt
       );
     }
   }
-  return { files, fileHashes, parsedFeatures, features };
+  return { files, fileHashes, parsedFeatures, features, unparsed };
 };
 
 /** Puts the pieces together. `live` is what importing the files collected, when definitions were asked for. */
@@ -408,6 +452,7 @@ const assemble = (
     parsedFeatures: read.parsedFeatures,
     live,
     ...(incomplete ? { incomplete } : {}),
+    ...(read.unparsed.length > 0 ? { unparsed: read.unparsed } : {}),
   };
 };
 
