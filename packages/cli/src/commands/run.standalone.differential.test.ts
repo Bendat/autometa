@@ -498,22 +498,27 @@ Given("a shopper arrives", () => {});
 });
 
 describe("standalone: other run options", () => {
-  // Times differ per run, and a step's location is the bundle's path and line (the bundle is laid out
-  // differently, and each run has its own cache folder), so neither is part of the comparison.
-  const withoutTimes = (output: string, dir: string): string =>
+  // What a dry run reports, without what differs from run to run: times, the project's folder, and the
+  // stack frames and bundle paths under an unresolved step. Features, scenarios with their marks, the
+  // steps each failure lists and the summary counts are compared.
+  const report = (output: string): string[] =>
     output
-      .split(dir)
-      .join("<project>")
-      .replace(/\([\d.]+ ms\)|Duration: \d+ ms/gu, "")
-      .replace(/\([^()]*__modules__\.cjs:\d+\)/gu, "(bundle)");
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /^(Feature:|[✓✗◌-] )/u.test(line) || line.startsWith("Environment:"))
+      .map((line) =>
+        line
+          .replace(/ \([\d.]+ ms\)/u, "")
+          .replace(/ \| Duration: \d+ ms/u, "")
+          .replace(/ \([^()]*__modules__\.cjs:\d+\)/u, "")
+      );
 
   it("--dry-run resolves the same steps and fails the same way as the legacy code", async () => {
     const legacy = await driveProject(scoped, "legacy", { directory: join(workDir, "dry-legacy"), args: ["--dry-run"] });
     const current = await driveProject(scoped, "no-manifest", { directory: join(workDir, "dry-new"), args: ["--dry-run"] });
     expect(current.exitCode).toBe(legacy.exitCode);
-    expect(withoutTimes(current.output, join(workDir, "dry-new"))).toBe(
-      withoutTimes(legacy.output, join(workDir, "dry-legacy"))
-    );
+    expect(report(current.output)).toEqual(report(legacy.output));
+    expect(report(current.output).some((line) => line.startsWith("✗ Scenario:"))).toBe(true);
     // A dry run runs no handler.
     expect(current.trace).toEqual([]);
   }, 60_000);
