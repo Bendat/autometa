@@ -90,6 +90,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1105`](#am1105) | warning | `@autometa/project` | emitted |
 | [`AM1108`](#am1108) | error | `@autometa/project` | emitted |
 | [`AM1109`](#am1109) | error, warning | `@autometa/cli`, `@autometa/project` | emitted |
+| [`AM1110`](#am1110) | warning | `@autometa/project` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
@@ -521,7 +522,11 @@ writeFileSync("reports/started.txt", new Date().toISOString());
 
 **Meaning.** A project file left a timer, listener or socket running once it had been imported, so the loading process could not exit on its own. The resources are named by type (`Timeout`, `TCPSocketWrap`). A handle that was closed again before the import settled, or that was `unref`'d, is not reported.
 
-**Emitted by.** `@autometa/project` (`importIntrospected`, by comparing `process.getActiveResourcesInfo()` before and after each import; Node 17.3 and later).
+**Emitted by.** `@autometa/project` (`importIntrospected`, with an async hook that records the timers and handles each import creates; Node 17.3 and later).
+
+The loader reports it for the file that left it, and clears the timer or closes the handle once every file of the load has been imported (a later file may be awaiting it, such as a support file's `ready` promise), so the loading process can exit and the copy of the module the runner imports later is not shadowed by a running one.
+
+A timer or handle that a dependency under `node_modules` starts while it is imported (its own `ready` promise, say) is reported against the file that pulled the dependency in, as a warning, but is left running. A load keeps `node_modules` modules cached, so the dependency cannot start it again, and clearing it would leave the next load in the process waiting on a promise that never settles. Only a resource whose innermost creating file is a project file is cleared.
 
 **Message.**
 
@@ -603,7 +608,34 @@ pnpm exec autometa run     # a step file throws at import time
 echo $?   # 3
 ```
 
-**Fix.** Fix the error the stack shows. If it is "Cannot find module" for something the runner resolves (a Vite alias, a path mapped only by the runner), import it by a relative path or a package name Node resolves: step files are imported by Autometa with jiti, not through the runner, so the AM1109 detail says so. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
+**Fix.** Fix the error the stack shows. A module name only the runner can map (a Vite alias, tsconfig `paths`, a Jest `moduleNameMapper` entry) is [AM1110](#am1110), a warning, not AM1109. A relative import of a file that does not exist stays AM1109; the detail says that Autometa imports step files with jiti, not through the runner. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
+
+### `AM1110` {#am1110}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** none, and not even `4` under `--strict`.
+
+**Meaning.** A step, support or event file could not be imported by the loader introspection mode uses (the preflight's), for a reason that is the loader's and not the project's: it cannot resolve a bare module name that a Vite or Vitest `alias`, a tsconfig `paths` entry or a Jest `moduleNameMapper` entry would map; it loaded a package's CommonJS entry where the runner loads the ES module one (`vitest` itself refuses to be required; `ERR_REQUIRE_ESM`, `ERR_PACKAGE_PATH_NOT_EXPORTED`); or the file used a global that only the runner defines (`jest`, `vi`, `expect`, `describe`). The runner may load the file without trouble, so this does not stop a run. The file is treated as one that did not finish loading: the steps it may define are listed under **Not checked** and are not reported as undefined.
+
+A relative import that does not exist (`./steps/helpres`), and any other error, are not this: they stay [AM1109](#am1109) errors.
+
+**Emitted by.** `@autometa/project` (`importIntrospected`).
+
+**Message.**
+
+```text
+AM1110  Autometa's loader could not import a project file the test runner may be able to (1)
+  No change is needed if the runner loads the file. The steps this file defines were not checked; `--no-preflight` skips the check.
+    steps/stock.steps.ts  Could not resolve '@/support/warehouse'. A Vite or Vitest alias, a tsconfig path or a Jest moduleNameMapper entry may map it; Autometa's loader reads none of them, so it could not check this file. The runner loads it, and reports the error itself if it cannot.
+```
+
+**Triggered by.**
+
+```ts
+// steps/stock.steps.ts, with `resolve.alias: { "@": "./src" }` in vitest.config.ts
+import { warehouse } from "@/support/warehouse";
+```
+
+**Fix.** Nothing, if the runner loads the file. If the module really does not exist, the runner reports that itself. Resolving the alias for the loader (and so checking the file) is not supported yet.
 
 ### `AM1201` {#am1201}
 

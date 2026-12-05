@@ -1,5 +1,6 @@
 import {
   AM1004,
+  AM1110,
   AM2101,
   AM2102,
   AM2103,
@@ -58,7 +59,8 @@ export type PreflightDecision =
 /**
  * What the preflight does with a set of diagnostics. Errors that are not step diagnostics stop the
  * run (exit 3 for a load error, else 2). Step diagnostics and warnings print and the run continues,
- * unless `--strict`, which stops on any warning or error that is left (exit 4). Information never fails.
+ * unless `--strict`, which stops on any warning or error that is left (exit 4), except AM1110 (a file
+ * the preflight's loader could not import, that the runner may). Information never fails.
  */
 export const decidePreflight = (
   diagnostics: readonly ProjectDiagnostic[],
@@ -69,7 +71,10 @@ export const decidePreflight = (
     return { stop: true, exitCode: exitCodeOfDiagnostics(errors), reason: "error", diagnostics: errors };
   }
   if (options.strict) {
-    const left = diagnostics.filter((diagnostic) => diagnostic.severity !== "info" && diagnostic.code !== AM1004);
+    // AM1110 is a limit of the preflight's loader, not a fault of the project, so strictness does not turn it into a failure.
+    const left = diagnostics.filter(
+      (diagnostic) => diagnostic.severity !== "info" && diagnostic.code !== AM1004 && diagnostic.code !== AM1110
+    );
     if (left.length > 0) {
       return { stop: true, exitCode: STRICT_EXIT_CODE, reason: "strict", diagnostics: left };
     }

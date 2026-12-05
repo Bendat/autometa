@@ -254,6 +254,57 @@ export default defineConfig({
     expect(printed).toContain("Warnings (1)");
   });
 
+  it("does not stop a run on an import only the runner can resolve (a Vite alias, a tsconfig path), and says what was not checked", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "steps/aliased.steps.ts": `import { world } from "@/support/world";\nexport const used = world;\n`,
+      "features/orders.feature": FEATURE("Given a basket", "When the customer pays", "Then the order is shipped"),
+    });
+    const { result, printed, error } = await run(dir);
+    expect(error).toBeUndefined();
+    expect(result?.status).toBe("findings");
+    expect(printed).toContain("Preflight: 1 warning.");
+    expect(printed).toContain("AM1110  Autometa's loader could not import a project file the test runner may be able to (1)");
+    expect(printed).toContain("steps/aliased.steps.ts");
+    expect(printed).toContain("@/support/world");
+    // The step the half-loaded file may define is not reported as undefined.
+    expect(printed).toContain("steps/aliased.steps.ts did not finish loading");
+    expect(printed).not.toContain("AM2101");
+    expect(printed).toContain("The run continues.");
+
+    // --strict does not turn a limit of the preflight's loader into a failed run.
+    const strict = await run(dir, { strict: true });
+    expect(strict.error).toBeUndefined();
+  });
+
+  it("still stops on a relative import that does not exist", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": `${BASKET}import "./helpres";\n`,
+      "features/orders.feature": FEATURE("Given a basket"),
+    });
+    const { error } = await run(dir);
+    expect(error?.exitCode).toBe(3);
+    expect(error?.code).toBe("AM1109");
+  });
+
+  it("closes a timer a step file starts while it loads, so the process is not kept alive", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": `${BASKET}globalThis.__preflightTicks = 0;\nglobalThis.__preflightTimer = setInterval(() => { globalThis.__preflightTicks += 1; }, 5);\n`,
+      "features/orders.feature": FEATURE("Given a basket"),
+    });
+    try {
+      const { printed } = await run(dir);
+      expect(printed).toContain("AM1105");
+      await new Promise((done) => setTimeout(done, 50));
+      expect((globalThis as { __preflightTicks?: number }).__preflightTicks).toBe(0);
+    } finally {
+      clearInterval((globalThis as { __preflightTimer?: NodeJS.Timeout }).__preflightTimer);
+    }
+  });
+
   it("goes on with a warning when it cannot finish, so a run that works today is never stopped by it", async () => {
     const dir = project({
       "autometa.config.ts": config(),

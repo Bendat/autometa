@@ -111,6 +111,13 @@ describe("the preflight guide's examples are the real thing", () => {
     expect(printed).toBe(outputAfter("pnpm exec autometa run\n```", 'title="payments/autometa.config.ts"'));
   });
 
+  it("prints what the guide shows for a file only the runner can load, and goes on even under --strict", async () => {
+    const { printed, error } = await preflightOf("inventory");
+    expect(error).toBeUndefined();
+    expect(printed).toBe(outputAfter("pnpm exec autometa run\n```", 'title="inventory/vitest.config.ts"'));
+    expect((await preflightOf("inventory", true)).error).toBeUndefined();
+  });
+
   it("loads the fixed version without a finding", async () => {
     const dir = join(root, "payments");
     rmSync(join(dir, "steps", "payments.steps.ts"));
