@@ -1,7 +1,7 @@
 import { resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
-import { ProjectError, loadProject } from "@autometa/project";
+import { ProjectError, formatDiagnostic, loadProject } from "@autometa/project";
 
 /** The code for "`@autometa/openapi` is not installed". */
 export const AM4412 = "AM4412";
@@ -24,7 +24,7 @@ export interface GenerateOpenapiOutcome {
   readonly exitCode: number;
   /** What the command prints on stdout. */
   readonly stdout: readonly string[];
-  /** Warnings from loading the specs, and the drift findings of `--check`, for stderr. */
+  /** Config warnings, warnings from loading the specs, and the drift findings of `--check`, for stderr. */
   readonly stderr: readonly string[];
 }
 
@@ -77,7 +77,15 @@ export async function generateOpenapi(options: GenerateOpenapiOptions = {}): Pro
     ...(options.specs && options.specs.length > 0 ? { only: options.specs } : {}),
     ...(options.check ? { check: true } : {}),
   });
-  return { exitCode: result.exitCode, stdout: result.lines, stderr: formatRunDiagnostics(result, loaded.root) };
+  // Config warnings (AM1004: a key that is ignored) come first, so a setting that does nothing is not silent.
+  const configWarnings = (loaded.input.diagnostics ?? [])
+    .filter((entry) => entry.severity === "warning")
+    .map((entry) => formatDiagnostic(entry));
+  return {
+    exitCode: result.exitCode,
+    stdout: result.lines,
+    stderr: [...configWarnings, ...formatRunDiagnostics(result, loaded.root)],
+  };
 }
 
 export function registerGenerateCommand(program: Command): Command {

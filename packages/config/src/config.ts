@@ -6,6 +6,7 @@ import { EnvironmentSelector } from "./environment-selector";
 import {
   ExecutorConfigSchema,
   PartialExecutorConfigSchema,
+  specFolderKey,
 } from "./schema";
 import {
   ConfigDefinition,
@@ -689,6 +690,31 @@ const mergeReporting = (
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
+/** The code of an `openapi.specs` entry that has no `source` after the environment is merged in. */
+export const OPENAPI_MISSING_SOURCE_CODE = "AM4416";
+
+/** The code of two spec names that share an output folder. */
+export const OPENAPI_SHARED_FOLDER_CODE = "AM4417";
+
+/** An environment can add a name that differs from a default one only by case: check the merged names. */
+const rejectMergedSharedFolders = (names: readonly string[]): void => {
+  const seen = new Map<string, string>();
+  for (const name of names) {
+    const key = specFolderKey(name);
+    const first = seen.get(key);
+    if (first === undefined) {
+      seen.set(key, name);
+      continue;
+    }
+    throw Object.assign(
+      new AutomationError(
+        `${OPENAPI_SHARED_FOLDER_CODE} The OpenAPI specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.`
+      ),
+      { code: OPENAPI_SHARED_FOLDER_CODE, exitCode: 2 }
+    );
+  }
+};
+
 /**
  * Specs merge by name: a profile can change one spec's `source` (a different file per environment)
  * or `validate` and leave the others as they are. A profile that names a spec the default does
@@ -705,12 +731,16 @@ const mergeOpenApi = (
   for (const [name, change] of Object.entries(override?.specs ?? {})) {
     const merged = { ...specs[name], ...definedOnly(change) };
     if (typeof merged.source !== "string") {
-      throw new AutomationError(
-        `openapi.specs.${name} has no "source". Give the spec file in the default config, or in the environment that adds "${name}".`
+      throw Object.assign(
+        new AutomationError(
+          `${OPENAPI_MISSING_SOURCE_CODE} openapi.specs.${name} has no "source". Give the spec file in the default config, or in the environment that adds "${name}".`
+        ),
+        { code: OPENAPI_MISSING_SOURCE_CODE, exitCode: 2 }
       );
     }
     specs[name] = merged as OpenApiSpecConfig;
   }
+  rejectMergedSharedFolders(Object.keys(specs));
   return Object.keys(specs).length === 0 ? undefined : { specs };
 };
 

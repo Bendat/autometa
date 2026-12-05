@@ -303,10 +303,30 @@ const prepare = (options: LoadProjectOptions): Prepared => {
     ...(options.groups && options.groups.length > 0 ? { groups: [...options.groups] } : {}),
     ...(options.modules && options.modules.length > 0 ? { modules: [...options.modules] } : {}),
   };
-  const resolved = config.resolve(resolveOptions);
+  const resolved = resolveWithFile(config, resolveOptions, configPath);
   const configData: unknown = JSON.parse(JSON.stringify(resolved.config));
   const profile = profileFor(config, resolved.environment, options.profile, env);
   return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics };
+};
+
+/**
+ * `config.resolve`, with the config file added to an `openapi` failure (AM4416, AM4417): the
+ * config package does not know which file it came from.
+ */
+const resolveWithFile = (
+  config: Config,
+  options: Parameters<Config["resolve"]>[0],
+  configPath: string
+): ReturnType<Config["resolve"]> => {
+  try {
+    return config.resolve(options);
+  } catch (error) {
+    const code = (error as { code?: unknown } | undefined)?.code;
+    if (error instanceof Error && (code === "AM4416" || code === "AM4417")) {
+      throw Object.assign(new Error(`${error.message} (config file: ${configPath})`), { code, exitCode: 2 });
+    }
+    throw error;
+  }
 };
 
 /** What reading the files the roots matched produced. */
