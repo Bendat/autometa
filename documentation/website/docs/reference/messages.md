@@ -214,7 +214,7 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 
 ## Autometa media types
 
-Autometa's own records are attachments with these media types. Each record is JSON with a version (`version`, or `v` in the compact HTTP exchange record). A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`), and `@autometa/http` exports the schema of the HTTP exchange.
+Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`), and `@autometa/http` exports the schema of the HTTP exchange.
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
@@ -256,11 +256,11 @@ await attach(body, mediaType);
 
 **Assertion** (`version` 1): `matcher`, `mode` (`hard`, `soft` or `polled`), `passed`, and optionally `label`, `source` (`file:line`), `expected` (a short text a passing row can read as a sentence), `activityId` (the activity the asserted value came from), `attempts`, `folded` (`{ checked, failed }` when a repeat was folded into one record) and, on a failure only, `failure` (`message`, `expected`, `actual`). A passing record never carries the actual value.
 
-**HTTP exchange** (`v` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`), `scenario` (the scenario run's id) and `error` (`type`). It holds no header or body value, so it is safe to keep. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http`.
+**HTTP exchange** (`version` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`) and `error` (`type`). It holds no header or body value, so it is safe to keep. It names no scenario: the attachment already links to its test step, test case and pickle (`testStepId`, `testCaseStartedId`), and that is the join to use. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http`.
 
 ```json
 {
-  "v": 1,
+  "version": 1,
   "method": "POST",
   "template": "/v1/orders/{id}/items",
   "match": "undocumented",
@@ -268,8 +268,7 @@ await attach(body, mediaType);
   "durationMs": 184,
   "attempts": 1,
   "params": { "query": ["dryRun"], "header": ["authorization", "content-type"] },
-  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" },
-  "scenario": "pickle-7"
+  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" }
 }
 ```
 
@@ -284,9 +283,9 @@ import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA } from "@autometa/http";
 import { assertValidRecord, recordsOf, validateRecord } from "@autometa/messages/testing";
 
 // One record: an empty list means it matches.
-validateRecord(HTTP_EXCHANGE_SCHEMA, { v: 2, method: "GET" });
+validateRecord(HTTP_EXCHANGE_SCHEMA, { version: 2, method: "GET" });
 // [
-//   "/v: must be equal to constant",
+//   "/version: must be equal to constant",
 //   "(record): must have required property 'durationMs' (durationMs)",
 //   ...
 // ]

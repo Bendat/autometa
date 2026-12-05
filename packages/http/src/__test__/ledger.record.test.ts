@@ -12,7 +12,7 @@ import {
 
 /** A record with every field the first slice writes. */
 const FULL: HttpExchangeRecord = {
-  v: 1,
+  version: 1,
   method: "POST",
   template: "/v1/orders/{id}/items",
   match: "undocumented",
@@ -21,7 +21,6 @@ const FULL: HttpExchangeRecord = {
   attempts: 2,
   params: { query: ["dryRun"], header: ["authorization", "content-type"] },
   step: { id: "step-1", keyword: "When", text: "I add an espresso to the order" },
-  scenario: "pickle-7",
 };
 
 describe("the HTTP exchange record schema", () => {
@@ -37,7 +36,7 @@ describe("the HTTP exchange record schema", () => {
 
   it("accepts the smallest record: no template, no response, no step", () => {
     const minimal: HttpExchangeRecord = {
-      v: 1,
+      version: 1,
       method: "GET",
       durationMs: 3,
       attempts: 1,
@@ -48,7 +47,7 @@ describe("the HTTP exchange record schema", () => {
 
   it("accepts a call that ended without a response", () => {
     const failed: HttpExchangeRecord = {
-      v: 1,
+      version: 1,
       method: "GET",
       durationMs: 5003,
       attempts: 3,
@@ -76,7 +75,7 @@ describe("the HTTP exchange record schema", () => {
   });
 
   it.each([
-    ["a wrong version", { ...FULL, v: 2 }, "/v"],
+    ["a wrong version", { ...FULL, version: 2 }, "/version"],
     ["a missing method", { ...FULL, method: undefined }, "method"],
     ["a missing attempts count", { ...FULL, attempts: undefined }, "attempts"],
     ["zero attempts", { ...FULL, attempts: 0 }, "/attempts"],

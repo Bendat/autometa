@@ -21,11 +21,11 @@ export type HttpExchangeMatch = "tagged" | "matched" | "undocumented";
  * `application/vnd.autometa.http-exchange+json`, version 1.
  *
  * A reader ignores fields it does not know: later versions of this package add the spec, operation
- * and conformance fields of the design without changing `v`.
+ * and conformance fields of the design without changing `version`.
  */
 export interface HttpExchangeRecord {
   /** The record version. */
-  readonly v: 1;
+  readonly version: 1;
   /** Upper case: `GET`, `POST`. */
   readonly method: string;
   /**
@@ -54,8 +54,6 @@ export interface HttpExchangeRecord {
     readonly keyword: string;
     readonly text: string;
   };
-  /** The id of the scenario run (the pickle) the call belongs to. */
-  readonly scenario?: string;
   /** Present when the call ended without a response: the name of the error class, never its message. */
   readonly error?: { readonly type: string };
 }
@@ -73,9 +71,9 @@ export const HTTP_EXCHANGE_SCHEMA = {
   $id: HTTP_EXCHANGE_MEDIA_TYPE,
   title: "Autometa HTTP exchange record, version 1",
   type: "object",
-  required: ["v", "method", "durationMs", "attempts", "params"],
+  required: ["version", "method", "durationMs", "attempts", "params"],
   properties: {
-    v: { const: 1 },
+    version: { const: 1 },
     method: { type: "string" },
     template: { type: "string" },
     match: { enum: ["tagged", "matched", "undocumented"] },
@@ -92,7 +90,6 @@ export const HTTP_EXCHANGE_SCHEMA = {
       required: ["id", "keyword", "text"],
       properties: { id: { type: "string" }, keyword: { type: "string" }, text: { type: "string" } },
     },
-    scenario: { type: "string" },
     error: {
       type: "object",
       required: ["type"],
