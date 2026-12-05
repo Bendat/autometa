@@ -181,11 +181,20 @@ describe("introspection mode", () => {
     hooks.createHook = () => {
       throw new Error("no hooks here");
     };
+    // The fallback compares counts before and after the import. Real counts race with the test
+    // runner's and the coverage tool's own timers under CI load, so the counts are fixed here: the
+    // host already has one timer, and the import leaves a second.
+    const host = process as unknown as { getActiveResourcesInfo?: (() => string[]) | undefined };
+    const realActive = host.getActiveResourcesInfo;
+    let calls = 0;
+    host.getActiveResourcesInfo = () => (calls++ === 0 ? ["Timeout", "TTYWrap"] : ["TTYWrap", "Timeout", "Timeout"]);
     const files = project({ "steps/timer.cjs": "globalThis.__autometaFallback = setInterval(() => {}, 1000);" });
     try {
       const result = await run(files);
       expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([["AM1105", "Timeout"]]);
+      expect(calls).toBeGreaterThanOrEqual(2);
     } finally {
+      host.getActiveResourcesInfo = realActive;
       hooks.createHook = real;
       clearInterval((globalThis as { __autometaFallback?: NodeJS.Timeout }).__autometaFallback);
     }

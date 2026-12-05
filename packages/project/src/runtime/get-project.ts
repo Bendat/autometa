@@ -55,12 +55,27 @@ const handleFor = (model: ProjectModel, source: ProjectHandle["source"], manifes
 /** Projects this process resolved, by what picked them: ready ones and (async only) the ones being resolved. */
 const resolvedProjects = new Map<string, ProjectHandle>();
 const pendingProjects = new Map<string, Promise<ProjectHandle>>();
+/** Bumped by `clearProjectCache`: a load that started before it must not publish its result after it. */
+let generation = 0;
+
+/** A number for each config instance a caller supplies, so two instances for one path are two cache keys. */
+const configIds = new WeakMap<object, number>();
+let nextConfigId = 0;
+const configIdOf = (config: object): number => {
+  let id = configIds.get(config);
+  if (id === undefined) {
+    id = ++nextConfigId;
+    configIds.set(config, id);
+  }
+  return id;
+};
 
 /**
  * Forgets the projects `getProject` resolved in this process. A watching host calls it when a file
  * is added or removed, so the next `getProject` lists the roots again. A manifest is not affected.
  */
 export const clearProjectCache = (): void => {
+  generation += 1;
   resolvedProjects.clear();
   pendingProjects.clear();
 };
@@ -94,6 +109,9 @@ const sourceFor = (options: GetProjectOptions): Source => {
   const key = JSON.stringify([
     configPath,
     mtime(configPath),
+    // A config the caller supplies is part of the identity: a host that hands in an updated instance for
+    // the same path must not be given the project the previous instance resolved.
+    options.loaded ? configIdOf(options.loaded.config) : 0,
     options.profile ?? "",
     options.groups ?? [],
     options.modules ?? [],
@@ -145,14 +163,25 @@ export const getProject = async (options: GetProjectOptions = {}): Promise<Proje
   if (cached) {
     return cached;
   }
-  const pending = loadProject(source.load).then((loaded) => {
+  const started = generation;
+  const pending: Promise<ProjectHandle> = loadProject(source.load).then((loaded) => {
     const handle = inProcessHandle(loaded);
-    resolvedProjects.set(source.key, handle);
-    pendingProjects.delete(source.key);
+    // `clearProjectCache` ran while this was listing the roots: the files it saw may be out of date, so
+    // it is returned to the callers that asked before the clear, and not kept for the ones after.
+    if (generation === started) {
+      resolvedProjects.set(source.key, handle);
+    }
+    if (pendingProjects.get(source.key) === pending) {
+      pendingProjects.delete(source.key);
+    }
     return handle;
   });
   pendingProjects.set(source.key, pending);
-  pending.catch(() => pendingProjects.delete(source.key));
+  pending.catch(() => {
+    if (pendingProjects.get(source.key) === pending) {
+      pendingProjects.delete(source.key);
+    }
+  });
   return pending;
 };
 

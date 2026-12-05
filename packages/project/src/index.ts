@@ -3,6 +3,7 @@ export {
   AM1002,
   AM1004,
   AM1006,
+  AM1015,
   AM1010,
   AM1011,
   AM1101,
@@ -64,7 +65,7 @@ export {
   type IntrospectOptions,
   type IntrospectedImport,
 } from "./introspect";
-export { CACHE_DIR_ENV_VAR, resolveProjectCacheDir } from "./cache-dir";
+export { CACHE_DIR_ENV_VAR, projectCacheKey, resolveProjectCacheDir } from "./cache-dir";
 export {
   featureInputFor,
   loadProject,

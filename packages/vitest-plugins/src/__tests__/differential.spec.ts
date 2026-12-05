@@ -240,4 +240,18 @@ describe("vitest and the manifest: failures name their code", () => {
     expect(outcome.output).toContain("AM1011");
     expect(outcome.scenarios).toEqual([]);
   }, 120_000);
+
+  it("a config file that throws stops the feature with AM1002 and names the config file", async () => {
+    const outcome = await driveProject(scoped, "no-manifest", {
+      directory: join(workDir, "config-throws"),
+      afterManifest: (dir) => {
+        const file = join(dir, "autometa.config.ts");
+        writeFileSync(file, `throw new Error("ORDERS_API_URL is not set");\n${readFileSync(file, "utf8")}`);
+      },
+    });
+    expect(outcome.output).toContain("AM1002");
+    expect(outcome.output).toContain("autometa.config.ts");
+    expect(outcome.output).toContain("ORDERS_API_URL is not set");
+    expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(false);
+  }, 120_000);
 });

@@ -1,7 +1,7 @@
 import { AM4407, AM4408, AM4409, type SpecDiagnostic } from "./errors";
 import { isObject, type JsonObject, type JsonSchema, type JsonValue, type OpenApiDocument } from "./json";
 import { METHODS } from "./load/walk";
-import { escapeSegment, getAt, parsePointer, toRef, type Segments } from "./pointer";
+import { getAt, parsePointer, toRef, type Segments } from "./pointer";
 
 /** A schema in the spec, and where it lives (a component, or a place inside an operation). */
 export interface SchemaRef {
@@ -104,13 +104,19 @@ const str = (value: JsonValue | undefined): string | undefined => (typeof value 
 
 const MAX_REF_DEPTH = 32;
 
-/** Follows `$ref` chains inside the document. A cycle, or a missing target, gives `undefined`. */
+/**
+ * Follows `$ref` chains inside the document. A cycle, or a missing target, gives `undefined`. A
+ * Reference Object may carry its own `description` (OpenAPI 3.1): the outermost one wins, and the
+ * result is a copy, so the shared target is not changed.
+ */
 const deref = (document: OpenApiDocument, value: JsonValue | undefined): JsonObject | undefined => {
   let current = value;
+  let description: string | undefined;
   for (let depth = 0; depth < MAX_REF_DEPTH; depth += 1) {
     if (!isObject(current)) return undefined;
     const ref = current.$ref;
-    if (typeof ref !== "string") return current;
+    if (typeof ref !== "string") return description === undefined ? current : { ...current, description };
+    if (description === undefined && typeof current.description === "string") description = current.description;
     if (!ref.startsWith("#")) return undefined;
     current = getAt(document, parsePointer(ref));
   }
@@ -237,10 +243,25 @@ export const buildModel = (
   const idsSeen = new Map<string, string>();
   const paths = isObject(document.paths) ? document.paths : {};
 
+  // Declared ids are reserved before any is derived, so the outcome does not depend on path order.
+  const declaredIds = new Set<string>();
   for (const [path, rawItem] of Object.entries(paths)) {
+    if (path.startsWith("x-")) continue;
     const item = deref(document, rawItem);
     if (!item) continue;
-    const itemPointer = ["paths", path];
+    for (const method of METHODS) {
+      const operation = item[method];
+      const declared = isObject(operation) ? str(operation.operationId) : undefined;
+      if (declared !== undefined) declaredIds.add(declared);
+    }
+  }
+
+  for (const [path, rawItem] of Object.entries(paths)) {
+    if (path.startsWith("x-")) continue;
+    const item = deref(document, rawItem);
+    if (!item) continue;
+    // A path item that is a reference lives where the reference points: so do its children.
+    const itemPointer = resolvedPointer(document, rawItem, ["paths", path]);
     const shared = Array.isArray(item.parameters) ? parametersOf(document, item.parameters, itemPointer) : [];
 
     for (const method of METHODS) {
@@ -257,7 +278,7 @@ export const buildModel = (
         derivedId = true;
         id = deriveOperationId(method, path);
         let candidate = id;
-        for (let suffix = 2; idsSeen.has(candidate); suffix += 1) candidate = `${id}${suffix}`;
+        for (let suffix = 2; idsSeen.has(candidate) || declaredIds.has(candidate); suffix += 1) candidate = `${id}${suffix}`;
         id = candidate;
         diagnostics.push({
           code: AM4408,
@@ -350,7 +371,7 @@ export const buildModel = (
   if (isObject(components.schemas)) {
     for (const [name, schema] of Object.entries(components.schemas)) {
       if (typeof schema === "boolean" || isObject(schema)) {
-        schemas.push({ name, pointer: `#/components/schemas/${escapeSegment(name)}`, schema });
+        schemas.push({ name, pointer: toRef(["components", "schemas", name]), schema });
       }
     }
   }
