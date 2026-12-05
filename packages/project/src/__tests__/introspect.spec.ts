@@ -420,9 +420,11 @@ describe("introspection mode: what a load leaves behind", () => {
     );
     const out = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 60_000 });
     expect(out.status).toBe(0);
-    // Output after the import survives, and only the timer is a finding: stdout is not a leak.
+    // Output after the import survives, and the only leak is the timer: stdout is not one.
     expect(out.stdout).toBe("import log\nafter the preflight\n");
-    expect(JSON.parse(out.stderr.trim().split("\n").at(-1) as string)).toEqual([["AM1105", files[1]]]);
+    // (console.log may also read an env variable such as FORCE_COLOR, which a CI host sets: only leaks matter here.)
+    const found = JSON.parse(out.stderr.trim().split("\n").at(-1) as string) as Array<[string, string]>;
+    expect(found.filter(([code]) => code === "AM1105")).toEqual([["AM1105", files[1]]]);
   }, 90_000);
 
   it("leaves an unref'd timer alone", async () => {
