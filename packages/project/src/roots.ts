@@ -55,21 +55,36 @@ export const toGlobPatterns = (entries: readonly string[] | undefined, fallbackG
   return Array.from(patterns);
 };
 
+const globOptions = (cwd: string) => ({
+  cwd,
+  absolute: true,
+  onlyFiles: true,
+  unique: true,
+  followSymbolicLinks: true,
+});
+
+/** fast-glob wants forward slashes in patterns, also on Windows. */
+const absolutePatternsFor = (patterns: readonly string[], cwd: string): string[] =>
+  patterns.map((pattern) => toPosix(isAbsolute(pattern) ? pattern : resolve(cwd, pattern)));
+
+/** Absolute and sorted: the order step files are loaded in. */
+const sortedAbsolute = (entries: readonly string[]): string[] =>
+  entries.map((entry) => resolve(entry)).sort((a, b) => a.localeCompare(b));
+
 /** Absolute paths of the files the patterns match, sorted (the order step files are loaded in). */
 export const expandPatterns = async (patterns: readonly string[], cwd: string): Promise<string[]> => {
   if (patterns.length === 0) {
     return [];
   }
-  const absolutePatterns = patterns.map((pattern) => (isAbsolute(pattern) ? pattern : resolve(cwd, pattern)));
-  // fast-glob wants forward slashes in patterns, also on Windows.
-  const entries = await fg(absolutePatterns.map(toPosix), {
-    cwd,
-    absolute: true,
-    onlyFiles: true,
-    unique: true,
-    followSymbolicLinks: true,
-  });
-  return entries.map((entry) => resolve(entry)).sort((a, b) => a.localeCompare(b));
+  return sortedAbsolute(await fg(absolutePatternsFor(patterns, cwd), globOptions(cwd)));
+};
+
+/** `expandPatterns` without a promise, for hosts that load synchronously (Jest, Playwright's CommonJS mode). */
+export const expandPatternsSync = (patterns: readonly string[], cwd: string): string[] => {
+  if (patterns.length === 0) {
+    return [];
+  }
+  return sortedAbsolute(fg.sync(absolutePatternsFor(patterns, cwd), globOptions(cwd)));
 };
 
 const isCodeFile = (file: string): boolean => {
@@ -89,50 +104,75 @@ export interface RootFiles {
   readonly features: readonly string[];
 }
 
+type RootConfig = {
+  readonly roots?: { readonly [name: string]: readonly string[] | undefined };
+  readonly events?: readonly string[] | undefined;
+};
+
+/** What `expandRoots` matches, in the order it lists the results; shared by the async and sync forms. */
+interface RootPlan {
+  readonly code: readonly { readonly kind: "events" | "support" | "steps"; readonly patterns: readonly string[] }[];
+  readonly features: readonly string[];
+}
+
+const planRoots = (config: RootConfig): RootPlan => {
+  const roots = config.roots ?? {};
+  const code: { kind: "events" | "support" | "steps"; patterns: readonly string[] }[] = [
+    { kind: "events", patterns: toGlobPatterns(config.events, CODE_FALLBACK_GLOB) },
+  ];
+  for (const name of SUPPORT_ROOT_ORDER) {
+    code.push({ kind: "support", patterns: toGlobPatterns(roots[name], CODE_FALLBACK_GLOB) });
+  }
+  for (const [name, entries] of Object.entries(roots)) {
+    if (NON_SUPPORT_ROOTS.has(name) || SUPPORT_ROOT_ORDER.includes(name)) {
+      continue;
+    }
+    code.push({ kind: "support", patterns: toGlobPatterns(entries, CODE_FALLBACK_GLOB) });
+  }
+  code.push({ kind: "steps", patterns: toGlobPatterns(roots.steps, CODE_FALLBACK_GLOB) });
+  return { code, features: toGlobPatterns(roots.features, FEATURE_FALLBACK_GLOB) };
+};
+
+const collectRoots = (plan: RootPlan, matched: readonly (readonly string[])[], features: readonly string[]): RootFiles => {
+  const seen = new Set<string>();
+  const lists = { events: [] as string[], support: [] as string[], steps: [] as string[] };
+  plan.code.forEach((group, index) => {
+    for (const file of matched[index] ?? []) {
+      if (isCodeFile(file) && !seen.has(file)) {
+        seen.add(file);
+        lists[group.kind].push(file);
+      }
+    }
+  });
+  return {
+    ...lists,
+    features: features.filter((file) => file.toLowerCase().endsWith(".feature")),
+  };
+};
+
 /**
  * The files a resolved config's roots match, in the order the CLI loads them: events, then the
  * `parameterTypes`, `support`, `hooks` and `app` roots, then any other root, then `steps`. A file
  * that more than one root matches is listed once, at its first place. Feature files are listed
  * separately.
  */
-export const expandRoots = async (
-  config: {
-    readonly roots?: { readonly [name: string]: readonly string[] | undefined };
-    readonly events?: readonly string[] | undefined;
-  },
-  root: string
-): Promise<RootFiles> => {
-  const roots = config.roots ?? {};
-  const seen = new Set<string>();
-  const unique = (files: readonly string[]): string[] =>
-    files.filter((file) => {
-      if (seen.has(file)) {
-        return false;
-      }
-      seen.add(file);
-      return true;
-    });
-
-  const codeFiles = async (entries: readonly string[] | undefined): Promise<string[]> =>
-    unique((await expandPatterns(toGlobPatterns(entries, CODE_FALLBACK_GLOB), root)).filter(isCodeFile));
-
-  const events = await codeFiles(config.events);
-  const support: string[] = [];
-  for (const name of SUPPORT_ROOT_ORDER) {
-    support.push(...(await codeFiles(roots[name])));
+export const expandRoots = async (config: RootConfig, root: string): Promise<RootFiles> => {
+  const plan = planRoots(config);
+  const matched: string[][] = [];
+  for (const group of plan.code) {
+    matched.push(await expandPatterns(group.patterns, root));
   }
-  for (const [name, entries] of Object.entries(roots)) {
-    if (NON_SUPPORT_ROOTS.has(name) || SUPPORT_ROOT_ORDER.includes(name)) {
-      continue;
-    }
-    support.push(...(await codeFiles(entries)));
-  }
-  const steps = await codeFiles(roots.steps);
+  return collectRoots(plan, matched, await expandPatterns(plan.features, root));
+};
 
-  const features = (await expandPatterns(toGlobPatterns(roots.features, FEATURE_FALLBACK_GLOB), root)).filter((file) =>
-    file.toLowerCase().endsWith(".feature")
+/** `expandRoots` without a promise: the same lists, read synchronously. */
+export const expandRootsSync = (config: RootConfig, root: string): RootFiles => {
+  const plan = planRoots(config);
+  return collectRoots(
+    plan,
+    plan.code.map((group) => expandPatternsSync(group.patterns, root)),
+    expandPatternsSync(plan.features, root)
   );
-  return { events, support, steps, features };
 };
 
 /** A path relative to the project root, with forward slashes. */

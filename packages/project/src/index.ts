@@ -34,8 +34,10 @@ export { CACHE_DIR_ENV_VAR, resolveProjectCacheDir } from "./cache-dir";
 export {
   featureInputFor,
   loadProject,
+  loadProjectSync,
   resolveLoadedProject,
   type LoadProjectOptions,
+  type LoadProjectSyncOptions,
   type LoadedProject,
 } from "./load";
 export {
