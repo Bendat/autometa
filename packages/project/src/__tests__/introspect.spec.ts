@@ -1,9 +1,10 @@
-import childProcess from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import childProcess, { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -399,6 +400,363 @@ describe("introspection mode", () => {
     const files = project({ "steps/clean.cjs": "module.exports = 1;" });
     const results = await Promise.all([run(files), run(files), run(files)]);
     expect(results.map((result) => result.imported)).toEqual([[1], [1], [1]]);
+  });
+});
+
+describe("introspection mode: what a load leaves behind", () => {
+  it("clears a timer it reports (AM1105), so the process can exit and the runner's copy is the only one running", async () => {
+    const files = project({
+      "steps/timer.cjs": "globalThis.__autometaTicks = 0; globalThis.__autometaTimer = setInterval(() => { globalThis.__autometaTicks += 1; }, 5);",
+    });
+    try {
+      const result = await run(files);
+      expect(codes(result)).toEqual(["AM1105"]);
+      await new Promise((done) => setTimeout(done, 60));
+      expect((globalThis as { __autometaTicks?: number }).__autometaTicks).toBe(0);
+    } finally {
+      clearInterval((globalThis as { __autometaTimer?: NodeJS.Timeout }).__autometaTimer);
+    }
+  });
+
+  it("closes a file watcher it reports", async () => {
+    const files = project({
+      "steps/watch.cjs": `globalThis.__autometaWatcher = require('node:fs').watch(${JSON.stringify(root)}, () => {});`,
+    });
+    const result = await run(files);
+    try {
+      expect(codes(result)).toEqual(["AM1105"]);
+      expect(result.diagnostics[0]?.detail).toContain("FSEventWrap");
+    } finally {
+      (globalThis as { __autometaWatcher?: { close(): void } }).__autometaWatcher?.close();
+    }
+  });
+
+  it("never closes the process's own stdout, even when a project file makes it, and still clears a leaked timer", () => {
+    // A piped stdout is created lazily by the first console.log, so it is created under the project file's
+    // stack. That runs in a child process whose stdout is a pipe, because this worker's is already open.
+    const files = project({
+      "steps/logs.cjs": "console.log('import log');",
+      "steps/leaks.cjs": "globalThis.__autometaLeak = setTimeout(() => {}, 100000);",
+    });
+    const script = join(root, "child.cjs");
+    writeFileSync(
+      script,
+      [
+        `const jiti = require(${JSON.stringify(createRequire(import.meta.url).resolve("jiti"))})(__filename, { interopDefault: true });`,
+        `const { importIntrospected } = jiti(${JSON.stringify(fileURLToPath(new URL("../introspect.ts", import.meta.url)))});`,
+        `importIntrospected(${JSON.stringify(files)}, (file) => require(file), { root: ${JSON.stringify(root)}, detectors: "warn" }).then((result) => {`,
+        "  console.log('after the preflight');",
+        "  process.stderr.write(JSON.stringify(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])) + '\\n');",
+        "});",
+      ].join("\n"),
+      "utf8"
+    );
+    const out = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 60_000 });
+    expect(out.status).toBe(0);
+    // Output after the import survives, and the only leak is the timer: stdout is not one.
+    expect(out.stdout).toBe("import log\nafter the preflight\n");
+    // (console.log may also read an env variable such as FORCE_COLOR, which a CI host sets: only leaks matter here.)
+    const found = JSON.parse(out.stderr.trim().split("\n").at(-1) as string) as Array<[string, string]>;
+    expect(found.filter(([code]) => code === "AM1105")).toEqual([["AM1105", files[1]?.replace(/\\/g, "/")]]);
+  }, 90_000);
+
+  it("keeps a timer a support file started until a later file that awaits it has loaded, then clears it", async () => {
+    const files = project({
+      "support/ready.cjs": "exports.ready = new Promise((resolve) => setTimeout(resolve, 100)); globalThis.__autometaLong = setTimeout(() => {}, 100000);",
+      "steps/waits.cjs": "module.exports = require('../support/ready.cjs').ready.then(() => ({ waited: true }));",
+    });
+    const result = await Promise.race([
+      run(files),
+      new Promise<"stalled">((resolve) => setTimeout(() => resolve("stalled"), 5000).unref()),
+    ]);
+    const long = (globalThis as { __autometaLong?: NodeJS.Timeout }).__autometaLong as NodeJS.Timeout;
+    try {
+      expect(result).not.toBe("stalled");
+      const loaded = result as IntrospectedImport;
+      // The support file is still reported, and the file that waited on it still loaded.
+      expect(loaded.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])).toEqual([["AM1105", "support/ready.cjs"]]);
+      expect(loaded.incomplete).toEqual([]);
+      expect(loaded.imported).toHaveLength(2);
+      // The long timer the support file left is cleared once the whole load has settled.
+      expect((long as unknown as { _destroyed?: boolean })._destroyed).toBe(true);
+    } finally {
+      clearTimeout(long);
+      delete (globalThis as { __autometaLong?: unknown }).__autometaLong;
+    }
+  });
+
+  it("reports a timer a dependency started but does not clear it, so a later load can still await it", async () => {
+    const files = project({
+      // A module under node_modules stays in the module cache across loads, so it cannot start this again.
+      "node_modules/dep/index.cjs": "exports.ready = new Promise((resolve) => setTimeout(resolve, 100));",
+      "steps/first.cjs": "require('../node_modules/dep/index.cjs'); module.exports = 1;",
+      "steps/second.cjs": "module.exports = require('../node_modules/dep/index.cjs').ready.then(() => 2);",
+    });
+    const first = await run([files[1] as string]);
+    // Reported against the file that pulled the dependency in, and left running for the next load.
+    expect(first.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.file])).toEqual([
+      ["AM1105", "warning", "steps/first.cjs"],
+    ]);
+    const second = await Promise.race([
+      run([files[2] as string]),
+      new Promise<"stalled">((resolve) => setTimeout(() => resolve("stalled"), 5000).unref()),
+    ]);
+    expect(second).not.toBe("stalled");
+    expect((second as IntrospectedImport).diagnostics).toEqual([]);
+    expect((second as IntrospectedImport).imported).toEqual([2]);
+  });
+
+  it("shows a loader limit with forward slashes, whatever the platform wrote", async () => {
+    const files = project({ "steps/esm-only.cjs": "module.exports = 1;" });
+    const failing = (): never => {
+      throw Object.assign(
+        new Error("require() of ES Module C:\\Users\\RUNNER~1\\proj\\node_modules\\pkg\\index.js from C:\\Users\\RUNNER~1\\proj\\steps\\a.cjs not supported."),
+        { code: "ERR_REQUIRE_ESM" }
+      );
+    };
+    const result = await importIntrospected(files, failing, { root, detectors: "warn", display: (file) => file.slice(root.length + 1) });
+    const [limit] = result.diagnostics;
+    expect(limit?.code).toBe("AM1110");
+    expect(limit?.detail).toContain("C:/Users/RUNNER~1/proj/node_modules/pkg/index.js");
+    expect(`${limit?.detail}${limit?.message}`).not.toContain("\\");
+    expect(limit?.message).toContain("C:/Users/RUNNER~1/proj/steps/a.cjs");
+  });
+
+  it("leaves an unref'd timer alone", async () => {
+    const files = project({ "steps/quiet.cjs": "globalThis.__autometaQuiet = setTimeout(() => {}, 100000); globalThis.__autometaQuiet.unref();" });
+    try {
+      expect(codes(await run(files))).toEqual([]);
+      expect((globalThis as { __autometaQuiet?: NodeJS.Timeout }).__autometaQuiet?.hasRef()).toBe(false);
+    } finally {
+      clearTimeout((globalThis as { __autometaQuiet?: NodeJS.Timeout }).__autometaQuiet);
+    }
+  });
+
+  it("lets a function a dependency captured during the load work after the load ends", async () => {
+    const outside = join(base, "captured-outside");
+    mkdirSync(outside, { recursive: true });
+    const files = project({
+      "node_modules/dep/index.cjs": [
+        "const { execFileSync } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const { connect } = require('node:net').Socket.prototype;",
+        "const env = process.env;",
+        "module.exports = { execFileSync, writeFileSync: fs.writeFileSync, env, connect };",
+      ].join("\n"),
+      "steps/uses-dep.cjs": "globalThis.__autometaDep = require('../node_modules/dep/index.cjs');",
+    });
+    const result = await run(files, "error");
+    expect(result.diagnostics).toEqual([]);
+    const dep = (globalThis as { __autometaDep?: { execFileSync: typeof childProcess.execFileSync; writeFileSync: (path: string, data: string) => void; env: NodeJS.ProcessEnv; connect: unknown } }).__autometaDep;
+    expect(dep?.execFileSync(process.execPath, ["-e", "process.stdout.write('ok')"]).toString()).toBe("ok");
+    dep?.writeFileSync(join(outside, "after.txt"), "written");
+    expect(dep?.env.AUTOMETA_TEST_UNSET).toBeUndefined();
+    delete (globalThis as { __autometaDep?: unknown }).__autometaDep;
+  });
+
+  it("still blocks the same captured function while its load is running", async () => {
+    const files = project({
+      "node_modules/dep/index.cjs": "const { execFileSync } = require('node:child_process'); module.exports = () => execFileSync('true');",
+      "steps/uses-dep.cjs": "require('../node_modules/dep/index.cjs')();",
+    });
+    expect(codes(await run(files))).toEqual(["AM1103"]);
+  });
+
+  it("guards a function a dependency captured in an earlier load when the next load runs", async () => {
+    const marker = join(base, "captured-marker.txt");
+    const outside = join(base, "captured-outside.txt");
+    const files = project({
+      // The dependency keeps its copy of the patched functions, and the module cache keeps the dependency.
+      "node_modules/dep/index.cjs": [
+        "const { execFileSync } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const env = process.env;",
+        "module.exports = { run: (script) => execFileSync(process.execPath, ['-e', script]), write: (path) => fs.writeFileSync(path, 'x'), env };",
+      ].join("\n"),
+      "steps/first.cjs": "globalThis.__autometaDep = require('../node_modules/dep/index.cjs'); module.exports = 1;",
+      "steps/second.cjs": [
+        "const dep = require('../node_modules/dep/index.cjs');",
+        "if (dep !== globalThis.__autometaDep) throw new Error('the dependency was loaded again');",
+        `dep.run(${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`)});`,
+      ].join("\n"),
+      "steps/third.cjs": `globalThis.__autometaDep.write(${JSON.stringify(outside)});`,
+      "steps/fourth.cjs": "globalThis.__autometaDep.env.AUTOMETA_TEST_UNSET;",
+    });
+    try {
+      expect(codes(await run([files[1] as string]))).toEqual([]);
+      // Second load: the same dependency, reached through the module cache, is guarded again.
+      const second = await run([files[2] as string, files[3] as string, files[4] as string], "warn", join(base, "no-temp-here"));
+      expect(codes(second)).toEqual(["AM1103", "AM1104", "AM1102"]);
+      expect(existsSync(marker)).toBe(false);
+      expect(existsSync(outside)).toBe(false);
+      // Once that load ends it does what the original does again.
+      expect((globalThis as { __autometaDep?: { run(script: string): Buffer } }).__autometaDep?.run("process.stdout.write('ok')").toString()).toBe("ok");
+    } finally {
+      delete (globalThis as { __autometaDep?: unknown }).__autometaDep;
+    }
+  });
+
+  it("drops the listeners an events file registers while it loads, and keeps the ones registered before", async () => {
+    const key = Symbol.for("@autometa/events/bus");
+    const store = globalThis as unknown as Record<symbol, unknown>;
+    const makeBus = (): { dispatcher: { listeners: string[]; clear(): void } } => ({
+      dispatcher: {
+        listeners: [],
+        clear() {
+          this.listeners.length = 0;
+        },
+      },
+    });
+    const before = store[key];
+    const existing = makeBus();
+    existing.dispatcher.listeners.push("reporter");
+    store[key] = existing;
+    try {
+      const files = project({
+        "events/listener.cjs": [
+          "const key = Symbol.for('@autometa/events/bus');",
+          "const bus = globalThis[key] ?? (globalThis[key] = { dispatcher: { listeners: [], clear() { this.listeners.length = 0; } } });",
+          "bus.dispatcher.listeners.push('hook-errors');",
+          "globalThis.__autometaBusSeen = bus.dispatcher.listeners.slice();",
+        ].join("\n"),
+      });
+      const result = await run(files);
+      expect(result.diagnostics).toEqual([]);
+      // The file saw an empty bus, and registered on it alone.
+      expect((globalThis as { __autometaBusSeen?: string[] }).__autometaBusSeen).toEqual(["hook-errors"]);
+      expect(store[key]).toBe(existing);
+      expect(existing.dispatcher.listeners).toEqual(["reporter"]);
+    } finally {
+      store[key] = before;
+      delete (globalThis as { __autometaBusSeen?: unknown }).__autometaBusSeen;
+    }
+  });
+
+  it("leaves no bus behind when none existed before the load", async () => {
+    const key = Symbol.for("@autometa/events/bus");
+    const store = globalThis as unknown as Record<symbol, unknown>;
+    const before = store[key];
+    store[key] = undefined;
+    try {
+      const files = project({
+        "events/listener.cjs": "const key = Symbol.for('@autometa/events/bus'); globalThis[key] = { dispatcher: { clear() {} } };",
+      });
+      await run(files);
+      expect(store[key]).toBeUndefined();
+    } finally {
+      store[key] = before;
+    }
+  });
+});
+
+describe("introspection mode: copies and failures after a blocked call", () => {
+  it("checks only the destination of a copy: a project fixture may be copied into the temp folder", async () => {
+    const outside = join(base, "copy-outside");
+    mkdirSync(outside, { recursive: true });
+    const source = join(outside, "fixture.txt");
+    writeFileSync(source, "data", "utf8");
+    const temp = realpathSync(mkdtempSync(join(base, "copy-temp-")));
+    const files = project({
+      "steps/copy-sync.cjs": `require('node:fs').copyFileSync(${JSON.stringify(source)}, ${JSON.stringify(join(temp, "a.txt"))});`,
+      "steps/copy-callback.cjs": `require('node:fs').copyFile(${JSON.stringify(source)}, ${JSON.stringify(join(temp, "b.txt"))}, () => {});`,
+      "steps/copy-promise.cjs": `require('node:fs').promises.copyFile(${JSON.stringify(source)}, ${JSON.stringify(join(temp, "c.txt"))});`,
+      "steps/copy-out.cjs": `try { require('node:fs').copyFileSync(${JSON.stringify(source)}, ${JSON.stringify(join(outside, "copy.txt"))}); } catch {}`,
+      "steps/rename-in.cjs": `try { require('node:fs').renameSync(${JSON.stringify(source)}, ${JSON.stringify(join(temp, "d.txt"))}); } catch {}`,
+    });
+    const result = await run(files, "warn", temp);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file, diagnostic.detail?.split(/[\\/]/u).pop()])).toEqual([
+      ["AM1104", "steps/copy-out.cjs", "copy.txt"],
+      ["AM1104", "steps/rename-in.cjs", "fixture.txt"],
+    ]);
+    expect(readFileSync(join(temp, "a.txt"), "utf8")).toBe("data");
+  });
+
+  it("reports an unrelated error a file throws after it caught a blocked call (AM1103 and AM1109)", async () => {
+    const files = project({
+      "steps/optional-tool.cjs": [
+        "try { require('node:child_process').spawn('optional-tool'); } catch {}",
+        "throw new Error('LEDGER_URL is not configured');",
+      ].join("\n"),
+    });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([
+      ["AM1103", "warning"],
+      ["AM1109", "error"],
+    ]);
+    expect(result.diagnostics[1]?.detail).toContain("LEDGER_URL is not configured");
+  });
+
+  it("does not add AM1109 when a file wraps the blocked call's error and throws that (cause)", async () => {
+    const files = project({
+      "steps/wraps.cjs": "try { require('node:child_process').spawn('tool'); } catch (error) { throw new Error('could not start the tool', { cause: error }); }",
+    });
+    expect(codes(await run(files))).toEqual(["AM1103"]);
+  });
+});
+
+describe("introspection mode: what Autometa's loader cannot import (AM1110)", () => {
+  const warn = async (content: string): Promise<IntrospectedImport> => run(project({ "steps/file.cjs": content }));
+
+  it("downgrades an import that cannot be resolved by name to a warning: a Vite alias, a tsconfig path, a moduleNameMapper entry", async () => {
+    for (const specifier of ["@/support/world", "~/world", "@app/world"]) {
+      const result = await warn(`require(${JSON.stringify(specifier)});`);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity]), specifier).toEqual([["AM1110", "warning"]]);
+      expect(result.diagnostics[0]?.detail, specifier).toContain(specifier);
+      expect(result.diagnostics[0]?.detail, specifier).toMatch(/alias|tsconfig|moduleNameMapper/u);
+      expect(result.incomplete).toHaveLength(1);
+      expect(result.imported).toEqual([]);
+    }
+  });
+
+  it("downgrades an unresolved import that is nested in a dependency, or in another project file", async () => {
+    const files = project({
+      "src/world.cjs": "require('@/config');",
+      "steps/uses-world.cjs": "require('../src/world.cjs');",
+    });
+    expect(codes(await run([files[1] as string]))).toEqual(["AM1110"]);
+  });
+
+  it("keeps a relative import that does not exist an error: that is a typo, not a limit of the loader", async () => {
+    for (const specifier of ["./missing", "../missing", "./steps/missing.ts"]) {
+      const result = await warn(`require(${JSON.stringify(specifier)});`);
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity]), specifier).toEqual([["AM1109", "error"]]);
+    }
+  });
+
+  it("downgrades a package that refuses to be required (the vitest entry) and an ES module loaded with require", async () => {
+    const vitest = await warn("throw new Error('Vitest cannot be imported in a CommonJS module using require(). Please use \"import\" instead.');");
+    expect(vitest.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM1110"]);
+    expect(vitest.diagnostics[0]?.detail).toContain("Vitest cannot be imported");
+
+    const esm = await warn("const error = new Error('require() of ES Module /x/dep/index.js not supported.'); error.code = 'ERR_REQUIRE_ESM'; throw error;");
+    expect(esm.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM1110"]);
+
+    const exports = await warn("const error = new Error('Package subpath ./x is not defined by \"exports\"'); error.code = 'ERR_PACKAGE_PATH_NOT_EXPORTED'; throw error;");
+    expect(exports.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM1110"]);
+  });
+
+  it("downgrades a use of a global the test runner defines (jest, vi)", async () => {
+    for (const name of ["jest", "vi"]) {
+      const result = await warn(`${name}.fn();`);
+      expect(codes(result), name).toEqual(["AM1110"]);
+    }
+  });
+
+  it("keeps every other failure an error: a thrown error, a syntax error, an undefined variable", async () => {
+    for (const body of ["throw new Error('the ledger is offline');", "const x = ;", "ledgerClient.start();", "null.field;"]) {
+      expect(codes(await warn(body)), body).toEqual(["AM1109"]);
+    }
+  });
+
+  it("keeps going with the next file after one it could not import", async () => {
+    const files = project({
+      "steps/aliased.cjs": "require('@/world');",
+      "steps/fine.cjs": "module.exports = { fine: true };",
+    });
+    const result = await run(files);
+    expect(codes(result)).toEqual(["AM1110"]);
+    expect(result.imported).toEqual([{ fine: true }]);
+    expect(result.incomplete).toEqual([files[0]]);
   });
 });
 

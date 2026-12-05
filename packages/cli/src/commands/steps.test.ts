@@ -314,18 +314,18 @@ describe("introspection mode", () => {
     });
   });
 
-  it("names a module that only the runner resolves, instead of just failing", async () => {
+  it("reports a module that only the runner may resolve as not checked (AM1110), instead of failing", async () => {
     const root = write("introspect-alias", {
       [cartFile]: SHOP_CART(`import "@shop/does-not-exist";\n`),
     });
 
-    await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
-      code: "AM1109",
-      exitCode: 3,
-      diagnostics: expect.arrayContaining([
-        expect.objectContaining({ file: cartFile, detail: expect.stringContaining("not through your runner") }),
-      ]),
-    });
+    const report = await stepsProject({ cwd: root, env: cleanEnv() });
+    expect(report.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "AM1110", file: cartFile, detail: expect.stringContaining("@shop/does-not-exist") }),
+      ])
+    );
+    expect(report.unchecked).toEqual([{ file: cartFile, skipped: 1 }]);
   });
 });
 
