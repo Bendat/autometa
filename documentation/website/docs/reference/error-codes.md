@@ -308,11 +308,11 @@ echo $?   # 3
 
 ### `AM1201` {#am1201}
 
-**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet (see the note below).
+**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet (see the note below); `2` from `autometa list`.
 
 **Meaning.** A group named with `-g` is not declared in `modules.groups`.
 
-**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:104`), through `resolveProject` and `selectNodes`. `autometa run` does not print `AM1201` to `AM1205` yet; they are visible to code that calls the [project API](./project-api.md).
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:104`), through `resolveProject` and `selectNodes`. `autometa run` does not print `AM1201` to `AM1205` yet; [`autometa list`](./cli.md#autometa-list) prints `AM1201` to `AM1203` and exits `2`, and all of them are visible to code that calls the [project API](./project-api.md).
 
 **Message.**
 
@@ -332,7 +332,7 @@ model.diagnostics; // [{ code: "AM1201", severity: "error", ... }]
 
 ### `AM1202` {#am1202}
 
-**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet.
+**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet; `2` from `autometa list`.
 
 **Meaning.** A module named with `-m` matches no declared module (inside the selected groups).
 
@@ -354,7 +354,7 @@ resolveProject(input, { modules: ["orders"] });
 
 ### `AM1203` {#am1203}
 
-**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet.
+**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet; `2` from `autometa list`.
 
 **Meaning.** A module suffix given with `-m` matches more than one declared module.
 

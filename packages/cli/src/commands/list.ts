@@ -1,0 +1,208 @@
+import { relative, resolve as resolvePath } from "node:path";
+
+import type { Command } from "commander";
+import { resolveTagFilterOverride } from "@autometa/config";
+import {
+  AM1204,
+  AM1205,
+  ProjectError,
+  createTagMatcher,
+  describeTagExpressionSource,
+  formatDiagnostic,
+  loadProject,
+  resolveLoadedProject,
+} from "@autometa/project";
+
+import {
+  buildListing,
+  buildMatrix,
+  formatListingText,
+  type Listing,
+  type MatrixGranularity,
+} from "../listing/listing";
+
+export type ListFormat = "text" | "json" | "github-matrix";
+
+export interface ListOptions {
+  readonly cwd?: string;
+  /** `-c`: an explicit config file, relative to `cwd`. */
+  readonly configPath?: string;
+  /** `-e`: the profile. */
+  readonly environment?: string;
+  /** `-g`: limit the listing to these groups. */
+  readonly groups?: readonly string[];
+  /** `-m`: limit the listing to these modules. */
+  readonly modules?: readonly string[];
+  /** `-t`: the tag expression; else `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter`. */
+  readonly tags?: string;
+  /** Include groups. With neither this nor `includeModules`, both are listed. */
+  readonly includeGroups?: boolean;
+  readonly includeModules?: boolean;
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+const nonEmpty = (value: string | undefined): value is string => typeof value === "string" && value.trim().length > 0;
+
+/**
+ * Loads the project the way `autometa run` does and lists its groups and modules. `-g`, `-m` and
+ * the tags narrow the listing with the same rules as a run; an unknown group or module is an error
+ * (AM1201, AM1202, AM1203) and an invalid tag expression is AM1206, both exit code 2.
+ */
+export async function listProject(options: ListOptions = {}): Promise<Listing> {
+  const cwd = resolvePath(options.cwd ?? process.cwd());
+  const env = options.env ?? process.env;
+  const loaded = await loadProject({
+    cwd,
+    ...(nonEmpty(options.configPath) ? { config: options.configPath } : {}),
+    ...(nonEmpty(options.environment) ? { profile: options.environment } : {}),
+    env,
+    definitions: false,
+    fingerprints: false,
+  });
+
+  const explicitTags = nonEmpty(options.tags) ? options.tags.trim() : undefined;
+  const configured = (loaded.resolved as { test?: { tagFilter?: unknown } }).test?.tagFilter;
+  // The precedence `autometa run` uses: --tags, AUTOMETA_TAGS, CUCUMBER_FILTER_TAGS, then the config.
+  const tags =
+    resolveTagFilterOverride(explicitTags, env) ??
+    (typeof configured === "string" && configured.trim().length > 0 ? configured.trim() : undefined);
+  if (tags !== undefined) {
+    // AM1206: a bad expression stops here, naming where it came from.
+    createTagMatcher(tags, describeTagExpressionSource(tags, explicitTags ? { explicit: explicitTags, env } : { env }));
+  }
+
+  const model = resolveLoadedProject(loaded, {
+    ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
+    ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+  });
+
+  const errors = model.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+  if (errors.length > 0) {
+    throw new ProjectError(errors);
+  }
+  for (const warning of model.diagnostics) {
+    // An empty selection is a normal answer for a listing, so AM1204 and AM1205 stay quiet.
+    if (warning.code !== AM1204 && warning.code !== AM1205) {
+      // eslint-disable-next-line no-console -- CLI warning, on stderr so stdout stays parseable
+      console.warn(formatDiagnostic(warning));
+    }
+  }
+
+  // The flags a job must repeat to reproduce this listing. Environment variables are not repeated:
+  // the job has its own.
+  const baseArgs: string[] = [];
+  if (nonEmpty(options.configPath)) {
+    baseArgs.push("-c", relative(cwd, resolvePath(cwd, options.configPath)).split("\\").join("/") || options.configPath);
+  }
+  if (nonEmpty(options.environment)) {
+    baseArgs.push("-e", options.environment.trim());
+  }
+  if (explicitTags !== undefined) {
+    baseArgs.push("-t", explicitTags);
+  }
+
+  const wantsAny = options.includeGroups === true || options.includeModules === true;
+  return buildListing(model, {
+    include: {
+      groups: wantsAny ? options.includeGroups === true : true,
+      modules: wantsAny ? options.includeModules === true : true,
+    },
+    baseArgs,
+  });
+}
+
+function collectRepeatedString(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+const FORMATS: readonly ListFormat[] = ["text", "json", "github-matrix"];
+
+export function registerListCommand(program: Command): Command {
+  return program
+    .command("list")
+    .description("List the groups and modules of the project, as text or JSON for CI job matrices")
+    .option("--groups", "List groups")
+    .option("--modules", "List modules (submodules included)")
+    .option("--json", "Print JSON (schema autometa.list/v1); same as --format json")
+    .option("--format <format>", "text (default), json, or github-matrix (a matrix for GitHub Actions)")
+    .option("--by <granularity>", "With --format github-matrix: one job per group (default) or per top-level module")
+    .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
+    .option("-e, --environment <environment>", "Select config environment")
+    .option("-t, --tags <expression>", "Tag expression; groups and modules with no matching scenario are marked empty and left out of a matrix")
+    .option("-g, --group <group>", "Only list these groups. Repeatable.", collectRepeatedString, [] as string[])
+    .option("-m, --module <module>", "Only list these modules. Repeatable.", collectRepeatedString, [] as string[])
+    .action(
+      async (flags: {
+        groups?: boolean;
+        modules?: boolean;
+        json?: boolean;
+        format?: string;
+        by?: string;
+        config?: string;
+        environment?: string;
+        tags?: string;
+        group?: string[];
+        module?: string[];
+      }) => {
+        try {
+          const format = (flags.format ?? (flags.json ? "json" : "text")) as ListFormat;
+          if (!FORMATS.includes(format)) {
+            throw usageError(`Unknown --format "${flags.format}". Use one of: ${FORMATS.join(", ")}.`);
+          }
+          if (flags.json && flags.format !== undefined && flags.format !== "json") {
+            throw usageError("--json cannot be combined with --format other than json.");
+          }
+          const by = (flags.by ?? "group") as MatrixGranularity;
+          if (by !== "group" && by !== "module") {
+            throw usageError(`Unknown --by "${flags.by}". Use group or module.`);
+          }
+          if (flags.by !== undefined && format !== "github-matrix") {
+            throw usageError("--by only applies to --format github-matrix.");
+          }
+
+          // A matrix is built from one granularity, whatever --groups/--modules said.
+          const matrix = format === "github-matrix";
+          const listing = await listProject({
+            cwd: process.cwd(),
+            ...(flags.config ? { configPath: flags.config } : {}),
+            ...(flags.environment ? { environment: flags.environment } : {}),
+            ...(flags.tags ? { tags: flags.tags } : {}),
+            ...(flags.group && flags.group.length > 0 ? { groups: flags.group } : {}),
+            ...(flags.module && flags.module.length > 0 ? { modules: flags.module } : {}),
+            includeGroups: matrix ? by === "group" : flags.groups === true,
+            includeModules: matrix ? by === "module" : flags.modules === true,
+          });
+
+          if (format === "json") {
+            // eslint-disable-next-line no-console -- the command's output
+            console.log(JSON.stringify(listing, null, 2));
+          } else if (matrix) {
+            // eslint-disable-next-line no-console -- the command's output
+            console.log(JSON.stringify(buildMatrix(listing, by)));
+          } else {
+            process.stdout.write(formatListingText(listing));
+          }
+        } catch (error) {
+          if (ProjectError.isProjectError(error)) {
+            // eslint-disable-next-line no-console -- CLI error reporting
+            console.error(error.message);
+            process.exitCode = error.exitCode;
+            return;
+          }
+          const code = (error as { exitCode?: unknown } | undefined)?.exitCode;
+          if (error instanceof Error && typeof code === "number" && Number.isInteger(code)) {
+            // eslint-disable-next-line no-console -- CLI error reporting
+            console.error(error.message);
+            process.exitCode = code;
+            return;
+          }
+          // eslint-disable-next-line no-console -- CLI error reporting
+          console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+          process.exitCode = 1;
+        }
+      }
+    );
+}
+
+const usageError = (message: string): Error => Object.assign(new Error(message), { exitCode: 2 });
