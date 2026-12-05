@@ -1,0 +1,64 @@
+/**
+ * Layer 1 of introspection mode (project-model 5.2): Autometa's own guard.
+ *
+ * While a project loads in introspection mode, the load sets one flag on `globalThis`, under a
+ * `Symbol.for` key. An Autometa API that needs a running scenario (an env read, a fixture build, a
+ * hook run, a client that connects) calls {@link guardIntrospection} first. The flag lives on
+ * `globalThis` and not in a module, so every copy of this package in the process agrees, and a
+ * package that cannot depend on `@autometa/project` can read it too:
+ *
+ * ```ts
+ * const state = (globalThis as Record<symbol, unknown>)[Symbol.for("autometa.introspection")];
+ * ```
+ *
+ * This file imports nothing, so the runtime entry can export the guard without the detectors.
+ */
+
+/** The `globalThis` key of the introspection state. */
+export const INTROSPECTION_STATE_KEY: symbol = Symbol.for("autometa.introspection");
+
+/** What the loader keeps under {@link INTROSPECTION_STATE_KEY} while it loads. */
+export interface IntrospectionState {
+  /** The guard's violations are recorded here, with the file being imported, before the guard throws. */
+  readonly onGuard: (operation: string, hint: string | undefined, error: IntrospectionGuardError) => void;
+}
+
+/** What {@link guardIntrospection} throws. It carries `code: "AM1108"`; match on that, not on `instanceof`. */
+export class IntrospectionGuardError extends Error {
+  readonly code = "AM1108";
+  readonly operation: string;
+  readonly hint: string | undefined;
+
+  constructor(operation: string, hint?: string) {
+    super(
+      `${operation} needs a running scenario, and Autometa is only loading the project to learn which steps it defines.` +
+        (hint ? ` ${hint}` : " Call it from a fixture factory, a hook or a step.")
+    );
+    this.name = "IntrospectionGuardError";
+    this.operation = operation;
+    this.hint = hint;
+  }
+}
+
+const stateOf = (): IntrospectionState | undefined =>
+  (globalThis as unknown as Record<symbol, IntrospectionState | undefined>)[INTROSPECTION_STATE_KEY];
+
+/** True while a project is loading in introspection mode, in this process. */
+export const isIntrospecting = (): boolean => stateOf() !== undefined;
+
+/**
+ * Throws AM1108 when called during an introspection load, and does nothing otherwise. Call it first
+ * in any API that must not run while Autometa only loads the project.
+ *
+ * @param operation what was about to happen, for the message: `"Reading env"`, `"Building the http fixture"`.
+ * @param hint what to do instead; the default says to move the call into a fixture factory, hook or step.
+ */
+export const guardIntrospection = (operation: string, hint?: string): void => {
+  const state = stateOf();
+  if (!state) {
+    return;
+  }
+  const error = new IntrospectionGuardError(operation, hint);
+  state.onGuard(operation, hint, error);
+  throw error;
+};

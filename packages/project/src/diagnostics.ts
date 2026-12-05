@@ -1,6 +1,7 @@
 import { AutomationError } from "@autometa/errors";
 
 import {
+  INTROSPECTION_CODES,
   AM1002,
   AM1010,
   AM1011,
@@ -16,6 +17,13 @@ export {
   AM1006,
   AM1010,
   AM1011,
+  AM1101,
+  AM1102,
+  AM1103,
+  AM1104,
+  AM1105,
+  AM1108,
+  AM1109,
   AM1201,
   AM1202,
   AM1203,
@@ -30,6 +38,8 @@ export {
   AM2107,
   AM2108,
   AM2109,
+  INTROSPECTION_CODES,
+  INTROSPECTION_RULES,
   formatDiagnostic,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
@@ -46,7 +56,14 @@ export const CONFIG_ERROR_EXIT_CODE = 2;
 export const LOAD_ERROR_EXIT_CODE = 3;
 
 /** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
-const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011]);
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, ...INTROSPECTION_CODES]);
+
+/**
+ * The exit code for a set of error diagnostics: 3 when any is a load error, else 2. Exit 3 outranks
+ * 2, because the load error is usually the cause of the other.
+ */
+export const exitCodeOfDiagnostics = (diagnostics: readonly ProjectDiagnostic[]): number =>
+  diagnostics.some((diagnostic) => LOAD_ERROR_CODES.has(diagnostic.code)) ? LOAD_ERROR_EXIT_CODE : CONFIG_ERROR_EXIT_CODE;
 
 /**
  * Thrown when a project problem stops the command. It carries the error diagnostics and the
@@ -66,9 +83,7 @@ export class ProjectError extends AutomationError {
     super(diagnostics.map(formatDiagnostic).join("\n"), options);
     this.name = "ProjectError";
     this.code = first.code;
-    this.exitCode = diagnostics.some((diagnostic) => LOAD_ERROR_CODES.has(diagnostic.code))
-      ? LOAD_ERROR_EXIT_CODE
-      : CONFIG_ERROR_EXIT_CODE;
+    this.exitCode = exitCodeOfDiagnostics(diagnostics);
     this.diagnostics = diagnostics;
   }
 

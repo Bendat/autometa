@@ -5,6 +5,13 @@ export {
   AM1006,
   AM1010,
   AM1011,
+  AM1101,
+  AM1102,
+  AM1103,
+  AM1104,
+  AM1105,
+  AM1108,
+  AM1109,
   AM1201,
   AM1202,
   AM1203,
@@ -20,6 +27,9 @@ export {
   AM2108,
   AM2109,
   CONFIG_ERROR_EXIT_CODE,
+  INTROSPECTION_CODES,
+  INTROSPECTION_RULES,
+  exitCodeOfDiagnostics,
   LOAD_ERROR_EXIT_CODE,
   ProjectError,
   configLoadFailure,
@@ -41,6 +51,18 @@ export {
   type FindConfigOptions,
   type FoundConfig,
 } from "./find-config";
+export {
+  IntrospectionGuardError,
+  INTROSPECTION_STATE_KEY,
+  guardIntrospection,
+  isIntrospecting,
+} from "./introspect-guard";
+export {
+  importIntrospected,
+  type DetectorStrictness,
+  type IntrospectOptions,
+  type IntrospectedImport,
+} from "./introspect";
 export { CACHE_DIR_ENV_VAR, resolveProjectCacheDir } from "./cache-dir";
 export {
   featureInputFor,
