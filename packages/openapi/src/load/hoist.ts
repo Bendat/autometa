@@ -20,19 +20,38 @@ const sectionAt = (path: readonly string[]): string | undefined => {
     return SECTIONS.includes(path[1] as string) ? path[1] : undefined;
   }
   if (last === undefined) return undefined;
+  // A name the author chose (a header called `schema`) is read by the map it sits in, before it is taken for a keyword.
+  if (before === "headers" && third !== "properties") return "headers";
   if (last === "schema" || SCHEMA_VALUE_KEYS.has(last)) return "schemas";
   if (before !== undefined && (SCHEMA_LIST_KEYS.has(before) || SCHEMA_MAP_KEYS.has(before))) return "schemas";
   if (before === "parameters" && /^\d+$/.test(last) && third !== "properties") return "parameters";
   if (before === "responses" && third !== "properties") return "responses";
-  if (before === "headers") return "headers";
   if (last === "requestBody") return "requestBodies";
   return undefined;
 };
+
+/** Whether `path` is a path item: under `paths`, `webhooks`, `components/pathItems` or a callback. */
+const isPathItemAt = (path: readonly string[]): boolean =>
+  (path.length === 2 && (path[0] === "paths" || path[0] === "webhooks")) ||
+  (path.length === 3 && path[0] === "components" && path[1] === "pathItems") ||
+  path[path.length - 3] === "callbacks";
 
 const eachRef = (value: JsonValue, path: readonly string[], visit: (node: JsonObject, path: readonly string[]) => void): void =>
   eachNode(value, path, (node, at) => {
     if (typeof node.$ref === "string") visit(node, at);
   });
+
+/** Every `$ref` string in `value`, wherever it is written (an Example Object reference counts, so does one in literal data: keeping an entry too many is harmless). */
+const refsIn = (value: JsonValue, out: string[] = []): string[] => {
+  if (Array.isArray(value)) value.forEach((item) => refsIn(item, out));
+  else if (isObject(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "$ref" && typeof child === "string") out.push(child);
+      else refsIn(child, out);
+    }
+  }
+  return out;
+};
 
 /** The `x-ext` ids reachable from the document outside `x-ext` itself, directly or through other entries. */
 const reachableIds = (document: JsonObject): Set<string> => {
@@ -40,15 +59,13 @@ const reachableIds = (document: JsonObject): Set<string> => {
   const reached = new Set<string>();
   const queue: JsonValue[] = [Object.fromEntries(Object.entries(document).filter(([key]) => key !== EXTERNAL))];
   while (queue.length > 0) {
-    const next = queue.pop() as JsonValue;
-    eachRef(next, [], (node) => {
-      const ref = node.$ref as string;
-      if (!ref.startsWith(PREFIX)) return;
+    for (const ref of refsIn(queue.pop() as JsonValue)) {
+      if (!ref.startsWith(PREFIX)) continue;
       const id = ref.slice(PREFIX.length).split("/")[0] as string;
-      if (reached.has(id) || external[id] === undefined) return;
+      if (reached.has(id) || external[id] === undefined) continue;
       reached.add(id);
       queue.push(external[id] as JsonValue);
-    });
+    }
   }
   return reached;
 };
@@ -62,14 +79,21 @@ const reachableIds = (document: JsonObject): Set<string> => {
 export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<string, SourceFile>): Map<string, Segments> => {
   const moved = new Map<string, Segments>();
   const hoisted = new Map<string, string>();
-  const components = (): JsonObject => {
-    if (!isObject(document.components)) document.components = {};
-    return document.components as JsonObject;
+  // A `components` (or a section) that is not an object is left as it is, for the schema check to report.
+  const components = (): JsonObject | undefined => {
+    if (document.components === undefined) document.components = {};
+    return isObject(document.components) ? document.components : undefined;
   };
-  const bucket = (section: string): JsonObject => {
+  /** What `components` holds for a section, without making it. */
+  const peek = (section: string): JsonObject => {
+    const all = isObject(document.components) ? document.components : {};
+    return isObject(all[section]) ? (all[section] as JsonObject) : {};
+  };
+  const bucket = (section: string): JsonObject | undefined => {
     const all = components();
-    if (!isObject(all[section])) all[section] = {};
-    return all[section] as JsonObject;
+    if (all === undefined) return undefined;
+    if (all[section] === undefined) all[section] = {};
+    return isObject(all[section]) ? (all[section] as JsonObject) : undefined;
   };
 
   const nameFor = (section: string, ref: string): string => {
@@ -77,26 +101,29 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
     const tail = segments.length > 2 ? (segments[segments.length - 1] as string) : "";
     const file = fileOfEntry.get(segments[1] as string);
     const preferred = (/^\d+$/.test(tail) ? "" : tail) || (file ? basename(file.path, extname(file.path)) : "") || "Component";
-    const used = bucket(section);
-    let name = preferred;
-    for (let suffix = 2; Object.prototype.hasOwnProperty.call(used, name); suffix += 1) name = `${preferred}${suffix}`;
+    const safe = preferred.replace(/[^A-Za-z0-9._-]/g, "_");
+    const used = peek(section);
+    let name = safe;
+    for (let suffix = 2; Object.prototype.hasOwnProperty.call(used, name); suffix += 1) name = `${safe}${suffix}`;
     return name;
   };
 
   /** The component name for the content at `ref`, giving it one the first time. */
-  const claim = (section: string, ref: string, target: JsonObject): string => {
+  const claim = (section: string, ref: string, target: JsonObject): string | undefined => {
     const known = hoisted.get(`${section}:${ref}`);
     if (known !== undefined) return known;
+    const home = bucket(section);
+    if (home === undefined) return undefined;
     const name = nameFor(section, ref);
-    setOwn(bucket(section), name, target);
+    setOwn(home, name, target);
     hoisted.set(`${section}:${ref}`, name);
-    moved.set(`${section}/${name}`, parsePointer(ref));
+    moved.set(JSON.stringify(["components", section, name]), parsePointer(ref));
     return name;
   };
 
   // A component that is only a reference to another file becomes that file's content, before any other reference claims a name.
   for (const section of SECTIONS) {
-    const entries = isObject(components()[section]) ? (components()[section] as JsonObject) : {};
+    const entries = peek(section);
     for (const [name, node] of Object.entries(entries)) {
       for (let hops = 0; hops < 100 && isObject(node) && Object.keys(node).length === 1 && typeof node.$ref === "string"; hops += 1) {
         const ref = node.$ref;
@@ -109,13 +136,15 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
           break;
         }
         hoisted.set(`${section}:${ref}`, name);
-        if (!moved.has(`${section}/${name}`)) moved.set(`${section}/${name}`, parsePointer(ref));
+        const home = JSON.stringify(["components", section, name]);
+        if (!moved.has(home)) moved.set(home, parsePointer(ref));
         delete node.$ref;
         for (const [key, value] of Object.entries(target)) setOwn(node, key, value);
       }
     }
   }
 
+  const inlined = new Map<string, number>();
   for (let pass = 0; pass < 1000; pass += 1) {
     let changed = false;
     eachNode(document, [], (node) => {
@@ -124,24 +153,34 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
       for (const [key, ref] of Object.entries(mapping)) {
         if (typeof ref !== "string" || !ref.startsWith(PREFIX)) continue;
         const target = getAt(document, parsePointer(ref));
-        if (!isObject(target)) continue;
-        Object.defineProperty(mapping, key, {
-          value: `#/components/schemas/${claim("schemas", ref, target)}`,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
+        const name = isObject(target) ? claim("schemas", ref, target) : undefined;
+        if (name === undefined) continue;
+        Object.defineProperty(mapping, key, { value: `#/components/schemas/${name}`, enumerable: true, writable: true, configurable: true });
         changed = true;
       }
     });
     eachRef(document, [], (node, path) => {
       const ref = node.$ref as string;
       if (!ref.startsWith(PREFIX)) return;
-      const section = sectionAt(path);
-      if (section === undefined) return;
       const target = getAt(document, parsePointer(ref));
       if (!isObject(target)) return;
+      if (isPathItemAt(path)) {
+        // A path item from another file is inlined, so it is validated, upgraded and read where it is used; what the reference sits beside wins.
+        const hops = (inlined.get(path.join("/")) ?? 0) + 1;
+        if (hops > 100) return; // a path item that refers back to itself was reported already
+        inlined.set(path.join("/"), hops);
+        moved.set(JSON.stringify(path), parsePointer(ref));
+        const { $ref: _ref, ...own } = node;
+        delete node.$ref;
+        for (const [key, value] of Object.entries(target)) setOwn(node, key, value);
+        for (const [key, value] of Object.entries(own)) setOwn(node, key, value);
+        changed = true;
+        return;
+      }
+      const section = sectionAt(path);
+      if (section === undefined) return;
       const name = claim(section, ref, target);
+      if (name === undefined) return;
       node.$ref = `#/components/${section}/${name}`;
       changed = true;
     });

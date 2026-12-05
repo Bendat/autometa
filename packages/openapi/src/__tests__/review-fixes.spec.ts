@@ -1,8 +1,10 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { AM4405, AM4406, AM4407, AM4408, SpecError, loadSpec, schemaFor, standaloneSchema } from "../index";
+import { AM4401, AM4405, AM4406, AM4407, AM4408, SpecError, loadSpec, schemaFor, standaloneSchema } from "../index";
 import { cloneJson, canonicalJson, type JsonObject } from "../json";
 import { bundle } from "../load/bundle";
 import { checkAgainstSchema } from "../load/validate";
@@ -389,5 +391,140 @@ components:
     const standalone = standaloneSchema(spec.document, "#/components/schemas/Other") as Loose;
     expect(standalone.$defs.Thing).toMatchObject({ type: "string" });
     expect(JSON.stringify(standalone)).not.toContain('"#thing"');
+  });
+});
+
+describe("references kept in the bundle", () => {
+  const spec = (files: Record<string, string>) => join(write(files), "api.yaml");
+  const OKR = "responses: {'200': {description: ok}}";
+
+  it("upgrades and validates a path item from another file where it is used (4810502155, 4810522018)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:\n  /a:\n    $ref: './item.yaml'\n`,
+      "item.yaml": "get:\n  operationId: a\n  responses:\n    '200':\n      description: ok\n      content:\n        application/json:\n          schema: {type: string, nullable: true}\n",
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    const schema = (loaded.operation("a").responses[0]?.content[0]?.schema?.schema ?? {}) as Loose;
+    expect(schema.type).toEqual(["string", "null"]);
+    // An operation without `responses` in that file is a schema error, found in that file.
+    const broken = write({ "api.yaml": `${MINIMAL}paths:\n  /a:\n    $ref: './item.yaml'\n`, "item.yaml": "get: {operationId: list}\n" });
+    const error = (await loadSpec(join(broken, "api.yaml"), { cwd: broken }).catch((e: unknown) => e)) as SpecError;
+    expect(error.diagnostics.map((d) => `${d.code}:${d.file?.endsWith("item.yaml")}`)).toContain("AM4404:true");
+  });
+
+  it("keeps what the path item reference sits beside (4810595836)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:\n  /a:\n    $ref: './item.yaml'\n    post: {operationId: make, ${OKR}}\n`,
+      "item.yaml": `get: {operationId: list, ${OKR}}\n`,
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    expect(loaded.operations.map((o) => o.id).sort()).toEqual(["list", "make"]);
+  });
+
+  it("keeps an entry that only an Example Object reference reaches (4810502161)", async () => {
+    const file = spec({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    get:
+      operationId: a
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              examples:
+                one: {$ref: './one.yaml'}
+`,
+      "one.yaml": "value: 1\n",
+    });
+    const result = await bundle(file);
+    const ref = ((((result.document.paths as Loose)["/a"].get.responses["200"].content["application/json"].examples as Loose).one as Loose).$ref ?? "") as string;
+    expect(getAt(result.document, parsePointer(ref))).toEqual({ value: 1 });
+  });
+
+  it("makes a component name from a file name that is valid in OpenAPI (4810502166)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {type: array, items: {$ref: './my%20schema.yaml'}}\n`,
+      "my schema.yaml": "type: string\n",
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    expect(Object.keys((loaded.document.components as Loose).schemas)).toEqual(["A", "my_schema"]);
+  });
+
+  it("loads and checks a file that only a discriminator mapping names (4810522023)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    Pet:\n      type: object\n      discriminator:\n        propertyName: kind\n        mapping: {cat: './cat.yaml'}\n`,
+      "cat.yaml": "type: object\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    const mapping = ((((result.document.components as Loose).schemas as Loose).Pet as Loose).discriminator as Loose).mapping as Loose;
+    expect(mapping.cat).toBe("#/components/schemas/cat");
+    expect(((result.document.components as Loose).schemas as Loose).cat).toEqual({ type: "object" });
+    const missing = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    Pet:\n      type: object\n      discriminator:\n        propertyName: kind\n        mapping: {cat: './gone.yaml'}\n`,
+    });
+    const error = (await bundle(join(missing, "api.yaml")).catch((e: unknown) => e)) as SpecError;
+    expect(error.code).toBe(AM4401);
+  });
+
+  it("stops on a file that cannot be read or parsed, also with validate: warn (4810544441)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:\n  /a:\n    $ref: './item.yaml'\n`,
+      "item.yaml": "get: [unclosed\n",
+    });
+    const error = (await loadSpec(join(dir, "api.yaml"), { cwd: dir, validate: "warn" }).catch((e: unknown) => e)) as SpecError;
+    expect(error.code).toBe("AM4402");
+    const gone = write({ "api.yaml": `${MINIMAL}paths:\n  /a:\n    $ref: './nope.yaml'\n` });
+    const second = (await loadSpec(join(gone, "api.yaml"), { cwd: gone, validate: "warn" }).catch((e: unknown) => e)) as SpecError;
+    expect(second.code).toBe(AM4401);
+  });
+
+  it("leaves a components value that is not an object for the schema check (4810544446)", async () => {
+    for (const components of ["null", "[]", "text"]) {
+      const dir = write({ "api.yaml": `${MINIMAL}paths: {}\ncomponents: ${components}\n` });
+      const error = (await loadSpec(join(dir, "api.yaml"), { cwd: dir }).catch((e: unknown) => e)) as SpecError;
+      expect(error.code, components).toBe("AM4404");
+    }
+  });
+
+  it("reads a header called schema as a header (4810595840)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    get:
+      operationId: a
+      responses:
+        '200':
+          description: ok
+          headers:
+            schema: {$ref: './header.yaml'}
+`,
+      "header.yaml": "schema: {type: string}\n",
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    const components = loaded.document.components as Loose;
+    expect(Object.keys(components.headers)).toEqual(["header"]);
+    expect(components.schemas).toBeUndefined();
+  });
+
+  it("never makes a network request for a remote reference (AM4406)", async () => {
+    let requests = 0;
+    const server = createServer((_request, response) => {
+      requests += 1;
+      response.end('{"type":"string"}');
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const url = `http://127.0.0.1:${port}/a.json`;
+      const dir = write({
+        "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: '${url}'}\n    Pet:\n      type: object\n      discriminator:\n        propertyName: k\n        mapping: {x: '${url}'}\n`,
+      });
+      const result = await bundle(join(dir, "api.yaml"));
+      expect(result.diagnostics.map((d) => d.code)).toContain(AM4406);
+      expect(requests).toBe(0);
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
   });
 });

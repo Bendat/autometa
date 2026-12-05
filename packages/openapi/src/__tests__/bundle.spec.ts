@@ -2,19 +2,13 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { AM4401, AM4405, AM4406 } from "../index";
+import { AM4401, AM4405, AM4406, type SpecError } from "../index";
 import { bundle } from "../load/bundle";
 
 import { MINIMAL, useTempFiles } from "./helpers";
 
 const write = useTempFiles();
 
-/** What a reference into `x-ext` points at. */
-const external = (document: Record<string, any>, ref: string): unknown => { // eslint-disable-line @typescript-eslint/no-explicit-any
-  let current: unknown = document;
-  for (const segment of ref.slice(2).split("/")) current = (current as Record<string, unknown>)[segment];
-  return current;
-};
 
 type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -182,13 +176,13 @@ components:
     expect(result.diagnostics[0]?.message).toContain("x.yaml has nothing at #/Missing");
   });
 
-  it("reports a reference to a file that does not exist as AM4401, with the rest of the findings", async () => {
+  it("stops at a reference to a file that does not exist, with AM4401", async () => {
     const dir = write({
-      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: './nope.yaml'}\n    B: {$ref: '#/components/schemas/Gone'}\n`,
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    A: {$ref: './nope.yaml'}\n`,
     });
-    const result = await bundle(join(dir, "api.yaml"));
-    expect(result.diagnostics.map((d) => d.code).sort()).toEqual([AM4401, AM4405]);
-    expect(result.diagnostics.find((d) => d.code === AM4401)?.file).toBe(join(dir, "nope.yaml"));
+    const error = (await bundle(join(dir, "api.yaml")).catch((e: unknown) => e)) as SpecError;
+    expect(error.code).toBe(AM4401);
+    expect(error.diagnostics[0]?.file).toBe(join(dir, "nope.yaml"));
   });
 
   it("reports a reference to the top level of a file that is empty", async () => {
@@ -209,14 +203,15 @@ components:
     expect(components(result.document, "schemas").A).toEqual({ $ref: "https://example.com/a.json" });
   });
 
-  it("keeps a path item from another file as a reference into x-ext, and stops at one that refers to itself", async () => {
+  it("inlines a path item from another file, and stops at one that refers to itself", async () => {
     const dir = write({
       "api.yaml": `${MINIMAL}paths:\n  /a:\n    $ref: './item.yaml'\n  /loop:\n    $ref: './loop.yaml'\n`,
       "item.yaml": "get: {operationId: a, responses: {'200': {description: ok}}}\n",
       "loop.yaml": "$ref: './loop.yaml'\n",
     });
     const result = await bundle(join(dir, "api.yaml"));
-    expect((external(result.document, (result.document.paths as Loose)["/a"].$ref) as Loose).get.operationId).toBe("a");
+    expect(((result.document.paths as Loose)["/a"].get as Loose).operationId).toBe("a");
+    expect(result.locate(["paths", "/a", "get", "operationId"]).file).toBe(join(dir, "item.yaml"));
     expect(result.diagnostics.map((d) => d.code)).toEqual([AM4405]);
     expect(result.diagnostics[0]?.message).toContain("refers back to itself");
   });

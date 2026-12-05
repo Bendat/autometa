@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 
 import type { LoaderPlugin, ReferenceDiagnostic } from "@scalar/json-magic/bundle";
 
@@ -95,32 +95,58 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
 
   // The library is ES-module only; a dynamic import() loads it from the CommonJS build as well, with no require(esm).
   const { bundleWithDiagnostics } = await import("@scalar/json-magic/bundle");
-  const result = await bundleWithDiagnostics(cloneJson(rootData) as Record<string, unknown>, {
-    plugins: [remote, local],
-    origin: root.path.replace(/\\/g, "/"), // the library works in forward-slash paths, as on every platform
-    treeShake: false,
-    urlMap: true,
-    traversal: "document",
-  });
-  const document = result.document as JsonObject;
+  /** Which file each `x-ext` entry holds, for placing findings. */
+  const entriesOf = (document: JsonObject): Map<string, SourceFile> => {
+    const urls = isObject(document[EXTERNAL_URLS]) ? (document[EXTERNAL_URLS] as JsonObject) : {};
+    const byId = new Map<string, SourceFile>();
+    for (const [id, from] of Object.entries(urls)) {
+      if (typeof from !== "string") continue;
+      const file = files.get(resolve(dirname(root.path), decoded(from)));
+      if (file) byId.set(id, file);
+    }
+    return byId;
+  };
 
-  // Which file each `x-ext` entry holds, for placing findings.
-  const urls = isObject(document[EXTERNAL_URLS]) ? (document[EXTERNAL_URLS] as JsonObject) : {};
-  const fileOfEntry = new Map<string, SourceFile>();
-  for (const [id, relative] of Object.entries(urls)) {
-    if (typeof relative !== "string") continue;
-    const path = resolve(dirname(root.path), decoded(relative));
-    const file = files.get(path);
-    if (file) fileOfEntry.set(id, file);
+  // A `discriminator.mapping` value names a file without a `$ref`, so the library does not follow it. Files only a mapping
+  // names are handed to it as extra references under `components.schemas`, and taken out again afterwards.
+  const CARRIER = "__autometa_mapping_";
+  const extra: string[] = [];
+  let result: Awaited<ReturnType<typeof bundleWithDiagnostics>>;
+  let document: JsonObject;
+  let fileOfEntry: Map<string, SourceFile>;
+  for (let round = 0; ; round += 1) {
+    const input = cloneJson(rootData) as Record<string, unknown>;
+    if (extra.length > 0) {
+      const components = isObject(input.components) ? (input.components as Record<string, unknown>) : (input.components = {}) as Record<string, unknown>;
+      const schemas = isObject(components.schemas) ? (components.schemas as Record<string, unknown>) : (components.schemas = {}) as Record<string, unknown>;
+      extra.forEach((file, index) => (schemas[`${CARRIER}${index}`] = { $ref: file }));
+    }
+    result = await bundleWithDiagnostics(input, {
+      plugins: [remote, local],
+      origin: root.path.replace(/\\/g, "/"), // the library works in forward-slash paths, as on every platform
+      treeShake: false,
+      urlMap: true,
+      traversal: "document",
+    });
+    document = result.document as JsonObject;
+    fileOfEntry = entriesOf(document);
+    const wanted = mappingFiles(document, root, fileOfEntry).filter((file) => !extra.includes(file));
+    if (wanted.length === 0 || round >= 5) break;
+    extra.push(...wanted);
   }
+  const bundledSchemas = isObject(document.components) && isObject((document.components as JsonObject).schemas) ? ((document.components as JsonObject).schemas as JsonObject) : {};
+  for (const name of Object.keys(bundledSchemas)) if (name.startsWith(CARRIER)) delete bundledSchemas[name];
   delete document[EXTERNAL_URLS];
   if (isObject(document[EXTERNAL]) && Object.keys(document[EXTERNAL] as JsonObject).length === 0) delete document[EXTERNAL];
 
-  /** `components/<section>/<name>` to the `x-ext` path it was moved from. */
+  /** A moved or inlined path (as `JSON.stringify` of its segments) to the `x-ext` path it came from. */
   let moved: ReadonlyMap<string, Segments> = new Map();
   const locate: Bundle["locate"] = (segments) => {
-    const origin = segments[0] === "components" && segments.length >= 3 ? moved.get(`${segments[1]}/${segments[2]}`) : undefined;
-    if (origin) return locate([...origin, ...segments.slice(3)]);
+    // The longest path that was moved or inlined from another file decides where the rest of it is.
+    for (let length = Math.min(segments.length, 8); length >= 2; length -= 1) {
+      const origin = moved.get(JSON.stringify(segments.slice(0, length)));
+      if (origin) return locate([...origin, ...segments.slice(length)]);
+    }
     const entry = segments[0] === EXTERNAL && segments[1] !== undefined ? fileOfEntry.get(segments[1]) : undefined;
     if (entry) return { file: entry.path, ...entry.locate(segments.slice(2)) };
     return { file: root.path, ...root.locate(segments) };
@@ -165,10 +191,8 @@ const describeProblem = (
   if (problem.kind === "unresolved-document") {
     const target = resolve(dirname(source.path), decoded(file));
     const failure = readFailures.get(target);
-    if (failure) {
-      diagnostics.push(...failure);
-      return;
-    }
+    // A file that cannot be read or parsed stops the load, whatever `validate` says.
+    if (failure && failure.length > 0) throw new SpecError(failure);
     reportAt(AM4405, `Cannot resolve "$ref: ${reference}": ${target} cannot be read.`, source, problem.pointer);
     return;
   }
@@ -218,6 +242,28 @@ const refersBackToItself = (document: JsonObject, ref: string): boolean => {
   }
   return false;
 };
+
+/** The files that `discriminator.mapping` values name and that the bundle does not hold yet, relative to the root file's folder. */
+const mappingFiles = (document: JsonObject, root: SourceFile, fileOfEntry: ReadonlyMap<string, SourceFile>): string[] => {
+  const held = new Set([root.path, ...[...fileOfEntry.values()].map((file) => file.path)]);
+  const wanted = new Set<string>();
+  eachNode(document, [], (node, path) => {
+    const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
+    if (!isObject(mapping)) return;
+    for (const target of Object.values(mapping)) {
+      if (typeof target !== "string" || REMOTE.test(target) || !isFileMapping(target)) continue;
+      const { file } = splitRef(target);
+      if (file === "") continue;
+      const owner = (path[0] === EXTERNAL && path[1] !== undefined ? fileOfEntry.get(path[1]) : undefined) ?? root;
+      const absolute = resolve(dirname(owner.path), decoded(file));
+      if (!held.has(absolute)) wanted.add(relative(dirname(root.path), absolute).split(sep).join("/"));
+    }
+  });
+  return [...wanted];
+};
+
+/** Whether a mapping value is written as a reference to a file or a fragment, rather than being a schema name. */
+const isFileMapping = (value: string): boolean => value.includes("/") || value.includes("#") || /\.(json|ya?ml)$/i.test(value);
 
 const finishReferences = (
   document: JsonObject,
@@ -271,7 +317,7 @@ const finishReferences = (
     if (!isObject(discriminator) || !isObject(discriminator.mapping)) return;
     const mapping = discriminator.mapping;
     for (const [name, target] of Object.entries(mapping)) {
-      if (typeof target !== "string" || !(target.includes("/") || target.includes("#") || /\.(json|ya?ml)$/i.test(target))) continue;
+      if (typeof target !== "string" || !isFileMapping(target)) continue;
       const { file, fragment } = splitRef(target);
       if (REMOTE.test(target)) continue;
       const owner = ownerOf(path);
