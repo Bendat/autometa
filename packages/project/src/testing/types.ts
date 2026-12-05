@@ -69,6 +69,11 @@ export interface ConformanceProject {
     readonly scenarios: readonly ExpectedScenario[];
     /** The labels the handlers must trace, sorted, repeats kept. */
     readonly trace: readonly string[];
+    /**
+     * Compare the trace in the order it was written instead of sorted. Set it only on a project with
+     * one feature, where nothing runs in parallel, so the order is the host's own.
+     */
+    readonly ordered?: boolean;
   };
   /**
    * Hosts known to disagree with `expect`, with the reason. A known failure is shown as such in the

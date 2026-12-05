@@ -1012,7 +1012,9 @@ autometa list [options]
 | `--modules` | List modules, submodules included. With neither `--groups` nor `--modules`, both are listed. |
 | `--json` | Print JSON ([schema `autometa.list/v1`](#the-json-listing)). The same as `--format json`. |
 | `--format <format>` | `text` (default), `json`, or `github-matrix` (see [Job matrices](#job-matrices)). |
-| `--by <granularity>` | With `--format github-matrix`: `group` (default) or `module`. |
+| `--features` | List feature files, each with the scenarios it would run. |
+| `--shards <count>` | Split the feature files into this many [shards](#shards) of about the same number of scenarios. Implies `--features`. |
+| `--by <granularity>` | With `--format github-matrix`: `group` (default), `module`, or `feature` (one job per feature file). With `text` or `json`, only `feature` is accepted, and it means `--features`. |
 | `-c, --config <path>` | The config file, as for `run`. |
 | `-e, --environment <name>` | The profile, as for `run`. |
 | `-t, --tags <expression>` | A tag expression. Without it the listing uses `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`, as a run does. |
@@ -1098,9 +1100,15 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 | `empty` | `true` when `scenarios` is `0`: nothing would run. |
 | `args` | The arguments after `autometa run` that run exactly this group or module. They repeat the `-c`, `-e` and `-t` you gave to `list`, so a job reproduces the listing without rebuilding the command. Environment variables are not repeated: the job has its own. |
 | `command` | `args` as one shell-quoted command, `autometa run ...`. |
+| `features` (the list) | Present with `--features`, `--by feature` or `--shards`. One entry per feature file with something to run, sorted by `path`: `path`, `node` (the group, module or `root` that owns it), `scenarios`, `weight`, `args`, `command`. |
+| `features[].path` | The file as `autometa run` takes it on its command line: relative to the folder you ran `list` in, with forward slashes. |
+| `features[].weight` | What shards balance: the kept scenarios, with an outline counting once per example row. |
+| `shards` | Present with `--shards`. See [Shards](#shards). |
 | `root` | The counts for features outside every group and module. `-g` and `-m` cannot select these, so no matrix includes them. |
 
-`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module.
+`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/countries`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/cities/districts`) still counts towards its group and gets its own job in a `--by module` matrix.
+
+A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix.
 
 ### Job matrices
 
@@ -1125,6 +1133,118 @@ autometa list --format github-matrix --by module
 ```
 
 Anything with no scenarios to run is left out of a matrix. With `AUTOMETA_TAGS=@smoke` (or `-t @smoke`), a group with no `@smoke` scenario produces no job, so CI never starts a job that runs nothing. An empty matrix (`{"include":[]}`) is a problem for GitHub Actions, which rejects it; see the `if:` guard in the example below.
+
+`--by feature` makes one job per feature file. Each job has the `feature` path, its `group` (left out for a feature outside every group), the `scenarios` it runs, and `args`, which are the shared flags followed by the file:
+
+```bash
+autometa list --format github-matrix --by feature
+```
+
+```json
+{"include":[{"name":"features/health.feature","feature":"features/health.feature","scenarios":1,"args":"features/health.feature"},{"name":"groups/billing/invoices/invoice.feature","group":"billing","feature":"groups/billing/invoices/invoice.feature","scenarios":2,"args":"groups/billing/invoices/invoice.feature"},{"name":"groups/orders/cancellations/refund.feature","group":"orders","feature":"groups/orders/cancellations/refund.feature","scenarios":3,"args":"groups/orders/cancellations/refund.feature"},{"name":"groups/orders/place.feature","group":"orders","feature":"groups/orders/place.feature","scenarios":4,"args":"groups/orders/place.feature"}]}
+```
+
+One job per file is only sensible for a small suite (GitHub allows 256 jobs per matrix). For a large one, use shards.
+
+### Shards
+
+`--shards N` splits the feature files into at most `N` jobs of about the same size, so the number of CI jobs is yours to choose and does not depend on how the suite is split into groups:
+
+```bash
+autometa list --format github-matrix --shards 3 -t "not @wip"
+```
+
+```json
+{"include":[{"name":"shard 1/3","shard":1,"shards":3,"features":1,"scenarios":4,"args":"-t 'not @wip' groups/orders/place.feature"},{"name":"shard 2/3","shard":2,"shards":3,"features":1,"scenarios":3,"args":"-t 'not @wip' groups/orders/cancellations/refund.feature"},{"name":"shard 3/3","shard":3,"shards":3,"features":2,"scenarios":3,"args":"-t 'not @wip' features/health.feature groups/billing/invoices/invoice.feature"}]}
+```
+
+- **Balanced by work, not by file.** A feature weighs its kept scenarios, and an outline counts once per example row (only the rows of the Examples blocks the tag expression keeps), so a file with one outline of fifty rows is not mistaken for a light file. The tag expression applies first: a feature with no scenario left is in no shard.
+- **Deterministic.** The files are taken heaviest first (ties by path) and each goes to the lightest shard so far (ties to the lowest number). The same project and flags always give the same shards, whatever order the files are found in. Adding a feature changes only the shards its weight pushes the others past; it is a greedy split, not consistent hashing, so a few files may move.
+- **No empty jobs.** With fewer features than shards you get one shard per feature; `shards` in each entry says how many there really are. With nothing to run the matrix is `{"include":[]}`; guard on it as in the [example below](#github-actions).
+- **The jobs run files, not selections.** `args` ends with the feature paths, so the job is `autometa run <flags> <paths>`. `-g` and `-m` are not repeated: the paths already say what to run, and `run` uses explicit paths as they are. The flags you give to `list` (`-c`, `-e`, `-t`) are repeated. A file name with glob characters (`case[1].feature`) is written escaped in `args` (`case[[]1[]].feature`), because `run` reads every path as a glob (and Jest and Playwright read filters as regular expressions, so for those two `run` expands each argument the way it does everywhere else and passes every file it names as an anchored expression for exactly that file: `case+1.feature`, or `case[+]1.feature` and `case[[]1[]].feature` as written here for `case+1.feature` and `case[1].feature`, each select only themselves, also when you type them by hand; an argument that matches no file passes unchanged; Vitest and the standalone runtime expand globs themselves). Jest, Playwright and Vitest are started with Node from the runner's own entry file (found the way your project resolves the package), with the arguments as an array and no shell, so nothing rewrites a regular expression on the way; only when that file cannot be found does `run` fall back to the `.bin` command, through a shell on Windows; the plain name stays in `path` and `features`. A very large suite means a long argument; Linux allows 128 KB in one argument, which is a few thousand files.
+
+The JSON form has the same data, with the files of each shard:
+
+```bash
+autometa list --json --shards 2
+```
+
+```json
+{
+  "schema": "autometa.list/v1",
+  "profile": "default",
+  "tags": null,
+  "features": [
+    { "path": "features/health.feature", "node": "root", "scenarios": 1, "weight": 1, "args": ["features/health.feature"], "command": "autometa run features/health.feature" }
+  ],
+  "shards": [
+    {
+      "shard": 1,
+      "of": 2,
+      "features": ["features/health.feature", "groups/orders/place.feature"],
+      "scenarios": 5,
+      "weight": 5,
+      "args": ["features/health.feature", "groups/orders/place.feature"],
+      "command": "autometa run features/health.feature groups/orders/place.feature"
+    }
+  ],
+  "root": { "features": 1, "scenarios": 1, "empty": false }
+}
+```
+
+(The `features` array is shortened here.) `--shards` leaves groups and modules out unless you also pass `--groups` or `--modules`.
+
+A sharded workflow differs from the group one only in the plan step and the job name:
+
+```yaml title=".github/workflows/e2e-sharded.yaml"
+name: e2e-sharded
+
+on: [push]
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      any: ${{ steps.matrix.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: matrix
+        env:
+          AUTOMETA_TAGS: "not @wip"
+        run: |
+          matrix="$(pnpm exec autometa list --format github-matrix --shards 4)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "any=$(echo "$matrix" | jq '.include | length > 0')" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: e2e (${{ matrix.name }}, ${{ matrix.scenarios }} scenarios)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec autometa run ${{ matrix.args }}
+        env:
+          AUTOMETA_TAGS: "not @wip"
+```
+
+`--shards 4` gives four jobs however many groups there are. Change the number to trade job start-up cost against wall-clock time.
 
 #### GitHub Actions
 
@@ -1216,7 +1336,7 @@ pnpm exec autometa list --groups --json \
 | Result | Exit code |
 | --- | --- |
 | The listing was printed (even when every count is zero) | `0` |
-| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or a bad usage such as an unknown `--format` | `2` |
+| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1016](./error-codes.md#am1016)) | `2` |
 
 Errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. A selection that matches nothing is not an error for `list`: it prints empty counts.
 
@@ -1227,7 +1347,8 @@ autometa list -g billing
 
 ### Known limitations
 
-- `--by feature` and `--shards N` (balancing features across jobs) are not implemented; the matrix splits by group or module only.
+- Shards balance by scenario count, not by how long a scenario takes. Timing-based balancing needs a timings file from an earlier run and is not part of this command.
+- There is no `autometa run --shard i/N`: the plan step (`list`) decides the split once and the jobs receive their files, so every job agrees on it even if the checkout differs.
 - Only `github-matrix` is available as a matrix format. Other CI systems can build theirs from `--json`.
 - The tag counts use the config's profile and the tag expression, but not step definitions: a scenario whose steps are undefined still counts. Use [`--dry-run`](#dry-run) to find those.
 

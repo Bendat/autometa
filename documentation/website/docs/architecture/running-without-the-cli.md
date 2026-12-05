@@ -165,20 +165,22 @@ The option wins over the variable, so `autometa({ legacy: false })` stays on the
 
 ### How the two are checked against each other
 
-The conformance kit (`@autometa/project/testing`) holds eight small projects: config naming, profiles, step roots, scoped and global groups, hoisted directories and the order of equal-rank steps. A test in `packages/vitest-plugins` writes each to disk and runs a real Vitest process over it four ways: the old transform, the new transform with no manifest, with a static manifest and with a manifest that lists every step. The new modes must report the same scenarios and the same trace of step handlers as the old one.
+The conformance kit (`@autometa/project/testing`) holds ten small projects: config naming, profiles, step roots, scoped and global groups, hoisted directories and the order of equal-rank steps. A test in `packages/vitest-plugins` writes each to disk and runs a real Vitest process over it four ways: the old transform, the new transform with no manifest, with a static manifest and with a manifest that lists every step. The new modes must report the same scenarios and the same trace of step handlers as the old one.
 
 | Case | legacy | no manifest | static manifest | definitions manifest |
 | --- | --- | --- | --- | --- |
 | `resolution/named-config` | pass | pass | pass | pass |
 | `resolution/profile-default` | pass | pass | pass | pass |
 | `resolution/profile-env-var` | pass | pass | pass | pass |
-| `resolution/support-root` | known | known | known | known |
+| `resolution/support-root` | known | pass | pass | pass |
 | `scope/scoped-groups` | pass | pass | pass | pass |
 | `scope/global-groups` | pass | pass | pass | pass |
 | `scope/hoisted-directory` | pass | pass | pass | pass |
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
+| `scope/single-environment` | known | pass | pass | pass |
+| `hooks/order` | known | pass | pass | pass |
 
-`known` is a case Vitest has never handled: step files in the `support` root are not imported by the Vitest adapter. The kit records it as a known failure, so it does not fail CI until a later change fixes it and removes the entry.
+`known` in the legacy column is a case the old transform gets wrong: it never imports `roots.support`, it runs a group's feature in the only environment whatever its node, and it runs hooks in the order the files registered them. The new modes pass all ten.
 
 ## Jest
 
@@ -202,7 +204,7 @@ Behaviour that differs from the earlier transformer:
 - **Scoping applies.** With `stepScoping: "scoped"` a feature loads only the root's step files and its own group's, and runs in its group's steps environment, as the config always said. A step that lives in another group is now an undefined step (`AM2103`) instead of silently available. With `"global"` every file loads but the feature still runs in its group's environment.
 - **A feature's uri is relative to the project root** (the config's folder), not to Jest's `rootDir`. They are the same unless the config sits above `rootDir`. The uri shows in dry-run output and in pickles.
 - **The config is read when the feature loads, not when it is transformed.** A missing config (`AM1001`) or manifest (`AM1011`) fails the suite when Jest runs it; `transformerConfig.configPath` and `AUTOMETA_CONFIG` still pick the file.
-- **Support roots are not loaded**, as before. The kit records `resolution/support-root` as a known failure for Jest, as it does for Vitest.
+- **Support roots load.** The earlier transformer never required `roots.support`; the new one does, between the events and the steps, as every runner now does.
 - **Unplaceable features fail with `AM2108`**, naming the group a `@scope` tag or folder names that the config does not declare.
 
 ### Going back for one release
@@ -228,13 +230,15 @@ A test in `packages/jest-transformer` writes each conformance project to disk an
 | `resolution/named-config` | known | pass | pass | pass |
 | `resolution/profile-default` | pass | pass | pass | pass |
 | `resolution/profile-env-var` | pass | pass | pass | pass |
-| `resolution/support-root` | known | known | known | known |
+| `resolution/support-root` | known | pass | pass | pass |
 | `scope/scoped-groups` | known | pass | pass | pass |
 | `scope/global-groups` | known | pass | pass | pass |
 | `scope/hoisted-directory` | known | pass | pass | pass |
 | `scope/equal-rank-tie` | known | pass | pass | pass |
+| `scope/single-environment` | known | pass | pass | pass |
+| `hooks/order` | known | pass | pass | pass |
 
-`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `known` in the other columns is `support-root`, which neither transformer loads. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
+`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `hooks/order`, `single-environment` and `support-root` are known in the legacy column too: legacy runs hooks in file order, uses the only environment for any group, and never loads support roots. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
 
 ## Playwright
 
@@ -258,7 +262,7 @@ Behaviour that differs from the previous bridge:
 - **Step files load in directory order.** The previous bridge imported `step-definitions.*` files first, then `index.*`, then the rest. The new one imports in the order the roots list them (sorted by path), the same order every runner uses. It matters only when two definitions tie in rank, where the first registered wins.
 - **Files that are not step files are still skipped:** anything under `node_modules` and any file named `*.spec.*` or `*.test.*`, as the previous globs ignored them.
 - **The bridge's debug output is gone.** `AUTOMETA_BRIDGE_DEBUG` used to print the step patterns and plan summary. Call `featureEntry` (or `explain`, both from `@autometa/project`) to see which files a feature loads and which steps it can use.
-- **Support roots are not loaded**, as before. The kit records `resolution/support-root` as a known failure for Playwright, as it does for Vitest and Jest.
+- **Support roots load.** The earlier bridge never imported `roots.support`; the new one does, between the events and the steps, as every runner now does.
 - **Unplaceable features fail with `AM2108`.**
 
 ### Going back for one release
@@ -278,13 +282,15 @@ A test in `packages/playwright-loader` writes each conformance project to disk a
 | `resolution/named-config` | pass | pass | pass | pass |
 | `resolution/profile-default` | pass | pass | pass | pass |
 | `resolution/profile-env-var` | pass | pass | pass | pass |
-| `resolution/support-root` | known | known | known | known |
+| `resolution/support-root` | known | pass | pass | pass |
 | `scope/scoped-groups` | known | pass | pass | pass |
 | `scope/global-groups` | known | pass | pass | pass |
 | `scope/hoisted-directory` | known | pass | pass | pass |
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
+| `scope/single-environment` | known | pass | pass | pass |
+| `hooks/order` | known | pass | pass | pass |
 
-`known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `known` in the other columns is `support-root`, which neither bridge loads. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
+`known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `hooks/order`, `single-environment` and `support-root` are known in the legacy column too, for the same reasons as under Jest. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
 
 ## The standalone runtime
 
@@ -309,7 +315,7 @@ groups/api/login.feature   -> steps/root.steps.ts, groups/api/autometa.steps.ts
 groups/shop/browse.feature -> steps/root.steps.ts, groups/shop/autometa.steps.ts
 ```
 
-The conformance kit's `resolution/support-root` case passes here, and fails under the three adapters, because this runtime has always loaded the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other root besides `features` and `steps`) and still does. `featureEntry` (its `files` and `visibleStepIds`) and `explain`, both from `@autometa/project`, show which files a feature loads and which steps it can use.
+The conformance kit's `resolution/support-root` case passes under every runner. This runtime has always loaded the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other root besides `features` and `steps`) and still does. `featureEntry` (its `files` and `visibleStepIds`) and `explain`, both from `@autometa/project`, show which files a feature loads and which steps it can use.
 
 ### Reading a manifest
 
@@ -340,11 +346,21 @@ The one exception is a `builder.sourcemap` other than `inline`: every step would
 ### What differs from the earlier runtime
 
 - **A step file that no feature can see is not imported.** The earlier runtime bundled and ran every file up front, so a group's step file that throws at import stopped a run in which no feature of that group was selected (`AM1109`). Now it runs only when a feature needs it. A file that fails to compile still stops the run, as before, and the message names the file that threw instead of every file in the bundle.
-- **A group feature runs in the only environment there is.** If a project exports a single steps environment and a feature belongs to a group, the earlier runtime stopped with `No steps environment found for group "backoffice". Available groups: <none>`. The project model uses the one environment, as the adapters do. This is what makes `examples/modules-optional-roots` run. When several environments are loaded and none belongs to the feature's group, the error names the node and the groups that have one:
+- **The node decides, even with one environment.** Under `stepScoping: "scoped"` a group's feature runs in that group's steps environment, and a project that exports a single environment is judged the same way as one that exports many. The environment is the group's when it was made with `baseRunner.group("backoffice")` or when its step files sit in the group's folder; an environment made with `CucumberRunner.builder()...steps()` and registered from a group folder is the root's, and the group's features do not find one. The run stops with this message, and `autometa steps` warns about the cause first ([AM2105](../reference/error-codes.md#am2105)):
 
   ```text
   Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: shop. If you are using per-group environments, ...
   ```
+
+  Fix it by creating the environment with `.group("<name>")`:
+
+  ```ts title="src/groups/backoffice/autometa.steps.ts"
+  const runner = CucumberRunner.builder<BackofficeWorld>().withWorld({ state: {} }).derivable();
+
+  export const stepsEnvironment = runner.group("backoffice").steps();
+  ```
+
+  This is why `examples/modules-optional-roots` registers on its group. Without scoping the single environment still serves every node.
 - **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
 - **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
 - **A feature that cannot be placed** still stops the whole run before any scenario, with `AM2108` and exit code 2. The adapters fail only that feature and run the rest, so the conformance kit lists `scope/hoisted-directory` as a known case for this host.
@@ -373,6 +389,8 @@ A test in `packages/cli` writes each conformance project to disk and runs the bu
 | `scope/scoped-groups` | pass | pass | pass |
 | `scope/global-groups` | pass | pass | pass |
 | `scope/hoisted-directory` | known | known | known |
+| `scope/single-environment` | known | known | known |
 | `scope/equal-rank-tie` | pass | pass | pass |
+| `hooks/order` | known | pass | pass |
 
-`known` is the unplaceable feature described above: the run stops with `AM2108` before any scenario instead of failing one feature, in the earlier code and in the new. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.
+`known` is a feature that cannot run: an unplaceable feature (`scope/hoisted-directory`) or a group with no environment (`scope/single-environment`). The run stops before any scenario instead of failing one feature, in the earlier code and in the new. `hooks/order` is known in the legacy column only: the earlier runtime runs hooks in the order the files registered them, where the project model runs the root's, then the group's, then the module's. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.

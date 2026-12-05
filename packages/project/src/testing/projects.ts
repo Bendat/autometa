@@ -295,6 +295,147 @@ const hoistedDirectory: ConformanceProject = {
   },
 };
 
+const singleEnvironment: ConformanceProject = {
+  name: "scope/single-environment",
+  group: "scope",
+  summary:
+    "A scoped project that exports one steps environment resolves like any other (D-53 item 4): the node decides, so the root's features run in it and a group's feature, whose group has no environment, fails with AM2108 instead of borrowing the only one.",
+  files: {
+    "support/trace.ts": TRACE,
+    "steps/base-runner.ts": BASE_RUNNER,
+    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("the service is up", () => trace("root:service-up"));
+`,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["steps/root.steps.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { api: { root: "groups/api", modules: ["billing"] } },
+    },
+  },
+}`),
+    "features/smoke.feature": feature("Feature: Smoke", [["the only environment serves the root", ["Given the service is up"]]]),
+    "groups/api/login.feature": feature("Feature: Api login", [
+      ["a group without an environment does not borrow the root's", ["Given the service is up"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/smoke.feature": { node: "root", origin: "root" },
+        "groups/api/login.feature": { node: "api", origin: "path" },
+      },
+    },
+    scenarios: [
+      { file: "features/smoke.feature", title: "the only environment serves the root", status: "passed" },
+      // The feature fails while it is collected, so the host reports the file, not a scenario.
+      { file: "groups/api/login.feature", title: "groups/api/login.feature", status: "failed" },
+    ],
+    trace: ["root:service-up"],
+  },
+};
+
+const HOOK_NAMES = ["BeforeFeature", "BeforeScenario", "BeforeStep", "AfterStep", "AfterScenario", "AfterFeature"] as const;
+
+/** One file's hooks, each tracing `<hook>:<node>`; `env` is the steps environment they register on. */
+const hookFile = (importEnv: string, node: string, traceImport: string): string => `${importEnv}
+${traceImport}
+
+${HOOK_NAMES.map((name) => `${name}(() => trace("${name}:${node}"));`).join("\n")}
+`;
+
+const hookOrder: ConformanceProject = {
+  name: "hooks/order",
+  group: "hooks",
+  summary:
+    "Hooks run in registration order, the root's before the group's before the module's (D-53 item 5, extending D-49): the module's hook file loads first and the root's last, and every hook still runs root, group, module, for the feature, scenario and step hooks, before and after.",
+  files: {
+    "support/trace.ts": TRACE,
+    "steps/base-runner.ts": BASE_RUNNER,
+    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+`,
+    "steps/root-hooks.steps.ts": hookFile(
+      `import { stepsEnvironment } from "./root.steps";\nconst { ${HOOK_NAMES.join(", ")} } = stepsEnvironment;`,
+      "root",
+      `import { trace } from "../support/trace";`
+    ),
+    "groups/api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("api").steps();
+`,
+    "groups/api/hooks.steps.ts": hookFile(
+      `import { stepsEnvironment } from "./autometa.steps";\nconst { ${HOOK_NAMES.join(", ")} } = stepsEnvironment;`,
+      "group",
+      `import { trace } from "../../support/trace";`
+    ),
+    "groups/api/billing/steps/billing.steps.ts": `import { stepsEnvironment } from "../../autometa.steps";
+import { trace } from "../../../../support/trace";
+
+const { Given, ${HOOK_NAMES.join(", ")} } = stepsEnvironment;
+
+${HOOK_NAMES.map((name) => `${name}(() => trace("${name}:module"));`).join("\n")}
+Given("an invoice is due", () => trace("step:invoice-due"));
+`,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["groups"],
+      // The module's file is listed first and the root's last: registration order alone would run
+      // the module's hooks before the group's and the root's.
+      steps: [
+        "groups/api/billing/steps/billing.steps.ts",
+        "groups/api/hooks.steps.ts",
+        "groups/api/autometa.steps.ts",
+        "steps/root-hooks.steps.ts",
+        "steps/root.steps.ts",
+      ],
+    },
+    modules: {
+      stepScoping: "scoped",
+      groups: { api: { root: "groups/api", modules: ["billing"] } },
+    },
+  },
+}`),
+    "groups/api/billing/invoice.feature": feature("Feature: Invoices", [["hooks run root, group, module", ["Given an invoice is due"]]]),
+  },
+  expect: {
+    model: { features: { "groups/api/billing/invoice.feature": { node: "api/billing", origin: "path" } } },
+    scenarios: [{ file: "groups/api/billing/invoice.feature", title: "hooks run root, group, module", status: "passed" }],
+    ordered: true,
+    trace: [
+      "BeforeFeature:root",
+      "BeforeFeature:group",
+      "BeforeFeature:module",
+      "BeforeScenario:root",
+      "BeforeScenario:group",
+      "BeforeScenario:module",
+      "BeforeStep:root",
+      "BeforeStep:group",
+      "BeforeStep:module",
+      "step:invoice-due",
+      "AfterStep:root",
+      "AfterStep:group",
+      "AfterStep:module",
+      "AfterScenario:root",
+      "AfterScenario:group",
+      "AfterScenario:module",
+      "AfterFeature:root",
+      "AfterFeature:group",
+      "AfterFeature:module",
+    ],
+  },
+};
+
 const equalRankTie: ConformanceProject = {
   name: "scope/equal-rank-tie",
   group: "scope",
@@ -441,7 +582,7 @@ const supportRoot: ConformanceProject = {
   name: "resolution/support-root",
   group: "resolution",
   summary:
-    "A step file under roots.support is loaded before the scenarios run. The CLI loads it; the Vitest, Jest and Playwright adapters have never loaded support roots, so this is a known difference until the adapters agree.",
+    "A step file under roots.support is loaded before the scenarios run, under every host (D-53 item 6): Vitest, Jest, Playwright and the standalone runtime import the support roots between the events and the steps.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -475,11 +616,6 @@ Given("a step from the support root", () => trace("support:extra"));
     ],
     trace: ["steps:root", "support:extra"],
   },
-  known: {
-    vitest: "the Vitest adapter loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
-    jest: "the Jest transformer loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
-    playwright: "the Playwright loader loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
-  },
 };
 
 /** Every fixture project, in the order the parity table lists them. */
@@ -491,5 +627,7 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   scopedGroups,
   globalGroups,
   hoistedDirectory,
+  singleEnvironment,
   equalRankTie,
+  hookOrder,
 ];
