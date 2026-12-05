@@ -73,7 +73,7 @@ module.exports = {
 const JEST_CONFIG = `module.exports = {
   rootDir: __dirname,
   testEnvironment: "node",
-  testMatch: ["<rootDir>/**/*.feature"],
+  testMatch: ["**/*.feature"],
   moduleFileExtensions: ["ts", "js", "json", "feature"],
   cache: false,
   transform: {

@@ -44,9 +44,14 @@ describe("the transform that asks the project", () => {
   });
 
   it("requires the runtime by absolute path, so it resolves where the project does not list this package's dependencies", () => {
-    const match = /require\((".*runtime\.[a-z]+")\)/u.exec(generate());
-    expect(match).not.toBeNull();
-    expect(JSON.parse(match?.[1] ?? '""')).toMatch(/^(\/|[A-Za-z]:\/)/u);
+    const line = generate()
+      .split("\n")
+      .find((candidate) => candidate.includes("loadFeature } = require("));
+    expect(line).toBeDefined();
+    const start = (line ?? "").indexOf("require(") + "require(".length;
+    const specifier = JSON.parse((line ?? "").slice(start, (line ?? "").lastIndexOf(")"))) as string;
+    expect(specifier).toMatch(/^(\/|[A-Za-z]:\/)/u);
+    expect(specifier).toContain("runtime.");
   });
 
   it("uses the legacy transform for legacy: true or AUTOMETA_JEST_LEGACY, and the option wins", () => {
