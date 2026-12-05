@@ -575,6 +575,8 @@ export function buildHttpFixture(baseUrl: string) {
 
 The HTTP client of `@autometa/http` is the first caller: sending a request during an introspection load throws AM1108, so a step file that calls a service at its top level fails with the file named instead of reaching the service. `autometa steps` and the `run` preflight both load in this mode.
 
+An async call that a file starts and does not await (`void http.poll(...)`) rejects after the import has returned. The loader holds `unhandledRejection` for each import and for the tick after it, attributes what it collects to that file (a guard refusal is the file's AM1108, any other rejection its AM1109), and gives the previous listeners back, so no entry point has to be special-cased.
+
 The guard reads one flag on `globalThis` (`Symbol.for("autometa.introspection")`), so every copy of the package in a process agrees, and a package that cannot depend on `@autometa/project` can read the same flag.
 
 ## The manifest: `writeManifest` and `getProject`

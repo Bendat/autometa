@@ -299,6 +299,21 @@ describe("introspection mode", () => {
     });
   });
 
+  it("refuses an unawaited poll, and any async function that calls the guard, as the file's AM1108", async () => {
+    const root = write("introspect-poll", {
+      [cartFile]: SHOP_CART(
+        `import { HTTP } from "@autometa/http";\nimport { guardIntrospection } from "@autometa/project/runtime";\n` +
+          `void HTTP.create().url("http://127.0.0.1:9").poll({ until: () => true, attempts: 1 });\n` +
+          `async function later() { await Promise.resolve(); guardIntrospection("Reaching the ledger"); }\nvoid later();\n`
+      ),
+    });
+
+    await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
+      exitCode: 3,
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: "AM1108", file: cartFile })]),
+    });
+  });
+
   it("names a module that only the runner resolves, instead of just failing", async () => {
     const root = write("introspect-alias", {
       [cartFile]: SHOP_CART(`import "@shop/does-not-exist";\n`),

@@ -430,15 +430,49 @@ const load = async (
       let failure: unknown;
       let loaded = false;
       let exports: unknown;
+      // Whatever an async call the file made rejects with, unobserved, while it loads or in the tick after
+      // is the file's: `void http.poll()` has no `await` to carry the error into the import. Node would
+      // end the process on it, so this loader takes the event for the length of the import and gives the
+      // other listeners (a test runner's, say) back afterwards.
+      const leakedRejections: unknown[] = [];
+      const onRejection = (reason: unknown): void => {
+        leakedRejections.push(reason);
+      };
+      const previous = process.listeners("unhandledRejection");
+      process.removeAllListeners("unhandledRejection");
+      process.on("unhandledRejection", onRejection);
       try {
-        exports = await importFile(file);
-        loaded = true;
-      } catch (error) {
-        failure = error;
-      }
+        try {
+          exports = await importFile(file);
+          loaded = true;
+        } catch (error) {
+          failure = error;
+        }
 
-      // --- layer 4: what the import left running. Timer and socket handles settle across a tick.
-      await new Promise<void>((done) => setImmediate(done));
+        // --- layer 4: what the import left running. Timer and socket handles settle across a tick, and
+        // so does an unhandled rejection: Node reports it after the microtasks that follow the import.
+        await new Promise<void>((done) => setImmediate(done));
+      } finally {
+        process.removeListener("unhandledRejection", onRejection);
+        for (const listener of previous) {
+          process.on("unhandledRejection", listener);
+        }
+      }
+      for (const reason of leakedRejections) {
+        const code = (reason as { code?: unknown } | null)?.code;
+        const known = typeof code === "string" && INTROSPECTION_RULES[code] !== undefined;
+        // A guard or detector refusal already recorded its finding; add it only when it somehow did not.
+        if (known && findings.some((finding) => finding.code === code)) {
+          continue;
+        }
+        const stack = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
+        findings.push({
+          code: known ? code : AM1109,
+          severity: known && code !== AM1109 && code !== AM1108 ? (options.detectors === "error" ? "error" : "warning") : "error",
+          file,
+          detail: known ? (reason instanceof Error ? reason.message : String(reason)) : `${readableStack(stack, root)}${resolutionHint(stack)}`,
+        });
+      }
       const leaked = tracker.leaked();
       tracker.stop();
       if (leaked.length > 0) {

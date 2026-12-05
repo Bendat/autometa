@@ -11,3 +11,4 @@ feat(cli): `autometa steps` imports step files in introspection mode, and review
 - A step file that fails on a module only the runner resolves (a Vite alias, a runner-mapped path) gets an AM1109 detail saying that Autometa imports step files with jiti, not through the runner.
 - A feature glob that matches no file now selects nothing instead of the whole project (`autometa steps`, the preflight and the manifest).
 - Warnings in the `steps` text report show the definition's file and line (AM2106 and the other plan warnings).
+- The loader (`importIntrospected`) now collects unhandled rejections raised while a file is imported, and in the tick after, as that file's findings (AM1108 for a guard refusal, else AM1109) instead of letting Node end the process, then restores the previous listeners. An unawaited `http.poll()` or any async function that calls the guard is covered.
