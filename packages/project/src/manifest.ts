@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { resolveProjectCacheDir } from "./cache-dir";
 import { AM1011, ProjectError } from "./diagnostics";
-import type { ProjectModel } from "./pure";
+import type { ProjectModel } from "./pure/core";
 
 /** The environment variable that names the manifest a runner should read; `autometa run` sets it. */
 export const MANIFEST_ENV_VAR = "AUTOMETA_MANIFEST";
