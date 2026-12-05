@@ -759,7 +759,7 @@ export function autometa(options: AutometaPluginOptions = {}): Plugin {
             const steps = selectStepsEnvironment(environments, feature);
 
             if (!steps) {
-              throw new Error('Autometa could not find a steps environment for this feature. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.');
+              throw new Error('AM2112: Autometa could not find a steps environment for this feature. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.');
             }
 
             CucumberRunner.setSteps(steps);

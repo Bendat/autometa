@@ -110,6 +110,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2109`](#am2109) | info | `@autometa/project` | emitted |
 | [`AM2110`](#am2110) | error | `@autometa/cli` | emitted |
 | [`AM2111`](#am2111) | error | `@autometa/cli` | emitted |
+| [`AM2112`](#am2112) | error | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
@@ -1061,6 +1062,62 @@ Feature: Broken
 ```
 
 **Fix.** Correct the line the finding names.
+
+### `AM2112` {#am2112}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` under `autometa run --standalone` (the feature fails and the run goes on); a native runner reports its own failure for the feature's file.
+
+**Meaning.** A feature's node has no steps environment. Under `stepScoping: "scoped"` the node decides which environment a feature runs in, so a group's feature needs an environment registered for that group; it does not borrow the root's. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run.
+
+**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message.
+
+**Message.**
+
+```text
+AM2112: Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: none. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.
+```
+
+**Triggered by.** A scoped project with a group, a root environment and no environment for the group:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["steps/root.steps.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { api: { root: "groups/api", modules: ["billing"] } },
+    },
+  },
+});
+```
+
+```ts title="steps/root.steps.ts"
+import { CucumberRunner } from "@autometa/runner";
+
+export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
+export const { Given } = stepsEnvironment;
+
+Given("the service is up", () => {});
+```
+
+```gherkin title="groups/api/login.feature"
+Feature: Api login
+
+  Scenario: Sign in
+    Given the service is up
+```
+
+**Fix.** Register the group's steps on its own environment, `baseRunner.group("<name>").steps()`, in a step file under the group (and make `baseRunner` derivable with `.derivable()` so the group inherits the root's steps and hooks):
+
+```ts title="groups/api/autometa.steps.ts"
+import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("api").steps();
+export const { Given } = stepsEnvironment;
+```
 
 ### `AM2201` {#am2201}
 

@@ -41,6 +41,7 @@ export {
   AM2107,
   AM2108,
   AM2109,
+  AM2112,
   INTROSPECTION_CODES,
   INTROSPECTION_RULES,
   formatDiagnostic,

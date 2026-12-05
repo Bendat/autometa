@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
-import { AM1015, AM2108, ProjectError } from "../diagnostics";
+import { AM1015, AM2108, AM2112, ProjectError } from "../diagnostics";
 import {
   isVisible,
   nodeForFeature,
@@ -88,6 +88,8 @@ export interface FeatureEntry {
  * group exports none). It fails that feature only; a host carries on with the others (D-63).
  */
 export class NoStepsEnvironmentError extends Error {
+  /** `AM2112`. */
+  readonly code = AM2112;
   /** The feature's uri, relative to the project root. */
   readonly uri: string;
   /** The node the feature runs on. */
@@ -102,7 +104,7 @@ export class NoStepsEnvironmentError extends Error {
 }
 
 const noEnvironment = (node: NodeId, groups: readonly string[]): string =>
-  `Autometa could not find a steps environment for this feature (node "${node}"). ` +
+  `${AM2112}: Autometa could not find a steps environment for this feature (node "${node}"). ` +
   `Groups with an environment: ${groups.length > 0 ? groups.join(", ") : "none"}. ` +
   'If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.';
 

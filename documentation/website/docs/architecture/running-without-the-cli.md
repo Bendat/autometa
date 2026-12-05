@@ -423,7 +423,7 @@ The one exception is a `builder.sourcemap` other than `inline`: every step would
   This is why `examples/modules-optional-roots` registers on its group. Without scoping the single environment still serves every node.
 - **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
 - **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
-- **A group's feature with no steps environment fails that feature and the run goes on**, as under Vitest, Jest and Playwright. The earlier runtime stopped the whole run; the console report names the feature as a failed entry titled by its uri, and the exit code is 1.
+- **A group's feature with no steps environment ([AM2112](../reference/error-codes.md#am2112)) fails that feature and the run goes on**, as under Vitest, Jest and Playwright. The earlier runtime stopped the whole run; the console report names the feature as a failed entry titled by its uri, and the exit code is 1.
 - **A feature that cannot be placed** still stops the whole run before any scenario, with `AM2108` and exit code 2. The adapters fail only that feature and run the rest, so the conformance kit lists `scope/hoisted-directory` as a known case for this host.
 - **A project with features and no step files** still runs and reports each step as undefined.
 
