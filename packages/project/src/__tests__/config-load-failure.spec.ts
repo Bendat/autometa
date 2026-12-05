@@ -23,6 +23,11 @@ describe("configLoadFailure", () => {
     expect(configLoadFailure("/x.ts", coded)).toBe(coded);
   });
 
+  it("returns an error that already carries an AM code unchanged, even from another copy of the class", () => {
+    const foreign = Object.assign(new Error("AM1004 error: inner"), { code: "AM1004" });
+    expect(configLoadFailure("/x.ts", foreign)).toBe(foreign);
+  });
+
   it("does not treat a plain error or a string as validation", () => {
     expect(isConfigValidationError(new TypeError("x is not a function"))).toBe(false);
     expect(isConfigValidationError("boom")).toBe(false);
