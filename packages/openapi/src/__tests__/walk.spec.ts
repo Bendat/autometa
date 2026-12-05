@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { JsonObject, JsonValue } from "../json";
-import { rewrite, type Context } from "../load/walk";
+import type { JsonObject } from "../json";
+import { rewrite, walkDocument, type Context } from "../load/walk";
 
 /** Rewrites a document, recording where each `$ref` was seen and in what position. */
 const seen = (document: JsonObject): Array<[string, Context]> => {
@@ -18,7 +18,7 @@ const seen = (document: JsonObject): Array<[string, Context]> => {
 const ref = (name: string): JsonObject => ({ $ref: `#/${name}` });
 
 describe("walking an OpenAPI document by what each object is", () => {
-  it("finds references in every position that can hold one", () => {
+  it("finds references in every position that can hold one", async () => {
     const document: JsonObject = {
       openapi: "3.1.0",
       info: { description: ref("not-here") },
@@ -73,7 +73,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     ]);
   });
 
-  it("finds references inside parameters, headers, media types and responses", () => {
+  it("finds references inside parameters, headers, media types and responses", async () => {
     const document: JsonObject = {
       paths: {
         "/a": {
@@ -112,7 +112,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     ]);
   });
 
-  it("finds references in every place a schema holds a sub-schema", () => {
+  it("finds references in every place a schema holds a sub-schema", async () => {
     const schema: JsonObject = {
       properties: { a: ref("p") },
       patternProperties: { "^x": ref("pp") },
@@ -148,7 +148,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     ]);
   });
 
-  it("leaves a value that is not an object, and a malformed list or map, alone", () => {
+  it("leaves a value that is not an object, and a malformed list or map, alone", async () => {
     const document: JsonObject = {
       paths: "nope",
       components: { schemas: ["not a map"], responses: { R: "not an object" } },
@@ -159,7 +159,7 @@ describe("walking an OpenAPI document by what each object is", () => {
     expect(rewrite({ a: 1 }, "data", [], { ref: () => ({ ref: "#/never" }) })).toEqual({ a: 1 });
   });
 
-  it("rewrites a reference, keeps its siblings, and lets the schema hook see each schema last", () => {
+  it("rewrites a reference, keeps its siblings, and lets the schema hook see each schema last", async () => {
     const visited: string[] = [];
     const out = rewrite(
       { components: { schemas: { A: { $ref: "#/x", description: "d", properties: { b: ref("y") } } } } },
@@ -187,22 +187,112 @@ describe("walking an OpenAPI document by what each object is", () => {
     });
     expect(visited).toEqual(["components/schemas/A/properties/b", "components/schemas/A"]);
   });
+});
 
-  it("inlines a value in place of a reference, keeping the siblings of the reference", () => {
-    const out = rewrite(
-      { paths: { "/a": { $ref: "#/x", summary: "mine", parameters: [ref("p")] } } },
-      "document",
-      [],
-      { ref: (r) => (r === "#/x" ? { inline: { get: { operationId: "a" }, summary: "theirs" } } : undefined) }
-    );
-    expect(out).toEqual({
-      paths: { "/a": { get: { operationId: "a" }, summary: "mine", parameters: [{ $ref: "#/p" }] } },
+describe("the kind the walker assigns to each object", () => {
+  /** A spec with one of every kind of object, and data in every place that looks like structure. */
+  const spec = (version: string): JsonObject => ({
+    openapi: version,
+    info: { title: "t", version: "1" },
+    paths: {
+      "/a": {
+        parameters: [{ name: "p", in: "query", schema: { type: "string" } }],
+        get: {
+          operationId: "a",
+          parameters: [{ name: "q", in: "query", content: { "text/plain": { schema: { type: "string" } } } }],
+          requestBody: { content: { "application/json": { schema: { type: "object" }, encoding: { f: { headers: { h: { schema: { type: "string" } } } } } } } },
+          responses: {
+            "200": {
+              description: "ok",
+              headers: { schema: { schema: { type: "string" } } },
+              links: { items: { operationId: "a", requestBody: { $ref: "#literal" }, parameters: { id: { $ref: "#also" } } } },
+              content: { "application/json": { schema: { type: "object", properties: { callbacks: { type: "object", properties: { x: { type: "string" } } } } }, examples: { one: { value: { $ref: "#data" } } } } },
+            },
+          },
+          callbacks: { schema: { "{$request.body#/url}": { post: { responses: { "200": { description: "ok" } } } } } },
+        },
+        "x-note": { get: { operationId: "data" } },
+      },
+    },
+    webhooks: { hook: { post: { responses: { "200": { description: "ok" } } } } },
+    components: {
+      schemas: {
+        S: { type: "object", $defs: { headers: { type: "array", items: { type: "string" } } }, example: { items: { $ref: "#x" } }, enum: [{ items: {} }] },
+      },
+      parameters: { P: { name: "p", in: "query", schema: { type: "string" } } },
+      responses: { R: { description: "ok", headers: { h: { schema: { type: "string" } } } } },
+      requestBodies: { B: { content: { "application/json": { schema: { type: "string" } } } } },
+      headers: { H: { schema: { type: "string" } } },
+      examples: { E: { value: 1 } },
+      links: { L: { operationId: "a", requestBody: { $ref: "#literal" } } },
+      callbacks: { C: { "{$url}": { post: { responses: { "200": { description: "ok" } } } } } },
+      securitySchemes: { K: { type: "apiKey", name: "k", in: "header" } },
+      pathItems: { PI: { get: { responses: { "200": { description: "ok" } } } } },
+    },
+  });
+
+  /** Pointer and the kind the walker must assign. A missing row below is a gap in the grammar. */
+  const ROWS: ReadonlyArray<[string, Context]> = [
+    ["", "document"],
+    ["paths", "paths"],
+    ["paths//a", "pathItem"],
+    ["paths//a/parameters/0", "parameter"],
+    ["paths//a/parameters/0/schema", "schema"],
+    ["paths//a/get", "operation"],
+    ["paths//a/get/parameters/0", "parameter"],
+    ["paths//a/get/parameters/0/content/text/plain", "mediaType"],
+    ["paths//a/get/requestBody", "requestBody"],
+    ["paths//a/get/requestBody/content/application/json", "mediaType"],
+    ["paths//a/get/requestBody/content/application/json/encoding/f", "encoding"],
+    ["paths//a/get/requestBody/content/application/json/encoding/f/headers/h", "header"],
+    ["paths//a/get/requestBody/content/application/json/encoding/f/headers/h/schema", "schema"],
+    ["paths//a/get/responses/200", "response"],
+    ["paths//a/get/responses/200/headers/schema", "header"],
+    ["paths//a/get/responses/200/headers/schema/schema", "schema"],
+    ["paths//a/get/responses/200/links/items", "link"],
+    ["paths//a/get/responses/200/content/application/json/schema", "schema"],
+    ["paths//a/get/responses/200/content/application/json/schema/properties/callbacks", "schema"],
+    ["paths//a/get/responses/200/content/application/json/schema/properties/callbacks/properties/x", "schema"],
+    ["paths//a/get/responses/200/content/application/json/examples/one", "example"],
+    ["paths//a/get/callbacks/schema", "callback"],
+    ["paths//a/get/callbacks/schema/{$request.body#/url}", "pathItem"],
+    ["paths//a/get/callbacks/schema/{$request.body#/url}/post", "operation"],
+    ["webhooks/hook", "pathItem"],
+    ["components", "components"],
+    ["components/schemas/S", "schema"],
+    ["components/schemas/S/$defs/headers", "schema"],
+    ["components/schemas/S/$defs/headers/items", "schema"],
+    ["components/parameters/P", "parameter"],
+    ["components/responses/R", "response"],
+    ["components/responses/R/headers/h", "header"],
+    ["components/requestBodies/B", "requestBody"],
+    ["components/headers/H", "header"],
+    ["components/examples/E", "example"],
+    ["components/links/L", "link"],
+    ["components/callbacks/C", "callback"],
+    ["components/callbacks/C/{$url}", "pathItem"],
+    ["components/securitySchemes/K", "securityScheme"],
+    ["components/pathItems/PI", "pathItem"],
+  ];
+
+  /** Places that look like structure and are data: nothing there is visited. */
+  const DATA: readonly string[] = [
+    "paths//a/x-note",
+    "paths//a/get/responses/200/links/items/requestBody",
+    "paths//a/get/responses/200/links/items/parameters",
+    "paths//a/get/responses/200/content/application/json/examples/one/value",
+    "components/links/L/requestBody",
+    "components/schemas/S/example",
+    "components/schemas/S/example/items",
+    "components/schemas/S/enum/0",
+  ];
+
+  for (const version of ["3.0.3", "3.1.0"]) {
+    it(`assigns every object of an OpenAPI ${version} document its kind, and leaves data alone`, () => {
+      const seen = new Map<string, Context>();
+      walkDocument(spec(version), "document", [], (_node, context, path) => seen.set(path.join("/"), context));
+      expect(Object.fromEntries(ROWS.map(([pointer]) => [pointer, seen.get(pointer)]))).toEqual(Object.fromEntries(ROWS));
+      expect(DATA.filter((pointer) => seen.has(pointer))).toEqual([]);
     });
-  });
-
-  it("returns an inlined value that is not an object as it is", () => {
-    const inlined: JsonValue = "text";
-    const out = rewrite({ paths: { "/a": { $ref: "#/x" } } }, "document", [], { ref: () => ({ inline: inlined }) });
-    expect(out).toEqual({ paths: { "/a": "text" } });
-  });
+  }
 });

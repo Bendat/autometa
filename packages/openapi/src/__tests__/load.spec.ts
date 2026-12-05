@@ -22,9 +22,9 @@ import {
 
 import { fixture, fixturesDir } from "./helpers";
 
-const problemsOf = (path: string, options: Parameters<typeof loadSpec>[1] = {}): SpecError => {
+const problemsOf = async (path: string, options: Parameters<typeof loadSpec>[1] = {}): Promise<SpecError> => {
   try {
-    loadSpec(path, { cwd: fixturesDir, ...options });
+    await loadSpec(path, { cwd: fixturesDir, ...options });
   } catch (error) {
     if (error instanceof SpecError) return error;
     throw error;
@@ -33,8 +33,8 @@ const problemsOf = (path: string, options: Parameters<typeof loadSpec>[1] = {}):
 };
 
 describe("loadSpec: a valid spec", () => {
-  it("reads a 3.0 spec into the 3.1 model", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"), { cwd: fixturesDir });
+  it("reads a 3.0 spec into the 3.1 model", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"), { cwd: fixturesDir });
     expect(spec.name).toBe("cafe-3.0");
     expect(spec.source).toBe("cafe-3.0.yaml");
     expect(spec.declaredVersion).toBe("3.0.3");
@@ -51,23 +51,23 @@ describe("loadSpec: a valid spec", () => {
     expect(spec.schemas.map((schema) => schema.name)).toContain("MenuCategory");
   });
 
-  it("reads a 3.1 spec as it is", () => {
-    const spec = loadSpec(fixture("cafe-3.1.yaml"), { cwd: fixturesDir });
+  it("reads a 3.1 spec as it is", async () => {
+    const spec = await loadSpec(fixture("cafe-3.1.yaml"), { cwd: fixturesDir });
     expect(spec.declaredVersion).toBe("3.1.0");
     expect(spec.document.openapi).toBe("3.1.0");
-    expect(Object.keys(spec.ids)).toEqual(Object.keys(loadSpec(fixture("cafe-3.0.yaml")).ids));
+    expect(Object.keys(spec.ids)).toEqual(Object.keys((await loadSpec(fixture("cafe-3.0.yaml"))).ids));
   });
 
-  it("gives the same document hash on every load, and a different one when the spec changes", () => {
-    const first = loadSpec(fixture("cafe-3.0.yaml"));
-    const second = loadSpec(fixture("cafe-3.0.yaml"));
+  it("gives the same document hash on every load, and a different one when the spec changes", async () => {
+    const first = await loadSpec(fixture("cafe-3.0.yaml"));
+    const second = await loadSpec(fixture("cafe-3.0.yaml"));
     expect(first.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(second.hash).toBe(first.hash);
-    expect(loadSpec(fixture("cafe-3.1.yaml")).hash).not.toBe(first.hash);
+    expect((await loadSpec(fixture("cafe-3.1.yaml"))).hash).not.toBe(first.hash);
   });
 
-  it("reads parameters in path, query and header, with path-level parameters shared and $ref parameters resolved", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"));
+  it("reads parameters in path, query and header, with path-level parameters shared and $ref parameters resolved", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"));
     const getOrder = spec.operation("getOrder");
     expect(getOrder.parameters.map((p) => `${p.in}:${p.name}${p.required ? "!" : ""}`)).toEqual([
       "path:orderId!",
@@ -81,8 +81,8 @@ describe("loadSpec: a valid spec", () => {
     expect(listMenu.parameters.map((p) => `${p.in}:${p.name}`)).toEqual(["query:category", "query:limit", "header:x-request-id"]);
   });
 
-  it("reads request bodies and responses, with status classes in lower case and $ref responses resolved", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"));
+  it("reads request bodies and responses, with status classes in lower case and $ref responses resolved", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"));
     const createOrder = spec.operation("createOrder");
     expect(createOrder.requestBody?.required).toBe(true);
     expect(createOrder.requestBody?.content[0]?.mediaType).toBe("application/json");
@@ -96,31 +96,31 @@ describe("loadSpec: a valid spec", () => {
     expect(cancelOrder.responses.map((r) => `${r.status}:${r.content.length}`)).toEqual(["204:0", "default:1"]);
   });
 
-  it("points an inline schema at the place it is written", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"));
+  it("points an inline schema at the place it is written", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"));
     const response = spec.operation("getCustomersByCustomerIdOrders").responses[0];
     expect(response?.content[0]?.schema?.pointer).toBe(
       "#/paths/~1customers~1{customerId}~1orders/get/responses/200/content/application~1json/schema"
     );
   });
 
-  it("derives an operationId when there is none, and says so as a warning", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"));
+  it("derives an operationId when there is none, and says so as a warning", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"));
     const derived = spec.operations.find((operation) => operation.derivedId);
     expect(derived?.id).toBe("getCustomersByCustomerIdOrders");
     expect(spec.diagnostics.map((d) => d.code)).toEqual([AM4408]);
     expect(spec.diagnostics[0]?.severity).toBe("warning");
   });
 
-  it("puts the file and line of each operation on it", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"));
+  it("puts the file and line of each operation on it", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"));
     const location = spec.operation("createOrder").location;
     expect(location?.file).toBe(fixture("cafe-3.0.yaml"));
     expect(location?.line).toBe(43);
   });
 
-  it("finds an operation by id, and suggests the nearest ids for a typo", () => {
-    const spec = loadSpec(fixture("cafe-3.0.yaml"));
+  it("finds an operation by id, and suggests the nearest ids for a typo", async () => {
+    const spec = await loadSpec(fixture("cafe-3.0.yaml"));
     expect(spec.operation("createOrder").path).toBe("/orders");
     expect(spec.ids.createOrder).toBe("createOrder");
     try {
@@ -133,24 +133,24 @@ describe("loadSpec: a valid spec", () => {
     }
   });
 
-  it("names the spec as asked", () => {
-    expect(loadSpec(fixture("cafe-3.0.yaml"), { name: "cafe-api" }).name).toBe("cafe-api");
+  it("names the spec as asked", async () => {
+    expect((await loadSpec(fixture("cafe-3.0.yaml"), { name: "cafe-api" })).name).toBe("cafe-api");
   });
 });
 
 describe("loadSpec: a spec split across files", () => {
-  it("bundles the referenced files and keeps circular references as references", () => {
-    const spec = loadSpec(fixture("cafe-split/openapi.yaml"));
+  it("bundles the referenced files and keeps circular references as references", async () => {
+    const spec = await loadSpec(fixture("cafe-split/openapi.yaml"));
     const names = spec.schemas.map((schema) => schema.name);
-    expect(names).toEqual(["Order", "money", "Event", "Detail", "Failure", "category"]);
+    expect([...names].sort()).toEqual(["Detail", "Event", "Failure", "Order", "category", "money"]);
     const category = spec.schemas.find((schema) => schema.name === "category")?.schema as { properties: { children: { items: unknown } } };
     expect(category.properties.children.items).toEqual({ $ref: "#/components/schemas/category" });
     const order = spec.schemas.find((schema) => schema.name === "Order")?.schema as { properties: { history: { items: unknown } } };
     expect(order.properties.history.items).toEqual({ $ref: "#/components/schemas/Event" });
   });
 
-  it("inlines a path item that is a reference, and finds its operations", () => {
-    const spec = loadSpec(fixture("cafe-split/openapi.yaml"));
+  it("inlines a path item that is a reference, and finds its operations", async () => {
+    const spec = await loadSpec(fixture("cafe-split/openapi.yaml"));
     expect(spec.operations.map((operation) => operation.id)).toEqual(["listOrders", "listMenu"]);
     expect(spec.operation("listOrders").location?.file).toBe(fixture("cafe-split/paths/orders.yaml"));
     expect(spec.operation("listMenu").location?.file).toBe(fixture("cafe-split/openapi.yaml"));
@@ -158,22 +158,22 @@ describe("loadSpec: a spec split across files", () => {
     expect(spec.operation("listOrders").responses[1]?.content[0]?.schema?.pointer).toBe("#/components/schemas/Failure");
   });
 
-  it("hoists referenced parameters and responses into their components sections", () => {
-    const spec = loadSpec(fixture("cafe-split/openapi.yaml"));
+  it("hoists referenced parameters and responses into their components sections", async () => {
+    const spec = await loadSpec(fixture("cafe-split/openapi.yaml"));
     const components = spec.document.components as Record<string, Record<string, unknown>>;
     expect(Object.keys(components.parameters ?? {})).toEqual(["RequestId"]);
     expect(Object.keys(components.responses ?? {})).toEqual(["Failure"]);
     expect(spec.operation("listMenu").parameters[0]?.name).toBe("x-request-id");
   });
 
-  it("hashes the bundled content, not the file layout", () => {
-    expect(loadSpec(fixture("cafe-split/openapi.yaml")).hash).toMatch(/^sha256:/);
+  it("hashes the bundled content, not the file layout", async () => {
+    expect((await loadSpec(fixture("cafe-split/openapi.yaml"))).hash).toMatch(/^sha256:/);
   });
 });
 
 describe("loadSpec: a spec that is not valid", () => {
-  it("reports every problem at once, with file and line, in the order they appear in the file", () => {
-    const error = problemsOf(fixture("invalid/broken.yaml"));
+  it("reports every problem at once, with file and line, in the order they appear in the file", async () => {
+    const error = await problemsOf(fixture("invalid/broken.yaml"));
     expect(error.exitCode).toBe(2);
     expect(error.diagnostics.map((d) => `${d.code}@${d.line}`)).toEqual([
       `${AM4404}@2`,
@@ -196,19 +196,19 @@ describe("loadSpec: a spec that is not valid", () => {
     );
   });
 
-  it("says Swagger 2.0 and OpenAPI 3.2 are not read yet, and where the version is", () => {
-    const swagger = problemsOf(fixture("invalid/swagger-2.yaml"));
+  it("says Swagger 2.0 and OpenAPI 3.2 are not read yet, and where the version is", async () => {
+    const swagger = await problemsOf(fixture("invalid/swagger-2.yaml"));
     expect(swagger.code).toBe(AM4403);
     expect(swagger.message).toContain("Swagger 2.0 document");
     expect(swagger.diagnostics[0]?.line).toBe(1);
 
-    const future = problemsOf(fixture("invalid/openapi-3.2.yaml"));
+    const future = await problemsOf(fixture("invalid/openapi-3.2.yaml"));
     expect(future.code).toBe(AM4403);
     expect(future.message).toContain('OpenAPI version "3.2.0" is not supported');
   });
 
-  it("reports a file that is not YAML, with the line", () => {
-    const error = problemsOf(fixture("invalid/not-yaml.yaml"));
+  it("reports a file that is not YAML, with the line", async () => {
+    const error = await problemsOf(fixture("invalid/not-yaml.yaml"));
     expect(error.code).toBe(AM4402);
     expect(error.diagnostics[0]?.line).toBe(3);
     expect(error.message).toBe(
@@ -216,25 +216,25 @@ describe("loadSpec: a spec that is not valid", () => {
     );
   });
 
-  it("reports a file that is missing", () => {
-    const error = problemsOf(fixture("invalid/nope.yaml"));
+  it("reports a file that is missing", async () => {
+    const error = await problemsOf(fixture("invalid/nope.yaml"));
     expect(error.code).toBe(AM4401);
     expect(error.message).toBe("AM4401 invalid/nope.yaml Cannot read the OpenAPI spec (ENOENT).");
   });
 
-  it("loads a spec with problems as warnings when validate is warn", () => {
-    const spec = loadSpec(fixture("invalid/tolerable.yaml"), { cwd: fixturesDir, validate: "warn" });
+  it("loads a spec with problems as warnings when validate is warn", async () => {
+    const spec = await loadSpec(fixture("invalid/tolerable.yaml"), { cwd: fixturesDir, validate: "warn" });
     expect(spec.operations.map((operation) => operation.id)).toEqual(["listOrders"]);
     expect(spec.diagnostics.map((d: SpecDiagnostic) => `${d.severity} ${d.code}`)).toEqual([`warning ${AM4404}`]);
   });
 
-  it("still stops on an unreadable file when validate is warn", () => {
-    expect(problemsOf(fixture("invalid/nope.yaml"), { validate: "warn" }).code).toBe(AM4401);
+  it("still stops on an unreadable file when validate is warn", async () => {
+    expect((await problemsOf(fixture("invalid/nope.yaml"), { validate: "warn" })).code).toBe(AM4401);
   });
 });
 
 describe("loadSpec: JSON files and other layouts", () => {
-  it("reads a JSON spec, and a $ref to a file that is missing is AM4405 with the referring line", () => {
+  it("reads a JSON spec, and a $ref to a file that is missing is AM4405 with the referring line", async () => {
     const dir = mkdtempSync(join(tmpdir(), "openapi-spec-"));
     try {
       const path = join(dir, "api.json");
@@ -259,7 +259,7 @@ describe("loadSpec: JSON files and other layouts", () => {
       );
       let caught: unknown;
       try {
-        loadSpec(path, { cwd: dir });
+        await loadSpec(path, { cwd: dir });
       } catch (error) {
         caught = error;
       }

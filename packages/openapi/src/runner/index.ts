@@ -121,7 +121,7 @@ const selectSpecs = (options: GenerateRunOptions): string[] => {
  * `check` only compares it with what is on disk. A spec that cannot be loaded, an unknown name
  * or no specs at all throws a `SpecError`; drift is a result with exit code 1, not an error.
  */
-export const runGenerateOpenapi = (options: GenerateRunOptions): GenerateRunResult => {
+export const runGenerateOpenapi = async (options: GenerateRunOptions): Promise<GenerateRunResult> => {
   const root = resolve(options.root);
   const reports: GeneratedSpecReport[] = [];
   const warnings: SpecDiagnostic[] = [];
@@ -131,7 +131,7 @@ export const runGenerateOpenapi = (options: GenerateRunOptions): GenerateRunResu
   const pending: { name: string; config: RunnerSpecConfig; files: GeneratedFile[]; outDir: string; dir: string }[] = [];
   for (const name of selectSpecs(options)) {
     const config = options.specs[name] as RunnerSpecConfig;
-    const spec = loadSpec(config.source, { name, cwd: root, ...(config.validate ? { validate: config.validate } : {}) });
+    const spec = await loadSpec(config.source, { name, cwd: root, ...(config.validate ? { validate: config.validate } : {}) });
     warnings.push(...spec.diagnostics);
     const files = generateOpenapi(spec, { root });
     const outDir = resolve(root, GENERATED_ROOT, name);

@@ -2,13 +2,12 @@ import type { ErrorObject, ValidateFunction } from "ajv";
 import Ajv2020 from "ajv/dist/2020.js";
 import Ajv04 from "ajv-draft-04";
 import addFormats from "ajv-formats";
+import { openapi as schemas } from "@readme/openapi-schemas";
 
 import { AM4403, type SpecDiagnostic } from "../errors";
 import type { JsonObject } from "../json";
 import { parsePointer, type Segments } from "../pointer";
 
-import oas30 from "./schemas/oas-3.0.json";
-import oas31 from "./schemas/oas-3.1.json";
 
 /** The OpenAPI versions Autometa reads. Swagger 2.0 and OpenAPI 3.2 are not read yet. */
 export type SpecFamily = "3.0" | "3.1";
@@ -76,7 +75,7 @@ const validatorFor = (family: SpecFamily): ValidateFunction => {
   const Ajv = unwrap<AjvConstructor>(family === "3.0" ? Ajv04 : Ajv2020);
   const ajv = new Ajv({ strict: false, allErrors: true, logger: false });
   unwrap<(instance: unknown) => unknown>(addFormats)(ajv);
-  const validate = ajv.compile(family === "3.0" ? (oas30 as object) : staticMeta(oas31));
+  const validate = ajv.compile(family === "3.0" ? (schemas.v3 as object) : staticMeta(schemas.v31));
   validators[family] = validate;
   return validate;
 };

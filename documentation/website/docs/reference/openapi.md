@@ -21,10 +21,10 @@ pnpm add -D @autometa/openapi
 ```ts
 import { loadSpec } from "@autometa/openapi";
 
-const spec = loadSpec("specs/cafe.yaml", { name: "cafe-api", validate: "error" });
+const spec = await loadSpec("specs/cafe.yaml", { name: "cafe-api", validate: "error" });
 ```
 
-Reads `source` and every local file it refers to, and returns a [spec handle](#the-spec-handle). It throws a `SpecError` when the spec cannot be used: see [When loading fails](#when-loading-fails).
+Reads `source` and every local file it refers to, and returns a promise of a [spec handle](#the-spec-handle). It throws a `SpecError` when the spec cannot be used: see [When loading fails](#when-loading-fails).
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -32,12 +32,12 @@ Reads `source` and every local file it refers to, and returns a [spec handle](#t
 | `cwd` | `process.cwd()` | The folder a relative `source` is read from, and the folder paths in messages and `spec.source` are shown relative to. |
 | `validate` | `"error"` | `"warn"` keeps schema, reference and quality findings (`AM4404` to `AM4409`) as warnings in `spec.diagnostics` and loads the spec anyway. For specs your team does not own. A file that cannot be read or parsed, and a version that is not supported, still stop the load. |
 
-`loadSpec` reads files with Node's file system and is synchronous: a spec is read once, at plan time, before any scenario runs.
+`loadSpec` reads files with Node's file system and returns a promise, because the reference bundler is asynchronous. A spec is read once, at plan time, before any scenario runs.
 
 ### What loading does
 
 1. **Reads** the file. JSON is read as YAML, which accepts it. A syntax error is `AM4402` with the line.
-2. **Bundles** the files it refers to into one document. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference is inlined. A mapping value in `discriminator.mapping` that is a reference (`./types.json#/Cat`) moves with the `oneOf` entries it names. A `$anchor` reference (`#thing`) is found by its anchor, in this file or the referenced one. `x-*` entries of `paths` are data: a `$ref` inside one is never followed. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are not followed (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
+2. **Bundles** the files it refers to into one document, with [`@scalar/json-magic`](https://github.com/scalar/scalar/tree/main/packages/json-magic), a maintained reference bundler that Autometa wraps. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied once and moved into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`, and a name already taken gets a number). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference to another file is inlined, with what sits beside the `$ref` taking precedence, so it is checked and upgraded like any other; `location` still names the file and line. What a reference is comes from where it sits in the OpenAPI grammar (a header called `schema` is a header, a schema called `callbacks` is a schema), so a reference to another file goes to the right `components` section (`schemas`, `parameters`, `responses`, `requestBodies`, `headers`, `examples`, `links`, `callbacks` or `securitySchemes`) wherever it is written, including inside `examples` maps. Literal values (a Link Object's `requestBody`, example values, `enum`, `x-*`) are never read as references. A mapping value in `discriminator.mapping` that is a reference (`./types.json#/Cat`) moves with the `oneOf` entries it names; a file only a mapping names is read too, and a file that cannot be read stops the load (`AM4401`, `AM4402`), also with `validate: "warn"`. A component name is made from the reference and keeps only letters, digits, `.`, `_` and `-`. A `$anchor` reference (`#thing`) is found by its anchor in the file it is written in (two files may each declare `thing`), in a schema position only. A `discriminator.mapping` value may name an anchor in another file (`./cat.yaml#cat`); a `$ref` to an anchor in another file is not supported (`AM4405`, with the way out). `x-*` entries, examples, defaults and enum values are data: a `$ref` inside one is never followed. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are never fetched (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
 3. **Checks** the document against the OpenAPI Initiative's JSON Schema for its version, and checks references, `operationId`s and path parameters. Every problem is collected, with its file and line.
 4. **Upgrades** the document to OpenAPI 3.1 ([the rules](#how-30-becomes-31)). A 3.1 document is copied unchanged.
 5. **Reads the model**: operations, parameters, request bodies, responses and component schemas.
@@ -119,7 +119,7 @@ const spec = createSpec({ name: "cafe", source: "specs/cafe.yaml", hash: "sha256
 ```ts
 import { loadSpec, schemaFor } from "@autometa/openapi";
 
-const spec = loadSpec("specs/cafe.yaml");
+const spec = await loadSpec("specs/cafe.yaml");
 const order = schemaFor(spec, "#/components/schemas/Order");
 
 const result = order["~standard"].validate(value);
@@ -141,7 +141,7 @@ if (result.issues) {
 import { loadSpec } from "@autometa/openapi";
 import { checkGenerated, generateOpenapi, writeGenerated } from "@autometa/openapi/generate";
 
-const files = generateOpenapi(loadSpec("specs/cafe.yaml"));  // [{ path, content }], nothing written yet
+const files = generateOpenapi(await loadSpec("specs/cafe.yaml"));  // [{ path, content }], nothing written yet
 writeGenerated(files, "src/generated/openapi/cafe");         // { written, unchanged, removed }
 checkGenerated(files, "src/generated/openapi/cafe");         // { missing, changed, stale, clean }
 ```
@@ -200,7 +200,7 @@ Descriptions become comments, and `deprecated: true` becomes `@deprecated`. `rea
 ```ts
 import { formatRunDiagnostics, runGenerateOpenapi } from "@autometa/openapi/runner";
 
-const result = runGenerateOpenapi({
+const result = await runGenerateOpenapi({
   root: process.cwd(),
   specs: { cafe: { source: "specs/cafe.yaml" } },
   check: true, // omit to write the files
@@ -226,7 +226,7 @@ The result has `exitCode`, `reports` (one per spec: `name`, `source`, `dir`, `wr
 
 ```ts
 try {
-  loadSpec("specs/cafe.yaml");
+  await loadSpec("specs/cafe.yaml");
 } catch (error) {
   if (error instanceof SpecError) {
     error.exitCode;     // 2: a plan-time error
