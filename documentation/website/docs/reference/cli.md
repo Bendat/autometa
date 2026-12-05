@@ -511,7 +511,7 @@ env:
 
 #### `AUTOMETA_MANIFEST` and the `*_LEGACY` variables
 
-`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. `autometa run` sets it for the Vitest, Jest or Playwright process it starts, after writing a static manifest (see [The project manifest](#the-project-manifest)); a value you set yourself is left alone and passed on. The Vitest plugin, the Jest transformer and the Playwright loader honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
+`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. `autometa run` sets it for the Vitest, Jest or Playwright process it starts, after writing a manifest (see [The project manifest](#the-project-manifest)); a value you set yourself is left alone and passed on. The Vitest plugin, the Jest transformer and the Playwright loader honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files (one changed, added or deleted) stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
 `AUTOMETA_VITEST_LEGACY=1` makes the Vitest plugin use the transform it shipped before the manifest. It exists for one minor release; the `legacy` option of `autometa()` does the same and wins over the variable. `AUTOMETA_JEST_LEGACY=1` does the same for the Jest transformer, and the transformer's `legacy` option wins over it (see [Jest](../architecture/running-without-the-cli.md#jest)). `AUTOMETA_PLAYWRIGHT_LEGACY=1` does the same for the Playwright loader, which has no options to carry the choice (see [Playwright](../architecture/running-without-the-cli.md#playwright)). `AUTOMETA_STANDALONE_LEGACY=1` makes the CLI's built-in runtime (`--standalone`, or no native runner found) use the step-file discovery and scoping code it had before it moved onto the project model (see [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime)); it also lasts one minor release, and `0`, `false` or an empty value leave the new path on. The standalone runtime reads `AUTOMETA_MANIFEST` too, but does not check a manifest that lists step definitions.
 
@@ -870,7 +870,7 @@ The report goes to standard error, so what a run writes to standard output is un
 - `--no-preflight` or `AUTOMETA_PREFLIGHT=0` skips it. The opt-out is for one minor release.
 - `--verbose` prints a line for a project with nothing to report, and the time taken when it prints findings.
 
-The step files are imported in the CLI process, which Vitest, Jest and Playwright runs did not do before. The measured cost, the loading contract and examples to run are in the [preflight guide](../getting-started/preflight.md). The static project manifest `autometa run` writes is unchanged; the preflight has the step definitions in hand, so a manifest that lists them costs nothing more to write, which is a choice still open.
+The step files are imported in the CLI process, which Vitest, Jest and Playwright runs did not do before. The measured cost, the loading contract and examples to run are in the [preflight guide](../getting-started/preflight.md). The preflight's model is the manifest `autometa run` writes: a manifest that lists every step and hook definition, written without importing a step file a second time (see [The project manifest](#the-project-manifest)). Under `--no-preflight` and `--dry-run` the manifest is static.
 
 ### Exit codes
 
@@ -941,20 +941,20 @@ Modes:
 
 ### The project manifest
 
-Before `autometa run` starts Vitest, Jest or Playwright it loads the project once and writes a **static manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<project key>/<rev>.json` (the project key is a hash of the project root, so checkouts that share a cache folder never share a manifest), then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
+Before `autometa run` starts Vitest, Jest or Playwright it writes the project as a **manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<project key>/<rev>.json` (the project key is a hash of the project root, so checkouts that share a cache folder never share a manifest), then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
 
 ```bash
 pnpm exec autometa run --verbose -e staging --tags "@smoke"
 # [autometa] Detected runner: vitest
-# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
+# [autometa] Wrote project manifest with definitions: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 # [autometa] Running: vitest run
 ```
 
 - **Your own `AUTOMETA_MANIFEST` wins.** If the variable is already set, the CLI writes nothing and the runner reads your file (with `--verbose`: `Using the manifest named by AUTOMETA_MANIFEST`). A missing file stops every worker with [AM1011](./error-codes.md#am1011).
 - **Not written** for `--standalone` or when no native runner is found (the built-in runtime loads the project itself, in the same process, through the same functions; it reads a manifest you name with `AUTOMETA_MANIFEST`), and not in `--watch` mode, where each worker resolves the project itself so it sees step files that are added or removed.
-- **Static only.** Nothing is imported to write it, so it lists no step definitions and cannot go stale. See [Running without the CLI](../architecture/running-without-the-cli.md#the-manifest) for what it holds and how to read it with `getProject`.
+- **With definitions when the preflight ran, static when it did not.** The [preflight](#the-preflight) has already imported every step file, so its model is written as the manifest and lists the step and hook definitions (`definitions: true`); the CLI imports nothing a second time. `--no-preflight`, `AUTOMETA_PREFLIGHT=0`, `--dry-run`, a preflight that could not finish, and a project with a file the preflight could not load whole (a detector stopped it) get a static manifest, which lists none and is not checked. A worker checks a definitions manifest against what it registers and against the step roots' globs, which the manifest records: a step file added, changed or deleted after it was written is [AM1010](./error-codes.md#am1010). See [Running without the CLI](../architecture/running-without-the-cli.md#a-definitions-manifest-and-a-static-one).
 - **If it cannot be written**, for example because the cache folder is read-only, the CLI prints [AM1013](./error-codes.md#am1013) as a warning and the runner resolves the project itself. The run is not stopped.
-- **Clearing.** Manifests are not deleted when a newer one is written. Delete the `manifests/` folder in the cache folder whenever you like.
+- **Pruning.** Writing a manifest keeps the project's newest ten (by modification time) and deletes the rest; other projects' manifests are not touched. Delete the `manifests/` folder in the cache folder whenever you like.
 
 ### Cache directory configuration
 

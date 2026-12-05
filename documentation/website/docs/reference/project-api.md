@@ -594,9 +594,18 @@ console.log(path);
 // node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
 ```
 
+`writeManifest` also **prunes**: after it writes, the project's folder keeps only its newest `keep` manifests (default `MANIFESTS_KEPT`, ten, by modification time), the one just written always among them, and deletes the rest. Other projects' folders, and files that are not `<rev>.json`, are left alone; a manifest that cannot be deleted stays, and never fails the write.
+
+```ts
+import { MANIFESTS_KEPT, writeManifest } from "@autometa/project";
+
+writeManifest(model);                // keeps the newest MANIFESTS_KEPT (10)
+writeManifest(model, { keep: 3 });   // keeps the newest three; a keep below 1 is read as 1
+```
+
 The middle folder is `projectCacheKey(root)`, a hash of the project root. The `rev` leaves the root out, so two checkouts with identical files have one `rev`; the folder keeps them from sharing a manifest (which records the absolute root) when they share a cache folder.
 
-`autometa run` writes a **static** manifest: it calls `loadProject` with `definitions: false` and `features: false`, `profile` and `tags` from its own flags, and a selection built from `-g`, `-m`, the tag expression and the paths on the command line. It never overwrites an `AUTOMETA_MANIFEST` you set. See [The project manifest](./cli.md#the-project-manifest) and [Running without the CLI](../architecture/running-without-the-cli.md#the-manifest).
+`autometa run` writes a **definitions** manifest when its preflight ran, and a **static** one when it did not (`--no-preflight`, `--dry-run`). The definitions manifest is the model the preflight resolved from `loadProject` with `definitions: true` and `mode: "introspect"`: the step files are imported once, by the preflight, and never again to write it. The static one calls `loadProject` with `definitions: false` and `features: false`. Both take `profile` and `tags` from the run's flags, and a selection built from `-g`, `-m`, the tag expression and the paths on the command line. It never overwrites an `AUTOMETA_MANIFEST` you set. See [The project manifest](./cli.md#the-project-manifest) and [Running without the CLI](../architecture/running-without-the-cli.md#the-manifest).
 
 ```ts
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
@@ -701,6 +710,32 @@ console.log(entry.node, entry.visibleStepIds);
 ## Checking a manifest: `bind`
 
 `bind(model, liveSteps, options)` compares the steps a worker registered with the manifest. When the manifest lists steps (it was written with `definitions: true`), and a file the worker imported registers different ones, `bind` throws [AM1010](./error-codes.md#am1010) naming those files. A manifest written without definitions lists no steps, so `bind` has nothing to compare and accepts everything: workers then compute visibility from the live definitions with `visibleSteps`.
+
+A definitions manifest also records the step roots' globs (`model.files.stepGlobs`). Pass `root` and `bind` expands them again, once per model per process, and throws AM1010 for a step file that matches now and is not in `model.files.steps` (added), or is listed and no longer matches (deleted). `featureEntry` passes it. The check covers the whole project, not only the files in `loadedFiles`.
+
+```ts
+import { readManifest } from "@autometa/project";
+import { bind } from "@autometa/project/runtime";
+
+const model = readManifest(process.env.AUTOMETA_MANIFEST as string);
+// Throws AM1010 naming src/steps/refunds.steps.ts if that file was added after the manifest was written.
+bind(model, liveSteps, { root: model.root, manifestPath: process.env.AUTOMETA_MANIFEST });
+```
+
+### Ids are the model's
+
+`featureEntry` hands the host a plan whose steps and hooks carry the model's ids (`entry.visibleSteps[n].id`, `entry.plan.hooksById`) rather than the builder's `step-<n>` and `hook-<n>`, which depend on what the process registered first. `deriveStepIds` and `deriveHookIds` (from `@autometa/project/pure`) are the functions that make them, and `withStableIds(plan, { step, hook })` (from `@autometa/project/rc`) re-keys a builder plan with any ids you give it, copying the definitions and leaving the builder's own plan alone.
+
+```ts
+import { createScopeIndex, deriveHookIds } from "@autometa/project/pure";
+
+const index = createScopeIndex({ root: "/repo", roots: { features: ["features"] } });
+const [first, second] = deriveHookIds(index, [
+  { kind: "Before", description: "reset the audit log", source: { file: "steps/root.steps.ts" } },
+  { kind: "Before", description: "reset the audit log", source: { file: "steps/root.steps.ts" } },
+]);
+console.log(first?.id, second?.id); // "7fd91f81636e", "7fd91f81636e-2": the same on every machine
+```
 
 ## Conformance kit
 
