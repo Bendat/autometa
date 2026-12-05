@@ -388,8 +388,7 @@ Things to know:
 - The entry points load in plain Node, without a bundler or a Vitest `deps.inline` / `server.deps.inline`
   workaround. Every subpath (`@autometa/core/runner`, `@autometa/core/config`, ...) of every package is loaded with
   both `import()` and `require()` in CI before release.
-- `require()` resolves to the CommonJS build, so it also works on Node versions that cannot `require()` an ES module
-  (before Node 20.19 / 22.12).
+- `require()` resolves to the CommonJS build, so it doesn't depend on Node's own `require()` of ES modules.
 - Import from the package name and its documented subpaths (`@autometa/core/runner`), not from files inside `dist/`.
 - Release candidates up to `@autometa/core@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
   errors such as
