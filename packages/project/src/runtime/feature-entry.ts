@@ -41,6 +41,17 @@ export interface FeatureEntryOptions extends GetProjectOptions {
    * The Vitest adapter loads `events` and `steps`, as it always has.
    */
   readonly roots?: readonly RootKind[] | undefined;
+  /**
+   * A project the caller already read with `getProject`, so each feature does not look it up again
+   * (a manifest is read from disk on every lookup). The options that choose a project are then ignored.
+   */
+  readonly project?: ProjectHandle | undefined;
+  /**
+   * The environment to use when the imported files export no steps environment at all, so a project
+   * with features and no step files can still run and report undefined steps. Without it that is an
+   * error. It does not apply when some environment was exported but none fits the feature's group.
+   */
+  readonly fallbackEnvironment?: (() => RcEnvironment) | undefined;
 }
 
 /** Everything a host needs to register one feature file. */
@@ -71,8 +82,10 @@ export interface FeatureEntry {
   readonly diagnostics: readonly ProjectDiagnostic[];
 }
 
-const NO_ENVIRONMENT =
-  'Autometa could not find a steps environment for this feature. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.';
+const noEnvironment = (node: NodeId, groups: readonly string[]): string =>
+  `Autometa could not find a steps environment for this feature (node "${node}"). ` +
+  `Groups with an environment: ${groups.length > 0 ? groups.join(", ") : "none"}. ` +
+  'If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.';
 
 /** What is known about a feature before any of its step files are imported. */
 interface Placement {
@@ -140,7 +153,12 @@ const placeFeature = (project: ProjectHandle, uriOrPath: string, options: Featur
 };
 
 /** Collects what the imported modules registered, checks it against the model, and builds the entry. */
-const finishEntry = (project: ProjectHandle, placement: Placement, modules: readonly unknown[]): FeatureEntry => {
+const finishEntry = (
+  project: ProjectHandle,
+  placement: Placement,
+  modules: readonly unknown[],
+  options: FeatureEntryOptions
+): FeatureEntry => {
   const { model, index, root } = project;
   const { uri, feature, scope, loadedFiles } = placement;
 
@@ -161,9 +179,12 @@ const finishEntry = (project: ProjectHandle, placement: Placement, modules: read
     ...(project.manifestPath ? { manifestPath: project.manifestPath } : {}),
   });
 
-  const environment = selectEnvironment(definitions, scope);
+  const environment =
+    selectEnvironment(definitions, scope) ??
+    (definitions.allEnvironments.length === 0 ? options.fallbackEnvironment?.() : undefined);
   if (!environment) {
-    throw new Error(NO_ENVIRONMENT);
+    const groups = definitions.environments.flatMap((entry) => (entry.kind === "group" && entry.group ? [entry.group] : []));
+    throw new Error(noEnvironment(nodeIdOf(scope), Array.from(new Set(groups)).sort()));
   }
   const basePlan = environment.getPlan();
   const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
@@ -210,13 +231,13 @@ export const featureEntry = async (
   load: (absoluteFile: string) => unknown,
   options: FeatureEntryOptions = {}
 ): Promise<FeatureEntry> => {
-  const project = await getProject(options);
+  const project = options.project ?? (await getProject(options));
   const placement = placeFeature(project, uriOrPath, options);
   const modules: unknown[] = [];
   for (const file of placement.loadedFiles) {
     modules.push(await load(resolve(project.root, file)));
   }
-  return finishEntry(project, placement, modules);
+  return finishEntry(project, placement, modules, options);
 };
 
 /**
@@ -233,7 +254,7 @@ export const featureEntrySync = (
   load: (absoluteFile: string) => unknown,
   options: FeatureEntryOptions = {}
 ): FeatureEntry => {
-  const project = getProjectSync(options);
+  const project = options.project ?? getProjectSync(options);
   const placement = placeFeature(project, uriOrPath, options);
   const modules: unknown[] = [];
   for (const file of placement.loadedFiles) {
@@ -245,5 +266,5 @@ export const featureEntrySync = (
     }
     modules.push(loaded);
   }
-  return finishEntry(project, placement, modules);
+  return finishEntry(project, placement, modules, options);
 };
