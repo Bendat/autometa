@@ -820,6 +820,14 @@ describe("a spec attached to the client", () => {
     expect(attached[0]?.body).not.toContain("api.example.test");
   });
 
+  it("hands the spec a clean path: slashes at the ends of route segments make no empty segments", async () => {
+    const { spec, asked } = fakeSpec();
+
+    await inStep(PICKLE, STEP, () => clientWith(spec).route("/v1/", "orders/", "/ord_1").get());
+
+    expect(asked).toEqual([{ method: "GET", path: "/v1/orders/ord_1" }]);
+  });
+
   it("flags a match that needed the tie-break", async () => {
     const { spec } = fakeSpec({ byId: { operationId: "getOrder", template: "/v1/orders/{orderId}", ambiguous: true } });
 

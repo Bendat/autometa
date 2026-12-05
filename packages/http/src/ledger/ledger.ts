@@ -145,11 +145,13 @@ function matchOperation(
   if (!spec) {
     return undefined;
   }
-  const segments = request.route
-    .map((segment) => String(segment).replace(/^\/+|\/+$/g, ""))
-    .filter((segment) => segment.length > 0);
+  // Split and joined again, so a segment with slashes at its ends ("/v1/") never makes an empty one.
+  const path = request.route
+    .flatMap((segment) => String(segment).split("/"))
+    .filter((part) => part.length > 0)
+    .join("/");
   try {
-    return spec.match(method, `/${segments.join("/")}`);
+    return spec.match(method, `/${path}`);
   } catch {
     return undefined;
   }
