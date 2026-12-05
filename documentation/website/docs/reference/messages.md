@@ -66,6 +66,16 @@ The file is written as the run goes: everything up to `testRunStarted` before th
 
 Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` are masked wherever their values appear in the file, unless the value looks like a setting rather than a secret (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
 
+### Where a source reference points
+
+A step definition's or hook's `sourceReference` is the line in **your** step file that calls `Given(...)`, `When(...)`, `BeforeScenario(...)` and the rest, however it was registered: the global functions, a steps environment from `createRunner().steps()`, or a group environment. Autometa skips its own frames when it records the call, and for step files the CLI compiles before importing them it maps the position back through the compiled file's source map to your `.ts` file. For a step registered at line 7 of `src/steps/common.ts`:
+
+```text
+{"stepDefinition":{"id":"step-10","pattern":{"source":"the menu is reset","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/common.ts","location":{"line":7}}}}
+```
+
+Earlier releases recorded the registering library (`packages/scopes/dist/index.cjs`), which is outside the project, so the reference was left out. If a step is registered by a file outside the project root, the reference is still left out.
+
 ## Reading it
 
 Each line is independent JSON, so `jq` works without any setup. Which scenarios failed?
