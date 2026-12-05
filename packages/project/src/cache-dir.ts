@@ -9,6 +9,12 @@ export const CACHE_DIR_ENV_VAR = "AUTOMETA_CACHE_DIR";
 const projectHash = (projectRoot: string): string =>
   createHash("sha1").update(resolve(projectRoot)).digest("hex");
 
+/**
+ * A short name for a project root, the same on every call: what keeps two projects that share a cache
+ * folder (an absolute `AUTOMETA_CACHE_DIR`, `AUTOMETA_HOME`) apart inside it.
+ */
+export const projectCacheKey = (projectRoot: string): string => projectHash(projectRoot).slice(0, 16);
+
 const nearestNodeModules = (start: string): string | undefined => {
   let current = resolve(start);
   for (;;) {
