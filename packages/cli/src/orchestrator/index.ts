@@ -1,6 +1,6 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { isAbsolute, join, parse, resolve, sep } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { expandFilePatterns } from "../utils/glob";
@@ -392,41 +392,51 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
 /**
  * What Playwright is given for one command-line argument. Playwright reads its filters as regular
  * expressions matched against the whole file path, so `features/case+1.feature` would not match itself.
- * An argument that names an existing file is passed as an anchored, escaped path: a path separator, the
- * file's path from the working folder with every regular-expression character escaped, then the end of
- * the path. Anything else (a folder, a pattern the user meant as a filter) passes unchanged.
+ * An argument that names an existing file is passed as a regular expression for exactly that file: its
+ * whole absolute path, every regular-expression character escaped, either separator accepted, anchored at
+ * both ends (a suffix would also select `nested/features/case.feature`). When the real path differs (a
+ * symlinked folder, `/var` and `/private/var` on macOS), either form matches. Anything else (a folder, a
+ * pattern the user meant as a filter) passes unchanged.
  */
 export function playwrightFilter(argument: string, cwd: string): string {
   const absolute = resolve(cwd, argument);
-  let isFile = false;
+  let real: string;
   try {
-    isFile = statSync(absolute).isFile();
+    if (!statSync(absolute).isFile()) {
+      return argument;
+    }
+    real = realpathSync(absolute);
   } catch {
-    isFile = false;
-  }
-  if (!isFile) {
     return argument;
   }
-  return fileFilter(absolute, cwd);
+  const forms = [...new Set([fileFilter(absolute), fileFilter(real)])];
+  return forms.length === 1 ? (forms[0] as string) : `(?:${forms.join("|")})`;
 }
 
 /**
- * The Playwright filter for a file known to exist: its path from `cwd`, each segment regex-escaped, joined
- * by either separator and anchored at a separator and the end. A file on another Windows drive has no
- * relative path (`relative` returns `D:\features\a.feature`), so the path after its root is used instead.
- * `pathApi` is `node:path` except in tests, which pass `path.win32` or `path.posix`.
+ * The anchored Playwright filter for one absolute file path. A Windows drive letter matches in either
+ * case. `pathApi` is `node:path` except in tests, which pass `path.win32` or `path.posix`.
  */
-export function fileFilter(
-  absolute: string,
-  cwd: string,
-  pathApi: Pick<typeof import("node:path"), "relative" | "isAbsolute" | "parse" | "sep"> = { relative, isAbsolute, parse, sep }
-): string {
+export function fileFilter(absolute: string, pathApi: Pick<typeof import("node:path"), "parse" | "sep"> = { parse, sep }): string {
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const fromCwd = pathApi.relative(cwd, absolute);
-  const tailPath = pathApi.isAbsolute(fromCwd) ? fromCwd.slice(pathApi.parse(fromCwd).root.length) : fromCwd;
-  // `..` segments cannot be matched as a suffix of an absolute path; use the folder-free tail.
-  const tail = tailPath.split(pathApi.sep).filter((segment) => segment.length > 0 && segment !== "..");
-  return `[\\\\/]${tail.map(escape).join("[\\\\/]")}$`;
+  const separator = "[\\\\/]";
+  const { root } = pathApi.parse(absolute);
+  const rootPattern = Array.from(root)
+    .map((char, index) => {
+      if (char === "/" || char === "\\") {
+        return separator;
+      }
+      if (index === 0 && /^[A-Za-z]$/u.test(char) && root[1] === ":") {
+        return `[${char.toUpperCase()}${char.toLowerCase()}]`;
+      }
+      return escape(char);
+    })
+    .join("");
+  const segments = absolute
+    .slice(root.length)
+    .split(pathApi.sep)
+    .filter((segment) => segment.length > 0);
+  return `^${rootPattern}${segments.map(escape).join(separator)}$`;
 }
 
 /**

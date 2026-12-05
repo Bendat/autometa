@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 
@@ -38,7 +38,11 @@ describe("playwrightFilter", () => {
     expect(matches(filter, "case1.feature")).toBe(false);
     expect(matches(filter, "xcase+1.feature")).toBe(false);
     expect(matches(playwrightFilter("features/a (b).feature", dir), "a (b).feature")).toBe(true);
-    expect(new RegExp(filter).test("C:\\work\\features\\case+1.feature")).toBe(true);
+  });
+
+  it("matches the file by its real path too, when the folder is a symlink (macOS /var)", () => {
+    const filter = playwrightFilter("features/case+1.feature", dir);
+    expect(new RegExp(filter).test(realpathSync(join(dir, "features", "case+1.feature")))).toBe(true);
   });
 
   it("passes anything that is not an existing file through unchanged", () => {
@@ -51,23 +55,25 @@ describe("playwrightFilter", () => {
 describe("fileFilter", () => {
   const matches = (filter: string, path: string): boolean => new RegExp(filter, "u").test(path);
 
-  it("matches a Windows file under the working folder, with either separator", () => {
-    const filter = fileFilter("C:\\repo\\features\\case+1.feature", "C:\\repo", win32);
+  it("matches exactly one POSIX file, not one with the same tail in another folder", () => {
+    const filter = fileFilter("/repo/features/case.feature", posix);
+    expect(matches(filter, "/repo/features/case.feature")).toBe(true);
+    expect(matches(filter, "/repo/nested/features/case.feature")).toBe(false);
+    expect(matches(filter, "/repo/features/case.feature.bak")).toBe(false);
+  });
+
+  it("matches a Windows file with either separator and either drive-letter case", () => {
+    const filter = fileFilter("C:\\repo\\features\\case+1.feature", win32);
     expect(matches(filter, "C:\\repo\\features\\case+1.feature")).toBe(true);
-    expect(matches(filter, "C:/repo/features/case+1.feature")).toBe(true);
+    expect(matches(filter, "c:/repo/features/case+1.feature")).toBe(true);
+    expect(matches(filter, "C:\\repo\\nested\\features\\case+1.feature")).toBe(false);
     expect(matches(filter, "C:\\repo\\features\\casee1.feature")).toBe(false);
   });
 
-  it("matches a file on another Windows drive by the path after its root", () => {
-    const filter = fileFilter("D:\\features\\case.feature", "C:\\repo", win32);
-    expect(filter).not.toContain("D:");
+  it("keeps the drive of a file on another Windows drive", () => {
+    const filter = fileFilter("D:\\features\\case.feature", win32);
     expect(matches(filter, "D:\\features\\case.feature")).toBe(true);
-    expect(matches(filter, "D:/features/case.feature")).toBe(true);
-  });
-
-  it("matches a POSIX file outside the working folder by its tail", () => {
-    const filter = fileFilter("/shared/features/a.feature", "/repo/app", posix);
-    expect(matches(filter, "/shared/features/a.feature")).toBe(true);
+    expect(matches(filter, "C:\\features\\case.feature")).toBe(false);
   });
 });
 
