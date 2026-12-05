@@ -70,12 +70,23 @@ export class ProjectError extends AutomationError {
 }
 
 /**
+ * True for an error that carries an Autometa code (`code: "AM1004"`), even when it was built by a
+ * second copy of this package or of `@autometa/errors` (so `instanceof` fails). It keeps a
+ * ProjectError that a config re-throws from being wrapped in AM1002 a second time.
+ */
+const isCodedByAutometa = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return error instanceof Error && typeof code === "string" && code.startsWith("AM");
+};
+
+/**
  * True for an error a config file raises to say its settings are wrong: a schema failure (zod's
  * `ZodError`) or one of Autometa's own coded errors from `defineConfig`. Those are not load
  * failures, so they keep their own report and exit status.
  */
 export const isConfigValidationError = (error: unknown): boolean =>
   error instanceof AutomationError ||
+  isCodedByAutometa(error) ||
   (error instanceof Error && (error.name === "ZodError" || Array.isArray((error as { issues?: unknown }).issues)));
 
 /**

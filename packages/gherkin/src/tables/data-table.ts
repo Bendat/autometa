@@ -1,3 +1,4 @@
+import { STEP_DATA_ERROR_CODES, StepDataError } from "../step-data/errors";
 import { defaultHeaderNormalizer } from "./record-mapper";
 
 /**
@@ -115,8 +116,9 @@ export class DataTable {
    */
   rowsHash(): Record<string, string> {
     if (!this.grid.every((row) => row.length === 2)) {
-      throw new Error(
-        "rowsHash can only be called on a data table where all rows have exactly two columns"
+      const badRow = this.grid.findIndex((row) => row.length !== 2);
+      throw misuse(
+        `rowsHash() needs a table whose rows all have exactly two columns (a key and a value): row ${badRow} has ${(this.grid[badRow] as readonly string[]).length}.`
       );
     }
     return Object.fromEntries(this.grid.map(([key, value]) => [key as string, value as string]));
@@ -178,13 +180,13 @@ export class DataTable {
       ["toColumn", endColumn, this.width],
     ] as const) {
       if (!Number.isInteger(value) || value < 0 || value > limit) {
-        throw new RangeError(
+        throw misuse(
           `${call}: ${name} is ${value}, but it must be a whole number from 0 to ${limit} (this table has ${this.describeSize()}).`
         );
       }
     }
     if (fromRow > endRow || fromColumn > endColumn) {
-      throw new RangeError(
+      throw misuse(
         `${call}: the range is backwards (rows ${fromRow} to ${endRow}, columns ${fromColumn} to ${endColumn}); "to" must not be before "from".`
       );
     }
@@ -230,7 +232,7 @@ export class DataTable {
       const key = row[keyIndex] as string;
       const seen = rowOfKey.get(key);
       if (seen !== undefined) {
-        throw new RangeError(
+        throw misuse(
           `hashesBy(): the key "${key}" appears in rows ${seen} and ${gridRow} (column ${keyIndex}); keys must be unique. Row 0 is the header.`
         );
       }
@@ -265,7 +267,7 @@ export class DataTable {
             : defaultHeaderNormalizer(header);
         if (property === undefined || (strict && !(property in instance))) {
           if (strict) {
-            throw new RangeError(
+            throw misuse(
               `asInstances(${type.name || "class"}): the header "${header}" maps to no property of the class${
                 property === undefined ? "" : ` (looked for "${property}")`
               }. Add it to headerMap, or drop the strict option.`
@@ -282,8 +284,8 @@ export class DataTable {
   private describeSize(): string {
     const rows = `${this.height} ${this.height === 1 ? "row" : "rows"}`;
     const columns = `${this.width} ${this.width === 1 ? "column" : "columns"}`;
-    const rowRange = this.height === 0 ? "" : ` (0 to ${this.height - 1}; row 0 is the header)`;
-    const columnRange = this.width === 0 ? "" : ` (0 to ${this.width - 1})`;
+    const rowRange = this.height === 0 ? "" : ` (0–${this.height - 1}; row 0 is the header)`;
+    const columnRange = this.width === 0 ? "" : ` (0–${this.width - 1})`;
     return `${rows}${rowRange} and ${columns}${columnRange}`;
   }
 
@@ -294,7 +296,7 @@ export class DataTable {
     call = `${axis}(${index})`
   ): number {
     if (!Number.isInteger(index) || index < 0 || index >= limit) {
-      throw new RangeError(
+      throw misuse(
         `${call} is outside the table: it has ${this.describeSize()}.`
       );
     }
@@ -305,7 +307,7 @@ export class DataTable {
     const headers = this.grid[0] ?? [];
     const first = headers.indexOf(header);
     if (first === -1) {
-      throw new RangeError(
+      throw misuse(
         `${call}: this table has no header "${header}". Its headers are: ${
           headers.length === 0 ? "(none)" : headers.map((name) => `"${name}"`).join(", ")
         }.`
@@ -313,12 +315,17 @@ export class DataTable {
     }
     const second = headers.indexOf(header, first + 1);
     if (second !== -1) {
-      throw new RangeError(
+      throw misuse(
         `${call}: the header "${header}" appears in columns ${first} and ${second}; read one by position instead.`
       );
     }
     return first;
   }
+}
+
+/** The coded error for a `DataTable` accessor used wrongly (AM3303). */
+function misuse(message: string): StepDataError {
+  return new StepDataError(STEP_DATA_ERROR_CODES.tableMisuse, message);
 }
 
 function recordOf(header: readonly string[], cells: readonly string[]): Record<string, string> {

@@ -112,10 +112,10 @@ Then("the table reads by grid position", (world: BrewBuddyWorld) => {
 Then("reading past the end of the table fails with a clear error", (world: BrewBuddyWorld) => {
   const table = tableOf(world);
   ensure(messageOfThrow(() => table.cell(5, 0))).toBe(
-    "cell(5, 0) is outside the table: it has 3 rows (0 to 2; row 0 is the header) and 3 columns (0 to 2)."
+    "AM3303: cell(5, 0) is outside the table: it has 3 rows (0–2; row 0 is the header) and 3 columns (0–2)."
   );
   ensure(messageOfThrow(() => table.column("sizes"))).toBe(
-    'column("sizes"): this table has no header "sizes". Its headers are: "drink", "size", "shots".'
+    'AM3303: column("sizes"): this table has no header "sizes". Its headers are: "drink", "size", "shots".'
   );
   ensure(messageOfThrow(() => table.subTable(0, 0, 9, 3))).toContain("toRow is 9");
 });
@@ -168,7 +168,7 @@ Then("the table is keyed by its drink column", (world: BrewBuddyWorld) => {
 Then("reading the table keyed by drink fails naming both rows", (world: BrewBuddyWorld) => {
   const table = tableOf(world);
   ensure(messageOfThrow(() => table.hashesBy("drink"))).toBe(
-    'hashesBy(): the key "Latte" appears in rows 1 and 3 (column 0); keys must be unique. Row 0 is the header.'
+    'AM3303: hashesBy(): the key "Latte" appears in rows 1 and 3 (column 0); keys must be unique. Row 0 is the header.'
   );
 });
 

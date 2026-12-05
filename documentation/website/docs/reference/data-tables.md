@@ -359,6 +359,7 @@ Every failure carries a stable code at the start of its message and is a `StepDa
 | `AM2312` | two headers read as the same key |
 | `AM3301` | a parameter type's transformer threw while reading a cell |
 | `AM3302` | a registered table or doc-string type's converter threw |
+| `AM3303` | a `DataTable` accessor was used wrongly: an index outside the table, a missing or repeated header, `rowsHash()` on a table that is not two columns wide |
 
 Problems in one table are reported together:
 
@@ -511,14 +512,23 @@ Out of range is an error with the table's size, never `undefined`:
 
 ```ts
 table.cell(5, 0);
-// RangeError: cell(5, 0) is outside the table: it has 3 rows (0 to 2; row 0 is the header) and 3 columns (0 to 2).
+// AM3303: cell(5, 0) is outside the table: it has 3 rows (0–2; row 0 is the header) and 3 columns (0–2).
 
 table.column("sizes");
-// RangeError: column("sizes"): this table has no header "sizes". Its headers are: "drink", "size", "shots".
+// AM3303: column("sizes"): this table has no header "sizes". Its headers are: "drink", "size", "shots".
 
 table.subTable(0, 0, 9, 3);
-// RangeError: subTable(0, 0, 9, 3): toRow is 9, but it must be a whole number from 0 to 3 (this table has 3 rows ...
+// AM3303: subTable(0, 0, 9, 3): toRow is 9, but it must be a whole number from 0 to 3 (this table has 3 rows ...
 ```
+
+`rowsHash()` on a table that is not two columns wide is the same error:
+
+```ts
+table.rowsHash(); // the drinks table has three columns
+// AM3303: rowsHash() needs a table whose rows all have exactly two columns (a key and a value): row 0 has 3.
+```
+
+The error is a `StepDataError` with `code: "AM3303"`, so a test can check `error.code` instead of the text.
 
 `column("a")` also refuses a header that appears in two columns (`the header "a" appears in columns 0 and 2`):
 read one by position instead.
@@ -611,7 +621,7 @@ prices["Latte"]?.["M"]; // "3.90"   (the matrix table wrote getCell("Latte", "M"
 - **A key that appears twice is an error that names both rows** (grid positions, header is row 0):
 
   ```text
-  RangeError: hashesBy(): the key "Latte" appears in rows 1 and 3 (column 0); keys must be unique. Row 0 is the header.
+  AM3303: hashesBy(): the key "Latte" appears in rows 1 and 3 (column 0); keys must be unique. Row 0 is the header.
   ```
 
 - An unknown header or an out-of-range column is an error like the ones above. An empty key cell is a key like any
