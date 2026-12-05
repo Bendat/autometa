@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
-import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
+import { parseGherkin, type SimpleFeature, type SimpleRule, type SimpleStep } from "@autometa/gherkin";
 import jiti from "jiti";
 
 import { ProjectError, configLoadFailure } from "./diagnostics";
 import { requireConfig } from "./find-config";
 import {
+  MAX_EXPANSIONS,
   resolveProject,
   type FeatureInput,
   type ProfileModel,
@@ -17,8 +18,10 @@ import {
   type ProjectInput,
   type ProjectModel,
   type ScenarioInput,
+  type ScenarioStep,
   type SelectionInput,
-} from "./pure";
+  type StepKeyword,
+} from "./pure/core";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
 import { expandRoots, expandRootsSync, toRelative, type RootFiles } from "./roots";
 import { checkUnknownKeys } from "./unknown-keys";
@@ -120,7 +123,49 @@ const profileFor = (config: Config, name: string, flag: string | undefined, env:
 
 const locationLine = (element: { readonly location?: { readonly line: number } }): number => element.location?.line ?? 0;
 
-const scenarioInputs = (feature: SimpleFeature): ScenarioInput[] => {
+const STEP_KEYWORDS: Readonly<Record<string, StepKeyword>> = { given: "Given", when: "When", then: "Then" };
+
+const toScenarioStep = (step: SimpleStep, background: boolean, expansions?: readonly string[]): ScenarioStep => {
+  const written = (step.keyword ?? "").trim();
+  return {
+    keyword: STEP_KEYWORDS[written.toLowerCase()] ?? "Step",
+    written,
+    text: step.text,
+    line: locationLine(step),
+    ...(background ? { background: true as const } : {}),
+    ...(expansions && expansions.length > 0 ? { expansions } : {}),
+  };
+};
+
+/** A scenario's steps, Background first. An outline step with placeholders lists the distinct texts its rows give. */
+const stepsOf = (
+  element: SimpleFeature["elements"][number] | SimpleRule["elements"][number],
+  feature: SimpleFeature,
+  rule?: SimpleRule
+): ScenarioStep[] => {
+  const steps: ScenarioStep[] = [];
+  for (const step of feature.background?.steps ?? []) {
+    steps.push(toScenarioStep(step, true));
+  }
+  for (const step of rule?.background?.steps ?? []) {
+    steps.push(toScenarioStep(step, true));
+  }
+  const own = "steps" in element ? element.steps : [];
+  const compiled = "compiledScenarios" in element ? element.compiledScenarios : [];
+  own.forEach((step, position) => {
+    const texts = new Set<string>();
+    for (const row of compiled) {
+      const expanded = row.steps[position]?.text;
+      if (expanded !== undefined && expanded !== step.text && texts.size < MAX_EXPANSIONS) {
+        texts.add(expanded);
+      }
+    }
+    steps.push(toScenarioStep(step, false, Array.from(texts)));
+  });
+  return steps;
+};
+
+const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInput[] => {
   const inputs: ScenarioInput[] = [];
   const add = (element: SimpleFeature["elements"][number] | SimpleRule["elements"][number], rule?: SimpleRule): void => {
     if ("elements" in element) {
@@ -139,6 +184,7 @@ const scenarioInputs = (feature: SimpleFeature): ScenarioInput[] => {
             examples: element.exampleGroups.reduce((total, group) => total + group.tableBody.length, 0),
           }
         : {}),
+      ...(withSteps ? { steps: stepsOf(element, feature, rule) } : {}),
     });
   };
   for (const element of feature.elements) {
@@ -153,13 +199,21 @@ const scenarioInputs = (feature: SimpleFeature): ScenarioInput[] => {
   return inputs;
 };
 
-/** The model's input for one parsed feature file. `uri` is relative to the project root. */
-export const featureInputFor = (uri: string, feature: SimpleFeature, hash?: string): FeatureInput => ({
+/**
+ * The model's input for one parsed feature file. `uri` is relative to the project root. With
+ * `steps`, each scenario carries its steps (Background first), which `planProject` needs.
+ */
+export const featureInputFor = (
+  uri: string,
+  feature: SimpleFeature,
+  hash?: string,
+  options: { readonly steps?: boolean } = {}
+): FeatureInput => ({
   uri,
   name: feature.name,
   tags: feature.tags,
   ...(hash !== undefined ? { hash } : {}),
-  scenarios: scenarioInputs(feature),
+  scenarios: scenarioInputs(feature, options.steps === true),
 });
 
 const readText = (file: string): string => readFileSync(file, "utf8");
@@ -255,7 +309,9 @@ const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOpt
         feature.uri = uri;
       }
       parsedFeatures.set(uri, feature);
-      features.push(featureInputFor(uri, feature, fingerprints ? sha1(text) : undefined));
+      features.push(
+        featureInputFor(uri, feature, fingerprints ? sha1(text) : undefined, { steps: options.definitions === true })
+      );
     }
   }
   return { files, fileHashes, parsedFeatures, features };

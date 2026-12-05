@@ -2,7 +2,7 @@ import { extname, isAbsolute, relative, resolve } from "node:path";
 
 import fg from "fast-glob";
 
-import { hasGlobMagic, toPosix } from "./pure";
+import { hasGlobMagic, toPosix } from "./pure/core";
 
 /** Matches step, support and event files under a folder given without a glob. */
 export const CODE_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";

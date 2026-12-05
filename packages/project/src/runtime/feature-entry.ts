@@ -15,7 +15,7 @@ import {
   type NodeScope,
   type ProjectDiagnostic,
   type StepId,
-} from "../pure";
+} from "../pure/core";
 import {
   collectDefinitions,
   createFeatureScopePlan,

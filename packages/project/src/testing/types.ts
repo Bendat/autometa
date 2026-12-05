@@ -16,6 +16,19 @@ export interface ExpectedScenario {
   readonly status: "passed" | "failed";
 }
 
+/** What `planProject` must say about a project loaded with definitions. */
+export interface ExpectedPlan {
+  /**
+   * The steps that do not bind, by feature uri, as `status: step as written`
+   * (`out-of-scope: Given an api admin signs in`), sorted. A feature not listed has none.
+   */
+  readonly unresolved?: Readonly<Record<string, readonly string[]>>;
+  /** The expressions of the definitions no scenario uses, sorted. Defaults to none. */
+  readonly unused?: readonly string[];
+  /** The codes the plan's diagnostics must hold, sorted. AM2109 (unused) is not counted. Defaults to none. */
+  readonly diagnostics?: readonly string[];
+}
+
 /** What `resolveProject` must say about a project (adapter-free, checked by hand once). */
 export interface ExpectedModel {
   /** The node and the rule that placed each feature. */
@@ -29,6 +42,8 @@ export interface ExpectedModel {
   readonly diagnostics?: readonly string[];
   /** The profile the project resolves under. */
   readonly profile?: string;
+  /** What the plan must say, checked on the load with definitions. Defaults to a plan with nothing unresolved. */
+  readonly plan?: ExpectedPlan;
 }
 
 /**
