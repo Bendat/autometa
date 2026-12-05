@@ -289,7 +289,7 @@ describe("introspection mode", () => {
   it("refuses an HTTP request sent while a step file is imported (AM1108, exit 3), naming the file", async () => {
     const root = write("introspect-http", {
       [cartFile]: SHOP_CART(
-        `import { HTTP } from "@autometa/http";\nvoid HTTP.create().url("http://127.0.0.1:9").get().catch(() => undefined);\n`
+        `import { HTTP } from "@autometa/http";\nvoid HTTP.create().url("http://127.0.0.1:9").get();\n`
       ),
     });
 

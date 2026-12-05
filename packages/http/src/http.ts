@@ -726,15 +726,24 @@ export class HTTP {
     });
   }
 
-  private async execute<TResponse>(
-    method: HTTPMethod,
-    options?: HTTPAdditionalOptions<unknown>
-  ) {
-    // Importing a step file must not call a service (introspection mode refuses: AM1108).
+  /**
+   * Not `async`, on purpose: importing a step file must not call a service, and introspection mode
+   * refuses (AM1108). The refusal throws from the call itself, inside the import, so the loader sees it
+   * even when the file never awaits the request (`void http.get()`); an async method would turn it into
+   * a rejected promise nobody handles.
+   */
+  private execute<TResponse>(method: HTTPMethod, options?: HTTPAdditionalOptions<unknown>) {
     refuseDuringIntrospection(
       `Sending an HTTP ${method} request`,
       "Send requests from a hook or a step, not while a step file is imported."
     );
+    return this.dispatch<TResponse>(method, options);
+  }
+
+  private async dispatch<TResponse>(
+    method: HTTPMethod,
+    options?: HTTPAdditionalOptions<unknown>
+  ) {
     const baseBuilder = this.builder.clone().method(method);
     const meta = this.meta.derive().build();
     const baseOptions = mergeOptions(meta.options, options);

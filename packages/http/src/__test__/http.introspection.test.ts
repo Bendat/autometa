@@ -21,10 +21,13 @@ describe("HTTP during introspection", () => {
     globals[KEY] = { onGuard };
     const { transport: fake, send } = transport();
 
-    await expect(HTTP.create({ transport: fake }).url("https://example.com").get()).rejects.toMatchObject({
-      code: "AM1108",
-      message: expect.stringContaining("Sending an HTTP GET request needs a running scenario"),
-    });
+    // Thrown from the call itself, not a rejected promise, so `void http.get()` in an imported file is seen.
+    expect(() => HTTP.create({ transport: fake }).url("https://example.com").get()).toThrow(
+      expect.objectContaining({
+        code: "AM1108",
+        message: expect.stringContaining("Sending an HTTP GET request needs a running scenario"),
+      })
+    );
     expect(send).not.toHaveBeenCalled();
     expect(onGuard).toHaveBeenCalledWith("Sending an HTTP GET request", expect.any(String), expect.objectContaining({ code: "AM1108" }));
   });
