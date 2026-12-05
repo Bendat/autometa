@@ -57,7 +57,7 @@ One table for every command. It documents the intent. The last column says what 
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
-| `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
+| `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
 | `7` | Env check partial | No |
@@ -84,6 +84,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1014`](#am1014) | warning | `@autometa/cli` | emitted |
 | [`AM1015`](#am1015) | error | `@autometa/project` | emitted |
 | [`AM1016`](#am1016) | error | `@autometa/cli` | emitted |
+| [`AM1017`](#am1017) | error | `@autometa/cli` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -107,6 +108,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2107`](#am2107) | warning | `@autometa/project` | emitted |
 | [`AM2108`](#am2108) | error, warning | `@autometa/project` | emitted |
 | [`AM2109`](#am2109) | info | `@autometa/project` | emitted |
+| [`AM2110`](#am2110) | error | `@autometa/cli` | emitted |
+| [`AM2111`](#am2111) | error | `@autometa/cli` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
@@ -446,6 +449,28 @@ echo $?   # 2
 ```
 
 **Fix.** Use one of the values the message lists, or drop the option that conflicts. See [`autometa list`](./cli.md#autometa-list).
+
+### `AM1017` {#am1017}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2`.
+
+**Meaning.** `autometa verify --changed` or `--since <ref>` could not learn what changed, because git could not answer: the project is not in a git work tree, `git` is not installed, the ref is not a commit, or the repository has no commits yet and no ref was given. The command stops at the `parse` stage; nothing else is checked, because a guess at the changed files would verify the wrong features.
+
+**Emitted by.** `@autometa/cli` (`autometa verify`, `packages/cli/src/verify/changed.ts`).
+
+**Message.**
+
+```text
+AM1017 error: "no-such-ref" is not a commit in this repository, so --since cannot compare against it.
+```
+
+**Triggered by.**
+
+```bash
+autometa verify --since no-such-ref
+```
+
+**Fix.** Run the command inside the repository, check the ref (`git rev-parse --verify <ref>`), fetch it in CI (`fetch-depth: 0` for `actions/checkout`), or drop `--changed` to verify the whole project.
 
 ### `AM1101` {#am1101}
 
@@ -990,6 +1015,52 @@ AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api
 **Triggered by.** A `Given("the audit log is empty", ...)` that no feature step matches.
 
 **Fix.** Delete the definition, or use it. A shared library of steps may keep unused definitions on purpose; there is no per-definition opt-out yet.
+
+### `AM2110` {#am2110}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `4` (`autometa verify`).
+
+**Meaning.** A step matches its expression, but the parameter type that converts one of its arguments throws, or returns a promise that rejects, for the text the feature gives it. A run would fail the step before calling its handler. `autometa verify` finds it in the `bind` stage by converting the arguments with the registry the step's own runner registered, for every example row of an outline. A conversion that reads the scenario's world cannot be judged without a scenario: it is left for the run and counted in the stage's `notes`, not reported as AM2110.
+
+**Emitted by.** `@autometa/cli` (`autometa verify`, `packages/cli/src/verify/bind.ts`).
+
+**Message.**
+
+```text
+AM2110: "blursday" is not a delivery day
+```
+
+The message is the transform's own first line; the JSON diagnostic also carries the step and the definition's file and line.
+
+**Triggered by.** A `weekday` parameter type whose transform throws for anything that is not a delivery day, and a feature that says `When the courier delivers on blursday`. The [guide](../getting-started/verify-your-project.md#a-step-argument-that-does-not-convert) has the whole project.
+
+**Fix.** Correct the value in the feature, or widen what the parameter type accepts. If the pattern should have refused the text, tighten the pattern: then the step is undefined ([AM2101](#am2101)) instead, which `resolve` reports first.
+
+### `AM2111` {#am2111}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2` (`autometa verify`).
+
+**Meaning.** A feature file does not parse as Gherkin. `autometa verify` lists every such file in the `parse` stage, one finding for each error the parser reports, with its line and column, and leaves the file out of the later stages. The other features are still resolved and bound under `--all-stages`.
+
+**Emitted by.** `@autometa/cli` (`autometa verify`, `packages/cli/src/verify/stages.ts`), from the list `loadProject` returns with `parseErrors: "collect"`.
+
+**Message.**
+
+```text
+AM2111: The feature file does not parse: expected: #EOF, #TableRow, #DocStringSeparator, #StepLine, #TagLine, #ExamplesLine, #ScenarioLine, #RuleLine, #Comment, #Empty, got 'Scenrio: a typo'
+```
+
+**Triggered by.** A misspelt keyword, or a scenario before the `Feature:` line.
+
+```gherkin title="features/broken.feature"
+Feature: Broken
+
+  Scenario: Fine
+    Given a thing
+  Scenrio: a typo
+```
+
+**Fix.** Correct the line the finding names.
 
 ### `AM2201` {#am2201}
 
