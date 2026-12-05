@@ -1,6 +1,7 @@
 import type { EventDispatcher, SubscribeOptions } from "./dispatcher.js";
 import { getEventDispatcher } from "./bus.js";
 import type {
+  AttachmentEvent,
   BackgroundLifecycleEvent,
   ErrorEvent,
   EventEnvelope,
@@ -40,6 +41,7 @@ export interface TestListener {
   onStepCompleted?(envelope: EventEnvelope<StepCompletedEvent>): void | Promise<void>;
   onHookStarted?(envelope: EventEnvelope<HookEvent>): void | Promise<void>;
   onHookCompleted?(envelope: EventEnvelope<HookEvent>): void | Promise<void>;
+  onAttachment?(envelope: EventEnvelope<AttachmentEvent>): void | Promise<void>;
   onStatusChanged?(envelope: EventEnvelope<StatusEvent>): void | Promise<void>;
   onError?(envelope: EventEnvelope<ErrorEvent>): void | Promise<void>;
 }
@@ -129,6 +131,7 @@ export function registerTestListener(
   subscribe<StepCompletedEvent>("step.completed", listener.onStepCompleted);
   subscribe<HookEvent>("hook.started", listener.onHookStarted);
   subscribe<HookEvent>("hook.completed", listener.onHookCompleted);
+  subscribe<AttachmentEvent>("attachment", listener.onAttachment);
   subscribe<StatusEvent>("status.changed", listener.onStatusChanged);
   subscribe<ErrorEvent>("error", listener.onError);
 

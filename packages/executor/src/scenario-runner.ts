@@ -52,6 +52,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { runWithAttachmentContext } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
@@ -121,7 +122,7 @@ export async function runScenarioExecution<World>(
           step: pickleStep,
           pickle,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
-          metadata: { index, args },
+          metadata: { index, args, definitionId: step.id },
         });
       }
 
@@ -183,7 +184,13 @@ export async function runScenarioExecution<World>(
               }
               attachDeclaredStepData(world, declared);
             }
-            return step.handler(world, ...args);
+            return runWithAttachmentContext(
+              {
+                ...(pickle ? { pickle } : {}),
+                ...(pickleStep ? { step: pickleStep } : {}),
+              },
+              () => step.handler(world, ...args)
+            );
           },
           stepTimeoutMs === undefined
             ? undefined
@@ -265,6 +272,7 @@ export async function runScenarioExecution<World>(
                 status,
                 durationMs,
                 args,
+                definitionId: step.id,
                 ...(status === "failed" ? { error: stepError } : {}),
               },
             });
@@ -278,7 +286,8 @@ export async function runScenarioExecution<World>(
                   eventEmitter,
                   pickle,
                   gherkinSteps[remaining],
-                  remaining
+                  remaining,
+                  steps[remaining]?.id
                 );
               }
             }
@@ -326,7 +335,8 @@ async function emitSkippedStep(
   eventEmitter: ReturnType<typeof getEventEmitter>,
   pickle: SimplePickle,
   gherkinStep: SimpleStep | undefined,
-  index: number
+  index: number,
+  definitionId?: string
 ): Promise<void> {
   const pickleStep = gherkinStep?.id
     ? findPickleStep(pickle, gherkinStep.id)
@@ -341,10 +351,11 @@ async function emitSkippedStep(
     pickle,
     ...(pickle.rule ? { rule: pickle.rule } : {}),
   };
-  await eventEmitter.stepStarted({ ...base, metadata: { index, args: [] } });
+  const definition = definitionId !== undefined ? { definitionId } : {};
+  await eventEmitter.stepStarted({ ...base, metadata: { index, args: [], ...definition } });
   await eventEmitter.stepCompleted({
     ...base,
-    metadata: { index, status: "skipped", durationMs: 0, args: [] },
+    metadata: { index, status: "skipped", durationMs: 0, args: [], ...definition },
   });
 }
 

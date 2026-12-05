@@ -19,6 +19,7 @@ export type TestEvent =
   | LifecycleEvent
   | StepEvent
   | HookEvent
+  | AttachmentEvent
   | StatusEvent
   | ErrorEvent;
 
@@ -66,6 +67,31 @@ export type StepEventMetadata = {
    */
   args?: readonly unknown[];
   /** The error thrown by the step. Only present on a failed `step.completed`. */
+  error?: unknown;
+  /**
+   * Id of the step definition that matched the step (`StepDefinition.id`), when the
+   * executor resolved one. Present on `step.started` and `step.completed`.
+   */
+  definitionId?: string;
+} & Record<string, unknown>;
+
+/**
+ * Outcome of a hook as reported on `hook.completed`.
+ */
+export type HookEventStatus = "passed" | "failed";
+
+/**
+ * Metadata attached to `hook.started` and `hook.completed` events by the
+ * executor. All keys are optional; the executor populates the documented ones.
+ */
+export type HookEventMetadata = {
+  /** Id of the hook definition (`HookDefinition.id`). Present on both events. */
+  hookId?: string;
+  /** Final status. Only present on `hook.completed`. */
+  status?: HookEventStatus;
+  /** Time spent in the hook handler, in milliseconds. Only present on `hook.completed`. */
+  durationMs?: number;
+  /** The error thrown by the hook. Only present on a failed `hook.completed`. */
   error?: unknown;
 } & Record<string, unknown>;
 
@@ -197,6 +223,7 @@ export type StepEvent = StepStartedEvent | StepCompletedEvent;
 
 export interface HookEvent extends LifecycleEventBase {
   type: "hook.started" | "hook.completed";
+  metadata?: HookEventMetadata;
   hook: HookDescriptor;
   feature?: SimplePickleFeatureRef;
   rule?: SimplePickleRuleRef;
@@ -206,6 +233,38 @@ export interface HookEvent extends LifecycleEventBase {
   background?: SimpleScenario;
   step?: SimplePickleStep;
   pickle?: SimplePickle;
+}
+
+/**
+ * How the `body` of an {@link AttachmentEvent} is encoded: `"identity"` for text
+ * written as is, `"base64"` for binary data.
+ */
+export type AttachmentEncoding = "identity" | "base64";
+
+/**
+ * Something a step or hook attached to the run: a screenshot, a payload, a log
+ * line. It belongs to the step or hook that was running (`step`, `hook`), or to
+ * the scenario when neither is set. `mediaType` says what the body is; types
+ * starting with `application/vnd.autometa.` are Autometa's own records.
+ */
+export interface AttachmentEvent extends LifecycleEventBase {
+  type: "attachment";
+  /** The attached data: text as is, or base64 for binary. */
+  body: string;
+  encoding: AttachmentEncoding;
+  mediaType: string;
+  /** A short name for display. */
+  name?: string;
+  /** A file name to use when the attachment is saved. */
+  fileName?: string;
+  feature?: SimplePickleFeatureRef;
+  rule?: SimplePickleRuleRef;
+  scenario?: SimplePickleScenarioRef;
+  pickle?: SimplePickle;
+  /** The step that was running, when the attachment was made in one. */
+  step?: SimplePickleStep;
+  /** The hook that was running, when the attachment was made in one. */
+  hook?: HookDescriptor;
 }
 
 export interface StatusEvent extends LifecycleEventBase {

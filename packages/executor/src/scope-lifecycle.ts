@@ -16,6 +16,7 @@ import type { ScenarioExecution } from "@autometa/test-builder";
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
 import type { ExecutorRuntime } from "./types";
 import { WorldContext } from "./async-context";
+import { runWithAttachmentContext } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
@@ -546,6 +547,8 @@ export class ScopeLifecycle<World> {
         hook: hookDescriptor,
         metadata: { hookId: entry.hook.id },
       });
+      const hookStartedAt = performance.now();
+      let hookFailure: { readonly error: unknown } | undefined;
 
       const metadata = this.buildHookMetadata(entry, params);
       const log = this.createContextLogger(entry, params);
@@ -563,9 +566,19 @@ export class ScopeLifecycle<World> {
           "hook",
           hookLabel,
           timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
-          () => entry.hook.handler(context)
+          () =>
+            runWithAttachmentContext(
+              {
+                ...(pickle ? { pickle } : {}),
+                ...(pickleStep ? { step: pickleStep } : {}),
+                hook: hookDescriptor,
+                hookId: entry.hook.id,
+              },
+              () => entry.hook.handler(context)
+            )
         );
       } catch (error) {
+        hookFailure = { error };
         await eventEmitter.errorRaised({
           error,
           phase: "hook",
@@ -582,7 +595,12 @@ export class ScopeLifecycle<World> {
       } finally {
         await eventEmitter.hookCompleted({
           hook: hookDescriptor,
-          metadata: { hookId: entry.hook.id },
+          metadata: {
+            hookId: entry.hook.id,
+            status: hookFailure ? "failed" : "passed",
+            durationMs: performance.now() - hookStartedAt,
+            ...(hookFailure ? { error: hookFailure.error } : {}),
+          },
         });
       }
     }

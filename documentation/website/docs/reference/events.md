@@ -63,6 +63,7 @@ Autometa emits these event types:
 - `background.started` / `background.completed`
 - `step.started` / `step.completed`
 - `hook.started` / `hook.completed`
+- `attachment`
 - `status.changed`
 - `error`
 
@@ -87,6 +88,7 @@ the type (other producers and custom keys stay valid), but the executor always s
 | `status` | completed | `"passed" \| "failed" \| "skipped"` | Outcome of the step. |
 | `durationMs` | completed | `number` | Time spent in the step handler in milliseconds. Before/after step hooks are not included. `0` for skipped steps. |
 | `error` | completed | `unknown` | The thrown error. Only present when `status` is `"failed"`. |
+| `definitionId` | started, completed | `string` | Id of the step definition that matched the step (`StepDefinition.id`). Skipped steps carry the id of the definition they would have run. |
 
 Special cases:
 
@@ -100,6 +102,58 @@ Special cases:
   (with `args: []`), followed by a failed `step.completed` carrying the transform's error. The handler never runs.
 - **Undefined steps.** A step with no matching definition fails at run time like any other step: `step.started`
   (`args: []`), then a failed `step.completed` whose error message starts with `No step definition matched`.
+
+### Hook events
+
+`hook.started` and `hook.completed` (`HookEvent`) carry the hook (`event.hook.kind`, `event.hook.name`,
+`event.hook.source`) and the feature, rule, scenario, pickle and step it ran for, where there are any. Their `metadata`
+(`HookEventMetadata`):
+
+| Key | Event | Type | Description |
+| --- | --- | --- | --- |
+| `hookId` | started, completed | `string` | Id of the hook definition (`HookDefinition.id`). The same hook has the same id in every scenario. |
+| `status` | completed | `"passed" \| "failed"` | Outcome of the hook. |
+| `durationMs` | completed | `number` | Time spent in the hook handler in milliseconds. |
+| `error` | completed | `unknown` | The thrown error. Only present when `status` is `"failed"`. |
+
+A failing hook also raises an `error` event with `phase: "hook"`, as before; `hook.completed` now says so itself.
+
+### Attachment events
+
+`attachment` (`AttachmentEvent`) is emitted when a step or hook calls `attach`. It carries the data and where it was
+made:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `body` | `string` | The attached data. Text as is; binary data as base64. |
+| `encoding` | `"identity" \| "base64"` | How `body` is encoded. |
+| `mediaType` | `string` | What the data is, for example `text/plain`, `image/png` or `application/json`. Types that start with `application/vnd.autometa.` are Autometa's own records. |
+| `name`, `fileName` | `string` | Optional display name and file name. |
+| `step`, `hook`, `pickle` | | The step or hook that was running, and the scenario's pickle. A scenario-level attachment has neither `step` nor `hook`. |
+
+```ts title="src/steps/orders.steps.ts"
+import { attach } from "@autometa/executor";
+
+When("the order is placed", async () => {
+  const response = await placeOrder();
+  // Recorded on this step, in the order it happened.
+  await attach(JSON.stringify(response), "application/json", { name: "order response" });
+});
+```
+
+```ts title="src/support/attachments.events.ts"
+import { registerTestListener } from "@autometa/events";
+
+registerTestListener({
+  onAttachment({ event, currentScope }) {
+    // currentScope is "step", "hook" or "scenario"
+    console.log(`${event.name ?? event.mediaType} attached in ${currentScope}`);
+  },
+});
+```
+
+`attach` records nothing outside a step or hook, or when events are off. Await it, so every listener has seen the
+attachment before the step goes on.
 
 ### Scenario events
 

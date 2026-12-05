@@ -11,11 +11,14 @@ import type {
 import { EventDispatcher, type DispatchContext } from "./dispatcher.js";
 import type { HookDescriptor } from "./hooks.js";
 import type {
+  AttachmentEncoding,
+  AttachmentEvent,
   BackgroundLifecycleEvent,
   ErrorEvent,
   ExampleLifecycleEvent,
   FeatureLifecycleEvent,
   HookEvent,
+  HookEventMetadata,
   RuleLifecycleEvent,
   ScenarioLifecycleEvent,
   ScenarioOutlineLifecycleEvent,
@@ -84,7 +87,22 @@ export interface StepLifecycleOptions
 }
 
 export interface HookEmitOptions extends BaseEmitOptions {
+  metadata?: HookEventMetadata;
   hook: HookDescriptor;
+}
+
+export interface AttachmentEmitOptions extends BaseEmitOptions {
+  body: string;
+  encoding: AttachmentEncoding;
+  mediaType: string;
+  name?: string;
+  fileName?: string;
+  feature?: SimplePickleFeatureRef;
+  rule?: SimplePickleRuleRef;
+  scenario?: SimplePickleScenarioRef;
+  pickle?: SimplePickle;
+  step?: SimplePickleStep;
+  hook?: HookDescriptor;
 }
 
 export interface StatusEmitOptions extends BaseEmitOptions {
@@ -325,6 +343,28 @@ export class EventEmitter {
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, { tags: options.tags ?? [] });
+  }
+
+  async attachmentAdded(options: AttachmentEmitOptions): Promise<void> {
+    const event: AttachmentEvent = {
+      type: "attachment",
+      body: options.body,
+      encoding: options.encoding,
+      mediaType: options.mediaType,
+      ...(options.name !== undefined ? { name: options.name } : {}),
+      ...(options.fileName !== undefined ? { fileName: options.fileName } : {}),
+      ...(options.feature ? { feature: options.feature } : {}),
+      ...(options.rule ? { rule: options.rule } : {}),
+      ...(options.scenario ? { scenario: options.scenario } : {}),
+      ...(options.pickle ? { pickle: options.pickle } : {}),
+      ...(options.step ? { step: options.step } : {}),
+      ...(options.hook ? { hook: options.hook } : {}),
+      ...this.base(options),
+    };
+    await this.dispatcher.dispatch(event, {
+      tags: options.tags ?? [],
+      currentScope: options.hook ? "hook" : options.step ? "step" : "scenario",
+    });
   }
 
   async statusChanged(options: StatusEmitOptions): Promise<void> {
