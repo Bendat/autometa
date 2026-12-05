@@ -100,6 +100,10 @@ spec.match("DELETE", "/v1/orders/42");
 
 `createMatcher(operations, servers)` builds the same function from a list of operations, for a tool that has no handle.
 
+### Coverage
+
+`computeCoverage(spec, observations)` measures a spec against the exchange records a run wrote, and `renderCoverageMarkdown(report)` turns the result into Markdown. They are pure functions; `autometa coverage openapi` reads the run streams and calls them. See [API coverage from an OpenAPI spec](./openapi-coverage.md).
+
 ### Operations
 
 ```ts
@@ -269,7 +273,7 @@ The message lists the problems in file order, with paths relative to `cwd`:
   AM4405 specs/cafe.yaml:14:17 Cannot resolve "$ref: #/components/schemas/Order": nothing is there.
 ```
 
-`formatDiagnostic(diagnostic, { cwd })` prints one finding the same way. The codes are in the [error codes](./error-codes.md#am44xx-openapi-specs): `AM4401` file unreadable, `AM4402` not YAML or JSON, `AM4403` unsupported version, `AM4404` breaks the OpenAPI schema, `AM4405` unresolved `$ref`, `AM4406` remote `$ref`, `AM4407` duplicate `operationId`, `AM4408` derived `operationId` (a warning), `AM4409` path template and parameters disagree, `AM4410` generated files out of date, `AM4411` no spec to generate, `AM4413` unsupported JSON Schema dialect, `AM4414` unknown `operationId`.
+`formatDiagnostic(diagnostic, { cwd })` prints one finding the same way. The codes are in the [error codes](./error-codes.md#am44xx-openapi-specs): `AM4401` file unreadable, `AM4402` not YAML or JSON, `AM4403` unsupported version, `AM4404` breaks the OpenAPI schema, `AM4405` unresolved `$ref`, `AM4406` remote `$ref`, `AM4407` duplicate `operationId`, `AM4408` derived `operationId` (a warning), `AM4409` path template and parameters disagree, `AM4410` generated files out of date, `AM4411` no spec to generate, `AM4413` unsupported JSON Schema dialect, `AM4414` unknown `operationId`, `AM4418` a run stream that coverage cannot read, `AM4419` a coverage option that cannot be used.
 
 **What is and is not checked.** OpenAPI 3.0 schemas are checked in full, because the 3.0 schema describes them. In 3.1 the Schema Object is a JSON Schema, and the OpenAPI schema checks only that it is an object or a boolean, so a typo inside a 3.1 schema (`type: strng`) is not found at load time.
 
@@ -280,11 +284,12 @@ The message lists the problems in file order, with paths relative to `cwd`:
 | `loadSpec`, `LoadSpecOptions` | function, options |
 | `createSpec`, `CreateSpecInput`, `SpecHandle` | function, types |
 | `SpecError`, `isSpecError`, `SpecDiagnostic`, `SpecDiagnosticCode`, `formatDiagnostic`, `SPEC_ERROR_EXIT_CODE` | errors |
-| `AM4401` to `AM4411`, `AM4413`, `AM4414` | the codes as constants |
+| `AM4401` to `AM4411`, `AM4413` to `AM4415`, `AM4417` to `AM4419` | the codes as constants |
 | `schemaFor`, `standaloneSchema`, `OpenApiSchema`, `StandardSchemaV1`, `StandardJSONSchemaV1`, `StandardIssue`, `StandardResult`, `JsonSchemaOptions`, `JsonSchemaTarget`, `PathSegment`, `SchemaSource` | schemas |
 | `deriveOperationId` | the rule for a missing `operationId` |
 | `createMatcher`, `SpecMatch` | the matcher behind `spec.match` |
+| `computeCoverage`, `renderCoverageMarkdown`, `COVERAGE_VERSION`, `CoverageReport`, `CoverageObservation`, `CoverageExchange`, `CoverageFinding`, `OperationCoverage`, `StatusCoverage`, `CoverageGateConfig` and the other coverage types | [coverage](./openapi-coverage.md) |
 | `SpecModel`, `SpecOperation`, `SpecParameter`, `SpecRequestBody`, `SpecResponse`, `SpecContent`, `SchemaRef`, `SpecComponentSchema`, `SpecInfo`, `SpecServer`, `SpecLocation`, `ParameterLocation` | model types |
 | `JsonObject`, `JsonSchema`, `JsonValue`, `OpenApiDocument` | JSON types |
 
-`@autometa/openapi/generate` exports `generateOpenapi`, `writeGenerated`, `checkGenerated`, `driftDiagnostics`, `GENERATED_MARKER` and their option and result types. `@autometa/openapi/runner` exports `runGenerateOpenapi`, `formatRunDiagnostics`, `GENERATED_ROOT` and the types of its options and result.
+`@autometa/openapi/generate` exports `generateOpenapi`, `writeGenerated`, `checkGenerated`, `driftDiagnostics`, `GENERATED_MARKER` and their option and result types. `@autometa/openapi/runner` exports `runGenerateOpenapi`, `formatRunDiagnostics`, `GENERATED_ROOT` and the types of its options and result, and for coverage `runCoverageOpenapi`, `readExchanges`, `parseGate`, `formatCoverageDiagnostics`, `GATE_EXIT_CODE` and `HTTP_EXCHANGE_MEDIA_TYPE`.

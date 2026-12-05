@@ -1641,3 +1641,49 @@ Every problem in a spec is printed at once, each with its file, line and column.
 ### Without the CLI
 
 The same work is available from code, for a script or another tool: `runGenerateOpenapi` in `@autometa/openapi/runner` is what the command calls, and `generateOpenapi`, `writeGenerated` and `checkGenerated` in `@autometa/openapi/generate` are the pieces under it. See the [OpenAPI reference](./openapi.md#running-it-from-code).
+
+## `autometa coverage openapi`
+
+Measures the OpenAPI specs in the config against the HTTP calls a run made, and writes a `coverage.json` and a Markdown summary for each spec. It reads the run's [Cucumber Messages stream](./messages.md), where each call of a client that has [a spec attached](./http-client.md#the-exchange-ledger) is an attachment on its step. What is counted, and a real report, are in [API coverage from an OpenAPI spec](./openapi-coverage.md).
+
+```bash
+autometa run --format messages:reports/run.ndjson
+autometa coverage openapi --messages reports/run.ndjson [options]
+```
+
+The command needs `@autometa/openapi`, an optional peer of `@autometa/cli` (`pnpm add -D @autometa/openapi`); without it the command stops with [AM4412](./error-codes.md#am4412).
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `--messages <files...>` | **Required.** The run stream or streams (`run.ndjson`), relative to the folder you run from. Several streams (shards, runs) are merged. A file that is missing, empty or cut off is [AM4418](./error-codes.md#am4418). |
+| `--spec <names...>` | Only these specs, by their name in [`openapi.specs`](./configuration.md#openapi-specs). Default: every configured spec. A name that is not there is [AM4411](./error-codes.md#am4411). |
+| `--out <dir>` | The folder for `<spec>.coverage.json` and `<spec>.coverage.md`, relative to the folder you run from. Default `reports`. |
+| `--threshold <measure=percent...>` | Fail with exit code `8` when a measure is below its percent: `operations=80 statuses=50`. The comparison uses the exact ratio. A measure with nothing to cover cannot fail. An unusable value is [AM4419](./error-codes.md#am4419). |
+| `--fail-on <finding...>` | Fail with exit code `8` when there is at least one of: `undocumented-operation`, `undeclared-status`, `ambiguous-match`. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-e, --environment <name>` | The profile, as for `run`. |
+
+### Output
+
+One line per spec on stdout, then the files it wrote. A failed gate adds a line:
+
+```text
+cafe: operations 3/4 (75%), statuses 5/7 (71.4%), 2 findings
+  reports/cafe.coverage.json
+  reports/cafe.coverage.md
+  gate failed: operations 75% < 80%; 1 undocumented exchange (undocumented-operation)
+```
+
+Warnings from reading a spec go on stderr. The report files are written whether or not a gate fails.
+
+### Exit codes and errors
+
+| Result | Exit code |
+| --- | --- |
+| Reports written, and any gate met (or none given) | `0` |
+| A `--threshold` is missed or a `--fail-on` finding is present: the [report gate](./error-codes.md#exit-codes) | `8` |
+| A spec that cannot be read ([AM4401](./error-codes.md#am4401) to [AM4409](./error-codes.md#am4409)), a spec name that is not configured ([AM4411](./error-codes.md#am4411)), `@autometa/openapi` not installed ([AM4412](./error-codes.md#am4412)), a stream that cannot be read ([AM4418](./error-codes.md#am4418)), an option that cannot be used ([AM4419](./error-codes.md#am4419)), a missing or invalid config ([AM1001](./error-codes.md#am1001)) | `2` |
+
+A gate is only meaningful on the whole picture: give it the merged streams of every shard, not one shard's.
