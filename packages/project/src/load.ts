@@ -21,7 +21,7 @@ import {
   type ScenarioStep,
   type SelectionInput,
   type StepKeyword,
-} from "./pure";
+} from "./pure/core";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
 import { expandRoots, expandRootsSync, toRelative, type RootFiles } from "./roots";
 import { checkUnknownKeys } from "./unknown-keys";

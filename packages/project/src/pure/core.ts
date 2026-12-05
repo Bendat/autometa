@@ -1,0 +1,101 @@
+// The pure core without planning. Code that runs inside a test process (the runtime entry, the rc
+// builder, loading) imports from here, so it never pulls in the step matcher and, with it,
+// @cucumber/cucumber-expressions. "./index" adds the planner on top for callers that plan.
+export {
+  AM1206,
+  TAG_EXPRESSION_EXIT_CODE,
+  TagExpressionError,
+  describeTagExpressionSource,
+  type TagExpressionSource,
+} from "./tag-expression-error";
+export {
+  AM1001,
+  AM1004,
+  AM1006,
+  AM1010,
+  AM1011,
+  AM1201,
+  AM1202,
+  AM1203,
+  AM1204,
+  AM1205,
+  AM2101,
+  AM2102,
+  AM2103,
+  AM2104,
+  AM2105,
+  AM2106,
+  AM2107,
+  AM2108,
+  AM2109,
+  formatDiagnostic,
+  type DiagnosticSeverity,
+  type ProjectDiagnostic,
+  type ProjectDiagnosticCode,
+} from "./diagnostics";
+export {
+  createScopeIndex,
+  isVisible,
+  nodeForFeature,
+  nodeForFile,
+  nodeIdOf,
+  nodeRank,
+  orderByRank,
+  parseScopeTag,
+  visibleSteps,
+  type FeatureNode,
+  type GroupIndexEntry,
+  type ModuleDeclaration,
+  type ModulesInput,
+  type NodeOrigin,
+  type NodeScope,
+  type ScopeConfigInput,
+  type ScopeIndex,
+} from "./nodes";
+export {
+  selectNodes,
+  type NodeSelection,
+  type NodeSelectionRequest,
+} from "./select";
+export { deriveScenarioId, deriveStepId, deriveStepIds, resolveProject } from "./resolve";
+export { explain, formatExplanation, type Explanation, type HiddenStep } from "./explain";
+export { MAX_EXPANSIONS } from "./model";
+export type {
+  ExpressionSpec,
+  FeatureInput,
+  FeatureModel,
+  HookDef,
+  HookInput,
+  NodeId,
+  NodeModel,
+  ProfileModel,
+  ProjectFiles,
+  ProjectInput,
+  ProjectModel,
+  RelPath,
+  ScenarioInput,
+  ScenarioModel,
+  ScenarioStep,
+  SelectionInput,
+  SelectionModel,
+  SourceRef,
+  StepDef,
+  StepId,
+  StepInput,
+  StepKeyword,
+} from "./model";
+export { createTagMatcher } from "./tags";
+export {
+  absolutePath,
+  platformIsCaseInsensitive,
+  type PathOptions,
+  featureRootDirectories,
+  globBaseDirectory,
+  hasGlobMagic,
+  isAbsolutePath,
+  isPathUnder,
+  normalizePath,
+  relativePath,
+  toPosix,
+} from "./paths";
+export { sha1, shortHash } from "./hash";

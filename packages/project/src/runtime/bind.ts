@@ -1,5 +1,5 @@
 import { AM1010, ProjectError } from "../diagnostics";
-import type { NodeId, ProjectModel, StepId } from "../pure";
+import type { NodeId, ProjectModel, StepId } from "../pure/core";
 
 /** One step definition the running process registered, identified by its derived id. */
 export interface LiveStep<Definition> {

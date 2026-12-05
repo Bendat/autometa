@@ -9,7 +9,7 @@ import {
   type StepId,
   type StepInput,
   type StepKeyword,
-} from "../pure";
+} from "../pure/core";
 import type { RcEnvironment, RcHook, RcPlan, RcSourceRef, RcStep } from "./types";
 
 /**

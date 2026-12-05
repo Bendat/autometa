@@ -6,7 +6,7 @@ import type { Config } from "@autometa/config";
 import { requireConfig } from "../find-config";
 import { loadProject, loadProjectSync, type LoadedProject, type LoadProjectSyncOptions } from "../load";
 import { MANIFEST_ENV_VAR, readManifest } from "../manifest";
-import { resolveProject, type ProjectModel, type ScopeIndex } from "../pure";
+import { resolveProject, type ProjectModel, type ScopeIndex } from "../pure/core";
 import { scopeIndexFor } from "../rc";
 
 export interface GetProjectOptions {
