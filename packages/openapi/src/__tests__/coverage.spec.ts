@@ -252,6 +252,21 @@ describe("computeCoverage", () => {
   });
 });
 
+describe("a threshold that is exactly met", () => {
+  it("passes, whatever floating point makes of the division", async () => {
+    // 29 of 50 operations is 58%, and (29 / 50) * 100 is 57.99999999999999.
+    const paths = Array.from({ length: 50 }, (_, index) => `  /p${index}:\n    get:\n      operationId: op${index}\n      responses:\n        '200': { description: ok }\n`);
+    const spec = await loadSpec("big.yaml", {
+      cwd: tempFiles({ "big.yaml": `openapi: 3.0.3\ninfo: { title: Big, version: '1' }\npaths:\n${paths.join("")}` }),
+      name: "big",
+    });
+    const records = Array.from({ length: 29 }, (_, index) => seen(spec, `op${index}`, 200));
+
+    expect(computeCoverage(spec, records, { gate: { thresholds: { operations: 58 } } }).gate).toMatchObject({ passed: true, failures: [] });
+    expect(computeCoverage(spec, records, { gate: { thresholds: { operations: 58.1 } } }).gate?.passed).toBe(false);
+  });
+});
+
 describe("computeCoverage on a large input", () => {
   it("grows linearly with the number of exchanges for one operation", async () => {
     const spec = await load();

@@ -287,7 +287,7 @@ const FAIL_ON_WORDS: Readonly<Record<GateFailOn, string>> = {
 /**
  * Applies thresholds and `failOn` to a report's measures and findings (design 7.5). A measure with
  * nothing to cover (`percent` is `null`) cannot miss its threshold. The comparison uses the exact
- * ratio, not the rounded percent shown in the report.
+ * ratio, not the rounded percent shown in the report, and no floating-point division.
  */
 const evaluateGate = (
   config: CoverageGateConfig,
@@ -301,7 +301,8 @@ const evaluateGate = (
     const wanted = thresholds[name];
     const value = measures[name];
     if (wanted === undefined || value.total === 0) continue;
-    if ((value.covered / value.total) * 100 < wanted) {
+    // Cross-multiplied, so 29 of 50 meets 58% (`(29 / 50) * 100` is 57.99999999999999).
+    if (value.covered * 100 + 1e-9 < wanted * value.total) {
       failures.push(`${name} ${value.percent}% < ${wanted}%`);
     }
   }
