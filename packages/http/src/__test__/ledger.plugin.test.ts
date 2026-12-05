@@ -266,7 +266,35 @@ describe("the ledger plugin, in a run", () => {
     expect(attached).toEqual([]);
   });
 
-  it("does not lose the record when a later plugin throws after the response", async () => {
+  it("makes one record of the whole call when a later plugin throws after the response and the call is retried", async () => {
+    // A plugin after the ledger fails the first response; a custom retryOn retries it. The ledger
+    // must not close the record on that intermediate response.
+    let responses = 0;
+    const http = HTTP.create({
+      transport: transportOf([{ status: 200 }, { status: 201 }]),
+      plugins: [
+        ledgerPlugin(),
+        {
+          onResponse() {
+            responses += 1;
+            if (responses === 1) {
+              throw new Error("a later plugin failed");
+            }
+          },
+        },
+      ],
+    })
+      .url("https://api.example.test")
+      .retry({ attempts: 1, delay: () => 0, retryOn: () => true });
+
+    const response = await inStep(PICKLE, STEP, () => http.route("orders").get());
+
+    expect(response.status).toBe(201);
+    expect(recordsAttached()).toHaveLength(1);
+    expect(recordsAttached()[0]).toMatchObject({ attempts: 2, status: 201 });
+  });
+
+  it("keeps the record when a later plugin throws after the response and nothing retries", async () => {
     const http = HTTP.create({
       transport: transportOf([{ status: 200 }]),
       plugins: [
@@ -282,7 +310,27 @@ describe("the ledger plugin, in a run", () => {
     await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow("a later plugin failed");
 
     expect(recordsAttached()).toHaveLength(1);
-    expect(recordsAttached()[0]).toMatchObject({ status: 200 });
+    expect(recordsAttached()[0]).toMatchObject({ status: 200, attempts: 1 });
+  });
+
+  it("keeps the status when the response arrived but an onReceive hook failed", async () => {
+    const http = clientOf([{ status: 202 }]).onReceive("reject everything", () => {
+      throw new Error("hook failed");
+    });
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow();
+
+    const [record] = recordsAttached();
+    expect(record).toMatchObject({ status: 202, attempts: 1 });
+    expect(record?.error).toBeUndefined();
+  });
+
+  it("keeps the status when the body could not be read as JSON", async () => {
+    const http = clientOf([{ status: 200, data: "this is not json" }]);
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow();
+
+    expect(recordsAttached()).toEqual([expect.objectContaining({ status: 200 })]);
   });
 });
 
@@ -316,6 +364,104 @@ describe("the exchange info a plugin receives", () => {
     expect(seen[1]?.key).toBe(seen[0]?.key);
     expect(seen[2]?.key).toBe(seen[0]?.key);
     expect(seen[3]?.key).not.toBe(seen[0]?.key);
+  });
+});
+
+describe("onSettled", () => {
+  type Settled = { attempt: number; status: number | undefined; error: unknown };
+
+  function watching(settled: Settled[], reply: Reply[], retry = false) {
+    let client = HTTP.create({
+      transport: transportOf(reply),
+      plugins: [
+        {
+          onSettled: ({ exchange, response, error }) => void settled.push({ attempt: exchange.attempt, status: response?.status, error }),
+        },
+      ],
+    }).url("https://api.example.test");
+    if (retry) {
+      client = client.throwOnServerError(true).retry({ attempts: 2, delay: () => 0 });
+    }
+    return client;
+  }
+
+  it("fires once for a call that succeeded, with its response", async () => {
+    const settled: Settled[] = [];
+
+    await watching(settled, [{ status: 204 }]).get();
+
+    expect(settled).toEqual([{ attempt: 1, status: 204, error: undefined }]);
+  });
+
+  it("fires once after the last attempt, not for the attempts that were retried", async () => {
+    const settled: Settled[] = [];
+
+    await watching(settled, [new Error("reset"), { status: 503 }, { status: 200 }], true).get();
+
+    expect(settled).toEqual([{ attempt: 3, status: 200, error: undefined }]);
+  });
+
+  it("fires once with the error, and the response when one arrived, after a call that failed", async () => {
+    const withResponse: Settled[] = [];
+    const withoutResponse: Settled[] = [];
+
+    await expect(watching(withResponse, [{ status: 500 }], true).get()).rejects.toThrow(/500/u);
+    await expect(watching(withoutResponse, [new Error("reset")]).get()).rejects.toThrow();
+
+    expect(withResponse).toHaveLength(1);
+    expect(withResponse[0]).toMatchObject({ attempt: 3, status: 500 });
+    expect(withResponse[0]?.error).toMatchObject({ name: "HTTPServerError" });
+    expect(withoutResponse).toHaveLength(1);
+    expect(withoutResponse[0]).toMatchObject({ attempt: 1, status: undefined });
+    expect(withoutResponse[0]?.error).toMatchObject({ name: "HTTPTransportError" });
+  });
+
+  it("still fires when an onError plugin throws, and the caller sees that error", async () => {
+    const settled: Settled[] = [];
+    const http = HTTP.create({
+      transport: transportOf([new Error("reset")]),
+      plugins: [
+        {
+          onError() {
+            throw new Error("onError failed");
+          },
+          onSettled: ({ exchange }) => void settled.push({ attempt: exchange.attempt, status: undefined, error: undefined }),
+        },
+      ],
+    });
+
+    await expect(http.url("https://api.example.test").get()).rejects.toThrow("onError failed");
+
+    expect(settled).toHaveLength(1);
+  });
+
+  it("does not retry a call because an onSettled plugin threw after a success", async () => {
+    let sent = 0;
+    const counting: HTTPTransport = {
+      async send<TRequest, TResponse>(
+        _request: HTTPRequest<TRequest>,
+        _options: HTTPAdditionalOptions<Record<string, unknown>>
+      ): Promise<HTTPTransportResponse<TResponse>> {
+        sent += 1;
+        return { status: 200 as StatusCode, statusText: "", headers: {}, data: { ok: true } as unknown as TResponse };
+      },
+    };
+    const http = HTTP.create({
+      transport: counting,
+      plugins: [
+        {
+          onSettled() {
+            throw new Error("onSettled failed");
+          },
+        },
+      ],
+    })
+      .url("https://api.example.test")
+      .retry({ attempts: 2, delay: () => 0, retryOn: () => true });
+
+    await expect(http.get()).rejects.toThrow("onSettled failed");
+
+    expect(sent).toBe(1);
   });
 });
 

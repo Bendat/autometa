@@ -40,11 +40,38 @@ export interface HTTPErrorContext<TOptions = HTTPAdditionalOptions> {
   exchange?: HTTPExchangeInfo;
 }
 
+/**
+ * What a plugin learns when a call is over: after the last attempt and every `onResponse` or
+ * `onError`, whatever the outcome. Called once per call.
+ */
+export interface HTTPSettledContext<TOptions = HTTPAdditionalOptions> {
+  /** The last attempt's request. */
+  request: HTTPRequest<unknown>;
+  options: HTTPAdditionalOptions<TOptions>;
+  /** `attempt` is the number of requests the call sent. */
+  exchange: HTTPExchangeInfo;
+  /**
+   * The response the call ended with, when one arrived. Present on success, and also on a failure
+   * that happened after the response did: a 5xx with `throwOnServerError`, a body that failed
+   * schema validation, an `onReceive` hook that threw.
+   */
+  response?: HTTPResponse<unknown>;
+  /** Present when the call failed, with the error the caller receives. */
+  error?: unknown;
+}
+
 export interface HTTPPlugin {
   name?: string;
   onRequest?(context: HTTPRequestContext): Promise<void> | void;
   onResponse?(context: HTTPResponseContext): Promise<void> | void;
   onError?(context: HTTPErrorContext): Promise<void> | void;
+  /**
+   * Called once when the call is over, after the last attempt: with the response, or with the error
+   * (and the response too, when one arrived before the failure). Unlike `onResponse` and `onError`,
+   * it does not fire for an attempt that is about to be retried, and it fires when a later plugin's
+   * `onResponse` throws, so it is the place to record a call as a whole.
+   */
+  onSettled?(context: HTTPSettledContext): Promise<void> | void;
 }
 
 export type HTTPLogEvent =
