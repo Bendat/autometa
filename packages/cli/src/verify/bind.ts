@@ -137,6 +137,19 @@ const reasonOf = (error: unknown): string => {
  * No handler, hook or fixture factory is called.
  */
 export const checkArguments = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedProject): Promise<BindResult> => {
+  // The executor converts every argument in turn: when a later transform throws, an earlier async one's promise is
+  // dropped, and a rejection nobody awaits would end the process. They are findings of the throw that follows, not crashes.
+  const ignoreRejection = (): void => undefined;
+  process.on("unhandledRejection", ignoreRejection);
+  try {
+    return await checkEach(model, plan, loaded);
+  } finally {
+    await new Promise<void>((done) => setImmediate(done));
+    process.off("unhandledRejection", ignoreRejection);
+  }
+};
+
+const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedProject): Promise<BindResult> => {
   const live = loaded.live;
   const failures: ConversionFailure[] = [];
   let checked = 0;
