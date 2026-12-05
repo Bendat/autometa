@@ -109,7 +109,7 @@ describe("recorded bindings in the manifest", () => {
     const { model, path } = await writeWithBindings(dir);
     const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
     const scope = scopeOf(entry);
-    expect(scope.bindings?.source).toBe(path);
+    expect(scope.bindings?.source).toBe(toPosix(path));
     expect(scope.bindings?.lines).toEqual(model.bindings?.["groups/shop/cart/cart.feature"]);
     // Every recorded id is a definition the feature can see, under the id the plan's steps carry.
     const ids = new Set(entry.visibleSteps.map((visible) => visible.id));
