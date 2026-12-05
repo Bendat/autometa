@@ -9,14 +9,18 @@
  *   or one whose expression does not match the step's text. The step fails with it when the scenario
  *   reaches it, so the rest of the file runs.
  *
- * Both are load errors (exit code 3).
+ * AM1010 is a load error (exit code 3). AM1018 fails one scenario, so it is an ordinary test failure (exit
+ * code 1), as a step that throws or an undefined step is, under every runner.
  */
 export type RecordedBindingCode = "AM1010" | "AM1018";
 
 export class RecordedBindingError extends Error {
   readonly code: RecordedBindingCode;
-  /** The same exit code as a stale manifest: it is a load error. */
-  readonly exitCode = 3;
+  /**
+   * AM1010 is a load error, like a stale manifest: 3. AM1018 fails the scenario that reaches the step, so it
+   * is an ordinary test failure: 1.
+   */
+  readonly exitCode: 1 | 3;
   /** The manifest the bindings were read from, when known. */
   readonly manifestPath?: string;
   /** The feature the step is in. */
@@ -31,6 +35,7 @@ export class RecordedBindingError extends Error {
     super(`${code} error: ${message}`);
     this.name = "RecordedBindingError";
     this.code = code;
+    this.exitCode = code === "AM1010" ? 3 : 1;
     if (details.manifestPath !== undefined) {
       this.manifestPath = details.manifestPath;
     }

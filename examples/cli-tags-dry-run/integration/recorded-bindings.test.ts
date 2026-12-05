@@ -127,7 +127,8 @@ describe("recorded bindings, end to end", () => {
 
     const run = await autometa(["run"], { cwd: PROJECT, env: { AUTOMETA_MANIFEST: path } });
 
-    expect(run.exitCode, run.output).not.toBe(0);
+    // One failed scenario: Vitest's own failed-test code, not a load error.
+    expect(run.exitCode, run.output).toBe(1);
     expect(run.output).toContain("AM1018");
     expect(run.output).toMatch(/is a Given step, but the step is now written with Then/u);
     expect(run.journal).not.toContain("refund set up");
@@ -141,7 +142,7 @@ describe("recorded bindings, end to end", () => {
 
     const run = await autometa(["run", "--standalone", "--no-preflight"], { cwd: PROJECT, env: { AUTOMETA_MANIFEST: path } });
 
-    expect(run.exitCode, run.output).not.toBe(0);
+    expect(run.exitCode, run.output).toBe(1);
     expect(run.output).toContain("AM1018");
     expect(run.journal).not.toContain("refund set up");
     expect(run.journal).not.toContain("refund checked");

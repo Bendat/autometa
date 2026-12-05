@@ -614,6 +614,64 @@ Given("a shopper arrives", () => {});
   }, 60_000);
 });
 
+describe("standalone: a stale keyword in the recorded bindings", () => {
+  // One sentence is both a Given and a Then. The manifest binds the last line to the Given, as it would if
+  // that line had been a Given when the manifest was written.
+  const keywords = extra("extra/stale-keyword", {
+    "support/trace.ts": TRACE_TS,
+    "autometa.config.ts": configFile(`{ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } }`),
+    "steps/base.ts": `import { CucumberRunner } from "@autometa/runner";
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`,
+    "steps/refunds.steps.ts": `import { baseRunner } from "./base";
+import { trace } from "../support/trace";
+export const stepsEnvironment = baseRunner.steps();
+export const { Given, Then } = stepsEnvironment;
+Given("the refund is on the account", () => trace("given"));
+Then("the refund is on the account", () => trace("then"));
+`,
+    "features/refunds.feature": `Feature: Refunds
+  Scenario: A refund is checked
+    Then the refund is on the account
+`,
+  });
+
+  const toGiven = (dir: string): void => {
+    const folder = join(dir, ".autometa", "cache", "manifests");
+    for (const name of readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((entry) => join(key, entry)))) {
+      const file = join(folder, name);
+      const manifest = JSON.parse(readFileSync(file, "utf8")) as {
+        steps: Record<string, { keyword: string }>;
+        bindings: Record<string, Record<string, { step?: string }>>;
+      };
+      const given = Object.entries(manifest.steps).find(([, step]) => step.keyword === "Given")?.[0];
+      for (const line of Object.values(manifest.bindings["features/refunds.feature"] ?? {})) {
+        line.step = given as string;
+      }
+      writeFileSync(file, JSON.stringify(manifest));
+    }
+  };
+
+  it("runs the Then the manifest records when it is still a Then", async () => {
+    const outcome = await driveProject(keywords, "no-manifest", { directory: join(workDir, "keyword-current"), manifest: "definitions" });
+    expect(outcome.trace).toEqual(["then"]);
+    expect(outcome.exitCode).toBe(0);
+  }, 60_000);
+
+  it("fails the scenario with AM1018, runs neither definition and exits 1, an ordinary test failure", async () => {
+    const outcome = await driveProject(keywords, "no-manifest", {
+      directory: join(workDir, "keyword-stale"),
+      manifest: "definitions",
+      afterManifest: toGiven,
+    });
+    expect(outcome.output).toContain("AM1018");
+    expect(outcome.output).toMatch(/is a Given step, but the step is now written with Then/u);
+    expect(outcome.trace).toEqual([]);
+    expect(outcome.scenarios).toEqual([{ file: "features/refunds.feature", title: "A refund is checked", status: "failed" }]);
+    expect(outcome.exitCode).toBe(1);
+  }, 60_000);
+});
+
 describe("standalone: other run options", () => {
   // What a dry run reports, without what differs from run to run: times, the project's folder (the
   // two runs use different ones), and the stack frames under an unresolved step. Features, scenarios

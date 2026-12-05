@@ -151,7 +151,7 @@ describe("a feature scope with recorded bindings", () => {
       .then(() => unbound?.handler({} as never, {} as never))
       .catch((error: unknown) => error as RecordedBindingError);
     expect(failure).toBeInstanceOf(RecordedBindingError);
-    expect(failure).toMatchObject({ code: "AM1018", exitCode: 3, line: 4, manifestPath: "/cache/manifests/abc/def.json" });
+    expect(failure).toMatchObject({ code: "AM1018", exitCode: 1, line: 4, manifestPath: "/cache/manifests/abc/def.json" });
     expect((failure as Error).message).toMatch(/from-another-group.*does not have it/u);
   });
 
