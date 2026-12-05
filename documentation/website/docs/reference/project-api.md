@@ -93,7 +93,7 @@ model.scoping;      // "scoped" | "global"
 model.nodes;        // root first, then each group followed by its modules; a parent always before its children
 model.features;     // every feature, placed and marked selected or not
 model.steps;        // by derived id, in registration order
-model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010, AM1011 and AM1017 are raised by the runtime, never stored)
+model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010, AM1011 and AM1018 are raised by the runtime, never stored)
 model.bindings;     // only in a manifest `autometa run` wrote after its preflight: the recorded bindings, below
 ```
 
@@ -361,7 +361,7 @@ console.log(plan.bindings?.["features/orders/refund.feature"]);
 | `{ rows: { text: id \| null } }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in |
 | `{ unrecorded: true }` | an outline step with more distinct example texts than the model keeps (`MAX_EXPANSIONS`, 25: `expansionsTruncated` on the model's step). The plan only saw a sample of its rows, so it records nothing for the step and a worker matches it itself, as it always has |
 
-A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1017](./error-codes.md#am1017). Nothing is ever matched a second time.
+A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1018](./error-codes.md#am1018). Nothing is ever matched a second time.
 
 ### How a step is matched
 

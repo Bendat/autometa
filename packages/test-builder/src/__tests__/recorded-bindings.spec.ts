@@ -131,7 +131,7 @@ describe("a feature scope with recorded bindings", () => {
     }
   });
 
-  it("fails the one step with AM1017 when the recorded definition is not one this scenario has", async () => {
+  it("fails the one step with AM1018 when the recorded definition is not one this scenario has", async () => {
     const { adapter, featureScope } = setup();
     const feature = featureOf([step("When", "the customer adds a coffee", 4)]);
 
@@ -151,11 +151,11 @@ describe("a feature scope with recorded bindings", () => {
       .then(() => unbound?.handler({} as never, {} as never))
       .catch((error: unknown) => error as RecordedBindingError);
     expect(failure).toBeInstanceOf(RecordedBindingError);
-    expect(failure).toMatchObject({ code: "AM1017", exitCode: 3, line: 4, manifestPath: "/cache/manifests/abc/def.json" });
+    expect(failure).toMatchObject({ code: "AM1018", exitCode: 3, line: 4, manifestPath: "/cache/manifests/abc/def.json" });
     expect((failure as Error).message).toMatch(/from-another-group.*does not have it/u);
   });
 
-  it("fails the step with AM1017 when the recorded definition does not match the step's text, as after an edit that moves lines", async () => {
+  it("fails the step with AM1018 when the recorded definition does not match the step's text, as after an edit that moves lines", async () => {
     const { adapter, featureScope, idOf, narrow } = setup();
     const feature = featureOf([step("When", "the customer removes a coffee", 4)]);
 
@@ -170,7 +170,7 @@ describe("a feature scope with recorded bindings", () => {
     const failure = await Promise.resolve()
       .then(() => unbound?.handler({} as never, {} as never))
       .catch((error: unknown) => error as RecordedBindingError);
-    expect((failure as Error).message).toMatch(/AM1017 error: .*does not match that text/u);
+    expect((failure as Error).message).toMatch(/AM1018 error: .*does not match that text/u);
     expect(narrow).not.toHaveBeenCalled();
   });
 

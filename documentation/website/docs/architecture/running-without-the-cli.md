@@ -118,8 +118,8 @@ A binding that cannot be honoured is never replaced by a second match. Each case
 | What the worker finds | Code | What happens |
 | --- | --- | --- |
 | The manifest has bindings for the feature but none for a step line (the feature was edited after the manifest was written) | [AM1010](../reference/error-codes.md#am1010) | the feature stops while it is registered, naming the manifest, the feature and the step |
-| The recorded definition is not in this scenario's steps environment (its file was not imported by this runner, or the environment does not register it) | [AM1017](../reference/error-codes.md#am1017) | the scenario fails at that step with the code, and the rest of the file runs |
-| The recorded definition's expression does not match the step's text (the feature was edited so its lines moved) | [AM1017](../reference/error-codes.md#am1017) | as above |
+| The recorded definition is not in this scenario's steps environment (its file was not imported by this runner, or the environment does not register it) | [AM1018](../reference/error-codes.md#am1018) | the scenario fails at that step with the code, and the rest of the file runs |
+| The recorded definition's expression does not match the step's text (the feature was edited so its lines moved) | [AM1018](../reference/error-codes.md#am1018) | as above |
 
 ```bash
 pnpm exec autometa run                                  # writes the manifest, with its bindings
@@ -175,7 +175,7 @@ Because both paths run the same functions, a feature has the same node, the same
 
 ## Stale and unreadable manifests
 
-A manifest that lists step definitions is checked against what a worker registers, against the step roots' globs, and (when it records bindings) against the feature it is asked to run. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files; so it does for a feature the manifest has no bindings for. A binding the worker cannot honour is [AM1017](../reference/error-codes.md#am1017). A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
+A manifest that lists step definitions is checked against what a worker registers, against the step roots' globs, and (when it records bindings) against the feature it is asked to run. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files; so it does for a feature the manifest has no bindings for. A binding the worker cannot honour is [AM1018](../reference/error-codes.md#am1018). A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
 
 A static manifest (config and file lists only) lists no steps. Workers then compute what each feature can see from the step definitions they registered, with the same `visibleSteps` rule, so nothing is left unchecked that was ever checked.
 
