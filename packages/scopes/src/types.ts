@@ -233,11 +233,12 @@ export interface NormalizedHookOptions {
  * step is reported undefined as it always was. `rows` is for an outline step whose example rows bind
  * differently: the id (or `null`) by the step's text with the placeholders filled in. `unrecorded` is for an
  * outline step with more distinct example texts than the model keeps: the plan saw a sample of its rows, so
- * the worker matches that step itself.
+ * the worker matches that step itself. `skipped` (with `rows`) lists the texts of rows whose Examples block the
+ * selection excludes: they are not run, so nothing is bound for them.
  */
 export type RecordedStepBinding =
   | { readonly step: string | null }
-  | { readonly rows: { readonly [text: string]: string | null } }
+  | { readonly rows: { readonly [text: string]: string | null }; readonly skipped?: readonly string[] }
   | { readonly unrecorded: true };
 
 /**

@@ -185,7 +185,8 @@ const toScenarioStep = (
   step: SimpleStep,
   background: boolean,
   expansions?: readonly string[],
-  truncated = false
+  truncated = false,
+  blocks?: readonly (readonly number[])[]
 ): ScenarioStep => {
   const written = (step.keyword ?? "").trim();
   return {
@@ -195,6 +196,7 @@ const toScenarioStep = (
     line: locationLine(step),
     ...(background ? { background: true as const } : {}),
     ...(expansions && expansions.length > 0 ? { expansions } : {}),
+    ...(expansions && expansions.length > 0 && blocks ? { expansionBlocks: blocks } : {}),
     ...(truncated ? { expansionsTruncated: true as const } : {}),
   };
 };
@@ -214,26 +216,39 @@ const stepsOf = (
   }
   const own = "steps" in element ? element.steps : [];
   const compiled = "compiledScenarios" in element ? element.compiledScenarios : [];
+  const groups = "exampleGroups" in element ? element.exampleGroups : [];
+  const blockOf = new Map(groups.map((group, index) => [group.id, index] as const));
   own.forEach((step, position) => {
-    const texts = new Set<string>();
-    let truncated = false;
+    // Each distinct text, in row order, with the Examples blocks that give it and where it first appears.
+    const found = new Map<string, { blocks: Set<number>; row: number; block: number }>();
     for (const row of compiled) {
       const expanded = row.steps[position]?.text;
-      if (expanded === undefined || texts.has(expanded)) {
+      if (expanded === undefined) {
         continue;
       }
-      if (texts.size < MAX_EXPANSIONS) {
-        texts.add(expanded);
+      const block = blockOf.get(row.exampleGroupId) ?? 0;
+      const entry = found.get(expanded);
+      if (entry) {
+        entry.blocks.add(block);
       } else {
-        truncated = true;
+        found.set(expanded, { blocks: new Set([block]), row: row.exampleIndex, block });
       }
     }
+    // A sample, when the rows give more distinct texts than the model keeps. It is taken across the Examples
+    // blocks (each one's first rows first), so a block the tag expression keeps is not crowded out by one it
+    // does not: the plan reads a selected scenario's steps from the sampled texts of its kept blocks.
+    const truncated = found.size > MAX_EXPANSIONS;
+    const chosen = truncated
+      ? Array.from(found.entries())
+          .sort((a, b) => a[1].row - b[1].row || a[1].block - b[1].block)
+          .slice(0, MAX_EXPANSIONS)
+      : Array.from(found.entries());
     // A step whose every row gives its own text has no placeholder to expand: it lists none. Where some rows
     // differ, a row whose value is the placeholder itself ("<a>") is a distinct text like any other.
-    if (texts.size === 1 && texts.has(step.text)) {
-      texts.clear();
-    }
-    steps.push(toScenarioStep(step, false, Array.from(texts), truncated));
+    const plain = chosen.length === 1 && chosen[0]?.[0] === step.text;
+    const texts = plain ? [] : chosen.map(([text]) => text);
+    const blocks = groups.length > 1 && !plain ? chosen.map(([, entry]) => Array.from(entry.blocks).sort((a, b) => a - b)) : undefined;
+    steps.push(toScenarioStep(step, false, texts, truncated, blocks));
   });
   return steps;
 };

@@ -793,3 +793,104 @@ describe("planProject: recorded bindings", () => {
     expect(planProject(noText).bindings).toBeUndefined();
   });
 });
+
+describe("planProject: an outline whose Examples blocks the selection only partly keeps", () => {
+  // Block 0 is `@smoke` and gives a small coffee; block 1 is `@wip` and gives a large one, which nothing defines.
+  const rows = (): ScenarioStep =>
+    use("a <size> coffee", 3, "Given", { expansions: ["a small coffee", "a large coffee"], expansionBlocks: [[0], [1]] });
+
+  /** The model with its one outline marked as the tag expression would: only the listed blocks run. */
+  const kept = (model: ProjectModel, blocks?: readonly number[]): ProjectModel => ({
+    ...model,
+    features: model.features.map((feature) => ({
+      ...feature,
+      scenarios: feature.scenarios.map((scenario) => ({ ...scenario, ...(blocks ? { keptBlocks: blocks } : {}) })),
+    })),
+  });
+
+  const idOf = (model: ProjectModel, expression: string): string =>
+    Object.values(model.steps).find((entry) => entry.expression.source === expression)?.id as string;
+
+  const smoke = (extra: StepInput[] = []) =>
+    kept(
+      build([step("a small coffee", "src/steps/a.ts"), ...extra], [{ uri: "features/k.feature", scenarios: [[rows()]] }]),
+      [0]
+    );
+
+  it("reports nothing for a row of a block it does not keep", () => {
+    const plan = planProject(smoke());
+    expect(plan.scenarios[0]?.steps[0]).toMatchObject({ status: "bound" });
+    expect(plan.diagnostics.filter((entry) => entry.severity !== "info")).toEqual([]);
+  });
+
+  it("reports the row when its block is kept", () => {
+    const plan = planProject(kept(smoke(), [0, 1]));
+    expect(plan.scenarios[0]?.steps[0]).toMatchObject({ status: "undefined", example: "a large coffee" });
+    expect(plan.diagnostics.map((entry) => entry.code)).toContain("AM2101");
+  });
+
+  it("is unchanged when no block is excluded", () => {
+    const model = build([step("a small coffee", "src/steps/a.ts")], [{ uri: "features/k.feature", scenarios: [[rows()]] }]);
+    expect(planProject(model).scenarios[0]?.steps[0]).toMatchObject({ status: "undefined" });
+  });
+
+  it("still counts the definitions of every row as used, so a step only an excluded row uses is not unused", () => {
+    const model = smoke([step("a large coffee", "src/steps/b.ts")]);
+    const plan = planProject(model);
+    expect(plan.unused).toEqual([]);
+    // The run executes one definition: only the kept row's counts as used by the scenario.
+    const small = idOf(model, "a small coffee");
+    const large = idOf(model, "a large coffee");
+    expect(plan.usage[small]).toEqual({ uses: 1, blocked: 0 });
+    expect(plan.usage[large]).toBeUndefined();
+  });
+
+  it("names the skipped rows beside the recorded ones when the kept rows bind differently", () => {
+    const model = kept(
+      build(
+        [step("a small coffee", "src/groups/admin-api/a.ts"), step("a {word} coffee", "src/steps/b.ts")],
+        [
+          {
+            uri: REPAIR,
+            scenarios: [
+              [
+                use("a <size> coffee", 3, "Given", {
+                  expansions: ["a small coffee", "a large coffee", "a huge coffee"],
+                  expansionBlocks: [[0], [0], [1]],
+                }),
+              ],
+            ],
+          },
+        ]
+      ),
+      [0]
+    );
+    const small = idOf(model, "a small coffee");
+    const word = idOf(model, "a {word} coffee");
+    expect(planProject(model).bindings?.[REPAIR]?.[3]).toEqual({
+      rows: { "a small coffee": small, "a large coffee": word },
+      skipped: ["a huge coffee"],
+    });
+  });
+
+  it("records every row of a scenario the selection does not run, as before", () => {
+    const model = kept(
+      build([step("a small coffee", "src/steps/a.ts")], [{ uri: "features/k.feature", scenarios: [[rows()]] }], {
+        selection: { tags: "@nothing" },
+      }),
+      [0]
+    );
+    const small = idOf(model, "a small coffee");
+    expect(planProject(model).bindings?.["features/k.feature"]?.[3]).toEqual({ rows: { "a small coffee": small, "a large coffee": null } });
+  });
+
+  it("says nothing can be said when the sample holds none of the kept blocks' rows", () => {
+    const model = kept(
+      build([step("a small coffee", "src/steps/a.ts")], [{ uri: "features/k.feature", scenarios: [[rows()]] }]),
+      [2]
+    );
+    const plan = planProject(model);
+    expect(plan.scenarios[0]?.steps[0]?.status).toBe("unchecked");
+    expect(plan.bindings?.["features/k.feature"]).toEqual({ 3: { unrecorded: true } });
+  });
+});

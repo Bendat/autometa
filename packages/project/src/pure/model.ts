@@ -121,6 +121,12 @@ export type ScenarioStep = {
    */
   readonly expansions?: readonly string[];
   /**
+   * For each text in `expansions`, parallel to it: the zero-based Examples blocks whose rows give that text.
+   * Present only for an outline with more than one Examples block, which is the only case where a tag
+   * expression can keep some rows and not others ({@link ScenarioModel.keptBlocks}).
+   */
+  readonly expansionBlocks?: readonly (readonly number[])[];
+  /**
    * True when the rows give more distinct texts than {@link MAX_EXPANSIONS}, so `expansions` is a sample.
    * The plan cannot record what every row binds to, and says so (`unrecorded`) instead of recording a
    * sample as though it were all of them.
@@ -135,13 +141,14 @@ export type ScenarioStep = {
  *   out of scope), so the worker reports the step undefined as before. An ambiguous step records the
  *   first of its tied definitions, which is the one a run takes (D-49).
  * - `rows`: an outline step whose example rows bind differently, by the step's text after the
- *   placeholders are filled in.
+ *   placeholders are filled in. `skipped` lists the texts of rows the selection excludes (an Examples block the
+ *   tag expression does not keep): nothing is bound for them because they do not run.
  * - `unrecorded`: an outline step with more distinct example texts than the model keeps
  *   ({@link MAX_EXPANSIONS}). The plan only saw a sample of its rows, so a worker matches this step itself.
  */
 export type RecordedStep =
   | { readonly step: StepId | null }
-  | { readonly rows: { readonly [text: string]: StepId | null } }
+  | { readonly rows: { readonly [text: string]: StepId | null }; readonly skipped?: readonly string[] }
   | { readonly unrecorded: true };
 
 /** A feature's recorded bindings, by the line the step is written on. */
@@ -149,6 +156,28 @@ export type FeatureBindings = { readonly [line: number]: RecordedStep };
 
 /** The most distinct example-row texts the model keeps for one outline step. */
 export const MAX_EXPANSIONS = 25;
+
+/**
+ * The texts of an outline step that a run executes, and those it does not. `kept` is the scenario's
+ * {@link ScenarioModel.keptBlocks}: with it, only the texts some kept Examples block gives run. Without it, or
+ * for a step with no per-block record, every text runs. A step with no expansions runs its own text.
+ */
+export const rowsThatRun = (
+  step: Pick<ScenarioStep, "text" | "expansions" | "expansionBlocks">,
+  kept?: readonly number[]
+): { readonly run: readonly string[]; readonly skipped: readonly string[] } => {
+  const texts = step.expansions && step.expansions.length > 0 ? step.expansions : [step.text];
+  const blocks = step.expansionBlocks;
+  if (kept === undefined || blocks === undefined || texts !== step.expansions) {
+    return { run: texts, skipped: [] };
+  }
+  const run: string[] = [];
+  const skipped: string[] = [];
+  texts.forEach((text, position) => {
+    ((blocks[position] ?? []).some((block) => kept.includes(block)) ? run : skipped).push(text);
+  });
+  return { run, skipped };
+};
 
 export type ScenarioModel = {
   readonly id: string;
@@ -164,6 +193,12 @@ export type ScenarioModel = {
    * is what a run executes. Absent when it equals `examples` or the input had no per-block rows.
    */
   readonly selectedExamples?: number;
+  /**
+   * For an outline whose Examples blocks the tag expression keeps only in part: the zero-based indices of the
+   * blocks it keeps, which are the rows a run executes. Absent when every block runs. The plan resolves and
+   * reports a selected outline's steps from these blocks' rows only ({@link ScenarioStep.expansionBlocks}).
+   */
+  readonly keptBlocks?: readonly number[];
   readonly selected: boolean;
   /** The steps a run executes, Background first. Present on a model loaded with definitions. */
   readonly steps?: readonly ScenarioStep[];

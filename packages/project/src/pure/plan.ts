@@ -12,6 +12,7 @@ import {
   type ProjectDiagnostic,
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
+import { rowsThatRun } from "./model";
 import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
 
 export type { FeatureBindings, RecordedStep } from "./model";
@@ -399,13 +400,19 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
   // What one step of a scenario on `node` binds to, and every definition any of its example rows refers
   // to. The displayed status is the worst result of the rows, but usage is the union of all of them: an
   // outline whose `small` row binds and whose `large` row is undefined still runs the `small` definition.
+  //
+  // `kept` is the scenario's kept Examples blocks (`keptBlocks`). A scenario the selection runs resolves, reports
+  // and records only the rows of those blocks. What the project's definitions are referred to by still counts
+  // every row (`referenced`), so a definition only an excluded `@wip` row uses is not reported unused.
   const bindUse = (
     node: NodeId,
-    use: ScenarioStep
+    use: ScenarioStep,
+    kept?: readonly number[]
   ): {
     readonly step: PlanStep;
     readonly uses: readonly StepId[];
     readonly blocked: readonly StepId[];
+    readonly referenced: readonly StepId[];
     readonly binding?: RecordedStep;
   } => {
     const base = {
@@ -415,11 +422,21 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       ...(use.background ? { background: true as const } : {}),
     };
     if (!definitions) {
-      return { step: { ...base, status: "unchecked" }, uses: [], blocked: [] };
+      return { step: { ...base, status: "unchecked" }, uses: [], blocked: [], referenced: [] };
     }
 
-    const texts = use.expansions && use.expansions.length > 0 ? use.expansions : [use.text];
-    const results = texts.map((text) => ({ text, resolution: resolveText(node, use.keyword, text) }));
+    const { run, skipped } = rowsThatRun(use, kept);
+    const results = run.map((text) => ({ text, resolution: resolveText(node, use.keyword, text) }));
+    // Every row of the step, run or not, for what the project refers to.
+    const referenced = new Set<StepId>();
+    for (const text of skipped) {
+      const resolution = resolveText(node, use.keyword, text);
+      if (resolution.status === "bound") {
+        referenced.add(resolution.step);
+      } else if (resolution.status === "ambiguous" || resolution.status === "out-of-scope") {
+        resolution.candidates.forEach((id) => referenced.add(id));
+      }
+    }
     const uses = new Set<StepId>();
     const blocked = new Set<StepId>();
     for (const { resolution } of results) {
@@ -431,12 +448,24 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
         resolution.candidates.forEach((id) => blocked.add(id));
       }
     }
+    [...uses, ...blocked].forEach((id) => referenced.add(id));
     // A sample of an outline's rows cannot stand for all of them: nothing is recorded, and a worker matches.
+    // The rows the selection excludes are named, so a worker that registers them knows they are not stale.
+    const recorded = recordedStep(results);
     const refs = {
       uses: Array.from(uses),
       blocked: Array.from(blocked),
-      binding: use.expansionsTruncated ? ({ unrecorded: true } as const) : recordedStep(results),
+      referenced: Array.from(referenced),
+      binding: use.expansionsTruncated
+        ? ({ unrecorded: true } as const)
+        : skipped.length > 0 && "rows" in recorded
+          ? { rows: recorded.rows, skipped }
+          : recorded,
     };
+    if (results.length === 0) {
+      // Only a sample of the rows was kept and none of it is in a block this run keeps: nothing can be said.
+      return { step: { ...base, status: "unchecked" }, ...refs, binding: { unrecorded: true } };
+    }
 
     const failing = results
       .filter((entry) => entry.resolution.status !== "bound")
@@ -502,7 +531,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
         if (definitions) {
           for (const use of scenario.steps ?? []) {
             const bound = bindUse(feature.node, use);
-            [...bound.uses, ...bound.blocked].forEach((id) => referenced.add(id));
+            bound.referenced.forEach((id) => referenced.add(id));
             record(feature.uri, use.line, bound.binding);
           }
         }
@@ -513,17 +542,12 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       const scenarioUses = new Set<StepId>();
       const scenarioBlocked = new Set<StepId>();
       const steps: PlanStep[] = (scenario.steps ?? []).map((use) => {
-        const bound = bindUse(feature.node, use);
+        const bound = bindUse(feature.node, use, scenario.keptBlocks);
         const { step } = bound;
         record(feature.uri, use.line, bound.binding);
-        for (const id of bound.uses) {
-          referenced.add(id);
-          scenarioUses.add(id);
-        }
-        for (const id of bound.blocked) {
-          referenced.add(id);
-          scenarioBlocked.add(id);
-        }
+        bound.referenced.forEach((id) => referenced.add(id));
+        bound.uses.forEach((id) => scenarioUses.add(id));
+        bound.blocked.forEach((id) => scenarioBlocked.add(id));
 
         // One finding per step in the file, however many scenarios a Background step runs in.
         if (step.status === "undefined" || step.status === "ambiguous" || step.status === "out-of-scope") {

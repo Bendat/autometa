@@ -71,7 +71,7 @@ export {
 } from "./select";
 export { deriveHookIds, deriveScenarioId, deriveStepId, deriveStepIds, resolveProject } from "./resolve";
 export { explain, formatExplanation, type Explanation, type HiddenStep } from "./explain";
-export { MAX_EXPANSIONS } from "./model";
+export { MAX_EXPANSIONS, rowsThatRun } from "./model";
 export type {
   ExpressionSpec,
   FeatureInput,
