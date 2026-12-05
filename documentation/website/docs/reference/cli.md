@@ -1161,7 +1161,182 @@ autometa list --format github-matrix --shards 3 -t "not @wip"
 - **Balanced by work, not by file.** A feature weighs its kept scenarios, and an outline counts once per example row (only the rows of the Examples blocks the tag expression keeps), so a file with one outline of fifty rows is not mistaken for a light file. The tag expression applies first: a feature with no scenario left is in no shard.
 - **Deterministic.** The files are taken heaviest first (ties by path) and each goes to the lightest shard so far (ties to the lowest number). The same project and flags always give the same shards, whatever order the files are found in. Adding a feature changes only the shards its weight pushes the others past; it is a greedy split, not consistent hashing, so a few files may move.
 - **No empty jobs.** With fewer features than shards you get one shard per feature; `shards` in each entry says how many there really are. With nothing to run the matrix is `{"include":[]}`; guard on it as in the [example below](#github-actions).
-- **The jobs run files, not selections.** `args` ends with the feature paths, so the job is `autometa run <flags> <paths>`. `-g` and `-m` are not repeated: the paths already say what to run, and `run` uses explicit paths as they are. The flags you give to `list` (`-c`, `-e`, `-t`) are repeated. A file name with glob characters (`case[1].feature`) is written escaped in `args` (`case[[]1[]].feature`), because `run` reads every path as a glob (and Jest and Playwright read filters as regular expressions, so for those two `run` expands each argument the way it does everywhere else and passes every file it names as an anchored expression for exactly that file: `case+1.feature`, or the `case[[]1[]].feature` written here for `case[1].feature`, each select only themselves, also when you type them by hand; an argument that matches no file passes unchanged; Vitest and the standalone runtime expand globs themselves), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1016](./error-codes.md#am1016)) | `2` |
+- **The jobs run files, not selections.** `args` ends with the feature paths, so the job is `autometa run <flags> <paths>`. `-g` and `-m` are not repeated: the paths already say what to run, and `run` uses explicit paths as they are. The flags you give to `list` (`-c`, `-e`, `-t`) are repeated. A file name with glob characters (`case[1].feature`) is written escaped in `args` (`case[[]1[]].feature`), because `run` reads every path as a glob (and Jest and Playwright read filters as regular expressions, so for those two `run` expands each argument the way it does everywhere else and passes every file it names as an anchored expression for exactly that file: `case+1.feature`, or the `case[[]1[]].feature` written here for `case[1].feature`, each select only themselves, also when you type them by hand; an argument that matches no file passes unchanged; Vitest and the standalone runtime expand globs themselves); the plain name stays in `path` and `features`. A very large suite means a long argument; Linux allows 128 KB in one argument, which is a few thousand files.
+
+The JSON form has the same data, with the files of each shard:
+
+```bash
+autometa list --json --shards 2
+```
+
+```json
+{
+  "schema": "autometa.list/v1",
+  "profile": "default",
+  "tags": null,
+  "features": [
+    { "path": "features/health.feature", "node": "root", "scenarios": 1, "weight": 1, "args": ["features/health.feature"], "command": "autometa run features/health.feature" }
+  ],
+  "shards": [
+    {
+      "shard": 1,
+      "of": 2,
+      "features": ["features/health.feature", "groups/orders/place.feature"],
+      "scenarios": 5,
+      "weight": 5,
+      "args": ["features/health.feature", "groups/orders/place.feature"],
+      "command": "autometa run features/health.feature groups/orders/place.feature"
+    }
+  ],
+  "root": { "features": 1, "scenarios": 1, "empty": false }
+}
+```
+
+(The `features` array is shortened here.) `--shards` leaves groups and modules out unless you also pass `--groups` or `--modules`.
+
+A sharded workflow differs from the group one only in the plan step and the job name:
+
+```yaml title=".github/workflows/e2e-sharded.yaml"
+name: e2e-sharded
+
+on: [push]
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      any: ${{ steps.matrix.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: matrix
+        env:
+          AUTOMETA_TAGS: "not @wip"
+        run: |
+          matrix="$(pnpm exec autometa list --format github-matrix --shards 4)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "any=$(echo "$matrix" | jq '.include | length > 0')" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: e2e (${{ matrix.name }}, ${{ matrix.scenarios }} scenarios)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec autometa run ${{ matrix.args }}
+        env:
+          AUTOMETA_TAGS: "not @wip"
+```
+
+`--shards 4` gives four jobs however many groups there are. Change the number to trade job start-up cost against wall-clock time.
+
+#### GitHub Actions
+
+Plan the jobs in one step, then fan out with `fromJSON`:
+
+```yaml title=".github/workflows/e2e.yaml"
+name: e2e
+
+on: [push]
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      any: ${{ steps.matrix.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: matrix
+        env:
+          AUTOMETA_TAGS: "not @wip"
+        run: |
+          matrix="$(pnpm exec autometa list --format github-matrix)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "any=$(echo "$matrix" | jq '.include | length > 0')" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: e2e (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec autometa run ${{ matrix.args }}
+        env:
+          AUTOMETA_TAGS: "not @wip"
+```
+
+The jobs for the `api`, `admin-api` and `web` groups are created from the config. Add a group to `autometa.config.ts` and the next run has a job for it. The tag expression is set in both places because the listing and the run each read their own environment.
+
+To split by module instead, use `--by module`; the rest of the workflow is the same, since `matrix.args` and `matrix.name` are always present.
+
+#### A plain shell loop
+
+Without a matrix, the JSON listing works from any shell with `jq`:
+
+```bash
+# Run each group one after the other and keep going after a failure.
+status=0
+for group in $(pnpm exec autometa list --groups --json | jq -r '.groups[] | select(.empty | not) | .name'); do
+  pnpm exec autometa run -g "$group" || status=1
+done
+exit $status
+```
+
+`command` is a ready-to-run line, so a job runner that takes whole commands can use it directly:
+
+```bash
+pnpm exec autometa list --groups --json | jq -r '.groups[] | select(.empty | not) | .command' | while read -r command; do
+  echo "would run: $command"
+done
+```
+
+Fan out to a pool of workers with `xargs`, one group per process:
+
+```bash
+pnpm exec autometa list --groups --json \
+  | jq -r '.groups[] | select(.empty | not) | .name' \
+  | xargs -P 3 -I{} pnpm exec autometa run -g {}
+```
+
+### Exit codes and errors
+
+| Result | Exit code |
+| --- | --- |
+| The listing was printed (even when every count is zero) | `0` |
+| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1016](./error-codes.md#am1016)) | `2` |
 
 Errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. A selection that matches nothing is not an error for `list`: it prints empty counts.
 
