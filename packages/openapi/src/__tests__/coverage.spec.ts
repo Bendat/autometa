@@ -252,6 +252,20 @@ describe("computeCoverage", () => {
   });
 });
 
+describe("computeCoverage on a large input", () => {
+  it("grows linearly with the number of exchanges for one operation", async () => {
+    const spec = await load();
+    const observations = Array.from({ length: 100_000 }, () => seen(spec, "listOrders", 200));
+
+    const started = performance.now();
+    const report = computeCoverage(spec, observations);
+
+    expect(report.operations[0]).toMatchObject({ id: "listOrders", exchanges: 100_000 });
+    // Copying the bucket on every hit took tens of seconds at this size; linear takes well under one.
+    expect(performance.now() - started).toBeLessThan(15_000);
+  }, 60_000);
+});
+
 describe("renderCoverageMarkdown", () => {
   it("renders the spec, the measures, one row per operation with its statuses, and the findings", async () => {
     const spec = await load();
