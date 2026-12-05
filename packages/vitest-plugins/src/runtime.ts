@@ -1,0 +1,39 @@
+import { featureEntry, type FeatureEntry } from "@autometa/project/runtime";
+
+/** What the module the plugin generates for a feature file passes to `loadFeature`. */
+export interface LoadFeatureOptions {
+  /** The feature file, absolute. */
+  readonly feature: string;
+  /** The feature file's text, as Vite read it. */
+  readonly source: string;
+  /** The Vite root: where the config search starts when no manifest is named. */
+  readonly cwd: string;
+  /**
+   * One lazy import per step or event file, keyed by the file's absolute path with forward slashes.
+   * The imports are Vite's, so its transforms, aliases and caches apply to every step file.
+   */
+  readonly loaders: Readonly<Record<string, () => unknown>>;
+}
+
+/**
+ * Places a feature on its node, imports the events and step files that node can see through Vite's
+ * own loaders, and returns what the host needs to register the feature. The support roots are not
+ * imported, as the Vitest adapter never has.
+ */
+export const loadFeature = (options: LoadFeatureOptions): Promise<FeatureEntry> =>
+  featureEntry(
+    options.feature,
+    (file) => {
+      const load = options.loaders[file.replace(/\\/gu, "/")];
+      if (!load) {
+        throw new Error(
+          `[autometa] The step file "${file}" was not given to Vite by the Autometa plugin. ` +
+            "This happens when the file was added after the dev server started; restart it."
+        );
+      }
+      return load();
+    },
+    { cwd: options.cwd, source: options.source, roots: ["events", "steps"] }
+  );
+
+export type { FeatureEntry };

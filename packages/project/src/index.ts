@@ -1,5 +1,6 @@
 export {
   AM1001,
+  AM1002,
   AM1004,
   AM1006,
   AM1010,
@@ -13,6 +14,8 @@ export {
   CONFIG_ERROR_EXIT_CODE,
   LOAD_ERROR_EXIT_CODE,
   ProjectError,
+  configLoadFailure,
+  isConfigValidationError,
   formatDiagnostic,
   type DiagnosticSeverity,
   type ProjectDiagnostic,

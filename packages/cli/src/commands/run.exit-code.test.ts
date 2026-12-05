@@ -104,6 +104,27 @@ describe("autometa run exit codes", () => {
     expect(errors[0]).toContain("(from test.tagFilter in the config)");
   });
 
+  it("exits 3 for a config file that threw while loading (AM1002), with the cause's stack", async () => {
+    const cause = new Error("ORDERS_API_URL is not set");
+    loadExecutorConfigMock.mockRejectedValue(
+      new ProjectError(
+        [
+          {
+            code: "AM1002",
+            severity: "error",
+            message: 'The config file "/x/autometa.config.ts" threw while loading: ORDERS_API_URL is not set',
+            configPath: "/x/autometa.config.ts",
+          },
+        ],
+        { cause }
+      )
+    );
+    await run();
+    expect(process.exitCode).toBe(3);
+    expect(errors[0]).toContain('AM1002 error: The config file "/x/autometa.config.ts" threw while loading');
+    expect(errors[0]).toContain("Error: ORDERS_API_URL is not set\n    at ");
+  });
+
   it("a load failure carries AM1109, exit code 3 and names the files, even for a thrown string", async () => {
     const { StepLoadError } = await import("./run");
     const error = new StepLoadError("boom", ["steps/a.ts", "steps/b.ts"]);

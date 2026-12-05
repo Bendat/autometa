@@ -12,13 +12,13 @@ const project = join(
   "above-root"
 );
 
-describe("vite resolves the generated globs when the config is above the Vite root", () => {
+describe("legacy transform: vite resolves the generated globs when the config is above the Vite root", () => {
   it("expands the step and event globs to the files outside the root", async () => {
     const server = await createServer({
       root: join(project, "tests"),
       configFile: false,
       logLevel: "silent",
-      plugins: [autometa()],
+      plugins: [autometa({ legacy: true })],
       server: { middlewareMode: true, hmr: false, watch: null },
       optimizeDeps: { noDiscovery: true },
     });

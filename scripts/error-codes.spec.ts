@@ -21,6 +21,7 @@ const ENV_VARS = new Set([
   "AUTOMETA_HOME",
   "AUTOMETA_KIT_TRACE",
   "AUTOMETA_MANIFEST",
+  "AUTOMETA_VITEST_LEGACY",
   "AUTOMETA_TAGS",
 ]);
 
@@ -82,6 +83,13 @@ describe("checkRegistry rules (fixtures)", () => {
   it("missing-section: a code in source with no section", () => {
     const problems = checkRegistry({ docs: section("AM1001", "emitted"), sources: src('"AM1001"; "AM1002";') });
     expect(problems.map((p) => [p.rule, p.code])).toEqual([["missing-section", "AM1002"]]);
+  });
+
+  it("missing-section: a code held in a constants table is found like any other", () => {
+    // How @autometa/gherkin lists its step-data codes: an emitted code with no section must fail.
+    const sources = src('export const CODES = {\n  first: "AM3301",\n  second: "AM3303",\n} as const;');
+    const problems = checkRegistry({ docs: section("AM3301", "emitted"), sources });
+    expect(problems.map((p) => [p.rule, p.code])).toEqual([["missing-section", "AM3303"]]);
   });
 
   it("missing-section: a descriptive code and a template family are found too", () => {

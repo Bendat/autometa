@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 
 import { Command } from "commander";
 
+import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
 
 const require = createRequire(import.meta.url);
@@ -20,8 +21,11 @@ export async function createCliProgram(): Promise<Command> {
     .exitOverride();
 
   registerRunCommand(program);
+  registerListCommand(program);
 
   return program;
 }
 
 export { runFeatures, StepLoadError, LOAD_ERROR_EXIT_CODE } from "./commands/run";
+export { listProject, type ListOptions } from "./commands/list";
+export { LISTING_SCHEMA, buildListing, buildMatrix, type Listing, type GithubMatrix } from "./listing/listing";

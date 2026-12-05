@@ -508,6 +508,12 @@ env:
   AUTOMETA_ENVIRONMENT: ci
 ```
 
+#### `AUTOMETA_MANIFEST` and `AUTOMETA_VITEST_LEGACY`
+
+`AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. The Vitest plugin honours it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
+
+`AUTOMETA_VITEST_LEGACY=1` makes the Vitest plugin use the transform it shipped before the manifest. It exists for one minor release; the `legacy` option of `autometa()` does the same and wins over the variable.
+
 #### Precedence
 
 The environment name is chosen by the first of these that is set (`@autometa/config`, `Config.resolve()`):
@@ -805,6 +811,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | Code | Severity | Raised when | Exit code |
 | --- | --- | --- | --- |
 | `AM1001` | error | No config was found, or the file named by `-c` or `AUTOMETA_CONFIG` does not exist. | 2 |
+| `AM1002` | error | The config file threw while it was loading. | 3 |
 | `AM1004` | error | An unknown config key that looks like a misspelling, or any unknown key under `--strict`. | 2 |
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
@@ -833,14 +840,46 @@ The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/exam
 | `0` | The run passed. | `pnpm exec autometa run; echo $?` prints `0` |
 | `1` | Scenarios failed in the standalone runtime, or an unexpected error. | `pnpm exec autometa run --standalone` with a failing step prints `1` |
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
-| `3` | A step or support file threw, or failed to compile, while loading ([AM1109](./error-codes.md#am1109), standalone runtime). | `pnpm exec autometa run --standalone` with a step file that throws at import prints `3` |
+| `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), standalone runtime). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run --standalone` with a step file that throws at import |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
 pnpm exec autometa run --no-such-option; echo $?       # error: unknown option '--no-such-option', then 2
 pnpm exec autometa run -c missing.config.ts; echo $?   # AM1001 ..., then 2
+pnpm exec autometa run -c configs/autometa.throws.config.ts; echo $?   # AM1002 error: The config file "..." threw while loading: ..., then 3
+pnpm exec autometa run -c configs/autometa.invalid.config.ts; echo $?  # the schema error (ZodError), then 1
 pnpm exec autometa run --standalone; echo $?           # AM1109 error: A step or support file failed to load: ..., then 3
 ```
+
+#### A config that throws, and a config that is invalid
+
+Two ways a config can be wrong end differently, because they are different failures.
+
+- **The config file throws while loading** (AM1002, exit `3`). The file's own code raised an exception, for example because it requires an environment variable that is not set. The message names the file and the cause's stack follows it.
+- **The config loads but fails schema validation** (exit `1`, no `AM` code). `defineConfig` rejects the settings, for example `runner: "mocha"`, and the CLI prints that validation error as it always has. An unknown key is a third case: [AM1004](./error-codes.md#am1004), exit `2`.
+
+```ts title="configs/autometa.throws.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+const endpoint = process.env.ORDERS_API_URL;
+if (!endpoint) {
+  throw new Error("ORDERS_API_URL is not set");   // AM1002, exit 3
+}
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["../features"], steps: ["../src/steps"] } },
+});
+```
+
+```text
+$ pnpm exec autometa run -c configs/autometa.throws.config.ts; echo $?
+AM1002 error: The config file "/repo/configs/autometa.throws.config.ts" threw while loading: ORDERS_API_URL is not set
+Error: ORDERS_API_URL is not set
+    at Object.<anonymous> (/repo/configs/autometa.throws.config.ts:6:9)
+3
+```
+
+Both configs are in the [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) and `integration/exit-codes.test.ts` runs them against the built CLI. A script can tell a broken environment (3) from a settings mistake (1).
 
 When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit code is passed through unchanged, so `autometa run` exits the way `vitest run` would: `1` for failed tests. A runner stopped by a signal gives `128` plus the signal number (`130` for Ctrl+C). The CLI no longer reports success for a runner that was killed. In CI, check for non-zero rather than for exactly `1`.
 
@@ -890,3 +929,242 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
 
 All of them work with the standalone runtime and when you invoke Vitest, Jest or Playwright directly.
+
+---
+
+## `autometa list`
+
+Lists the groups and modules of a project, as text for people or as JSON for CI. The config is the single source of truth for how a suite splits into parallel jobs: a CI pipeline reads this listing, so adding a group to `autometa.config.ts` adds a job without editing the workflow.
+
+```bash
+autometa list [options]
+```
+
+`list` loads the project the same way `autometa run` does (it uses the same project model as [`@autometa/project`](./project-api.md)), so the names it prints are the ones `-g` and `-m` accept, and `-c`, `-e`, `-g`, `-m` and `-t` mean what they mean for a run. It never runs a step or imports a step file.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `--groups` | List groups. |
+| `--modules` | List modules, submodules included. With neither `--groups` nor `--modules`, both are listed. |
+| `--json` | Print JSON ([schema `autometa.list/v1`](#the-json-listing)). The same as `--format json`. |
+| `--format <format>` | `text` (default), `json`, or `github-matrix` (see [Job matrices](#job-matrices)). |
+| `--by <granularity>` | With `--format github-matrix`: `group` (default) or `module`. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-e, --environment <name>` | The profile, as for `run`. |
+| `-t, --tags <expression>` | A tag expression. Without it the listing uses `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`, as a run does. |
+| `-g, --group <group>` | Only list these groups. Repeatable. |
+| `-m, --module <module>` | Only list these modules (by id or unambiguous suffix). Repeatable. |
+
+### Text output
+
+```bash
+autometa list --groups --modules
+```
+
+```text
+Profile: default
+
+Groups:
+  admin-api  1 feature, 1 scenario
+  api  2 features, 3 scenarios
+  web  1 feature, 1 scenario
+
+Modules:
+  admin-api/users  1 feature, 1 scenario
+  api/cities  1 feature, 1 scenario
+  api/countries  1 feature, 2 scenarios
+  web/checkout  1 feature, 1 scenario
+```
+
+Counts are the features and scenarios that would run: scenarios the tag expression removes are not counted, and a group or module with nothing left reads `nothing to run`. A group's counts include its modules, and a module's include its submodules. Features that belong to no group are shown on a last line, `Outside any group`.
+
+### The JSON listing
+
+```bash
+autometa list --groups --modules --json
+```
+
+```json
+{
+  "schema": "autometa.list/v1",
+  "profile": "default",
+  "tags": null,
+  "groups": [
+    {
+      "name": "api",
+      "modules": ["cities", "countries"],
+      "features": 2,
+      "scenarios": 3,
+      "empty": false,
+      "args": ["-g", "api"],
+      "command": "autometa run -g api"
+    }
+  ],
+  "modules": [
+    {
+      "id": "api/countries",
+      "group": "api",
+      "module": "countries",
+      "features": 1,
+      "scenarios": 2,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/countries"],
+      "command": "autometa run -g api -m api/countries"
+    }
+  ],
+  "root": { "features": 0, "scenarios": 0, "empty": true }
+}
+```
+
+The output is stable: the same project prints the same bytes, so a CI step can diff it or cache on it. Groups are sorted by name and modules by id, keys are always in the order below, and no absolute path appears.
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | `autometa.list/v1`. It changes only when a field is removed or changes meaning; new fields can be added without a new version, so read what you need and ignore the rest. |
+| `profile` | The profile in effect: `-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`. |
+| `tags` | The tag expression the counts use, or `null` when none applies. |
+| `groups` | Present unless the listing was asked for modules only (`--modules` without `--groups`). Sorted by `name`. |
+| `groups[].name` | The group, as `-g` takes it. |
+| `groups[].modules` | The group's modules as paths inside it (`orders`, `orders/cancellations`), sorted. |
+| `modules` | Present unless the listing was asked for groups only. Sorted by `id`. |
+| `modules[].id` | `<group>/<module path>`, as `-m` takes it. Always unambiguous, unlike a bare module name. |
+| `modules[].group`, `modules[].module` | The two halves of `id`. |
+| `modules[].parent` | The enclosing module's id. Absent on a top-level module. |
+| `features`, `scenarios` | Features with at least one kept scenario, and kept scenarios (an outline counts once). |
+| `empty` | `true` when `scenarios` is `0`: nothing would run. |
+| `args` | The arguments after `autometa run` that run exactly this group or module. They repeat the `-c`, `-e` and `-t` you gave to `list`, so a job reproduces the listing without rebuilding the command. Environment variables are not repeated: the job has its own. |
+| `command` | `args` as one shell-quoted command, `autometa run ...`. |
+| `root` | The counts for features outside every group and module. `-g` and `-m` cannot select these, so no matrix includes them. |
+
+`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module.
+
+### Job matrices
+
+`--format github-matrix` prints a ready-made `strategy.matrix`, one line of JSON:
+
+```bash
+autometa list --format github-matrix
+```
+
+```json
+{"include":[{"name":"admin-api","group":"admin-api","args":"-g admin-api"},{"name":"api","group":"api","args":"-g api"},{"name":"web","group":"web","args":"-g web"}]}
+```
+
+`--by module` makes one job per top-level module instead, each with a `module` entry; a module's job already runs its submodules, so submodules get no job of their own:
+
+```bash
+autometa list --format github-matrix --by module
+```
+
+```json
+{"include":[{"name":"admin-api/users","group":"admin-api","module":"admin-api/users","args":"-g admin-api -m admin-api/users"},{"name":"api/cities","group":"api","module":"api/cities","args":"-g api -m api/cities"}]}
+```
+
+Anything with no scenarios to run is left out of a matrix. With `AUTOMETA_TAGS=@smoke` (or `-t @smoke`), a group with no `@smoke` scenario produces no job, so CI never starts a job that runs nothing. An empty matrix (`{"include":[]}`) is a problem for GitHub Actions, which rejects it; see the `if:` guard in the example below.
+
+#### GitHub Actions
+
+Plan the jobs in one step, then fan out with `fromJSON`:
+
+```yaml title=".github/workflows/e2e.yaml"
+name: e2e
+
+on: [push]
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      any: ${{ steps.matrix.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: matrix
+        env:
+          AUTOMETA_TAGS: "not @wip"
+        run: |
+          matrix="$(pnpm exec autometa list --format github-matrix)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "any=$(echo "$matrix" | jq '.include | length > 0')" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: e2e (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec autometa run ${{ matrix.args }}
+        env:
+          AUTOMETA_TAGS: "not @wip"
+```
+
+The jobs for the `api`, `admin-api` and `web` groups are created from the config. Add a group to `autometa.config.ts` and the next run has a job for it. The tag expression is set in both places because the listing and the run each read their own environment.
+
+To split by module instead, use `--by module`; the rest of the workflow is the same, since `matrix.args` and `matrix.name` are always present.
+
+#### A plain shell loop
+
+Without a matrix, the JSON listing works from any shell with `jq`:
+
+```bash
+# Run each group one after the other and keep going after a failure.
+status=0
+for group in $(pnpm exec autometa list --groups --json | jq -r '.groups[] | select(.empty | not) | .name'); do
+  pnpm exec autometa run -g "$group" || status=1
+done
+exit $status
+```
+
+`command` is a ready-to-run line, so a job runner that takes whole commands can use it directly:
+
+```bash
+pnpm exec autometa list --groups --json | jq -r '.groups[] | select(.empty | not) | .command' | while read -r command; do
+  echo "would run: $command"
+done
+```
+
+Fan out to a pool of workers with `xargs`, one group per process:
+
+```bash
+pnpm exec autometa list --groups --json \
+  | jq -r '.groups[] | select(.empty | not) | .name' \
+  | xargs -P 3 -I{} pnpm exec autometa run -g {}
+```
+
+### Exit codes and errors
+
+| Result | Exit code |
+| --- | --- |
+| The listing was printed (even when every count is zero) | `0` |
+| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or a bad usage such as an unknown `--format` | `2` |
+
+Errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. A selection that matches nothing is not an error for `list`: it prints empty counts.
+
+```bash
+autometa list -g billing
+# AM1201 error: Unknown group "billing" in -g. Available groups: web, admin-api, api.
+```
+
+### Known limitations
+
+- `--by feature` and `--shards N` (balancing features across jobs) are not implemented; the matrix splits by group or module only.
+- Only `github-matrix` is available as a matrix format. Other CI systems can build theirs from `--json`.
+- The tag counts use the config's profile and the tag expression, but not step definitions: a scenario whose steps are undefined still counts. Use [`--dry-run`](#dry-run) to find those.
