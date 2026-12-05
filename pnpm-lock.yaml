@@ -170,6 +170,9 @@ importers:
       '@autometa/http':
         specifier: workspace:*
         version: link:../../packages/http
+      '@autometa/openapi':
+        specifier: workspace:*
+        version: link:../../packages/openapi
       '@autometa/runner':
         specifier: workspace:*
         version: link:../../packages/runner

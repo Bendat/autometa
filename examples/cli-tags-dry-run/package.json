@@ -14,6 +14,7 @@
     "@autometa/core": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
+    "@autometa/openapi": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/vitest-executor": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
