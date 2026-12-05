@@ -740,6 +740,7 @@ describe("verify: --changed", () => {
     expect(byPath.report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
   });
 
+  // Two repositories and three verifications spawn many git processes; Windows needs more than the default 5s.
   it("compares against the ref given to --since, including commits since then", async () => {
     const root = repo("changed-since");
     touch(root, "groups/shop/cart/cart.feature", `${CLEAN["groups/shop/cart/cart.feature"]}\n  Scenario: Committed\n    Given a user is signed in\n`);
@@ -762,7 +763,7 @@ describe("verify: --changed", () => {
     touch(failing, "groups/shop/cart/cart.feature", `${BROKEN["groups/shop/cart/cart.feature"]}\n`);
     const broken = await verifyProject({ cwd: failing, env: cleanEnv(), since: "HEAD", tags: "@smoke" });
     expect(broken.report.next[0]?.argv).toEqual(["autometa", "verify", "--since", "HEAD", "-t", "@smoke"]);
-  });
+  }, 60_000);
 
   it("compares a branch with where it left the ref, not with what the ref gained since", async () => {
     const root = repo("changed-branch");
