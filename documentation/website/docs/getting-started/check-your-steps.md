@@ -15,7 +15,7 @@ It finds four kinds of problem:
 | **Out of scope** | a definition matches, but on a group or module the feature cannot see | [AM2103](../reference/error-codes.md#am2103), [AM2104](../reference/error-codes.md#am2104) |
 | **Unused** | a step definition no scenario uses | [AM2109](../reference/error-codes.md#am2109) |
 
-It also lists warnings about the definitions themselves: two with the same expression ([AM2107](../reference/error-codes.md#am2107)), a Cucumber expression that does not compile ([AM2106](../reference/error-codes.md#am2106)), a step file registered on the wrong group's environment ([AM2105](../reference/error-codes.md#am2105)). The command reference is [`autometa steps`](../reference/cli.md#autometa-steps).
+It also lists warnings about the definitions themselves: two with the same expression ([AM2107](../reference/error-codes.md#am2107)), a Cucumber expression that does not compile ([AM2106](../reference/error-codes.md#am2106)), a step file registered on the wrong group's environment ([AM2105](../reference/error-codes.md#am2105)). The command reference is [`autometa steps`](../reference/cli.md#autometa-steps). To check the project in stages, with a verdict and an exit code that fail on any error, see [Verify your project](./verify-your-project.md): its `resolve` stage is this report.
 
 ## A project with problems
 
