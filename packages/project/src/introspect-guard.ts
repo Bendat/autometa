@@ -32,7 +32,7 @@ export class IntrospectionGuardError extends Error {
   constructor(operation: string, hint?: string) {
     super(
       `${operation} needs a running scenario, and Autometa is only loading the project to learn which steps it defines.` +
-        (hint ? ` ${hint}` : " Call it from a fixture factory, a hook or a step.")
+        (hint ? ` ${hint}` : " Call it from a hook or a step.")
     );
     this.name = "IntrospectionGuardError";
     this.operation = operation;
@@ -51,7 +51,7 @@ export const isIntrospecting = (): boolean => stateOf() !== undefined;
  * in any API that must not run while Autometa only loads the project.
  *
  * @param operation what was about to happen, for the message: `"Reading env"`, `"Building the http fixture"`.
- * @param hint what to do instead; the default says to move the call into a fixture factory, hook or step.
+ * @param hint what to do instead; the default says to move the call into a hook or a step.
  */
 export const guardIntrospection = (operation: string, hint?: string): void => {
   const state = stateOf();

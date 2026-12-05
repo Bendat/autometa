@@ -449,7 +449,7 @@ const load = async (
 
       // A call a detector blocked, or the guard refused, is already a finding, and the error the file
       // then failed on is its consequence. Any other failure is the file's own: AM1109.
-      const explained = findings.some((finding) => finding.code !== AM1105);
+      const explained = findings.some((finding) => STOPPING_CODES.has(finding.code));
       if (failure !== undefined && !explained && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
         findings.push({

@@ -140,11 +140,11 @@ export const formatDiagnostic = (diagnostic: ProjectDiagnostic): string =>
 export const INTROSPECTION_RULES: Readonly<Record<string, { readonly summary: string; readonly fix: string }>> = {
   AM1101: {
     summary: "A project file opened a connection or started a server while Autometa was loading it",
-    fix: "Build clients in a fixture factory or a hook, which run for a scenario, and start servers in a hook.",
+    fix: "Build clients in a hook or a step, which run for a scenario, and start servers in a hook.",
   },
   AM1102: {
     summary: "A project file read an environment variable while Autometa was loading it",
-    fix: "Read the variable in a fixture factory, a hook or a step, where the profile is chosen.",
+    fix: "Read the variable in a hook or a step, where the profile is chosen.",
   },
   AM1103: {
     summary: "A project file started a process while Autometa was loading it",
@@ -156,11 +156,11 @@ export const INTROSPECTION_RULES: Readonly<Record<string, { readonly summary: st
   },
   AM1105: {
     summary: "A project file left a timer, listener or socket running after it loaded",
-    fix: "Start it in a BeforeAll hook or a fixture and close it in teardown, so the loading process can exit on its own.",
+    fix: "Start it in a hook (BeforeFeature, say) and close it in the matching After hook, so the loading process can exit on its own.",
   },
   AM1108: {
     summary: "An Autometa API that needs a running scenario was called while Autometa was loading the project",
-    fix: "Call it from a fixture factory, a hook or a step.",
+    fix: "Call it from a hook or a step.",
   },
   AM1109: {
     summary: "A project file threw while Autometa was loading it",

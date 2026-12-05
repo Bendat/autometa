@@ -156,6 +156,15 @@ describe("introspection mode", () => {
     expect(codes(await run(files))).toEqual(["AM1103"]);
   });
 
+  it("still reports AM1109 for a file that read env and then threw, because the env read did not stop it", async () => {
+    const files = project({ "steps/needs-env.cjs": "if (!process.env.AUTOMETA_TEST_UNSET) { throw new Error('not configured'); }" });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([
+      ["AM1102", "warning"],
+      ["AM1109", "error"],
+    ]);
+  });
+
   it("makes Autometa's own guard an error under either strictness (AM1108)", async () => {
     (globalThis as { __guard?: () => void }).__guard = () => guardIntrospection("Building the http fixture");
     try {
