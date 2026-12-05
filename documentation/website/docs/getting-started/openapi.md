@@ -289,6 +289,136 @@ paths:
 
 Each code has a section in the [error codes](../reference/error-codes.md#am44xx-openapi-specs) page. For a spec your team does not own, `loadSpec("specs/vendor.yaml", { validate: "warn" })` loads it anyway and keeps the findings in `spec.diagnostics` as warnings.
 
+## Generate typed code
+
+A loaded spec knows its operations at run time, but TypeScript does not: `spec.operation("getOrder")` is an `unknown` shape to the editor. Generating code from the spec fixes that. You get a type for every schema and for each operation's parameters, bodies and responses, and a schema for each body that checks real values. You commit the files, so a reviewer sees what a spec change did to them, and the compiler points at every place your code no longer fits.
+
+The generator is `@autometa/openapi/generate`. It is its own entry point, so a project that only reads specs does not load it. This script generates the code for the spec above:
+
+```ts title="generate-openapi.ts"
+import { loadSpec } from "@autometa/openapi";
+import { generateOpenapi, writeGenerated } from "@autometa/openapi/generate";
+
+const spec = loadSpec("specs/cafe.yaml");
+const { written } = writeGenerated(generateOpenapi(spec), "src/generated/openapi/cafe");
+console.log(written.join("\n"));
+```
+
+```text
+index.ts
+schemas.ts
+spec.ts
+types.ts
+```
+
+`types.ts` holds the types. Each component schema becomes a type named after it, with `nullable` read as `| null`, `oneOf` as a union and a `$ref` cycle as a plain reference to the type itself:
+
+```ts
+/** #/components/schemas/MenuItem */
+export type MenuItem = {
+  id: string;
+  name: string;
+  priceCents: number;
+  size?: "small" | "large" | null;
+  category?: Category;
+};
+
+/**
+ * A menu category, which may hold subcategories.
+ *
+ * #/components/schemas/Category
+ */
+export type Category = {
+  name: string;
+  children?: Category[];
+};
+```
+
+Each operation gets types named after its `operationId`, with parameters split by where they are, and a comment that says where in the spec it came from:
+
+```ts
+/** Query parameters of listMenu (GET /menu, specs/cafe.yaml:9). */
+export type ListMenuQueryParams = {
+  category?: "drinks" | "food";
+};
+
+/** Header parameters of listMenu (GET /menu, specs/cafe.yaml:9). */
+export type ListMenuHeaderParams = {
+  "x-request-id"?: string;
+};
+
+/** Response 200 of listMenu (GET /menu, specs/cafe.yaml:9). */
+export type ListMenuResponse200 = MenuItem[];
+
+/** Any successful (2xx) response of listMenu. */
+export type ListMenuResponse = ListMenuResponse200;
+```
+
+The [reference](../reference/openapi.md#generating-code) has every naming and type rule. Use the types where you build requests and read responses:
+
+```ts title="src/orders.ts"
+import type { CreateOrderRequest, GetOrderResponse } from "./generated/openapi/cafe";
+
+export const request: CreateOrderRequest = {
+  lines: [{ itemId: "latte", quantity: 1 }],
+  payment: { kind: "card", token: "tok_123" },
+};
+
+export const describeOrder = (order: GetOrderResponse): string => `${order.id} is ${order.status}`;
+```
+
+Change `kind: "card"` to `kind: "cash"` and the file no longer compiles, because the spec says a payment is a card or a voucher.
+
+### Check a value against the spec
+
+`schemas.ts` has a schema for each component, request body and response. It checks with the spec's own JSON Schema, and it is a [Standard Schema](https://standardschema.dev), so you need no schema library:
+
+```ts title="check-order.ts"
+import { schemas } from "./generated/openapi/cafe";
+
+const result = schemas.Order["~standard"].validate({
+  id: "7",
+  status: "lost",
+  lines: [{ itemId: "latte", quantity: "2" }],
+});
+
+for (const issue of result.issues ?? []) {
+  console.log(`${issue.path?.join(".")}: ${issue.message}`);
+}
+```
+
+```text
+id: must be a valid uuid
+status: must be one of: "placed", "preparing", "ready"
+lines.0.quantity: expected integer, got string
+```
+
+### Keep it in step with the spec
+
+Generated code goes stale when the spec changes, so check it in CI. `checkGenerated` compares without writing, and `driftDiagnostics` turns the difference into findings:
+
+```ts title="check-openapi.ts"
+import { formatDiagnostic, loadSpec } from "@autometa/openapi";
+import { checkGenerated, driftDiagnostics, generateOpenapi } from "@autometa/openapi/generate";
+
+const dir = "src/generated/openapi/cafe";
+const drift = checkGenerated(generateOpenapi(loadSpec("specs/cafe.yaml")), dir);
+
+for (const finding of driftDiagnostics(drift, dir)) console.error(formatDiagnostic(finding));
+process.exitCode = drift.clean ? 0 : 1;
+```
+
+After `priceCents` is renamed to `price` in the spec and nothing is regenerated, it prints this and exits with 1. Every generated file carries the spec's hash in its header, so every file is reported:
+
+```text
+AM4410 src/generated/openapi/cafe/index.ts This generated file is out of date with the spec. Run "pnpm exec autometa generate openapi" to update it.
+AM4410 src/generated/openapi/cafe/schemas.ts This generated file is out of date with the spec. Run "pnpm exec autometa generate openapi" to update it.
+AM4410 src/generated/openapi/cafe/spec.ts This generated file is out of date with the spec. Run "pnpm exec autometa generate openapi" to update it.
+AM4410 src/generated/openapi/cafe/types.ts This generated file is out of date with the spec. Run "pnpm exec autometa generate openapi" to update it.
+```
+
+Regenerating only ever writes files that start with `// @generated by autometa`, so your own files can sit in the same folder.
+
 ## Next
 
-Generating typed code from the spec comes next, as the second part of this feature. What is not read yet: Swagger 2.0 and OpenAPI 3.2 documents, and specs fetched from a URL.
+The `autometa generate openapi` command, its `--check` flag and the `openapi` section of the config come next, as the last part of this feature, so the scripts above become one command. What is not read yet: Swagger 2.0 and OpenAPI 3.2 documents, and specs fetched from a URL. What is not generated yet: the `operations.ts` classes that tie an operation to the HTTP client.
