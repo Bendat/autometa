@@ -420,7 +420,7 @@ const supportRoot: ConformanceProject = {
   name: "resolution/support-root",
   group: "resolution",
   summary:
-    "A step file under roots.support is loaded before the scenarios run. The CLI loads it; the Vitest and Jest adapters have never loaded support roots, so this is a known difference until the adapters agree.",
+    "A step file under roots.support is loaded before the scenarios run. The CLI loads it; the Vitest, Jest and Playwright adapters have never loaded support roots, so this is a known difference until the adapters agree.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -457,6 +457,7 @@ Given("a step from the support root", () => trace("support:extra"));
   known: {
     vitest: "the Vitest adapter loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
     jest: "the Jest transformer loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
+    playwright: "the Playwright loader loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
   },
 };
 
