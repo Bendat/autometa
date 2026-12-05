@@ -1,6 +1,6 @@
 {
   "name": "@autometa/project",
-  "version": "0.0.0",
+  "version": "1.0.0-rc.0",
   "description": "Finds the Autometa config, resolves the project root and the project model, and hands it to the runner integrations.",
   "repository": {
     "type": "git",

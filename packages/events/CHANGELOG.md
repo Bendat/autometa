@@ -1,5 +1,29 @@
 # @autometa/events
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 6c0c368a: Add the `attachment` event and `attach(data, mediaType, options)` (exported from `@autometa/executor`): a step or hook can attach text or binary data, and listeners receive it through `onAttachment` with the step or hook it belongs to. `hook.completed` now carries `status`, `durationMs` and `error` in its metadata, and `step.started` / `step.completed` carry the matched step definition's `definitionId`. All additions; existing events and payload keys are unchanged.
+- 018f686e: `registerTestListener` now calls every handler (including `onEvent`) with the listener as `this`. Class-based listeners with private fields and instance state work without `@Bind` or manual binding.
+- 448016fa: Listeners are isolated. A listener that throws, or rejects, no longer fails the hook or test that emitted the event, and the listeners after it still run. The first failure of each listener is reported once as a `process` warning with the code `AUTOMETA_LISTENER_FAILED` (it names the listener, the event type and the error message), and every failure is published as an `error` event with `phase: "runner"` and `metadata.source: "listener"`. A failing `onError` listener is only warned about, so it cannot loop. `registerTestListener(listener, { strict: true })` opts a listener back in to failing the run: its errors propagate as before. `registerTestListener` also takes a `name` for the warning (it defaults to the listener's constructor name). Raw `dispatcher.subscribe` subscribers are isolated the same way and take the same `strict` and `name` options as a third argument. Add `reason` (`"tag-filter" | "skip-tag" | "skip-mode"`) to `ScenarioEventMetadata`, set on scenarios the executor skips without running them.
+
+### Patch Changes
+
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [606deadc]
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/injection@1.0.0-rc.3
+
 ## 1.0.0-rc.4
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # Gherkin
 
+## 1.0.0-rc.3
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
 ## 1.0.0-rc.2
 
 ### Patch Changes

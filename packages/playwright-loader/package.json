@@ -1,6 +1,6 @@
 {
   "name": "@autometa/playwright-loader",
-  "version": "1.0.0-rc.6",
+  "version": "1.0.0-rc.7",
   "description": "Node.js loader for Autometa - transforms .feature files for Playwright",
   "repository": {
     "type": "git",

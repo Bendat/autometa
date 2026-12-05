@@ -1,5 +1,72 @@
 # @autometa/vitest-plugins
 
+## 1.0.0-rc.7
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- da5065e5: feat: share config discovery with the CLI through `@autometa/project`
+
+  - The Vitest plugin, Jest transformer and Playwright loader find the config like the CLI does: `AUTOMETA_CONFIG`, then an upward search from the runner's root for `autometa.config.<ext>` or `autometa.<name>.config.<ext>`. Before, each looked only in its own root folder and tried a different extension order.
+  - `autometa run -c <file>` now applies to these runners, because the CLI passes the file as `AUTOMETA_CONFIG`. You can also set `AUTOMETA_CONFIG` yourself.
+  - A file named by `AUTOMETA_CONFIG` that does not exist fails with `AM1001`. The Playwright loader still falls back to default step roots when it finds no config at all.
+  - The Jest transformer's cache key includes `AUTOMETA_CONFIG`, and its in-process config cache is keyed by root folder, `configPath` option and `AUTOMETA_CONFIG`.
+
+- f32957a8: The Vitest plugin now reads the project the way every Autometa runner will: a manifest named by `AUTOMETA_MANIFEST`, or the project resolved from the config in the worker. A feature loads only the step files its node can see, through Vite's own loaders. Behaviour is unchanged for existing projects (checked against the previous transform over the conformance kit, with and without a manifest). The previous transform is kept for one minor release: pass `autometa({ legacy: true })` or set `AUTOMETA_VITEST_LEGACY=1`. A feature's uri is now relative to the project root rather than the Vite root. Adds the `@autometa/vitest-plugins` runtime module the generated code imports.
+- 9ac28198: The Vitest plugin now imports the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other code root) before a feature's step files, as the standalone runtime does. Set `legacy: true` for one release to keep the old transform.
+
+### Patch Changes
+
+- 0066796c: Equal-rank step definitions now keep registration order when scoped steps are sorted. Previously the tie was broken by comparing the `step-<n>` ids as strings, so `step-10` sorted before `step-9` and the winning definition depended on how many steps had been registered before it. `@autometa/scopes` exports `orderByRankThenRegistration` for this.
+- 14ec331b: Fix a config that sits above the Vite root, which discovery has found since PR 554. Module group roots now resolve against the config's folder instead of the Vite root, so group and module scoping and the choice of steps environment match the CLI. Step and event globs outside the Vite root are emitted relative to the feature file (`../steps/**`) instead of as `/repo/steps/**`, which Vite would have resolved against its own root and found nothing.
+- Updated dependencies [ba4f51f1]
+- Updated dependencies [35770547]
+- Updated dependencies [72786509]
+- Updated dependencies [f89d6e70]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [b2f8347f]
+- Updated dependencies [77b6b516]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [1b816978]
+- Updated dependencies [606deadc]
+- Updated dependencies [4402c7a3]
+- Updated dependencies [4c2efd59]
+- Updated dependencies [fef7596a]
+- Updated dependencies [c6c4ec13]
+- Updated dependencies [da5065e5]
+- Updated dependencies [d4e9ca1b]
+- Updated dependencies [a04ea04e]
+- Updated dependencies [5fac7685]
+- Updated dependencies [43a46b6b]
+- Updated dependencies [2d2a5b90]
+- Updated dependencies [fbba4338]
+- Updated dependencies [4335b204]
+- Updated dependencies [70a150f8]
+- Updated dependencies [a00c10cb]
+- Updated dependencies [7d5f126a]
+- Updated dependencies [01885b12]
+- Updated dependencies [99bced0c]
+- Updated dependencies [383ee2eb]
+- Updated dependencies [3748eaa4]
+- Updated dependencies [98dde261]
+- Updated dependencies [18421bca]
+- Updated dependencies [b2c6c082]
+- Updated dependencies [ac376fad]
+- Updated dependencies [7a3849cc]
+  - @autometa/project@1.0.0-rc.0
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/runner@1.0.0-rc.7
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/vitest-executor@1.0.0-rc.6
+
 ## 1.0.0-rc.6
 
 ### Patch Changes

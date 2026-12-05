@@ -1,5 +1,22 @@
 # @autometa/scopes
 
+## 1.0.0-rc.3
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- dfe3519a: Timeouts accept duration strings such as `'500ms'`, `'30s'`, `'2m'` and `'1.5h'`, the same forms `@autometa/assertions` takes for `ensure.eventually`. This works for the config `test.timeout`, and for feature, rule, scenario, step and hook timeouts. Numbers (milliseconds), `[value, unit]` tuples and `{ duration, unit }` objects keep working. A malformed string such as `'30sec'` fails with an error that lists the accepted forms (config validation rejects it at load time).
+- 1a59ea2e: `StepOptions` and `NormalizedStepOptions` gain `table`, `transpose` and `docString`, the declarations of a step's table and doc string (`tableOf(...)`, `defineTableType(...)`, `docStringOf(...)` from `@autometa/gherkin`). They are kept through `tags()` and the execution-mode variants. A step that sets none of them behaves as before.
+
+### Patch Changes
+
+- ae247cbe: Step and hook source capture no longer depends on folder names. A frame whose file carries an inline source map is mapped back to the user's file wherever it lives (a custom `--cache-dir` or `AUTOMETA_CACHE_DIR` included; each file is read at most once), and Autometa's own frames are recognised by the owning package (`@autometa/scopes`, `@autometa/runner`) rather than by `packages/scopes` and `packages/runner` folder names, so a project with folders of those names is no longer mis-attributed. Removes the unreleased `isMappedBundlePath` export.
+- ac376fad: A step or hook definition's recorded `source` now points at the user's step file and line instead of the registering library. Autometa's own packages are skipped by package name as well as by path, and a step file the CLI compiled into its cache is mapped back through the bundle's inline source map to the original `.ts` file. The Cucumber Messages `stepDefinition.sourceReference` therefore appears for step files inside the project.
+- 0066796c: Equal-rank step definitions now keep registration order when scoped steps are sorted. Previously the tie was broken by comparing the `step-<n>` ids as strings, so `step-10` sorted before `step-9` and the winning definition depended on how many steps had been registered before it. `@autometa/scopes` exports `orderByRankThenRegistration` for this.
+
 ## 1.0.0-rc.2
 
 ### Minor Changes

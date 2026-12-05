@@ -1,5 +1,90 @@
 # @autometa/executor
 
+## 1.0.0-rc.6
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 35770547: Diagnostics and exit codes. These are behaviour changes on the RC line, which is why the bump is minor and not patch.
+
+  - **Invalid `--tags` expression (AM1206).** An expression that does not parse used to let the raw `@cucumber/tag-expressions` error escape (for `"@a and"` or `"not"`, only `empty stack`) and the CLI exited 1. It is now a coded `AM1206` error that quotes the expression, names where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter` or a hook's `tags`), and hints at a dangling operator. The CLI checks the expression before starting any runner and exits 2. `@autometa/project` and `@autometa/executor` throw the new `TagExpressionError`, so the Vitest plugin, Jest transformer and Playwright loader print the same message. `@autometa/executor` now depends on `@autometa/project`.
+  - **Exit codes.** A usage error from the argument parser (an unknown option, a missing argument) now exits 2 (was 1). A step or support file that throws or fails to compile while loading in the standalone runtime now exits 3 (was 1), reported as `AM1109` with the files being loaded. Failed scenarios still exit 1. When a native runner (Vitest, Jest, Playwright) exits non-zero, `autometa run` now exits with the runner's own code, and a runner killed by a signal gives 128 plus the signal number (130 for Ctrl+C); before, the signal case reported success. Scripts that test for exactly `1` should test for non-zero. The error-code registry's exit-code table says which codes are returned now.
+  - **After-step hook errors.** When a step handler and an `AfterStep` hook both fail, the handler's error stays the primary failure and the hook's error is attached, with both messages in the message text. The hook's error used to replace the handler's.
+
+- af891810: Deprecate the `@failing` and `@fails` mode tags, which report a failing scenario as passed. Behaviour is unchanged. The first use of each tag in a run now emits one Node `DeprecationWarning` (code `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`) naming the feature file, feature and scenario, and saying the tag will be removed in a future major release. Replace known failures with an ordinary tag excluded through `test.tagFilter` (for example `not @known-failure`), or a `Pending(...)` step. `resolveModeFromTags` takes an optional third `origin` argument used only to name the first use in the warning; the new `ModeTagOrigin` type is exported.
+- 6c0c368a: Add the `attachment` event and `attach(data, mediaType, options)` (exported from `@autometa/executor`): a step or hook can attach text or binary data, and listeners receive it through `onAttachment` with the step or hook it belongs to. `hook.completed` now carries `status`, `durationMs` and `error` in its metadata, and `step.started` / `step.completed` carry the matched step definition's `definitionId`. All additions; existing events and payload keys are unchanged.
+- 5b1e84a0: Add `world.runtime.getDataTable(options?)` and `world.runtime.requireDataTable(options?)`, which return the current step's table as a `DataTable` from `@autometa/gherkin` (strings, no coercion). `requireDataTable` throws a clear error when the step has no table; neither one clears the table. Pass `{ transpose: true }` to read a vertical key/value table. A standalone `getDataTable(world, options?)` is exported too. The `"matrix"` overloads of `getTable`, `consumeTable` and `requireTable` are marked `@deprecated` in favour of `DataTable#hashesBy()`; they keep working.
+- db39610b: A step whose options declare `table` and/or `docString` now receives them typed, on the world as `world.table` and `world.docString`. The executor reads the feature step's table through its `tableOf(...)`, `tableOf.schema(...)` or `defineTableType(...)` declaration (transposed first when the step sets `transpose: true`), reads the doc string through `docStringOf(...)`, `docStringOf.json(...)` or `defineDocStringType(...)`, and fails the step before its handler runs when either does not fit, with a `StepDataError` (`AM2301`-`AM2312`, `AM3301`, `AM3302`) that names the cell. Cells are parsed by the runner's parameter types, matched as a whole; `string`, `word` and the anonymous type take the text as it is. The table and doc string are removed from the world when the step ends, and a world property of the same name is restored.
+
+  A step that declares nothing is unchanged: `world.runtime.requireDataTable()`, `requireTable` and the doc-string helpers work as before. Exports `createCellTypeResolver`, `resolveDeclaredStepData`, `attachDeclaredStepData` and `detachDeclaredStepData`.
+
+- 9cecf3a6: Scenarios that will not run now emit events. A scenario excluded by the tag filter, excluded while tagged `@skip`, or in skip mode (its own, or its Feature, Rule or Scenario Outline's) emits `scenario.started`, `status.changed` and `scenario.completed` (plus `example.started` and `example.completed` for an outline row) with `metadata.status: "skipped"`, `durationMs: 0` and a `metadata.reason`: `"tag-filter"`, `"skip-tag"` (excluded by the filter and tagged `@skip`) or `"skip-mode"`. No step or hook events are emitted. The host runner still reports these tests as skipped. `feature.started` and `feature.completed` now fire even when every scenario of the feature is skipped. Skipped scenarios are reported by the scenario that runs nearest to them, inside its test, in the order the host runs the tests, once each even when Playwright spreads a feature over workers. A feature where nothing runs is reported while the feature file is collected, because no host runner runs the hooks of a fully skipped suite. `ExecutorRuntime` gains three optional members: `focusRequiresRunnableTest`, which is `true` for a host (Jest) where a `.only` suite of skipped tests focuses nothing, and otherwise lets the executor treat a focused suite whose scenarios are all excluded as focus that makes the host skip the rest, `reportsSkippedFeatures()`, so a host that collects files in several processes reports such a feature once, and `onCollected(callback)`, so a runtime that registers every feature before running any (the standalone runtime) can wait for the events of features where nothing runs, which it reports one feature at a time in registration order, and can report a feature that another feature's `.only` skips entirely. `onCollected` takes an optional second argument naming the feature (`CollectionSource`), so a runtime can say which feature a failed callback belonged to. A skipped scenario counts as reported only once every listener has handled it, so a strict listener that throws while it is reported fails the reporting test again on every retry. Focus (`.only`) is taken into account when choosing which scenario reports a skipped one. A strict listener that throws while a feature where nothing runs is reported produces a warning with the code `AUTOMETA_SKIPPED_EVENTS_FAILED`, since no test can fail.
+- 18421bca: Run each step handler in a step scope. `runInStepScope`, `tryGetStepScope` and the `StepScope` type are exported: code running inside a step can register an end-of-step finalizer that decides the step's outcome, which is how `ensure.soft` failures fail the step with one aggregated error listing all of them. Steps that register nothing behave exactly as before.
+- dfe3519a: Timeouts accept duration strings such as `'500ms'`, `'30s'`, `'2m'` and `'1.5h'`, the same forms `@autometa/assertions` takes for `ensure.eventually`. This works for the config `test.timeout`, and for feature, rule, scenario, step and hook timeouts. Numbers (milliseconds), `[value, unit]` tuples and `{ duration, unit }` objects keep working. A malformed string such as `'30sec'` fails with an error that lists the accepted forms (config validation rejects it at load time).
+
+### Patch Changes
+
+- 53fa9cae: `attach()` records nothing once its step or hook has ended, even from a handler that kept running after a timeout. A failing hook's `durationMs` is measured when the handler settles, before `onError` listeners run. New export: `createAttachmentScope`.
+
+  A failing step's `durationMs` is likewise measured before `onError` listeners run.
+
+- 018f686e: `feature.started` and `feature.completed` events (and everything else carrying the feature ref) now include the feature file `uri`.
+- b745c6a6: A step that times out now runs its step-end finalizers before it fails. Previously the handler was simply abandoned, so an awaited `ensure.eventually` kept polling to its own budget after the step had already failed, and soft failures and un-awaited assertion checks from that step were never reported. The step still fails with the timeout error as the primary error; an error from the finalizers is attached as its `cause`.
+- f545199e: Closest-step suggestions for undefined steps are now placeholder-aware. Parameters (`{string}`, `{int}`, custom parameter types, regex groups), optional text and `a/b` alternatives no longer count as differences, so typos in steps with long strings or several numbers produce suggestions instead of none. When no same-keyword definition passes the similarity threshold, the best one is still shown as "Closest step (weak match)" in both the run-time error and the `--dry-run` report. `StepResolutionIssue.suggestions` gains an optional `weakMatch` flag.
+- Updated dependencies [ba4f51f1]
+- Updated dependencies [35770547]
+- Updated dependencies [72786509]
+- Updated dependencies [f89d6e70]
+- Updated dependencies [6c0c368a]
+- Updated dependencies [018f686e]
+- Updated dependencies [448016fa]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [b2f8347f]
+- Updated dependencies [77b6b516]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [1b816978]
+- Updated dependencies [606deadc]
+- Updated dependencies [4402c7a3]
+- Updated dependencies [4c2efd59]
+- Updated dependencies [fef7596a]
+- Updated dependencies [c6c4ec13]
+- Updated dependencies [da5065e5]
+- Updated dependencies [d4e9ca1b]
+- Updated dependencies [a04ea04e]
+- Updated dependencies [5fac7685]
+- Updated dependencies [43a46b6b]
+- Updated dependencies [2d2a5b90]
+- Updated dependencies [fbba4338]
+- Updated dependencies [4335b204]
+- Updated dependencies [70a150f8]
+- Updated dependencies [a00c10cb]
+- Updated dependencies [7d5f126a]
+- Updated dependencies [01885b12]
+- Updated dependencies [99bced0c]
+- Updated dependencies [383ee2eb]
+- Updated dependencies [3748eaa4]
+- Updated dependencies [ae247cbe]
+- Updated dependencies [ac376fad]
+- Updated dependencies [1a59ea2e]
+- Updated dependencies [f545199e]
+- Updated dependencies [0066796c]
+- Updated dependencies [7a3849cc]
+  - @autometa/project@1.0.0-rc.0
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/events@1.0.0-rc.5
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/test-builder@1.0.0-rc.5
+
 ## 1.0.0-rc.5
 
 ### Minor Changes
