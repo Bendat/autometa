@@ -429,7 +429,30 @@ function collectArguments<World>(
       `Step '${text}' did not match expression ${String(expression)}`
     );
   }
-  return match.map((argument) => argument.getValue(world));
+  const values: unknown[] = [];
+  try {
+    for (const argument of match) {
+      values.push(argument.getValue(world));
+    }
+  } catch (error) {
+    // A later transform threw: the step fails with that error. An earlier transform may have
+    // returned a promise nobody will await now; if it rejects, Node would end the process.
+    for (const value of values) {
+      if (isThenable(value)) {
+        Promise.resolve(value).catch(() => undefined);
+      }
+    }
+    throw error;
+  }
+  return values;
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
 }
 
 function resolveParameterRegistry(
