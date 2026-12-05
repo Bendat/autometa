@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { isAbsolute, join, parse, resolve, sep } from "node:path";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { expandFilePatterns } from "../utils/glob";
@@ -517,16 +518,72 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
 /**
  * Generic runner spawner with promise-based completion.
  */
+/** The npm packages whose `bin` is each native runner's command line, tried in order. */
+const RUNNER_PACKAGES: Readonly<Record<string, readonly { readonly name: string; readonly bin: string }[]>> = {
+  vitest: [{ name: "vitest", bin: "vitest" }],
+  jest: [{ name: "jest", bin: "jest" }],
+  playwright: [
+    { name: "@playwright/test", bin: "playwright" },
+    { name: "playwright", bin: "playwright" },
+  ],
+};
+
+/**
+ * The JavaScript file a native runner starts from, found the way the project would resolve the package
+ * (so a pnpm or workspace layout works), or `undefined` when it cannot be found. Running this file with
+ * `process.execPath` needs no shell, so no shell rewrites the arguments (the anchored filters hold `\`,
+ * `(`, `|` and `$`), and no `.cmd` shim is needed on Windows.
+ */
+export function resolveRunnerEntry(runner: string, cwd: string): string | undefined {
+  const require = createRequire(join(cwd, "package.json"));
+  for (const candidate of RUNNER_PACKAGES[runner] ?? []) {
+    try {
+      const manifestPath = require.resolve(`${candidate.name}/package.json`);
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { bin?: string | Record<string, string> };
+      const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[candidate.bin];
+      if (bin) {
+        const entry = resolve(manifestPath, "..", bin);
+        if (existsSync(entry)) {
+          return entry;
+        }
+      }
+    } catch {
+      // Not installed here; try the next one.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * How a native runner is launched: its JavaScript entry under Node, with the arguments as an array and
+ * no shell. Only when the entry cannot be found does it fall back to the `.bin` shim (or the bare command
+ * on the PATH), and only on Windows, where a `.cmd` shim cannot be started without a shell, does that
+ * fallback use one. Arguments there pass through the shell's quoting, so the fallback is a last resort.
+ */
+export function runnerLaunch(
+  runner: string,
+  args: readonly string[],
+  cwd: string
+): { readonly command: string; readonly args: string[]; readonly shell: boolean } {
+  const entry = resolveRunnerEntry(runner, cwd);
+  if (entry) {
+    return { command: process.execPath, args: [entry, ...args], shell: false };
+  }
+  const binPath = join(cwd, "node_modules", ".bin", runner);
+  return { command: existsSync(binPath) ? binPath : runner, args: [...args], shell: process.platform === "win32" };
+}
+
 function spawnRunner(
   command: string,
   args: string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv }
 ): Promise<{ success: boolean; exitCode: number }> {
   return new Promise((resolve) => {
+    const launch = runnerLaunch(command, args, options.cwd);
     const spawnOptions: SpawnOptions = {
       cwd: options.cwd,
       stdio: "inherit",
-      shell: true,
+      shell: launch.shell,
       env: {
         ...process.env,
         FORCE_COLOR: process.env.FORCE_COLOR ?? "1",
@@ -534,11 +591,7 @@ function spawnRunner(
       },
     };
 
-    // Try to find the command in node_modules/.bin first
-    const binPath = join(options.cwd, "node_modules", ".bin", command);
-    const actualCommand = existsSync(binPath) ? binPath : command;
-
-    const child = spawn(actualCommand, args, spawnOptions);
+    const child = spawn(launch.command, launch.args, spawnOptions);
 
     child.on("close", (code, signal) => {
       const exitCode = runnerExitCode(code, signal);

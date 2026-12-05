@@ -100,7 +100,7 @@ export interface BuildListingOptions {
  * class (`[[]`), which fast-glob reads the same on every platform; a backslash escape would not survive
  * Windows path handling.
  */
-export const escapeGlob = (path: string): string => path.replace(/[*?[\]{}()]/gu, "[$&]");
+export const escapeGlob = (path: string): string => path.replace(/[*?[\]{}()+]/gu, "[$&]");
 
 /**
  * A feature path as a `run` argument: glob-escaped, and with `./` in front when it starts with `-`, so

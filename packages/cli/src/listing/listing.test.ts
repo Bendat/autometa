@@ -432,7 +432,7 @@ describe("feature paths with glob characters", () => {
   });
 
   it("escapes them in the run arguments and keeps the path readable", () => {
-    expect(escapeGlob("a/case[1] (new){x}*?.feature")).toBe("a/case[[]1[]] [(]new[)][{]x[}][*][?].feature");
+    expect(escapeGlob("a/case+[1] (new){x}*?.feature")).toBe("a/case[+][[]1[]] [(]new[)][{]x[}][*][?].feature");
     expect(listed.features?.[0]).toMatchObject({
       path: "src/api/countries/case[1] (new).feature",
       pattern: "src/api/countries/case[[]1[]] [(]new[)].feature",

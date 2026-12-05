@@ -112,7 +112,9 @@ describe.each(["jest", "playwright"] as const)("autometa run with %s", (runner) 
       groups: undefined,
       modules: undefined,
     });
-    const args = spawnMock.mock.calls[0]?.[1] as string[];
+    const [command, all] = spawnMock.mock.calls[0] as [string, string[]];
+    // Run under Node from the runner's entry file when it resolves: that file is the first argument.
+    const args = command === process.execPath ? all.slice(1) : all;
     return runner === "playwright" ? args.slice(1) : args;
   };
   const hits = (filter: string | undefined, file: string): boolean => new RegExp(filter ?? "").test(join(dir, "features", file));
@@ -137,5 +139,62 @@ describe.each(["jest", "playwright"] as const)("autometa run with %s", (runner) 
     expect(hits(plain, "case1.feature")).toBe(true);
     expect(hits(plain, "xcase1.feature")).toBe(false);
     expect(other).toBe("refund");
+  });
+});
+
+describe("how a native runner is launched", () => {
+  let project: string;
+
+  beforeAll(() => {
+    project = mkdtempSync(join(tmpdir(), "pw-launch-"));
+    mkdirSync(join(project, "features"), { recursive: true });
+    writeFileSync(join(project, "features", "case+1.feature"), "");
+    for (const [name, bin, manifestBin] of [
+      ["jest", "bin/jest.js", "bin/jest.js"],
+      ["@playwright/test", "cli.js", "cli.js"],
+    ] as const) {
+      const root = join(project, "node_modules", ...name.split("/"));
+      mkdirSync(join(root, bin, ".."), { recursive: true });
+      writeFileSync(join(root, bin), "");
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({ name, version: "1.0.0", bin: name === "jest" ? manifestBin : { playwright: manifestBin } })
+      );
+    }
+  });
+
+  afterAll(() => {
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    spawnMock.mockReset();
+    spawnMock.mockImplementation(() => ({
+      on(event: string, handler: (value?: unknown) => void) {
+        if (event === "close") {
+          queueMicrotask(() => handler(0));
+        }
+      },
+    }));
+  });
+
+  it.each(["jest", "playwright"] as const)("starts %s with Node, no shell, and the filter arguments untouched", async (runner) => {
+    await orchestrate({
+      cwd: project,
+      config: { runner, roots: { features: ["features"], steps: ["steps"] } } as ExecutorConfig,
+      patterns: ["features/case+1.feature"],
+      groups: undefined,
+      modules: undefined,
+    });
+
+    const [command, args, options] = spawnMock.mock.calls[0] as [string, string[], { shell: boolean }];
+    const entry = runner === "jest" ? join(project, "node_modules", "jest", "bin", "jest.js") : join(project, "node_modules", "@playwright", "test", "cli.js");
+    expect(command).toBe(process.execPath);
+    expect(options.shell).toBe(false);
+    expect(realpathSync(args[0] as string)).toBe(realpathSync(entry));
+    // The regular expression is one array element, with its backslashes, parentheses and `$` as written.
+    const filter = args.find((arg) => arg.includes("case"));
+    expect(filter).toBe((await nativeRunnerFilters(["features/case+1.feature"], project))[0]);
+    expect(filter).toContain("case\\+1\\.feature$");
   });
 });
