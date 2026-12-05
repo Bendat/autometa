@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { AM4401, AM4408, AM4411, AM4410, AM4415, AM4417, SpecError } from "../index";
 import { GENERATED_ROOT, formatRunDiagnostics, runGenerateOpenapi } from "../runner";
@@ -9,6 +9,11 @@ import { GENERATED_ROOT, formatRunDiagnostics, runGenerateOpenapi } from "../run
 import { fixture, useTempFiles } from "./helpers";
 
 const write = useTempFiles();
+
+// The first load imports the bundler lazily, which under coverage on a busy machine can take longer than a test is allowed.
+beforeAll(async () => {
+  await import("@scalar/json-magic/bundle");
+}, 60_000);
 
 const cafe = readFileSync(fixture("docs/cafe.yaml"), "utf8");
 const library = readFileSync(fixture("generate/library.yaml"), "utf8");

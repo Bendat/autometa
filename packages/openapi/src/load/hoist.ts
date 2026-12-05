@@ -9,6 +9,9 @@ import { SCHEMA_LIST_KEYS, SCHEMA_MAP_KEYS, SCHEMA_VALUE_KEYS } from "./walk";
 
 const PREFIX = `#/${EXTERNAL}/`;
 
+/** Maps whose keys are names the author chose, and the `components` section their values belong in. */
+const NAMED_MAPS: Readonly<Record<string, string>> = { headers: "headers", responses: "responses", links: "links", callbacks: "callbacks" };
+
 /** The `components` section a reference at `path` belongs in, or `undefined` for one that stays where it is (a path item). */
 const sectionAt = (path: readonly string[]): string | undefined => {
   const last = path[path.length - 1] as string | undefined;
@@ -19,15 +22,13 @@ const sectionAt = (path: readonly string[]): string | undefined => {
     return path[1] === "pathItems" ? undefined : path[1];
   }
   if (last === undefined) return undefined;
-  // A name the author chose (a header called `schema`) is read by the map it sits in, before it is taken for a keyword.
-  if (before === "headers" && third !== "properties") return "headers";
+  // A name the author chose (a header called `schema`, a link called `items`) is read by the map it sits in, before it is taken for a keyword.
+  const named = before !== undefined && third !== "properties" ? NAMED_MAPS[before] : undefined;
+  if (named !== undefined) return named;
+  if (before === "parameters" && /^\d+$/.test(last) && third !== "properties") return "parameters";
   if (last === "schema" || SCHEMA_VALUE_KEYS.has(last)) return "schemas";
   if (before !== undefined && (SCHEMA_LIST_KEYS.has(before) || SCHEMA_MAP_KEYS.has(before))) return "schemas";
-  if (before === "parameters" && /^\d+$/.test(last) && third !== "properties") return "parameters";
-  if (before === "responses" && third !== "properties") return "responses";
   if (last === "requestBody") return "requestBodies";
-  if (before === "links" && third !== "properties") return "links";
-  if (before === "callbacks" && third !== "properties") return "callbacks";
   return undefined;
 };
 

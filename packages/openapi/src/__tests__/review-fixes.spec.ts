@@ -582,6 +582,58 @@ components:
     expect(result.diagnostics[0]?.pointer).toBe("#/components/schemas/Pet/discriminator/mapping/cat");
   });
 
+  it("reads a callback called schema and a link called items as what they are (4811147159)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /a:
+    get:
+      operationId: a
+      responses:
+        '200':
+          description: ok
+          links:
+            items: {$ref: './link.yaml'}
+      callbacks:
+        schema: {$ref: './callback.yaml'}
+`,
+      "link.yaml": "operationId: a\n",
+      "callback.yaml": "'{$request.body#/url}':\n  post: {responses: {'200': {description: ok}}}\n",
+    });
+    const loaded = await loadSpec(join(dir, "api.yaml"), { cwd: dir });
+    const components = loaded.document.components as Loose;
+    expect(Object.keys(components.links)).toEqual(["link"]);
+    expect(Object.keys(components.callbacks)).toEqual(["callback"]);
+    expect(components.schemas).toBeUndefined();
+  });
+
+  it("follows a chain of files named only by discriminator mappings, however long, and a cycle (4811147161)", async () => {
+    const names = ["a", "b", "c", "d", "e", "f"];
+    const files: Record<string, string> = {
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    Pet:\n      type: object\n      discriminator:\n        propertyName: k\n        mapping: {x: './a.yaml'}\n`,
+    };
+    names.forEach((name, index) => {
+      const next = names[index + 1];
+      files[`${name}.yaml`] = `type: object\n${next ? `discriminator:\n  propertyName: k\n  mapping: {x: './${next}.yaml'}\n` : ""}`;
+    });
+    const result = await bundle(join(write(files), "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    const schemas = (result.document.components as Loose).schemas as Loose;
+    expect(Object.keys(schemas).sort()).toEqual(["Pet", ...names].sort());
+    expect(JSON.stringify(result.document)).not.toContain("./");
+    const cycle = await bundle(
+      join(
+        write({
+          "api.yaml": files["api.yaml"] as string,
+          "a.yaml": "type: object\ndiscriminator:\n  propertyName: k\n  mapping: {x: './b.yaml'}\n",
+          "b.yaml": "type: object\ndiscriminator:\n  propertyName: k\n  mapping: {x: './a.yaml'}\n",
+        }),
+        "api.yaml"
+      )
+    );
+    expect(cycle.diagnostics).toEqual([]);
+    expect(JSON.stringify(cycle.document)).not.toContain("./");
+  });
+
   it("never makes a network request for a remote reference (AM4406)", async () => {
     let requests = 0;
     const server = createServer((_request, response) => {

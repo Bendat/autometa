@@ -114,7 +114,7 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
   let result: Awaited<ReturnType<typeof bundleWithDiagnostics>>;
   let document: JsonObject;
   let fileOfEntry: Map<string, SourceFile>;
-  for (let round = 0; ; round += 1) {
+  for (;;) {
     const input = cloneJson(rootData) as Record<string, unknown>;
     if (extra.length > 0) {
       const components = isObject(input.components) ? (input.components as Record<string, unknown>) : (input.components = {}) as Record<string, unknown>;
@@ -137,7 +137,8 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     document = result.document as JsonObject;
     fileOfEntry = entriesOf(document);
     const wanted = mappingFiles(document, root, fileOfEntry).filter((file) => !extra.includes(file));
-    if (wanted.length === 0 || round >= 5) break;
+    // Files already asked for are not asked for again, so a chain ends and a cycle stops without a round limit.
+    if (wanted.length === 0) break;
     extra.push(...wanted);
   }
   const bundledSchemas = isObject(document.components) && isObject((document.components as JsonObject).schemas) ? ((document.components as JsonObject).schemas as JsonObject) : {};
@@ -329,7 +330,17 @@ const finishReferences = (
       const owner = ownerOf(path);
       const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
       const id = absolute === root.path ? undefined : entryOfFile.get(absolute);
-      if (absolute !== root.path && (id === undefined || !files.has(absolute))) continue;
+      if (absolute !== root.path && (id === undefined || !files.has(absolute))) {
+        const at = [...path, "discriminator", "mapping", name];
+        diagnostics.push({
+          code: AM4405,
+          severity: "error",
+          message: `Cannot resolve "$ref: ${target}": ${absolute} was not loaded.`,
+          ...locate(at),
+          pointer: toRef(at),
+        });
+        continue;
+      }
       const rest = fragment === "" ? [] : parsePointer(fragment);
       const into = id === undefined ? rest : [EXTERNAL, id as string, ...rest];
       if (rest.length > 0 && getAt(document, into) === undefined) {
