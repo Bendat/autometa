@@ -94,7 +94,10 @@ export class PreflightError extends AutomationError {
   }
 }
 
-/** Whether node `step` is visible from `feature`: the scope rules, on node ids (project-model 3.6). */
+/**
+ * Whether node `step` is visible from `feature`: the scope rules, on node ids (project-model 3.6).
+ * Internal to the CLI (shared by the preflight and `verify`); the package entry point does not export it.
+ */
 export const feeds = (step: string, feature: string, model: ProjectModel): boolean =>
   model.scoping === "global" || step === "root" || step === feature || feature.startsWith(`${step}/`);
 

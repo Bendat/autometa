@@ -1,4 +1,4 @@
-import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor";
+import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor/internal";
 import type { SimpleFeature } from "@autometa/gherkin";
 import type { LoadedProject } from "@autometa/project";
 import { selectEnvironment, type RcStep } from "@autometa/project/rc";
