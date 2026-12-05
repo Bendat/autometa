@@ -30,8 +30,9 @@ describe("the transform that asks the project", () => {
     const code = generate({ configPath: "autometa.config.ts" });
     expect(code).toContain("loadFeature({");
     expect(code).toContain("load: (file) => require(file)");
-    expect(code).toContain(JSON.stringify(featurePath));
-    expect(code).toContain(JSON.stringify(root));
+    // The module uses forward slashes on every platform.
+    expect(code).toContain(JSON.stringify(featurePath.replace(/\\/gu, "/")));
+    expect(code).toContain(JSON.stringify(root.replace(/\\/gu, "/")));
     expect(code).toContain('config: "autometa.config.ts"');
     // The legacy module carried the step roots and the resolved config; this one carries neither.
     expect(code).not.toContain("stepModules");
