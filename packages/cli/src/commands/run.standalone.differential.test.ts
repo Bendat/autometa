@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 import {
@@ -504,7 +505,7 @@ describe("standalone: other run options", () => {
   const report = (output: string): string[] =>
     output
       .split("\n")
-      .map((line) => line.trim())
+      .map((line) => stripVTControlCharacters(line).trim())
       .filter((line) => /^(Feature:|[✓✗◌-] )/u.test(line) || line.startsWith("Environment:"))
       .map((line) =>
         line
