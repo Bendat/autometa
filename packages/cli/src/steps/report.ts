@@ -172,7 +172,7 @@ export const exitCodeFor = (report: StepsReport, strict: boolean): number => {
   return strict && missing + ambiguous + outOfScope + warnings > 0 ? STRICT_EXIT_CODE : 0;
 };
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 const expressionText = (expression: ExpressionSpec): string =>
   expression.kind === "regexp" ? `/${expression.source}/${expression.flags}` : `"${expression.source}"`;
@@ -191,17 +191,12 @@ const groupByFeature = (findings: readonly StepFinding[]): [string, StepFinding[
 };
 
 /**
- * The plain-text report. When nothing is wrong it is a few lines; each kind of finding appears only
- * when there is one.
+ * The lines for undefined, ambiguous and out-of-scope steps, each kind only when there is one, each
+ * preceded by a blank line. `autometa steps` and the preflight in `autometa run` both print these, so a
+ * finding reads the same wherever it is first seen.
  */
-export const formatStepsText = (report: StepsReport): string => {
-  const { counts } = report;
+export const formatStepFindings = (report: StepsReport): string[] => {
   const lines: string[] = [];
-  lines.push(`Profile: ${report.profile}${report.tags !== null ? `, tags: ${report.tags}` : ""}`);
-  lines.push(
-    `Checked ${plural(counts.steps, "step")} in ${plural(counts.scenarios, "scenario")} against ${plural(counts.definitions, "step definition")}.`
-  );
-
   const section = (title: string, findings: readonly StepFinding[], detail: (entry: StepFinding) => string[]): void => {
     if (findings.length === 0) {
       return;
@@ -223,6 +218,21 @@ export const formatStepsText = (report: StepsReport): string => {
     `${entry.code}: ${runsOn(entry)}, which does not see:`,
     ...candidates(entry),
   ]);
+  return lines;
+};
+
+/**
+ * The plain-text report. When nothing is wrong it is a few lines; each kind of finding appears only
+ * when there is one.
+ */
+export const formatStepsText = (report: StepsReport): string => {
+  const { counts } = report;
+  const lines: string[] = [];
+  lines.push(`Profile: ${report.profile}${report.tags !== null ? `, tags: ${report.tags}` : ""}`);
+  lines.push(
+    `Checked ${plural(counts.steps, "step")} in ${plural(counts.scenarios, "scenario")} against ${plural(counts.definitions, "step definition")}.`
+  );
+  lines.push(...formatStepFindings(report));
 
   if (report.unused.length > 0) {
     lines.push("", `Unused definitions (${report.unused.length})`);

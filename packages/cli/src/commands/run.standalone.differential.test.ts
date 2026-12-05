@@ -434,7 +434,10 @@ Given("the service is up", () => trace("root"));
     const current = await driveProject(unreachable, "no-manifest", { directory: join(workDir, "extra-unreachable-new") });
     expect(legacy.output).toContain("AM1109");
     expect(legacy.exitCode).toBe(3);
-    expect(current.output).not.toContain("AM1109");
+    // The run never imports the file. The preflight does, to report it, as a warning: no selected
+    // feature can see it, so it does not stop the run.
+    expect(current.output).not.toContain("AM1109 error");
+    expect(current.output).toContain("No selected feature can see this file");
     expect(current.exitCode).toBe(0);
     expect(passed(current.scenarios)).toEqual(["features/service.feature::The service is up"]);
   }, 60_000);

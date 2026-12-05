@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import type { ProjectDiagnostic } from "@autometa/project";
+
+import { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, preflightEnabled, stoppingErrors } from "./policy";
+
+const diagnostic = (code: string, severity: ProjectDiagnostic["severity"]): ProjectDiagnostic => ({
+  code: code as ProjectDiagnostic["code"],
+  severity,
+  message: `${code} ${severity}`,
+});
+
+describe("decidePreflight: which diagnostics stop a run", () => {
+  it("lets a run with nothing to report go", () => {
+    expect(decidePreflight([])).toEqual({ stop: false });
+    expect(decidePreflight([], { strict: true })).toEqual({ stop: false });
+  });
+
+  it("prints and goes on for a step diagnostic: undefined, ambiguous, out of scope (Q-56, D-46)", () => {
+    for (const code of ["AM2101", "AM2102", "AM2103", "AM2104"]) {
+      expect(decidePreflight([diagnostic(code, "error")]), code).toEqual({ stop: false });
+    }
+  });
+
+  it("stops with exit 2 for a selection error", () => {
+    for (const code of ["AM1201", "AM1202", "AM1203", "AM2108"]) {
+      const decision = decidePreflight([diagnostic(code, "error")]);
+      expect(decision, code).toMatchObject({ stop: true, exitCode: 2, reason: "error" });
+    }
+  });
+
+  it("stops with exit 3 for a load error: a file that threw, the guard, a stale or unreadable manifest", () => {
+    for (const code of ["AM1109", "AM1108", "AM1010", "AM1011", "AM1002"]) {
+      const decision = decidePreflight([diagnostic(code, "error")]);
+      expect(decision, code).toMatchObject({ stop: true, exitCode: 3, reason: "error" });
+    }
+  });
+
+  it("gives a load error's exit 3 priority over a selection error's 2", () => {
+    const decision = decidePreflight([diagnostic("AM1201", "error"), diagnostic("AM1109", "error"), diagnostic("AM2101", "error")]);
+    expect(decision).toMatchObject({ stop: true, exitCode: 3 });
+    // The step diagnostic is not what stopped it.
+    expect(decision.stop && decision.diagnostics.map((entry) => entry.code)).toEqual(["AM1201", "AM1109"]);
+  });
+
+  it("goes on for warnings, including the detectors' findings until 1.0 (Q-53)", () => {
+    for (const code of ["AM1101", "AM1102", "AM1103", "AM1104", "AM1105", "AM1204", "AM1205", "AM2105", "AM2107"]) {
+      expect(decidePreflight([diagnostic(code, "warning")]), code).toEqual({ stop: false });
+    }
+  });
+
+  it("leaves AM1004 to the caller, which has already printed or thrown it", () => {
+    expect(stoppingErrors([diagnostic("AM1004", "error")])).toEqual([]);
+    expect(decidePreflight([diagnostic("AM1004", "warning")], { strict: true })).toEqual({ stop: false });
+  });
+
+  describe("under --strict", () => {
+    it("stops with exit 4 for a warning or a step diagnostic", () => {
+      for (const found of [diagnostic("AM1102", "warning"), diagnostic("AM2101", "error"), diagnostic("AM2102", "error"), diagnostic("AM2105", "warning")]) {
+        expect(decidePreflight([found], { strict: true }), found.code).toMatchObject({
+          stop: true,
+          exitCode: STRICT_EXIT_CODE,
+          reason: "strict",
+        });
+      }
+    });
+
+    it("never fails on information", () => {
+      expect(decidePreflight([diagnostic("AM2109", "info")], { strict: true })).toEqual({ stop: false });
+    });
+
+    it("keeps exit 2 and 3 for the errors that stop a run anyway", () => {
+      expect(decidePreflight([diagnostic("AM2101", "error"), diagnostic("AM1201", "error")], { strict: true })).toMatchObject({ exitCode: 2, reason: "error" });
+      expect(decidePreflight([diagnostic("AM2101", "error"), diagnostic("AM1109", "error")], { strict: true })).toMatchObject({ exitCode: 3, reason: "error" });
+    });
+  });
+});
+
+describe("preflightEnabled: the opt-out", () => {
+  it("is on by default", () => {
+    expect(preflightEnabled(undefined, {})).toBe(true);
+    expect(preflightEnabled(true, {})).toBe(true);
+  });
+
+  it("is off with --no-preflight", () => {
+    expect(preflightEnabled(false, {})).toBe(false);
+  });
+
+  it(`is off when ${PREFLIGHT_ENV_VAR} is 0, false, off or no, and on for anything else`, () => {
+    for (const value of ["0", "false", "FALSE", "off", "no", " 0 "]) {
+      expect(preflightEnabled(undefined, { [PREFLIGHT_ENV_VAR]: value }), value).toBe(false);
+    }
+    for (const value of ["1", "true", "", "yes"]) {
+      expect(preflightEnabled(undefined, { [PREFLIGHT_ENV_VAR]: value }), value).toBe(true);
+    }
+  });
+
+  it("lets the flag turn it off whatever the variable says", () => {
+    expect(preflightEnabled(false, { [PREFLIGHT_ENV_VAR]: "1" })).toBe(false);
+  });
+});

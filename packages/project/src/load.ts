@@ -398,7 +398,9 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
     const importFile =
       options.importFile ??
       ((() => {
-        const loader = jiti(root, { interopDefault: true });
+        // An introspection load reads what files register as they run, so it evaluates them afresh and
+        // does not share Node's require cache with an earlier load in the same process.
+        const loader = jiti(root, { interopDefault: true, ...(options.mode === "introspect" ? { requireCache: false } : {}) });
         return (file: string): unknown => loader(file);
       })());
     const files = [...roots.events, ...roots.support, ...roots.steps];
