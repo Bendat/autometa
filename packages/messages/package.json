@@ -14,10 +14,10 @@
   "typesVersions": {
     "*": {
       "testing": [
-        "src/testing/index.ts"
+        "dist/testing/index.d.ts"
       ],
       "*": [
-        "src/index.ts"
+        "dist/index.d.ts"
       ]
     }
   },
