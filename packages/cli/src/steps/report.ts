@@ -1,0 +1,253 @@
+import type { ExpressionSpec, ProjectDiagnostic, ProjectModel, ProjectPlan, StepDef } from "@autometa/project/pure";
+
+/** The `schema` value of the JSON report. It changes only when a field is removed or changes meaning. */
+export const STEPS_SCHEMA = "autometa.steps/v1";
+
+/** Exit code under `--strict` when the report holds a finding that is not just information. */
+export const STRICT_EXIT_CODE = 4;
+
+/** A step definition, as the report names it. `file` is relative to the project root. */
+export interface DefinitionRef {
+  readonly id: string;
+  readonly keyword: StepDef["keyword"];
+  readonly expression: ExpressionSpec;
+  readonly node: string;
+  readonly file?: string;
+  readonly line?: number;
+}
+
+/** A step in a feature that has no definition it can use. `feature` is relative to the project root. */
+export interface StepFinding {
+  /** AM2101, AM2102, AM2103 or AM2104. */
+  readonly code: string;
+  readonly feature: string;
+  readonly line: number;
+  /** The step as written, keyword included. For an outline, the example text that failed. */
+  readonly step: string;
+  /** The node the feature runs on. */
+  readonly node: string;
+  /** Ambiguous: the tied definitions, in the order a run tries them. Out of scope: the definitions that match. */
+  readonly candidates?: readonly DefinitionRef[];
+}
+
+/** A finding about the project or a definition that is not one of the three step kinds (AM2105 to AM2107, and the model's warnings). */
+export interface ReportWarning {
+  readonly code: string;
+  readonly message: string;
+  readonly file?: string;
+  readonly line?: number;
+  readonly node?: string;
+}
+
+export interface StepsReport {
+  readonly schema: typeof STEPS_SCHEMA;
+  /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`). */
+  readonly profile: string;
+  /** The tag expression that narrowed the scenarios, or `null`. */
+  readonly tags: string | null;
+  readonly selection: {
+    readonly groups: readonly string[];
+    readonly modules: readonly string[];
+    readonly paths: readonly string[];
+  };
+  /** False when `-g`, `-m`, `-t` or a path narrowed the project: the counts then cover the selection, and `unused` the selected nodes. */
+  readonly wholeProject: boolean;
+  readonly counts: {
+    /** Selected scenarios checked. */
+    readonly scenarios: number;
+    /** Steps checked: every step of every selected scenario (a Background step counts once per scenario). */
+    readonly steps: number;
+    /** Step definitions in the project. */
+    readonly definitions: number;
+    readonly undefined: number;
+    readonly ambiguous: number;
+    readonly outOfScope: number;
+    readonly unused: number;
+    readonly warnings: number;
+  };
+  readonly undefined: readonly StepFinding[];
+  readonly ambiguous: readonly StepFinding[];
+  readonly outOfScope: readonly StepFinding[];
+  readonly unused: readonly DefinitionRef[];
+  readonly warnings: readonly ReportWarning[];
+  /** What the plan could not know, in sentences. */
+  readonly limits: readonly string[];
+}
+
+const definitionRef = (step: StepDef): DefinitionRef => ({
+  id: step.id,
+  keyword: step.keyword,
+  expression: step.expression,
+  node: step.node,
+  ...(step.source.file !== undefined ? { file: step.source.file } : {}),
+  ...(step.source.line !== undefined ? { line: step.source.line } : {}),
+});
+
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+const byDefinition = (a: DefinitionRef, b: DefinitionRef): number =>
+  compare(a.node, b.node) || compare(a.file ?? "", b.file ?? "") || (a.line ?? 0) - (b.line ?? 0) || compare(a.id, b.id);
+
+/**
+ * The report for a resolved project and its plan. It reads data only, and the same project prints
+ * the same bytes: findings are sorted by file and line, definitions by node and file, and no
+ * absolute path appears.
+ */
+export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan): StepsReport => {
+  const finding = (diagnostic: ProjectDiagnostic): StepFinding => ({
+    code: diagnostic.code,
+    feature: diagnostic.uri ?? "",
+    line: diagnostic.line ?? 0,
+    step: diagnostic.step ?? "",
+    node: diagnostic.node ?? "root",
+    ...(diagnostic.code === "AM2101"
+      ? {}
+      : {
+          candidates: (diagnostic.candidates ?? [])
+            .map((id) => model.steps[id])
+            .filter((step): step is StepDef => step !== undefined)
+            .map(definitionRef),
+        }),
+  });
+
+  const of = (...codes: string[]): StepFinding[] =>
+    plan.diagnostics.filter((entry) => codes.includes(entry.code) && entry.uri !== undefined).map(finding);
+
+  const undefinedSteps = of("AM2101");
+  const ambiguous = of("AM2102");
+  const outOfScope = of("AM2103", "AM2104");
+  const unused = plan.unused
+    .map((id) => model.steps[id])
+    .filter((step): step is StepDef => step !== undefined)
+    .map(definitionRef)
+    .sort(byDefinition);
+
+  const warnings: ReportWarning[] = [...model.diagnostics, ...plan.diagnostics]
+    .filter((entry) => entry.severity === "warning")
+    .map((entry) => ({
+      code: entry.code,
+      message: entry.message,
+      ...(entry.file !== undefined || entry.uri !== undefined ? { file: (entry.file ?? entry.uri) as string } : {}),
+      ...(entry.line !== undefined ? { line: entry.line } : {}),
+      ...(entry.node !== undefined ? { node: entry.node } : {}),
+    }));
+
+  return {
+    schema: STEPS_SCHEMA,
+    profile: model.profile?.name ?? "default",
+    tags: model.selection.tags ?? null,
+    selection: {
+      groups: model.selection.groups,
+      modules: model.selection.modules,
+      paths: model.selection.paths,
+    },
+    wholeProject: plan.wholeProject,
+    counts: {
+      scenarios: plan.scenarios.length,
+      steps: plan.scenarios.reduce((total, scenario) => total + scenario.steps.length, 0),
+      definitions: Object.keys(model.steps).length,
+      undefined: undefinedSteps.length,
+      ambiguous: ambiguous.length,
+      outOfScope: outOfScope.length,
+      unused: unused.length,
+      warnings: warnings.length,
+    },
+    undefined: undefinedSteps,
+    ambiguous,
+    outOfScope,
+    unused,
+    warnings,
+    limits: plan.limits,
+  };
+};
+
+/**
+ * The exit code for a report. Findings are what the command is for, so without `--strict` the exit
+ * code is 0 whatever it found. Under `--strict` an undefined, ambiguous or out-of-scope step, or a
+ * warning, is exit 4 (D-33: diagnostics under `--strict`); an unused definition is information
+ * (AM2109) and never fails.
+ */
+export const exitCodeFor = (report: StepsReport, strict: boolean): number => {
+  const { undefined: missing, ambiguous, outOfScope, warnings } = report.counts;
+  return strict && missing + ambiguous + outOfScope + warnings > 0 ? STRICT_EXIT_CODE : 0;
+};
+
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+const expressionText = (expression: ExpressionSpec): string =>
+  expression.kind === "regexp" ? `/${expression.source}/${expression.flags}` : `"${expression.source}"`;
+
+const definitionText = (definition: DefinitionRef): string => {
+  const where = definition.file ? `  ${definition.file}${definition.line !== undefined ? `:${definition.line}` : ""}` : "";
+  return `${definition.keyword} ${expressionText(definition.expression)}  [${definition.node}]${where}`;
+};
+
+const groupByFeature = (findings: readonly StepFinding[]): [string, StepFinding[]][] => {
+  const grouped = new Map<string, StepFinding[]>();
+  for (const entry of findings) {
+    grouped.set(entry.feature, [...(grouped.get(entry.feature) ?? []), entry]);
+  }
+  return Array.from(grouped);
+};
+
+/**
+ * The plain-text report. When nothing is wrong it is a few lines; each kind of finding appears only
+ * when there is one.
+ */
+export const formatStepsText = (report: StepsReport): string => {
+  const { counts } = report;
+  const lines: string[] = [];
+  lines.push(`Profile: ${report.profile}${report.tags !== null ? `, tags: ${report.tags}` : ""}`);
+  lines.push(
+    `Checked ${plural(counts.steps, "step")} in ${plural(counts.scenarios, "scenario")} against ${plural(counts.definitions, "step definition")}.`
+  );
+
+  const section = (title: string, findings: readonly StepFinding[], detail: (entry: StepFinding) => string[]): void => {
+    if (findings.length === 0) {
+      return;
+    }
+    lines.push("", `${title} (${findings.length})`);
+    for (const [feature, entries] of groupByFeature(findings)) {
+      lines.push(`  ${feature}`);
+      for (const entry of entries) {
+        lines.push(`    line ${entry.line}  ${entry.step}`, ...detail(entry).map((text) => `      ${text}`));
+      }
+    }
+  };
+  const runsOn = (entry: StepFinding): string => `runs on ${entry.node === "root" ? "the root" : `"${entry.node}"`}`;
+  const candidates = (entry: StepFinding): string[] => (entry.candidates ?? []).map((definition) => `- ${definitionText(definition)}`);
+
+  section("Undefined steps", report.undefined, (entry) => [`${entry.code}: no definition matches; ${runsOn(entry)}`]);
+  section("Ambiguous steps", report.ambiguous, (entry) => [`${entry.code}: matches ${plural(entry.candidates?.length ?? 0, "definition")} on one node; a run takes the first`, ...candidates(entry)]);
+  section("Steps defined out of scope", report.outOfScope, (entry) => [
+    `${entry.code}: ${runsOn(entry)}, which does not see:`,
+    ...candidates(entry),
+  ]);
+
+  if (report.unused.length > 0) {
+    lines.push("", `Unused definitions (${report.unused.length})`);
+    for (const definition of report.unused) {
+      lines.push(`  ${definitionText(definition)}`);
+    }
+  }
+  if (report.warnings.length > 0) {
+    lines.push("", `Warnings (${report.warnings.length})`);
+    for (const warning of report.warnings) {
+      lines.push(`  ${warning.code}: ${warning.message.split("\n").join("\n    ")}`);
+    }
+  }
+  if (report.limits.length > 0) {
+    lines.push("", "Limits");
+    for (const limit of report.limits) {
+      lines.push(`  ${limit}`);
+    }
+  }
+
+  const found = counts.undefined + counts.ambiguous + counts.outOfScope;
+  if (found === 0 && counts.unused === 0 && counts.warnings === 0) {
+    lines.push("No undefined, ambiguous or out-of-scope steps, and no unused definitions.");
+  } else if (found === 0) {
+    lines.push("", "No undefined, ambiguous or out-of-scope steps.");
+  }
+  return `${lines.join("\n")}\n`;
+};

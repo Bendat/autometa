@@ -5,6 +5,7 @@ import { Command } from "commander";
 import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
+import { registerStepsCommand } from "./commands/steps";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version?: string };
@@ -23,6 +24,7 @@ export async function createCliProgram(): Promise<Command> {
 
   registerRunCommand(program);
   registerListCommand(program);
+  registerStepsCommand(program);
   registerGenerateCommand(program);
 
   return program;
@@ -35,4 +37,15 @@ export {
   type GenerateOpenapiOptions,
   type GenerateOpenapiOutcome,
 } from "./commands/generate";
+export { stepsProject, type StepsOptions } from "./commands/steps";
+export {
+  STEPS_SCHEMA,
+  buildStepsReport,
+  exitCodeFor,
+  formatStepsText,
+  type DefinitionRef,
+  type ReportWarning,
+  type StepFinding,
+  type StepsReport,
+} from "./steps/report";
 export { LISTING_SCHEMA, buildListing, buildMatrix, type Listing, type GithubMatrix } from "./listing/listing";
