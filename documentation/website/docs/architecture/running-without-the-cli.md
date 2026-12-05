@@ -317,7 +317,7 @@ The runtime resolves the project from the config it has already loaded, so the c
 AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
 ```
 
-The runtime still uses the resolved config of the run for the executor (tag filter, timeouts, `builder`), because a manifest carries the config as JSON, without functions.
+The runtime still uses the resolved config of the run for the executor (tag filter, timeouts, `builder`), because a manifest carries the config as JSON, without functions. The file lists are the manifest's as written: `-g` and `-m` do not narrow them, as they do when the runtime resolves the project itself.
 
 A manifest that lists every step is read but **not checked** (AM1010 never appears under `--standalone`). The check compares each registered step's file with the manifest's, and a bundle reports its own path as the file of every step, so it would reject a manifest that is not stale. The same limitation is why a step's location in an ambiguous-step message points at the bundle (see [dry runs](../reference/cli.md#dry-run)).
 
