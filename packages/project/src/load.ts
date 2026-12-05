@@ -198,7 +198,7 @@ const stepsOf = (
     let truncated = false;
     for (const row of compiled) {
       const expanded = row.steps[position]?.text;
-      if (expanded === undefined || expanded === step.text || texts.has(expanded)) {
+      if (expanded === undefined || texts.has(expanded)) {
         continue;
       }
       if (texts.size < MAX_EXPANSIONS) {
@@ -206,6 +206,11 @@ const stepsOf = (
       } else {
         truncated = true;
       }
+    }
+    // A step whose every row gives its own text has no placeholder to expand: it lists none. Where some rows
+    // differ, a row whose value is the placeholder itself ("<a>") is a distinct text like any other.
+    if (texts.size === 1 && texts.has(step.text)) {
+      texts.clear();
     }
     steps.push(toScenarioStep(step, false, Array.from(texts), truncated));
   });

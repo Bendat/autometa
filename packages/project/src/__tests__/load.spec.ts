@@ -452,6 +452,28 @@ ${rows}
     expect(few?.expansionsTruncated).toBeUndefined();
   });
 
+  it("keeps a row whose text is the template's own among the expansions, when other rows differ", async () => {
+    const root = write(join(base, "steps-template-row"), {
+      "autometa.config.ts": CONFIG(),
+      "features/literal.feature": `Feature: Literal
+  Scenario Outline: Drinks
+    Given a <drink> is in the cart
+    And the cart is open
+    Examples:
+      | drink   |
+      | <drink> |
+      | coffee  |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded).features[0]?.scenarios ?? [];
+
+    expect(outline?.steps?.[0]?.expansions).toEqual(["a <drink> is in the cart", "a coffee is in the cart"]);
+    // Every row gives this step its own text: there is nothing to expand.
+    expect(outline?.steps?.[1]?.expansions).toBeUndefined();
+  });
+
   it("carries each scenario's steps, Background first, only when definitions are loaded", async () => {
     const root = write(join(base, "steps-text"), {
       "autometa.config.ts": CONFIG(),
