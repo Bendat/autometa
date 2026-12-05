@@ -177,6 +177,9 @@ const driveProject = async (
     AUTOMETA_KIT_TRACE: traceFile,
     AUTOMETA_CACHE_DIR: join(dir, ".cache"),
     NODE_OPTIONS: `--import ${registerUrl}`,
+    // Playwright keeps a transform cache in the temp folder. Runs in parallel share it, and on Windows
+    // one run can read a file another is still writing, so each project gets its own.
+    PWTEST_CACHE_DIR: join(dir, ".pw-cache"),
     ...(mode === "legacy" ? { AUTOMETA_PLAYWRIGHT_LEGACY: "1" } : {}),
     ...drive.env,
   };
