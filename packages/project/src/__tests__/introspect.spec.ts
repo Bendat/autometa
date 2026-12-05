@@ -411,8 +411,11 @@ describe("introspection mode: what a load leaves behind", () => {
     try {
       const result = await run(files);
       expect(codes(result)).toEqual(["AM1105"]);
+      // Under load the 5 ms interval can tick before the load finishes and the timer is cleared; what
+      // matters is that it never ticks again afterwards.
+      const ticksWhenCleared = (globalThis as { __autometaTicks?: number }).__autometaTicks;
       await new Promise((done) => setTimeout(done, 60));
-      expect((globalThis as { __autometaTicks?: number }).__autometaTicks).toBe(0);
+      expect((globalThis as { __autometaTicks?: number }).__autometaTicks).toBe(ticksWhenCleared);
     } finally {
       clearInterval((globalThis as { __autometaTimer?: NodeJS.Timeout }).__autometaTimer);
     }
