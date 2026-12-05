@@ -1,16 +1,11 @@
-import { INTROSPECTION_CODES, INTROSPECTION_RULES, type ProjectDiagnostic } from "@autometa/project";
+import { INTROSPECTION_CODES, type ProjectDiagnostic } from "@autometa/project";
 
+import { introspectionBlocks, uncheckedLines, type Unchecked } from "../steps/introspection-text";
 import { formatStepFindings, plural, type StepsReport } from "../steps/report";
 
 import type { PreflightDecision } from "./policy";
 
-/** A finding the plan could not make because a file did not finish loading (the preflight left it out). */
-export interface Unchecked {
-  /** The project-relative file that did not finish loading. */
-  readonly file: string;
-  /** How many undefined-step findings under the nodes that file feeds were left out. */
-  readonly skipped: number;
-}
+export type { Unchecked };
 
 export interface PreflightText {
   /** Absent when the run stopped before there was a plan to read. */
@@ -22,37 +17,6 @@ export interface PreflightText {
 }
 
 const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
-
-const where = (diagnostic: ProjectDiagnostic): string =>
-  diagnostic.file !== undefined ? `${diagnostic.file}${diagnostic.line !== undefined ? `:${diagnostic.line}` : ""}` : "";
-
-/**
- * Introspection findings (AM1101 to AM1109), one block per code. The explanation is the same for every
- * file, so it appears once, with the files under it:
- *
- *     AM1102  A project file read an environment variable while Autometa was loading it (2)
- *       Read the variable in a hook or a step, where the profile is chosen.
- *         src/steps/db.steps.ts:4  BASE_URL
- */
-const introspectionBlocks = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
-  const lines: string[] = [];
-  for (const code of INTROSPECTION_CODES) {
-    const found = diagnostics.filter((diagnostic) => diagnostic.code === code);
-    const rule = INTROSPECTION_RULES[code];
-    if (found.length === 0 || !rule) {
-      continue;
-    }
-    lines.push(`${code}  ${rule.summary} (${found.length})`, `  ${rule.fix}`);
-    for (const diagnostic of found) {
-      const [first = "", ...rest] = (diagnostic.detail ?? "").split("\n");
-      lines.push(`    ${[where(diagnostic), first].filter((part) => part.length > 0).join("  ")}`);
-      for (const more of rest) {
-        lines.push(`      ${more.trim()}`);
-      }
-    }
-  }
-  return lines;
-};
 
 const plain = (diagnostics: readonly ProjectDiagnostic[]): string[] =>
   diagnostics.map((diagnostic) => `  ${diagnostic.code}: ${diagnostic.message.split("\n").join("\n    ")}`);
@@ -118,11 +82,7 @@ export const formatPreflight = (input: PreflightText): string => {
 
   if (input.unchecked.length > 0) {
     lines.push("", "Not checked");
-    for (const entry of input.unchecked) {
-      lines.push(
-        `  ${entry.file} did not finish loading, so ${entry.skipped === 0 ? "steps that it may define are" : `${plural(entry.skipped, "undefined step")} that it may define ${entry.skipped === 1 ? "was" : "were"}`} not reported.`
-      );
-    }
+    lines.push(...uncheckedLines(input.unchecked));
   }
 
   const { decision } = input;

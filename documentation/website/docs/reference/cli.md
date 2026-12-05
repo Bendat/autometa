@@ -1239,7 +1239,7 @@ Checks every step in the selected scenarios against the step definitions, withou
 autometa steps [paths...] [options]
 ```
 
-`steps` loads the config, expands the roots, imports the event, support and step files (their top level runs, so the steps register; no scenario and no hook runs) and parses the features. A file that throws while it loads is [AM1109](./error-codes.md#am1109) and exits `3`. The step files are loaded as TypeScript directly, not through the `builder` options of the config.
+`steps` loads the config, expands the roots, imports the event, support and step files (their top level runs, so the steps register; no scenario and no hook runs) and parses the features. The files are imported in [introspection mode](./project-api.md#introspection-mode), the same as the [preflight](#the-preflight) of `autometa run`, so importing a step file cannot start a service: a connect, a spawn, a listen and a write outside the temp and cache folders are blocked, and each is reported as a warning ([AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105)) that names the file and line. A file that throws while it loads is [AM1109](./error-codes.md#am1109) and exits `3`, and so is a call to an Autometa API that needs a running scenario ([AM1108](./error-codes.md#am1108)); both name the file and show what it threw. The step files are loaded as TypeScript directly (with jiti), not through the `builder` options of the config and not through your runner, so a Vite alias or a path only the runner maps does not apply (the AM1109 message says so when a module cannot be found).
 
 ### Options
 
@@ -1264,7 +1264,9 @@ An unknown group or module is an error ([AM1201](./error-codes.md#am1201) to [AM
 | Ambiguous | [AM2102](./error-codes.md#am2102) | a step that two or more definitions on the same node match; a run takes the first |
 | Out of scope | [AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104) | a definition matches, but on a node the feature does not see; AM2104 when it is in a sibling module |
 | Unused | [AM2109](./error-codes.md#am2109) | a definition on a selected node that no scenario of the project uses |
-| Warnings | [AM2105](./error-codes.md#am2105), [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | a step file registered on another group's environment, an expression that does not compile, a definition written twice |
+| Warnings | [AM2105](./error-codes.md#am2105), [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | a step file registered on another group's environment, an expression that does not compile, a definition written twice; each names the file and line of the definition |
+| Loading warnings | [AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105) | a step, support or event file connected, read an environment variable, started a process, wrote a file or left a timer running while it was imported. Printed as in the preflight, one block per code with the files under it. They are warnings until 1.0, so `--strict` exits `4` |
+| Not checked | none | a file that was stopped half-way (a blocked connect, say) may define steps nobody saw, so an undefined step under the nodes it feeds is left out. The text report lists the file under **Not checked** and JSON has it in `unchecked` |
 
 Matching is the one a run uses: an `And`, `But` or `*` step matches a definition of any keyword; a definition on a more specific node (module over group over root) wins over a broader one and is not ambiguous; an outline step is checked once per example text; custom parameter types are the ones the runner registered. [`planProject`](./project-api.md#planprojectmodel-options) has the rules in full.
 
@@ -1331,7 +1333,7 @@ A definition is `{ id, keyword, expression: { kind, source, flags? }, node, file
 | --- | --- |
 | `0` | The report was printed. Findings do not change it, unless `--strict` is given. |
 | `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression, an unknown profile. |
-| `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)), or the config threw ([AM1002](./error-codes.md#am1002)). |
+| `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)) or called an API that needs a running scenario ([AM1108](./error-codes.md#am1108)), or the config threw ([AM1002](./error-codes.md#am1002)). The message names the file. |
 | `4` | Under `--strict`: an undefined, ambiguous or out-of-scope step, or a warning. Unused definitions are information ([AM2109](./error-codes.md#am2109)) and never fail it. |
 
 ### In CI
@@ -1342,6 +1344,26 @@ A definition is `{ id, keyword, expression: { kind, source, flags? }, node, file
 ```
 
 A pull request that adds a feature step nothing defines, or a definition in the wrong group, fails here with the file and line, before any service is started. To fail on unused definitions too, read `counts.unused` from `--json`.
+
+A feature glob that matches no file selects nothing (the report says so, [AM1205](./error-codes.md#am1205)); it no longer falls back to the whole project.
+
+#### A step file that does something on import
+
+```ts title="src/steps/orders.steps.ts"
+import { Given } from "./runner";
+
+// Wrong: this runs when the file is imported, on every `autometa steps` and every run.
+export const baseUrl = process.env.ORDERS_URL;
+
+Given("an order exists", () => {});
+```
+
+```text
+Warnings (1)
+  AM1102  A project file read an environment variable while Autometa was loading it (1)
+    Read the variable in a hook or a step, where the profile is chosen.
+      src/steps/orders.steps.ts:4  ORDERS_URL
+```
 
 ## `autometa generate openapi`
 
