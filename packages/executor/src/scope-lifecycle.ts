@@ -16,7 +16,7 @@ import type { ScenarioExecution } from "@autometa/test-builder";
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
 import type { ExecutorRuntime } from "./types";
 import { WorldContext } from "./async-context";
-import { runWithAttachmentContext } from "./attachments";
+import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
@@ -559,6 +559,14 @@ export class ScopeLifecycle<World> {
         ...(log ? { log } : {}),
       } as const;
 
+      const attachmentScope = createAttachmentScope({
+        ...(pickle ? { pickle } : {}),
+        ...(pickleStep ? { step: pickleStep } : {}),
+        hook: hookDescriptor,
+        hookId: entry.hook.id,
+      });
+      // Measured when the handler settles, before any `onError` listener runs.
+      let hookDurationMs: number | undefined;
       try {
         // eslint-disable-next-line no-await-in-loop
         const hookLabel = describeHook(entry.hook, source);
@@ -566,18 +574,12 @@ export class ScopeLifecycle<World> {
           "hook",
           hookLabel,
           timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
-          () =>
-            runWithAttachmentContext(
-              {
-                ...(pickle ? { pickle } : {}),
-                ...(pickleStep ? { step: pickleStep } : {}),
-                hook: hookDescriptor,
-                hookId: entry.hook.id,
-              },
-              () => entry.hook.handler(context)
-            )
+          () => attachmentScope.run(() => entry.hook.handler(context))
         );
+        hookDurationMs = performance.now() - hookStartedAt;
       } catch (error) {
+        hookDurationMs = performance.now() - hookStartedAt;
+        attachmentScope.close();
         hookFailure = { error };
         await eventEmitter.errorRaised({
           error,
@@ -593,12 +595,13 @@ export class ScopeLifecycle<World> {
         }
         teardownErrors.push(error);
       } finally {
+        attachmentScope.close();
         await eventEmitter.hookCompleted({
           hook: hookDescriptor,
           metadata: {
             hookId: entry.hook.id,
             status: hookFailure ? "failed" : "passed",
-            durationMs: performance.now() - hookStartedAt,
+            durationMs: hookDurationMs ?? performance.now() - hookStartedAt,
             ...(hookFailure ? { error: hookFailure.error } : {}),
           },
         });

@@ -52,7 +52,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
-import { runWithAttachmentContext } from "./attachments";
+import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
@@ -142,6 +142,12 @@ export async function runScenarioExecution<World>(
       let stepError: unknown;
       let skipRemaining = false;
       let stepEnded = false;
+      // Ended when the step ends (including by timeout), so a handler still running in the
+      // background cannot attach to a step that is already reported.
+      const attachmentScope = createAttachmentScope({
+        ...(pickle ? { pickle } : {}),
+        ...(pickleStep ? { step: pickleStep } : {}),
+      });
       const cancelDeclaredData = new AbortController();
       const handlerStartedAt = performance.now();
       const groupLabel = groupStepLogging
@@ -184,13 +190,7 @@ export async function runScenarioExecution<World>(
               }
               attachDeclaredStepData(world, declared);
             }
-            return runWithAttachmentContext(
-              {
-                ...(pickle ? { pickle } : {}),
-                ...(pickleStep ? { step: pickleStep } : {}),
-              },
-              () => step.handler(world, ...args)
-            );
+            return attachmentScope.run(() => step.handler(world, ...args));
           },
           stepTimeoutMs === undefined
             ? undefined
@@ -230,6 +230,7 @@ export async function runScenarioExecution<World>(
         throw enrichStepError(error, metadata, stepSummaries);
       } finally {
         stepEnded = true;
+        attachmentScope.close();
         cancelDeclaredData.abort();
         const durationMs = performance.now() - handlerStartedAt;
         if (groupLabel !== undefined) {

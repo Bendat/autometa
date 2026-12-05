@@ -17,33 +17,78 @@ export interface AttachmentContext {
 
 const ATTACHMENT_CONTEXT_KEY = "__AUTOMETA_EXECUTOR_ATTACHMENT_CONTEXT__";
 
+interface ActiveAttachmentContext {
+  readonly context: AttachmentContext;
+  closed: boolean;
+}
+
 type GlobalWithAttachmentContext = typeof globalThis & {
-  [ATTACHMENT_CONTEXT_KEY]?: AsyncLocalStorage<AttachmentContext>;
+  [ATTACHMENT_CONTEXT_KEY]?: AsyncLocalStorage<ActiveAttachmentContext>;
 };
 
 const globalTarget = globalThis as GlobalWithAttachmentContext;
 
 // Kept on globalThis, like the world context, so a second copy of the executor shares it.
-const getOrCreateStorage = (): AsyncLocalStorage<AttachmentContext> => {
+const getOrCreateStorage = (): AsyncLocalStorage<ActiveAttachmentContext> => {
   const existing = globalTarget[ATTACHMENT_CONTEXT_KEY];
   if (existing) {
     return existing;
   }
-  const created = new AsyncLocalStorage<AttachmentContext>();
+  const created = new AsyncLocalStorage<ActiveAttachmentContext>();
   globalTarget[ATTACHMENT_CONTEXT_KEY] = created;
   return created;
 };
 
 const storage = getOrCreateStorage();
 
-/** Runs `run` so that attachments made inside it belong to `context`. */
-export function runWithAttachmentContext<T>(context: AttachmentContext, run: () => T): T {
-  return storage.run(context, run);
+/**
+ * An attachment context that the executor can end. A step or hook handler that outlives its
+ * timeout keeps running, and AsyncLocalStorage keeps the context in its continuation: closing the
+ * scope when the step or hook ends stops a late `attach()` from adding to a step that is done.
+ */
+export interface AttachmentScope {
+  /** Runs `run` so that attachments made inside it belong to the scope's context. */
+  run<T>(run: () => T): T;
+  /** Ends the scope: `attach()` inside it records nothing from now on. Safe to call twice. */
+  close(): void;
 }
 
-/** The context of the step or hook that is running, or `undefined` outside one. */
+export function createAttachmentScope(context: AttachmentContext): AttachmentScope {
+  const active: ActiveAttachmentContext = { context, closed: false };
+  return {
+    run: (run) => storage.run(active, run),
+    close: () => {
+      active.closed = true;
+    },
+  };
+}
+
+/**
+ * Runs `run` so that attachments made inside it belong to `context`. The context ends when `run`
+ * returns, or when the promise it returns settles. Use {@link createAttachmentScope} to end it
+ * sooner (a handler that timed out never settles from the caller's point of view).
+ */
+export function runWithAttachmentContext<T>(context: AttachmentContext, run: () => T): T {
+  const scope = createAttachmentScope(context);
+  let result: T;
+  try {
+    result = scope.run(run);
+  } catch (error) {
+    scope.close();
+    throw error;
+  }
+  if (result !== null && typeof result === "object" && typeof (result as { then?: unknown }).then === "function") {
+    void Promise.resolve(result as unknown as PromiseLike<unknown>).then(scope.close, scope.close);
+  } else {
+    scope.close();
+  }
+  return result;
+}
+
+/** The context of the step or hook that is running, or `undefined` outside one (or after it ended). */
 export function tryGetAttachmentContext(): AttachmentContext | undefined {
-  return storage.getStore();
+  const active = storage.getStore();
+  return active && !active.closed ? active.context : undefined;
 }
 
 /** Options for {@link attach}. */

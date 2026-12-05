@@ -7,6 +7,7 @@ export {
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export {
 	attach,
+	createAttachmentScope,
 	runWithAttachmentContext,
 	tryGetAttachmentContext,
 	type AttachmentContext,
