@@ -9,7 +9,7 @@ Autometa v1 ships today with a unified runtime that behaves the same way across 
 
 ## Prerequisites
 
-- `Node.js` 18+
+- `Node.js` 20+ (CI tests Node 20 on Linux and Windows). Bun and Deno are untested: parts of Autometa use Node-specific APIs (module loader hooks, `async_hooks`, V8 stack traces), so expect gaps there.
 - `PNPM` 8+ (the repo and examples use PNPM workspaces)
 - TypeScript 5+ in your project
 - One of the supported runners: Jest, VITEST, or Playwright Test
