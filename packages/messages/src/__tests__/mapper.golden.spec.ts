@@ -1,0 +1,429 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  ACTIVITY_MEDIA_TYPE,
+  ASSERTION_MEDIA_TYPE,
+  activityAttachment,
+  assertionAttachment,
+  type ActivityRecord,
+  type AssertionRecord,
+  type DefinitionCatalogue,
+} from "../index.js";
+import { expectGolden, kindsOf, mapRun } from "./fixtures.js";
+import { Clock, Script, failure, picklesOf } from "./script.js";
+
+const CATALOGUE: DefinitionCatalogue = {
+  steps: [
+    { id: "def-open", expression: "the coffee bar is open", uri: "src/steps/bar.steps.ts", line: 4 },
+    { id: "def-order", expression: "I order {int} {word}", uri: "src/steps/bar.steps.ts", line: 8 },
+    { id: "def-total", expression: /^the order total is (.*)$/, uri: "src/steps/bar.steps.ts", line: 12 },
+  ],
+  hooks: [
+    { id: "hook-seed", kind: "beforeScenario", name: "seed the till", uri: "src/hooks.ts", line: 3 },
+    { id: "hook-clean", kind: "afterScenario", name: "empty the till", uri: "src/hooks.ts", line: 9 },
+  ],
+  parameterTypes: [{ name: "price", regularExpressions: ["\\d+\\.\\d{2}"], uri: "src/types.ts", line: 2 }],
+};
+
+const PASSING = `Feature: Ordering coffee
+  Customers order drinks at the counter.
+
+  Background:
+    Given the coffee bar is open
+
+  Scenario: Order a single espresso
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+describe("a passing scenario", () => {
+  it("maps to a test case with the background step first", async () => {
+    const [pickle] = picklesOf("features/ordering.feature", PASSING);
+    const clock = new Clock();
+    const script = new Script(pickle!, clock)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, { durationMs: 3, definitionId: "def-open" })
+      .step(1, { durationMs: 12, definitionId: "def-order" })
+      .step(2, { durationMs: 1, definitionId: "def-total" })
+      .scenarioCompleted({ status: "passed", durationMs: 20 })
+      .featureCompleted();
+
+    const envelopes = mapRun({
+      sources: { "features/ordering.feature": PASSING },
+      events: script.events,
+      catalogue: CATALOGUE,
+    });
+
+    await expectGolden("passing-scenario", envelopes);
+    expect(kindsOf(envelopes)).toEqual([
+      "meta",
+      "source",
+      "gherkinDocument",
+      "pickle",
+      "stepDefinition",
+      "stepDefinition",
+      "stepDefinition",
+      "hook",
+      "hook",
+      "parameterType",
+      "testRunStarted",
+      "testCase",
+      "testCaseStarted",
+      "testStepStarted",
+      "testStepFinished",
+      "testStepStarted",
+      "testStepFinished",
+      "testStepStarted",
+      "testStepFinished",
+      "testCaseFinished",
+      "testRunFinished",
+    ]);
+  });
+});
+
+describe("a failing scenario", () => {
+  it("fails the step with its exception and skips the steps after it", async () => {
+    const [pickle] = picklesOf("features/ordering.feature", PASSING);
+    const failure = new TypeError("The order total is 3.00 EUR, expected 2.50 EUR");
+    failure.stack = "TypeError: The order total is 3.00 EUR, expected 2.50 EUR\n    at orderTotal (src/steps/bar.steps.ts:12:9)";
+    const script = new Script(pickle!)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, { durationMs: 3, definitionId: "def-open" })
+      .step(1, { status: "failed", durationMs: 8, error: failure, definitionId: "def-order" })
+      .skipped(2, "def-total")
+      .scenarioCompleted({ status: "failed", durationMs: 14, error: failure })
+      .featureCompleted();
+
+    const envelopes = mapRun({
+      sources: { "features/ordering.feature": PASSING },
+      events: script.events,
+      catalogue: CATALOGUE,
+      success: false,
+    });
+
+    await expectGolden("failing-scenario", envelopes);
+    const results = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult] : []));
+    expect(results.map((r) => r.status)).toEqual(["PASSED", "FAILED", "SKIPPED"]);
+    expect(results[1]?.exception).toMatchObject({ type: "TypeError" });
+    expect(envelopes.at(-1)?.testRunFinished?.success).toBe(false);
+  });
+});
+
+describe("a scenario outline with examples", () => {
+  const OUTLINE = `Feature: Sizes
+  Scenario Outline: Order a <size> latte
+    When I order 1 <size> latte
+    Then the order total is <total> EUR
+
+    Examples: Everyday sizes
+      | size  | total |
+      | small | 3.00  |
+      | large | 4.50  |
+`;
+
+  it("writes one test case per row, tied to the row's pickle", async () => {
+    const pickles = picklesOf("features/sizes.feature", OUTLINE);
+    expect(pickles).toHaveLength(2);
+    const clock = new Clock();
+    const events = [
+      ...new Script(pickles[0]!, clock).featureStarted().scenarioStarted().step(0).step(1).scenarioCompleted({ status: "passed" }).events,
+      ...new Script(pickles[1]!, clock).scenarioStarted().step(0).step(1, { status: "failed", error: failure("boom") }).scenarioCompleted({ status: "failed" }).featureCompleted().events,
+    ];
+
+    const envelopes = mapRun({ sources: { "features/sizes.feature": OUTLINE }, events, success: false });
+
+    await expectGolden("scenario-outline", envelopes);
+    const cases = envelopes.flatMap((e) => (e.testCase ? [e.testCase] : []));
+    const cucumberPickles = envelopes.flatMap((e) => (e.pickle ? [e.pickle] : []));
+    expect(cucumberPickles.map((p) => p.name)).toEqual(["Order a small latte", "Order a large latte"]);
+    expect(cases.map((c) => c.pickleId)).toEqual(cucumberPickles.map((p) => p.id));
+  });
+});
+
+describe("hooks", () => {
+  it("maps scenario, step and feature hooks to the matching Messages hook types", async () => {
+    const [pickle] = picklesOf("features/ordering.feature", PASSING);
+    const script = new Script(pickle!)
+      .featureStarted()
+      .featureHook("beforeFeature", { hookId: "hook-open-bar", name: "open the bar", durationMs: 4 })
+      .scenarioStarted()
+      .hook("beforeScenario", { hookId: "hook-seed", name: "seed the till", durationMs: 2 })
+      .hook("beforeStep", { hookId: "hook-trace", name: "trace the step", step: 0 })
+      .step(0, { durationMs: 3, definitionId: "def-open" })
+      .hook("afterStep", { hookId: "hook-trace-end", name: "close the trace", step: 0 })
+      .hook("beforeStep", { hookId: "hook-trace", name: "trace the step", step: 1 })
+      .step(1, { durationMs: 5, definitionId: "def-order" })
+      .hook("afterStep", { hookId: "hook-trace-end", name: "close the trace", step: 1 })
+      .step(2, { durationMs: 1, definitionId: "def-total" })
+      .hook("afterScenario", { hookId: "hook-clean", name: "empty the till", status: "failed", durationMs: 6, error: failure("the till is locked") })
+      .scenarioCompleted({ status: "failed" })
+      .featureHook("afterFeature", { hookId: "hook-close-bar", name: "close the bar" })
+      .featureCompleted();
+
+    const envelopes = mapRun({
+      sources: { "features/ordering.feature": PASSING },
+      events: script.events,
+      catalogue: CATALOGUE,
+      success: false,
+    });
+
+    await expectGolden("hooks", envelopes);
+    const types = envelopes.flatMap((e) => (e.hook ? [[e.hook.id, e.hook.type]] : []));
+    expect(Object.fromEntries(types)).toEqual({
+      "hook-seed": "BEFORE_TEST_CASE",
+      "hook-clean": "AFTER_TEST_CASE",
+      "hook-open-bar": "BEFORE_TEST_RUN",
+      "hook-trace": "BEFORE_TEST_STEP",
+      "hook-trace-end": "AFTER_TEST_STEP",
+      "hook-close-bar": "AFTER_TEST_RUN",
+    });
+    const testCase = envelopes.find((e) => e.testCase)?.testCase;
+    expect(testCase?.testSteps.map((s) => s.hookId ?? "step")).toEqual([
+      "hook-seed",
+      "hook-trace",
+      "step",
+      "hook-trace-end",
+      "hook-trace",
+      "step",
+      "hook-trace-end",
+      "step",
+      "hook-clean",
+    ]);
+    expect(envelopes.filter((e) => e.testRunHookStarted)).toHaveLength(2);
+    const failedHook = envelopes.find(
+      (e) => e.testStepFinished?.testStepResult.status === "FAILED"
+    )?.testStepFinished;
+    expect(failedHook?.testStepResult.exception?.message).toBe("the till is locked");
+  });
+});
+
+describe("a data table and a doc string", () => {
+  const ARGUMENTS = `Feature: Rounds
+  Scenario: Order a round for the office
+    Given the coffee bar is open
+    When the office orders:
+      | drink     | quantity |
+      | flat white | 4       |
+      | espresso  | 2        |
+    Then the receipt reads:
+      """text/plain
+      4 x flat white
+      2 x espresso
+      """
+`;
+
+  it("carries both arguments on the Cucumber pickle, from the source", async () => {
+    const [pickle] = picklesOf("features/rounds.feature", ARGUMENTS);
+    expect(pickle?.steps[1]?.dataTable).toBeDefined();
+    expect(pickle?.steps[2]?.docString).toBeDefined();
+    const script = new Script(pickle!)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0)
+      .step(1)
+      .step(2)
+      .scenarioCompleted({ status: "passed" })
+      .featureCompleted();
+
+    const envelopes = mapRun({ sources: { "features/rounds.feature": ARGUMENTS }, events: script.events });
+
+    await expectGolden("table-and-docstring", envelopes);
+    const cucumberPickle = envelopes.find((e) => e.pickle)?.pickle;
+    expect(cucumberPickle?.steps[1]?.argument?.dataTable?.rows).toHaveLength(3);
+    expect(cucumberPickle?.steps[2]?.argument?.docString).toMatchObject({
+      mediaType: "text/plain",
+      content: "4 x flat white\n2 x espresso",
+    });
+  });
+});
+
+describe("skipped and pending scenarios", () => {
+  const SKIPPING = `Feature: Closing time
+  Scenario: Excluded by the tag filter
+    Given the coffee bar is open
+
+  @skip
+  Scenario: Parked for later
+    Given the coffee bar is open
+
+  Scenario: Marked skip in code
+    Given the coffee bar is open
+
+  Scenario: Not decided yet
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+  it("writes every step as skipped, with the reason as an Autometa record", async () => {
+    const pickles = picklesOf("features/closing.feature", SKIPPING);
+    const clock = new Clock();
+    const reasons = ["tag-filter", "skip-tag", "skip-mode"] as const;
+    const events = [
+      ...new Script(pickles[0]!, clock).featureStarted().events,
+      ...pickles.slice(0, 3).flatMap((pickle, index) =>
+        new Script(pickle, clock)
+          .scenarioStarted()
+          .scenarioCompleted({ status: "skipped", reason: reasons[index]!, durationMs: 0 }).events
+      ),
+      ...new Script(pickles[3]!, clock)
+        .scenarioStarted()
+        .step(0)
+        .step(1, { status: "skipped" })
+        .scenarioCompleted({
+          status: "pending",
+          error: Object.assign(new Error("Scenario pending: waiting for the new menu"), {
+            name: "ScenarioPendingError",
+            reason: "waiting for the new menu",
+          }),
+        }).events,
+      ...new Script(pickles[3]!, clock).featureCompleted().events,
+    ];
+
+    const envelopes = mapRun({ sources: { "features/closing.feature": SKIPPING }, events });
+
+    await expectGolden("skipped-and-pending", envelopes);
+    const outcomes = envelopes.flatMap((e) =>
+      e.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json"
+        ? [JSON.parse(e.attachment.body)]
+        : []
+    );
+    expect(outcomes).toEqual([
+      { version: 1, status: "skipped", reason: "tag-filter" },
+      { version: 1, status: "skipped", reason: "skip-tag" },
+      { version: 1, status: "skipped", reason: "skip-mode" },
+      { version: 1, status: "pending", reason: "waiting for the new menu" },
+    ]);
+    const statuses = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult.status] : []));
+    expect(statuses).toEqual([
+      "SKIPPED",
+      "SKIPPED",
+      "SKIPPED",
+      "PASSED",
+      "PENDING",
+      "SKIPPED",
+    ]);
+  });
+});
+
+describe("attachments", () => {
+  const ACTIVITY: ActivityRecord = {
+    version: 1,
+    id: "act-1",
+    kind: "db",
+    name: "orders.findByStatus",
+    startedAt: 1_700_000_000_005,
+    durationMs: 12,
+    status: "passed",
+    summary: { rows: 3 },
+  };
+  const ASSERTION: AssertionRecord = {
+    version: 1,
+    matcher: "toBe",
+    label: "order status",
+    mode: "hard",
+    passed: true,
+    source: "src/steps/bar.steps.ts:14",
+    expected: "paid",
+    activityId: "act-1",
+  };
+
+  it("belong to the step, hook, scenario or run hook that was running", async () => {
+    const [pickle] = picklesOf("features/ordering.feature", PASSING);
+    const activity = activityAttachment(ACTIVITY);
+    const assertion = assertionAttachment(ASSERTION);
+    const script: Script = new Script(pickle!);
+    script
+      .featureStarted()
+      .featureHook("beforeFeature", {
+        hookId: "hook-open-bar",
+        name: "open the bar",
+        during: () => void script.attach("opened at 07:00", "text/plain", { name: "opening log", runLevelHook: true, hook: { kind: "beforeFeature", hookId: "hook-open-bar" } }),
+      })
+      .scenarioStarted()
+      .hook("beforeScenario", {
+        hookId: "hook-seed",
+        name: "seed the till",
+        during: () => void script.attach("seeded 3 orders", "text/plain", { name: "seed log", hook: { kind: "beforeScenario", hookId: "hook-seed" } }),
+      })
+      .step(0, { definitionId: "def-open" })
+      .step(1, { definitionId: "def-order" }, () => {
+        script.attach('{"id":42,"status":"paid"}', "application/json", { name: "order", step: 1 });
+        script.attach("iVBORw0KGgo=", "image/png", { fileName: "till.png", encoding: "base64", step: 1 });
+        script.attach(activity.body, activity.mediaType, { step: 1 });
+        script.attach(assertion.body, assertion.mediaType, { step: 1 });
+      })
+      .attach("order placed by the office", "text/plain", { name: "scenario note" })
+      .step(2, { definitionId: "def-total" })
+      .scenarioCompleted({ status: "passed" })
+      .featureCompleted();
+
+    const envelopes = mapRun({
+      sources: { "features/ordering.feature": PASSING },
+      events: script.events,
+      catalogue: CATALOGUE,
+    });
+
+    await expectGolden("attachments", envelopes);
+    const attachments = envelopes.flatMap((e) => (e.attachment ? [e.attachment] : []));
+    expect(attachments.map((a) => a.mediaType)).toEqual([
+      "text/plain",
+      "text/plain",
+      "application/json",
+      "image/png",
+      ACTIVITY_MEDIA_TYPE,
+      ASSERTION_MEDIA_TYPE,
+      "text/plain",
+    ]);
+    expect(attachments[0]).toMatchObject({ testRunHookStartedId: expect.any(String) });
+    expect(attachments[1]?.testStepId).toBeDefined();
+    expect(attachments[3]).toMatchObject({ contentEncoding: "BASE64", fileName: "till.png" });
+    expect(attachments[6]).toMatchObject({ testCaseStartedId: expect.any(String) });
+    expect(attachments[6]?.testStepId).toBeUndefined();
+  });
+});
+
+describe("a soft assertion failure", () => {
+  const SOFT = `Feature: Receipts
+  Scenario: The receipt lists every line
+    Given the coffee bar is open
+    Then the order total is 2.50 EUR
+`;
+
+  it("fails the step with the aggregate error, all failures in its message", async () => {
+    const [pickle] = picklesOf("features/receipts.feature", SOFT);
+    const aggregate = Object.assign(
+      new Error(
+        [
+          "2 assertions failed",
+          "",
+          "1) toBe [order total]",
+          "   Expected: 2.5",
+          "   Received: 3",
+          "",
+          "2) toBe [currency]",
+          "   Expected: 'EUR'",
+          "   Received: 'GBP'",
+        ].join("\n")
+      ),
+      { name: "EnsureAggregateError" }
+    );
+    aggregate.stack = `${aggregate.name}: ${aggregate.message}\n    at src/steps/bar.steps.ts:12:3`;
+    const script = new Script(pickle!)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0)
+      .step(1, { status: "failed", durationMs: 4, error: aggregate })
+      .scenarioCompleted({ status: "failed", error: aggregate })
+      .featureCompleted();
+
+    const envelopes = mapRun({ sources: { "features/receipts.feature": SOFT }, events: script.events, success: false });
+
+    await expectGolden("soft-assertion-failure", envelopes);
+    const failed = envelopes.find((e) => e.testStepFinished?.testStepResult.status === "FAILED")?.testStepFinished;
+    expect(failed?.testStepResult.exception).toMatchObject({ type: "EnsureAggregateError" });
+    expect(failed?.testStepResult.exception?.message).toContain("2 assertions failed");
+  });
+});
