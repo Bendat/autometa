@@ -100,6 +100,56 @@ describe("autometa list", () => {
     expect(byModule.modules?.map((module) => module.id)).toEqual(["api/cities"]);
   });
 
+  describe("tags from the environment", () => {
+    it("AUTOMETA_TAGS filters the listing, and is not repeated in the run arguments", async () => {
+      const run = await autometa(["list", ...CONFIG, "--json"], { env: { AUTOMETA_TAGS: "@smoke" } });
+
+      expect(run.exitCode, run.output).toBe(0);
+      const listing = JSON.parse(run.output) as ListedJson;
+      expect(listing.tags).toBe("@smoke");
+      expect(listing.groups?.find((group) => group.name === "admin-api")?.empty).toBe(true);
+      expect(listing.groups?.find((group) => group.name === "api")?.args).toEqual([...CONFIG, "-g", "api"]);
+    });
+
+    it("AUTOMETA_TAGS leaves empty groups out of the matrix and its args", async () => {
+      const run = await autometa(["list", ...CONFIG, "--format", "github-matrix"], { env: { AUTOMETA_TAGS: "@smoke" } });
+
+      const matrix = JSON.parse(run.output) as { include: Array<{ group: string; args: string }> };
+      expect(matrix.include.map((job) => job.group)).toEqual(["api", "web"]);
+      expect(matrix.include.every((job) => !job.args.includes("-t") && !job.args.includes("@smoke"))).toBe(true);
+    });
+
+    it("CUCUMBER_FILTER_TAGS applies when AUTOMETA_TAGS is not set", async () => {
+      const run = await autometa(["list", ...CONFIG, "--json"], { env: { CUCUMBER_FILTER_TAGS: "@smoke" } });
+
+      expect((JSON.parse(run.output) as ListedJson).tags).toBe("@smoke");
+    });
+
+    it("AUTOMETA_TAGS wins over CUCUMBER_FILTER_TAGS, and -t wins over both", async () => {
+      const env = { AUTOMETA_TAGS: "@smoke", CUCUMBER_FILTER_TAGS: "@slow" };
+      const fromEnv = await autometa(["list", ...CONFIG, "--json"], { env });
+      expect((JSON.parse(fromEnv.output) as ListedJson).tags).toBe("@smoke");
+
+      const flagged = await autometa(["list", ...CONFIG, "--json", "-t", "@slow"], { env });
+      expect((JSON.parse(flagged.output) as ListedJson).tags).toBe("@slow");
+    });
+
+    it("fails with AM1206 naming the variable when its expression does not parse", async () => {
+      const run = await autometa(["list", ...CONFIG], { env: { AUTOMETA_TAGS: "@a @b" } });
+
+      expect(run.exitCode).toBe(2);
+      expect(run.output).toContain("AM1206");
+      expect(run.output).toContain("(from AUTOMETA_TAGS)");
+    });
+
+    it("names CUCUMBER_FILTER_TAGS when that is the source", async () => {
+      const run = await autometa(["list", ...CONFIG], { env: { CUCUMBER_FILTER_TAGS: "(@a or @b" } });
+
+      expect(run.exitCode).toBe(2);
+      expect(run.output).toContain("(from CUCUMBER_FILTER_TAGS)");
+    });
+  });
+
   describe("--format github-matrix", () => {
     it("makes one job per group", async () => {
       const run = await autometa(["list", ...CONFIG, "--format", "github-matrix"]);
