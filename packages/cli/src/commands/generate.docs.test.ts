@@ -8,7 +8,8 @@ import { generateOpenapi } from "./generate";
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const docsDir = resolve(packageDir, "../../documentation/website/docs");
-const guide = readFileSync(join(docsDir, "getting-started/openapi.md"), "utf8");
+/** Windows can check files out with `\r\n`; the blocks are compared with `\n`. */
+const guide = readFileSync(join(docsDir, "getting-started/openapi.md"), "utf8").replace(/\r\n/g, "\n");
 
 /** The text of the fenced block that follows `marker`. */
 const blockAfter = (text: string, marker: string): string => {
