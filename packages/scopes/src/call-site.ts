@@ -11,12 +11,14 @@ import type { SourceRef } from "./types";
  *
  * A frame is skipped when it is:
  * - a Node internal;
- * - inside an Autometa package (a `@autometa/*` install, the `scopes` and `runner` workspace folders,
- *   or the `dist` folder of any published `@autometa/*` package).
+ * - inside an Autometa package, found by the owning package's name and not by folder name (a
+ *   `@autometa/*` install, any file of `@autometa/scopes` or `@autometa/runner`, or the `dist` folder
+ *   of any published `@autometa/*` package).
  *
  * The CLI bundles step files into a cache folder before it imports them, so the user's frame
- * is a position in that bundle. It is mapped back through the bundle's inline source map to the
- * user's own file and line. When the map cannot be read the bundle frame is kept, then (only if
+ * is a position in that bundle. Any frame whose file carries an inline source map is mapped back
+ * through it to the user's own file and line, whatever folder it is in (a custom `--cache-dir`
+ * included). The file is read at most once. When the map cannot be read the bundle frame is kept, then (only if
  * the stack holds nothing else) an Autometa frame, so a definition always has some location.
  */
 export function captureCallSite(): SourceRef | undefined {
@@ -84,19 +86,15 @@ function selectRelevantFrame(frames: readonly NodeJS.CallSite[]): StackFrameInfo
       ...(column !== undefined ? { column } : {}),
     };
 
-    if (isBundleFrame(comparable)) {
-      // The user's code, compiled into the CLI's cache: map it back to the source file.
-      // It is still the user's frame when the map is missing: it is the first one outside
-      // Autometa, and anything further up the stack is the loader's.
-      return mapBundleFrame(info) ?? info;
-    }
-
     if (isAutometaPackageFrame(comparable)) {
       library.push(info);
       continue;
     }
 
-    return info;
+    // The first frame outside Autometa is the user's. When it is a bundle (a file with an inline
+    // source map, wherever the CLI put it) it is mapped back to the source file; when the map
+    // cannot be read the bundle frame stays, as anything further up the stack is the loader's.
+    return mapBundleFrame(info) ?? info;
   }
 
   return library[0];
@@ -132,23 +130,15 @@ function isInternalFrame(candidate: string): boolean {
   return false;
 }
 
-/** Where the CLI writes the step files it has bundled (each carries an inline source map). */
-const BUNDLE_FOLDERS = ["/.autometa-cli/cache/", "/.autometa/cache/", "/node_modules/.cache/autometa/"];
-
-function isBundleFrame(candidate: string): boolean {
-  return BUNDLE_FOLDERS.some((folder) => candidate.includes(folder));
-}
+const FRAME_SKIP_PATTERNS = ["/node_modules/@autometa/"];
 
 /**
- * True when a file the CLI bundled sits in a folder whose frames `captureCallSite` maps back to the
- * user's own file. A bundle in any other folder (a custom `--cache-dir`) reports its own path as the
- * file of every step.
+ * Packages whose every file is Autometa's own, source included: these register steps on the user's
+ * behalf, so a frame in them (running from a workspace checkout, as the tests do) is never the
+ * user's. Matched by the owning package's name, not by folder name, so a project folder that
+ * happens to be called `packages/runner` is the user's code.
  */
-export function isMappedBundlePath(file: string): boolean {
-  return isBundleFrame(file.replace(/\\/g, "/"));
-}
-
-const FRAME_SKIP_PATTERNS = ["/node_modules/@autometa/", "/packages/scopes/", "/packages/runner/"];
+const REGISTERING_PACKAGES = new Set(["@autometa/scopes", "@autometa/runner"]);
 
 function isAutometaPackageFrame(candidate: string): boolean {
   for (const pattern of FRAME_SKIP_PATTERNS) {
@@ -156,7 +146,7 @@ function isAutometaPackageFrame(candidate: string): boolean {
       return true;
     }
   }
-  return isInsidePublishedAutometaPackage(candidate);
+  return isInsideAutometaPackage(candidate);
 }
 
 interface OwningPackage {
@@ -168,17 +158,20 @@ interface OwningPackage {
 const owningPackageByFolder = new Map<string, OwningPackage | undefined>();
 
 /**
- * True when `file` is built output (`dist/`) of a published `@autometa/*` package: the nearest
- * named `package.json` above it is a public `@autometa/*` package and the file sits under that
- * package's `dist` folder. It covers layouts the path patterns do not, such as `packages/core/dist`
+ * True when `file` belongs to Autometa: any file of the `scopes` or `runner` package (by the nearest
+ * named `package.json`), or built output (`dist/`) of any other published `@autometa/*` package: the
+ * file sits under that package's `dist` folder. It covers layouts the path patterns do not, such as `packages/core/dist`
  * or a pnpm store folder. Source files are not matched: a project's own step files can live in a
  * folder that belongs to such a package (Autometa's own tests do), and a private package is the
  * user's project.
  */
-function isInsidePublishedAutometaPackage(file: string): boolean {
+function isInsideAutometaPackage(file: string): boolean {
   const owner = owningPackageOf(path.dirname(file));
   if (owner === undefined || !owner.name.startsWith("@autometa/")) {
     return false;
+  }
+  if (REGISTERING_PACKAGES.has(owner.name)) {
+    return true;
   }
   const relative = path.relative(owner.folder, file).split(path.sep);
   return relative[0] === "dist";
