@@ -75,6 +75,30 @@ OpenAPI 3.0.3 says `nullable` has no effect without a `type`. Autometa reads `nu
 | `ids` | Every `operationId` as a constant: `spec.ids.createOrder`. |
 | `diagnostics` | Warnings found while loading. |
 | `operation(id)` | One operation. An unknown id throws `AM4414` with the nearest ids. |
+| `match(method, path)` | The operation a call belongs to: `{ operationId, template, ambiguous }`, or `undefined` when the spec has no such operation. See [Matching a call](#matching-a-call). |
+
+### Matching a call
+
+`spec.match("GET", "/v1/orders/42")` takes a method and a path **relative to the client's base URL** and names the operation. [`HTTP.create({ spec })`](./http-client.md#the-exchange-ledger) calls it for every exchange, so a loaded spec is given to a client as it is:
+
+```ts
+const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
+
+spec.match("GET", "/v1/orders/42");
+// { operationId: "getOrder", template: "/v1/orders/{orderId}", ambiguous: false }
+spec.match("GET", "/v1/orders/recent");
+// { operationId: "listRecentOrders", template: "/v1/orders/recent", ambiguous: false }
+spec.match("DELETE", "/v1/orders/42");
+// undefined: the spec documents no such operation
+```
+
+- **Concrete paths first.** `/v1/orders/recent` wins over `/v1/orders/{orderId}`, as OpenAPI says. That is not ambiguous.
+- **Then the template with the fewest parameter segments**, then the one with the longest literal prefix. If more than one template fitted and this tie-break chose, `ambiguous` is `true`, so a spec author can see that two templates overlap (`/{area}/{id}` and `/orders/{id}`).
+- **A segment may mix text and a parameter** (`/files/{name}.json`); a parameter matches one or more characters and never a `/`. Percent-encoding in the request path is decoded before comparing.
+- **The first server's path** (`https://api.example.test/v2` or `/v2`) is dropped when the request path starts with it. A server URL with a variable in it is not used.
+- A query string, a fragment and doubled or trailing slashes are ignored.
+
+`createMatcher(operations, servers)` builds the same function from a list of operations, for a tool that has no handle.
 
 ### Operations
 
@@ -259,6 +283,7 @@ The message lists the problems in file order, with paths relative to `cwd`:
 | `AM4401` to `AM4411`, `AM4413`, `AM4414` | the codes as constants |
 | `schemaFor`, `standaloneSchema`, `OpenApiSchema`, `StandardSchemaV1`, `StandardJSONSchemaV1`, `StandardIssue`, `StandardResult`, `JsonSchemaOptions`, `JsonSchemaTarget`, `PathSegment`, `SchemaSource` | schemas |
 | `deriveOperationId` | the rule for a missing `operationId` |
+| `createMatcher`, `SpecMatch` | the matcher behind `spec.match` |
 | `SpecModel`, `SpecOperation`, `SpecParameter`, `SpecRequestBody`, `SpecResponse`, `SpecContent`, `SchemaRef`, `SpecComponentSchema`, `SpecInfo`, `SpecServer`, `SpecLocation`, `ParameterLocation` | model types |
 | `JsonObject`, `JsonSchema`, `JsonValue`, `OpenApiDocument` | JSON types |
 

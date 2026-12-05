@@ -99,3 +99,4 @@ export {
 	type HttpExchangeMatch,
 	type HttpExchangeRecord,
 } from "./ledger/record";
+export type { HttpSpec, HttpSpecMatch } from "./spec";

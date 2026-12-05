@@ -502,10 +502,13 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 
 | Field | Meaning |
 | --- | --- |
-| `version` | The record version, `1`, as in every Autometa record. A reader ignores fields it does not know; later releases add the OpenAPI fields (spec, operation, conformance) without changing `version`. |
+| `version` | The record version, `1`, as in every Autometa record. A reader ignores fields it does not know; later releases add the conformance fields without changing `version`. |
 | `method` | `GET`, `POST`, and so on, in upper case. |
-| `template` | The path template, such as `/v1/orders/{id}`, when the request has one. The client does not set it yet, so it is absent unless a plugin or an `onSend` hook sets `request.template`. |
-| `match` | `undocumented`: no OpenAPI spec is attached to the client yet. |
+| `template` | The path template, such as `/v1/orders/{id}`. With a spec attached (below), the matched operation's template from the spec. Without one it is absent unless a plugin or an `onSend` hook sets `request.template`. It is never the path that was requested. |
+| `spec`, `specHash` | The name and `sha256:` hash of the OpenAPI spec attached to the client. Absent when the client has no spec. |
+| `operationId` | The matched operation's `operationId`, when `match` is `matched`. |
+| `match` | `matched`: the spec has an operation for this method and path. `undocumented`: no spec is attached, or the spec has no such operation. `tagged` (the request named its operation) is reserved for `.operation(id)`, which does not exist yet. |
+| `ambiguous` | Only `true`, only when more than one template fitted the request and a tie-break chose one. |
 | `status` | The final response's status. Absent when the call ended without a response (a refused connection, a timeout). |
 | `durationMs` | From the first attempt's start to the final outcome, so retry waits are included. |
 | `attempts` | How many requests the call sent. A retry is another attempt of the same record, never a second record. |
@@ -514,6 +517,47 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `fields` | The field shape of a JSON response body, as it arrived (see below). Absent when the body is not JSON. |
 | `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
+
+**Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. Coverage counts these records later (a spec's coverage is computed from the run, never from the code):
+
+```ts title="src/steps/cafe.steps.ts"
+import { HTTP, ledgerPlugin } from "@autometa/http";
+import { loadSpec } from "@autometa/openapi";
+
+const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
+const http = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(env.CAFE_URL);
+
+When("I look up order {int}", async (id: number, world) => {
+  world.response = await http.route("v1", "orders", id).get();
+});
+```
+
+The record of that call:
+
+```json
+{
+  "version": 1,
+  "method": "GET",
+  "spec": "cafe",
+  "specHash": "sha256:3f9c0b…",
+  "template": "/v1/orders/{orderId}",
+  "operationId": "getOrder",
+  "match": "matched",
+  "status": 200,
+  "durationMs": 14.2,
+  "attempts": 1,
+  "params": { "query": [], "header": [] },
+  "step": { "id": "…", "keyword": "When", "text": "I look up order 42" }
+}
+```
+
+The `42` is nowhere in it: a record holds the spec's template, never the path. A call the spec does not describe is `"match": "undocumented"`, with `spec` and `specHash` so a report knows which spec it was measured against, and no `template` or `operationId`.
+
+- **`HTTP.create({ spec })`** attaches it, **`http.withSpec(spec)`** returns a client with another spec (or `withSpec(null)` for none), and every client derived from either (`.route(...)`, `.header(...)`, `.retry(...)`) inherits it, as it inherits the base URL and headers. This is the design's `http.with({ spec })` for the client API as it is today: there is no `.with({ ... })` method, so `withSpec` is the one-purpose form, and a multi-option `with` can wrap it later.
+- **What is matched.** The method and the path *relative to the client's base URL*: the segments you passed to `route(...)`. The base URL's own path (`https://host/api`) is not part of it. If the spec's first `servers` entry has a path (`/api`) and the relative path starts with it, that prefix is dropped too, so a spec whose paths are relative to `/api` matches whether the client's base URL ends in `/api` or the route starts with it. A query string is ignored.
+- **Which template wins.** A concrete path first (`/orders/recent` before `/orders/{orderId}`), then the template with the fewest parameter segments, then the longest literal prefix. A match that needed the tie-break between templates has `"ambiguous": true`, so a spec author can see two templates that overlap. A concrete path winning over a template is OpenAPI's own rule and is not ambiguous.
+- **A spec is anything with `name`, `hash` and `match(method, path)`.** A spec from `loadSpec` or the generated `spec.ts` fits as it is; this package does not depend on `@autometa/openapi`. A spec whose `match` throws counts as no match, so recording never fails a call.
+- A plugin sees the spec as `exchange.spec` in its callbacks.
 
 **The response's field shape.** `fields` lists the paths in a JSON response body and the JSON type at each, never a value. It is taken when the response arrives, before an `onReceive` hook, your schema or any other code reads it, so it says what the server sent even when your validator strips fields or rejects the body. The validator still decides whether the step passes; coverage later uses `fields` to say *why* a response did not match the spec (a missing `data.total`, an undocumented `data.legacyId`; OpenAPI design 7.7), which a validator's error message cannot say reliably. Comparing with a spec is not part of this release.
 

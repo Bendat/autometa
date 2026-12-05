@@ -34,6 +34,7 @@ console.log(response.body);   // Parsed JSON payload
 - Scoped timeouts via `sharedTimeout()` / `timeout()` with automatic aborts
 - Plugin system with logging hooks (see `createHttpLogger`)
 - An exchange ledger, `ledgerPlugin()`: inside an Autometa run, each call is recorded (method, status, attempts, parameter and header names, never values) as an attachment on the running step, and `scenarioExchanges()` reads them back. It does nothing outside a run. See the [HTTP client reference](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
+- An OpenAPI spec on a client, `HTTP.create({ spec })` or `http.withSpec(spec)` (a spec from `@autometa/openapi`'s `loadSpec` fits): the ledger then names the operation of each call (`spec`, `specHash`, `template`, `operationId`, `match`), never the path that was requested. `autometa coverage openapi` counts these records. See [the exchange ledger](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
 - Streaming responses via `stream()`/`asStream()` without JSON parsing
 
 ## Error Handling

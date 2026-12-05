@@ -1,4 +1,5 @@
 import { AM4414, SpecError, type SpecDiagnostic } from "./errors";
+import { createMatcher, type SpecMatch } from "./match";
 import type { OpenApiDocument } from "./json";
 import {
   buildModel,
@@ -36,6 +37,14 @@ export interface SpecHandle<Ids extends Readonly<Record<string, string>> = Reado
   readonly diagnostics: readonly SpecDiagnostic[];
   /** The operation with this id. An unknown id throws with the nearest ids (AM4414). */
   operation(id: string): SpecOperation;
+  /**
+   * The operation a call belongs to, from its method and its path relative to the client's base
+   * URL (`"GET", "/v1/orders/42"`): concrete paths first, then the template with the fewest
+   * parameter segments, then the longest literal prefix. `undefined` when the spec documents no
+   * such operation. This is what `HTTP.create({ spec })` calls, so a handle can be given to a
+   * client as it is.
+   */
+  match(method: string, path: string): SpecMatch | undefined;
 }
 
 export interface CreateSpecInput<Ids extends Readonly<Record<string, string>>> {
@@ -90,6 +99,7 @@ export const finishSpec = <Ids extends Readonly<Record<string, string>>>(
 ): SpecHandle<Ids> => {
   const operations = model.operations;
   const byId = new Map(operations.map((operation) => [operation.id, operation]));
+  const match = createMatcher(operations, model.servers);
   const ids = (input.ids ?? Object.fromEntries(operations.map((operation) => [operation.id, operation.id]))) as Ids;
   return {
     name: input.name,
@@ -103,6 +113,7 @@ export const finishSpec = <Ids extends Readonly<Record<string, string>>>(
     schemas: model.schemas,
     ids,
     diagnostics: input.diagnostics ?? [],
+    match,
     operation(id: string): SpecOperation {
       const found = byId.get(id);
       if (found) return found;
