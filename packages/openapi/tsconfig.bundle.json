@@ -3,12 +3,7 @@
   "extends": "../../configuration/tsconfig/package.bundle.json",
   "compilerOptions": {
     "rootDir": "./src",
-    "outDir": "./dist",
-    "baseUrl": "./",
-    "paths": {
-      "@scalar/json-magic/bundle": ["./node_modules/@scalar/json-magic/dist/bundle/index.d.ts"],
-      "@readme/openapi-schemas": ["./node_modules/@readme/openapi-schemas/dist/index.d.ts"]
-    }
+    "outDir": "./dist"
   },
   "include": [
     "src/**/*"
