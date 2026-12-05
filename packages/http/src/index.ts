@@ -86,3 +86,11 @@ export type {
 	HTTPRetryPredicate,
 	HTTPRetryContext,
 } from "./types";
+
+export {
+	HTTP_EXCHANGE_MEDIA_TYPE,
+	HTTP_EXCHANGE_SCHEMA,
+	httpExchangeAttachment,
+	type HttpExchangeMatch,
+	type HttpExchangeRecord,
+} from "./ledger/record";

@@ -11,6 +11,16 @@
   "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "src/testing/index.ts"
+      ],
+      "*": [
+        "src/index.ts"
+      ]
+    }
+  },
   "scripts": {
     "type-check": "tsc --noEmit -p tsconfig.dev.json",
     "type-check:watch": "tsc --noEmit --watch -p tsconfig.dev.json",
@@ -35,6 +45,12 @@
       "require": "./dist/index.cjs",
       "default": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./testing": {
+      "import": "./dist/testing/index.js",
+      "require": "./dist/testing/index.cjs",
+      "default": "./dist/testing/index.js",
+      "types": "./dist/testing/index.d.ts"
     }
   },
   "license": "MIT",
@@ -52,6 +68,7 @@
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
     "@typescript-eslint/parser": "^5.54.1",
+    "ajv": "^8.12.0",
     "eslint": "^8.37.0",
     "eslint-config-custom": "workspace:*",
     "eslint-config-prettier": "^8.3.0",
@@ -61,5 +78,13 @@
     "tsup-config": "workspace:*",
     "typescript": "^4.9.5",
     "vitest": "1.4.0"
+  },
+  "peerDependencies": {
+    "ajv": "^8.12.0"
+  },
+  "peerDependenciesMeta": {
+    "ajv": {
+      "optional": true
+    }
   }
 }

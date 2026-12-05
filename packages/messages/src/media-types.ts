@@ -24,9 +24,10 @@ export const ACTIVITY_MEDIA_TYPE = "application/vnd.autometa.activity+json";
 export const ASSERTION_MEDIA_TYPE = "application/vnd.autometa.assertion+json";
 
 /**
- * One HTTP exchange, with redacted headers and a bounded body. Reserved; `@autometa/http` does not
- * emit it yet (OpenAPI design, section 7.4). An HTTP exchange is also an activity of kind `http`;
- * this type keeps the shape the coverage report reads.
+ * One HTTP exchange: method, status, timing, attempts, the names of the parameters sent. Owned by
+ * `@autometa/http`, which defines the record, its JSON Schema and the middleware that writes it
+ * (`HttpExchangeRecord`, `HTTP_EXCHANGE_SCHEMA`; D-55 item 4). Only the media type lives here, so a
+ * reader of the stream can recognise the attachment without depending on the HTTP client.
  */
 export const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+json";
 
@@ -122,32 +123,6 @@ export interface AssertionRecord {
   };
 }
 
-/**
- * `application/vnd.autometa.http-exchange+json`, version 1.
- */
-export interface HttpExchangeRecord {
-  readonly version: 1;
-  readonly id: string;
-  readonly method: string;
-  /** The URL with the query string redacted according to the client's rules. */
-  readonly url: string;
-  /** The OpenAPI operation id, when the client has a spec and the call matched an operation. */
-  readonly operationId?: string;
-  readonly startedAt: number;
-  readonly durationMs: number;
-  readonly attempts?: number;
-  readonly request: HttpMessageRecord;
-  readonly response?: HttpMessageRecord & { readonly status: number };
-  readonly error?: { readonly message: string };
-}
-
-export interface HttpMessageRecord {
-  readonly headers: Readonly<Record<string, string>>;
-  /** Present when the client's capture rule kept the body. Bounded by `maxBodyBytes`. */
-  readonly body?: string;
-  readonly bodyTruncated?: boolean;
-}
-
 /** `application/vnd.autometa.scenario-outcome+json`, version 1. */
 export interface ScenarioOutcomeRecord {
   readonly version: 1;
@@ -175,10 +150,6 @@ export function activityAttachment(record: ActivityRecord): RecordAttachment {
 
 export function assertionAttachment(record: AssertionRecord): RecordAttachment {
   return { mediaType: ASSERTION_MEDIA_TYPE, body: JSON.stringify(record) };
-}
-
-export function httpExchangeAttachment(record: HttpExchangeRecord): RecordAttachment {
-  return { mediaType: HTTP_EXCHANGE_MEDIA_TYPE, body: JSON.stringify(record) };
 }
 
 export function scenarioOutcomeAttachment(record: ScenarioOutcomeRecord): RecordAttachment {

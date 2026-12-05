@@ -8,7 +8,6 @@ export {
   SCENARIO_OUTCOME_MEDIA_TYPE,
   activityAttachment,
   assertionAttachment,
-  httpExchangeAttachment,
   isAutometaMediaType,
   scenarioOutcomeAttachment,
   type ActivityKind,
@@ -17,15 +16,12 @@ export {
   type AssertionMode,
   type AssertionRecord,
   type AutometaMediaType,
-  type HttpExchangeRecord,
-  type HttpMessageRecord,
   type RecordAttachment,
   type ScenarioOutcomeRecord,
 } from "./media-types.js";
 export {
   ACTIVITY_SCHEMA,
   ASSERTION_SCHEMA,
-  HTTP_EXCHANGE_SCHEMA,
   RECORD_SCHEMAS,
   SCENARIO_OUTCOME_SCHEMA,
   type RecordSchema,

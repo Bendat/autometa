@@ -31,6 +31,8 @@ const stripJsonImportAttributes = {
 // would print an "Importing JSON modules is an experimental feature" warning for the dialect table.
 export default createTsupConfig({
   tsconfig: "./tsconfig.bundle.json",
+  // `testing` is the test-only entry (`@autometa/messages/testing`); nothing in `index` imports it.
+  entryPoints: ["src/index.ts", "src/testing/index.ts"],
   dts: false, // Declarations are emitted by the dedicated tsc build step
   skipNodeModulesBundle: false,
   noExternal: [/^@cucumber\/(gherkin|messages)(\/.*)?$/],
