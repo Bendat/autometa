@@ -171,6 +171,70 @@ describe("the ledger plugin, in a run", () => {
     expect(recordsAttached()[0]?.template).toBe("/v1/orders/{id}");
   });
 
+  it("lists the names a request carried when it was sent, after onSend hooks added or removed some", async () => {
+    const http = clientOf([{ status: 200 }])
+      .header("X-Removed", "gone")
+      .onSend("sign", (request) => {
+        request.headers["x-signature"] = "signature-value-6612";
+        request.params.page = 2;
+        delete request.headers["X-Removed"];
+        request.template = "/v1/orders";
+      });
+
+    await inStep(PICKLE, STEP, () => http.route("orders").get());
+
+    const [record] = recordsAttached();
+    expect(record).toMatchObject({
+      template: "/v1/orders",
+      params: { query: ["page"], header: ["x-signature"] },
+    });
+    expect(attached[0]?.body).not.toContain("signature-value");
+  });
+
+  it("settles a call that is cancelled while it waits to retry, with the attempts actually sent", async () => {
+    const controller = new AbortController();
+    const http = clientOf([new Error("reset")])
+      .abortSignal(controller.signal)
+      .retry({
+        attempts: 2,
+        // The caller gives up during the backoff, before the second attempt starts.
+        delay: () => {
+          controller.abort();
+          return 0;
+        },
+      });
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toMatchObject({
+      name: "HTTPTransportError",
+    });
+
+    const records = recordsAttached();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ method: "GET", attempts: 1, error: { type: "HTTPTransportError" } });
+    expect(records[0]?.status).toBeUndefined();
+    assertValidRecord(HTTP_EXCHANGE_SCHEMA, records[0]);
+  });
+
+  it("settles a call whose retry cannot start because a header factory fails", async () => {
+    let calls = 0;
+    const http = clientOf([new Error("reset")])
+      .header("X-Token", () => {
+        calls += 1;
+        if (calls > 1) {
+          throw new Error("token service is down");
+        }
+        return "token-value-1234";
+      })
+      .retry({ attempts: 1, delay: () => 0 });
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow(/token service is down/u);
+
+    expect(recordsAttached()).toEqual([
+      expect.objectContaining({ attempts: 1, params: { query: [], header: ["x-token"] }, error: { type: "Error" } }),
+    ]);
+    expect(attached[0]?.body).not.toContain("token-value");
+  });
+
   it("counts retries as attempts of one record", async () => {
     // A dropped connection, then a 503 (which throws once throwOnServerError is on), then success.
     const http = clientOf([new Error("connection reset"), { status: 503 }, { status: 200 }])
@@ -433,6 +497,19 @@ describe("onSettled", () => {
     await expect(http.url("https://api.example.test").get()).rejects.toThrow("onError failed");
 
     expect(settled).toHaveLength(1);
+  });
+
+  it("fires, with the attempts sent, when the caller cancels during the backoff before a retry", async () => {
+    const settled: Settled[] = [];
+    const controller = new AbortController();
+    const http = watching(settled, [new Error("reset")])
+      .abortSignal(controller.signal)
+      .retry({ attempts: 2, delay: () => (controller.abort(), 0) });
+
+    await expect(http.get()).rejects.toThrow();
+
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).toMatchObject({ attempt: 1, status: undefined, error: { name: "HTTPTransportError" } });
   });
 
   it("does not retry a call because an onSettled plugin threw after a success", async () => {

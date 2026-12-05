@@ -2,15 +2,6 @@ import type { HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plug
 import { attachToCurrent, currentLedgerContext } from "./context";
 import { httpExchangeAttachment, type HttpExchangeRecord } from "./record";
 
-/** What the ledger noted when a call began, to finish its record when the call settles. */
-interface Started {
-  readonly startedAt: number;
-  readonly method: string;
-  readonly template: string | undefined;
-  readonly query: readonly string[];
-  readonly header: readonly string[];
-}
-
 const SCENARIOS_KEY = Symbol.for("@autometa/http/ledger/scenarios");
 
 /**
@@ -48,12 +39,12 @@ export function scenarioExchanges(): readonly HttpExchangeRecord[] {
  * - **No value** from a header, parameter or body is read into the record: only names.
  */
 export function ledgerPlugin(): HTTPPlugin {
-  const started = new WeakMap<object, Started>();
+  const started = new WeakMap<object, number>();
 
   return {
     name: "http-ledger",
 
-    onRequest({ request, exchange }: HTTPRequestContext) {
+    onRequest({ exchange }: HTTPRequestContext) {
       // Only the first attempt starts a record: the retries belong to the same call.
       if (!exchange || exchange.attempt !== 1) {
         return;
@@ -62,21 +53,15 @@ export function ledgerPlugin(): HTTPPlugin {
       if (!currentLedgerContext()) {
         return;
       }
-      started.set(exchange.key, {
-        startedAt: performance.now(),
-        method: (request.method ?? "GET").toUpperCase(),
-        template: request.template,
-        query: namesOf(Object.keys(request.params)),
-        header: namesOf(Object.keys(request.headers).map((name) => name.toLowerCase())),
-      });
+      started.set(exchange.key, performance.now());
     },
 
     // The call as a whole, once: after the last attempt, with the response that arrived (if one
     // did) and the number of attempts. `onResponse` and `onError` also fire for attempts that are
     // then retried, or before a later plugin throws, so they cannot say when the call is over.
-    async onSettled({ exchange, response, error }: HTTPSettledContext) {
-      const begun = started.get(exchange.key);
-      if (!begun) {
+    async onSettled({ request, exchange, response, error }: HTTPSettledContext) {
+      const startedAt = started.get(exchange.key);
+      if (startedAt === undefined) {
         return;
       }
       started.delete(exchange.key);
@@ -88,13 +73,17 @@ export function ledgerPlugin(): HTTPPlugin {
       }
       const record: HttpExchangeRecord = {
         v: 1,
-        method: begun.method,
-        ...(begun.template !== undefined ? { template: begun.template } : {}),
+        method: (request.method ?? "GET").toUpperCase(),
+        ...(request.template !== undefined ? { template: request.template } : {}),
         match: "undocumented",
         ...(response ? { status: response.status } : {}),
-        durationMs: Math.max(0, Math.round((performance.now() - begun.startedAt) * 100) / 100),
+        durationMs: Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100),
         attempts: exchange.attempt,
-        params: { query: begun.query, header: begun.header },
+        // From the request as it was sent: the names are read now, after every `onSend` hook has run.
+        params: {
+          query: namesOf(Object.keys(request.params)),
+          header: namesOf(Object.keys(request.headers).map((name) => name.toLowerCase())),
+        },
         ...(context.step
           ? { step: { id: context.step.id, keyword: context.step.keyword.trim(), text: context.step.text } }
           : {}),
