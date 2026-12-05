@@ -836,6 +836,20 @@ describe("a spec attached to the client", () => {
     expect(asked).toEqual([{ method: "GET", path: "/files/report%3Fone%23two.json" }]);
   });
 
+  it("matches the path the URL has: dot segments resolved and a backslash read as a slash", async () => {
+    const { spec, asked } = fakeSpec();
+
+    await inStep(PICKLE, STEP, async () => {
+      await clientWith(spec).route("orders", "..", "v1", "orders", "ord_1").get();
+      await clientWith(spec).route("v1", "orders", "a\\b").get();
+    });
+
+    expect(asked).toEqual([
+      { method: "GET", path: "/v1/orders/ord_1" },
+      { method: "GET", path: "/v1/orders/a/b" },
+    ]);
+  });
+
   it("flags a match that needed the tie-break", async () => {
     const { spec } = fakeSpec({ byId: { operationId: "getOrder", template: "/v1/orders/{orderId}", ambiguous: true } });
 

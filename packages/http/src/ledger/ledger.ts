@@ -145,16 +145,15 @@ function matchOperation(
   if (!spec) {
     return undefined;
   }
-  // Split and joined again, so a segment with slashes at its ends ("/v1/") never makes an empty one.
-  // A `?` or `#` inside a segment is path data in the URL that is sent (`%3F`, `%23`), so it is
-  // written that way here: the matcher would take it for the start of a query or a fragment.
-  const path = request.route
-    .flatMap((segment) => String(segment).split("/"))
-    .filter((part) => part.length > 0)
-    .map((part) => part.split("?").join("%3F").split("#").join("%23"))
-    .join("/");
+  // The path the request URL has: the route segments, joined and normalised the way a URL is (dot
+  // segments resolved, `\` read as `/`, a `?` or `#` written as `%3F` or `%23`), so the matcher sees
+  // the request that was sent. The base URL's own path is not part of it.
+  const segments = request.route.flatMap((segment) => String(segment).split("/")).filter((part) => part.length > 0);
+  const url = new URL("http://localhost");
+  url.pathname = `/${segments.join("/")}`;
+  const path = url.pathname;
   try {
-    return spec.match(method, `/${path}`);
+    return spec.match(method, path);
   } catch {
     return undefined;
   }
