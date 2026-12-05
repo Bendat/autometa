@@ -210,11 +210,39 @@ describe("autometa list", () => {
       expect(run.output).toContain("AM1001");
     });
 
+    it("makes one job per feature file with --by feature", async () => {
+      const run = await autometa(["list", ...CONFIG, "--format", "github-matrix", "--by", "feature"]);
+
+      expect(run.exitCode, run.output).toBe(0);
+      const matrix = JSON.parse(run.output) as { include: Array<{ feature: string; scenarios: number; args: string }> };
+      expect(matrix.include.map((job) => job.feature)).toContain("configs/groups/api/countries/.features/countries.feature");
+      expect(matrix.include.every((job) => job.args.endsWith(job.feature))).toBe(true);
+    });
+
+    it("splits the features into balanced shards with --shards, keeping every scenario once", async () => {
+      const whole = await json("--shards", "1");
+      const run = await autometa(["list", ...CONFIG, "--format", "github-matrix", "--shards", "2"]);
+
+      expect(run.exitCode, run.output).toBe(0);
+      const matrix = JSON.parse(run.output) as { include: Array<{ name: string; shard: number; shards: number; scenarios: number; args: string }> };
+      expect(matrix.include.map((job) => job.name)).toEqual(["shard 1/2", "shard 2/2"]);
+      const total = matrix.include.reduce((sum, job) => sum + job.scenarios, 0);
+      expect(total).toBe((whole as unknown as { shards: Array<{ scenarios: number }> }).shards[0]?.scenarios);
+      expect(matrix.include[0]?.args.startsWith("-c configs/autometa.groups.config.ts ")).toBe(true);
+    });
+
+    it("rejects a bad --shards value with AM1015", async () => {
+      const run = await autometa(["list", ...CONFIG, "--shards", "0"]);
+
+      expect(run.exitCode).toBe(2);
+      expect(run.output).toContain("AM1015 error: Invalid --shards");
+    });
+
     it("rejects --by without a matrix as a usage error", async () => {
       const run = await autometa(["list", ...CONFIG, "--by", "module"]);
 
       expect(run.exitCode).toBe(2);
-      expect(run.output).toContain("--by only applies to --format github-matrix");
+      expect(run.output).toContain("AM1015 error: --by group and --by module only apply to --format github-matrix");
     });
   });
 });
