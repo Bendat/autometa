@@ -15,7 +15,6 @@ import type {
   ScopeNode,
   ScopeRegistrationOptions,
   ScenarioOutlineExamples,
-  SourceRef,
   StepArgumentsForExpression,
   StepDsl,
   StepExpression,
