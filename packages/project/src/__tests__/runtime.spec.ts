@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
-import type { ProjectModel } from "../pure";
+import { toPosix, type ProjectModel } from "../pure";
 import { NoStepsEnvironmentError, bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
@@ -292,7 +292,7 @@ describe("the manifest", () => {
     await expect(attempt).rejects.toMatchObject({
       code: AM1010,
       exitCode: 3,
-      diagnostics: [expect.objectContaining({ files: ["groups/shop/cart/steps/cart.steps.ts"], manifestPath: path })],
+      diagnostics: [expect.objectContaining({ files: ["groups/shop/cart/steps/cart.steps.ts"], manifestPath: toPosix(path) })],
     });
     await expect(attempt).rejects.toThrow(/autometa run/u);
   });

@@ -74,6 +74,7 @@ describe("loadProject", () => {
       events: [],
       support: [],
       steps: ["steps/a.steps.ts", "steps/b.steps.ts"],
+      stepGlobs: ["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"],
     });
     expect(Object.keys(loaded.input.fileHashes ?? {})).toEqual(["steps/a.steps.ts", "steps/b.steps.ts"]);
     expect(loaded.input.configFile?.hash).toMatch(/^[0-9a-f]{40}$/u);

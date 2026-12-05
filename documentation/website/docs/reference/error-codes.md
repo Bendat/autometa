@@ -277,7 +277,7 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
 
-**Meaning.** The manifest is stale. A runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists: a definition is missing, or one is registered that the manifest does not list. Only manifests that list step definitions are checked, and only the files the worker actually imported are compared. A step file edited after the manifest was written is the usual cause. The Vitest, Jest and Playwright adapters make this check; the standalone runtime reads such a manifest but does not (see [Running without the CLI](../architecture/running-without-the-cli.md#the-standalone-runtime)).
+**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The Vitest, Jest and Playwright adapters make this check; the standalone runtime reads such a manifest but does not (see [Running without the CLI](../architecture/running-without-the-cli.md#the-standalone-runtime)).
 
 **Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts`, called by `featureEntry`).
 
@@ -287,12 +287,21 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
 ```
 
+A step file added after the manifest was written reads:
+
+```text
+AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step file matched by the step roots was added since it was written. These files changed since it was written: src/steps/refunds.steps.ts. Run the command through `autometa run` again to write a new manifest.
+```
+
 **Triggered by.**
 
 ```bash
 pnpm exec autometa run                      # writes the manifest, starts the runner
 sed -i 's/orders are listed/orders are shown/' src/steps/orders.steps.ts   # change a step expression
 AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run                        # the feature fails with AM1010; Vitest reports its own exit code
+
+touch src/steps/refunds.steps.ts            # or: add a step file the step roots match
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run                        # AM1010 again, naming the new file
 ```
 
 **Fix.** Run through `autometa run` again, which writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself from the files on disk. See [Running without the CLI](../architecture/running-without-the-cli.md).

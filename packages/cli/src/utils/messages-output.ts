@@ -147,33 +147,37 @@ function projectLocation(
 
 /**
  * What the project registered, from the plans of every steps environment, written relative to the
- * project root. Ids are unique, so a definition in two plans is listed once. A source reference
- * outside the project root is left out.
+ * project root. Ids are unique, so a definition in two plans is listed once. `ids` maps each definition
+ * to the id the project model gives it (the executor reports that id, not the builder's counter); a
+ * definition it does not know keeps the builder's. A source reference outside the project root is left out.
  */
 export function buildCatalogue(
   environments: readonly RunnerStepsSurface<GlobalWorld>[],
-  toProjectPath: (file: string) => string
+  toProjectPath: (file: string) => string,
+  ids: ReadonlyMap<object, string> = new Map()
 ): DefinitionCatalogue {
   const steps = new Map<string, StepDefinitionEntry>();
   const hooks = new Map<string, HookEntry>();
   for (const environment of environments) {
     const plan = environment.getPlan();
     for (const step of plan.stepsById.values()) {
-      if (steps.has(step.id)) {
+      const id = ids.get(step) ?? step.id;
+      if (steps.has(id)) {
         continue;
       }
-      steps.set(step.id, {
-        id: step.id,
+      steps.set(id, {
+        id,
         expression: step.expression,
         ...projectLocation(step.source, toProjectPath),
       });
     }
     for (const hook of plan.hooksById.values()) {
-      if (hooks.has(hook.id)) {
+      const id = ids.get(hook) ?? hook.id;
+      if (hooks.has(id)) {
         continue;
       }
-      hooks.set(hook.id, {
-        id: hook.id,
+      hooks.set(id, {
+        id,
         kind: hook.type,
         ...(hook.description !== undefined ? { name: hook.description } : {}),
         ...projectLocation(hook.source, toProjectPath),

@@ -317,6 +317,19 @@ It catches what people do by accident, not evasion: it does not see a function c
 
 A step file that no feature in the run can see is imported too, so that an out-of-scope step is reported as that and not as undefined. If it throws, that is a warning, because the run never imports it.
 
+## The manifest it leaves behind
+
+The preflight has already imported every step file, so `autometa run` does not do it again to write the [project manifest](../reference/cli.md#the-project-manifest) that Vitest, Jest and Playwright workers read: the model the preflight resolved is written as it is, listing every step and hook definition (`definitions: true`). A worker checks it against what it registers, and against the step roots' globs, so a step file added after the run started is [AM1010](../reference/error-codes.md#am1010) and not an undefined step.
+
+```bash
+pnpm exec autometa run --verbose
+# [autometa] Wrote project manifest with definitions: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
+pnpm exec autometa run --verbose --no-preflight
+# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/9b02e61c5a7d.json
+```
+
+The second manifest is static: it lists the config, the profile, the selection and the file lists, and no steps, so it is not checked. Under `--dry-run` the manifest is static too. A project where the preflight left a file half-loaded (a detector stopped it) also gets a static one, because the definitions that file would have registered are unknown.
+
 ## Turning it off
 
 The preflight can be skipped for one minor release while you fix what it finds:

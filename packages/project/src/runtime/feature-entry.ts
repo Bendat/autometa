@@ -21,6 +21,7 @@ import {
   createFeatureScopePlan,
   selectEnvironment,
   toProjectPath,
+  withStableIds,
   type LiveDefinitions,
   type RcEnvironment,
   type RcPlan,
@@ -202,6 +203,7 @@ const finishEntry = (
   });
   bind(model, live, {
     loadedFiles: new Set(loadedFiles),
+    root,
     ...(project.manifestPath ? { manifestPath: project.manifestPath } : {}),
   });
 
@@ -212,7 +214,12 @@ const finishEntry = (
     const groups = definitions.environments.flatMap((entry) => (entry.kind === "group" && entry.group ? [entry.group] : []));
     throw new NoStepsEnvironmentError(noEnvironment(nodeIdOf(scope), Array.from(new Set(groups)).sort()), uri, nodeIdOf(scope));
   }
-  const basePlan = environment.getPlan();
+  // Every step and hook leaves here under the id the model gives it, not the builder's per-process counter,
+  // so the executor, the Messages stream and the plan name a definition the same way in every worker.
+  const basePlan = withStableIds(environment.getPlan(), {
+    step: (step) => definitions.idOf.get(step),
+    hook: (hook) => definitions.hookIdOf.get(hook),
+  });
   const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
     step.source?.file ? toProjectPath(root, step.source.file) : undefined
   );
@@ -234,7 +241,7 @@ const finishEntry = (
     environment,
     plan,
     visibleSteps: visible,
-    visibleStepIds: visible.map((step) => definitions.idOf.get(step) as StepId),
+    visibleStepIds: visible.map((step) => step.id),
     definitions,
     diagnostics: placement.diagnostics,
   };

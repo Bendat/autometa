@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { defineConfig } from "@autometa/config";
-import { projectCacheKey } from "@autometa/project";
+import { loadProject, projectCacheKey, resolveLoadedProject } from "@autometa/project";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AM1013, prepareRunManifest } from "./project-manifest";
@@ -113,6 +113,35 @@ describe("prepareRunManifest", () => {
     expect(readdirSync(join(shared, "manifests")).sort()).toEqual([projectCacheKey(first.root), projectCacheKey(second.root)].sort());
     expect((readModel(a.path) as unknown as { root: string }).root).toBe(first.root);
     expect((readModel(b.path) as unknown as { root: string }).root).toBe(second.root);
+  });
+
+  it("writes the model a preflight resolved as a definitions manifest, without loading the project again", async () => {
+    const { root, config, configPath, cacheDir } = project("from-preflight");
+    // The project's own step file throws if it is imported, so a second load here would fail; the model
+    // the preflight resolved is written as it is, and says it carries definitions.
+    const loaded = await loadProject({ cwd: root, loaded: { config, path: configPath }, env: {}, features: false });
+    const model = { ...resolveLoadedProject(loaded), definitions: true };
+    const result = await prepareRunManifest({ cwd: root, projectRoot: root, config, configPath, cacheDir, env: {}, model });
+
+    expect(result).toMatchObject({ status: "written", definitions: true, rev: model.rev });
+    expect(readModel(result.path).definitions).toBe(true);
+  });
+
+  it("reports a static manifest as one without definitions", async () => {
+    const { root, config, configPath, cacheDir } = project("static-flag");
+    const result = await prepareRunManifest({ cwd: root, projectRoot: root, config, configPath, cacheDir, env: {} });
+    expect(result.definitions).toBe(false);
+  });
+
+  it("prunes the project's manifests to the newest ten as it writes", async () => {
+    const { root, config, configPath, cacheDir } = project("prune");
+    const base = { cwd: root, projectRoot: root, config, configPath, cacheDir, env: {} };
+    // Each selection is its own revision, so each run adds a file.
+    for (let count = 0; count < 13; count += 1) {
+      await prepareRunManifest({ ...base, patterns: [`features/run-${count}.feature`] });
+    }
+    const folder = join(cacheDir, "manifests", projectCacheKey(root));
+    expect(readdirSync(folder).filter((name) => name.endsWith(".json"))).toHaveLength(10);
   });
 
   it("leaves a manifest the user already named alone: nothing is loaded or written", async () => {
