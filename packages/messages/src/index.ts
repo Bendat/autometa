@@ -31,6 +31,7 @@ export {
   type RecordSchema,
 } from "./schemas.js";
 export {
+  FEATURE_UNREADABLE_WARNING_CODE,
   MessagesMapper,
   parseSourceReference,
   type DefinitionCatalogue,

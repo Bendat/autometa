@@ -156,12 +156,18 @@ interface PlannedStep {
 interface Binding {
   readonly simple: SimplePickle;
   readonly pickle: Pickle;
-  readonly testCaseId: string;
+  testCaseId: string;
   /** Maps Autometa's step id to the Cucumber pickle step id. */
   readonly stepIds: ReadonlyMap<string, string>;
   attempts: number;
-  /** Set when the first attempt finishes. */
+  /** The test steps of the current test case; rebuilt when an attempt runs a hook not seen before. */
   planned?: PlannedStep[];
+  /** Every hook any attempt ran, in the order first seen. */
+  readonly hooks: ExecutedHook[];
+  /** The step definition each pickle step ran, from the first attempt that ran it. */
+  readonly definitions: Map<string, string>;
+  /** Set once an attempt failed outside every step and hook. */
+  scenarioFailure: boolean;
 }
 
 interface OpenRunHook {
@@ -171,6 +177,15 @@ interface OpenRunHook {
 }
 
 const REASONS = new Set(["tag-filter", "skip-tag", "skip-mode"]);
+
+/**
+ * The code at the start of the warning the mapper gives when a feature file cannot be read. Match
+ * it rather than the wording. See the error codes reference.
+ */
+export const FEATURE_UNREADABLE_WARNING_CODE = "AUTOMETA_MESSAGES_FEATURE_UNREADABLE";
+
+/** The key of the test step that carries a failure that belongs to no step or hook. */
+const SCENARIO_FAILURE_KEY = "hook:scenario-failure";
 
 /**
  * Maps Autometa's typed events to Cucumber Messages envelopes. It is a pure state machine: it
@@ -203,6 +218,7 @@ export class MessagesMapper {
   private readonly hookKeys = new Map<string, string>();
   private readonly openRunHooks: OpenRunHook[] = [];
   private readonly emittedStepDefinitions = new Set<string>();
+  private scenarioFailureHookId: string | undefined;
   private testRunStartedId: string | undefined;
   private finished = false;
 
@@ -276,7 +292,7 @@ export class MessagesMapper {
     if (text === undefined) {
       this.features.set(uri, null);
       this.options.onWarning?.(
-        `Could not read the feature file "${uri}"; its scenarios are written without a source or Gherkin document.`
+        `${FEATURE_UNREADABLE_WARNING_CODE}: Could not read the feature file "${uri}"; its scenarios are written without a source or Gherkin document.`
       );
       return [];
     }
@@ -404,7 +420,16 @@ export class MessagesMapper {
         stepIds.set(step.id, cucumberStep.id);
       }
     });
-    return { simple, pickle, testCaseId: this.newId(), stepIds, attempts: 0 };
+    return {
+      simple,
+      pickle,
+      testCaseId: this.newId(),
+      stepIds,
+      attempts: 0,
+      hooks: [],
+      definitions: new Map(),
+      scenarioFailure: false,
+    };
   }
 
   private runOf(pickle: SimplePickle | undefined, timestamp: number): { run: ScenarioRun; out: Envelope[] } | undefined {
@@ -630,6 +655,22 @@ export class MessagesMapper {
     return found.out;
   }
 
+  private outcomeOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
+    const metadata = completed?.metadata;
+    if (metadata?.status === "skipped" && metadata.reason !== undefined && REASONS.has(metadata.reason)) {
+      return { version: RECORD_VERSION, status: "skipped", reason: metadata.reason };
+    }
+    if (metadata?.status === "pending") {
+      const reason = pendingReasonOf(metadata);
+      return {
+        version: RECORD_VERSION,
+        status: "pending",
+        ...(reason !== undefined ? { reason: this.redact(reason) } : {}),
+      };
+    }
+    return undefined;
+  }
+
   private attachmentBody(event: AttachmentEvent): Pick<Attachment, "body" | "contentEncoding" | "mediaType" | "fileName"> {
     const fileName = event.fileName ?? event.name;
     return {
@@ -648,8 +689,15 @@ export class MessagesMapper {
     const { binding } = run;
     const out: Envelope[] = [];
     const scenarioStatus = completed?.metadata?.status;
-    const planned = (binding.planned ??= this.plan(run));
-    if (run.attempt === 0) {
+    const outerError = this.outerFailureOf(run, completed);
+    const previous = binding.planned;
+    const planned = this.plan(run, outerError !== undefined, out);
+    if (previous === undefined || !samePlan(previous, planned)) {
+      if (previous !== undefined) {
+        // A later attempt ran a hook the earlier ones never reached: it gets a revised test case.
+        binding.testCaseId = this.newId();
+      }
+      binding.planned = planned;
       out.push({
         testCase: {
           id: binding.testCaseId,
@@ -670,7 +718,7 @@ export class MessagesMapper {
         timestamp: toTimestamp(clock.at(run.startedAt)),
       },
     });
-    const outcome = outcomeOf(completed);
+    const outcome = this.outcomeOf(completed);
     if (outcome) {
       out.push({
         attachment: {
@@ -699,6 +747,10 @@ export class MessagesMapper {
         }
       }
     };
+    const pendingItem =
+      scenarioStatus === "pending"
+        ? run.items.find((candidate): candidate is ExecutedStep => candidate.kind === "step" && candidate.status === "skipped")
+        : undefined;
     for (const entry of planned) {
       const item = findItem(run, entry.key);
       const startedAt = item?.startedAt ?? completedAt;
@@ -729,7 +781,10 @@ export class MessagesMapper {
         testStepFinished: {
           testCaseStartedId,
           testStepId: entry.id,
-          testStepResult: this.resultOf(item, scenarioStatus, completed),
+          testStepResult:
+            entry.key === SCENARIO_FAILURE_KEY
+              ? this.scenarioFailureResult(outerError)
+              : this.resultOf(item, item !== undefined && item === pendingItem, completed),
           timestamp: toTimestamp(clock.at(Math.max(finishedAt, startedAt))),
         },
       });
@@ -745,18 +800,52 @@ export class MessagesMapper {
     return out;
   }
 
-  /** Decides the test steps of a test case from what ran in its first attempt. */
-  private plan(run: ScenarioRun): PlannedStep[] {
+  /**
+   * The failure of a scenario that no failed step or hook accounts for, for example a world that
+   * would not dispose or would not build. Reported on a synthetic hook step, so the scenario reads
+   * as failed.
+   */
+  private outerFailureOf(
+    run: ScenarioRun,
+    completed: ScenarioCompletedEvent | undefined
+  ): { readonly error: unknown } | undefined {
+    const metadata = completed?.metadata;
+    if (metadata?.error === undefined || metadata.status === "pending") {
+      return undefined;
+    }
+    return run.items.some((item) => item.status === "failed") ? undefined : { error: metadata.error };
+  }
+
+  private scenarioFailureResult(outer: { readonly error: unknown } | undefined): TestStepResult {
+    return outer
+      ? { duration: toDuration(0), ...this.failure(outer.error) }
+      : { duration: toDuration(0), status: TestStepResultStatus.SKIPPED };
+  }
+
+  /**
+   * Decides the test steps of a test case from what ran: the hooks and step definitions of every
+   * attempt so far, so a hook that only a later attempt reached is not lost.
+   */
+  private plan(run: ScenarioRun, outerFailure: boolean, out: Envelope[]): PlannedStep[] {
     const { binding } = run;
     const planned: PlannedStep[] = [];
     const add = (key: string, step: Omit<TestStep, "id">): void => {
       const id = this.newId();
       planned.push({ key, id, step: { id, ...step } });
     };
+    for (const item of run.items) {
+      if (item.kind === "hook" && !binding.hooks.some((known) => hookKey(known) === hookKey(item))) {
+        binding.hooks.push(item);
+      }
+      if (item.kind === "step" && item.definitionId !== undefined && !binding.definitions.has(item.pickleStepId)) {
+        binding.definitions.set(item.pickleStepId, item.definitionId);
+      }
+    }
+    if (outerFailure) {
+      binding.scenarioFailure = true;
+    }
     const hooksOf = (role: HookRole, forStep?: string): ExecutedHook[] =>
-      run.items.filter(
-        (item): item is ExecutedHook => item.kind === "hook" && item.role === role && item.forStep === forStep
-      );
+      binding.hooks.filter((hook) => hook.role === role && hook.forStep === forStep);
     for (const hook of hooksOf("before-case")) {
       add(hookKey(hook), { hookId: hook.hookId });
     }
@@ -768,13 +857,11 @@ export class MessagesMapper {
       for (const hook of hooksOf("before-step", step.id)) {
         add(hookKey(hook), { hookId: hook.hookId });
       }
-      const executed = run.items.find(
-        (item): item is ExecutedStep => item.kind === "step" && item.pickleStepId === pickleStepId
-      );
+      const definitionId = binding.definitions.get(pickleStepId);
       add(`step:${pickleStepId}`, {
         pickleStepId,
-        ...(executed?.definitionId !== undefined && this.emittedStepDefinitions.has(executed.definitionId)
-          ? { stepDefinitionIds: [executed.definitionId] }
+        ...(definitionId !== undefined && this.emittedStepDefinitions.has(definitionId)
+          ? { stepDefinitionIds: [definitionId] }
           : {}),
       });
       for (const hook of hooksOf("after-step", step.id)) {
@@ -784,12 +871,31 @@ export class MessagesMapper {
     for (const hook of hooksOf("after-case")) {
       add(hookKey(hook), { hookId: hook.hookId });
     }
+    if (binding.scenarioFailure) {
+      add(SCENARIO_FAILURE_KEY, { hookId: this.scenarioFailureHook(out) });
+    }
     return planned;
+  }
+
+  /** The hook behind the synthetic step, written the first time it is needed. */
+  private scenarioFailureHook(out: Envelope[]): string {
+    if (this.scenarioFailureHookId === undefined) {
+      this.scenarioFailureHookId = this.newId();
+      out.push({
+        hook: {
+          id: this.scenarioFailureHookId,
+          name: "scenario lifecycle",
+          sourceReference: {},
+          type: HookType.AFTER_TEST_CASE,
+        },
+      });
+    }
+    return this.scenarioFailureHookId;
   }
 
   private resultOf(
     item: Executed | undefined,
-    scenarioStatus: string | undefined,
+    isPendingStep: boolean,
     completed: ScenarioCompletedEvent | undefined
   ): TestStepResult {
     if (!item || item.status === undefined) {
@@ -803,8 +909,9 @@ export class MessagesMapper {
       return { duration, status: TestStepResultStatus.PASSED };
     }
     if (item.status === "skipped") {
-      if (item.kind === "step" && scenarioStatus === "pending") {
-        const reason = pendingReason(completed?.metadata?.error);
+      // Only the step that raised Pending is pending; the ones after it never ran.
+      if (isPendingStep) {
+        const reason = pendingReasonOf(completed?.metadata);
         return {
           duration,
           status: TestStepResultStatus.PENDING,
@@ -923,21 +1030,19 @@ function findItem(run: ScenarioRun, key: string): Executed | undefined {
   return run.items.find((item) => item.kind === "hook" && hookKey(item) === key);
 }
 
-function outcomeOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
-  const metadata = completed?.metadata;
-  if (metadata?.status === "skipped" && metadata.reason !== undefined && REASONS.has(metadata.reason)) {
-    return { version: RECORD_VERSION, status: "skipped", reason: metadata.reason };
-  }
-  if (metadata?.status === "pending") {
-    const reason = pendingReason(metadata.error);
-    return { version: RECORD_VERSION, status: "pending", ...(reason !== undefined ? { reason } : {}) };
+function pendingReasonOf(metadata: ScenarioCompletedEvent["metadata"]): string | undefined {
+  // `Pending(reason)` is recorded on the execution result; an error payload may carry it too.
+  for (const holder of [metadata?.error, metadata?.result]) {
+    const reason = (holder as { reason?: unknown } | undefined)?.reason;
+    if (typeof reason === "string" && reason.length > 0) {
+      return reason;
+    }
   }
   return undefined;
 }
 
-function pendingReason(error: unknown): string | undefined {
-  const reason = (error as { reason?: unknown } | undefined)?.reason;
-  return typeof reason === "string" && reason.length > 0 ? reason : undefined;
+function samePlan(a: readonly PlannedStep[], b: readonly PlannedStep[]): boolean {
+  return a.length === b.length && a.every((entry, index) => entry.key === b[index]?.key);
 }
 
 /**

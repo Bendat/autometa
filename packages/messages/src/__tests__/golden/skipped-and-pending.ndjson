@@ -33,5 +33,5 @@
 {"testStepFinished":{"testCaseStartedId":"35","testStepId":"33","testStepResult":{"duration":{"seconds":0,"nanos":0},"status":"PENDING","message":"waiting for the new menu"},"timestamp":{"seconds":1700000000,"nanos":11000000}}}
 {"testStepStarted":{"testCaseStartedId":"35","testStepId":"34","timestamp":{"seconds":1700000000,"nanos":13000000}}}
 {"testStepFinished":{"testCaseStartedId":"35","testStepId":"34","testStepResult":{"duration":{"seconds":0,"nanos":0},"status":"SKIPPED"},"timestamp":{"seconds":1700000000,"nanos":13000000}}}
-{"testCaseFinished":{"testCaseStartedId":"35","timestamp":{"seconds":1700000000,"nanos":13000000},"willBeRetried":false}}
-{"testRunFinished":{"success":true,"timestamp":{"seconds":1700000000,"nanos":15000000},"testRunStartedId":"21"}}
+{"testCaseFinished":{"testCaseStartedId":"35","timestamp":{"seconds":1700000000,"nanos":15000000},"willBeRetried":false}}
+{"testRunFinished":{"success":true,"timestamp":{"seconds":1700000000,"nanos":17000000},"testRunStartedId":"21"}}

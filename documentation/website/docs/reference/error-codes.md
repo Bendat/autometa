@@ -147,6 +147,7 @@ These codes predate the registry. They are kept as they are in the RC line. The 
 | [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
 | [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
 | [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
+| [`AUTOMETA_MESSAGES_FEATURE_UNREADABLE`](#autometa_messages_feature_unreadable) | `@autometa/messages` | emitted | `AM3105` (execution) |
 | [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
 | [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
 
@@ -1746,6 +1747,24 @@ registerTestListener({
 **Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
 
 **Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
+
+### `AUTOMETA_MESSAGES_FEATURE_UNREADABLE` {#autometa_messages_feature_unreadable}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`; the CLI prints it after `AM3104`). **Planned AM code:** `AM3105`.
+
+**Meaning.** The Messages writer could not read a feature file, so it could not parse it. The scenarios of that file are still written, each with a pickle built from the run's events, but without the `source` and `gherkinDocument` messages. The run continues.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/mapper.ts`, `FEATURE_UNREADABLE_WARNING_CODE`). The package exports the constant, so a caller can recognise the warning without matching its wording.
+
+**Message.**
+
+```text
+AUTOMETA_MESSAGES_FEATURE_UNREADABLE: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
+```
+
+**Triggered by.** A `readSource` callback that returns `undefined` for a feature file: the file was deleted or moved during the run, or the path is outside what the callback can read.
+
+**Fix.** Check that the feature file exists at the path in the message and is readable. Re-run to get the source and Gherkin document in the stream.
 
 ### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
 

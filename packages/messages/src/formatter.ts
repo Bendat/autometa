@@ -1,4 +1,4 @@
-import { registerTestListener } from "@autometa/events";
+import { LISTENER_FAILED_WARNING_CODE, registerTestListener } from "@autometa/events";
 import type { Meta } from "@cucumber/messages";
 
 import {
@@ -50,6 +50,13 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
     },
     { name: "messages formatter" }
   );
+  const warn = (message: string): void => {
+    if (options.onWarning) {
+      options.onWarning(message);
+    } else if (typeof process !== "undefined" && typeof process.emitWarning === "function") {
+      process.emitWarning(message, { code: LISTENER_FAILED_WARNING_CODE });
+    }
+  };
   let finished = false;
   return {
     finish(result) {
@@ -58,14 +65,29 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
       }
       finished = true;
       stop();
-      options.sink.write(
-        mapper.finish({
-          timestamp: now(),
-          success: result.success,
-          ...(result.message !== undefined ? { message: result.message } : {}),
-        })
-      );
-      options.sink.close();
+      // The same policy as the listener: a failure to write is a warning, never an error that
+      // reaches the caller, and the sink is closed whatever happened.
+      try {
+        options.sink.write(
+          mapper.finish({
+            timestamp: now(),
+            success: result.success,
+            ...(result.message !== undefined ? { message: result.message } : {}),
+          })
+        );
+      } catch (error) {
+        warn(`Could not write the end of the Messages stream: ${describe(error)}. The file may be missing its last messages.`);
+      } finally {
+        try {
+          options.sink.close();
+        } catch (error) {
+          warn(`Could not close the Messages file: ${describe(error)}.`);
+        }
+      }
     },
   };
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

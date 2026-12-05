@@ -156,11 +156,11 @@ The writer is a listener like any other (see [Events](./events.md)), so a failur
 | Message | Written when | Notes |
 | --- | --- | --- |
 | `meta` | The run starts | Protocol version, Autometa and Node versions, operating system and CPU. |
-| `source`, `gherkinDocument`, `pickle` | The run starts for each feature file given up front, or when the first event of a feature arrives | Parsed from the file with Cucumber's own parser, so ids, locations, tables and doc strings are Cucumber's. If the file cannot be read, a warning says so and the scenario gets a pickle built from the event, without a source or document. |
+| `source`, `gherkinDocument`, `pickle` | The run starts for each feature file given up front, or when the first event of a feature arrives | Parsed from the file with Cucumber's own parser, so ids, locations, tables and doc strings are Cucumber's. If the file cannot be read, a warning that starts with `AUTOMETA_MESSAGES_FEATURE_UNREADABLE` says so and the scenario gets a pickle built from the event, without a source or document. Outline rows that differ only in a data table or doc string are matched to their own Cucumber pickle by that table or doc string. |
 | `stepDefinition`, `hook`, `parameterType` | The run starts, from the project's registered definitions; a hook the writer was not told about is written the first time it runs | `hook.type` is `BEFORE_TEST_CASE` or `AFTER_TEST_CASE` for scenario hooks, `BEFORE_TEST_STEP` or `AFTER_TEST_STEP` for step hooks, `BEFORE_TEST_RUN` or `AFTER_TEST_RUN` for feature and rule hooks. |
 | `testRunStarted` | After the definitions | One per file. |
 | `testCase` | When a scenario finishes, before its other messages | One per Cucumber pickle. Lists every test step: before hooks, then for each step its before-step hooks, the step and its after-step hooks, then after hooks. |
-| `testCaseStarted` | Right after its `testCase`, with `attempt` | A repeated scenario writes a new `testCaseStarted` with the next attempt, and no second `testCase`. |
+| `testCaseStarted` | Right after its `testCase`, with `attempt` | A repeated scenario writes a new `testCaseStarted` with the next attempt. If a later attempt runs a hook that no earlier attempt reached, it also writes a revised `testCase` (with a new id) that lists that hook, and the new `testCaseStarted` points at it. |
 | `testStepStarted`, `testStepFinished` | For every test step, in order | Steps that never ran are written as `SKIPPED` with a zero duration, so every `testCase` step has a result. |
 | `attachment` | Beside the test step it was made in | See [Attachments](#attachments). |
 | `testCaseFinished` | After the last test step | `willBeRetried` is `false`. |
@@ -175,8 +175,9 @@ A scenario is written when it finishes, all at once. A `testCase` has to list ev
 | --- | --- |
 | A step or hook passed | `PASSED` |
 | A step or hook threw (a failed assertion, a soft-assertion summary, a timeout) | `FAILED`, with `message` (the stack trace when there is one) and `exception` (`type` from the error's name, `message`, `stackTrace`) |
-| A step skipped because an earlier step failed, a step that never ran, any step of a skipped scenario | `SKIPPED` |
-| The step that called `Pending(...)`, when the scenario ends pending | `PENDING`, with the reason as `message` |
+| A step skipped because an earlier step failed or called `Pending(...)`, a step that never ran, any step of a skipped scenario | `SKIPPED` |
+| The step that called `Pending(...)`, when the scenario ends pending | `PENDING`, with the reason as `message`. The steps after it stay `SKIPPED`. |
+| A failure that belongs to no step or hook: the world would not build, or would not dispose after passing steps | `FAILED` on a last test step that comes from a hook named `scenario lifecycle`, with the error as `message` and `exception`. Every step before it keeps its own status. |
 | A step that started and never finished (the run was aborted) | `UNKNOWN` |
 
 `UNDEFINED` and `AMBIGUOUS` are not written yet: a step the runtime could not match shows as `FAILED` with the error the runtime raised. They need steps to be resolved before the run.
@@ -259,13 +260,13 @@ await attach(body, mediaType);
 
 ## Redaction
 
-Everything the writer writes goes through the redactor you give it: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike. `createLiteralRedactor` replaces every occurrence of each listed value with `***` (values shorter than three characters are ignored, and longer ones are replaced first). Base64 attachments are binary data and are written as they are, so redact those where they are made.
+Everything the writer writes goes through the redactor you give it: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. `createLiteralRedactor` replaces every occurrence of each listed value with `***` (values shorter than three characters are ignored, and longer ones are replaced first). Base64 attachments are binary data and are written as they are, so redact those where they are made.
 
 **What the CLI masks.** It builds the list from environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The three-character floor above applies to values you pass to `createLiteralRedactor` yourself, which are secrets by your decision. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so pass it to the redactor explicitly when you write the stream from code.
 
 ## Limits
 
 - Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).
-- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt`. `willBeRetried` is always `false` until the executor reports retries.
+- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt` (a revised `testCase` when a later attempt reaches a new hook). `willBeRetried` is always `false` until the executor reports retries.
 - `stepMatchArguments` are not written yet, so a reader cannot highlight the matched parameters in a step.
 - Events are per process. Only the standalone runtime writes the stream today. Under Vitest, Jest or Playwright each worker would write its own file and the files would be merged; that comes in a later release.
