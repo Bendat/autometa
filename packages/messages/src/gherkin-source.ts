@@ -6,6 +6,7 @@ import {
   type IdGenerator,
   type Location,
   type Pickle,
+  type PickleStep,
 } from "@cucumber/messages";
 import type { SimplePickle } from "@autometa/gherkin";
 
@@ -62,8 +63,10 @@ function indexScenarioLocations(document: GherkinDocument): Map<string, Location
 
 /**
  * Finds the Cucumber pickle that is Autometa's `simple` pickle: same scenario line, same name,
- * same step texts (after `redact`, because the feature was parsed from redacted text). Pickles in `claimed` are skipped, so two outline rows with identical values
- * get two different Cucumber pickles. Returns `undefined` when nothing matches.
+ * same step texts and step arguments (after `redact`, because the feature was parsed from redacted
+ * text). Outline rows that differ only in a data table or doc string are told apart by the
+ * argument. Pickles in `claimed` are skipped, so two outline rows with identical values get two
+ * different Cucumber pickles. Returns `undefined` when nothing matches.
  */
 export function matchPickle(
   feature: LoadedFeature,
@@ -73,16 +76,48 @@ export function matchPickle(
 ): Pickle | undefined {
   // The feature was parsed from redacted text, so compare with Autometa's text redacted too.
   const name = redact(simple.name);
-  const sameContent = feature.pickles.filter(
+  const sameText = feature.pickles.filter(
     (pickle) =>
       pickle.name === name &&
       pickle.steps.length === simple.steps.length &&
       pickle.steps.every((step, index) => step.text === redact(simple.steps[index]?.text ?? ""))
   );
+  // Rows of an outline can differ only in a table or doc string, so the arguments decide when the
+  // text does not. Should the arguments match nothing (a feature that was rewritten between
+  // parsing and the run), fall back to the text alone.
+  const withArguments = sameText.filter((pickle) =>
+    pickle.steps.every((step, index) => sameArgument(step, simple.steps[index], redact))
+  );
+  const sameContent = withArguments.length > 0 ? withArguments : sameText;
   const line = simple.scenario.location.line;
   const onLine = sameContent.filter((pickle) => feature.scenarioLines.get(pickle.id) === line);
   const candidates = onLine.length > 0 ? onLine : sameContent;
   return candidates.find((pickle) => !claimed.has(pickle.id)) ?? candidates[0];
+}
+
+/** True when the Cucumber step and Autometa's step carry the same data table or doc string. */
+function sameArgument(
+  cucumber: PickleStep,
+  simple: SimplePickle["steps"][number] | undefined,
+  redact: (text: string) => string
+): boolean {
+  const table = cucumber.argument?.dataTable;
+  const docString = cucumber.argument?.docString;
+  const simpleTable = simple?.dataTable;
+  if (table) {
+    return (
+      simpleTable !== undefined &&
+      table.rows.length === simpleTable.length &&
+      table.rows.every((row, rowIndex) => {
+        const cells = simpleTable[rowIndex] ?? [];
+        return row.cells.length === cells.length && row.cells.every((cell, index) => cell.value === redact(cells[index] ?? ""));
+      })
+    );
+  }
+  if (docString) {
+    return docString.content === redact(simple?.docString ?? "");
+  }
+  return simpleTable === undefined && simple?.docString === undefined;
 }
 
 /**

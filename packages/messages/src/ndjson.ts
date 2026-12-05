@@ -10,6 +10,8 @@ export function serializeEnvelope(envelope: Envelope): string {
 
 /** Anything that takes envelopes in order. */
 export interface EnvelopeSink {
+  /** The file the sink writes, when it writes one; named in warnings. */
+  readonly path?: string;
   write(envelopes: readonly Envelope[]): void;
   close(): void;
 }
