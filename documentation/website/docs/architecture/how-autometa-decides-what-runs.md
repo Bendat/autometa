@@ -7,7 +7,7 @@ sidebar_position: 4
 When a project has groups and modules, Autometa has to answer three questions for every feature file: **which node does it belong to**, **which steps can it use**, and **is it selected by `-g`, `-m`, `--tags` or a path**. This page states the rules in plain words and shows the answers on a small project. The rules live in one place, `@autometa/project/pure`, which the CLI's standalone runtime uses. See the [project API reference](../reference/project-api.md) for the functions.
 
 :::note Where the rules apply today
-`autometa run --standalone` uses these rules. The Vitest plugin, the Jest transformer and the Playwright loader still carry their own copies of the same rules; they move onto the shared code in a later release. The shared rules are the CLI's rules, so the standalone runtime behaves as before, with one exception: [the order between equal-rank steps](#which-definition-wins-when-two-match).
+`autometa run --standalone` and the Vitest plugin use these rules. The Jest transformer and the Playwright loader still carry their own copies of the same rules; they move onto the shared code in later releases. The shared rules are the CLI's rules, so the Vitest plugin and the standalone runtime behave as before, with one exception: [the order between equal-rank steps](#which-definition-wins-when-two-match). The Vitest plugin's old transform stays behind a temporary opt-out for one minor release: see [Running without the CLI](./running-without-the-cli.md#vitest).
 :::
 
 ## The words

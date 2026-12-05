@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "env-prof
 const FEATURE = "Feature: Env\n  Scenario: S\n    Given a step\n";
 
 async function transformFeature(): Promise<string> {
-  const plugin = autometa() as unknown as {
+  const plugin = autometa({ legacy: true }) as unknown as {
     configResolved(config: { root: string }): Promise<void>;
     transform(code: string, id: string): { code?: string } | string | undefined;
   };
@@ -17,7 +17,7 @@ async function transformFeature(): Promise<string> {
   return typeof out === "string" ? out : (out?.code ?? "");
 }
 
-describe("vitest plugin environment selection", () => {
+describe("vitest plugin environment selection (legacy transform)", () => {
   const saved = process.env.AUTOMETA_ENVIRONMENT;
 
   beforeEach(() => {

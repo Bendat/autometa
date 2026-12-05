@@ -8,7 +8,7 @@ const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "disc
 const FEATURE = "Feature: Deep\n  Scenario: S\n    Given a step\n";
 
 async function transformFrom(viteRoot: string, featurePath?: string): Promise<string> {
-  const plugin = autometa() as unknown as {
+  const plugin = autometa({ legacy: true }) as unknown as {
     configResolved(config: { root: string }): Promise<void>;
     transform(code: string, id: string): { code?: string } | string | undefined;
   };
@@ -17,7 +17,7 @@ async function transformFrom(viteRoot: string, featurePath?: string): Promise<st
   return typeof out === "string" ? out : (out?.code ?? "");
 }
 
-describe("vitest plugin config discovery", () => {
+describe("vitest plugin config discovery (legacy transform)", () => {
   const saved = process.env.AUTOMETA_CONFIG;
 
   beforeEach(() => {

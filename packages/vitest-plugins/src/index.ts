@@ -1,7 +1,10 @@
-import { resolve, isAbsolute, relative, dirname, extname } from "path";
+import { existsSync } from "node:fs";
+import { resolve, isAbsolute, relative, dirname, extname, join } from "path";
+import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import type { Config } from "@autometa/config";
 import { requireConfig } from "@autometa/project";
+import { clearProjectCache, getProject } from "@autometa/project/runtime";
 import jiti from "jiti";
 
 const STEP_FALLBACK_GLOB = "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}";
@@ -65,27 +68,26 @@ function buildStepScopingData(resolvedConfig: unknown, configDir: string): unkno
   return { groups: entries };
 }
 
-export function autometa(): Plugin {
+/** Options for the Autometa Vitest plugin. */
+export interface AutometaPluginOptions {
+  /**
+   * Use the transform this plugin shipped before the project manifest: it reads the config in the
+   * Vite process and lets `import.meta.glob` load every step file. Temporary, for one minor release.
+   * The environment variable `AUTOMETA_VITEST_LEGACY=1` does the same.
+   */
+  readonly legacy?: boolean | undefined;
+}
+
+const legacyRequested = (options: AutometaPluginOptions, env: NodeJS.ProcessEnv): boolean =>
+  options.legacy ?? /^(1|true|yes|on)$/iu.test(env.AUTOMETA_VITEST_LEGACY?.trim() ?? "");
+
+export function autometa(options: AutometaPluginOptions = {}): Plugin {
+  const legacy = legacyRequested(options, process.env);
   let autometaConfig: Config | undefined;
   let configPath: string | undefined;
   let projectRoot: string | undefined;
 
-  return {
-    name: "autometa-vitest-plugin",
-    enforce: "pre",
-    async configResolved(viteConfig) {
-      projectRoot = viteConfig.root || process.cwd();
-      const loaded = await loadAutometaConfig(projectRoot);
-      autometaConfig = loaded.config;
-      configPath = loaded.path;
-    },
-    transform(code, id) {
-      const cleanId = id.split("?", 1)[0] ?? id;
-
-      if (!cleanId.endsWith(".feature")) {
-        return;
-      }
-
+  const legacyTransform = (code: string, cleanId: string) => {
       if (!autometaConfig) {
         throw new Error("Autometa config not found");
       }
@@ -777,6 +779,99 @@ export function autometa(): Plugin {
           `,
         map: null,
       };
+  };
+
+  /**
+   * The transform: the project (from the manifest `AUTOMETA_MANIFEST` names, or resolved in this
+   * process) decides which files the feature loads and where it runs. This module only hands Vite's
+   * loaders to `loadFeature` and registers what it returns.
+   */
+  const transformFeature = async (code: string, cleanId: string) => {
+    const rootDir = projectRoot ?? process.cwd();
+    const handle = await getProject({ cwd: rootDir });
+    const { model } = handle;
+    const stepFiles = model.files?.steps ?? [];
+    if (stepFiles.length === 0) {
+      throw new Error(
+        "Autometa config did not resolve any step files within the current project root."
+      );
+    }
+
+    const featureFile = normalizeSlashes(isAbsolute(cleanId) ? cleanId : resolve(rootDir, cleanId));
+    const importerDir = dirname(featureFile);
+    const files = Array.from(new Set([...(model.files?.events ?? []), ...stepFiles]));
+    const loaders = files
+      .map((file) => {
+        const absolute = normalizeSlashes(resolve(handle.root, file));
+        return `${JSON.stringify(absolute)}: () => import(${JSON.stringify(
+          toImportSpecifier(absolute, importerDir)
+        )})`;
+      })
+      .join(",\n              ");
+
+    return {
+      code: String.raw`
+            import { describe } from 'vitest';
+            import { execute } from '@autometa/vitest-executor';
+            import { coordinateRunnerFeature, CucumberRunner } from '@autometa/runner';
+            import { loadFeature } from ${JSON.stringify(locateRuntime())};
+
+            const __AUTOMETA_LOADERS = {
+              ${loaders}
+            };
+
+            const __entry = await loadFeature({
+              feature: ${JSON.stringify(featureFile)},
+              source: ${JSON.stringify(code)},
+              cwd: ${JSON.stringify(normalizeSlashes(rootDir))},
+              loaders: __AUTOMETA_LOADERS,
+            });
+
+            CucumberRunner.setSteps(__entry.environment);
+
+            describe(__entry.feature.name, () => {
+              const { plan, adapter } = coordinateRunnerFeature({
+                feature: __entry.feature,
+                environment: __entry.environment,
+                config: __entry.config,
+                plan: __entry.plan
+              });
+
+              execute({ plan, adapter, config: __entry.config });
+            });
+          `,
+      map: null,
+    };
+  };
+
+  return {
+    name: "autometa-vitest-plugin",
+    enforce: "pre",
+    async configResolved(viteConfig) {
+      projectRoot = viteConfig.root || process.cwd();
+      if (legacy) {
+        const loaded = await loadAutometaConfig(projectRoot);
+        autometaConfig = loaded.config;
+        configPath = loaded.path;
+        return;
+      }
+      // Fail early, and warm the cache: AM1001 when there is no config, AM1011 for a bad manifest.
+      await getProject({ cwd: projectRoot });
+    },
+    configureServer(server) {
+      // A file added or removed changes the lists of step files the project expands to.
+      const refresh = () => clearProjectCache();
+      server.watcher.on("add", refresh);
+      server.watcher.on("unlink", refresh);
+    },
+    transform(code, id) {
+      const cleanId = id.split("?", 1)[0] ?? id;
+
+      if (!cleanId.endsWith(".feature")) {
+        return;
+      }
+
+      return legacy ? legacyTransform(code, cleanId) : transformFeature(code, cleanId);
     },
   };
 }
@@ -972,4 +1067,29 @@ function isConfig(config: unknown): config is Config {
     "current" in config &&
     typeof (config as Config).current === "function"
   );
+}
+
+/**
+ * The module the generated code imports `loadFeature` from: `runtime` next to this file. An
+ * absolute path, so it resolves under pnpm's strict layout, where the user's project does not
+ * list this package's own dependencies.
+ */
+function locateRuntime(): string {
+  const here = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+  for (const name of ["runtime.js", "runtime.cjs", "runtime.ts"]) {
+    const candidate = join(here, name);
+    if (existsSync(candidate)) {
+      return normalizeSlashes(candidate);
+    }
+  }
+  throw new Error(`[autometa] Cannot find the plugin's runtime module next to "${here}".`);
+}
+
+/** A specifier Vite resolves from the importing feature file: relative, forward slashes. */
+function toImportSpecifier(absolute: string, importerDir: string): string {
+  const fromImporter = normalizeSlashes(relative(importerDir, absolute));
+  if (!fromImporter || isAbsolute(fromImporter) || /^[A-Za-z]:\//u.test(fromImporter)) {
+    return absolute;
+  }
+  return fromImporter.startsWith("../") ? fromImporter : `./${fromImporter}`;
 }

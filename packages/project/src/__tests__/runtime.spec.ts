@@ -9,7 +9,7 @@ import { AM1010, AM1011, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import type { ProjectModel } from "../pure";
-import { bind, featureEntry, getProject } from "../runtime";
+import { bind, clearProjectCache, featureEntry, getProject } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -264,6 +264,18 @@ describe("getProject", () => {
     const other = await getProject({ cwd: dir, env: {} });
     expect(other.model.profile?.name).toBe("default");
     expect(other.model.files?.steps).toEqual(["steps/default.steps.ts"]);
+  });
+
+  it("lists the roots again after clearProjectCache, so a file added while watching is seen", async () => {
+    const dir = materialize("resolution/named-config");
+    const first = await getProject({ cwd: dir, env: {} });
+    const before = first.model.files?.steps ?? [];
+    writeFileSync(join(dir, "steps", "extra.steps.ts"), "export {};\n");
+    expect(await getProject({ cwd: dir, env: {} })).toBe(first);
+    clearProjectCache();
+    const again = await getProject({ cwd: dir, env: {} });
+    expect(again).not.toBe(first);
+    expect(again.model.files?.steps).toEqual([...before, "steps/extra.steps.ts"].sort());
   });
 
   it("names a named config's folder as the project root", async () => {
