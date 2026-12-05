@@ -5,7 +5,7 @@ export const fixturesDir = resolve(dirname(fileURLToPath(import.meta.url)), "fix
 
 export const fixture = (name: string): string => resolve(fixturesDir, name);
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname as dirnameOf, join } from "node:path";
 
@@ -33,3 +33,6 @@ export const useTempFiles = (): ((files: Record<string, string>) => string) => {
 };
 
 export const MINIMAL = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n";
+
+/** A text file with `\n` line endings, whatever the checkout turned them into (Windows can add `\r`). */
+export const readText = (path: string): string => readFileSync(path, "utf8").replace(/\r\n/g, "\n");

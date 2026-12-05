@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import { SpecError, loadSpec } from "../index";
 
-import { fixture, useTempFiles } from "./helpers";
+import { fixture, readText, useTempFiles } from "./helpers";
 
 const docsDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../documentation/website/docs");
-const guide = readFileSync(join(docsDir, "getting-started/openapi.md"), "utf8");
+const guide = readText(join(docsDir, "getting-started/openapi.md"));
 
 /** The text of the fenced block that follows `marker`, whose fence is ```` ```lang title="..." ````. */
 const blockAfter = (text: string, marker: string): string => {
@@ -24,7 +24,7 @@ const write = useTempFiles();
 
 describe("the guide's examples are the real thing", () => {
   it("shows the fixture spec", () => {
-    expect(blockAfter(guide, '```yaml title="specs/cafe.yaml"')).toBe(readFileSync(fixture("docs/cafe.yaml"), "utf8"));
+    expect(blockAfter(guide, '```yaml title="specs/cafe.yaml"')).toBe(readText(fixture("docs/cafe.yaml")));
   });
 
   it("shows the output of the load example", () => {
@@ -49,7 +49,7 @@ describe("the guide's examples are the real thing", () => {
   });
 
   it("shows the broken spec and its three problems", () => {
-    expect(blockAfter(guide, '```yaml title="specs/cafe-broken.yaml"')).toBe(readFileSync(fixture("docs/cafe-broken.yaml"), "utf8"));
+    expect(blockAfter(guide, '```yaml title="specs/cafe-broken.yaml"')).toBe(readText(fixture("docs/cafe-broken.yaml")));
     const dir = write({});
     mkdirSync(join(dir, "specs"));
     copyFileSync(fixture("docs/cafe-broken.yaml"), join(dir, "specs/cafe-broken.yaml"));
