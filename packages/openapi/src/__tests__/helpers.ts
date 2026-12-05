@@ -45,7 +45,10 @@ const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
  * Compiles TypeScript files in strict mode, with this package's source standing in for
  * `@autometa/openapi`, and returns the problems found in those files, one line each.
  */
-export const compileProblems = (roots: readonly string[]): string[] => {
+export const compileProblems = (
+  roots: readonly string[],
+  extra: { readonly baseUrl: string; readonly paths: Record<string, string[]> } = { baseUrl: packageDir, paths: {} }
+): string[] => {
   const program = ts.createProgram([...roots], {
     strict: true,
     noEmit: true,
@@ -57,8 +60,13 @@ export const compileProblems = (roots: readonly string[]): string[] => {
     skipLibCheck: true,
     types: ["node"],
     typeRoots: [join(packageDir, "node_modules", "@types")],
-    baseUrl: packageDir,
-    paths: { "@autometa/openapi": ["src/index.ts"], "@autometa/openapi/generate": ["src/generate/index.ts"] },
+    baseUrl: extra.baseUrl,
+    paths: {
+      "@autometa/openapi": [join(packageDir, "src/index.ts")],
+      "@autometa/openapi/generate": [join(packageDir, "src/generate/index.ts")],
+      "@autometa/openapi/runner": [join(packageDir, "src/runner/index.ts")],
+      ...extra.paths,
+    },
   });
   // TypeScript reports paths with `/` even on Windows, so compare in that form.
   const wanted = new Set(roots.map((root) => root.split("\\").join("/")));

@@ -9,6 +9,7 @@ export {
   AM4408,
   AM4409,
   AM4410,
+  AM4411,
   AM4413,
   AM4414,
   SPEC_ERROR_EXIT_CODE,

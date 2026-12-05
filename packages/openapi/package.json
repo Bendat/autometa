@@ -16,6 +16,9 @@
       "generate": [
         "src/generate/index.ts"
       ],
+      "runner": [
+        "src/runner/index.ts"
+      ],
       "*": [
         "src/index.ts"
       ]
@@ -52,6 +55,12 @@
       "require": "./dist/generate/index.cjs",
       "default": "./dist/generate/index.js",
       "types": "./dist/generate/index.d.ts"
+    },
+    "./runner": {
+      "import": "./dist/runner/index.js",
+      "require": "./dist/runner/index.cjs",
+      "default": "./dist/runner/index.js",
+      "types": "./dist/runner/index.d.ts"
     }
   },
   "license": "MIT",
