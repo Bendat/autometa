@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { existsSync, statSync } from "node:fs";
 
 import type { ExecutorConfig } from "@autometa/config";
@@ -407,10 +407,25 @@ export function playwrightFilter(argument: string, cwd: string): string {
   if (!isFile) {
     return argument;
   }
+  return fileFilter(absolute, cwd);
+}
+
+/**
+ * The Playwright filter for a file known to exist: its path from `cwd`, each segment regex-escaped, joined
+ * by either separator and anchored at a separator and the end. A file on another Windows drive has no
+ * relative path (`relative` returns `D:\features\a.feature`), so the path after its root is used instead.
+ * `pathApi` is `node:path` except in tests, which pass `path.win32` or `path.posix`.
+ */
+export function fileFilter(
+  absolute: string,
+  cwd: string,
+  pathApi: Pick<typeof import("node:path"), "relative" | "isAbsolute" | "parse" | "sep"> = { relative, isAbsolute, parse, sep }
+): string {
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const segments = relative(cwd, absolute).split(sep).filter((segment) => segment.length > 0);
+  const fromCwd = pathApi.relative(cwd, absolute);
+  const tailPath = pathApi.isAbsolute(fromCwd) ? fromCwd.slice(pathApi.parse(fromCwd).root.length) : fromCwd;
   // `..` segments cannot be matched as a suffix of an absolute path; use the folder-free tail.
-  const tail = segments.filter((segment) => segment !== "..");
+  const tail = tailPath.split(pathApi.sep).filter((segment) => segment.length > 0 && segment !== "..");
   return `[\\\\/]${tail.map(escape).join("[\\\\/]")}$`;
 }
 

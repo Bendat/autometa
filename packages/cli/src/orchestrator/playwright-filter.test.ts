@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorConfig } from "@autometa/config";
@@ -12,7 +12,7 @@ vi.mock("../utils/glob", () => ({
   expandFilePatterns: vi.fn(async (patterns: readonly string[]) => [...patterns]),
 }));
 
-import { orchestrate, playwrightFilter } from "./index";
+import { fileFilter, orchestrate, playwrightFilter } from "./index";
 
 let dir: string;
 
@@ -45,6 +45,29 @@ describe("playwrightFilter", () => {
     expect(playwrightFilter("features", dir)).toBe("features");
     expect(playwrightFilter("features/missing.feature", dir)).toBe("features/missing.feature");
     expect(playwrightFilter("checkout|refund", dir)).toBe("checkout|refund");
+  });
+});
+
+describe("fileFilter", () => {
+  const matches = (filter: string, path: string): boolean => new RegExp(filter, "u").test(path);
+
+  it("matches a Windows file under the working folder, with either separator", () => {
+    const filter = fileFilter("C:\\repo\\features\\case+1.feature", "C:\\repo", win32);
+    expect(matches(filter, "C:\\repo\\features\\case+1.feature")).toBe(true);
+    expect(matches(filter, "C:/repo/features/case+1.feature")).toBe(true);
+    expect(matches(filter, "C:\\repo\\features\\casee1.feature")).toBe(false);
+  });
+
+  it("matches a file on another Windows drive by the path after its root", () => {
+    const filter = fileFilter("D:\\features\\case.feature", "C:\\repo", win32);
+    expect(filter).not.toContain("D:");
+    expect(matches(filter, "D:\\features\\case.feature")).toBe(true);
+    expect(matches(filter, "D:/features/case.feature")).toBe(true);
+  });
+
+  it("matches a POSIX file outside the working folder by its tail", () => {
+    const filter = fileFilter("/shared/features/a.feature", "/repo/app", posix);
+    expect(matches(filter, "/shared/features/a.feature")).toBe(true);
   });
 });
 
