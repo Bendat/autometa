@@ -522,7 +522,7 @@ writeFileSync("reports/started.txt", new Date().toISOString());
 
 **Emitted by.** `@autometa/project` (`importIntrospected`, with an async hook that records the timers and handles each import creates; Node 17.3 and later).
 
-After it is reported, the loader clears the timer or closes the handle, so the loading process can exit and the copy of the module the runner imports later is not shadowed by a running one.
+The loader reports it for the file that left it, and clears the timer or closes the handle once every file of the load has been imported (a later file may be awaiting it, such as a support file's `ready` promise), so the loading process can exit and the copy of the module the runner imports later is not shadowed by a running one.
 
 **Message.**
 
