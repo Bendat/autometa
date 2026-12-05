@@ -623,6 +623,23 @@ describe("verify: --changed", () => {
     expect(broken.report.next[0]?.argv).toEqual(["autometa", "verify", "--since", "HEAD", "-t", "@smoke"]);
   });
 
+  it("compares a branch with where it left the ref, not with what the ref gained since", async () => {
+    const root = repo("changed-branch");
+    const trunk = git(root, "rev-parse", "--abbrev-ref", "HEAD").trim();
+    git(root, "checkout", "-q", "-b", "topic");
+    touch(root, "groups/shop/cart/cart.feature", `${CLEAN["groups/shop/cart/cart.feature"]}\n  Scenario: On the branch\n    Given a user is signed in\n`);
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "topic work");
+    git(root, "checkout", "-q", trunk);
+    touch(root, "groups/admin-api/contract-repair/repair.feature", `${CLEAN["groups/admin-api/contract-repair/repair.feature"]}\n  Scenario: On the trunk\n    Given a user is signed in\n`);
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "trunk work");
+    git(root, "checkout", "-q", "topic");
+
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv(), since: trunk });
+    expect(report.selection.changed?.files).toEqual(["groups/shop/cart/cart.feature"]);
+  });
+
   it("is a usage error (AM1017, exit 2) for a ref that does not exist, and outside a git work tree", async () => {
     const root = repo("changed-bad-ref");
     const missing = await verifyProject({ cwd: root, env: cleanEnv(), since: "no-such-ref" });

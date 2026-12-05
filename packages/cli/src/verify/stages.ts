@@ -53,6 +53,13 @@ const nonEmpty = (value: string | undefined): value is string => typeof value ==
 
 const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
 
+/** The parser's message without the `(line:column): ` it starts with: the finding carries the location itself. */
+const withoutLocation = (message: string): string => {
+  const close = message.startsWith("(") ? message.indexOf("): ") : -1;
+  const inside = close > 1 ? message.slice(1, close) : "";
+  return inside.length > 0 && /^[\d:,\s]+$/u.test(inside) ? message.slice(close + 3) : message;
+};
+
 const firstLine = (text: string): { readonly line: string; readonly rest: string } => {
   const [line = "", ...rest] = text.split("\n");
   return { line: line.trim(), rest: rest.join("\n").trim() };
@@ -67,10 +74,22 @@ const projectPath = (root: string | undefined, file: string): string => {
   return path.length > 0 && !path.startsWith("..") ? toPosix(path) : toPosix(file);
 };
 
+/** Text without the project's absolute folder, so a report names the same files on every machine (best effort: stack frames included). */
+const scrub = (text: string, root: string | undefined): string => {
+  if (root === undefined) {
+    return text;
+  }
+  let result = text;
+  for (const form of new Set([root, toPosix(root)])) {
+    result = result.split(`${form}/`).join("").split(`${form}\\`).join("");
+  }
+  return result;
+};
+
 const fromProjectDiagnostic = (diagnostic: ProjectDiagnostic, root: string | undefined): RawDiagnostic => {
-  const { line, rest } = firstLine(diagnostic.message);
+  const { line, rest } = firstLine(scrub(diagnostic.message, root));
   const file = diagnostic.file ?? diagnostic.uri ?? (diagnostic.configPath !== undefined ? projectPath(root, diagnostic.configPath) : undefined);
-  const detail = diagnostic.detail ?? (rest.length > 0 ? rest : undefined);
+  const detail = diagnostic.detail !== undefined ? scrub(diagnostic.detail, root) : rest.length > 0 ? rest : undefined;
   return {
     code: diagnostic.code,
     severity: diagnostic.severity === "error" ? "error" : "warning",
@@ -187,12 +206,12 @@ const parse: StageDef = {
       const stop = thrownDiagnostics(error);
       if (stop) {
         state.unusable = true;
-        return { ran: failed(stop.diagnostics, state.loaded?.root) };
+        return { ran: failed(stop.diagnostics, state.loaded?.root ?? input.cwd) };
       }
       if (state.loaded === undefined) {
         // The loader failed on something it does not code (a step file it could not run at all): AM1109, as `steps` reports it.
         state.unusable = true;
-        return { ran: failed(thrownDiagnostics(new StepLoadError(error))?.diagnostics ?? [], undefined) };
+        return { ran: failed(thrownDiagnostics(new StepLoadError(error))?.diagnostics ?? [], input.cwd) };
       }
       throw error;
     }
@@ -207,7 +226,7 @@ const parse: StageDef = {
           (error): RawDiagnostic => ({
             code: AM2111,
             severity: "error",
-            message: `The feature file does not parse: ${firstLine(error.message).line}`,
+            message: `The feature file does not parse: ${firstLine(withoutLocation(error.message)).line}`,
             location: {
               file: feature.uri,
               ...(error.line !== undefined ? { line: error.line } : {}),
@@ -223,7 +242,7 @@ const parse: StageDef = {
       for (const feature of unparsed) {
         lines.push(`  ${feature.uri}`);
         for (const error of feature.errors) {
-          lines.push(`    ${error.line !== undefined ? `line ${error.line}  ` : ""}${firstLine(error.message).line}`);
+          lines.push(`    ${error.line !== undefined ? `line ${error.line}  ` : ""}${firstLine(withoutLocation(error.message)).line}`);
         }
       }
     }

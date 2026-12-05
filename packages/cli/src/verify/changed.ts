@@ -50,8 +50,8 @@ export interface GitChanges {
 const splitNul = (text: string): string[] => text.split("\0").filter((entry) => entry.length > 0);
 
 /**
- * The files changed since `since` (default `HEAD`), as `git diff` sees them, plus untracked files that
- * are not ignored. Renames are reported as a delete and an add, so the old step file is known to be gone.
+ * The files changed since `since` (default `HEAD`), as `git diff` sees them against the merge base of `since` and
+ * `HEAD` (so a branch is compared with where it left `since`), plus untracked files that are not ignored. Renames are reported as a delete and an add, so the old step file is known to be gone.
  * Paths are made relative to `root`, the config's folder.
  *
  * @throws ChangedError (AM1017) when `root` is not in a git work tree, the ref does not exist, or the
@@ -75,7 +75,10 @@ export const gitChanges = async (root: string, since: string | undefined, env: N
     );
   }
 
-  const status = splitNul(await git(top, ["diff", "--name-status", "--no-renames", "-z", ref, "--"], env));
+  // What changed on this branch, not what the ref gained since the branch left it: compare with the merge base
+  // (for `HEAD` that is `HEAD`). Unrelated histories have none, and then the ref itself is the base.
+  const mergeBase = (await git(top, ["merge-base", ref, "HEAD"], env).catch(() => ref)).trim() || ref;
+  const status = splitNul(await git(top, ["diff", "--name-status", "--no-renames", "-z", mergeBase, "--"], env));
   const untracked = splitNul(await git(top, ["ls-files", "--others", "--exclude-standard", "-z"], env));
 
   const changed = new Map<string, boolean>();
