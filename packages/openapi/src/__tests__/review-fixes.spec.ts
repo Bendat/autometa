@@ -282,6 +282,22 @@ describe("standaloneSchema", () => {
     expect(Object.keys(schema.$defs)).toContain("a%20b");
   });
 
+  it("encodes a relocated reference into a path whose key holds a percent sign (4810326366 repro)", () => {
+    const schemaAt = "#/paths/~1a%2520b/get/responses/200/content/application~1json/schema";
+    const document = {
+      openapi: "3.1.0",
+      info: { title: "t", version: "1" },
+      paths: { "/a%20b": { get: { responses: { "200": { description: "ok", content: { "application/json": { schema: { type: "string" } } } } } } } },
+      components: { schemas: { Holder: { type: "object", properties: { x: { $ref: schemaAt } } } } },
+    } as unknown as Parameters<typeof standaloneSchema>[0];
+    const schema = standaloneSchema(document, "#/components/schemas/Holder") as Loose;
+    const ref = schema.$defs.Holder.properties.x.$ref as string;
+    expect(ref.startsWith("#/$defs/")).toBe(true);
+    // The reference resolves to a definition that exists, once the fragment is decoded as a URI.
+    const decoded = decodeURIComponent(ref.slice("#/$defs/".length)).replace(/~1/g, "/").replace(/~0/g, "~");
+    expect(schema.$defs[decoded]).toEqual({ type: "string" });
+  });
+
   const document: JsonObject = {
     openapi: "3.1.0",
     info: { title: "t", version: "1" },
