@@ -88,10 +88,15 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1204`](#am1204) | warning | `@autometa/project` | emitted |
 | [`AM1205`](#am1205) | warning | `@autometa/project` | emitted |
 | [`AM1206`](#am1206) | error | `@autometa/project`, `@autometa/executor` | emitted |
-| [`AM2101`](#am2101) | error | not assigned | planned |
-| [`AM2102`](#am2102) | error | not assigned | planned |
-| [`AM2103`](#am2103) | error | not assigned | planned |
+| [`AM2101`](#am2101) | error | `@autometa/project` | emitted |
+| [`AM2102`](#am2102) | error | `@autometa/project` | emitted |
+| [`AM2103`](#am2103) | error | `@autometa/project` | emitted |
+| [`AM2104`](#am2104) | error | `@autometa/project` | emitted |
+| [`AM2105`](#am2105) | warning | `@autometa/project` | emitted |
+| [`AM2106`](#am2106) | warning | `@autometa/project` | emitted |
+| [`AM2107`](#am2107) | warning | `@autometa/project` | emitted |
 | [`AM2108`](#am2108) | error, warning | `@autometa/project` | emitted |
+| [`AM2109`](#am2109) | info | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
@@ -513,45 +518,143 @@ echo $?   # 2
 
 ### `AM2101` {#am2101}
 
-**Status:** planned. **Severity:** error.
+**Status:** emitted. **Severity:** error.
 
-**Meaning.** A step in a scenario has no matching step definition (an undefined step).
+**Meaning.** A step in a scenario has no step definition that matches it, on the node its feature runs on or anywhere else in the project (an undefined step).
 
-**Emitted by.** Not emitted yet. Today an undefined step fails the scenario, or the `--dry-run`, with a message that names `file:line` and suggestions but no code.
+**Emitted by.** `planProject` in `@autometa/project` (`packages/project/src/pure/plan.ts`). It is returned in the plan's `diagnostics`, never thrown. A run still reports an undefined step as a failure inside the worker, without this code.
 
-**Message.** Not assigned.
+**Message.**
 
-**Triggered by.** A `Given` line with no step definition, under `--dry-run`.
+```text
+AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
+```
 
-**Fix.** Add the step definition, or fix the wording of the step.
+**Triggered by.** A `When` line that nothing defines. For an outline step, the text is the one an example row gives (`When they order a large coffee`).
+
+```gherkin
+When the admin repairs the contract
+```
+
+**Fix.** Add the step definition, or fix the wording of the step. If a definition exists but on another node, the code is [AM2103](#am2103) or [AM2104](#am2104) instead.
 
 ### `AM2102` {#am2102}
 
-**Status:** planned. **Severity:** error.
+**Status:** emitted. **Severity:** error.
 
-**Meaning.** A step matches more than one step definition (an ambiguous step).
+**Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs.
 
-**Emitted by.** Not emitted yet. Today the failure has no code.
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
 
-**Message.** Not assigned.
+**Message.**
 
-**Triggered by.** Two step definitions whose patterns both match one step.
+```text
+AM2102 error: "Given a tied step" (features/ties.feature:4) matches 2 definitions on the same node, and a run takes the first:
+  - Given "a tied step" on the root (steps/ties.steps.ts:3)
+  - Given "a tied {word}" on the root (steps/ties.steps.ts:4)
+```
 
-**Fix.** Make the patterns distinct, or scope one of the definitions.
+**Triggered by.** Two definitions whose patterns both match one step, for example `"a tied step"` and `"a tied {word}"`.
+
+**Fix.** Make the patterns distinct, or move one of the definitions to a more specific node so that it overrides the other on purpose. If the two definitions are the same expression, [AM2107](#am2107) names them.
 
 ### `AM2103` {#am2103}
 
-**Status:** planned. **Severity:** error.
+**Status:** emitted. **Severity:** error.
 
-**Meaning.** A step matches a definition that is not in scope for the module the scenario runs on.
+**Meaning.** A step has no definition the feature's node can see, but one exists on a node it cannot (with `stepScoping: scoped`). A feature sees the steps of its own node and the nodes above it: a module sees its group's and the root's, a group sees the root's, and no node sees a sibling's.
 
-**Emitted by.** Not emitted yet.
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
 
-**Message.** Not assigned.
+**Message.**
 
-**Triggered by.** A scenario in one module using a step defined only in a sibling module.
+```text
+AM2103 error: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+  - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
+Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
+```
 
-**Fix.** Move the definition up to a shared scope, or import it where it is needed.
+**Triggered by.** A feature in the `admin-api` group using a step defined in the `shop` group, or a root feature using any group's step.
+
+**Fix.** Move the definition up to a node that both features are under (the root, or their group), or move the feature under the node that defines the step. [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md) states the visibility rule.
+
+### `AM2104` {#am2104}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module of the feature's own module (a module of the same group). The fix is to move the step up, which the message says.
+
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+
+**Message.**
+
+```text
+AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+  - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
+Move the definition up to the parent group or the root, or export it from there.
+```
+
+**Triggered by.** A feature in module `contract-repair` using a step defined in module `invoices` of the same group.
+
+**Fix.** Move the definition to the parent group's folder (or the root's), so both modules see it.
+
+### `AM2105` {#am2105}
+
+**Status:** emitted. **Severity:** warning.
+
+**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it).
+
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+
+**Message.**
+
+```text
+AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "admin-api". Features on "shop" run in that group's own environment and do not find it.
+```
+
+**Triggered by.** A file under `src/groups/shop/` that imports `Given` from the `admin-api` group's `autometa.steps.ts`.
+
+**Fix.** Import the steps environment of the group the file's folder belongs to, or move the file under the folder of the group it registers on.
+
+### `AM2106` {#am2106}
+
+**Status:** emitted. **Severity:** warning.
+
+**Meaning.** A Cucumber expression does not compile: unbalanced parentheses, an alternation with an empty side, or a `{parameterType}` the runner does not define. A run does not fail on it: it compares the expression as plain text, so only a step that reads exactly like the expression matches, and every other step that was meant for it is undefined. A parameter type is only reported when the plan is given the live table, because without it a plan cannot tell a misspelt type from one your runner defines.
+
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`.
+
+**Message.**
+
+```text
+AM2106 warning: The Cucumber expression "the {drnk} is hot" does not compile (Undefined parameter type 'drnk'. Please register a ParameterType for 'drnk' (column 5)), so a run compares it as plain text: only a step that reads exactly "the {drnk} is hot" matches it.
+```
+
+**Triggered by.**
+
+```ts
+Given("the {drnk} is hot", () => {});   // meant {drink}
+```
+
+**Fix.** Correct the expression, or register the parameter type with the runner.
+
+### `AM2107` {#am2107}
+
+**Status:** emitted. **Severity:** warning.
+
+**Meaning.** Two step definitions on one node have the same keyword and expression. A step that matches is ambiguous ([AM2102](#am2102)); a run takes the one registered first.
+
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics`, once for each set of twins, whether or not a scenario uses them.
+
+**Message.**
+
+```text
+AM2107 warning: Given "a tied step" is defined 2 times on the root: steps/a.steps.ts:3, steps/b.steps.ts:3. A step that matches is ambiguous, and a run takes the first.
+```
+
+**Triggered by.** The same `Given("a tied step", ...)` in two files under the same node, or twice in one file.
+
+**Fix.** Delete one, or give one a more specific node.
 
 ### `AM2108` {#am2108}
 
@@ -574,6 +677,24 @@ src/features/ghost/get-ghost.feature     # config declares no group named "ghost
 ```
 
 **Fix.** Declare the group or module in `modules.groups`, or move the feature. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed).
+
+### `AM2109` {#am2109}
+
+**Status:** emitted. **Severity:** info.
+
+**Meaning.** A step definition that no selected scenario uses. The plan counts the definitions on the selected nodes and the nodes above them, so a narrowed selection (`-g`, `-m`, `--tags`, paths) reports a definition unused when no selected scenario uses it, though one outside the selection may. A definition that a step matches only out of scope ([AM2103](#am2103)) or ambiguously ([AM2102](#am2102)) counts as referred to, not unused.
+
+**Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics` (and in `plan.unused`).
+
+**Message.**
+
+```text
+AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
+```
+
+**Triggered by.** A `Given("the audit log is empty", ...)` that no feature step matches.
+
+**Fix.** Delete the definition, or use it. A shared library of steps may keep unused definitions on purpose; there is no per-definition opt-out yet.
 
 ### `AM2201` {#am2201}
 

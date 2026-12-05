@@ -13,7 +13,7 @@ pnpm add @autometa/project
 | Entry | Holds |
 | --- | --- |
 | `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, `loadProject`, `writeManifest`, `readManifest`, the root-expansion helpers (`toGlobPatterns`, `toRelative`, `CODE_FALLBACK_GLOB`, `FEATURE_FALLBACK_GLOB`), and everything in `/pure` |
-| `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
+| `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, `planProject`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
 | `@autometa/project/runtime` | what a runner adapter calls in a worker: `getProject`, `featureEntry`, `bind`, and the synchronous `getProjectSync` and `featureEntrySync` |
 | `@autometa/project/rc` | the collector that reads step definitions out of the steps environments the RC runner builds |
 | `@autometa/project/testing` | the conformance kit: fixture projects and the checks every host must pass |
@@ -77,7 +77,7 @@ All paths are **relative to the project root, with forward slashes**. Features a
 | `root` | The project root (the config's folder). Informational; it is stored in the model and left out of `rev`. |
 | `config` | `modules` (`stepScoping`, `hoistedFeatures`, `groups`) and `roots.features`, the parts the rules read. Pass the resolved config; an `ExecutorConfig` fits. |
 | `configFile` | Optional `{ path, hash }`, recorded in the model and folded into `rev`. |
-| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples? }`; `id` is the id the Gherkin parser gave it. |
+| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples?, steps? }`; `id` is the id the Gherkin parser gave it. `steps` is `{ keyword, written, text, line, background?, expansions? }[]`, Background first; `planProject` needs it, and `loadProject({ definitions: true })` fills it. |
 | `steps` | `{ keyword, expression: { kind: "cucumber", source } \| { kind: "regexp", source, flags }, source?: { file, line, column } }`. A step with no `file` belongs to the root. |
 
 The second argument is the selection: `groups`, `modules`, `tags` and `paths`. A path is a feature file or a folder relative to the project root; expand globs first. `"."` names the project root, so it selects every feature, whatever else is listed.
@@ -128,7 +128,12 @@ A feature:
   "scenarios": [
     { "id": "5ad2c1e3f0b8", "name": "Repair a lapsed contract", "line": 4, "kind": "scenario",
       "tags": ["@smoke"],        // the feature's, the rule's and the scenario's tags together
-      "selected": true }
+      "selected": true,
+      "steps": [                 // only on a model loaded with definitions; Background steps first
+        { "keyword": "Given", "written": "Given", "text": "a lapsed contract", "line": 5 },
+        { "keyword": "Step", "written": "And", "text": "a <size> repair", "line": 6,
+          "expansions": ["a small repair", "a large repair"] }   // an outline step: each distinct example text
+      ] }
   ]
 }
 ```
@@ -207,6 +212,161 @@ Steps it does not see (1):
   Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/cart.steps.ts:1)
     Defined on "shop/cart", which a feature on "admin-api/contract-repair" does not see.
 ```
+
+## `planProject(model, options?)`
+
+Binds every step of every selected scenario to a step definition, or says why it cannot, and checks the definitions themselves. It is pure: it reads the model, runs no user code, and takes milliseconds. `autometa steps` is built on it.
+
+The model needs step definitions and step text, so load the project with `definitions: true`:
+
+```ts
+import { loadProject, resolveLoadedProject, planProject } from "@autometa/project";
+
+const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
+const model = resolveLoadedProject(loaded, { groups: ["admin-api"], tags: "@smoke" });
+const plan = planProject(model, { live: loaded.live });   // `live` is optional, see below
+
+for (const finding of plan.diagnostics) {
+  console.log(`${finding.code} ${finding.severity}: ${finding.message}`);
+}
+```
+
+The plan is for the selected scenarios only: `-g`, `-m`, `--tags` and paths narrow it the way they narrow `run`. A runnable example on data, so it needs no project on disk:
+
+```ts
+import { planProject, resolveProject, type StepInput } from "@autometa/project/pure";
+
+const step = (source: string, file: string): StepInput => ({
+  keyword: "Given",
+  expression: { kind: "cucumber", source },
+  source: { file, line: 3 },
+});
+
+const model = resolveProject({
+  root: "/work/project",
+  config: {
+    roots: { features: ["src"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: {
+        "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair", "invoices"] },
+        shop: { root: "src/groups/shop", modules: ["cart"] },
+      },
+    },
+  },
+  definitions: true,
+  steps: [
+    step("the service is up", "src/steps/common.steps.ts"),
+    step("an admin signs in", "src/groups/admin-api/auth.steps.ts"),
+    step("an invoice is due", "src/groups/admin-api/invoices/invoice.steps.ts"),
+    step("a shopper adds {int} items", "src/groups/shop/cart/cart.steps.ts"),
+    step("the audit log is empty", "src/groups/admin-api/audit.steps.ts"),
+  ],
+  features: [
+    {
+      uri: "src/groups/admin-api/contract-repair/repair.feature",
+      name: "Repair",
+      scenarios: [
+        {
+          id: "s1",
+          name: "Repair a contract",
+          line: 3,
+          kind: "scenario",
+          steps: [
+            { keyword: "Given", written: "Given", text: "the service is up", line: 4 },
+            { keyword: "Step", written: "And", text: "an admin signs in", line: 5 },
+            { keyword: "Step", written: "And", text: "an invoice is due", line: 6 },
+            { keyword: "When", written: "When", text: "the admin repairs the contract", line: 7 },
+            { keyword: "Step", written: "And", text: "a shopper adds 2 items", line: 8 },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+const plan = planProject(model);
+plan.scenarios[0]?.steps.map((entry) => `${entry.line} ${entry.status}`);
+// ["4 bound", "5 bound", "6 out-of-scope", "7 undefined", "8 out-of-scope"]
+```
+
+`plan.diagnostics` then holds:
+
+```text
+AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+  - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
+Move the definition up to the parent group or the root, or export it from there.
+
+AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
+
+AM2103 error: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+  - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
+Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
+
+AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
+```
+
+### The result: `ProjectPlan`
+
+Plain data, like the model (`JSON.parse(JSON.stringify(plan))` equals `plan`).
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `rev` | `"autometa.plan/v1"`, and the `rev` of the model the plan was made from |
+| `definitions` | `false` when the model has no step definitions, so nothing could be matched |
+| `wholeProject` | `false` when `-g`, `-m`, `--tags` or a path narrowed the project; `usage` and `unused` then cover the selection |
+| `scenarios` | each selected scenario: `{ uri, scenario, name, line, node, steps }` |
+| `usage` | by definition id: `{ uses, blocked }`, the scenarios that run it and the scenarios whose step matches it only out of scope |
+| `unused` | definitions on the selected nodes, or above them, that no selected scenario uses |
+| `diagnostics` | the plan's findings, below. The model's own (AM1201 to AM1205, AM2108) stay in `model.diagnostics`. |
+| `limits` | what this plan could not know, as sentences. Empty when it checked everything. |
+
+A step in `scenarios[].steps` is `{ keyword, text, line, background?, status, ... }`. Its `status` is one of:
+
+| Status | Meaning | Extra fields |
+| --- | --- | --- |
+| `bound` | exactly one definition wins | `step` (its id); `shadows`, broader definitions that also match; `steps` when the rows of an outline bind to different definitions |
+| `undefined` | no definition matches ([AM2101](./error-codes.md#am2101)) | |
+| `ambiguous` | two or more definitions on the same node match ([AM2102](./error-codes.md#am2102)) | `candidates`, in the order a run tries them; a run takes the first |
+| `out-of-scope` | a definition matches, but not one this feature's node can see ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) | `candidates`, the definitions that match |
+| `unchecked` | the model has no step definitions | |
+
+### How a step is matched
+
+The rules are the ones a run uses, so a plan that binds a step is a run that finds it.
+
+- **Keywords.** `And`, `But`, `*` and a keyword that is not English match a definition of any keyword. `Given`, `When` and `Then` match a definition of that keyword, or a `Step` definition.
+- **Scope.** Only the definitions the feature's node sees (`node.visible.steps`) are candidates; a match elsewhere in the project is `out-of-scope`, not `undefined`. When several visible definitions match, the most specific node wins (module over group over root) and the others are recorded as `shadows`, which is how a group overrides a root step on purpose. Two matches on the same node are ambiguous. Under `stepScoping: "global"` every definition is visible, but one on the feature's own node or above it still wins over one on a node elsewhere.
+- **Outlines.** A step such as `Given a <size> coffee` is matched once per distinct example text (`Given a small coffee`, `Given a large coffee`), up to 25 texts per step. `example` on the result says which text failed.
+- **Background.** A Background step is part of every scenario that runs it, so it is bound and counted in each, and reported once in `diagnostics`.
+- **Expressions.** A Cucumber expression that does not compile is compared as plain text, which is what a run does ([AM2106](./error-codes.md#am2106)).
+
+### Findings
+
+| Code | Severity | About |
+| --- | --- | --- |
+| [AM2101](./error-codes.md#am2101) | error | a step with no definition |
+| [AM2102](./error-codes.md#am2102) | error | a step that two definitions on one node match |
+| [AM2103](./error-codes.md#am2103) | error | a step defined only on a node the feature cannot see |
+| [AM2104](./error-codes.md#am2104) | error | the same, where the definition is in a sibling module of the same group |
+| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`) |
+| [AM2106](./error-codes.md#am2106) | warning | a Cucumber expression that does not compile |
+| [AM2107](./error-codes.md#am2107) | warning | two definitions with the same expression on one node |
+| [AM2109](./error-codes.md#am2109) | info | a definition no selected scenario uses |
+
+Findings about a step carry `uri`, `line`, `step` and `node`; findings about a definition carry `file`, `line` and `node`; AM2102, AM2103 and AM2104 carry `candidates`.
+
+### With and without the live table
+
+`options.live` is `loaded.live`, the table of the process that loaded the project. It is optional. With it the plan compiles each expression against the parameter types its own runner registered, so `{drinkSize}` matches exactly what a run matches, a misspelt `{drnkSize}` is reported (AM2106), and AM2105 is checked. Without it the standard Cucumber types are known and any other type is replaced by one that matches any text. A definition that uses one is matched approximately: the plan can say "bound" where a run says "undefined", never the other way, and `limits` says which. Use `live` whenever you have it; a model read from a manifest has none.
+
+### A model with no definitions
+
+A model from `loadProject({ definitions: false })` has no step definitions, and no step text either (a static load does not carry it). `planProject` returns every selected scenario with its steps `unchecked` (or none, when the model has no step text), no diagnostics, and a `limits` entry that says so. It cannot say which steps are undefined or unused; load with `definitions: true` for that.
+
+### What the plan does not check yet
+
+Tables and doc strings against each step's declaration (the AM23xx checks), `requires` gating and the env checks are not in the plan yet: the model does not record what a step declares, and the schema-backed checks need the live table. Parameter types are not modelled, so the plan cannot list them or report one that nothing uses. A definition cannot opt out of AM2109.
 
 ## The scope rules, one at a time
 
@@ -500,5 +660,7 @@ for (const project of conformanceProjects) {
 }
 console.log(renderParityTable(cells));
 ```
+
+`checkPlan(project, model, plan)` is the model-level counterpart for the plan: each project states, in `expect.model.plan`, which steps must come out undefined, ambiguous or out of scope, which definitions must be unused and which codes the plan must report. The `scope/scoped-groups` project, for instance, expects the two out-of-scope steps its failing scenarios use, and `scope/equal-rank-tie` expects the two ties and their twins.
 
 A host is known to disagree with a project when the project's `known` lists it with a reason; the cell then reads `known` and does not fail CI. A known case that starts passing fails, so the entry is removed in the change that fixes it.
