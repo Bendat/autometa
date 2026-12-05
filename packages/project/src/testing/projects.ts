@@ -355,7 +355,7 @@ const hookOrder: ConformanceProject = {
   name: "hooks/order",
   group: "hooks",
   summary:
-    "Hooks run in registration order, the root's before the group's before the module's (D-53 item 5, extending D-49): the module's hook file loads first and the root's last, and every hook still runs root, group, module, for the feature, scenario and step hooks, before and after.",
+    "Setup hooks run root, group, module and teardown hooks unwind them: module, group, root (D-53 item 5, D-63). The module's hook file loads first and the root's last, so registration order alone would give the opposite; it holds for the feature, scenario and step hooks, before and after.",
   files: {
     "support/trace.ts": TRACE,
     "steps/base-runner.ts": BASE_RUNNER,
@@ -406,11 +406,11 @@ Given("an invoice is due", () => trace("step:invoice-due"));
     },
   },
 }`),
-    "groups/api/billing/invoice.feature": feature("Feature: Invoices", [["hooks run root, group, module", ["Given an invoice is due"]]]),
+    "groups/api/billing/invoice.feature": feature("Feature: Invoices", [["hooks run root, group, module and unwind", ["Given an invoice is due"]]]),
   },
   expect: {
     model: { features: { "groups/api/billing/invoice.feature": { node: "api/billing", origin: "path" } } },
-    scenarios: [{ file: "groups/api/billing/invoice.feature", title: "hooks run root, group, module", status: "passed" }],
+    scenarios: [{ file: "groups/api/billing/invoice.feature", title: "hooks run root, group, module and unwind", status: "passed" }],
     ordered: true,
     trace: [
       "BeforeFeature:root",
@@ -423,16 +423,102 @@ Given("an invoice is due", () => trace("step:invoice-due"));
       "BeforeStep:group",
       "BeforeStep:module",
       "step:invoice-due",
-      "AfterStep:root",
-      "AfterStep:group",
       "AfterStep:module",
-      "AfterScenario:root",
-      "AfterScenario:group",
+      "AfterStep:group",
+      "AfterStep:root",
       "AfterScenario:module",
-      "AfterFeature:root",
-      "AfterFeature:group",
+      "AfterScenario:group",
+      "AfterScenario:root",
       "AfterFeature:module",
+      "AfterFeature:group",
+      "AfterFeature:root",
     ],
+  },
+};
+
+const teardownUnwindsSetup: ConformanceProject = {
+  name: "hooks/teardown-unwinds-setup",
+  group: "hooks",
+  summary:
+    "A group's Before hook uses a resource the root's Before hook opened, so the group's After hook has to run before the root's After hook closes it (D-63). Under the earlier order, the root's After ran first, closed the resource, and the group's After found it gone and failed the scenario.",
+  files: {
+    "support/trace.ts": TRACE,
+    "support/connection.ts": `/** A stand-in for a connection: opened by the root's setup and used by the group's. */
+export const connection = { open: false };
+`,
+    "steps/base-runner.ts": BASE_RUNNER,
+    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+`,
+    "steps/root-hooks.steps.ts": `import { stepsEnvironment } from "./root.steps";
+import { connection } from "../support/connection";
+import { trace } from "../support/trace";
+
+const { BeforeScenario, AfterScenario } = stepsEnvironment;
+
+BeforeScenario("open the connection", () => {
+  connection.open = true;
+  trace("root:open");
+});
+AfterScenario("close the connection", () => {
+  connection.open = false;
+  trace("root:close");
+});
+`,
+    "groups/api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("api").steps();
+export const { Given } = stepsEnvironment;
+`,
+    "groups/api/hooks.steps.ts": `import { stepsEnvironment } from "./autometa.steps";
+import { connection } from "../../support/connection";
+import { trace } from "../../support/trace";
+
+const { BeforeScenario, AfterScenario } = stepsEnvironment;
+
+BeforeScenario("use the connection", () => {
+  if (!connection.open) throw new Error("the connection is not open yet");
+  trace("api:use");
+});
+AfterScenario("flush through the connection", () => {
+  if (!connection.open) throw new Error("the connection was closed before the group's teardown");
+  trace("api:flush");
+});
+`,
+    "groups/api/steps/api.steps.ts": `import { Given } from "../autometa.steps";
+import { trace } from "../../../support/trace";
+
+Given("an order is placed", () => trace("api:order"));
+`,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["groups"],
+      // The group's hook file is listed first and the root's last, so registration order alone would
+      // run the root's teardown first.
+      steps: [
+        "groups/api/steps/api.steps.ts",
+        "groups/api/hooks.steps.ts",
+        "groups/api/autometa.steps.ts",
+        "steps/root-hooks.steps.ts",
+        "steps/root.steps.ts",
+      ],
+    },
+    modules: {
+      stepScoping: "scoped",
+      groups: { api: { root: "groups/api", modules: ["billing"] } },
+    },
+  },
+}`),
+    "groups/api/orders.feature": feature("Feature: Orders", [["the group tears down before the root", ["Given an order is placed"]]]),
+  },
+  expect: {
+    model: { features: { "groups/api/orders.feature": { node: "api", origin: "path" } } },
+    scenarios: [{ file: "groups/api/orders.feature", title: "the group tears down before the root", status: "passed" }],
+    ordered: true,
+    trace: ["root:open", "api:use", "api:order", "api:flush", "root:close"],
   },
 };
 
@@ -630,4 +716,5 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   singleEnvironment,
   equalRankTie,
   hookOrder,
+  teardownUnwindsSetup,
 ];
