@@ -1,4 +1,4 @@
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import type { LoaderPlugin, ReferenceDiagnostic } from "@scalar/json-magic/bundle";
 
@@ -6,9 +6,9 @@ import { AM4405, AM4406, SpecError, type SpecDiagnostic } from "../errors";
 import { cloneJson, isObject, type JsonObject } from "../json";
 import { getAt, parsePointer, toRef, type Segments } from "../pointer";
 
-import { hoistExternals } from "./hoist";
-import { EXTERNAL, EXTERNAL_URLS, eachNode } from "./nodes";
+import { EXTERNAL, EXTERNAL_URLS, decoded, hoistExternals, isAnchor, referenceTo, splitRef } from "./hoist";
 import { readSource, type SourceFile } from "./source";
+import { walkDocument } from "./walk";
 
 /** The result of reading a spec and pulling every file it references into one document. */
 export interface Bundle {
@@ -28,22 +28,6 @@ export interface Bundle {
 
 const REMOTE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 
-
-const splitRef = (ref: string): { readonly file: string; readonly fragment: string } => {
-  const hash = ref.indexOf("#");
-  return hash === -1 ? { file: ref, fragment: "" } : { file: ref.slice(0, hash), fragment: ref.slice(hash) };
-};
-
-const decoded = (text: string): string => {
-  try {
-    return decodeURI(text);
-  } catch {
-    return text;
-  }
-};
-
-/** `#thing`: a reference by `$anchor`. A JSON pointer starts with `/`. */
-const isAnchor = (fragment: string): boolean => fragment.length > 1 && fragment.startsWith("#") && fragment[1] !== "/";
 
 /**
  * Reads the spec at `rootPath` and bundles the local files it references into one document.
@@ -108,12 +92,26 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
   };
 
   // A `discriminator.mapping` value names a file without a `$ref`, so the library does not follow it. Files only a mapping
-  // names are handed to it as extra references under `components.schemas`, and taken out again afterwards.
+  // names are handed to it as extra references under `components.schemas`, and taken out again before hoisting.
   const extra: string[] = [];
   const carriers = new Set<string>();
   let result: Awaited<ReturnType<typeof bundleWithDiagnostics>>;
   let document: JsonObject;
-  let fileOfEntry: Map<string, SourceFile>;
+  let fileOfEntry: ReadonlyMap<string, SourceFile> = new Map();
+  /** A moved or inlined path (as `JSON.stringify` of its segments) to the `x-ext` path it came from. */
+  let moved = new Map<string, Segments>();
+  const locate: Bundle["locate"] = (segments) => {
+    // The longest path that was moved or inlined from another file decides where the rest of it is.
+    for (let length = Math.min(segments.length, 8); length >= 2; length -= 1) {
+      const origin = moved.get(JSON.stringify(segments.slice(0, length)));
+      if (origin) return locate([...origin, ...segments.slice(length)]);
+    }
+    const entry = segments[0] === EXTERNAL && segments[1] !== undefined ? fileOfEntry.get(segments[1]) : undefined;
+    if (entry) return { file: entry.path, ...entry.locate(segments.slice(2)) };
+    return { file: root.path, ...root.locate(segments) };
+  };
+
+  let found: SpecDiagnostic[] = [];
   for (;;) {
     const input = cloneJson(rootData) as Record<string, unknown>;
     if (extra.length > 0) {
@@ -136,28 +134,20 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     });
     document = result.document as JsonObject;
     fileOfEntry = entriesOf(document);
-    const wanted = mappingFiles(document, root, fileOfEntry).filter((file) => !extra.includes(file));
-    // Files already asked for are not asked for again, so a chain ends and a cycle stops without a round limit.
-    if (wanted.length === 0) break;
-    extra.push(...wanted);
-  }
-  const bundledSchemas = isObject(document.components) && isObject((document.components as JsonObject).schemas) ? ((document.components as JsonObject).schemas as JsonObject) : {};
-  for (const name of carriers) delete bundledSchemas[name];
-  delete document[EXTERNAL_URLS];
-  if (isObject(document[EXTERNAL]) && Object.keys(document[EXTERNAL] as JsonObject).length === 0) delete document[EXTERNAL];
+    const bundledSchemas = isObject(document.components) && isObject((document.components as JsonObject).schemas) ? ((document.components as JsonObject).schemas as JsonObject) : {};
+    for (const name of carriers) delete bundledSchemas[name];
+    delete document[EXTERNAL_URLS];
 
-  /** A moved or inlined path (as `JSON.stringify` of its segments) to the `x-ext` path it came from. */
-  let moved: ReadonlyMap<string, Segments> = new Map();
-  const locate: Bundle["locate"] = (segments) => {
-    // The longest path that was moved or inlined from another file decides where the rest of it is.
-    for (let length = Math.min(segments.length, 8); length >= 2; length -= 1) {
-      const origin = moved.get(JSON.stringify(segments.slice(0, length)));
-      if (origin) return locate([...origin, ...segments.slice(length)]);
-    }
-    const entry = segments[0] === EXTERNAL && segments[1] !== undefined ? fileOfEntry.get(segments[1]) : undefined;
-    if (entry) return { file: entry.path, ...entry.locate(segments.slice(2)) };
-    return { file: root.path, ...root.locate(segments) };
-  };
+    moved = new Map();
+    found = [];
+    reportPathItemCycles(document, found, locate);
+    const requested = new Set(extra.map((file) => resolve(dirname(root.path), file)));
+    const wanted = hoistExternals(document, { root, files, fileOfEntry, requested, moved, diagnostics: found, locate });
+    // Files already asked for are not asked for again, so a chain ends and a cycle stops without a round limit.
+    const fresh = wanted.map((file) => referenceTo(root, file)).filter((file) => !extra.includes(file));
+    if (fresh.length === 0) break;
+    extra.push(...fresh);
+  }
 
   const diagnostics: SpecDiagnostic[] = [];
   const reportAt = (code: typeof AM4405 | typeof AM4406, message: string, source: SourceFile, pointer: string): void => {
@@ -168,9 +158,8 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     const source = files.get(resolve(problem.source)) ?? root;
     describeProblem(problem, source, root, readFailures, diagnostics, reportAt);
   }
-
-  finishReferences(document, root, fileOfEntry, files, diagnostics, locate);
-  moved = hoistExternals(document, fileOfEntry);
+  diagnostics.push(...found);
+  resolveAnchors(document, diagnostics, locate);
 
   return { document, root, files: [...files.values()], diagnostics, locate };
 };
@@ -231,11 +220,6 @@ const describeProblem = (
  * - a `discriminator.mapping` value that names a file (`./types.json#/Cat`) points into `x-ext`
  *   like the `oneOf` entries it goes with.
  */
-/** Whether `path` is a path item: under `paths`, `webhooks` or `components/pathItems`. */
-const isPathItemAt = (path: readonly string[]): boolean =>
-  (path.length === 2 && (path[0] === "paths" || path[0] === "webhooks")) ||
-  (path.length === 3 && path[0] === "components" && path[1] === "pathItems");
-
 /** Whether following a chain of `$ref`-only objects from `ref` comes back to one it has already been through. */
 const refersBackToItself = (document: JsonObject, ref: string): boolean => {
   const seen = new Set<string>();
@@ -250,123 +234,55 @@ const refersBackToItself = (document: JsonObject, ref: string): boolean => {
   return false;
 };
 
-/** The files that `discriminator.mapping` values name and that the bundle does not hold yet, relative to the root file's folder. */
-const mappingFiles = (document: JsonObject, root: SourceFile, fileOfEntry: ReadonlyMap<string, SourceFile>): string[] => {
-  const held = new Set([root.path, ...[...fileOfEntry.values()].map((file) => file.path)]);
-  const wanted = new Set<string>();
-  eachNode(document, [], (node, path) => {
-    const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
-    if (!isObject(mapping)) return;
-    for (const target of Object.values(mapping)) {
-      if (typeof target !== "string" || REMOTE.test(target) || !isFileMapping(target)) continue;
-      const { file } = splitRef(target);
-      if (file === "") continue;
-      const owner = (path[0] === EXTERNAL && path[1] !== undefined ? fileOfEntry.get(path[1]) : undefined) ?? root;
-      const absolute = resolve(dirname(owner.path), decoded(file));
-      if (!held.has(absolute)) wanted.add(relative(dirname(root.path), absolute).split(sep).join("/"));
-    }
+/** A path item that refers back to itself through other files can never be read. */
+const reportPathItemCycles = (document: JsonObject, diagnostics: SpecDiagnostic[], locate: Bundle["locate"]): void => {
+  walkDocument(document, "document", [], (node, context, path) => {
+    if (context !== "pathItem" || typeof node.$ref !== "string" || !refersBackToItself(document, node.$ref)) return;
+    const at = [...path, "$ref"];
+    diagnostics.push({
+      code: AM4405,
+      severity: "error",
+      message: `Cannot resolve "$ref: ${node.$ref}": the path item refers back to itself.`,
+      ...locate(at),
+      pointer: toRef(at),
+    });
   });
-  return [...wanted];
 };
 
-/** Whether a mapping value is written as a reference to a file or a fragment, rather than being a schema name. */
-const isFileMapping = (value: string): boolean => value.includes("/") || value.includes("#") || /\.(json|ya?ml)$/i.test(value);
-
-const finishReferences = (
-  document: JsonObject,
-  root: SourceFile,
-  fileOfEntry: ReadonlyMap<string, SourceFile>,
-  files: ReadonlyMap<string, SourceFile>,
-  diagnostics: SpecDiagnostic[],
-  locate: Bundle["locate"]
-): void => {
-  const entryOfFile = new Map<string, string>();
-  for (const [id, file] of fileOfEntry) entryOfFile.set(file.path, id);
-
+/**
+ * A `$anchor` is declared by a schema, and `#thing` (in a `$ref` or a discriminator mapping) names it. The reference becomes the
+ * pointer to that schema, so everything downstream reads pointers only. Run after hoisting, when every schema is in its place.
+ */
+const resolveAnchors = (document: JsonObject, diagnostics: SpecDiagnostic[], locate: Bundle["locate"]): void => {
   const anchors = new Map<string, Segments>();
-  eachNode(document, [], (node, path) => {
-    if (typeof node.$anchor === "string" && !anchors.has(node.$anchor)) anchors.set(node.$anchor, path);
+  walkDocument(document, "document", [], (node, context, path) => {
+    if (context === "schema" && typeof node.$anchor === "string" && !anchors.has(node.$anchor)) anchors.set(node.$anchor, path);
   });
-
-  const ownerOf = (path: readonly string[]): SourceFile =>
-    (path[0] === EXTERNAL && path[1] !== undefined ? fileOfEntry.get(path[1]) : undefined) ?? root;
-
-  eachNode(document, [], (node, path) => {
-    if (typeof node.$ref === "string" && isPathItemAt(path) && refersBackToItself(document, node.$ref)) {
-      const at = [...path, "$ref"];
-      diagnostics.push({
-        code: AM4405,
-        severity: "error",
-        message: `Cannot resolve "$ref: ${node.$ref}": the path item refers back to itself.`,
-        ...locate(at),
-        pointer: toRef(at),
-      });
-    }
+  const missing = (target: string, at: Segments): void => {
+    diagnostics.push({
+      code: AM4405,
+      severity: "error",
+      message: `Cannot resolve "$ref: ${target}": no schema declares that $anchor.`,
+      ...locate(at),
+      pointer: toRef(at),
+    });
+  };
+  walkDocument(document, "document", [], (node, context, path) => {
     if (typeof node.$ref === "string") {
       const { file, fragment } = splitRef(node.$ref);
       if (file === "" && isAnchor(fragment)) {
         const target = anchors.get(fragment.slice(1));
-        if (target) {
-          node.$ref = toRef(target);
-        } else {
-          const at = [...path, "$ref"];
-          diagnostics.push({
-            code: AM4405,
-            severity: "error",
-            message: `Cannot resolve "$ref: ${node.$ref}": no schema declares that $anchor.`,
-            ...locate(at),
-            pointer: toRef(at),
-          });
-        }
+        if (target) node.$ref = toRef(target);
+        else missing(node.$ref, [...path, "$ref"]);
       }
     }
-    const discriminator = node.discriminator;
-    if (!isObject(discriminator) || !isObject(discriminator.mapping)) return;
-    const mapping = discriminator.mapping;
-    for (const [name, target] of Object.entries(mapping)) {
-      if (typeof target !== "string" || !isFileMapping(target)) continue;
-      const { file, fragment } = splitRef(target);
-      if (REMOTE.test(target)) continue;
-      const owner = ownerOf(path);
-      const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
-      const id = absolute === root.path ? undefined : entryOfFile.get(absolute);
-      if (absolute !== root.path && (id === undefined || !files.has(absolute))) {
-        const at = [...path, "discriminator", "mapping", name];
-        diagnostics.push({
-          code: AM4405,
-          severity: "error",
-          message: `Cannot resolve "$ref: ${target}": ${absolute} was not loaded.`,
-          ...locate(at),
-          pointer: toRef(at),
-        });
-        continue;
-      }
-      const at = [...path, "discriminator", "mapping", name];
-      if (isAnchor(fragment)) {
-        // `#cat` names a $anchor, not a pointer segment: it is found the way a `$ref` to it is.
-        const anchored = anchors.get(fragment.slice(1));
-        if (anchored === undefined) {
-          diagnostics.push({ code: AM4405, severity: "error", message: `Cannot resolve "$ref: ${target}": no schema declares that $anchor.`, ...locate(at), pointer: toRef(at) });
-        } else {
-          Object.defineProperty(mapping, name, { value: toRef(anchored), enumerable: true, writable: true, configurable: true });
-        }
-        continue;
-      }
-      const rest = fragment === "" ? [] : parsePointer(fragment);
-      const into = id === undefined ? rest : [EXTERNAL, id as string, ...rest];
-      if (rest.length > 0 && getAt(document, into) === undefined) {
-        // The file is there but nothing is at the fragment: the same finding as a `$ref` to it.
-        diagnostics.push({
-          code: AM4405,
-          severity: "error",
-          message: `Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`,
-          ...locate(at),
-          pointer: toRef(at),
-        });
-        continue;
-      }
-      const value = id === undefined ? (fragment === "" ? "#" : fragment) : toRef(into);
-      Object.defineProperty(mapping, name, { value, enumerable: true, writable: true, configurable: true });
+    const mapping = context === "schema" && isObject(node.discriminator) ? node.discriminator.mapping : undefined;
+    if (!isObject(mapping)) return;
+    for (const [name, value] of Object.entries(mapping)) {
+      if (typeof value !== "string" || !value.startsWith("#") || !isAnchor(value)) continue;
+      const target = anchors.get(value.slice(1));
+      if (target) Object.defineProperty(mapping, name, { value: toRef(target), enumerable: true, writable: true, configurable: true });
+      else missing(value, [...path, "discriminator", "mapping", name]);
     }
   });
 };

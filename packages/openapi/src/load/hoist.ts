@@ -1,101 +1,91 @@
-import { basename, extname } from "node:path";
+import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 
-import { isObject, setOwn, type JsonObject, type JsonValue } from "../json";
-import { getAt, parsePointer, type Segments } from "../pointer";
+import { AM4405, type SpecDiagnostic } from "../errors";
+import { isObject, setOwn, type JsonObject } from "../json";
+import { getAt, parsePointer, toRef, type Segments } from "../pointer";
 
-import { EXTERNAL, eachNode } from "./nodes";
 import type { SourceFile } from "./source";
-import { METHODS, SCHEMA_LIST_KEYS, SCHEMA_MAP_KEYS, SCHEMA_VALUE_KEYS } from "./walk";
+import { walkDocument, type Context } from "./walk";
+
+/** The key the bundler keeps the content of other files under, and the map of where each entry came from. */
+export const EXTERNAL = "x-ext";
+export const EXTERNAL_URLS = "x-ext-urls";
 
 const PREFIX = `#/${EXTERNAL}/`;
+const REMOTE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 
-/** Maps whose keys are names the author chose, and the `components` section their values belong in. */
-const NAMED_MAPS: Readonly<Record<string, string>> = { headers: "headers", responses: "responses", links: "links", callbacks: "callbacks" };
-
-/** The `components` section a reference at `path` belongs in, or `undefined` for one that stays where it is (a path item). */
-const sectionAt = (path: readonly string[]): string | undefined => {
-  const last = path[path.length - 1] as string | undefined;
-  const before = path[path.length - 2] as string | undefined;
-  const third = path[path.length - 3] as string | undefined;
-  if (path[0] === "components" && path.length === 3) {
-    // Any other component kind (`securitySchemes`, `links`, `callbacks`, ...) is hoisted into its own section by the same rule.
-    return path[1] === "pathItems" ? undefined : path[1];
-  }
-  if (last === undefined) return undefined;
-  // A name the author chose (a header called `schema`, a link called `items`) is read by the map it sits in, before it is taken for a keyword.
-  // `third` being a schema map (`properties`, `$defs`, ...) means `before` is a schema the author named, not an OpenAPI map.
-  const inSchema = third !== undefined && SCHEMA_MAP_KEYS.has(third);
-  const named = before !== undefined && !inSchema ? NAMED_MAPS[before] : undefined;
-  if (named !== undefined) return named;
-  if (before === "parameters" && /^\d+$/.test(last) && !inSchema) return "parameters";
-  if (last === "schema" || SCHEMA_VALUE_KEYS.has(last)) return "schemas";
-  if (before !== undefined && (SCHEMA_LIST_KEYS.has(before) || SCHEMA_MAP_KEYS.has(before))) return "schemas";
-  if (last === "requestBody") return "requestBodies";
-  return undefined;
+/** The `components` section the content of a kind of object is kept in. A path item is not: it is inlined where it is used. */
+const SECTION_OF: Partial<Record<Context, string>> = {
+  schema: "schemas",
+  parameter: "parameters",
+  requestBody: "requestBodies",
+  response: "responses",
+  header: "headers",
+  example: "examples",
+  link: "links",
+  callback: "callbacks",
+  securityScheme: "securitySchemes",
 };
 
-/** Whether `path` is a path item: under `paths`, `webhooks`, `components/pathItems` or a callback. */
-const isPathItemAt = (path: readonly string[]): boolean =>
-  (path.length === 2 && (path[0] === "paths" || path[0] === "webhooks")) ||
-  (path.length === 3 && path[0] === "components" && path[1] === "pathItems") ||
-  (path[path.length - 3] === "callbacks" && (path[path.length - 4] === "components" || (METHODS as readonly string[]).includes(path[path.length - 4] as string)));
+/** Whether a `discriminator.mapping` value is written as a reference to a file or a fragment, rather than being a schema name. */
+const isFileMapping = (value: string): boolean => value.includes("/") || value.includes("#") || /\.(json|ya?ml)$/i.test(value);
 
-const eachRef = (value: JsonValue, path: readonly string[], visit: (node: JsonObject, path: readonly string[]) => void): void =>
-  eachNode(value, path, (node, at) => {
-    if (typeof node.$ref === "string") visit(node, at);
-  });
+/** `#thing`: a reference by `$anchor`. A JSON pointer starts with `/`. */
+export const isAnchor = (fragment: string): boolean => fragment.length > 1 && fragment.startsWith("#") && fragment[1] !== "/";
 
-/** Every `$ref` string in `value`, wherever it is written (an Example Object reference counts, so does one in literal data: keeping an entry too many is harmless). */
-const refsIn = (value: JsonValue, out: string[] = []): string[] => {
-  if (Array.isArray(value)) value.forEach((item) => refsIn(item, out));
-  else if (isObject(value)) {
-    for (const [key, child] of Object.entries(value)) {
-      if (key === "$ref" && typeof child === "string") out.push(child);
-      else refsIn(child, out);
-    }
+export const decoded = (text: string): string => {
+  try {
+    return decodeURI(text);
+  } catch {
+    return text;
   }
-  return out;
 };
 
-/** The `x-ext` ids reachable from the document outside `x-ext` itself, directly or through other entries. */
-const reachableIds = (document: JsonObject): Set<string> => {
-  const external = isObject(document[EXTERNAL]) ? (document[EXTERNAL] as JsonObject) : {};
-  const reached = new Set<string>();
-  const queue: JsonValue[] = [Object.fromEntries(Object.entries(document).filter(([key]) => key !== EXTERNAL))];
-  while (queue.length > 0) {
-    for (const ref of refsIn(queue.pop() as JsonValue)) {
-      if (!ref.startsWith(PREFIX)) continue;
-      const id = ref.slice(PREFIX.length).split("/")[0] as string;
-      if (reached.has(id) || external[id] === undefined) continue;
-      reached.add(id);
-      queue.push(external[id] as JsonValue);
-    }
-  }
-  return reached;
+export const splitRef = (ref: string): { readonly file: string; readonly fragment: string } => {
+  const hash = ref.indexOf("#");
+  return hash === -1 ? { file: ref, fragment: "" } : { file: ref.slice(0, hash), fragment: ref.slice(hash) };
 };
+
+/** What hoisting needs to know about the bundle it works on. */
+export interface HoistEnv {
+  readonly root: SourceFile;
+  /** Every file read, by path. */
+  readonly files: ReadonlyMap<string, SourceFile>;
+  /** Which file each `x-ext` entry holds. */
+  readonly fileOfEntry: ReadonlyMap<string, SourceFile>;
+  /** Files already asked for as extra references; one of them that is still missing is a finding, not a reason to ask again. */
+  readonly requested: ReadonlySet<string>;
+  /** A moved or inlined path (as `JSON.stringify` of its segments) to the `x-ext` path it came from. Filled in here. */
+  readonly moved: Map<string, Segments>;
+  readonly diagnostics: SpecDiagnostic[];
+  locate(segments: Segments): { readonly file: string; readonly line: number; readonly column: number };
+}
 
 /**
  * Moves what other files define into `components`, under a name taken from the reference, so the
- * generated types keep the names the author gave them. A reference at a schema, parameter,
- * response, request body or header position is rewritten to the component; one anywhere else (a
- * path item) keeps pointing into `x-ext`. Returns where each moved component came from, for placing findings.
+ * generated types keep the names the author gave them. What a reference is is read from the
+ * document's grammar (`walkDocument`): a reference where the grammar puts a schema, parameter,
+ * response, request body, header, example, link, callback or security scheme goes to that
+ * `components` section; a path item from another file is inlined, with what sits beside the
+ * `$ref` winning. The other files' `discriminator.mapping` values are resolved the same way.
+ * Returns the files that only a mapping names and that the bundle does not hold yet.
  */
-export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<string, SourceFile>): Map<string, Segments> => {
-  const moved = new Map<string, Segments>();
+export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] => {
+  const { root, files, fileOfEntry, moved, diagnostics } = env;
+  const entryOfFile = new Map<string, string>();
+  for (const [id, file] of fileOfEntry) entryOfFile.set(file.path, id);
   const hoisted = new Map<string, string>();
+  const wanted = new Set<string>();
+
   // A `components` (or a section) that is not an object is left as it is, for the schema check to report.
-  const components = (): JsonObject | undefined => {
-    if (document.components === undefined) document.components = {};
-    return isObject(document.components) ? document.components : undefined;
-  };
-  /** What `components` holds for a section, without making it. */
   const peek = (section: string): JsonObject => {
     const all = isObject(document.components) ? document.components : {};
     return isObject(all[section]) ? (all[section] as JsonObject) : {};
   };
   const bucket = (section: string): JsonObject | undefined => {
-    const all = components();
-    if (all === undefined) return undefined;
+    if (document.components === undefined) document.components = {};
+    const all = document.components;
+    if (!isObject(all)) return undefined;
     if (all[section] === undefined) all[section] = {};
     return isObject(all[section]) ? (all[section] as JsonObject) : undefined;
   };
@@ -125,11 +115,19 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
     return name;
   };
 
+  /** The file a moved path belongs to: where its nearest moved ancestor came from, or the root file. */
+  const ownerOf = (path: readonly string[]): SourceFile => {
+    for (let length = Math.min(path.length, 8); length >= 2; length -= 1) {
+      const origin = moved.get(JSON.stringify(path.slice(0, length)));
+      if (origin && origin[0] === EXTERNAL && origin[1] !== undefined) return fileOfEntry.get(origin[1]) ?? root;
+    }
+    return root;
+  };
+
   // A component that is only a reference to another file becomes that file's content, before any other reference claims a name.
   const kinds = isObject(document.components) ? Object.keys(document.components).filter((kind) => kind !== "pathItems") : [];
   for (const section of kinds) {
-    const entries = peek(section);
-    for (const [name, node] of Object.entries(entries)) {
+    for (const [name, node] of Object.entries(peek(section))) {
       for (let hops = 0; hops < 100 && isObject(node) && Object.keys(node).length === 1 && typeof node.$ref === "string"; hops += 1) {
         const ref = node.$ref;
         if (!ref.startsWith(PREFIX)) break;
@@ -149,27 +147,86 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
     }
   }
 
+  // Every pass reads the whole document again, so a finding is made once.
+  const reported = new Set<string>();
+  const report = (message: string, at: Segments): void => {
+    if (reported.has(toRef(at))) return;
+    reported.add(toRef(at));
+    diagnostics.push({ code: AM4405, severity: "error", message, ...env.locate(at), pointer: toRef(at) });
+  };
+
+  /** Mapping values already pointed at their target, so a later pass does not read the result as a reference to a file. */
+  const settled = new WeakMap<object, Set<string>>();
+  const settle = (mapping: JsonObject, name: string): void => {
+    settled.set(mapping, (settled.get(mapping) ?? new Set<string>()).add(name));
+  };
+
+  /** Points each `discriminator.mapping` value that names a file at what the bundle holds of it. */
+  const resolveMapping = (node: JsonObject, path: readonly string[]): boolean => {
+    const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
+    if (!isObject(mapping)) return false;
+    let changed = false;
+    for (const [name, target] of Object.entries(mapping)) {
+      if (typeof target !== "string" || REMOTE.test(target) || !isFileMapping(target) || settled.get(mapping)?.has(name)) continue;
+      const { file, fragment } = splitRef(target);
+      if (isAnchor(fragment) || target.startsWith(PREFIX)) continue;
+      const at = [...path, "discriminator", "mapping", name];
+      const owner = ownerOf(path);
+      const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
+      const rest = fragment === "" ? [] : parsePointer(fragment);
+      let value: string;
+      if (absolute === root.path) {
+        if (rest.length > 0 && getAt(document, rest) === undefined) {
+          report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
+          continue;
+        }
+        value = fragment === "" ? "#" : fragment;
+      } else {
+        const id = entryOfFile.get(absolute);
+        if (id === undefined || !files.has(absolute)) {
+          if (env.requested.has(absolute)) report(`Cannot resolve "$ref: ${target}": ${absolute} was not loaded.`, at);
+          else wanted.add(absolute);
+          continue;
+        }
+        if (rest.length > 0 && getAt(document, [EXTERNAL, id, ...rest]) === undefined) {
+          // The file is there but nothing is at the fragment: the same finding as a `$ref` to it.
+          report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
+          continue;
+        }
+        value = toRef([EXTERNAL, id, ...rest]);
+      }
+      Object.defineProperty(mapping, name, { value, enumerable: true, writable: true, configurable: true });
+      // A reference into `x-ext` is claimed below and settled then; a root pointer is final.
+      if (!value.startsWith(PREFIX)) settle(mapping, name);
+      changed = true;
+    }
+    return changed;
+  };
+
   const inlined = new Map<string, number>();
   for (let pass = 0; pass < 1000; pass += 1) {
     let changed = false;
-    eachNode(document, [], (node) => {
-      const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
-      if (!isObject(mapping)) return;
-      for (const [key, ref] of Object.entries(mapping)) {
-        if (typeof ref !== "string" || !ref.startsWith(PREFIX)) continue;
-        const target = getAt(document, parsePointer(ref));
-        const name = isObject(target) ? claim("schemas", ref, target) : undefined;
-        if (name === undefined) continue;
-        Object.defineProperty(mapping, key, { value: `#/components/schemas/${name}`, enumerable: true, writable: true, configurable: true });
-        changed = true;
+    walkDocument(document, "document", [], (node, context, path) => {
+      if (context === "schema") {
+        if (resolveMapping(node, path)) changed = true;
+        const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
+        if (isObject(mapping)) {
+          for (const [key, ref] of Object.entries(mapping)) {
+            if (typeof ref !== "string" || !ref.startsWith(PREFIX)) continue;
+            const target = getAt(document, parsePointer(ref));
+            const name = isObject(target) ? claim("schemas", ref, target) : undefined;
+            if (name === undefined) continue;
+            Object.defineProperty(mapping, key, { value: `#/components/schemas/${name}`, enumerable: true, writable: true, configurable: true });
+            settle(mapping, key);
+            changed = true;
+          }
+        }
       }
-    });
-    eachRef(document, [], (node, path) => {
-      const ref = node.$ref as string;
-      if (!ref.startsWith(PREFIX)) return;
+      const ref = node.$ref;
+      if (typeof ref !== "string" || !ref.startsWith(PREFIX)) return;
       const target = getAt(document, parsePointer(ref));
       if (!isObject(target)) return;
-      if (isPathItemAt(path)) {
+      if (context === "pathItem") {
         // A path item from another file is inlined, so it is validated, upgraded and read where it is used; what the reference sits beside wins.
         const hops = (inlined.get(path.join("/")) ?? 0) + 1;
         if (hops > 100) return; // a path item that refers back to itself was reported already
@@ -182,7 +239,7 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
         changed = true;
         return;
       }
-      const section = sectionAt(path);
+      const section = SECTION_OF[context];
       if (section === undefined) return;
       const name = claim(section, ref, target);
       if (name === undefined) return;
@@ -195,9 +252,42 @@ export const hoistExternals = (document: JsonObject, fileOfEntry: ReadonlyMap<st
   // What nothing refers to any longer is dropped, so the document does not carry two copies.
   const external = isObject(document[EXTERNAL]) ? (document[EXTERNAL] as JsonObject) : undefined;
   if (external) {
-    const keep = reachableIds(document);
+    const keep = reachableIds(document, external);
     for (const id of Object.keys(external)) if (!keep.has(id)) delete external[id];
     if (Object.keys(external).length === 0) delete document[EXTERNAL];
   }
-  return moved;
+  return [...wanted];
 };
+
+/** Every `$ref` string in `value`, and every `discriminator.mapping` value, wherever written (keeping an entry too many is harmless). */
+const refsIn = (value: unknown, out: string[] = []): string[] => {
+  if (Array.isArray(value)) value.forEach((item) => refsIn(item, out));
+  else if (isObject(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "$ref" && typeof child === "string") out.push(child);
+      else if (key === "mapping" && isObject(child)) for (const target of Object.values(child)) typeof target === "string" && out.push(target);
+      else refsIn(child, out);
+    }
+  }
+  return out;
+};
+
+/** The `x-ext` ids reachable from the document outside `x-ext` itself, directly or through other entries. */
+const reachableIds = (document: JsonObject, external: JsonObject): Set<string> => {
+  const reached = new Set<string>();
+  const queue: unknown[] = [Object.fromEntries(Object.entries(document).filter(([key]) => key !== EXTERNAL))];
+  while (queue.length > 0) {
+    const next = queue.pop();
+    for (const ref of refsIn(next)) {
+      if (!ref.startsWith(PREFIX)) continue;
+      const id = ref.slice(PREFIX.length).split("/")[0] as string;
+      if (reached.has(id) || external[id] === undefined) continue;
+      reached.add(id);
+      queue.push(external[id]);
+    }
+  }
+  return reached;
+};
+
+/** The path of a file relative to the root file's folder, as a reference to it. */
+export const referenceTo = (root: SourceFile, absolute: string): string => relative(dirname(root.path), absolute).split(sep).join("/");
