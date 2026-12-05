@@ -45,6 +45,8 @@ export interface ListedFeature {
   readonly scenarios: number;
   /** What sharding balances: scenarios, with an outline counting one per example row. */
   readonly weight: number;
+  /** `path` with glob characters escaped, which is what `autometa run` must be given: it reads every path as a glob. */
+  readonly pattern: string;
   /** The `autometa run` arguments that run exactly this file. */
   readonly args: readonly string[];
   readonly command: string;
@@ -91,6 +93,14 @@ export interface BuildListingOptions {
   /** Flags every `run` command repeats so a job reproduces this listing: `-c`, `-e`, `-t`. */
   readonly baseArgs?: readonly string[] | undefined;
 }
+
+/**
+ * A path as a glob that matches only that file. `autometa run` expands every feature argument with
+ * fast-glob, so `case[1].feature` would match `case1.feature`. Each special character goes in a character
+ * class (`[[]`), which fast-glob reads the same on every platform; a backslash escape would not survive
+ * Windows path handling.
+ */
+export const escapeGlob = (path: string): string => path.replace(/[*?[\]{}()]/gu, "[$&]");
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -200,8 +210,9 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
               return [];
             }
             const path = (options.featurePath ?? ((uri: string) => uri))(feature.uri);
-            const args = [...base, path];
-            return [{ path, node: feature.node, scenarios: count, weight, args, command: commandFor(args) }];
+            const pattern = escapeGlob(path);
+            const args = [...base, pattern];
+            return [{ path, node: feature.node, scenarios: count, weight, pattern, args, command: commandFor(args) }];
           })
           .sort((a, b) => compare(a.path, b.path))
       : [];
@@ -261,7 +272,7 @@ export const splitIntoShards = (
     .filter((bucket) => bucket.paths.length > 0)
     .map((bucket, index, all) => {
       const members = [...bucket.paths].sort((a, b) => compare(a.path, b.path));
-      const args = [...base, ...members.map((member) => member.path)];
+      const args = [...base, ...members.map((member) => member.pattern)];
       return {
         shard: index + 1,
         of: all.length,

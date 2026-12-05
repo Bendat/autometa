@@ -9,6 +9,7 @@ import {
   formatListingText,
   shellQuote,
   splitIntoShards,
+  escapeGlob,
   type ListedFeature,
 } from "./listing";
 
@@ -290,6 +291,7 @@ describe("features and shards", () => {
       node: "root",
       scenarios: weight,
       weight,
+      pattern: path,
       args: [path],
       command: path,
     });
@@ -337,7 +339,7 @@ describe("features and shards", () => {
       Array.from({ length: count }, (_, index) => {
         const path = `f${String(index).padStart(2, "0")}`;
         const weight = (index % 5) + 1;
-        return { path, node: "root", scenarios: weight, weight, args: [path], command: path };
+        return { path, node: "root", scenarios: weight, weight, pattern: path, args: [path], command: path };
       });
     const before = splitIntoShards(many(20), 4, []);
     const after = splitIntoShards([...many(20), ...many(21).slice(20)], 4, []);
@@ -415,5 +417,43 @@ describe("a listing narrowed with -m below an unselected parent", () => {
 
   it("leaves a group's arguments at -g when no -m narrowed the listing", () => {
     expect(listingFor().groups?.find((group) => group.name === "api")?.args).toEqual(["-g", "api"]);
+  });
+});
+
+describe("feature paths with glob characters", () => {
+  const odd: ProjectInput = {
+    ...input,
+    features: [{ uri: "src/api/countries/case[1] (new).feature", name: "Odd", scenarios: [scenario("a")] }],
+  };
+  const listed = buildListing(resolveProject(odd, {}), {
+    include: { groups: false, modules: false, features: true },
+    shards: 1,
+  });
+
+  it("escapes them in the run arguments and keeps the path readable", () => {
+    expect(escapeGlob("a/case[1] (new){x}*?.feature")).toBe("a/case[[]1[]] [(]new[)][{]x[}][*][?].feature");
+    expect(listed.features?.[0]).toMatchObject({
+      path: "src/api/countries/case[1] (new).feature",
+      pattern: "src/api/countries/case[[]1[]] [(]new[)].feature",
+    });
+    expect(listed.features?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
+    expect(listed.shards?.[0]?.features).toEqual(["src/api/countries/case[1] (new).feature"]);
+    expect(listed.shards?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
+  });
+
+  it("matches only that file when `autometa run` expands the pattern", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { expandFilePatterns } = await import("../utils/glob");
+    const dir = mkdtempSync(join(tmpdir(), "glob-"));
+    try {
+      writeFileSync(join(dir, "case[1].feature"), "");
+      writeFileSync(join(dir, "case1.feature"), "");
+      const files = await expandFilePatterns([escapeGlob("case[1].feature")], dir);
+      expect(files.map((file) => file.split("/").pop())).toEqual(["case[1].feature"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
