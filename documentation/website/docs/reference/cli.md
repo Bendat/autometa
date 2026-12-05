@@ -31,7 +31,8 @@ autometa run [options] [patterns...]
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime)). |
-| `--strict` | Treats every unknown key in the config as an error (AM1004). Without it, only a key that looks like a misspelling of a known key is an error. See [Unknown config keys](#unknown-config-keys-am1004). |
+| `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it. See [Unknown config keys](#unknown-config-keys-am1004). |
+| `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
 | `--verbose` | Enables verbose logging. |
 | `--cache-dir <dir>` | Directory for the Autometa cache, for compiled modules and for the project manifest `autometa run` writes under `manifests/` (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
 | `--handover` | Pass args after `--` directly to the detected native runner (vitest/jest/playwright). |
@@ -832,6 +833,45 @@ AM1001 error: No Autometa config file found, starting from "/tmp/empty" and sear
 
 The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) runs each of these against the built CLI in `integration/project-discovery.test.ts`.
 
+### The preflight
+
+Before it starts a service or a runner, `autometa run` loads the whole project (the config, the feature files and the step files), plans it, and prints what is wrong with it. The same findings used to appear one at a time, in the middle of a run, in a different shape for each runner. A project with nothing to report prints nothing.
+
+```bash
+pnpm exec autometa run
+```
+
+```text
+Preflight: 2 undefined steps, 1 ambiguous step.
+
+Undefined steps (2)
+  features/orders.feature
+    line 10  When the customer asks for a refund
+      AM2101: no definition matches; runs on the root
+...
+
+The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.
+```
+
+The report goes to standard error, so what a run writes to standard output is unchanged. What happens next depends on the kind of finding:
+
+| Finding | What the preflight does | Exit code |
+| --- | --- | --- |
+| A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing, a feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
+| A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
+| An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
+| The same, under `--strict` | Prints it and stops. | `4` |
+| Information | Printed, and it never stops a run. | unchanged |
+
+[AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105), the things a step file should not do when it is imported (connect, spawn, listen, read env, write a file, leave a timer running), are warnings until 1.0. A file that stopped half-way is listed under **Not checked**, and the steps it may have defined are not reported as undefined. If the preflight itself fails for a reason it did not expect, it prints [AM1014](./error-codes.md#am1014) as a warning and the run goes on without it.
+
+- `--dry-run` skips the preflight, because it is itself a check.
+- `--watch` runs it once, at startup.
+- `--no-preflight` or `AUTOMETA_PREFLIGHT=0` skips it. The opt-out is for one minor release.
+- `--verbose` prints a line for a project with nothing to report, and the time taken when it prints findings.
+
+The step files are imported in the CLI process, which Vitest, Jest and Playwright runs did not do before. The measured cost, the loading contract and examples to run are in the [preflight guide](../getting-started/preflight.md). The static project manifest `autometa run` writes is unchanged; the preflight has the step definitions in hand, so a manifest that lists them costs nothing more to write, which is a choice still open.
+
 ### Exit codes
 
 `autometa run` sets its exit code from what went wrong. The full table, including codes not returned yet, is in the [error code reference](./error-codes.md#exit-codes).
@@ -841,7 +881,8 @@ The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/exam
 | `0` | The run passed. | `pnpm exec autometa run; echo $?` prints `0` |
 | `1` | Scenarios failed in the standalone runtime, or an unexpected error. | `pnpm exec autometa run --standalone` with a failing step prints `1` |
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
-| `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), standalone runtime). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run --standalone` with a step file that throws at import |
+| `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
+| `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
@@ -849,7 +890,8 @@ pnpm exec autometa run --no-such-option; echo $?       # error: unknown option '
 pnpm exec autometa run -c missing.config.ts; echo $?   # AM1001 ..., then 2
 pnpm exec autometa run -c configs/autometa.throws.config.ts; echo $?   # AM1002 error: The config file "..." threw while loading: ..., then 3
 pnpm exec autometa run -c configs/autometa.invalid.config.ts; echo $?  # the schema error (ZodError), then 1
-pnpm exec autometa run --standalone; echo $?           # AM1109 error: A step or support file failed to load: ..., then 3
+pnpm exec autometa run; echo $?                        # AM1109 error: A project file threw while Autometa was loading it ..., then 3
+pnpm exec autometa run --strict; echo $?               # an undefined step, then 4
 ```
 
 #### A config that throws, and a config that is invalid
@@ -942,6 +984,7 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `CUCUMBER_FILTER_TAGS` | Same as `AUTOMETA_TAGS`, at lower precedence. Kept for parity with v0 and other Cucumber tooling. |
 | `AUTOMETA_ENVIRONMENT` | Selects the config environment (profile). Wins over the config's own `environment(selector)` and loses to an explicit `environment` option. `-e` sets it for spawned native runners. See [Environments (profiles)](#environments-profiles). |
 | `AUTOMETA_CONFIG` | Path of the config file, relative to the working folder or absolute. Used when there is no `-c`. The CLI sets it to the absolute path of the loaded config for spawned native runners. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
+| `AUTOMETA_PREFLIGHT` | Set to `0`, `false`, `no` or `off` to skip the [preflight](#the-preflight), as `--no-preflight` does. For one minor release. |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |

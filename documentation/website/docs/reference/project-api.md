@@ -528,6 +528,52 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 | `fingerprints` | `true` | hash the config, features and step files into `rev` |
 | `strict` | `false` | unknown config keys become errors ([AM1004](./error-codes.md#am1004)) |
 | `importFile` | `jiti` | how a step file is imported. Pass your own to use a runner's loader |
+| `mode` | | `"introspect"` imports the files with the [loading contract](#introspection-mode) enforced, and collects what goes wrong as diagnostics instead of stopping at the first file that throws |
+| `detectors` | `"error"` | with `mode: "introspect"`: whether the detectors' findings ([AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105)) are errors or warnings. `autometa run`'s preflight passes `"warn"` until 1.0 |
+| `writable` | | with `mode: "introspect"`: folders a file may write to while it loads, besides the temp folder and any `node_modules/.cache` |
+
+### Introspection mode
+
+Loading a project runs user code: every event, support and step file is imported so what it registers can be read. The contract is that **importing registers things and does nothing else**. An import must not read env, open a connection or start a server, spawn a process, write a file outside the cache and temp folders, or leave a timer, listener or socket running. Calling `define*` functions, building plain values and importing other modules are all fine.
+
+`loadProject({ definitions: true, mode: "introspect" })` watches for these while it imports, one file at a time. A violation does not stop the load: it becomes a diagnostic on the model with the file (and the line, when the call is synchronous), the file is listed in `loaded.incomplete`, and the load goes on with the next file, so one pass names every problem.
+
+```ts
+import { loadProject, resolveLoadedProject } from "@autometa/project";
+
+const loaded = await loadProject({ definitions: true, mode: "introspect", detectors: "warn" });
+for (const diagnostic of resolveLoadedProject(loaded).diagnostics) {
+  console.log(diagnostic.code, diagnostic.severity, diagnostic.file, diagnostic.line);
+}
+console.log("could not read the steps of", loaded.incomplete);
+```
+
+| Code | Found | How |
+| --- | --- | --- |
+| [AM1101](./error-codes.md#am1101) | a connection, or a server listening | `net.Socket.prototype.connect` and `net.Server.prototype.listen` are replaced for the load; `fetch`, `http` and database drivers go through them. The call throws instead of acting. |
+| [AM1102](./error-codes.md#am1102) | an env read | `process.env` is a proxy for the load. A read whose innermost stack frame is a project file is recorded; a dependency's own read is not. Under `detectors: "warn"` the read goes through. |
+| [AM1103](./error-codes.md#am1103) | a process started | `spawn`, `exec`, `execFile`, `fork` and their synchronous forms are replaced. |
+| [AM1104](./error-codes.md#am1104) | a file written | the `fs` and `fs.promises` write functions are replaced; the temp folder, `node_modules/.cache` and `writable` are allowed. |
+| [AM1105](./error-codes.md#am1105) | something left running | `process.getActiveResourcesInfo()` before and after each import. |
+| [AM1108](./error-codes.md#am1108) | an Autometa API that needs a running scenario was called | `guardIntrospection(operation, hint)`, below. Always an error. |
+| [AM1109](./error-codes.md#am1109) | a file threw | the error, with the file's own frames. Always an error. |
+
+The built-ins are restored before `loadProject` returns, whatever happened, and one introspection load runs at a time per process (the patches are global). A load evicts the project's own modules from Node's require cache first, so a second load runs the files again.
+
+**This is detection, not a sandbox.** It catches the mistakes people make. It does not stop deliberate evasion, and it does not see a function captured before the patch, a native addon, or a worker thread.
+
+An API that must not run while a project is only being loaded calls the guard first:
+
+```ts
+import { guardIntrospection } from "@autometa/project/runtime";
+
+export function buildHttpFixture(baseUrl: string) {
+  guardIntrospection("Building the http fixture");   // throws AM1108 during an introspection load, else nothing
+  // ...
+}
+```
+
+The guard reads one flag on `globalThis` (`Symbol.for("autometa.introspection")`), so every copy of the package in a process agrees, and a package that cannot depend on `@autometa/project` can read the same flag.
 
 ## The manifest: `writeManifest` and `getProject`
 

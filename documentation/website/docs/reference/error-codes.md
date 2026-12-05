@@ -393,7 +393,7 @@ pnpm exec autometa run     # a feature file has a table whose rows have differen
 
 ```text
 AM1101  A project file opened a connection or started a server while Autometa was loading it (1)
-  Build clients in a fixture factory or a hook, which run for a scenario, and start servers in a hook.
+  Build clients in a hook or a step, which run for a scenario, and start servers in a hook.
     steps/db.steps.ts:3  127.0.0.1:5432
 ```
 
@@ -406,7 +406,7 @@ export const pool = new Pool({ host: "127.0.0.1" });   // connects at import
 await pool.query("select 1");
 ```
 
-**Fix.** Build the client lazily: in a hook (`BeforeAll`), a fixture factory, or the step that needs it. See [The preflight](./cli.md#the-preflight).
+**Fix.** Build the client lazily: in a hook (`BeforeFeature`) or the step that needs it. See [The preflight](./cli.md#the-preflight).
 
 ### `AM1102` {#am1102}
 
@@ -420,7 +420,7 @@ await pool.query("select 1");
 
 ```text
 AM1102  A project file read an environment variable while Autometa was loading it (1)
-  Read the variable in a fixture factory, a hook or a step, where the profile is chosen.
+  Read the variable in a hook or a step, where the profile is chosen.
     steps/auth.steps.ts:4  ADMIN_API_URL
 ```
 
@@ -431,7 +431,7 @@ AM1102  A project file read an environment variable while Autometa was loading i
 const baseUrl = process.env.ADMIN_API_URL;   // read at import
 ```
 
-**Fix.** Move the read into a fixture factory, a hook or a step: `const baseUrl = () => process.env.ADMIN_API_URL;` and call it from the step.
+**Fix.** Move the read into a hook or a step: `const baseUrl = () => process.env.ADMIN_API_URL;` and call it from the step.
 
 ### `AM1103` {#am1103}
 
@@ -457,7 +457,7 @@ import { spawn } from "node:child_process";
 spawn("node", ["server.js"]);   // starts at import
 ```
 
-**Fix.** Start it in a `BeforeAll` hook and stop it in `AfterAll`.
+**Fix.** Start it in a `BeforeFeature` hook and stop it in `AfterFeature`.
 
 ### `AM1104` {#am1104}
 
@@ -497,7 +497,7 @@ writeFileSync("reports/started.txt", new Date().toISOString());
 
 ```text
 AM1105  A project file left a timer, listener or socket running after it loaded (1)
-  Start it in a BeforeAll hook or a fixture and close it in teardown, so the loading process can exit on its own.
+  Start it in a hook (BeforeFeature, say) and close it in the matching After hook, so the loading process can exit on its own.
     steps/poll.steps.ts  Timeout
 ```
 
@@ -508,7 +508,7 @@ AM1105  A project file left a timer, listener or socket running after it loaded 
 setInterval(() => refreshToken(), 60_000);   // still running when the import settles
 ```
 
-**Fix.** Start it in `BeforeAll` and clear it in `AfterAll`, or `unref()` it.
+**Fix.** Start it in a `BeforeFeature` hook and clear it in `AfterFeature`, or `unref()` it.
 
 ### `AM1108` {#am1108}
 
@@ -522,13 +522,13 @@ setInterval(() => refreshToken(), 60_000);   // still running when the import se
 
 ```text
 AM1108  An Autometa API that needs a running scenario was called while Autometa was loading the project (1)
-  Call it from a fixture factory, a hook or a step.
+  Call it from a hook or a step.
     steps/auth.steps.ts:6  Building the http fixture
 ```
 
 **Triggered by.** A step file that calls, at its top level, an API that uses `guardIntrospection`.
 
-**Fix.** Call it from a fixture factory, a hook or a step.
+**Fix.** Call it from a hook or a step.
 
 ### `AM1109` {#am1109}
 
