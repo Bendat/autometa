@@ -26,8 +26,9 @@ describe("the bridge that asks the project", () => {
     const code = generateBridgeCode(featurePath, FEATURE, root);
     expect(code).toContain("await loadFeature({");
     expect(code).toContain("import(pathToFileURL(file).href)");
-    expect(code).toContain(JSON.stringify(featurePath));
-    expect(code).toContain(JSON.stringify(root));
+    // The module uses forward slashes on every platform.
+    expect(code).toContain(JSON.stringify(featurePath.replace(/\\/gu, "/")));
+    expect(code).toContain(JSON.stringify(root.replace(/\\/gu, "/")));
     // The legacy module carried the step patterns, the debug dump and the resolved roots.
     expect(code).not.toContain("loadStepModules");
     expect(code).not.toContain("found-steps");
