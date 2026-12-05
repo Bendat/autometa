@@ -277,7 +277,7 @@ describe("renderCoverageMarkdown", () => {
     expect(markdown).toContain("| `getOrder` | `GET /orders/{orderId}` | `200+` `404-` `500!` | 1 |");
     expect(markdown).toContain("| `cancelOrder` | `DELETE /orders/{orderId}` | not hit | 0 |");
     expect(markdown).toContain("2 runs merged");
-    expect(markdown).toContain('- **undocumented** `DELETE (the record holds no path)`, 1 exchange, from "Closing" (features/closing.feature)');
+    expect(markdown).toContain('- **undocumented** `DELETE` (no path is recorded), 1 exchange, from "Closing" (features/closing.feature), step "I wipe the day"');
     expect(markdown).toContain("- **undeclared status** `getOrder` returned 500, 1 exchange");
     expect(markdown).toContain("**Gate failed:** operations 60% < 90%. Exit code 8.");
   });

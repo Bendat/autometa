@@ -37,8 +37,10 @@ const findingLine = (finding: CoverageFinding): string => {
   const where = finding.scenarios.length > 0 ? `, from ${scenarioList(finding.scenarios)}` : "";
   switch (finding.kind) {
     case "undocumented": {
-      const what = finding.template ? `${finding.method} ${finding.template}` : `${finding.method} (the record holds no path)`;
-      return `- **undocumented** ${code(what)}, ${plural(finding.exchanges, "exchange")}${where}`;
+      // A record holds no path, so without a template the step is what says which call it was.
+      const what = finding.template ? code(`${finding.method} ${finding.template}`) : `${code(finding.method)} (no path is recorded)`;
+      const steps = finding.steps.length > 0 ? `, ${finding.steps.length === 1 ? "step" : "steps"} ${finding.steps.slice(0, SCENARIOS_LISTED).map((step) => `"${step}"`).join(", ")}` : "";
+      return `- **undocumented** ${what}, ${plural(finding.exchanges, "exchange")}${where}${steps}`;
     }
     case "undeclared-status":
       return `- **undeclared status** ${code(finding.operationId)} returned ${finding.status}, ${plural(finding.exchanges, "exchange")}${where}`;
