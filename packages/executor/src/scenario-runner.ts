@@ -58,7 +58,8 @@ import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
-type StepArgumentMatcher<World> = (text: string, world: World) => unknown[];
+/** Matches step text against one expression and converts the arguments with the registry's parameter types. */
+export type StepArgumentMatcher<World> = (text: string, world: World) => unknown[];
 
 interface ParameterRegistryCarrier {
   readonly registry?: ParameterTypeRegistry;
@@ -396,7 +397,12 @@ function getStepArgumentMatcher<World>(
   return matcher;
 }
 
-function createStepArgumentMatcher<World>(
+/**
+ * The argument conversion a run applies to a step: the expression's parameter types transform the
+ * captured text (the handler is not called). Throws when the text does not match, or when a
+ * transform throws. `autometa verify` uses it to check a feature's arguments without running anything.
+ */
+export function createStepArgumentMatcher<World>(
   expression: StepExpression,
   registry: ParameterTypeRegistry
 ): StepArgumentMatcher<World> {
