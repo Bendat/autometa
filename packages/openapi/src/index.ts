@@ -12,6 +12,8 @@ export {
   AM4411,
   AM4413,
   AM4414,
+  AM4415,
+  AM4417,
   SPEC_ERROR_EXIT_CODE,
   SpecError,
   formatDiagnostic,

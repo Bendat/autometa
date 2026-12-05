@@ -1,7 +1,15 @@
 import { relative, resolve, sep } from "node:path";
 
-import { AM4411, SpecError, formatDiagnostic, type SpecDiagnostic } from "../errors";
-import { checkGenerated, driftDiagnostics, generateOpenapi, writeGenerated, type Drift } from "../generate";
+import { AM4411, AM4417, SpecError, formatDiagnostic, type SpecDiagnostic } from "../errors";
+import {
+  checkGenerated,
+  driftDiagnostics,
+  foreignDiagnostics,
+  generateOpenapi,
+  writeGenerated,
+  type Drift,
+} from "../generate";
+import type { GeneratedFile } from "../generate/emit";
 import { loadSpec } from "../load";
 
 /** Where generated code goes, relative to the project root: one folder per spec. */
@@ -54,6 +62,33 @@ const posix = (path: string): string => path.split(sep).join("/");
 
 const count = (n: number, what: string): string[] => (n > 0 ? [`${n} ${what}`] : []);
 
+/**
+ * What a filesystem makes of a folder name: Windows and macOS compare names without regard to
+ * case, and Windows drops trailing dots. Two spec names with the same key share one folder.
+ */
+const folderKey = (name: string): string => {
+  let end = name.length;
+  while (end > 0 && name[end - 1] === ".") end -= 1;
+  return name.slice(0, end).toLowerCase();
+};
+
+const rejectSharedFolders = (names: readonly string[]): void => {
+  const seen = new Map<string, string>();
+  const findings: SpecDiagnostic[] = [];
+  for (const name of names) {
+    const key = folderKey(name);
+    const first = seen.get(key);
+    if (first === undefined) seen.set(key, name);
+    else
+      findings.push({
+        code: AM4417,
+        severity: "error",
+        message: `The specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem (${GENERATED_ROOT}/${key}). Give them names that differ by more than case.`,
+      });
+  }
+  if (findings.length > 0) throw new SpecError(findings);
+};
+
 const selectSpecs = (options: GenerateRunOptions): string[] => {
   const known = Object.keys(options.specs);
   if (known.length === 0) {
@@ -77,6 +112,7 @@ const selectSpecs = (options: GenerateRunOptions): string[] => {
       },
     ]);
   }
+  rejectSharedFolders(known);
   return wanted.length > 0 ? known.filter((name) => wanted.includes(name)) : known;
 };
 
@@ -92,20 +128,28 @@ export const runGenerateOpenapi = (options: GenerateRunOptions): GenerateRunResu
   const findings: SpecDiagnostic[] = [];
   const lines: string[] = [];
 
+  const pending: { name: string; config: RunnerSpecConfig; files: GeneratedFile[]; outDir: string; dir: string }[] = [];
   for (const name of selectSpecs(options)) {
     const config = options.specs[name] as RunnerSpecConfig;
     const spec = loadSpec(config.source, { name, cwd: root, ...(config.validate ? { validate: config.validate } : {}) });
     warnings.push(...spec.diagnostics);
     const files = generateOpenapi(spec, { root });
     const outDir = resolve(root, GENERATED_ROOT, name);
-    const dir = posix(relative(root, outDir));
+    pending.push({ name, config, files, outDir, dir: posix(relative(root, outDir)) });
+  }
 
-    if (options.check) {
+  if (options.check) {
+    for (const { name, config, files, outDir, dir } of pending) {
       const drift = checkGenerated(files, outDir);
       findings.push(...driftDiagnostics(drift, outDir));
       reports.push({ name, source: config.source, dir, written: [], unchanged: [], removed: [], drift });
       if (drift.clean) lines.push(`${name}: ${dir} is up to date`);
-    } else {
+    }
+  } else {
+    // Every folder is checked before the first write: a hand-written file in any of them stops the run with nothing written.
+    const blocked = pending.flatMap(({ files, outDir }) => foreignDiagnostics(checkGenerated(files, outDir), outDir));
+    if (blocked.length > 0) throw new SpecError(blocked, { cwd: root });
+    for (const { name, config, files, outDir, dir } of pending) {
       const result = writeGenerated(files, outDir);
       reports.push({ name, source: config.source, dir, ...result });
       const parts = [...count(result.written.length, "written"), ...count(result.unchanged.length, "unchanged"), ...count(result.removed.length, "removed")];
