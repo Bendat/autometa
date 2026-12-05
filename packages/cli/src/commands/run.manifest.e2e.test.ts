@@ -181,7 +181,7 @@ describe("autometa run hands a manifest to a native runner", () => {
       bindings?: Record<string, Record<string, { step: string | null }>>;
     };
     expect(manifest.schema).toBe("autometa.project/v1");
-    expect(`${manifest.rev}.json`).toBe(basename(files[0] as string));
+    expect(basename(files[0] as string)).toMatch(new RegExp(`^${manifest.rev}-[0-9a-f]{16}\\.json$`, "u"));
     expect(Object.values(manifest.steps).map((step) => step.expression.source)).toEqual(["the worker reads the project"]);
     expect(manifest.files.steps).toEqual(["steps/orders.steps.ts"]);
     expect(manifest.files.stepGlobs).toEqual(["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]);

@@ -8,7 +8,7 @@ sidebar_position: 5
 
 ## The manifest
 
-When `autometa run` hands the tests to Vitest, Jest or Playwright, it writes the project as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again. When the [preflight](../getting-started/preflight.md) ran, the manifest also lists every step and hook definition the preflight collected, so the workers can check what they register against it.
+When `autometa run` hands the tests to Vitest, Jest or Playwright, it writes the project as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev` and a hash of its text, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again. When the [preflight](../getting-started/preflight.md) ran, the manifest also lists every step and hook definition the preflight collected, so the workers can check what they register against it.
 
 ```text
 node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
@@ -43,6 +43,8 @@ The manifest records what **this run** resolved, not what a worker would work ou
 | The steps and hooks (`steps`, `hooks`, `definitions: true`) | what the preflight imported, when it ran; see [A definitions manifest and a static one](#a-definitions-manifest-and-a-static-one) |
 
 Its `rev` is a hash of all of that, so each profile, each tag filter and each selection gets its own file, and running the same thing twice reuses the file. Two runs in the same project never overwrite each other's manifest.
+
+The file is named `<rev>-<content hash>.json`: the `rev`, then a hash of the manifest's own text. The `rev` alone cannot tell two manifests apart, because the preflight loads without fingerprints, so a feature edited between two runs (a step added, a line moved) leaves it unchanged while the recorded bindings change. Named by the `rev` alone, the second run would replace the first's file under workers that were about to read it, and they would fail with [AM1010](../reference/error-codes.md#am1010) or [AM1018](../reference/error-codes.md#am1018). Hashing the text means that cannot happen, whatever the model comes to hold, and identical runs still write one file.
 
 ```bash
 pnpm exec autometa run -e staging --tags "@smoke" features/orders/*.feature
@@ -150,7 +152,7 @@ The folder is the one the CLI uses for its compiled modules, under `manifests/`:
 
 Inside `manifests/` each project has its own folder, named by a hash of its root (`projectCacheKey` in `@autometa/project`). The `rev` leaves the root out so that it means the same on every machine, which means two checkouts with identical files have the same `rev`; the folder is what stops them sharing a manifest (which records the absolute root) when they share a cache folder through `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`.
 
-Writing a manifest **prunes** the project's folder: only the newest ten manifests (by modification time) stay, the one just written always among them. Every profile, tag filter, selection and edit to a step file makes a new `rev`, so without this the folder would grow by a file per run. Other projects' folders, and files in the folder that are not `<rev>.json`, are never touched. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again. A manifest that a long run is still reading can be pruned by ten newer runs of the same project, which is the one reason to point `AUTOMETA_MANIFEST` at a copy outside the cache folder for a job that outlives that many runs.
+Writing a manifest **prunes** the project's folder: only the newest ten manifests (by modification time) stay, the one just written always among them. Every profile, tag filter, selection and edit to a step file makes a new `rev`, so without this the folder would grow by a file per run. Other projects' folders, and files in the folder that are not named `<rev>-<hash>.json` (or the older `<rev>.json`), are never touched. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again. A manifest that a long run is still reading can be pruned by ten newer runs of the same project, which is the one reason to point `AUTOMETA_MANIFEST` at a copy outside the cache folder for a job that outlives that many runs.
 
 ```ts title="pruning from your own code"
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";

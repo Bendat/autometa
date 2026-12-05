@@ -616,7 +616,7 @@ The guard reads one flag on `globalThis` (`Symbol.for("autometa.introspection")`
 
 ## The manifest: `writeManifest` and `getProject`
 
-The manifest is the model, written as JSON, named by its `rev`. `autometa run` writes one and gives its path to the runner through `AUTOMETA_MANIFEST`, so every worker reads the same answer instead of working it out again.
+The manifest is the model, written as JSON, named by its `rev` and a hash of its text (`<rev>-<content hash>.json`), so two manifests that differ in anything a worker reads, such as the recorded bindings, are two files even when their `rev` is the same. `autometa run` writes one and gives its path to the runner through `AUTOMETA_MANIFEST`, so every worker reads the same answer instead of working it out again.
 
 ```ts
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
@@ -627,7 +627,7 @@ console.log(path);
 // node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
 ```
 
-`writeManifest` also **prunes**: after it writes, the project's folder keeps only its newest `keep` manifests (default `MANIFESTS_KEPT`, ten, by modification time), the one just written always among them, and deletes the rest. Other projects' folders, and files that are not `<rev>.json`, are left alone; a manifest that cannot be deleted stays, and never fails the write.
+`writeManifest` also **prunes**: after it writes, the project's folder keeps only its newest `keep` manifests (default `MANIFESTS_KEPT`, ten, by modification time), the one just written always among them, and deletes the rest. Other projects' folders, and files that are not named `<rev>-<hash>.json` (or the older `<rev>.json`), are left alone; a manifest that cannot be deleted stays, and never fails the write.
 
 ```ts
 import { MANIFESTS_KEPT, writeManifest } from "@autometa/project";
