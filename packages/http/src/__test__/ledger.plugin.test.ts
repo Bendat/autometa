@@ -1,0 +1,400 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { assertValidRecord } from "@autometa/messages/testing";
+
+import { HTTP } from "../http";
+import type { HTTPRequest } from "../http-request";
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA, type HttpExchangeRecord } from "../ledger/record";
+import { ledgerPlugin, scenarioExchanges } from "../ledger/ledger";
+import type { HTTPTransport, HTTPTransportResponse } from "../transport";
+import type { HTTPAdditionalOptions, StatusCode } from "../types";
+
+/**
+ * A stand-in for the executor's attach API (`__AUTOMETA_EXECUTOR_ATTACH_API__`), the seam the ledger
+ * reads: a context per running step, and an `attach` that records what it is given. The real
+ * executor is covered by its own test and by the end-to-end run in `examples/cli-tags-dry-run`.
+ */
+interface FakeContext {
+  readonly pickle?: { id: string; name: string };
+  readonly step?: { id: string; keyword: string; text: string };
+  readonly hook?: unknown;
+}
+interface Attached {
+  readonly mediaType: string;
+  readonly body: string;
+  readonly context: FakeContext;
+}
+
+const API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+const storage = new AsyncLocalStorage<{ context: FakeContext; closed: boolean }>();
+let attached: Attached[] = [];
+
+function installFakeRunner() {
+  (globalThis as Record<string, unknown>)[API_KEY] = {
+    tryGetAttachmentContext: () => {
+      const active = storage.getStore();
+      return active && !active.closed ? active.context : undefined;
+    },
+    attach: async (body: string, mediaType: string) => {
+      const active = storage.getStore();
+      if (active && !active.closed) {
+        attached.push({ mediaType, body, context: active.context });
+      }
+    },
+  };
+}
+
+function uninstallFakeRunner() {
+  delete (globalThis as Record<string, unknown>)[API_KEY];
+}
+
+/** Runs `run` as the step `text` of `pickle`, the way the executor wraps a step handler. */
+async function inStep<T>(
+  pickle: { id: string; name: string },
+  step: { id: string; keyword: string; text: string },
+  run: () => Promise<T>
+): Promise<T> {
+  const active = { context: { pickle, step } as FakeContext, closed: false };
+  try {
+    return await storage.run(active, run);
+  } finally {
+    active.closed = true;
+  }
+}
+
+// A new object for each test, as the executor makes one per scenario run: the ledger keys on it.
+let PICKLE = { id: "pickle-1", name: "Order a coffee" };
+const STEP = { id: "step-1", keyword: "When ", text: "I order an espresso" };
+
+type Reply = { status: number; data?: unknown } | Error;
+
+function transportOf(replies: Reply[], seen: HTTPRequest<unknown>[] = []): HTTPTransport {
+  let call = 0;
+  return {
+    async send<TRequest, TResponse>(
+      request: HTTPRequest<TRequest>,
+      _options: HTTPAdditionalOptions<Record<string, unknown>>
+    ): Promise<HTTPTransportResponse<TResponse>> {
+      seen.push(request as HTTPRequest<unknown>);
+      const reply = replies[Math.min(call, replies.length - 1)];
+      call += 1;
+      if (reply instanceof Error) {
+        throw reply;
+      }
+      return {
+        status: (reply?.status ?? 200) as StatusCode,
+        statusText: "",
+        headers: { "content-type": "application/json" },
+        data: (reply?.data ?? { ok: true }) as unknown as TResponse,
+      };
+    },
+  };
+}
+
+function clientOf(replies: Reply[]) {
+  return HTTP.create({ transport: transportOf(replies), plugins: [ledgerPlugin()] }).url("https://api.example.test");
+}
+
+function recordsAttached(): HttpExchangeRecord[] {
+  return attached
+    .filter((entry) => entry.mediaType === HTTP_EXCHANGE_MEDIA_TYPE)
+    .map((entry) => JSON.parse(entry.body) as HttpExchangeRecord);
+}
+
+beforeEach(() => {
+  PICKLE = { id: "pickle-1", name: "Order a coffee" };
+  attached = [];
+  installFakeRunner();
+});
+afterEach(uninstallFakeRunner);
+
+describe("the ledger plugin, in a run", () => {
+  it("attaches one record to the running step, with the step and scenario it was made in", async () => {
+    const http = clientOf([{ status: 201 }]);
+
+    await inStep(PICKLE, STEP, () => http.route("v1", "orders").param("dryRun", "true").post({}));
+
+    expect(attached).toHaveLength(1);
+    expect(attached[0]?.mediaType).toBe("application/vnd.autometa.http-exchange+json");
+    const record = recordsAttached()[0] as HttpExchangeRecord;
+    assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+    expect(record).toEqual({
+      v: 1,
+      method: "POST",
+      match: "undocumented",
+      status: 201,
+      durationMs: expect.any(Number),
+      attempts: 1,
+      params: { query: ["dryRun"], header: [] },
+      step: { id: "step-1", keyword: "When", text: "I order an espresso" },
+      scenario: "pickle-1",
+    });
+  });
+
+  it("lists header and query parameter names, lower-cased and sorted, and never their values", async () => {
+    const http = clientOf([{ status: 200, data: { secretReply: "reply-value-4411" } }])
+      .header("Authorization", "Bearer token-value-9921")
+      .header("X-Api-Key", "key-value-7731");
+
+    await inStep(PICKLE, STEP, () =>
+      http
+        .route("orders")
+        .param("customer", "customer-value-5521")
+        .param("expand", ["items", "payments"])
+        .header("X-Trace", "trace-value-3301")
+        .post({ cardNumber: "body-value-8841" })
+    );
+
+    const [record] = recordsAttached();
+    expect(record?.params).toEqual({
+      query: ["customer", "expand"],
+      header: ["authorization", "x-api-key", "x-trace"],
+    });
+    const text = attached[0]?.body ?? "";
+    for (const value of ["token-value", "key-value", "trace-value", "customer-value", "items", "body-value", "reply-value"]) {
+      expect(text).not.toContain(value);
+    }
+  });
+
+  it("records the path template when the request has one", async () => {
+    // The client does not set `template` yet (path templates are design HC3); a plugin that runs
+    // before the ledger can.
+    const http = HTTP.create({
+      transport: transportOf([{ status: 200 }]),
+      plugins: [{ onRequest: ({ request }) => void (request.template = "/v1/orders/{id}") }, ledgerPlugin()],
+    }).url("https://api.example.test");
+
+    await inStep(PICKLE, STEP, () => http.route("v1", "orders", 42).get());
+
+    expect(recordsAttached()[0]?.template).toBe("/v1/orders/{id}");
+  });
+
+  it("counts retries as attempts of one record", async () => {
+    // A dropped connection, then a 503 (which throws once throwOnServerError is on), then success.
+    const http = clientOf([new Error("connection reset"), { status: 503 }, { status: 200 }])
+      .throwOnServerError(true)
+      .retry({ attempts: 2, delay: () => 0 });
+
+    await inStep(PICKLE, STEP, () => http.route("orders").get());
+
+    const records = recordsAttached();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ attempts: 3, status: 200 });
+    expect(records[0]?.error).toBeUndefined();
+  });
+
+  it("records the status of a call that failed with a response, once, after the retries are spent", async () => {
+    const http = clientOf([{ status: 503 }]).throwOnServerError(true).retry({ attempts: 1, delay: () => 0 });
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow(/503/u);
+
+    const records = recordsAttached();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ attempts: 2, status: 503 });
+    expect(records[0]?.error).toBeUndefined();
+    assertValidRecord(HTTP_EXCHANGE_SCHEMA, records[0]);
+  });
+
+  it("records a call that never got a response with the error's class and no status or message", async () => {
+    const http = clientOf([new Error("connect ECONNREFUSED 10.0.0.12:443")]);
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow();
+
+    const [record] = recordsAttached();
+    expect(record).toMatchObject({ method: "GET", attempts: 1, error: { type: "HTTPTransportError" } });
+    expect(record?.status).toBeUndefined();
+    expect(attached[0]?.body).not.toContain("ECONNREFUSED");
+    expect(attached[0]?.body).not.toContain("10.0.0.12");
+    assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+  });
+
+  it("records a response that failed schema validation with its status", async () => {
+    const http = clientOf([{ status: 200, data: { id: "not-a-number" } }]);
+    const schema = { parse: (data: unknown) => { throw new Error(`bad ${JSON.stringify(data)}`); } };
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").schema(schema, 200).get())).rejects.toThrow();
+
+    expect(recordsAttached()).toEqual([expect.objectContaining({ status: 200, attempts: 1 })]);
+  });
+
+  it("makes two records for two calls, also when they run at the same time", async () => {
+    const http = clientOf([{ status: 200 }]);
+
+    await inStep(PICKLE, STEP, async () => {
+      await Promise.all([http.route("a").get(), http.route("b").post({}), http.route("c").delete()]);
+    });
+
+    expect(recordsAttached().map((record) => record.method).sort()).toEqual(["DELETE", "GET", "POST"]);
+  });
+
+  it("applies to every client derived from the one that has it", async () => {
+    const base = clientOf([{ status: 200 }]);
+    const derived = base.route("v1").header("X-Tenant", "t1");
+
+    await inStep(PICKLE, STEP, () => derived.get());
+
+    expect(recordsAttached()[0]?.params.header).toEqual(["x-tenant"]);
+  });
+
+  it("attaches to the hook that is running when there is no step", async () => {
+    const http = clientOf([{ status: 204 }]);
+    const active = { context: { pickle: PICKLE, hook: { id: "hook-1" } } as FakeContext, closed: false };
+
+    await storage.run(active, () => http.route("seed").post({}));
+
+    const [record] = recordsAttached();
+    expect(record).toMatchObject({ method: "POST", status: 204, scenario: "pickle-1" });
+    expect(record?.step).toBeUndefined();
+    assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+  });
+
+  it("records nothing for a call that finishes after its step has ended", async () => {
+    const http = clientOf([{ status: 200 }]);
+    let pending: Promise<unknown> | undefined;
+
+    await inStep(PICKLE, STEP, async () => {
+      // Not awaited: the step is over before the response arrives.
+      pending = (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return http.route("slow").get();
+      })();
+    });
+    await pending;
+
+    expect(attached).toEqual([]);
+  });
+
+  it("does not lose the record when a later plugin throws after the response", async () => {
+    const http = HTTP.create({
+      transport: transportOf([{ status: 200 }]),
+      plugins: [
+        ledgerPlugin(),
+        {
+          onResponse() {
+            throw new Error("a later plugin failed");
+          },
+        },
+      ],
+    }).url("https://api.example.test");
+
+    await expect(inStep(PICKLE, STEP, () => http.route("orders").get())).rejects.toThrow("a later plugin failed");
+
+    expect(recordsAttached()).toHaveLength(1);
+    expect(recordsAttached()[0]).toMatchObject({ status: 200 });
+  });
+});
+
+describe("the exchange info a plugin receives", () => {
+  it("is the same key with a rising attempt number across the retries of one call, and a new key for the next call", async () => {
+    const seen: { phase: string; key: object | undefined; attempt: number | undefined }[] = [];
+    const watcher = {
+      onRequest: ({ exchange }: { exchange?: { key: object; attempt: number } }) =>
+        void seen.push({ phase: "request", key: exchange?.key, attempt: exchange?.attempt }),
+      onResponse: ({ exchange }: { exchange?: { key: object; attempt: number } }) =>
+        void seen.push({ phase: "response", key: exchange?.key, attempt: exchange?.attempt }),
+    };
+    const http = HTTP.create({
+      transport: transportOf([new Error("reset"), { status: 200 }]),
+      plugins: [watcher],
+    })
+      .url("https://api.example.test")
+      .retry({ attempts: 1, delay: () => 0 });
+
+    await http.get();
+    await http.get();
+
+    expect(seen.map((entry) => `${entry.phase}:${entry.attempt}`)).toEqual([
+      "request:1",
+      "request:2",
+      "response:2",
+      "request:1",
+      "response:1",
+    ]);
+    expect(seen[0]?.key).toBeDefined();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+    expect(seen[2]?.key).toBe(seen[0]?.key);
+    expect(seen[3]?.key).not.toBe(seen[0]?.key);
+  });
+});
+
+describe("scenarioExchanges", () => {
+  it("returns the records of the scenario so far, across its steps, oldest first", async () => {
+    const http = clientOf([{ status: 200 }]);
+    const seen: string[][] = [];
+
+    await inStep(PICKLE, STEP, () => http.route("a").get());
+    await inStep(PICKLE, { id: "step-2", keyword: "Then ", text: "I look again" }, async () => {
+      await http.route("b").post({});
+      seen.push(scenarioExchanges().map((record) => `${record.method} ${record.step?.id}`));
+    });
+
+    expect(seen).toEqual([["GET step-1", "POST step-2"]]);
+  });
+
+  it("keeps scenarios apart", async () => {
+    const http = clientOf([{ status: 200 }]);
+    const other = { id: "pickle-2", name: "Order a tea" };
+
+    await inStep(PICKLE, STEP, () => http.route("a").get());
+    const inOther = await inStep(other, STEP, async () => {
+      await http.route("b").delete();
+      return scenarioExchanges();
+    });
+
+    expect(inOther.map((record) => record.method)).toEqual(["DELETE"]);
+  });
+
+  it("is empty outside a run, and returns a copy", async () => {
+    const http = clientOf([{ status: 200 }]);
+    expect(scenarioExchanges()).toEqual([]);
+
+    await inStep(PICKLE, STEP, async () => {
+      await http.route("a").get();
+      const first = scenarioExchanges() as HttpExchangeRecord[];
+      first.length = 0;
+      expect(scenarioExchanges()).toHaveLength(1);
+    });
+  });
+});
+
+describe("the ledger plugin, outside a run", () => {
+  it("does nothing: the client works as before and no seam is touched", async () => {
+    uninstallFakeRunner();
+    const seen: HTTPRequest<unknown>[] = [];
+    const http = HTTP.create({ transport: transportOf([{ status: 200, data: { ok: true } }], seen), plugins: [ledgerPlugin()] })
+      .url("https://api.example.test");
+
+    const response = await http.route("orders").get<{ ok: boolean }>();
+
+    expect(response.status).toBe(200);
+    expect(response.data).toEqual({ ok: true });
+    expect(seen).toHaveLength(1);
+    expect(scenarioExchanges()).toEqual([]);
+    expect(attached).toEqual([]);
+  });
+
+  it("does nothing when a runner is loaded but no step is running", async () => {
+    const http = clientOf([{ status: 200 }]);
+
+    await http.route("orders").get();
+
+    expect(attached).toEqual([]);
+  });
+
+  it("does nothing in a hook that has no scenario", async () => {
+    const http = clientOf([{ status: 200 }]);
+    const active = { context: { hook: { id: "feature-hook" } } as FakeContext, closed: false };
+
+    await storage.run(active, () => http.route("orders").get());
+
+    expect(attached).toEqual([]);
+  });
+
+  it("lets a failing call fail exactly as it would without the ledger", async () => {
+    const http = clientOf([new Error("boom")]);
+
+    await expect(http.route("orders").get()).rejects.toMatchObject({ name: "HTTPTransportError" });
+  });
+});

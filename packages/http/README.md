@@ -33,6 +33,7 @@ console.log(response.body);   // Parsed JSON payload
 - Configurable retry policies (max attempts, delays, custom retry predicate)
 - Scoped timeouts via `sharedTimeout()` / `timeout()` with automatic aborts
 - Plugin system with logging hooks (see `createHttpLogger`)
+- An exchange ledger, `ledgerPlugin()`: inside an Autometa run, each call is recorded (method, status, attempts, parameter and header names, never values) as an attachment on the running step, and `scenarioExchanges()` reads them back. It does nothing outside a run. See the [HTTP client reference](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
 - Streaming responses via `stream()`/`asStream()` without JSON parsing
 
 ## Error Handling

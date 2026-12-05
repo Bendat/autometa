@@ -221,9 +221,9 @@ Autometa's own records are attachments with these media types. Each record is JS
 | `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
-| `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Reserved (the record is defined; the ledger that writes it follows) |
+| `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](./http-client.md#the-exchange-ledger)) |
 
-"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes these yet; code that wants to can use the helpers:
+"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes the reserved ones yet; code that wants to can use the helpers:
 
 ```ts title="src/steps/orders.steps.ts"
 import { attach } from "@autometa/executor";
