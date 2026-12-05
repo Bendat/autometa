@@ -121,7 +121,7 @@ describe("the ledger plugin, in a run", () => {
     const record = recordsAttached()[0] as HttpExchangeRecord;
     assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
     expect(record).toEqual({
-      v: 1,
+      version: 1,
       method: "POST",
       match: "undocumented",
       status: 201,
@@ -129,7 +129,6 @@ describe("the ledger plugin, in a run", () => {
       attempts: 1,
       params: { query: ["dryRun"], header: [] },
       step: { id: "step-1", keyword: "When", text: "I order an espresso" },
-      scenario: "pickle-1",
       fields: ["ok:boolean"],
     });
   });
@@ -343,7 +342,7 @@ describe("the ledger plugin, in a run", () => {
     await storage.run(active, () => http.route("seed").post({}));
 
     const [record] = recordsAttached();
-    expect(record).toMatchObject({ method: "POST", status: 204, scenario: "pickle-1" });
+    expect(record).toMatchObject({ method: "POST", status: 204 });
     expect(record?.step).toBeUndefined();
     assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
   });

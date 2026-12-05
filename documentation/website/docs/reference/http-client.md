@@ -482,7 +482,7 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 
 ```json
 {
-  "v": 1,
+  "version": 1,
   "method": "GET",
   "match": "undocumented",
   "status": 200,
@@ -494,7 +494,6 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
     "keyword": "When",
     "text": "I ask the menu service for the espresso price"
   },
-  "scenario": "pickle-a-price-lookup-is-recorded-on-the-step-that-made-it-788f9537b0f3c2a8",
   "fields": ["item:string", "price:number"]
 }
 ```
@@ -503,7 +502,7 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 
 | Field | Meaning |
 | --- | --- |
-| `v` | The record version, `1`. A reader ignores fields it does not know; later releases add the OpenAPI fields (spec, operation, conformance) without changing `v`. |
+| `version` | The record version, `1`, as in every Autometa record. A reader ignores fields it does not know; later releases add the OpenAPI fields (spec, operation, conformance) without changing `version`. |
 | `method` | `GET`, `POST`, and so on, in upper case. |
 | `template` | The path template, such as `/v1/orders/{id}`, when the request has one. The client does not set it yet, so it is absent unless a plugin or an `onSend` hook sets `request.template`. |
 | `match` | `undocumented`: no OpenAPI spec is attached to the client yet. |
@@ -512,7 +511,6 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `attempts` | How many requests the call sent. A retry is another attempt of the same record, never a second record. |
 | `params` | The **names** of the query parameters and headers the request carried when it was sent (after `onSend` hooks, with the per-call `headers` option merged in), sorted; header names are lower case. A header a transport adds on its own, such as `content-type` for a JSON body, is not listed. |
 | `step` | The step's `id`, `keyword` (`When`, `And`, without trailing space) and `text`. Absent in a hook. |
-| `scenario` | The scenario run's id (the executor's pickle id). To find the scenario in the stream, follow the attachment's `testStepId`, not this field. |
 | `fields` | The field shape of a JSON response body, as it arrived (see below). Absent when the body is not JSON. |
 | `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
@@ -539,13 +537,15 @@ becomes
 - Caps: 8 levels deep and 200 paths (the first 200 found). When a cap cuts something, `fieldsTruncated` says how many values were left out.
 - Only a parsed JSON object or array is described. Plain text, an empty body, a stream and a binary body have no `fields`. The request body is not described yet.
 
+**Finding the scenario.** A record names no scenario. The attachment that carries it already links to its test step, test case and pickle: follow `testStepId` to the `testCase`, and the `testCaseStarted` (`testCaseStartedId`) to its `pickleId`, as in [reading the stream](./messages.md). That is the join to use, because the executor's own scenario id is not the `pickle.id` of the stream.
+
 **What a record never holds.** No header value, query value, request body, response body value or URL: a record says which headers and parameters were sent, never what they carried, and an error message (which can contain a host name or a credential) is replaced by the error's class. That makes the record safe to keep, merge and upload without redaction. Bodies and headers will appear only in failure output and capture attachments, after redaction.
 
-**Retries are one record.** With `http.retry({ attempts: 2 })`, a call that fails twice and then succeeds is one record with `attempts: 3` and the final `status`:
+**Retries are one record.** With `http.retry({ attempts: 1 })`, a call that fails once and then succeeds is one record with `attempts: 2` and the final `status`:
 
 ```json
 {
-  "v": 1,
+  "version": 1,
   "method": "GET",
   "match": "undocumented",
   "status": 200,
@@ -557,7 +557,6 @@ becomes
     "keyword": "When",
     "text": "I ask the menu service for the espresso price, retrying once"
   },
-  "scenario": "pickle-a-lookup-that-needed-a-retry-is-one-record-with-two-attempts-e31596348fdbcd35",
   "fields": ["item:string", "price:number"]
 }
 ```

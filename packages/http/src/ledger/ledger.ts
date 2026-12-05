@@ -93,7 +93,7 @@ export function ledgerPlugin(): HTTPPlugin {
         return;
       }
       const record: HttpExchangeRecord = {
-        v: 1,
+        version: 1,
         method: (request.method ?? "GET").toUpperCase(),
         ...(request.template !== undefined ? { template: request.template } : {}),
         match: "undocumented",
@@ -108,7 +108,6 @@ export function ledgerPlugin(): HTTPPlugin {
         ...(context.step
           ? { step: { id: context.step.id, keyword: context.step.keyword.trim(), text: context.step.text } }
           : {}),
-        scenario: context.pickle.id,
         ...(!response && error !== undefined ? { error: { type: errorTypeOf(error) } } : {}),
         ...(shape
           ? { fields: shape.fields, ...(shape.truncated > 0 ? { fieldsTruncated: shape.truncated } : {}) }

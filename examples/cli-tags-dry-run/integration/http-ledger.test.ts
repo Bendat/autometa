@@ -65,7 +65,7 @@ describe("the HTTP exchange ledger (standalone run, --format messages)", () => {
 
     const [single] = found;
     expect(single?.record).toEqual({
-      v: 1,
+      version: 1,
       method: "GET",
       match: "undocumented",
       status: 200,
@@ -77,7 +77,6 @@ describe("the HTTP exchange ledger (standalone run, --format messages)", () => {
         keyword: "When",
         text: "I ask the menu service for the espresso price",
       },
-      scenario: expect.any(String),
       // The shape of the service's answer, `{ item, price }`: names and types, no value.
       fields: ["item:string", "price:number"],
     });
