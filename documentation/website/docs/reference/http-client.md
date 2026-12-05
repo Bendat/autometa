@@ -504,12 +504,12 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | --- | --- |
 | `v` | The record version, `1`. A reader ignores fields it does not know; later releases add the OpenAPI fields (spec, operation, conformance) without changing `v`. |
 | `method` | `GET`, `POST`, and so on, in upper case. |
-| `template` | The path template, such as `/v1/orders/{id}`, when the request has one. The client does not set it yet, so it is absent unless a plugin that runs before the ledger sets `request.template`. |
+| `template` | The path template, such as `/v1/orders/{id}`, when the request has one. The client does not set it yet, so it is absent unless a plugin or an `onSend` hook sets `request.template`. |
 | `match` | `undocumented`: no OpenAPI spec is attached to the client yet. |
 | `status` | The final response's status. Absent when the call ended without a response (a refused connection, a timeout). |
 | `durationMs` | From the first attempt's start to the final outcome, so retry waits are included. |
 | `attempts` | How many requests the call sent. A retry is another attempt of the same record, never a second record. |
-| `params` | The **names** of the query parameters and headers the request carried, sorted; header names are lower case. |
+| `params` | The **names** of the query parameters and headers the request carried when it was sent (after `onSend` hooks), sorted; header names are lower case. |
 | `step` | The step's `id`, `keyword` (`When`, `And`, without trailing space) and `text`. Absent in a hook. |
 | `scenario` | The scenario run's id (the executor's pickle id). To find the scenario in the stream, follow the attachment's `testStepId`, not this field. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
@@ -563,7 +563,7 @@ for (const { record } of recordsOf(envelopes, HTTP_EXCHANGE_MEDIA_TYPE)) {
 }
 ```
 
-**Writing your own plugin that spans retries.** `onRequest`, `onResponse` and `onError` fire for every attempt, so they cannot say when a call is over: a response can still be followed by a retry (a later plugin throws and `retryOn` allows it). Plugin callbacks therefore receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number, and a plugin can add `onSettled`, which fires once when the call is over, with the response (also when the call failed after a response arrived: a 5xx with `throwOnServerError`, a body that failed schema validation, an `onReceive` hook that threw) or the error. The ledger records in `onSettled`:
+**Writing your own plugin that spans retries.** `onRequest`, `onResponse` and `onError` fire for every attempt, so they cannot say when a call is over: a response can still be followed by a retry (a later plugin throws and `retryOn` allows it). Plugin callbacks therefore receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number, and a plugin can add `onSettled`, which fires once when the call is over, with the response (also when the call failed after a response arrived: a 5xx with `throwOnServerError`, a body that failed schema validation, an `onReceive` hook that threw) or the error. It also fires when a retry cannot start (the caller cancelled during the backoff, a header factory failed), with the attempts actually sent. The ledger records in `onSettled`:
 
 ```ts
 const timings = new WeakMap<object, number>();

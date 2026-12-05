@@ -755,11 +755,33 @@ export class HTTP {
     const maxRetries = retryPolicy?.attempts ?? 0;
     // One key for the whole call, so a plugin can tell the attempts of one call from two calls.
     const exchangeKey = {};
+    // The attempt that just failed and will be followed by another, so that a call which cannot
+    // start its retry (cancelled during the backoff, a header factory that fails) still settles.
+    let previous:
+      | { request: HTTPRequest<unknown>; options: HTTPAdditionalOptions<unknown>; response?: HTTPResponse<unknown> }
+      | undefined;
 
     for (let retriesUsed = 0; ; ) {
       const exchange = { key: exchangeKey, attempt: retriesUsed + 1 };
+      const abandon = async (error: unknown) => {
+        if (previous) {
+          await this.runSettledPlugins({
+            request: previous.request,
+            options: previous.options,
+            // Requests actually sent: the retry that could not start is not one of them.
+            exchange: { key: exchangeKey, attempt: retriesUsed },
+            error,
+            ...(previous.response ? { response: previous.response } : {}),
+          });
+        }
+      };
       const attemptBuilder = baseBuilder.clone();
-      await attemptBuilder.resolveDynamicHeaders();
+      try {
+        await attemptBuilder.resolveDynamicHeaders();
+      } catch (error) {
+        await abandon(error);
+        throw error;
+      }
       const request = attemptBuilder.build();
       request.method = method;
 
@@ -803,7 +825,9 @@ export class HTTP {
       const activeSignal = attemptOptions.signal;
       if (activeSignal?.aborted) {
         const reason = (activeSignal.reason as unknown) ?? createAbortError();
-        throw new HTTPTransportError(request, reason);
+        const aborted = new HTTPTransportError(request, reason);
+        await abandon(aborted);
+        throw aborted;
       }
 
       const requestContext: HTTPRequestContext = {
@@ -891,6 +915,7 @@ export class HTTP {
         }
 
         retriesUsed += 1;
+        previous = { request, options: attemptOptions, ...(response ? { response } : {}) };
         await this.delayRetry(retryAttempt, policy);
         continue;
       } finally {
