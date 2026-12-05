@@ -163,3 +163,15 @@ export const runGenerateOpenapi = async (options: GenerateRunOptions): Promise<G
 /** The findings and warnings of a run as the lines the command prints on stderr. */
 export const formatRunDiagnostics = (result: GenerateRunResult, root: string): string[] =>
   [...result.warnings, ...result.findings].map((entry) => formatDiagnostic(entry, { cwd: resolve(root) }));
+
+export {
+  GATE_EXIT_CODE,
+  HTTP_EXCHANGE_MEDIA_TYPE,
+  formatCoverageDiagnostics,
+  parseGate,
+  readExchanges,
+  runCoverageOpenapi,
+  type CoverageRunOptions,
+  type CoverageRunResult,
+  type CoverageSpecResult,
+} from "./coverage";

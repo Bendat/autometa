@@ -14,6 +14,8 @@ export {
   AM4414,
   AM4415,
   AM4417,
+  AM4418,
+  AM4419,
   SPEC_ERROR_EXIT_CODE,
   SpecError,
   formatDiagnostic,
@@ -24,6 +26,7 @@ export {
 } from "./errors";
 export type { JsonObject, JsonSchema, JsonValue, OpenApiDocument } from "./json";
 export { loadSpec, type LoadSpecOptions } from "./load";
+export * from "./spec-coverage";
 export { createMatcher, type SpecMatch } from "./match";
 export { deriveOperationId } from "./model";
 export type {
