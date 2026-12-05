@@ -717,6 +717,20 @@ const trackResources = (root: string): ResourceTracker => {
   } catch {
     hook = undefined;
   }
+  /**
+   * The process's own stdin, stdout and stderr are the host's, whoever made them: Node creates a piped
+   * stdout lazily, under the stack of the first `console.log`, so a project file that logs while it is
+   * imported would otherwise have its stdout reported as a leak and closed. A stream handle reports the
+   * descriptor it wraps (`fd`), which is read without touching `process.stdin`, whose getter opens it.
+   */
+  const isStdio = (resource: object): boolean => {
+    try {
+      const fd = (resource as { fd?: unknown }).fd;
+      return fd === 0 || fd === 1 || fd === 2;
+    } catch {
+      return false;
+    }
+  };
   const hasRef = (resource: object): boolean => {
     try {
       const probe = (resource as { hasRef?: () => boolean }).hasRef;
@@ -732,7 +746,7 @@ const trackResources = (root: string): ResourceTracker => {
       }
       const types: string[] = [];
       for (const { type, resource } of created.values()) {
-        if (hasRef(resource) && !types.includes(type)) {
+        if (!isStdio(resource) && hasRef(resource) && !types.includes(type)) {
           types.push(type);
         }
       }
@@ -740,7 +754,7 @@ const trackResources = (root: string): ResourceTracker => {
     },
     dispose: () => {
       for (const { type, resource } of created.values()) {
-        if (!hasRef(resource)) {
+        if (isStdio(resource) || !hasRef(resource)) {
           continue;
         }
         try {

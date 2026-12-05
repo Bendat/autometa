@@ -1,9 +1,10 @@
-import childProcess from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -396,6 +397,33 @@ describe("introspection mode: what a load leaves behind", () => {
       (globalThis as { __autometaWatcher?: { close(): void } }).__autometaWatcher?.close();
     }
   });
+
+  it("never closes the process's own stdout, even when a project file makes it, and still clears a leaked timer", () => {
+    // A piped stdout is created lazily by the first console.log, so it is created under the project file's
+    // stack. That runs in a child process whose stdout is a pipe, because this worker's is already open.
+    const files = project({
+      "steps/logs.cjs": "console.log('import log');",
+      "steps/leaks.cjs": "globalThis.__autometaLeak = setTimeout(() => {}, 100000);",
+    });
+    const script = join(root, "child.cjs");
+    writeFileSync(
+      script,
+      [
+        `const jiti = require(${JSON.stringify(createRequire(import.meta.url).resolve("jiti"))})(__filename, { interopDefault: true });`,
+        `const { importIntrospected } = jiti(${JSON.stringify(fileURLToPath(new URL("../introspect.ts", import.meta.url)))});`,
+        `importIntrospected(${JSON.stringify(files)}, (file) => require(file), { root: ${JSON.stringify(root)}, detectors: "warn" }).then((result) => {`,
+        "  console.log('after the preflight');",
+        "  process.stderr.write(JSON.stringify(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])) + '\\n');",
+        "});",
+      ].join("\n"),
+      "utf8"
+    );
+    const out = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 60_000 });
+    expect(out.status).toBe(0);
+    // Output after the import survives, and only the timer is a finding: stdout is not a leak.
+    expect(out.stdout).toBe("import log\nafter the preflight\n");
+    expect(JSON.parse(out.stderr.trim().split("\n").at(-1) as string)).toEqual([["AM1105", files[1]]]);
+  }, 90_000);
 
   it("leaves an unref'd timer alone", async () => {
     const files = project({ "steps/quiet.cjs": "globalThis.__autometaQuiet = setTimeout(() => {}, 100000); globalThis.__autometaQuiet.unref();" });
