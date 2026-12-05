@@ -1065,59 +1065,59 @@ class HTTPTransformClient<TResponse, TResult> {
     this.transform = transform;
   }
 
-  async fetchWith(method: HTTPMethod | Lowercase<HTTPMethod>, options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.fetchWith<TResponse>(method, options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  fetchWith(method: HTTPMethod | Lowercase<HTTPMethod>, options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.fetchWith<TResponse>(method, options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async get(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.get<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  get(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.get<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async post(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.post<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  post(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.post<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async put(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.put<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  put(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.put<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async patch(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.patch<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  patch(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.patch<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async delete(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.delete<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  delete(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.delete<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async head(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.head<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  head(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.head<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async options(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.options<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  options(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.options<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async trace(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.trace<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  trace(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.trace<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async connect(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.connect<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  connect(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.connect<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 
-  async stream(options?: HTTPAdditionalOptions<unknown>) {
-    const response = await this.base.stream<TResponse>(options);
-    return this.transform(response as HTTPResponse<TResponse>);
+  stream(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.stream<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
   }
 }
 

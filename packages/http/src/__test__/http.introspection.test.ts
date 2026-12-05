@@ -32,6 +32,18 @@ describe("HTTP during introspection", () => {
     expect(onGuard).toHaveBeenCalledWith("Sending an HTTP GET request", expect.any(String), expect.objectContaining({ code: "AM1108" }));
   });
 
+  it("refuses a transformed request from the call too, not as a rejected promise", () => {
+    globals[KEY] = { onGuard: vi.fn() };
+    const { transport: fake, send } = transport();
+    const client = HTTP.create({ transport: fake }).url("https://example.com").transform((response) => response.data);
+
+    for (const method of ["get", "post", "put", "patch", "delete", "head", "options", "trace", "connect", "stream"] as const) {
+      expect(() => client[method](), method).toThrow(expect.objectContaining({ code: "AM1108" }));
+    }
+    expect(() => client.fetchWith("get")).toThrow(expect.objectContaining({ code: "AM1108" }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("sends as usual when nothing is introspecting", async () => {
     const { transport: fake, send } = transport();
 
