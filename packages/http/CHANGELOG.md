@@ -1,5 +1,37 @@
 # @autometa/http
 
+## 2.0.0-rc.7
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 98dde261: `HTTP.poll` now runs on the retry core it shares with `ensure.eventually` (`pollUntil` from `@autometa/assertions`). Its options, errors and timing are unchanged, and `timeout` and `interval` also accept strings such as `'500ms'`, `'30s'` and `'2m'` (type `Duration`).
+- 7a3849cc: feat(cli): `autometa steps` imports step files in introspection mode, and review fixes
+
+  - `autometa steps` loads the project in introspection mode, as the `run` preflight does: importing a step file cannot connect, spawn, listen or write outside the temp and cache folders. What a file did is a warning (AM1101 to AM1105) in the report, printed as in the preflight; `--strict` exits 4 on them. A file stopped half-way is listed under "Not checked" (JSON: `unchecked`), and the undefined steps it may define are left out. A file that throws, or calls a guarded API (AM1108), exits 3 and the message names the file and what it threw.
+  - `@autometa/http` refuses to send a request while a project is being imported (AM1108), the first caller of `guardIntrospection`'s contract.
+  - A step file that fails on a module only the runner resolves (a Vite alias, a runner-mapped path) gets an AM1109 detail saying that Autometa imports step files with jiti, not through the runner.
+  - A feature glob that matches no file now selects nothing instead of the whole project (`autometa steps`, the preflight and the manifest).
+  - Warnings in the `steps` text report show the definition's file and line (AM2106 and the other plan warnings).
+  - The loader (`importIntrospected`) now collects unhandled rejections raised while a file is imported, and in the tick after, as that file's findings (AM1108 for a guard refusal, else AM1109) instead of letting Node end the process, then restores the previous listeners. An unawaited `http.poll()` or any async function that calls the guard is covered.
+
+### Patch Changes
+
+- Updated dependencies [98dde261]
+- Updated dependencies [d30c3f7f]
+- Updated dependencies [6a931e73]
+- Updated dependencies [18421bca]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [4fe044d3]
+- Updated dependencies [d56664af]
+- Updated dependencies [606deadc]
+  - @autometa/assertions@1.0.0-rc.7
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/status-codes@1.0.0-rc.2
+
 ## 2.0.0-rc.6
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@autometa/messages",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "description": "Turns Autometa's typed test events into Cucumber Messages, the canonical record of a run, and writes them as NDJSON.",
   "repository": {
     "type": "git",

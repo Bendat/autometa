@@ -1,5 +1,118 @@
 # @autometa/core
 
+## 1.0.0-rc.7
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 18421bca: Re-export `is`, `EnsureAggregateError`, `SoftFailure`, `SoftChain`, `EnsureStatics`, `Matcher`, `DeepExpected` and `DeepPartialExpected` from `@autometa/core` (the whole assertions package is also available from `@autometa/core/assert`).
+- d30c3f7f: Re-export the argument types of the new `ensure` collection, string and date matchers from `@autometa/core`: `ContainOptions`, `DateLike`, `DateTolerance`, `LengthRange`, `LineExpectation`, `SatisfyAnyCheck` and `SatisfyCheck`.
+- 98dde261: Re-export `EventuallyError`, `UnawaitedAssertionError`, `EventuallyChain`, `EventuallyOptions` and `ResolvesChain` from `@autometa/core`.
+- b2c6c082: A step can declare its table and doc string in its options, and `world.table` and `world.docString` are then typed. The steps environment gains `tableOf` (column types name the runner's own parameter types, so a misspelt name does not compile) and `docStringOf`; `defineTableType`, `defineDocStringType` and the Standard Schema types come from `@autometa/gherkin`, which `@autometa/core` re-exports.
+
+  ```ts
+  const { When, tableOf, docStringOf } = runner.steps();
+
+  When(
+    "I place these orders",
+    async (world) => {
+      for (const order of world.table.hashes()) {
+        order; // { drink: string; shots: number }
+      }
+    },
+    { table: tableOf({ drink: "string", shots: "int" }) }
+  );
+
+  When(
+    "I submit this order",
+    (world) => world.docString.value, // typed by the schema
+    { docString: docStringOf.json(OrderSchema) }
+  );
+  ```
+
+  `transpose: true` reads a vertical (key/value) table through the same declaration and needs a `table`. `tableOf(...).optional()` and `docStringOf(...).optional()` make `table` / `docString` possibly `undefined`. A step that declares nothing is unchanged, and `world.runtime.requireDataTable()`, `requireTable` and the doc-string helpers keep working. The runner now depends on `@autometa/gherkin`.
+
+### Patch Changes
+
+- Updated dependencies [98dde261]
+- Updated dependencies [d30c3f7f]
+- Updated dependencies [6a931e73]
+- Updated dependencies [18421bca]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [ba4f51f1]
+- Updated dependencies [35770547]
+- Updated dependencies [02eb3598]
+- Updated dependencies [3327f48d]
+- Updated dependencies [bfcb86e7]
+- Updated dependencies [e27c175c]
+- Updated dependencies [da9e1d4d]
+- Updated dependencies [0df4fa86]
+- Updated dependencies [01885b12]
+- Updated dependencies [35658de9]
+- Updated dependencies [ea5256e1]
+- Updated dependencies [5e7df2e2]
+- Updated dependencies [90da97df]
+- Updated dependencies [3efe7ec2]
+- Updated dependencies [9cecf3a6]
+- Updated dependencies [87415d52]
+- Updated dependencies [72786509]
+- Updated dependencies [af891810]
+- Updated dependencies [f9722726]
+- Updated dependencies [f89d6e70]
+- Updated dependencies [6c0c368a]
+- Updated dependencies [53fa9cae]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [db39610b]
+- Updated dependencies [018f686e]
+- Updated dependencies [9cecf3a6]
+- Updated dependencies [18421bca]
+- Updated dependencies [b745c6a6]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [4fe044d3]
+- Updated dependencies [d56664af]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [98dde261]
+- Updated dependencies [1b816978]
+- Updated dependencies [606deadc]
+- Updated dependencies [4402c7a3]
+- Updated dependencies [4c2efd59]
+- Updated dependencies [da5065e5]
+- Updated dependencies [5fac7685]
+- Updated dependencies [98dde261]
+- Updated dependencies [18421bca]
+- Updated dependencies [b2c6c082]
+- Updated dependencies [ae247cbe]
+- Updated dependencies [ac376fad]
+- Updated dependencies [1a59ea2e]
+- Updated dependencies [f545199e]
+- Updated dependencies [0066796c]
+- Updated dependencies [7a3849cc]
+  - @autometa/assertions@1.0.0-rc.7
+  - @autometa/cli@1.0.0-rc.9
+  - @autometa/executor@1.0.0-rc.6
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/dto-builder@1.0.0-rc.4
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/runner@1.0.0-rc.7
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/http@2.0.0-rc.7
+  - @autometa/bind-decorator@1.0.0-rc.2
+  - @autometa/cucumber-expressions@1.0.0-rc.4
+  - @autometa/datetime@1.0.0-rc.4
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/injection@1.0.0-rc.3
+  - @autometa/phrases@1.0.0-rc.4
+  - @autometa/status-codes@1.0.0-rc.2
+  - @autometa/types@1.0.0-rc.3
+
 ## 1.0.0-rc.6
 
 ### Patch Changes

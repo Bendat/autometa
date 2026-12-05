@@ -1,5 +1,40 @@
 # @autometa/vitest-executor
 
+## 1.0.0-rc.6
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Patch Changes
+
+- Updated dependencies [35770547]
+- Updated dependencies [72786509]
+- Updated dependencies [af891810]
+- Updated dependencies [f89d6e70]
+- Updated dependencies [6c0c368a]
+- Updated dependencies [53fa9cae]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [db39610b]
+- Updated dependencies [018f686e]
+- Updated dependencies [9cecf3a6]
+- Updated dependencies [18421bca]
+- Updated dependencies [b745c6a6]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [606deadc]
+- Updated dependencies [4402c7a3]
+- Updated dependencies [4c2efd59]
+- Updated dependencies [da5065e5]
+- Updated dependencies [ae247cbe]
+- Updated dependencies [ac376fad]
+- Updated dependencies [1a59ea2e]
+- Updated dependencies [f545199e]
+- Updated dependencies [0066796c]
+  - @autometa/executor@1.0.0-rc.6
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/test-builder@1.0.0-rc.5
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

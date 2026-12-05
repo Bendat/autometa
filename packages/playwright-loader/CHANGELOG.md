@@ -1,5 +1,71 @@
 # @autometa/playwright-loader
 
+## 1.0.0-rc.7
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 9ac28198: The Playwright loader now imports the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other code root) between the events and a feature's step files, as the standalone runtime does. Files a code root names one by one stay exempt from the `node_modules` and `*.spec.*` exclusions.
+- 7d5f126a: The Playwright loader now reads the project the way every Autometa runner will: a manifest named by `AUTOMETA_MANIFEST`, or the project resolved from the config in the worker. A feature loads only the step files its node can see, and nothing about the project is written into the generated module. Behaviour changes: `stepScoping: "scoped"` now scopes, and each feature runs in its group's steps environment; the resolved Autometa config (`test.tagFilter`, `test.timeout`) now reaches the executor, where the previous bridge ran with an empty config; a project with no config fails with `AM1001` instead of falling back to guessed step folders; a feature's uri is relative to the project root; step files load in the order the roots list them; `AUTOMETA_BRIDGE_DEBUG` output is removed. The previous bridge is kept for one minor release: set `AUTOMETA_PLAYWRIGHT_LEGACY=1`.
+- da5065e5: feat: share config discovery with the CLI through `@autometa/project`
+
+  - The Vitest plugin, Jest transformer and Playwright loader find the config like the CLI does: `AUTOMETA_CONFIG`, then an upward search from the runner's root for `autometa.config.<ext>` or `autometa.<name>.config.<ext>`. Before, each looked only in its own root folder and tried a different extension order.
+  - `autometa run -c <file>` now applies to these runners, because the CLI passes the file as `AUTOMETA_CONFIG`. You can also set `AUTOMETA_CONFIG` yourself.
+  - A file named by `AUTOMETA_CONFIG` that does not exist fails with `AM1001`. The Playwright loader still falls back to default step roots when it finds no config at all.
+  - The Jest transformer's cache key includes `AUTOMETA_CONFIG`, and its in-process config cache is keyed by root folder, `configPath` option and `AUTOMETA_CONFIG`.
+
+### Patch Changes
+
+- 2d2a5b90: Review fixes for the project manifest and the runner adapters. Manifests are written under `manifests/<project key>/<rev>.json`, where the key is a hash of the project root (`projectCacheKey`), so two checkouts that share a cache folder (an absolute `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`) and have identical files no longer overwrite one manifest. A step file that a support, events or app root also matches stays in the steps list, so the Vitest, Jest and Playwright adapters import it. The Playwright loader keeps a dependency or test file that a root names explicitly (`roots.steps: ["node_modules/@org/steps/index.js"]`) and still skips ones a folder root finds. `clearProjectCache()` is no longer undone by a load that was still running, and a different `loaded.config` instance for the same file is a different project. `featureEntrySync` throws `AM1015` when the loader returns a promise. A validation error that an ES module config raises is recognised across the ES and CommonJS copies of `@autometa/errors`, so it keeps exit code 1 instead of becoming `AM1002`.
+- Updated dependencies [ba4f51f1]
+- Updated dependencies [35770547]
+- Updated dependencies [72786509]
+- Updated dependencies [f89d6e70]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [b2f8347f]
+- Updated dependencies [77b6b516]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [1b816978]
+- Updated dependencies [606deadc]
+- Updated dependencies [4402c7a3]
+- Updated dependencies [4c2efd59]
+- Updated dependencies [9cecf3a6]
+- Updated dependencies [fef7596a]
+- Updated dependencies [c6c4ec13]
+- Updated dependencies [da5065e5]
+- Updated dependencies [d4e9ca1b]
+- Updated dependencies [a04ea04e]
+- Updated dependencies [5fac7685]
+- Updated dependencies [43a46b6b]
+- Updated dependencies [2d2a5b90]
+- Updated dependencies [fbba4338]
+- Updated dependencies [4335b204]
+- Updated dependencies [70a150f8]
+- Updated dependencies [a00c10cb]
+- Updated dependencies [7d5f126a]
+- Updated dependencies [01885b12]
+- Updated dependencies [99bced0c]
+- Updated dependencies [383ee2eb]
+- Updated dependencies [3748eaa4]
+- Updated dependencies [98dde261]
+- Updated dependencies [18421bca]
+- Updated dependencies [b2c6c082]
+- Updated dependencies [ac376fad]
+- Updated dependencies [7a3849cc]
+  - @autometa/project@1.0.0-rc.0
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/runner@1.0.0-rc.7
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/playwright-executor@1.0.0-rc.6
+
 ## 1.0.0-rc.6
 
 ### Patch Changes

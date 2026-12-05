@@ -1,5 +1,21 @@
 # @autometa/dto-builder
 
+## 1.0.0-rc.4
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- f9722726: The `DTO.value`, `DTO.factory`, `DTO.dto`, `DTO.date`, `Property` and `DefaultValueDecorators` field decorators now work as standard (TC39, TypeScript 5.2+) decorators, so `@autometa/dto-builder` no longer needs `experimentalDecorators`. Defaults are recorded on `context.metadata`, and importing the package defines `Symbol.metadata` where the runtime lacks it. Projects that still compile with `experimentalDecorators: true` keep working unchanged, because the decorators detect how they are called, and `DtoBuilder.forClass(Ctor, { defaults })` remains the decorator-free option. Static fields, private fields, methods and accessors now throw a `DtoDecoratorError` (a `TypeError`) naming the member, with the stable code `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`; a toolchain that passes no `context.metadata` throws it with `AUTOMETA_DTO_DECORATOR_METADATA_MISSING`. The decorators' types are now overloaded (`DefaultValueDecorator`) instead of `PropertyDecorator`, and `FieldDecoratorContext` is exported. This lets the class-based step package use standard decorators without conflicting with dto-builder.
+
+### Patch Changes
+
+- Updated dependencies [606deadc]
+  - @autometa/injection@1.0.0-rc.3
+  - @autometa/types@1.0.0-rc.3
+
 ## 1.0.0-rc.3
 
 ### Minor Changes

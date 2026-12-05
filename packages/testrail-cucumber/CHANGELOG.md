@@ -1,5 +1,15 @@
 # @autometa/testrail-cucumber
 
+## 1.0.0-rc.3
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Patch Changes
+
+- 88baf72c: Update to `@cucumber/gherkin` 43, `@cucumber/messages` 35 and `@cucumber/gherkin-utils` 13. These packages are ESM-only, so they are bundled into the library and the `testrail-cucumber` bin, which keeps the CommonJS entry points loadable on Node releases that cannot `require()` an ES module.
+
 ## 1.0.0-rc.2
 
 ### Minor Changes
