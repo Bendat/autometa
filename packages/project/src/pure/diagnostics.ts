@@ -11,6 +11,7 @@
  * - `AM1002`: the config file threw while it was loading (an exception from its own code or its imports).
  * - `AM1004`: a config key Autometa does not know.
  * - `AM1006`: a relative path now resolves against the config's folder, not the working folder.
+ * - `AM1015`: a synchronous host (`featureEntrySync`) was given a loader that returned a promise.
  * - `AM1010`: the manifest is stale: the step definitions a worker loaded differ from the manifest's.
  * - `AM1011`: the manifest is unreadable, or names a schema version this package does not know.
  * - `AM1101`: a project file opened a network connection or started a server while it was loading.
@@ -42,6 +43,7 @@ export const AM1001 = "AM1001";
 export const AM1002 = "AM1002";
 export const AM1004 = "AM1004";
 export const AM1006 = "AM1006";
+export const AM1015 = "AM1015";
 export const AM1010 = "AM1010";
 export const AM1011 = "AM1011";
 export const AM1101 = "AM1101";
@@ -71,6 +73,7 @@ export type ProjectDiagnosticCode =
   | typeof AM1002
   | typeof AM1004
   | typeof AM1006
+  | typeof AM1015
   | typeof AM1010
   | typeof AM1011
   | typeof AM1101

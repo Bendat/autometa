@@ -231,18 +231,18 @@ describe("autometa list", () => {
       expect(matrix.include[0]?.args.startsWith("-c configs/autometa.groups.config.ts ")).toBe(true);
     });
 
-    it("rejects a bad --shards value with AM1015", async () => {
+    it("rejects a bad --shards value with AM1016", async () => {
       const run = await autometa(["list", ...CONFIG, "--shards", "0"]);
 
       expect(run.exitCode).toBe(2);
-      expect(run.output).toContain("AM1015 error: Invalid --shards");
+      expect(run.output).toContain("AM1016 error: Invalid --shards");
     });
 
     it("rejects --by without a matrix as a usage error", async () => {
       const run = await autometa(["list", ...CONFIG, "--by", "module"]);
 
       expect(run.exitCode).toBe(2);
-      expect(run.output).toContain("AM1015 error: --by group and --by module only apply to --format github-matrix");
+      expect(run.output).toContain("AM1016 error: --by group and --by module only apply to --format github-matrix");
     });
   });
 });

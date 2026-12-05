@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { runInThisContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,9 @@ import { createScopes } from "../index";
 import type { SourceRef } from "../types";
 
 type Scopes = ReturnType<typeof createScopes>;
+
+/** An absolute project path in the host's own form (`C:\\...\\virtual\\project` on Windows), not a hard-coded POSIX one. It is outside the repository, whose packages are skipped as Autometa's own. */
+const projectFile = (...parts: string[]): string => resolve(tmpdir(), "virtual", "project", ...parts);
 
 /**
  * Registrations made from this test file would be skipped (it lives in `packages/scopes/`), so
@@ -18,24 +21,27 @@ const userFile = (file: string, body: string): ((scopes: Scopes) => void) =>
   runInThisContext(`(function (scopes) {\n${body}\n})`, { filename: file }) as (scopes: Scopes) => void;
 
 describe("step and hook source capture", () => {
+  const ordersFile = projectFile("src", "steps", "orders.steps.ts");
+  const hooksFile = projectFile("src", "steps", "hooks.ts");
+
   it("points a step registered with scopes.given at the user's file and line", () => {
     const scopes = createScopes();
     userFile(
-      "/virtual/project/src/steps/orders.steps.ts",
+      ordersFile,
       `scopes.given("a customer", () => undefined);
 scopes.when("they order", () => undefined);`
     )(scopes);
     const [given, when] = scopes.plan().root.steps;
-    expect(given?.source?.file).toBe("/virtual/project/src/steps/orders.steps.ts");
+    expect(given?.source?.file).toBe(ordersFile);
     expect(given?.source?.line).toBe(2);
-    expect(when?.source).toMatchObject({ file: "/virtual/project/src/steps/orders.steps.ts", line: 3 });
+    expect(when?.source).toMatchObject({ file: ordersFile, line: 3 });
   });
 
   it("records hooks the same way", () => {
     const scopes = createScopes();
-    userFile("/virtual/project/src/steps/hooks.ts", `scopes.beforeScenario("reset", () => undefined);`)(scopes);
+    userFile(hooksFile, `scopes.beforeScenario("reset", () => undefined);`)(scopes);
     expect(scopes.plan().root.hooks[0]?.source).toMatchObject({
-      file: "/virtual/project/src/steps/hooks.ts",
+      file: hooksFile,
       line: 2,
     });
   });
@@ -110,7 +116,7 @@ describe("step files compiled by the CLI", () => {
     register(scopes);
     const source = scopes.plan().root.steps[0]?.source;
     expect(source?.file).toBe(bundle);
-    expect(source?.file).not.toContain("/packages/scopes/");
+    expect(source?.file.replace(/\\/gu, "/")).not.toContain("/packages/scopes/");
   });
 });
 

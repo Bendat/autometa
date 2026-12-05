@@ -941,12 +941,12 @@ Modes:
 
 ### The project manifest
 
-Before `autometa run` starts Vitest, Jest or Playwright it loads the project once and writes a **static manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<rev>.json`, then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
+Before `autometa run` starts Vitest, Jest or Playwright it loads the project once and writes a **static manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<project key>/<rev>.json` (the project key is a hash of the project root, so checkouts that share a cache folder never share a manifest), then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
 
 ```bash
 pnpm exec autometa run --verbose -e staging --tags "@smoke"
 # [autometa] Detected runner: vitest
-# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
+# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 # [autometa] Running: vitest run
 ```
 
@@ -1336,7 +1336,7 @@ pnpm exec autometa list --groups --json \
 | Result | Exit code |
 | --- | --- |
 | The listing was printed (even when every count is zero) | `0` |
-| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1015](./error-codes.md#am1015)) | `2` |
+| An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1016](./error-codes.md#am1016)) | `2` |
 
 Errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. A selection that matches nothing is not an error for `list`: it prints empty counts.
 
@@ -1347,7 +1347,7 @@ autometa list -g billing
 
 ### Known limitations
 
-- Shards balance by scenario count, not by how long a scenario takes. Timing-based balancing needs a timings file from an earlier run and is not part of this command.
+- Shards balance by scenario count (an outline counts its example rows, including blocks a tag expression excludes, so the balance is approximate), not by how long a scenario takes. Timing-based balancing needs a timings file from an earlier run and is not part of this command.
 - There is no `autometa run --shard i/N`: the plan step (`list`) decides the split once and the jobs receive their files, so every job agrees on it even if the checkout differs.
 - Only `github-matrix` is available as a matrix format. Other CI systems can build theirs from `--json`.
 - The tag counts use the config's profile and the tag expression, but not step definitions: a scenario whose steps are undefined still counts. Use [`--dry-run`](#dry-run) to find those.

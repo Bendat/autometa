@@ -28,6 +28,21 @@ describe("configLoadFailure", () => {
     expect(configLoadFailure("/x.ts", foreign)).toBe(foreign);
   });
 
+  it("recognises an AutomationError built by another copy of the package (an ESM config under the CommonJS CLI)", () => {
+    // Two copies of `@autometa/errors`: the ES module and the CommonJS build each define the class.
+    const Foreign = class extends Error {};
+    Object.defineProperty(Foreign, "name", { value: "_AutomationError" });
+    const ForeignSubclass = class extends Foreign {};
+    Object.defineProperty(ForeignSubclass, "name", { value: "ConfigError" });
+    const foreign = new Foreign("Environment name must be a non-empty string");
+    const foreignSubclass = new ForeignSubclass("Environment name must be a non-empty string");
+    expect(foreign).not.toBeInstanceOf(AutomationError);
+    expect(isConfigValidationError(foreign)).toBe(true);
+    expect(isConfigValidationError(foreignSubclass)).toBe(true);
+    expect(configLoadFailure("/x.mjs", foreign)).toBe(foreign);
+    expect(configLoadFailure("/x.mjs", foreignSubclass)).toBe(foreignSubclass);
+  });
+
   it("does not treat a plain error or a string as validation", () => {
     expect(isConfigValidationError(new TypeError("x is not a function"))).toBe(false);
     expect(isConfigValidationError("boom")).toBe(false);
