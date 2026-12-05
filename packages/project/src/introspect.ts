@@ -459,7 +459,7 @@ const load = async (
           code: AM1109,
           severity: "error",
           file,
-          detail: readableStack(stack, root),
+          detail: `${readableStack(stack, root)}${resolutionHint(stack)}`,
         });
       }
       // Its definitions are unknown when it threw or when a call it made was stopped.
@@ -486,6 +486,20 @@ const load = async (
  * most three), with the project root left off so the paths read the same on every machine. The loader's
  * and the dependencies' frames are noise here. When no frame is in the project, the first two stay.
  */
+/** What a failure to resolve or require a module looks like, in any Node version. */
+const RESOLUTION_FAILURES = ["Cannot find module", "ERR_MODULE_NOT_FOUND", "ERR_REQUIRE_ESM", "require() of ES Module", "ERR_UNKNOWN_FILE_EXTENSION"];
+
+/**
+ * A step file that imports through something only a runner sets up (a Vite alias, a `tsconfig` path the
+ * runner maps, `vitest`'s own module graph) cannot be imported here, where jiti loads it. Say so, since
+ * the same file may work under the runner, and name what to do.
+ */
+const resolutionHint = (stack: string): string =>
+  RESOLUTION_FAILURES.some((marker) => stack.includes(marker))
+    ? "\nAutometa imports step files itself (with jiti), not through your runner, so a Vite alias, a runner's module mapping or a path only the runner resolves does not apply here. " +
+      "Import that module by a relative path or a package name Node resolves, or keep it out of the step files' top level."
+    : "";
+
 const readableStack = (stack: string, root: string): string => {
   const lines = stack.split("\n");
   const firstFrame = lines.findIndex((line) => line.trim().startsWith("at "));
