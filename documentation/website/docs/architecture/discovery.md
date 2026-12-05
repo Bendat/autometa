@@ -24,6 +24,29 @@ This is why splitting “polyfills / setup” from “step registration” is us
 
 The order is the project's: `events`, then the support roots above, then `roots.steps`, each group sorted by path. The standalone runtime bundles all of these files first, and runs a file when a feature that can see it is registered. With `stepScoping: "scoped"` a feature on the `api` group runs the root's step files and the `api` group's, and never a sibling group's; with `"global"` every step file runs for every feature. A step file that no feature can see never runs. See [the standalone runtime](./running-without-the-cli.md#the-standalone-runtime).
 
+### Roots that overlap
+
+A file can match more than one root. Each file is listed once in the load order above, at its first place, with one exception: **the `steps` list keeps every file the steps root matches**, whichever root matched it first. Which step files a feature can see is decided from that list, and the Vitest, Jest and Playwright adapters load the events and the steps and not the support roots, so a step file that an earlier root also matched would otherwise never be imported by them.
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["features"],
+      // `app` lists everything under src, so src/steps/defs.ts is a support file too...
+      app: ["src"],
+      // ...and the steps root still lists it, so a native runner imports it for the features that see it.
+      steps: ["src/steps"],
+    },
+  },
+});
+```
+
+The Playwright loader skips test files (`*.spec.*`, `*.test.*`) and anything under `node_modules` that a **folder or glob** root finds, because those are not step definitions. A file the root **names** is always a step file: `steps: ["node_modules/@org/steps/index.js"]` loads it, and so does `events: ["node_modules/@org/events/index.ts"]`.
+
 ## How steps are discovered
 
 Autometa expects your step entrypoint modules to export a `stepsEnvironment` (built via `CucumberRunner.builder().steps()`), and for your step modules to be imported for side effects.

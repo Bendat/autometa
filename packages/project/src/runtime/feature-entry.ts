@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
-import { AM2108, ProjectError } from "../diagnostics";
+import { AM1015, AM2108, ProjectError } from "../diagnostics";
 import {
   isVisible,
   nodeForFeature,
@@ -247,7 +247,7 @@ export const featureEntry = async (
  * collection, `bind`, environment and plan. `load` must return each module's exports directly (pass
  * `require`); a promise there is a mistake, so it throws rather than collect nothing.
  *
- * @throws ProjectError as `featureEntry` does.
+ * @throws ProjectError as `featureEntry` does, and AM1015 when `load` returns a promise.
  */
 export const featureEntrySync = (
   uriOrPath: string,
@@ -260,9 +260,14 @@ export const featureEntrySync = (
   for (const file of placement.loadedFiles) {
     const loaded = load(resolve(project.root, file));
     if (typeof (loaded as { then?: unknown } | null | undefined)?.then === "function") {
-      throw new Error(
-        `featureEntrySync: loading "${file}" returned a promise. A synchronous host must pass a loader that returns the module's exports (require); use featureEntry where the host can wait.`
-      );
+      throw new ProjectError([
+        {
+          code: AM1015,
+          severity: "error",
+          message: `featureEntrySync: loading "${file}" returned a promise. A synchronous host must pass a loader that returns the module's exports (require); use featureEntry where the host can wait.`,
+          file,
+        },
+      ]);
     }
     modules.push(loaded);
   }

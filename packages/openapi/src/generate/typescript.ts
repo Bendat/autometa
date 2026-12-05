@@ -33,6 +33,25 @@ const intersection = (members: readonly Expr[]): Expr => {
 
 const literal = (value: JsonValue): Expr => atom(JSON.stringify(value) ?? "unknown");
 
+/** Keywords that describe a schema and do not change what it accepts. */
+const ANNOTATIONS = new Set([
+  "description",
+  "title",
+  "summary",
+  "deprecated",
+  "default",
+  "example",
+  "examples",
+  "readOnly",
+  "writeOnly",
+  "externalDocs",
+  "xml",
+  "$comment",
+  "$id",
+  "$anchor",
+  "$schema",
+]);
+
 const PRIMITIVES: Readonly<Record<string, string>> = {
   string: "string",
   number: "number",
@@ -79,7 +98,13 @@ export class TypeEmitter {
     if (schema === undefined || schema === true) return atom("unknown");
     if (schema === false) return atom("never");
 
-    if (typeof schema.$ref === "string") return this.reference(schema.$ref, indent, seen);
+    if (typeof schema.$ref === "string") {
+      const reference = this.reference(schema.$ref, indent, seen);
+      const { $ref: _ref, ...siblings } = schema;
+      // A sibling that constrains (OpenAPI 3.1 allows them) narrows the reference; annotations do not.
+      if (Object.keys(siblings).every((key) => ANNOTATIONS.has(key))) return reference;
+      return intersection([reference, this.expr(siblings, indent, seen)]);
+    }
     if (schema.const !== undefined) return literal(schema.const);
     if (Array.isArray(schema.enum)) return union(schema.enum.map(literal));
 
@@ -152,8 +177,14 @@ export class TypeEmitter {
     const item = (value: JsonValue | undefined): Expr =>
       this.expr(typeof value === "boolean" || isObject(value) ? value : undefined, indent, seen);
     if (Array.isArray(schema.prefixItems)) {
-      const fixed = schema.prefixItems.map((entry) => item(entry).text);
-      const rest = schema.items === undefined || schema.items === false ? [] : [`...${wrap(item(schema.items), Binding.Atom)}[]`];
+      // `prefixItems` types positions; it does not say they exist. `minItems` decides how many are
+      // required, `items` what follows (nothing said: anything), and `maxItems` can cut it short.
+      const minItems = typeof schema.minItems === "number" ? schema.minItems : 0;
+      const maxItems = typeof schema.maxItems === "number" ? schema.maxItems : undefined;
+      const positions = maxItems === undefined ? schema.prefixItems : schema.prefixItems.slice(0, maxItems);
+      const fixed = positions.map((entry, index) => `${index < minItems ? item(entry).text : `${wrap(item(entry), Binding.Atom)}?`}`);
+      const closed = schema.items === false || (maxItems !== undefined && maxItems <= schema.prefixItems.length);
+      const rest = closed ? [] : [`...${wrap(schema.items === undefined ? atom("unknown") : item(schema.items), Binding.Atom)}[]`];
       return atom(`[${[...fixed, ...rest].join(", ")}]`);
     }
     return atom(`${wrap(item(schema.items), Binding.Atom)}[]`);

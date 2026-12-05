@@ -110,6 +110,25 @@ describe("autometa generate openapi", () => {
     expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("export type ListMenuResponse200 = Item[];");
   });
 
+  it("prints a config warning (AM1004) on stderr, for a key that is ignored", async () => {
+    writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('runner: "vitest",', 'runner: "vitest",\n    experimental: true,'));
+    const outcome = await generateOpenapi({ cwd: dir });
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stderr[0]).toMatch(/^AM1004 warning: Unknown config key .*experimental/);
+  });
+
+  it("names the code and the config file when an environment adds a spec without a source (AM4416)", async () => {
+    writeFileSync(
+      join(dir, "autometa.config.ts"),
+      CONFIG.replace('cafe: { source: "specs/cafe.staging.yaml" }', 'extra: { validate: "warn" }')
+    );
+    await expect(generateOpenapi({ cwd: dir, environment: "staging" })).rejects.toMatchObject({
+      exitCode: 2,
+      code: "AM4416",
+      message: expect.stringMatching(/^AM4416 openapi\.specs\.extra has no "source".*autometa\.config\.ts/),
+    });
+  });
+
   it("generates only the specs named", async () => {
     const outcome = await generateOpenapi({ cwd: dir, specs: ["bar"] });
     expect(outcome.stdout).toEqual(["bar: specs/bar.yaml -> src/generated/openapi/bar: 4 written"]);
@@ -205,6 +224,28 @@ describe("autometa generate openapi", () => {
       rmSync(join(dir, "src"), { recursive: true });
       await run("-e", "staging", "cafe");
       expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("size?: string;");
+    });
+
+    it.each([
+      ["a different case", 'Cafe: { source: "specs/cafe.yaml" }'],
+      ["a trailing dot", '"cafe.": { source: "specs/cafe.yaml" }'],
+    ])("exits 2 with AM4417 and the config file when two spec names differ only by %s", async (_label, extra) => {
+      writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('bar: { source: "specs/bar.yaml" }', extra));
+      await run();
+      expect(process.exitCode).toBe(2);
+      const text = err.join("\n");
+      expect(text).toContain("AM4417");
+      expect(text).toContain("autometa.config.ts");
+      expect(text).not.toContain("ZodError");
+      expect(existsSync(join(dir, "src/generated/openapi"))).toBe(false);
+    });
+
+    it("exits 2 with AM4417 for `list` as well", async () => {
+      writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('bar: { source: "specs/bar.yaml" }', 'Cafe: { source: "specs/cafe.yaml" }'));
+      const program = await createCliProgram();
+      await program.parseAsync(["node", "autometa", "list"]);
+      expect(process.exitCode).toBe(2);
+      expect(err.join("\n")).toContain("AM4417");
     });
 
     it("reports a config that throws while loading as AM1002 with exit code 3", async () => {

@@ -25,9 +25,12 @@ export const parsePointer = (pointer: string): Segments => {
   return text.replace(/^\//, "").split("/").map(unescapeSegment);
 };
 
-/** `["paths", "/orders", "get"]` to `#/paths/~1orders/get`. */
+/**
+ * `["paths", "/orders", "get"]` to `#/paths/~1orders/get`. A literal `%` becomes `%25`, because
+ * `parsePointer` decodes percent escapes in a fragment: `/a%20b` must come back as `/a%20b`.
+ */
 export const toRef = (segments: Segments): string =>
-  segments.length === 0 ? "#" : `#/${segments.map(escapeSegment).join("/")}`;
+  segments.length === 0 ? "#" : `#/${segments.map((segment) => escapeSegment(segment).replace(/%/g, "%25")).join("/")}`;
 
 export const getAt = (root: JsonValue, segments: Segments): JsonValue | undefined => {
   let current: JsonValue | undefined = root;

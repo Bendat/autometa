@@ -303,7 +303,8 @@ describe("standalone and the manifest: failures name their code", () => {
     // Take the api group's environment out of the manifest's step list: its features lose their steps.
     const dropApi = (dir: string): void => {
       const folder = join(dir, ".autometa", "cache", "manifests");
-      for (const name of readdirSync(folder)) {
+      // Manifests are in a folder named for the project: `manifests/<project key>/<rev>.json`.
+      for (const name of readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((entry) => join(key, entry)))) {
         const file = join(folder, name);
         const model = JSON.parse(readFileSync(file, "utf8")) as { files: { steps: string[] } };
         model.files.steps = model.files.steps.filter((step) => !step.startsWith("groups/api/"));
