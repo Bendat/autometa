@@ -1,5 +1,6 @@
 import type { HTTPRequest } from "./http-request";
 import type { HTTPResponse } from "./http-response";
+import type { HttpSpec } from "./spec";
 import type { HTTPAdditionalOptions } from "./types";
 
 /**
@@ -14,6 +15,8 @@ export interface HTTPExchangeInfo {
   readonly key: object;
   /** 1-based: `1` for the first request, `2` for the first retry. */
   readonly attempt: number;
+  /** The OpenAPI spec the client was given (`HTTP.create({ spec })`, `withSpec`), when it has one. */
+  readonly spec?: HttpSpec;
 }
 
 export interface HTTPRequestContext<TOptions = HTTPAdditionalOptions> {

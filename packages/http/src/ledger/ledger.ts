@@ -1,3 +1,5 @@
+import type { HTTPRequest } from "../http-request";
+import type { HttpSpec, HttpSpecMatch } from "../spec";
 import type { HTTPParsedContext, HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
 import { attachToCurrent, currentLedgerContext } from "./context";
 import { httpExchangeAttachment, type HttpExchangeRecord } from "./record";
@@ -92,11 +94,18 @@ export function ledgerPlugin(): HTTPPlugin {
       if (!context?.pickle) {
         return;
       }
+      const method = (request.method ?? "GET").toUpperCase();
+      const matched = matchOperation(exchange.spec, method, request);
+      const template = matched?.template ?? request.template;
       const record: HttpExchangeRecord = {
         version: 1,
-        method: (request.method ?? "GET").toUpperCase(),
-        ...(request.template !== undefined ? { template: request.template } : {}),
-        match: "undocumented",
+        method,
+        ...(exchange.spec ? { spec: exchange.spec.name, specHash: exchange.spec.hash } : {}),
+        // The spec's template, never the concrete path that was requested.
+        ...(template !== undefined ? { template } : {}),
+        ...(matched ? { operationId: matched.operationId } : {}),
+        match: matched ? "matched" : "undocumented",
+        ...(matched?.ambiguous ? { ambiguous: true as const } : {}),
         ...(response ? { status: response.status } : {}),
         durationMs: Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100),
         attempts: exchange.attempt,
@@ -121,6 +130,29 @@ export function ledgerPlugin(): HTTPPlugin {
       await attachToCurrent(body, mediaType);
     },
   };
+}
+
+/**
+ * The operation the spec names for this request, from its method and its path relative to the
+ * client's base URL. The path is only used to match: it is never written to a record. A spec that
+ * throws is treated as having no match, so recording never fails a call.
+ */
+function matchOperation(
+  spec: HttpSpec | undefined,
+  method: string,
+  request: HTTPRequest<unknown>
+): HttpSpecMatch | undefined {
+  if (!spec) {
+    return undefined;
+  }
+  const segments = request.route
+    .map((segment) => String(segment).replace(/^\/+|\/+$/g, ""))
+    .filter((segment) => segment.length > 0);
+  try {
+    return spec.match(method, `/${segments.join("/")}`);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -14,14 +14,18 @@
  */
 export const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+json";
 
-/** How an exchange relates to an OpenAPI operation. Only `undocumented` is written until specs attach. */
+/**
+ * How an exchange relates to an OpenAPI operation: `matched` by method and path against the spec
+ * attached to the client, `undocumented` when there is no spec or the spec has no such operation.
+ * `tagged` (the request named its operation) is reserved for `.operation(id)`, which does not exist yet.
+ */
 export type HttpExchangeMatch = "tagged" | "matched" | "undocumented";
 
 /**
  * `application/vnd.autometa.http-exchange+json`, version 1.
  *
- * A reader ignores fields it does not know: later versions of this package add the spec, operation
- * and conformance fields of the design without changing `version`.
+ * A reader ignores fields it does not know: later versions of this package add the conformance
+ * fields of the design without changing `version`.
  */
 export interface HttpExchangeRecord {
   /** The record version. */
@@ -33,8 +37,22 @@ export interface HttpExchangeRecord {
    * request built from literal route segments, which is why it is optional.
    */
   readonly template?: string;
-  /** Always `undocumented` today: no spec is attached to the client. */
+  /**
+   * The name of the OpenAPI spec attached to the client, with {@link specHash}. Absent when the
+   * client has no spec.
+   */
+  readonly spec?: string;
+  /** `sha256:` and the digest of the spec the call was matched against, so a report names the exact document. */
+  readonly specHash?: string;
+  /** The matched operation's `operationId`, when `match` is not `undocumented`. */
+  readonly operationId?: string;
+  /** `matched`, or `undocumented` (the default: no spec, or the spec has no such operation). */
   readonly match?: HttpExchangeMatch;
+  /**
+   * Present (and `true`) when more than one template fitted the request and the tie-break chose
+   * `template`: fewest parameter segments, then longest literal prefix. A spec author can fix it.
+   */
+  readonly ambiguous?: true;
   /** The final response's status. Absent when no response arrived (a timeout, a refused connection). */
   readonly status?: number;
   /** Milliseconds from the first attempt's start to the final outcome, retries and waits included. */
@@ -85,6 +103,10 @@ export const HTTP_EXCHANGE_SCHEMA = {
     version: { const: 1 },
     method: { type: "string" },
     template: { type: "string" },
+    spec: { type: "string" },
+    specHash: { type: "string" },
+    operationId: { type: "string" },
+    ambiguous: { const: true },
     match: { enum: ["tagged", "matched", "undocumented"] },
     status: { type: "integer", minimum: 100, maximum: 599 },
     durationMs: { type: "number", minimum: 0 },

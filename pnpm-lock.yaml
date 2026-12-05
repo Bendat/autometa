@@ -2033,6 +2033,9 @@ importers:
         specifier: ^2.3.2
         version: 2.3.2
     devDependencies:
+      '@autometa/http':
+        specifier: workspace:*
+        version: link:../http
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

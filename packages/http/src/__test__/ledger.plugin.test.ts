@@ -8,6 +8,7 @@ import { HTTP } from "../http";
 import type { HTTPRequest } from "../http-request";
 import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_STRICT_SCHEMA, type HttpExchangeRecord } from "../ledger/record";
 import { ledgerPlugin, scenarioExchanges } from "../ledger/ledger";
+import type { HttpSpec, HttpSpecMatch } from "../spec";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../types";
 
@@ -768,5 +769,150 @@ describe("the ledger plugin, outside a run", () => {
     const http = clientOf([new Error("boom")]);
 
     await expect(http.route("orders").get()).rejects.toMatchObject({ name: "HTTPTransportError" });
+  });
+});
+
+describe("a spec attached to the client", () => {
+  /** A spec with two operations; the calls it was asked about are kept. */
+  function fakeSpec(overrides: Partial<Record<string, HttpSpecMatch>> = {}) {
+    const asked: { method: string; path: string }[] = [];
+    const spec: HttpSpec = {
+      name: "cafe",
+      hash: "sha256:abc123",
+      match(method, path) {
+        asked.push({ method, path });
+        if (method === "GET" && path.startsWith("/v1/orders/")) {
+          return overrides.byId ?? { operationId: "getOrder", template: "/v1/orders/{orderId}", ambiguous: false };
+        }
+        return undefined;
+      },
+    };
+    return { spec, asked };
+  }
+
+  function clientWith(spec: HttpSpec | undefined) {
+    return HTTP.create({
+      transport: transportOf([{ status: 200 }]),
+      plugins: [ledgerPlugin()],
+      ...(spec ? { spec } : {}),
+    }).url("https://api.example.test/base");
+  }
+
+  it("names the operation and the spec, and records the template, never the path that was requested", async () => {
+    const { spec, asked } = fakeSpec();
+    const http = clientWith(spec);
+
+    await inStep(PICKLE, STEP, () => http.route("v1", "orders", "ord_8841").param("expand", "items").get());
+
+    const [record] = recordsAttached();
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
+    expect(record).toMatchObject({
+      spec: "cafe",
+      specHash: "sha256:abc123",
+      operationId: "getOrder",
+      template: "/v1/orders/{orderId}",
+      match: "matched",
+    });
+    expect(record).not.toHaveProperty("ambiguous");
+    // The matcher is asked for the path relative to the base URL: no host, no base path, no query.
+    expect(asked).toEqual([{ method: "GET", path: "/v1/orders/ord_8841" }]);
+    expect(attached[0]?.body).not.toContain("ord_8841");
+    expect(attached[0]?.body).not.toContain("api.example.test");
+  });
+
+  it("flags a match that needed the tie-break", async () => {
+    const { spec } = fakeSpec({ byId: { operationId: "getOrder", template: "/v1/orders/{orderId}", ambiguous: true } });
+
+    await inStep(PICKLE, STEP, () => clientWith(spec).route("v1", "orders", 7).get());
+
+    const [record] = recordsAttached();
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
+    expect(record).toMatchObject({ match: "matched", ambiguous: true });
+  });
+
+  it("records an undocumented call with the spec it was measured against, and no path", async () => {
+    const { spec } = fakeSpec();
+
+    await inStep(PICKLE, STEP, () => clientWith(spec).route("v1", "secret-reports", "2026").delete());
+
+    const [record] = recordsAttached();
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
+    expect(record).toMatchObject({ spec: "cafe", specHash: "sha256:abc123", match: "undocumented", method: "DELETE" });
+    expect(record).not.toHaveProperty("operationId");
+    expect(record).not.toHaveProperty("template");
+    expect(attached[0]?.body).not.toContain("secret-reports");
+  });
+
+  it("keeps a template a plugin set when the spec has no match", async () => {
+    const { spec } = fakeSpec();
+    const http = clientWith(spec).onSend("template", (request) => {
+      request.template = "/v1/reports/{year}";
+    });
+
+    await inStep(PICKLE, STEP, () => http.route("v1", "reports", 2026).get());
+
+    expect(recordsAttached()[0]).toMatchObject({ match: "undocumented", template: "/v1/reports/{year}" });
+  });
+
+  it("leaves a client without a spec as it was: no spec fields", async () => {
+    await inStep(PICKLE, STEP, () => clientWith(undefined).route("v1", "orders", 1).get());
+
+    const [record] = recordsAttached();
+    expect(record).toMatchObject({ match: "undocumented" });
+    for (const key of ["spec", "specHash", "operationId", "template", "ambiguous"]) {
+      expect(record).not.toHaveProperty(key);
+    }
+  });
+
+  it("is inherited by derived clients, can be replaced or removed with withSpec, and never changes the original", async () => {
+    const { spec } = fakeSpec();
+    const other: HttpSpec = { name: "other", hash: "sha256:def456", match: () => undefined };
+    const http = clientWith(undefined);
+    const withCafe = http.withSpec(spec);
+
+    await inStep(PICKLE, STEP, async () => {
+      await withCafe.route("v1", "orders", 1).get();
+      await withCafe.header("X-Trace", "t").route("v1", "orders", 2).get();
+      await withCafe.withSpec(other).route("v1", "orders", 3).get();
+      await withCafe.withSpec(null).route("v1", "orders", 4).get();
+      await http.route("v1", "orders", 5).get();
+    });
+
+    expect(recordsAttached().map((record) => [record.spec, record.match])).toEqual([
+      ["cafe", "matched"],
+      ["cafe", "matched"],
+      ["other", "undocumented"],
+      [undefined, "undocumented"],
+      [undefined, "undocumented"],
+    ]);
+  });
+
+  it("treats a spec that throws as no match, so recording never fails the call", async () => {
+    const broken: HttpSpec = {
+      name: "broken",
+      hash: "sha256:000",
+      match() {
+        throw new Error("boom");
+      },
+    };
+
+    const response = await inStep(PICKLE, STEP, () => clientWith(broken).route("v1", "orders", 1).get());
+
+    expect(response.status).toBe(200);
+    expect(recordsAttached()[0]).toMatchObject({ spec: "broken", match: "undocumented" });
+  });
+
+  it("gives plugins the spec on the exchange", async () => {
+    const { spec } = fakeSpec();
+    const seen: unknown[] = [];
+    const http = HTTP.create({
+      transport: transportOf([{ status: 200 }]),
+      spec,
+      plugins: [{ onSettled: ({ exchange }) => void seen.push(exchange.spec) }],
+    });
+
+    await http.route("v1", "orders", 1).get();
+
+    expect(seen).toEqual([spec]);
   });
 });

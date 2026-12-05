@@ -24,6 +24,7 @@ export {
 } from "./errors";
 export type { JsonObject, JsonSchema, JsonValue, OpenApiDocument } from "./json";
 export { loadSpec, type LoadSpecOptions } from "./load";
+export { createMatcher, type SpecMatch } from "./match";
 export { deriveOperationId } from "./model";
 export type {
   ParameterLocation,

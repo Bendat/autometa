@@ -14,6 +14,7 @@ import type {
   HTTPResponseContext,
   HTTPSettledContext,
 } from "./plugins";
+import type { HttpSpec } from "./spec";
 import { transformResponse } from "./transform-response";
 import type { HTTPTransport } from "./transport";
 import type {
@@ -32,6 +33,8 @@ import type {
 interface CallState {
   /** Opaque and the same for every attempt of the call. */
   readonly key: object;
+  /** The client's spec when the call started. */
+  readonly spec: HttpSpec | undefined;
   /** Requests whose plugins have started: the attempts the call made. */
   attempt: number;
   /** The most recent attempt, and the response it got, when one arrived. */
@@ -138,6 +141,11 @@ export interface HTTPCreateOptions {
    * Plugins that will be registered on every derived client instance.
    */
   plugins?: HTTPPlugin[];
+  /**
+   * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
+   * belongs to, and coverage counts it. Clients derived from this one inherit it.
+   */
+  spec?: HttpSpec;
 }
 
 /**
@@ -150,19 +158,22 @@ export class HTTP {
   private meta: MetaConfigBuilder;
   private sharedPlugins: HTTPPlugin[];
   private scopedPlugins: HTTPPlugin[];
+  private spec: HttpSpec | undefined;
 
   private constructor(
     transport: HTTPTransport,
     builder: HTTPRequestBuilder<HTTPRequest<unknown>>,
     meta: MetaConfigBuilder,
     sharedPlugins: HTTPPlugin[],
-    scopedPlugins: HTTPPlugin[]
+    scopedPlugins: HTTPPlugin[],
+    spec?: HttpSpec
   ) {
     this.transport = transport;
     this.builder = builder;
     this.meta = meta;
     this.sharedPlugins = sharedPlugins;
     this.scopedPlugins = scopedPlugins;
+    this.spec = spec;
   }
 
   /**
@@ -176,7 +187,8 @@ export class HTTP {
       HTTPRequestBuilder.create(),
       new MetaConfigBuilder(),
       plugins,
-      []
+      [],
+      options.spec
     );
   }
 
@@ -231,6 +243,14 @@ export class HTTP {
    */
   withTransport(transport: HTTPTransport) {
     return this.derive(undefined, { transport });
+  }
+
+  /**
+   * Returns a client that matches its calls against an OpenAPI `spec` (`null` removes the spec the
+   * client inherited). The original client is unchanged; clients derived from the result inherit it.
+   */
+  withSpec(spec: HttpSpec | null) {
+    return this.derive(undefined, { spec: spec ?? undefined });
   }
 
   /**
@@ -761,7 +781,7 @@ export class HTTP {
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
   ) {
-    const call: CallState = { key: {}, attempt: 0, settled: false };
+    const call: CallState = { key: {}, spec: this.spec, attempt: 0, settled: false };
     try {
       return await this.dispatchAttempts<TResponse>(method, options, call);
     } catch (error) {
@@ -774,7 +794,7 @@ export class HTTP {
         await this.runSettledPlugins({
           request: last.request,
           options: last.options,
-          exchange: { key: call.key, attempt: call.attempt },
+          exchange: { key: call.key, attempt: call.attempt, ...(call.spec ? { spec: call.spec } : {}) },
           error,
           ...(last.response ? { response: last.response } : {}),
         });
@@ -800,7 +820,7 @@ export class HTTP {
     for (let retriesUsed = 0; ; ) {
       // `call.key` is the same for every attempt, so a plugin can tell the attempts of one call
       // from two calls.
-      const exchange = { key: call.key, attempt: retriesUsed + 1 };
+      const exchange = { key: call.key, attempt: retriesUsed + 1, ...(call.spec ? { spec: call.spec } : {}) };
       const attemptBuilder = baseBuilder.clone();
       await attemptBuilder.resolveDynamicHeaders();
       const request = attemptBuilder.build();
@@ -1117,7 +1137,7 @@ export class HTTP {
       meta: MetaConfigBuilder;
       plugins: HTTPPlugin[];
     }) => void,
-    overrides?: { transport?: HTTPTransport }
+    overrides?: { transport?: HTTPTransport; spec?: HttpSpec | undefined }
   ) {
     const builder = this.builder.clone();
     const meta = this.meta.derive();
@@ -1132,7 +1152,8 @@ export class HTTP {
       builder,
       meta,
       this.sharedPlugins,
-      plugins
+      plugins,
+      overrides && "spec" in overrides ? overrides.spec : this.spec
     );
   }
 }
