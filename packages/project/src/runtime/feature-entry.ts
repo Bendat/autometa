@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
-import { AM1010, AM1015, AM2108, ProjectError } from "../diagnostics";
+import { AM1015, AM2108, ProjectError } from "../diagnostics";
 import {
   isVisible,
   nodeForFeature,
@@ -209,25 +209,14 @@ const finishEntry = (
   const recorded = project.model.bindings;
   // Shown to people, so with forward slashes on every platform.
   const manifestPath = project.manifestPath ? toPosix(project.manifestPath) : undefined;
-  if (recorded && recorded[uri] === undefined) {
-    throw new ProjectError([
-      {
-        code: AM1010,
-        severity: "error",
-        message:
-          `${manifestPath ? `The manifest at "${manifestPath}"` : "The manifest"} is stale: it records no bindings for ` +
-          `the feature "${uri}", so the feature was added after the manifest was written. ` +
-          "Run the command through `autometa run` again to write a new manifest.",
-        uri,
-        ...(manifestPath ? { manifestPath } : {}),
-      },
-    ]);
-  }
+  // A feature the manifest does not list (added since, or one the roots never listed, such as a file run by an
+  // explicit path under a dot folder) has no recorded bindings, and its steps are matched as a worker always has.
+  const bindings = recorded?.[uri];
   const plan = createFeatureScopePlan(feature, basePlan, {
     visible,
     restrictSteps: index.scoped,
     hookRank: (hook) => (hook.source?.file ? hookNodeRank(nodeForFile(index, toProjectPath(root, hook.source.file))) : 0),
-    ...(recorded ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: recorded[uri] ?? {} } } : {}),
+    ...(bindings ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: bindings } } : {}),
   });
 
   return {

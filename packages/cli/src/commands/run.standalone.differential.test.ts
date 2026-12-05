@@ -386,7 +386,7 @@ describe("standalone runs the bindings the manifest records", () => {
     expect(recorded.output).not.toContain("AM101");
   }, 60_000);
 
-  it("stops a feature added after the manifest was written with AM1010", async () => {
+  it("matches the steps of a feature the manifest does not list", async () => {
     const outcome = await driveProject(ties, "no-manifest", {
       directory: join(workDir, "ties-new-feature"),
       manifest: "definitions",
@@ -394,9 +394,8 @@ describe("standalone runs the bindings the manifest records", () => {
         writeFileSync(join(dir, "features", "late.feature"), "Feature: Late\n  Scenario: Added later\n    Given a tied step\n");
       },
     });
-    expect(outcome.output).toContain("AM1010");
-    expect(outcome.output).toContain("features/late.feature");
-    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.output).not.toContain("AM101");
+    expect(outcome.scenarios).toContainEqual({ file: "features/late.feature", title: "Added later", status: "passed" });
   }, 60_000);
 });
 

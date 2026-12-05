@@ -278,9 +278,9 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
 
-**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The same code is raised for a manifest that records bindings and has none for the feature a worker is registering (the feature was added after the manifest was written), or none for one of its step lines (the feature was edited). The Vitest, Jest and Playwright adapters and the standalone runtime all make these checks.
+**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The same code is raised for a manifest that records bindings for a feature and has none for one of its step lines (the feature was edited since). The Vitest, Jest and Playwright adapters and the standalone runtime all make these checks.
 
-**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts` and `featureEntry` in `packages/project/src/runtime/feature-entry.ts`), and `@autometa/test-builder` for a step line the recorded bindings do not cover.
+**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts` called by `featureEntry`), and `@autometa/test-builder` for a step line the recorded bindings do not cover.
 
 **Message.**
 
@@ -294,11 +294,12 @@ A step file added after the manifest was written reads:
 AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step file matched by the step roots was added since it was written. These files changed since it was written: src/steps/refunds.steps.ts. Run the command through `autometa run` again to write a new manifest.
 ```
 
-A feature added after the manifest was written reads:
+A step line of an edited feature that the manifest has no binding for reads:
 
 ```text
-AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: it records no bindings for the feature "features/orders/late.feature", so the feature was added after the manifest was written. Run the command through `autometa run` again to write a new manifest.
+AM1010 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
 ```
+
 
 **Triggered by.**
 

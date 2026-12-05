@@ -120,19 +120,20 @@ describe("recorded bindings in the manifest", () => {
     }
   });
 
-  it("is AM1010 for a feature file added after the manifest was written", async () => {
+  it("matches the steps of a feature the manifest does not list, as a worker always has", async () => {
     const dir = materialize("bindings-new-feature");
     const { path } = await writeWithBindings(dir);
-    const added = join(dir, "groups", "shop", "cart", "late.feature");
-    writeFileSync(added, "Feature: Late\n  Scenario: Added later\n    Given a shopper arrives\n", "utf8");
+    // Added after the manifest was written, or a file run by an explicit path that the roots never listed.
+    writeFileSync(join(dir, "groups", "shop", "cart", "late.feature"), "Feature: Late\n  Scenario: Added later\n    Given a shopper arrives\n", "utf8");
 
-    const attempt = featureEntry("groups/shop/cart/late.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
-    await expect(attempt).rejects.toMatchObject({ code: AM1010, exitCode: 3 });
-    await expect(attempt).rejects.toThrow(/records no bindings for the feature "groups\/shop\/cart\/late\.feature"/u);
-    await expect(attempt).rejects.toThrow(/autometa run/u);
+    const entry = await featureEntry("groups/shop/cart/late.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(scopeOf(entry).bindings).toBeUndefined();
+    // A feature the manifest lists still runs its recorded bindings.
+    const listed = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(scopeOf(listed).bindings).toBeDefined();
   });
 
-  it("shows the manifest's path with forward slashes in the scope and in AM1010, whatever the platform gave", async () => {
+  it("shows the manifest's path with forward slashes in the scope, whatever the platform gave", async () => {
     const dir = materialize("bindings-posix");
     const { path } = await writeWithBindings(dir);
     const native = path.replace(/\//gu, "\\");
@@ -141,10 +142,6 @@ describe("recorded bindings in the manifest", () => {
     const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { project });
     expect(scopeOf(entry).bindings?.source).toBe(toPosix(path));
 
-    writeFileSync(join(dir, "groups", "shop", "cart", "later.feature"), "Feature: Later\n  Scenario: Added\n    Given a shopper arrives\n", "utf8");
-    const attempt = featureEntry("groups/shop/cart/later.feature", loaderFor(dir), { project });
-    await expect(attempt).rejects.toThrow(`The manifest at "${toPosix(path)}" is stale`);
-    await expect(attempt).rejects.toMatchObject({ diagnostics: [expect.objectContaining({ manifestPath: toPosix(path) })] });
   });
 
   it("is not recorded by a static manifest or one written without a plan, so a worker matches for itself", async () => {

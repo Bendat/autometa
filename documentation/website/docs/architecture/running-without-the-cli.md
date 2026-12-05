@@ -117,16 +117,18 @@ A binding that cannot be honoured is never replaced by a second match. Each case
 
 | What the worker finds | Code | What happens |
 | --- | --- | --- |
-| The manifest has no bindings for the feature, or none for a step line (the feature was added or edited after the manifest was written) | [AM1010](../reference/error-codes.md#am1010) | the feature stops while it is registered, naming the manifest, the feature and the step |
+| The manifest has bindings for the feature but none for a step line (the feature was edited after the manifest was written) | [AM1010](../reference/error-codes.md#am1010) | the feature stops while it is registered, naming the manifest, the feature and the step |
 | The recorded definition is not in this scenario's steps environment (its file was not imported by this runner, or the environment does not register it) | [AM1017](../reference/error-codes.md#am1017) | the scenario fails at that step with the code, and the rest of the file runs |
 | The recorded definition's expression does not match the step's text (the feature was edited so its lines moved) | [AM1017](../reference/error-codes.md#am1017) | as above |
 
 ```bash
 pnpm exec autometa run                                  # writes the manifest, with its bindings
-printf 'Feature: Late\n  Scenario: Added later\n    Given a customer has a paid order\n' > features/orders/late.feature
+printf '    And the customer is emailed\n' >> features/orders/refund.feature   # a step line the manifest has no binding for
 AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run
-# AM1010 error: The manifest at ".../3f9c1a7b2d4e.json" is stale: it records no bindings for the feature "features/orders/late.feature", so the feature was added after the manifest was written. Run the command through `autometa run` again to write a new manifest.
+# AM1010 error: the manifest at ".../3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
 ```
+
+A feature file the manifest does not list at all (added after it was written, or run by an explicit path the roots never listed, such as a file under a dot folder) has no recorded bindings, and a worker matches its steps itself, as it always has. Only a feature the manifest does know can be stale.
 
 The bindings are written only when there is something to bind: a [static manifest](#a-definitions-manifest-and-a-static-one), a model with no definitions, and a manifest written when a file was half-loaded carry none, and then a worker matches each step itself, as it does without the CLI.
 

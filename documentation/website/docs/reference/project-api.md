@@ -714,7 +714,7 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 // entry.environment and entry.plan are what the host hands its executor.
 ```
 
-When the manifest records bindings, `entry.plan`'s feature scope carries the feature's lines (`scope.bindings`, with the manifest's path as its `source`), and the test builder runs them. A manifest that records bindings for other features and none for this one is [AM1010](./error-codes.md#am1010): the feature was added after it was written.
+When the manifest records bindings, `entry.plan`'s feature scope carries the feature's lines (`scope.bindings`, with the manifest's path as its `source`), and the test builder runs them. A feature the manifest does not list (added after it was written, or one the roots never listed) has no bindings, and a worker matches its steps itself; one it does list but whose step lines it has no binding for is [AM1010](./error-codes.md#am1010).
 
 Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Every runner loads the events, the support roots and the steps, in that order; pass `roots: ["events", "steps"]` to skip the support roots in a tool that does not need them. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a tool that loads only events and steps still imports it.
 
