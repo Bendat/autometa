@@ -247,6 +247,51 @@ describe("a feature scope with recorded bindings", () => {
     expect(ids).toEqual([broad, tea]);
   });
 
+  it("matches a step the plan marked unrecorded, as a worker always has", () => {
+    const { adapter, featureScope, idOf } = setup();
+    const feature = featureOf([step("When", "the customer adds a coffee", 4)]);
+
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, { lines: { 4: { unrecorded: true } } }),
+    }).listExecutables();
+
+    expect(execution?.steps[0]?.id).toBe(idOf("(.*)"));
+  });
+
+  it("reports an unrecorded step nothing matches as undefined", () => {
+    const { adapter, featureScope } = setup();
+    const feature = featureOf([step("When", "the customer leaves", 4)]);
+
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, { lines: { 4: { unrecorded: true } } }),
+    }).listExecutables();
+
+    expect(execution?.steps[0]?.id).toContain("missing-step");
+  });
+
+  it("names the manifest with forward slashes, whatever it was given", () => {
+    const { adapter, featureScope } = setup();
+    const feature = featureOf([step("When", "the customer adds a coffee", 4)]);
+
+    try {
+      buildTestPlan({
+        feature,
+        adapter,
+        featureScope: withBindings(featureScope, { source: "C:\\cache\\manifests\\abc\\def.json", lines: {} }),
+      });
+      expect.unreachable("a step with no binding is AM1010");
+    } catch (error) {
+      const failure = error as RecordedBindingError;
+      expect(failure.manifestPath).toBe("C:/cache/manifests/abc/def.json");
+      expect(failure.message).toContain('the manifest at "C:/cache/manifests/abc/def.json"');
+      expect(failure.message).not.toContain("\\");
+    }
+  });
+
   it("matches as before when no bindings were recorded", () => {
     const { adapter, featureScope, idOf } = setup();
     const feature = featureOf([step("When", "the customer adds a coffee", 4)]);

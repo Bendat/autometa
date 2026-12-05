@@ -750,6 +750,21 @@ describe("planProject: recorded bindings", () => {
     expect(lines?.[6]).toEqual({ rows: { "a coffee is in the cart": word, "a tea is in the cart": tea } });
   });
 
+  it("records nothing for an outline step whose rows were only sampled, because the sample cannot stand for the rest", () => {
+    const model = build(
+      [step("a {word} is in the cart", "src/steps/cart.ts")],
+      [
+        {
+          uri: REPAIR,
+          scenarios: [
+            [use("a <drink> is in the cart", 5, "Given", { expansions: ["a coffee is in the cart", "a cocoa is in the cart"], expansionsTruncated: true })],
+          ],
+        },
+      ]
+    );
+    expect(planProject(model).bindings?.[REPAIR]).toEqual({ 5: { unrecorded: true } });
+  });
+
   it("covers the whole project, not only the selected scenarios", () => {
     const model = build(
       STEPS,

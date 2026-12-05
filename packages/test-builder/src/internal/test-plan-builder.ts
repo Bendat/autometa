@@ -585,14 +585,16 @@ export class TestPlanBuilder<World> {
     context: StepResolutionContext
   ): StepDefinition<World>[] {
     const uri = this.feature.uri ?? this.feature.name;
+    // Shown to people, so with forward slashes on every platform.
+    const source = recorded.source?.replace(/\\/gu, "/");
     const where = (step: SimpleStep): string =>
       `"${(step.keyword ?? "").trim()} ${step.text}" (${uri}${step.location?.line !== undefined ? `:${step.location.line}` : ""})`;
     const details = (step: SimpleStep) => ({
-      ...(recorded.source !== undefined ? { manifestPath: recorded.source } : {}),
+      ...(source !== undefined ? { manifestPath: source } : {}),
       uri,
       ...(step.location?.line !== undefined ? { line: step.location.line } : {}),
     });
-    const manifest = recorded.source ? `the manifest at "${recorded.source}"` : "the manifest";
+    const manifest = source ? `the manifest at "${source}"` : "the manifest";
     const rerun = "Run the command through `autometa run` again to write a new manifest.";
 
     const byId = new Map(summary.steps.map((definition) => [definition.id, definition] as const));
@@ -600,6 +602,13 @@ export class TestPlanBuilder<World> {
     return gherkinSteps.map((step, index) => {
       const line = step.location?.line;
       const entry = line !== undefined ? recorded.lines[line] : undefined;
+      if (entry !== undefined && "unrecorded" in entry) {
+        // The plan saw only a sample of this outline step's rows, and says so: match it as a worker always has.
+        return (
+          this.findMatchingStepDefinition(step, summary.steps, matchers) ??
+          this.createMissingStepDefinition(summary, context, step, index)
+        );
+      }
       const id = entry === undefined ? undefined : "rows" in entry ? entry.rows[step.text] : entry.step;
       if (id === undefined) {
         throw new RecordedBindingError(

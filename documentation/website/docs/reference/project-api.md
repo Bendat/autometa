@@ -134,6 +134,7 @@ A feature:
         { "keyword": "Given", "written": "Given", "text": "a lapsed contract", "line": 5 },
         { "keyword": "Step", "written": "And", "text": "a <size> repair", "line": 6,
           "expansions": ["a small repair", "a large repair"] }   // an outline step: each distinct example text
+        // `"expansionsTruncated": true` when there are more than 25 distinct texts and `expansions` is a sample
       ] }
   ]
 }
@@ -357,7 +358,8 @@ console.log(plan.bindings?.["features/orders/refund.feature"]);
 | --- | --- |
 | `{ step: id }` | every example row of the line runs this definition |
 | `{ step: null }` | none does: the step is undefined (AM2101) or out of scope (AM2103, AM2104), and fails as an undefined step has always failed |
-| `{ rows: { text: id \| null } }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in. The model keeps at most 25 distinct texts per step, so a step beyond that has none recorded and a worker stops with AM1010 |
+| `{ rows: { text: id \| null } }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in |
+| `{ unrecorded: true }` | an outline step with more distinct example texts than the model keeps (`MAX_EXPANSIONS`, 25: `expansionsTruncated` on the model's step). The plan only saw a sample of its rows, so it records nothing for the step and a worker matches it itself, as it always has |
 
 A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1016](./error-codes.md#am1016). Nothing is ever matched a second time.
 

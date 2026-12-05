@@ -231,11 +231,14 @@ export interface NormalizedHookOptions {
  * The definition a feature's step is bound to, recorded by the plan that ran before the worker did.
  * `step` is the definition's id, or `null` when the plan found none (undefined, or out of scope), so the
  * step is reported undefined as it always was. `rows` is for an outline step whose example rows bind
- * differently: the id (or `null`) by the step's text with the placeholders filled in.
+ * differently: the id (or `null`) by the step's text with the placeholders filled in. `unrecorded` is for an
+ * outline step with more distinct example texts than the model keeps: the plan saw a sample of its rows, so
+ * the worker matches that step itself.
  */
 export type RecordedStepBinding =
   | { readonly step: string | null }
-  | { readonly rows: { readonly [text: string]: string | null } };
+  | { readonly rows: { readonly [text: string]: string | null } }
+  | { readonly unrecorded: true };
 
 /**
  * What the plan recorded for one feature (project-model 4.5): the binding of each step, by the line it

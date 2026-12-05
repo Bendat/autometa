@@ -120,6 +120,12 @@ export type ScenarioStep = {
    * example rows, at most {@link MAX_EXPANSIONS}. `text` keeps the placeholders as written.
    */
   readonly expansions?: readonly string[];
+  /**
+   * True when the rows give more distinct texts than {@link MAX_EXPANSIONS}, so `expansions` is a sample.
+   * The plan cannot record what every row binds to, and says so (`unrecorded`) instead of recording a
+   * sample as though it were all of them.
+   */
+  readonly expansionsTruncated?: true;
 };
 
 /**
@@ -130,10 +136,13 @@ export type ScenarioStep = {
  *   first of its tied definitions, which is the one a run takes (D-49).
  * - `rows`: an outline step whose example rows bind differently, by the step's text after the
  *   placeholders are filled in.
+ * - `unrecorded`: an outline step with more distinct example texts than the model keeps
+ *   ({@link MAX_EXPANSIONS}). The plan only saw a sample of its rows, so a worker matches this step itself.
  */
 export type RecordedStep =
   | { readonly step: StepId | null }
-  | { readonly rows: { readonly [text: string]: StepId | null } };
+  | { readonly rows: { readonly [text: string]: StepId | null } }
+  | { readonly unrecorded: true };
 
 /** A feature's recorded bindings, by the line the step is written on. */
 export type FeatureBindings = { readonly [line: number]: RecordedStep };

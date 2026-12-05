@@ -111,7 +111,7 @@ console.log(project.model.bindings?.["features/orders/refund.feature"]);
 // }
 ```
 
-An entry is `{ step: id }` (the definition every example row of the line runs), `{ step: null }` (none does: the step is undefined or out of scope, and fails as an undefined step always has), or, for an outline step whose example rows bind differently, `{ rows: { "<the row's text>": id | null } }`. Two definitions that tie at the same rank (the plan reports it as ambiguous) record the first registered, which is the one a run has always taken. The bindings cover the whole project, not only the selected scenarios, because a worker builds a feature's whole plan before it filters scenarios.
+An entry is `{ step: id }` (the definition every example row of the line runs), `{ step: null }` (none does: the step is undefined or out of scope, and fails as an undefined step always has), for an outline step whose example rows bind differently, `{ rows: { "<the row's text>": id | null } }`, or `{ unrecorded: true }` for an outline step with more distinct example texts than the model keeps (25): the plan saw only a sample of its rows, so that one step is matched by the worker as it always has been. Two definitions that tie at the same rank (the plan reports it as ambiguous) record the first registered, which is the one a run has always taken. The bindings cover the whole project, not only the selected scenarios, because a worker builds a feature's whole plan before it filters scenarios.
 
 A binding that cannot be honoured is never replaced by a second match. Each case has a code:
 

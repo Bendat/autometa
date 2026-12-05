@@ -9,6 +9,7 @@ import {
   nodeForFeature,
   nodeForFile,
   nodeIdOf,
+  toPosix,
   visibleSteps,
   type NodeId,
   type NodeOrigin,
@@ -198,26 +199,26 @@ const finishEntry = (
     step.source?.file ? toProjectPath(root, step.source.file) : undefined
   );
   const recorded = project.model.bindings;
+  // Shown to people, so with forward slashes on every platform.
+  const manifestPath = project.manifestPath ? toPosix(project.manifestPath) : undefined;
   if (recorded && recorded[uri] === undefined) {
     throw new ProjectError([
       {
         code: AM1010,
         severity: "error",
         message:
-          `${project.manifestPath ? `The manifest at "${project.manifestPath}"` : "The manifest"} is stale: it records no bindings for ` +
+          `${manifestPath ? `The manifest at "${manifestPath}"` : "The manifest"} is stale: it records no bindings for ` +
           `the feature "${uri}", so the feature was added after the manifest was written. ` +
           "Run the command through `autometa run` again to write a new manifest.",
         uri,
-        ...(project.manifestPath ? { manifestPath: project.manifestPath } : {}),
+        ...(manifestPath ? { manifestPath } : {}),
       },
     ]);
   }
   const plan = createFeatureScopePlan(feature, basePlan, {
     visible,
     restrictSteps: index.scoped,
-    ...(recorded
-      ? { bindings: { ...(project.manifestPath ? { source: project.manifestPath } : {}), lines: recorded[uri] ?? {} } }
-      : {}),
+    ...(recorded ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: recorded[uri] ?? {} } } : {}),
   });
 
   return {

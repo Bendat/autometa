@@ -431,7 +431,12 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
         resolution.candidates.forEach((id) => blocked.add(id));
       }
     }
-    const refs = { uses: Array.from(uses), blocked: Array.from(blocked), binding: recordedStep(results) };
+    // A sample of an outline's rows cannot stand for all of them: nothing is recorded, and a worker matches.
+    const refs = {
+      uses: Array.from(uses),
+      blocked: Array.from(blocked),
+      binding: use.expansionsTruncated ? ({ unrecorded: true } as const) : recordedStep(results),
+    };
 
     const failing = results
       .filter((entry) => entry.resolution.status !== "bound")

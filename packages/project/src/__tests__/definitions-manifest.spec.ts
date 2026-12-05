@@ -10,7 +10,7 @@ import { AM1010, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { MANIFESTS_KEPT, manifestPathFor, readManifest, writeManifest } from "../manifest";
 import { planProject, toPosix, type ProjectModel } from "../pure";
-import { featureEntry, featureEntrySync } from "../runtime";
+import { featureEntry, featureEntrySync, getProject } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -130,6 +130,21 @@ describe("recorded bindings in the manifest", () => {
     await expect(attempt).rejects.toMatchObject({ code: AM1010, exitCode: 3 });
     await expect(attempt).rejects.toThrow(/records no bindings for the feature "groups\/shop\/cart\/late\.feature"/u);
     await expect(attempt).rejects.toThrow(/autometa run/u);
+  });
+
+  it("shows the manifest's path with forward slashes in the scope and in AM1010, whatever the platform gave", async () => {
+    const dir = materialize("bindings-posix");
+    const { path } = await writeWithBindings(dir);
+    const native = path.replace(/\//gu, "\\");
+    const project = { ...(await getProject({ cwd: dir, manifest: path })), manifestPath: native };
+
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { project });
+    expect(scopeOf(entry).bindings?.source).toBe(toPosix(path));
+
+    writeFileSync(join(dir, "groups", "shop", "cart", "later.feature"), "Feature: Later\n  Scenario: Added\n    Given a shopper arrives\n", "utf8");
+    const attempt = featureEntry("groups/shop/cart/later.feature", loaderFor(dir), { project });
+    await expect(attempt).rejects.toThrow(`The manifest at "${toPosix(path)}" is stale`);
+    await expect(attempt).rejects.toMatchObject({ diagnostics: [expect.objectContaining({ manifestPath: toPosix(path) })] });
   });
 
   it("is not recorded by a static manifest or one written without a plan, so a worker matches for itself", async () => {

@@ -38,6 +38,7 @@ export interface RecordedBindings {
     readonly [line: number]:
       | { readonly step: string | null }
       | { readonly rows: { readonly [text: string]: string | null } }
+      | { readonly unrecorded: true }
       | undefined;
   };
 }
