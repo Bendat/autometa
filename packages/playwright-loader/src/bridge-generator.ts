@@ -735,7 +735,7 @@ function hasGlobMagic(input: string): boolean {
 function hasFileExtension(input: string): boolean {
   const normalized = normalizeSlashes(input);
   const trimmed =
-    normalized === "/" ? normalized : normalized.replace(/\/+$/u, "");
+    normalized === "/" ? normalized : trimTrailingSlashes(normalized);
   if (!trimmed || trimmed === "." || trimmed === "..") {
     return false;
   }
@@ -745,7 +745,7 @@ function hasFileExtension(input: string): boolean {
 function appendGlob(entry: string, glob: string): string {
   const normalized = normalizeSlashes(entry);
   const trimmed =
-    normalized === "/" ? normalized : normalized.replace(/\/+$/u, "");
+    normalized === "/" ? normalized : trimTrailingSlashes(normalized);
   if (!trimmed || trimmed === ".") {
     return glob;
   }
@@ -753,6 +753,15 @@ function appendGlob(entry: string, glob: string): string {
     return `/${glob}`;
   }
   return `${trimmed}/${glob}`;
+}
+
+/** Trims trailing slashes with a loop: a regular expression on a path can backtrack polynomially. */
+function trimTrailingSlashes(input: string): string {
+  let end = input.length;
+  while (end > 0 && input[end - 1] === "/") {
+    end -= 1;
+  }
+  return input.slice(0, end);
 }
 
 function normalizeSlashes(pathname: string): string {
