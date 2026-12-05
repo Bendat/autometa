@@ -60,9 +60,11 @@ export const compileProblems = (roots: readonly string[]): string[] => {
     baseUrl: packageDir,
     paths: { "@autometa/openapi": ["src/index.ts"], "@autometa/openapi/generate": ["src/generate/index.ts"] },
   });
+  // TypeScript reports paths with `/` even on Windows, so compare in that form.
+  const wanted = new Set(roots.map((root) => root.split("\\").join("/")));
   return ts
     .getPreEmitDiagnostics(program)
-    .filter((diagnostic) => diagnostic.file === undefined || roots.includes(diagnostic.file.fileName))
+    .filter((diagnostic) => diagnostic.file === undefined || wanted.has(diagnostic.file.fileName))
     .map((diagnostic) => {
       const line = diagnostic.file && diagnostic.start !== undefined ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line + 1 : 0;
       return `${diagnostic.file?.fileName ?? ""}:${line}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`;
