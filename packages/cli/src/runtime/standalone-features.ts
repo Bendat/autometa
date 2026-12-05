@@ -41,6 +41,12 @@ export interface RegisterFeaturesOptions {
 export interface RegisteredFeatures {
   /** Every steps environment the step and support files exported, for the definitions catalogue. */
   readonly environments: readonly RunnerStepsSurface<GlobalWorld>[];
+  /**
+   * The id the project model gives each step and hook definition the run registered, by the builder's own
+   * definition object. The executor reports these ids, so the catalogue the Messages stream starts with
+   * must use them too (`buildCatalogue`), not the builder's per-process counter.
+   */
+  readonly ids?: ReadonlyMap<object, string>;
 }
 
 /** `AUTOMETA_STANDALONE_LEGACY=1` (or `true`, `yes`, `on`) selects the earlier loading and scoping code. */
@@ -176,6 +182,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   };
 
   const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
+  const ids = new Map<object, string>();
   for (const featureFile of featureFiles) {
     const entry: FeatureEntry = await featureEntry(featureFile, load, {
       project,
@@ -186,6 +193,12 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       environments.add(exported as unknown as RunnerStepsSurface<GlobalWorld>);
     }
     environments.add(environment);
+    for (const [definition, id] of entry.definitions.idOf) {
+      ids.set(definition, id);
+    }
+    for (const [hook, id] of entry.definitions.hookIdOf) {
+      ids.set(hook, id);
+    }
 
     // Legacy compatibility for any code that relies on CucumberRunner.steps().
     CucumberRunner.setSteps(environment);
@@ -202,5 +215,5 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   }
 
-  return { environments: Array.from(environments) };
+  return { environments: Array.from(environments), ids };
 }

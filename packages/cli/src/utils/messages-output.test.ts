@@ -110,6 +110,21 @@ describe("buildCatalogue", () => {
     });
   });
 
+  it("names a definition by the id the project model gives it, not the builder's counter, and lists it once", () => {
+    const step = { id: "step-7", expression: "I order {int} espresso", source: { file: "/repo/src/steps/orders.ts", line: 8 } };
+    const copy = { ...step, id: "step-31" };
+    const hook = { id: "hook-2", type: "beforeScenario", description: "reset" };
+    const ids = new Map<object, string>([
+      [step, "3f9a1c0b7d21"],
+      [copy, "3f9a1c0b7d21"],
+      [hook, "a41c88e02f6d"],
+    ]);
+    expect(buildCatalogue([environment([step], [hook]), environment([copy], [hook])], toProjectPath, ids)).toEqual({
+      steps: [{ id: "3f9a1c0b7d21", expression: "I order {int} espresso", uri: "src/steps/orders.ts", line: 8 }],
+      hooks: [{ id: "a41c88e02f6d", kind: "beforeScenario", name: "reset" }],
+    });
+  });
+
   it("leaves out a source that lies outside the project", () => {
     const step = { id: "s1", expression: "x", source: { file: "../packages/scopes/dist/index.cjs", line: 572 } };
     const hook = { id: "h1", type: "afterStep" };

@@ -98,6 +98,35 @@ describe("runPreflight", () => {
     expect(printed).toBe("");
   });
 
+  it("hands back the model it resolved, with every step and hook the files registered, so a run writes it as its manifest", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": FEATURE("Given a basket", "When the customer pays"),
+    });
+    const { result } = await run(dir);
+    expect(result?.model?.definitions).toBe(true);
+    expect(Object.values(result?.model?.steps ?? {}).map((step) => step.expression.source)).toEqual([
+      "a basket",
+      "the customer pays",
+    ]);
+    expect(result?.model?.files?.stepGlobs).toEqual(["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]);
+  });
+
+  it("hands back no model when a file did not finish loading, because its definitions would be missing from it", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": `import net from "node:net";\n${BASKET}`.replace(
+        "Given(",
+        'net.connect(54321, "127.0.0.1");\nGiven('
+      ),
+      "features/orders.feature": FEATURE("Given a basket", "When the customer pays"),
+    });
+    const { result } = await run(dir);
+    expect(result?.status).toBe("findings");
+    expect(result?.model).toBeUndefined();
+  });
+
   it("prints one summary line for a project that is fine, with verbose", async () => {
     const dir = project({
       "autometa.config.ts": config(),

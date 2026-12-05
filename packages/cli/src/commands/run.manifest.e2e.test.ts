@@ -156,7 +156,7 @@ describe("autometa run hands a manifest to a native runner", () => {
       : [];
   };
 
-  it("writes a static manifest, sets AUTOMETA_MANIFEST, and every scenario's worker reads it", async () => {
+  it("writes a definitions manifest, sets AUTOMETA_MANIFEST, and every scenario's worker reads it", async () => {
     const result = await runFeatures({ cwd: dir });
 
     expect(result.exitCode).toBe(0);
@@ -170,13 +170,52 @@ describe("autometa run hands a manifest to a native runner", () => {
       expect(worker.source).toBe("manifest");
       expect(worker.manifest).toBe(path);
       expect(worker.profile).toBe("default");
-      // Static: the CLI imported no step files, so the manifest lists no definitions.
-      expect(worker.definitions).toBe(false);
+      // The preflight imported the step files, so the manifest lists their definitions.
+      expect(worker.definitions).toBe(true);
     }
-    const manifest = JSON.parse(readFileSync(path, "utf8")) as { schema: string; rev: string; steps: object };
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as {
+      schema: string;
+      rev: string;
+      steps: Record<string, { expression: { source: string } }>;
+      files: { steps: string[]; stepGlobs: string[] };
+    };
     expect(manifest.schema).toBe("autometa.project/v1");
     expect(`${manifest.rev}.json`).toBe(basename(files[0] as string));
+    expect(Object.values(manifest.steps).map((step) => step.expression.source)).toEqual(["the worker reads the project"]);
+    expect(manifest.files.steps).toEqual(["steps/orders.steps.ts"]);
+    expect(manifest.files.stepGlobs).toEqual(["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]);
+  }, 120_000);
+
+  it("writes a static manifest under --no-preflight, which imports no step file in the CLI", async () => {
+    const result = await runFeatures({ cwd: dir, preflight: false });
+
+    expect(result.exitCode).toBe(0);
+    const files = manifests();
+    expect(files).toHaveLength(1);
+    const manifest = JSON.parse(readFileSync(join(cache, "manifests", files[0] as string), "utf8")) as {
+      definitions: boolean;
+      steps: object;
+    };
+    expect(manifest.definitions).toBe(false);
     expect(manifest.steps).toEqual({});
+    for (const worker of seen()) {
+      expect(worker.definitions).toBe(false);
+    }
+  }, 120_000);
+
+  it("fails a worker with AM1010 when a step file is added after the manifest was written", async () => {
+    expect((await runFeatures({ cwd: dir })).exitCode).toBe(0);
+    const [file] = manifests();
+    const path = join(cache, "manifests", file as string);
+    writeFileSync(trace, "");
+
+    // A second run that reuses the first run's manifest, as a CI job that ran the workers later would.
+    writeFileSync(join(dir, "steps", "late.steps.ts"), "export {};\n", "utf8");
+    process.env.AUTOMETA_MANIFEST = path;
+    const result = await runFeatures({ cwd: dir });
+
+    expect(result.exitCode).not.toBe(0);
+    expect(seen()).toEqual([]);
   }, 120_000);
 
   it("records the profile, tag filter and selection the run resolved", async () => {

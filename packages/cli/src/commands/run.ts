@@ -349,8 +349,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // process, and print what is wrong before any service starts or runner spawns. A config, selection or
   // load error stops here (exit code 2, or 3); step findings print and the run continues; `--strict`
   // stops on any of them (exit code 4). A dry run is itself a check, so it skips this.
+  // Its model, with every definition the files registered, is what the manifest below records (D-53).
+  let preflightModel: Awaited<ReturnType<typeof runPreflight>>["model"];
   if (preflightEnabled(options.preflight) && !options.dryRun) {
-    await runPreflight({
+    const preflight = await runPreflight({
       cwd,
       projectRoot,
       config,
@@ -365,6 +367,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       strict: options.strict,
       verbose: options.verbose,
     });
+    preflightModel = preflight.model;
   }
 
   // =========================================================================
@@ -379,8 +382,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       config: executorConfig,
       // Always forward the config that was loaded, so the runner cannot discover a different one.
       configPath: loadedConfigPath,
-      // A native runner reads the project from a static manifest written here, once, so every worker
-      // sees the profile, tag filter and selection this run resolved. See `prepareRunManifest`.
+      // A native runner reads the project from a manifest written here, once, so every worker sees the
+      // profile, tag filter and selection this run resolved: with the definitions the preflight collected
+      // when it ran, static otherwise (`--no-preflight`, `--dry-run`). See `prepareRunManifest`.
       prepareManifest: async () => {
         const manifest = await prepareRunManifest({
           cwd,
@@ -395,12 +399,13 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
           modules: options.modules,
           patterns: options.patterns,
           strict: options.strict,
+          model: preflightModel,
         });
         if (options.verbose && manifest.path) {
           console.log(
             manifest.status === "user"
               ? `[autometa] Using the manifest named by AUTOMETA_MANIFEST: ${manifest.path}`
-              : `[autometa] Wrote project manifest: ${manifest.path}`
+              : `[autometa] Wrote project manifest${manifest.definitions ? " with definitions" : ""}: ${manifest.path}`
           );
         }
         return manifest.status === "written" ? manifest.path : undefined;
@@ -551,7 +556,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     );
   }
 
-  const { environments: stepsEnvironments } = await registerFeatures({
+  const { environments: stepsEnvironments, ids: definitionIds } = await registerFeatures({
     cwd,
     projectRoot,
     cacheDir,
@@ -580,7 +585,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
           cwd,
           projectRoot,
           features: featureFiles.map((file) => toRelative(projectRoot, file)),
-          catalogue: buildCatalogue(stepsEnvironments, (file) => toRelative(projectRoot, file)),
+          catalogue: buildCatalogue(stepsEnvironments, (file) => toRelative(projectRoot, file), definitionIds),
         })
       : undefined;
 
