@@ -87,15 +87,35 @@ export function warnMessagesOutput(message: string): void {
 
 const SECRET_NAME_PARTS = ["SECRET", "TOKEN", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "PRIVATE_KEY", "CREDENTIAL"];
 
+/** Values an environment flag or setting takes; masking them would corrupt the whole stream. */
+const FLAG_WORDS = new Set(["true", "false", "yes", "no", "on", "off", "null", "undefined", "none"]);
+
+/** The shortest environment value treated as a secret. Shorter values are settings, not tokens. */
+export const MIN_ENV_SECRET_LENGTH = 8;
+
+function looksLikeSetting(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < MIN_ENV_SECRET_LENGTH) {
+    return true;
+  }
+  if (FLAG_WORDS.has(trimmed.toLowerCase())) {
+    return true;
+  }
+  // A plain number such as a time-to-live or a port.
+  return Number.isFinite(Number(trimmed));
+}
+
 /**
  * The values of environment variables that look like secrets, so the stream can mask them. A name
- * counts when it contains one of the parts above; values shorter than three characters are left
- * for the redactor to ignore.
+ * counts when it contains one of the parts above. The value is skipped when it is shorter than
+ * eight characters, a boolean word or a plain number: `TOKEN_TTL=3600` or `API_KEY_ROTATION=true`
+ * are settings, and masking "3600" or "true" would corrupt every line that contains them.
+ * Secrets given to the redactor explicitly keep its own three-character floor.
  */
 export function secretValuesFromEnvironment(env: Readonly<Record<string, string | undefined>>): string[] {
   const values: string[] = [];
   for (const [name, value] of Object.entries(env)) {
-    if (value === undefined || value.length === 0) {
+    if (value === undefined || looksLikeSetting(value)) {
       continue;
     }
     const upper = name.toUpperCase();

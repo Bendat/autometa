@@ -60,14 +60,34 @@ describe("secretValuesFromEnvironment", () => {
   it("keeps the values of variables whose names look like secrets", () => {
     expect(
       secretValuesFromEnvironment({
-        API_TOKEN: "tok-123",
-        db_password: "hunter22",
-        STRIPE_API_KEY: "sk-abc",
-        PATH: "/usr/bin",
+        API_TOKEN: "tok-1234567",
+        db_password: "hunter2-hunter2",
+        STRIPE_API_KEY: "sk_live_abcdef123456",
+        PATH: "/usr/local/bin:/usr/bin",
         EMPTY_SECRET: "",
         UNSET_TOKEN: undefined,
       })
-    ).toEqual(["tok-123", "hunter22", "sk-abc"]);
+    ).toEqual(["tok-1234567", "hunter2-hunter2", "sk_live_abcdef123456"]);
+  });
+
+  it("skips settings that only have a secret-looking name", () => {
+    expect(
+      secretValuesFromEnvironment({
+        AUTH_TOKEN_REFRESH: "false",
+        API_KEY_ROTATION: "true",
+        TOKEN_TTL: "3600",
+        TOKEN_TTL_SECONDS: "1234567890",
+        PASSWORD_MIN_LENGTH: "12",
+        SECRET_MODE: "off",
+        SECRET_RATIO: "0.7500000",
+        SHORT_TOKEN: "abc1234",
+        FEATURE_CREDENTIALS_ENABLED: "TRUE",
+      })
+    ).toEqual([]);
+  });
+
+  it("keeps a value of exactly eight characters that is not a number or flag", () => {
+    expect(secretValuesFromEnvironment({ API_TOKEN: "abcd1234" })).toEqual(["abcd1234"]);
   });
 });
 
@@ -152,6 +172,22 @@ describe("startMessagesOutput", () => {
     expect(output).toBeUndefined();
     expect(existsSync(join(dir, "blocker", "run.ndjson"))).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^AM3104 warning: Could not write ".*run\.ndjson": .*The run continues without a messages file\.$/));
+  });
+
+  it("does not mask settings that only have a secret-looking name", () => {
+    dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
+    writeFileSync(join(dir, "refresh.feature"), "Feature: Refresh\n\n  Scenario: Keep the session\n    Given refresh is false and the ttl is 3600\n");
+    const output = startMessagesOutput({
+      spec: { format: "messages", path: "run.ndjson" },
+      cwd: dir,
+      projectRoot: dir,
+      features: ["refresh.feature"],
+      catalogue: {},
+      env: { AUTH_TOKEN_REFRESH: "false", TOKEN_TTL: "3600", SERVICE_TOKEN: "tok-secret-9876" },
+    });
+    output?.finish({ success: true });
+    const text = readFileSync(join(dir, "run.ndjson"), "utf8");
+    expect(text).toContain("refresh is false and the ttl is 3600");
   });
 
   it("masks secret environment values in the source it writes", () => {

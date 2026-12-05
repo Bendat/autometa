@@ -64,7 +64,7 @@ The file is written as the run goes: everything up to `testRunStarted` before th
 | `--dry-run` | No scenario runs, so nothing is written; AM3104 warns. |
 | The file cannot be opened | AM3104 warns and the tests run without a messages file. |
 
-Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` are masked wherever their values appear in the file (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
+Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` are masked wherever their values appear in the file, unless the value looks like a setting rather than a secret (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
 
 ## Reading it
 
@@ -250,6 +250,8 @@ await attach(body, mediaType);
 ## Redaction
 
 Everything the writer writes goes through the redactor you give it: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike. `createLiteralRedactor` replaces every occurrence of each listed value with `***` (values shorter than three characters are ignored, and longer ones are replaced first). Base64 attachments are binary data and are written as they are, so redact those where they are made.
+
+**What the CLI masks.** It builds the list from environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The three-character floor above applies to values you pass to `createLiteralRedactor` yourself, which are secrets by your decision. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so pass it to the redactor explicitly when you write the stream from code.
 
 ## Limits
 
