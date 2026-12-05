@@ -60,7 +60,7 @@ export interface IntrospectOptions {
   readonly temp?: string;
   /** Folders a load may write to besides the OS temp folder and any `node_modules/.cache`: the CLI's cache folder. */
   readonly writable?: readonly string[];
-  /** Turns an absolute file into the form a diagnostic shows (relative to the root). Defaults to the path itself. */
+  /** Turns an absolute file into the form a diagnostic shows (relative to the root). Defaults to the path itself. The result is made POSIX (forward slashes) whatever this returns. */
   readonly display?: (file: string) => string;
 }
 
@@ -411,7 +411,7 @@ const load = async (
     code: finding.code as ProjectDiagnostic["code"],
     severity: finding.severity,
     message: `${INTROSPECTION_RULES[finding.code]?.summary ?? "A project file broke the loading contract"}${finding.detail && finding.code !== AM1109 ? ` (${finding.detail.split("\n")[0]})` : ""}. ${INTROSPECTION_RULES[finding.code]?.fix ?? ""}`.trim(),
-    file: display(finding.file),
+    file: posix(display(finding.file)),
     ...(finding.line !== undefined ? { line: finding.line } : {}),
     ...(finding.detail !== undefined ? { detail: finding.detail } : {}),
   });

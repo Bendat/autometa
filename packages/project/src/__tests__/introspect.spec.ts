@@ -70,6 +70,16 @@ describe("introspection mode", () => {
     expect(childProcess.spawn).toBe(realSpawn);
   });
 
+  it("shows every file with forward slashes, whatever the display function returns", async () => {
+    const files = project({ "steps/spawns.cjs": "require('node:child_process').spawn('true');" });
+    const result = await importIntrospected(files, (file) => load(file), {
+      root,
+      detectors: "warn",
+      display: (file) => file.slice(root.length + 1).split("/").join("\\"),
+    });
+    expect(result.diagnostics.map((diagnostic) => diagnostic.file)).toEqual(["steps/spawns.cjs"]);
+  });
+
   it("blocks a connection (AM1101) and a server (AM1101), restoring net afterwards", async () => {
     const files = project({
       "steps/connects.cjs": "require('node:net').connect(54321, '127.0.0.1');",
