@@ -276,11 +276,14 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     }
     const visible = visibleFor(node);
     const matching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compileFor(step, node).matches(text);
+    // A definition the feature cannot see is judged by the registry it was registered with: the feature's
+    // own environment does not run it, so its parameter types say nothing about whether it is defined.
+    const hiddenMatching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compile(step).matches(text);
     const found = visible.list.filter(matching);
 
     let result: Resolution;
     if (found.length === 0) {
-      const hidden = allSteps.filter((step) => !visible.ids.has(step.id) && matching(step));
+      const hidden = allSteps.filter((step) => !visible.ids.has(step.id) && hiddenMatching(step));
       result = hidden.length > 0 ? { status: "out-of-scope", candidates: hidden.map((step) => step.id) } : { status: "undefined" };
     } else if (model.scoping === "global") {
       // Under `global` scoping nothing is ranked by specificity: a run offers the definitions of the

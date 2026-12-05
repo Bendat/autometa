@@ -400,6 +400,18 @@ describe("planProject: the feature's own registry", () => {
     expect(plan.diagnostics.filter((entry) => entry.code === "AM2106")).toHaveLength(1);
   });
 
+  it("finds a hidden definition through its own registry, so the step is out of scope rather than undefined", () => {
+    // Only the shop environment defines {drinkSize}; the root feature cannot see the shop's step.
+    const model = build([step("a {drinkSize} coffee", "src/groups/shop/shop.ts")], [
+      { uri: "features/home.feature", scenarios: [[use("a small coffee", 3)]] },
+    ]);
+    const plan = planProject(model, { live: twoEnvironments(new ParameterTypeRegistry(), drinkSizes()) });
+    expect(plan.scenarios[0]?.steps[0]?.status).toBe("out-of-scope");
+    expect(plan.diagnostics.map((entry) => entry.code)).toContain("AM2103");
+    expect(plan.diagnostics.map((entry) => entry.code)).not.toContain("AM2101");
+    expect(plan.unused).toEqual([]);
+  });
+
   it("falls back to the definition's own registry when the feature's environment exposes none", () => {
     const model = build([step("a {drinkSize} coffee", "src/steps/a.ts")], [
       { uri: CART, scenarios: [[use("a small coffee", 3)]] },
