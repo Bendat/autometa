@@ -948,6 +948,9 @@ importers:
       '@autometa/http':
         specifier: workspace:*
         version: link:../http
+      '@autometa/messages':
+        specifier: workspace:*
+        version: link:../messages
       '@autometa/project':
         specifier: workspace:*
         version: link:../project

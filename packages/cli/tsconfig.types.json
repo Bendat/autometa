@@ -43,6 +43,9 @@
       "path": "../http/tsconfig.types.json"
     },
     {
+      "path": "../messages/tsconfig.types.json"
+    },
+    {
       "path": "../project/tsconfig.types.json"
     },
     {

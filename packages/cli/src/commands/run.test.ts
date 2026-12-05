@@ -249,6 +249,41 @@ describe("runFeatures", () => {
     expect(orchestrateMock.mock.calls[0]?.[0]).not.toHaveProperty("environment");
   });
 
+  it("warns with AM3104 that --format messages writes nothing under a native runner", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+    };
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+    orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await runFeatures({ cwd, formats: ["messages:out/run.ndjson"] });
+
+    expect(warn).toHaveBeenCalledWith(
+      'AM3104 warning: --format messages writes nothing under the "vitest" runner, so "out/run.ndjson" was not written. Add --standalone to run with the built-in runtime.'
+    );
+  });
+
+  it("stops with AM1012 before choosing a runner when --format is invalid", async () => {
+    const executorConfig: ExecutorConfig = {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+    };
+    loadExecutorConfigMock.mockResolvedValue({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: { environment: "default", config: executorConfig },
+    } satisfies LoadedExecutorConfig);
+
+    await expect(runFeatures({ cwd, formats: ["html"] })).rejects.toMatchObject({ code: "AM1012", exitCode: 2 });
+    expect(orchestrateMock).not.toHaveBeenCalled();
+  });
+
   it("forwards the loaded config file to the native runner orchestrator", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
