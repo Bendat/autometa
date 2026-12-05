@@ -13,12 +13,14 @@
   "dependencies": {
     "@autometa/core": "workspace:*",
     "@autometa/gherkin": "workspace:*",
+    "@autometa/http": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/vitest-executor": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {
     "@autometa/cli": "workspace:*",
+    "@autometa/messages": "workspace:*",
     "@types/node": "18.19.24",
     "typescript": "5.4.5",
     "vite": "^5.0.0",

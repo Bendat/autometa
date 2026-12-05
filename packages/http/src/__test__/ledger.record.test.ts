@@ -6,6 +6,7 @@ import { assertValidRecord, validateRecord } from "@autometa/messages/testing";
 import {
   HTTP_EXCHANGE_MEDIA_TYPE,
   HTTP_EXCHANGE_SCHEMA,
+  HTTP_EXCHANGE_STRICT_SCHEMA,
   httpExchangeAttachment,
   type HttpExchangeRecord,
 } from "../ledger/record";
@@ -21,6 +22,8 @@ const FULL: HttpExchangeRecord = {
   attempts: 2,
   params: { query: ["dryRun"], header: ["authorization", "content-type"] },
   step: { id: "step-1", keyword: "When", text: "I add an espresso to the order" },
+  fields: ["data:object", "data.items:array", "data.items[]:object", "data.items[].sku:string"],
+  fieldsTruncated: 3,
 };
 
 describe("the HTTP exchange record schema", () => {
@@ -55,6 +58,31 @@ describe("the HTTP exchange record schema", () => {
       error: { type: "HTTPTransportError" },
     };
     expect(validateRecord(HTTP_EXCHANGE_SCHEMA, failed)).toEqual([]);
+  });
+
+  it("has a strict variant for this package's own tests that refuses what the record does not declare", () => {
+    expect(validateRecord(HTTP_EXCHANGE_STRICT_SCHEMA, FULL)).toEqual([]);
+    expect(HTTP_EXCHANGE_STRICT_SCHEMA.$id).not.toBe(HTTP_EXCHANGE_SCHEMA.$id);
+
+    const leaks = [
+      { ...FULL, headers: { authorization: "Bearer token-value" } },
+      { ...FULL, url: "https://api.example.test/v1/orders/42" },
+      { ...FULL, params: { ...FULL.params, values: { dryRun: "true" } } },
+      { ...FULL, step: { ...FULL.step, secret: "x" } },
+      { ...FULL, error: { type: "Error", message: "connect ECONNREFUSED 10.0.0.12" } },
+    ];
+    for (const record of leaks) {
+      expect(validateRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record), JSON.stringify(record)).not.toEqual([]);
+      // The reader schema tolerates all of them: a newer record must still parse.
+      expect(validateRecord(HTTP_EXCHANGE_SCHEMA, record)).toEqual([]);
+    }
+  });
+
+  it("checks the field shape: path:type entries, and a positive truncated count", () => {
+    expect(validateRecord(HTTP_EXCHANGE_SCHEMA, { ...FULL, fields: ["data.id"] })).not.toEqual([]);
+    expect(validateRecord(HTTP_EXCHANGE_SCHEMA, { ...FULL, fields: ["data.id:date"] })).not.toEqual([]);
+    expect(validateRecord(HTTP_EXCHANGE_SCHEMA, { ...FULL, fields: [] })).toEqual([]);
+    expect(validateRecord(HTTP_EXCHANGE_SCHEMA, { ...FULL, fieldsTruncated: 0 })).not.toEqual([]);
   });
 
   it("lets a reader ignore fields that later versions add (design 7.1: spec, operationId, conformance, ...)", () => {

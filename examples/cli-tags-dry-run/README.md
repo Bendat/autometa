@@ -15,6 +15,8 @@ autometa.config.ts       runner: "vitest", test.tagFilter: "not @wip"
 vitest.config.ts         Vitest + @autometa/vitest-plugins (used when the CLI delegates to Vitest)
 configs/
   autometa.smoke.config.ts  a second config in its own folder (paths relative to configs/)
+  http-ledger/             a project of its own (config, feature, steps): HTTP calls to a local service,
+                           recorded by the ledger (integration/http-ledger.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
   autometa.unknown.config.ts carries a key with no close match (experimental)
 sub/features/            a folder that makes `autometa run` from sub/ print the AM1006 warning
@@ -90,6 +92,25 @@ List the failed steps of a run with `jq`:
 
 ```bash
 jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFinished.testStepResult.exception.message' reports/typo.ndjson
+```
+
+### HTTP exchange ledger (standalone runtime, `integration/http-ledger.test.ts`)
+
+`configs/http-ledger` is a project of its own: its steps start a small menu service on a free local
+port and call it through an `HTTP` client with `ledgerPlugin()`. Each call is written to the Messages
+stream as an `application/vnd.autometa.http-exchange+json` attachment on the step that made it
+([what a record holds](../../documentation/website/docs/reference/http-client.md#the-exchange-ledger)).
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm autometa run --standalone -c configs/http-ledger/autometa.config.ts --format messages:reports/ledger.ndjson` | Two scenarios pass. The stream holds two exchange records: a plain `GET` (`attempts: 1`, `params.query: ["size"]`, `params.header: ["authorization"]`) and one that needed a retry (`attempts: 2`). Each sits on its `When` step and validates against the strict schema. Each also lists the shape of the service's answer (`fields: ["item:string", "price:number"]`). |
+| the same, searching the stream for the header and query values the steps sent | Not found: a record lists names, never values. |
+| `pnpm autometa run --standalone --tags @smoke --format messages:reports/smoke.ndjson` | No exchange records: a project whose clients have no ledger is unchanged. |
+
+List the records of a run with `jq`:
+
+```bash
+jq -r 'select(.attachment.mediaType == "application/vnd.autometa.http-exchange+json") | .attachment.body' reports/ledger.ndjson
 ```
 
 ### Vitest runner (`integration/vitest-runner.test.ts`)

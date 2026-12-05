@@ -1,0 +1,9 @@
+---
+"@autometa/http": minor
+---
+
+Add the HTTP exchange ledger: `ledgerPlugin()` records each call of a client as one `application/vnd.autometa.http-exchange+json` attachment on the step or hook that made it (method, template, status, duration, attempts, the names of the query parameters and headers, the step (the attachment itself links to its test step, test case and pickle); never a header, query or body value), and `scenarioExchanges()` returns the records of the scenario running now. The record also lists `fields`: the paths and JSON types of a JSON response body (never values; maps whose keys may be data collapse to `path.*`; capped at 8 levels and 200 paths with `fieldsTruncated`), taken when the response arrives and before any hook or validator reads it. A retried call is one record whose `attempts` counts the tries. Outside an Autometa run the plugin does nothing and the client behaves as before.
+
+Plugin callbacks now receive `exchange` (`{ key, attempt }`): the same `key` for every attempt of one call and a 1-based attempt number. A plugin can add `onParsed`, called for each attempt right after its body is parsed and before `onReceive` hooks and schema validation. A plugin can also add `onSettled`, called once when the call is over (after the last attempt, with the response when one arrived and the error when the call failed), so it can record a call as a whole: `onResponse` and `onError` also fire for attempts that are retried, and a response can be followed by a retry when a later plugin throws. `HTTPRequest` gains an optional `template` (the path template the request was built from; nothing sets it yet, a plugin can).
+
+Add `HTTP_EXCHANGE_STRICT_SCHEMA`: the record's JSON Schema with `additionalProperties: false` on every object, which this package's own tests validate with so that an undeclared field (a header value, a URL) fails. `HTTP_EXCHANGE_SCHEMA` stays tolerant of unknown fields, for readers.

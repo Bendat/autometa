@@ -34,6 +34,9 @@ export {
 	type HTTPErrorContext,
 	type HTTPLogEvent,
 	type HTTPLogSink,
+	type HTTPExchangeInfo,
+	type HTTPParsedContext,
+	type HTTPSettledContext,
 	createLoggingPlugin,
 } from "./plugins";
 export { MetaConfig, MetaConfigBuilder } from "./request-meta.config";
@@ -87,9 +90,11 @@ export type {
 	HTTPRetryContext,
 } from "./types";
 
+export { ledgerPlugin, scenarioExchanges } from "./ledger/ledger";
 export {
 	HTTP_EXCHANGE_MEDIA_TYPE,
 	HTTP_EXCHANGE_SCHEMA,
+	HTTP_EXCHANGE_STRICT_SCHEMA,
 	httpExchangeAttachment,
 	type HttpExchangeMatch,
 	type HttpExchangeRecord,

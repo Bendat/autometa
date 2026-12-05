@@ -221,9 +221,9 @@ Autometa's own records are attachments with these media types. Each record is JS
 | `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
-| `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Reserved (the record is defined; the ledger that writes it follows) |
+| `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](./http-client.md#the-exchange-ledger)) |
 
-"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes these yet; code that wants to can use the helpers:
+"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes the reserved ones yet; code that wants to can use the helpers:
 
 ```ts title="src/steps/orders.steps.ts"
 import { attach } from "@autometa/executor";
@@ -256,7 +256,7 @@ await attach(body, mediaType);
 
 **Assertion** (`version` 1): `matcher`, `mode` (`hard`, `soft` or `polled`), `passed`, and optionally `label`, `source` (`file:line`), `expected` (a short text a passing row can read as a sentence), `activityId` (the activity the asserted value came from), `attempts`, `folded` (`{ checked, failed }` when a repeat was folded into one record) and, on a failure only, `failure` (`message`, `expected`, `actual`). A passing record never carries the actual value.
 
-**HTTP exchange** (`version` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`) and `error` (`type`). It holds no header or body value, so it is safe to keep. It names no scenario: the attachment already links to its test step, test case and pickle (`testStepId`, `testCaseStartedId`), and that is the join to use. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http`.
+**HTTP exchange** (`version` 1, owned by `@autometa/http`): `method`, `durationMs`, `attempts` and `params` (`query` and `header`, each a sorted list of names, never values), and optionally `template` (the path template, such as `/v1/orders/{id}`), `match` (`undocumented` until specs attach), `status`, `step` (`id`, `keyword`, `text`), `error` (`type`), and `fields` and `fieldsTruncated` (the field shape of a JSON response body: `path:type` entries, never values). It holds no header or body value, so it is safe to keep. It names no scenario: the attachment already links to its test step, test case and pickle (`testStepId`, `testCaseStartedId`), and that is the join to use. Its JSON Schema is `HTTP_EXCHANGE_SCHEMA` in `@autometa/http` (for readers: it accepts unknown fields), and `HTTP_EXCHANGE_STRICT_SCHEMA` refuses them (for the writer's own tests).
 
 ```json
 {
@@ -268,7 +268,8 @@ await attach(body, mediaType);
   "durationMs": 184,
   "attempts": 1,
   "params": { "query": ["dryRun"], "header": ["authorization", "content-type"] },
-  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" }
+  "step": { "id": "step-1", "keyword": "When", "text": "I add an espresso to the order" },
+  "fields": ["data:object", "data.id:string"]
 }
 ```
 

@@ -56,6 +56,14 @@ export interface HttpExchangeRecord {
   };
   /** Present when the call ended without a response: the name of the error class, never its message. */
   readonly error?: { readonly type: string };
+  /**
+   * The field shape of a JSON response body as it arrived, before any validator read it: sorted,
+   * unique `path:type` entries such as `data.items[].sku:string`. Paths and JSON types, never
+   * values; a map whose keys may be data is `path.*`. Absent for a body that is not JSON.
+   */
+  readonly fields?: readonly string[];
+  /** Present when the caps cut `fields`: how many values were left out. */
+  readonly fieldsTruncated?: number;
 }
 
 const DRAFT = "https://json-schema.org/draft/2020-12/schema" as const;
@@ -63,8 +71,9 @@ const DRAFT = "https://json-schema.org/draft/2020-12/schema" as const;
 const nameList = { type: "array", items: { type: "string" } } as const;
 
 /**
- * JSON Schema (draft 2020-12) for {@link HttpExchangeRecord}, for readers written in other
- * languages. Unknown properties are allowed on purpose.
+ * JSON Schema (draft 2020-12) for {@link HttpExchangeRecord}, for **readers**: unknown properties
+ * are allowed on purpose, so a record written by a newer version still parses. This is the
+ * published schema. See {@link HTTP_EXCHANGE_STRICT_SCHEMA} for the one this package tests with.
  */
 export const HTTP_EXCHANGE_SCHEMA = {
   $schema: DRAFT,
@@ -95,7 +104,42 @@ export const HTTP_EXCHANGE_SCHEMA = {
       required: ["type"],
       properties: { type: { type: "string" } },
     },
+    fields: {
+      type: "array",
+      items: { type: "string", pattern: ":(string|number|boolean|null|object|array)$" },
+    },
+    fieldsTruncated: { type: "integer", minimum: 1 },
   },
+} as const;
+
+/** The schema with `additionalProperties: false` on every object, written out for the strict variant. */
+function strict<T>(schema: T): T {
+  if (Array.isArray(schema)) {
+    return schema.map(strict) as unknown as T;
+  }
+  if (schema === null || typeof schema !== "object") {
+    return schema;
+  }
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    copy[key] = strict(value);
+  }
+  if (copy.type === "object" && "properties" in copy) {
+    copy.additionalProperties = false;
+  }
+  return copy as T;
+}
+
+/**
+ * The same schema with `additionalProperties: false` on every object. **This package's own tests
+ * validate the records it writes against it**, so a field the record does not declare (a header
+ * value, a body, a URL that slipped in) fails the test. Do not use it to read records: a reader
+ * uses {@link HTTP_EXCHANGE_SCHEMA}, which accepts fields that later versions add.
+ */
+export const HTTP_EXCHANGE_STRICT_SCHEMA = {
+  ...strict(HTTP_EXCHANGE_SCHEMA),
+  $id: "application/vnd.autometa.http-exchange.strict+json",
+  title: "Autometa HTTP exchange record, version 1 (strict: no unknown fields)",
 } as const;
 
 /** The body to pass to `attach` for a record. */

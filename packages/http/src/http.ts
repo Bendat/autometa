@@ -8,9 +8,11 @@ import { HTTPResponse, HTTPResponseBuilder } from "./http-response";
 import { MetaConfig, MetaConfigBuilder } from "./request-meta.config";
 import type {
   HTTPErrorContext,
+  HTTPParsedContext,
   HTTPPlugin,
   HTTPRequestContext,
   HTTPResponseContext,
+  HTTPSettledContext,
 } from "./plugins";
 import { transformResponse } from "./transform-response";
 import type { HTTPTransport } from "./transport";
@@ -25,6 +27,21 @@ import type {
   SchemaParser,
   StatusCode,
 } from "./types";
+
+/** What `dispatch` knows about a call across its attempts, to tell plugins when it is over. */
+interface CallState {
+  /** Opaque and the same for every attempt of the call. */
+  readonly key: object;
+  /** Requests whose plugins have started: the attempts the call made. */
+  attempt: number;
+  /** The most recent attempt, and the response it got, when one arrived. */
+  last?: {
+    request: HTTPRequest<unknown>;
+    options: HTTPAdditionalOptions<unknown>;
+    response?: HTTPResponse<unknown>;
+  };
+  settled: boolean;
+}
 
 export class HTTPError extends AutomationError {
   readonly request: HTTPRequest<unknown>;
@@ -744,6 +761,33 @@ export class HTTP {
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
   ) {
+    const call: CallState = { key: {}, attempt: 0, settled: false };
+    try {
+      return await this.dispatchAttempts<TResponse>(method, options, call);
+    } catch (error) {
+      // However the call ended (a plugin threw, a retry callback rejected, the caller cancelled
+      // during the backoff, a header factory failed on a retry), plugins that saw it start hear that
+      // it is over, with the attempts actually sent and the last response that arrived.
+      const { last } = call;
+      if (last && !call.settled) {
+        call.settled = true;
+        await this.runSettledPlugins({
+          request: last.request,
+          options: last.options,
+          exchange: { key: call.key, attempt: call.attempt },
+          error,
+          ...(last.response ? { response: last.response } : {}),
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async dispatchAttempts<TResponse>(
+    method: HTTPMethod,
+    options: HTTPAdditionalOptions<unknown> | undefined,
+    call: CallState
+  ) {
     const baseBuilder = this.builder.clone().method(method);
     const meta = this.meta.derive().build();
     const baseOptions = mergeOptions(meta.options, options);
@@ -754,6 +798,9 @@ export class HTTP {
     const maxRetries = retryPolicy?.attempts ?? 0;
 
     for (let retriesUsed = 0; ; ) {
+      // `call.key` is the same for every attempt, so a plugin can tell the attempts of one call
+      // from two calls.
+      const exchange = { key: call.key, attempt: retriesUsed + 1 };
       const attemptBuilder = baseBuilder.clone();
       await attemptBuilder.resolveDynamicHeaders();
       const request = attemptBuilder.build();
@@ -805,9 +852,14 @@ export class HTTP {
       const requestContext: HTTPRequestContext = {
         request,
         options: attemptOptions,
+        exchange,
       };
 
+      call.attempt = exchange.attempt;
+      call.last = { request, options: attemptOptions };
+
       let response: HTTPResponse<unknown> | undefined;
+      let settledResponse: HTTPResponse<TResponse>;
 
       try {
         await this.runRequestPlugins(requestContext);
@@ -819,9 +871,11 @@ export class HTTP {
           });
 
         response = this.buildResponse(raw, request);
+        call.last.response = response;
         const isStreaming = meta.streamResponse;
         if (!isStreaming) {
           response.data = transformResponse(meta.allowPlainText, response.data);
+          await this.runParsedPlugins({ request, response, options: attemptOptions, exchange });
         }
 
         if (meta.throwOnServerError && response.status >= 500) {
@@ -845,9 +899,10 @@ export class HTTP {
           request,
           response: validated,
           options: attemptOptions,
+          exchange,
         });
 
-        return validated;
+        settledResponse = validated;
       } catch (thrown) {
         const normalized = thrown instanceof HTTPError ? thrown : (thrown as unknown);
         const retryAttempt = retriesUsed + 1;
@@ -867,18 +922,31 @@ export class HTTP {
             request,
             options: attemptOptions,
             error: normalized,
+            exchange,
           });
           throw normalized;
         }
 
         retriesUsed += 1;
         await this.delayRetry(retryAttempt, policy);
+        continue;
       } finally {
         if (timeoutHandle !== undefined) {
           clearTimeout(timeoutHandle);
         }
         combinedSignal?.dispose();
       }
+
+      // Reached only when the attempt succeeded. Outside the `try`, so a plugin that throws from
+      // `onSettled` fails the call instead of being mistaken for a failed attempt and retried.
+      call.settled = true;
+      await this.runSettledPlugins({
+        request,
+        options: attemptOptions,
+        response: settledResponse,
+        exchange,
+      });
+      return settledResponse;
     }
   }
 
@@ -886,6 +954,14 @@ export class HTTP {
     for (const plugin of this.plugins()) {
       if (plugin.onRequest) {
         await plugin.onRequest(context);
+      }
+    }
+  }
+
+  private async runParsedPlugins(context: HTTPParsedContext) {
+    for (const plugin of this.plugins()) {
+      if (plugin.onParsed) {
+        await plugin.onParsed(context);
       }
     }
   }
@@ -902,6 +978,14 @@ export class HTTP {
     for (const plugin of this.plugins()) {
       if (plugin.onError) {
         await plugin.onError(context);
+      }
+    }
+  }
+
+  private async runSettledPlugins(context: HTTPSettledContext) {
+    for (const plugin of this.plugins()) {
+      if (plugin.onSettled) {
+        await plugin.onSettled(context);
       }
     }
   }
