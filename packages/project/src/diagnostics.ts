@@ -112,12 +112,28 @@ export const isConfigValidationError = (error: unknown): boolean =>
   isCodedByAutometa(error) ||
   (error instanceof Error && (error.name === "ZodError" || Array.isArray((error as { issues?: unknown }).issues)));
 
+/** The AM4417 message of a schema failure that carries one, from `defineConfig`'s zod error. */
+const sharedFolderIssue = (error: unknown): string | undefined => {
+  const issues = (error as { issues?: unknown } | null | undefined)?.issues;
+  if (!Array.isArray(issues)) return undefined;
+  for (const issue of issues) {
+    const message = (issue as { message?: unknown } | null)?.message;
+    if (typeof message === "string" && message.startsWith("AM4417 ")) return message;
+  }
+  return undefined;
+};
+
 /**
  * What a config file that throws while loading becomes: an `AM1002` `ProjectError` (exit code 3)
  * that names the file and carries the original error as its cause. A validation error is returned
  * unchanged (see {@link isConfigValidationError}).
  */
 export const configLoadFailure = (configPath: string, cause: unknown): unknown => {
+  const folderIssue = sharedFolderIssue(cause);
+  if (folderIssue !== undefined) {
+    // AM4417: two OpenAPI spec names that share an output folder. A coded error with exit code 2, naming the file.
+    return Object.assign(new Error(`${folderIssue} (config file: ${configPath})`), { code: "AM4417", exitCode: 2, cause });
+  }
   if (isConfigValidationError(cause)) {
     return cause;
   }

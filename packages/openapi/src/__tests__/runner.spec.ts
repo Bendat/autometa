@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { AM4401, AM4408, AM4411, AM4410, SpecError } from "../index";
+import { AM4401, AM4408, AM4411, AM4410, AM4415, AM4417, SpecError } from "../index";
 import { GENERATED_ROOT, formatRunDiagnostics, runGenerateOpenapi } from "../runner";
 
 import { fixture, useTempFiles } from "./helpers";
@@ -27,6 +27,31 @@ const caught = (run: () => unknown): SpecError => {
 };
 
 describe("runGenerateOpenapi", () => {
+  it("writes nothing for any spec when a hand-written file is in the way of one (AM4415)", () => {
+    const root = write({
+      "specs/cafe.yaml": cafe,
+      "specs/library.yaml": library,
+      "src/generated/openapi/library/types.ts": "export const mine = 1;\n",
+    });
+    const error = caught(() => runGenerateOpenapi({ root, specs: SPECS }));
+    expect(error.diagnostics.map((entry) => entry.code)).toEqual([AM4415]);
+    expect(existsSync(join(root, "src/generated/openapi/cafe"))).toBe(false);
+    expect(readFileSync(join(root, "src/generated/openapi/library/types.ts"), "utf8")).toBe("export const mine = 1;\n");
+    const check = runGenerateOpenapi({ root, specs: SPECS, check: true });
+    expect(check.exitCode).toBe(1);
+    expect(check.findings.some((entry) => entry.code === AM4415)).toBe(true);
+  });
+
+  it("rejects spec names that share a folder on a case-insensitive filesystem (AM4417)", () => {
+    const root = project();
+    const error = caught(() =>
+      runGenerateOpenapi({ root, specs: { cafe: { source: "specs/cafe.yaml" }, Cafe: { source: "specs/library.yaml" } } })
+    );
+    expect(error.diagnostics[0]).toMatchObject({ code: AM4417 });
+    expect(existsSync(join(root, "src"))).toBe(false);
+    expect(() => runGenerateOpenapi({ root, specs: { cafe: { source: "specs/cafe.yaml" }, "cafe.": { source: "specs/cafe.yaml" } } })).toThrow(/AM4417/);
+  });
+
   it("writes each spec under its own folder, and says what it wrote", () => {
     const root = project();
     const result = runGenerateOpenapi({ root, specs: SPECS });
