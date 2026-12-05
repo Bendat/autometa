@@ -11,6 +11,7 @@ import type {
   HTTPPlugin,
   HTTPRequestContext,
   HTTPResponseContext,
+  HTTPSettledContext,
 } from "./plugins";
 import { transformResponse } from "./transform-response";
 import type { HTTPTransport } from "./transport";
@@ -752,10 +753,35 @@ export class HTTP {
     }
     const retryPolicy = meta.retry;
     const maxRetries = retryPolicy?.attempts ?? 0;
+    // One key for the whole call, so a plugin can tell the attempts of one call from two calls.
+    const exchangeKey = {};
+    // The attempt that just failed and will be followed by another, so that a call which cannot
+    // start its retry (cancelled during the backoff, a header factory that fails) still settles.
+    let previous:
+      | { request: HTTPRequest<unknown>; options: HTTPAdditionalOptions<unknown>; response?: HTTPResponse<unknown> }
+      | undefined;
 
     for (let retriesUsed = 0; ; ) {
+      const exchange = { key: exchangeKey, attempt: retriesUsed + 1 };
+      const abandon = async (error: unknown) => {
+        if (previous) {
+          await this.runSettledPlugins({
+            request: previous.request,
+            options: previous.options,
+            // Requests actually sent: the retry that could not start is not one of them.
+            exchange: { key: exchangeKey, attempt: retriesUsed },
+            error,
+            ...(previous.response ? { response: previous.response } : {}),
+          });
+        }
+      };
       const attemptBuilder = baseBuilder.clone();
-      await attemptBuilder.resolveDynamicHeaders();
+      try {
+        await attemptBuilder.resolveDynamicHeaders();
+      } catch (error) {
+        await abandon(error);
+        throw error;
+      }
       const request = attemptBuilder.build();
       request.method = method;
 
@@ -799,15 +825,19 @@ export class HTTP {
       const activeSignal = attemptOptions.signal;
       if (activeSignal?.aborted) {
         const reason = (activeSignal.reason as unknown) ?? createAbortError();
-        throw new HTTPTransportError(request, reason);
+        const aborted = new HTTPTransportError(request, reason);
+        await abandon(aborted);
+        throw aborted;
       }
 
       const requestContext: HTTPRequestContext = {
         request,
         options: attemptOptions,
+        exchange,
       };
 
       let response: HTTPResponse<unknown> | undefined;
+      let settledResponse: HTTPResponse<TResponse>;
 
       try {
         await this.runRequestPlugins(requestContext);
@@ -845,9 +875,10 @@ export class HTTP {
           request,
           response: validated,
           options: attemptOptions,
+          exchange,
         });
 
-        return validated;
+        settledResponse = validated;
       } catch (thrown) {
         const normalized = thrown instanceof HTTPError ? thrown : (thrown as unknown);
         const retryAttempt = retriesUsed + 1;
@@ -863,22 +894,46 @@ export class HTTP {
           ));
 
         if (!canRetry) {
-          await this.runErrorPlugins({
-            request,
-            options: attemptOptions,
-            error: normalized,
-          });
+          try {
+            await this.runErrorPlugins({
+              request,
+              options: attemptOptions,
+              error: normalized,
+              exchange,
+            });
+          } finally {
+            await this.runSettledPlugins({
+              request,
+              options: attemptOptions,
+              error: normalized,
+              exchange,
+              // The response that arrived before processing failed, when one did.
+              ...(response ? { response } : {}),
+            });
+          }
           throw normalized;
         }
 
         retriesUsed += 1;
+        previous = { request, options: attemptOptions, ...(response ? { response } : {}) };
         await this.delayRetry(retryAttempt, policy);
+        continue;
       } finally {
         if (timeoutHandle !== undefined) {
           clearTimeout(timeoutHandle);
         }
         combinedSignal?.dispose();
       }
+
+      // Reached only when the attempt succeeded. Outside the `try`, so a plugin that throws from
+      // `onSettled` fails the call instead of being mistaken for a failed attempt and retried.
+      await this.runSettledPlugins({
+        request,
+        options: attemptOptions,
+        response: settledResponse,
+        exchange,
+      });
+      return settledResponse;
     }
   }
 
@@ -902,6 +957,14 @@ export class HTTP {
     for (const plugin of this.plugins()) {
       if (plugin.onError) {
         await plugin.onError(context);
+      }
+    }
+  }
+
+  private async runSettledPlugins(context: HTTPSettledContext) {
+    for (const plugin of this.plugins()) {
+      if (plugin.onSettled) {
+        await plugin.onSettled(context);
       }
     }
   }

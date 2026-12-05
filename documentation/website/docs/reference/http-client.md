@@ -460,6 +460,132 @@ const http = HTTP.create({
 });
 ```
 
+### The exchange ledger
+
+The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](./messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
+
+```ts title="src/steps/menu.steps.ts"
+import { HTTP, ledgerPlugin } from "@autometa/http";
+
+const http = HTTP.create({ plugins: [ledgerPlugin()] }).url(env.MENU_URL);
+
+When("I ask the menu service for the espresso price", async (world) => {
+  world.response = await http
+    .route("v1", "menu", "espresso")
+    .param("size", "small")
+    .header("Authorization", `Bearer ${env.MENU_TOKEN}`)
+    .get();
+});
+```
+
+Run it with `autometa run --standalone --format messages:reports/run.ndjson` and the call appears in the stream as an attachment with media type `application/vnd.autometa.http-exchange+json`, attached to the `When` step. This is the record from a real run of the example in `examples/cli-tags-dry-run/configs/http-ledger`:
+
+```json
+{
+  "v": 1,
+  "method": "GET",
+  "match": "undocumented",
+  "status": 200,
+  "durationMs": 26.47,
+  "attempts": 1,
+  "params": { "query": ["size"], "header": ["authorization"] },
+  "step": {
+    "id": "i-ask-the-menu-service-for-the-espresso-price-149cb0f25117fc49",
+    "keyword": "When",
+    "text": "I ask the menu service for the espresso price"
+  },
+  "scenario": "pickle-a-price-lookup-is-recorded-on-the-step-that-made-it-788f9537b0f3c2a8"
+}
+```
+
+**What a record holds**
+
+| Field | Meaning |
+| --- | --- |
+| `v` | The record version, `1`. A reader ignores fields it does not know; later releases add the OpenAPI fields (spec, operation, conformance) without changing `v`. |
+| `method` | `GET`, `POST`, and so on, in upper case. |
+| `template` | The path template, such as `/v1/orders/{id}`, when the request has one. The client does not set it yet, so it is absent unless a plugin or an `onSend` hook sets `request.template`. |
+| `match` | `undocumented`: no OpenAPI spec is attached to the client yet. |
+| `status` | The final response's status. Absent when the call ended without a response (a refused connection, a timeout). |
+| `durationMs` | From the first attempt's start to the final outcome, so retry waits are included. |
+| `attempts` | How many requests the call sent. A retry is another attempt of the same record, never a second record. |
+| `params` | The **names** of the query parameters and headers the request carried when it was sent (after `onSend` hooks), sorted; header names are lower case. |
+| `step` | The step's `id`, `keyword` (`When`, `And`, without trailing space) and `text`. Absent in a hook. |
+| `scenario` | The scenario run's id (the executor's pickle id). To find the scenario in the stream, follow the attachment's `testStepId`, not this field. |
+| `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
+
+**What a record never holds.** No header value, query value, request body, response body or URL: a record says which headers and parameters were sent, never what they carried, and an error message (which can contain a host name or a credential) is replaced by the error's class. That makes the record safe to keep, merge and upload without redaction. Bodies and headers will appear only in failure output and capture attachments, after redaction.
+
+**Retries are one record.** With `http.retry({ attempts: 2 })`, a call that fails twice and then succeeds is one record with `attempts: 3` and the final `status`:
+
+```json
+{
+  "v": 1,
+  "method": "GET",
+  "match": "undocumented",
+  "status": 200,
+  "durationMs": 6.94,
+  "attempts": 2,
+  "params": { "query": [], "header": [] },
+  "step": {
+    "id": "i-ask-the-menu-service-for-the-espresso-price--retrying-once-c313047f71e594ca",
+    "keyword": "When",
+    "text": "I ask the menu service for the espresso price, retrying once"
+  },
+  "scenario": "pickle-a-lookup-that-needed-a-retry-is-one-record-with-two-attempts-e31596348fdbcd35"
+}
+```
+
+**Outside a run the ledger does nothing.** Standalone, in a plain script, or in a step whose promise outlived the step, the plugin adds no record, reads no value and changes nothing about the call. Inside a run it attaches to the running step, or to the running hook when the call is made in one (a hook record has no `step`).
+
+**Reading the scenario's exchanges.** `scenarioExchanges()` returns the records of the scenario running now, oldest first, including those of earlier steps. It returns the records that went into the stream, so a step sees what the report will show:
+
+```ts
+import { scenarioExchanges } from "@autometa/http";
+
+Then("the menu service was asked once", () => {
+  const exchanges = scenarioExchanges();
+  ensure(exchanges).toHaveLength(1);
+  ensure(exchanges[0]?.status).toBe(200);
+});
+```
+
+This is the base of `ensure.http.last({ method, path })`, which will filter the same list by method, path template, operation id or response slot. Outside a run it returns an empty list.
+
+**Checking the schema in your own tests.** `HTTP_EXCHANGE_SCHEMA` is the record's JSON Schema, and `@autometa/messages/testing` checks records against it (see [Testing a record you own](./messages.md#testing-a-record-you-own)):
+
+```ts
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA } from "@autometa/http";
+import { assertValidRecord, recordsOf } from "@autometa/messages/testing";
+
+for (const { record } of recordsOf(envelopes, HTTP_EXCHANGE_MEDIA_TYPE)) {
+  assertValidRecord(HTTP_EXCHANGE_SCHEMA, record);
+}
+```
+
+**Writing your own plugin that spans retries.** `onRequest`, `onResponse` and `onError` fire for every attempt, so they cannot say when a call is over: a response can still be followed by a retry (a later plugin throws and `retryOn` allows it). Plugin callbacks therefore receive an `exchange` with an opaque `key` shared by every attempt of one call and a 1-based `attempt` number, and a plugin can add `onSettled`, which fires once when the call is over, with the response (also when the call failed after a response arrived: a 5xx with `throwOnServerError`, a body that failed schema validation, an `onReceive` hook that threw) or the error. It also fires when a retry cannot start (the caller cancelled during the backoff, a header factory failed), with the attempts actually sent. The ledger records in `onSettled`:
+
+```ts
+const timings = new WeakMap<object, number>();
+
+const timer: HTTPPlugin = {
+  name: "timer",
+  onRequest({ exchange }) {
+    if (exchange?.attempt === 1) timings.set(exchange.key, performance.now());
+  },
+  onSettled({ exchange, response, error }) {
+    const started = timings.get(exchange.key);
+    if (started === undefined) return;
+    const outcome = response ? `status ${response.status}` : `error ${String(error)}`;
+    console.log(`${exchange.attempt} attempt(s), ${outcome}, ${Math.round(performance.now() - started)} ms`);
+  },
+};
+```
+
+A plugin that throws from `onSettled` fails the call; it is never mistaken for a failed attempt and retried.
+
+The `http` fixture of the runner integration will install the ledger for you; until then, add `ledgerPlugin()` to the clients whose calls you want recorded.
+
 ### Streaming Responses
 
 If you need the raw response body (stream) rather than parsed JSON/text, enable streaming:
