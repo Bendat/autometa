@@ -7,8 +7,11 @@ import {
   assertionAttachment,
   type ActivityRecord,
   type AssertionRecord,
+  SCENARIO_OUTCOME_MEDIA_TYPE,
+  SCENARIO_OUTCOME_SCHEMA,
   type DefinitionCatalogue,
 } from "../index.js";
+import { assertValidRecord, recordsOf } from "../testing/index.js";
 import { expectGolden, kindsOf, mapRun } from "./fixtures.js";
 import { Clock, Script, failure, picklesOf } from "./script.js";
 
@@ -293,6 +296,12 @@ describe("skipped and pending scenarios", () => {
       { version: 1, status: "skipped", reason: "skip-mode" },
       { version: 1, status: "pending", reason: "waiting for the new menu" },
     ]);
+    // What the mapper writes is what the schema it publishes describes (D-55 item 4).
+    const written = recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written).toHaveLength(4);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
     const statuses = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult.status] : []));
     expect(statuses).toEqual([
       "SKIPPED",

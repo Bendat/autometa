@@ -1,7 +1,6 @@
 import {
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
-  HTTP_EXCHANGE_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 } from "./media-types.js";
 
@@ -25,16 +24,6 @@ const errorSchema = {
   type: "object",
   required: ["message"],
   properties: { type: { type: "string" }, message: { type: "string" } },
-} as const;
-
-const messageSchema = {
-  type: "object",
-  required: ["headers"],
-  properties: {
-    headers: { type: "object", additionalProperties: { type: "string" } },
-    body: { type: "string" },
-    bodyTruncated: { type: "boolean" },
-  },
 } as const;
 
 export const ACTIVITY_SCHEMA: RecordSchema = {
@@ -87,31 +76,6 @@ export const ASSERTION_SCHEMA: RecordSchema = {
   },
 };
 
-export const HTTP_EXCHANGE_SCHEMA: RecordSchema = {
-  $schema: DRAFT,
-  $id: HTTP_EXCHANGE_MEDIA_TYPE,
-  title: "Autometa HTTP exchange record, version 1",
-  type: "object",
-  required: ["version", "id", "method", "url", "startedAt", "durationMs", "request"],
-  properties: {
-    version: { const: 1 },
-    id: { type: "string" },
-    method: { type: "string" },
-    url: { type: "string" },
-    operationId: { type: "string" },
-    startedAt: { type: "number" },
-    durationMs: { type: "number" },
-    attempts: { type: "integer" },
-    request: messageSchema,
-    response: {
-      ...messageSchema,
-      required: ["headers", "status"],
-      properties: { ...messageSchema.properties, status: { type: "integer" } },
-    },
-    error: { type: "object", required: ["message"], properties: { message: { type: "string" } } },
-  },
-};
-
 export const SCENARIO_OUTCOME_SCHEMA: RecordSchema = {
   $schema: DRAFT,
   $id: SCENARIO_OUTCOME_MEDIA_TYPE,
@@ -125,10 +89,12 @@ export const SCENARIO_OUTCOME_SCHEMA: RecordSchema = {
   },
 };
 
-/** Every schema, keyed by the media type it describes. */
+/**
+ * The schemas of the records this package owns, keyed by the media type each describes. A record
+ * owned by another package (the HTTP exchange) is defined and tested there.
+ */
 export const RECORD_SCHEMAS: Readonly<Record<string, RecordSchema>> = {
   [ACTIVITY_MEDIA_TYPE]: ACTIVITY_SCHEMA,
   [ASSERTION_MEDIA_TYPE]: ASSERTION_SCHEMA,
-  [HTTP_EXCHANGE_MEDIA_TYPE]: HTTP_EXCHANGE_SCHEMA,
   [SCENARIO_OUTCOME_MEDIA_TYPE]: SCENARIO_OUTCOME_SCHEMA,
 };
