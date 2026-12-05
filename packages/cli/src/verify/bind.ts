@@ -4,6 +4,7 @@ import type { LoadedProject } from "@autometa/project";
 import { selectEnvironment, type RcStep } from "@autometa/project/rc";
 import {
   createExpressionCompiler,
+  createTagMatcher,
   registryFrom,
   type ProjectModel,
   type ProjectPlan,
@@ -95,10 +96,17 @@ const settle = async (values: readonly unknown[]): Promise<void> => {
 };
 
 /**
- * Every distinct text an outline step takes across all the example rows, from the parsed feature (the
- * model keeps only the first 25). `undefined` when the step is not found or has no placeholders.
+ * Every distinct text an outline step takes across the example rows a run executes, from the parsed
+ * feature (the model keeps only the first 25). `keepRow` receives a row's own tags (the outline's and its
+ * Examples block's), so rows of a block the tag expression excludes are not checked. `undefined` when the
+ * step is not found or has no placeholders.
  */
-const allExpansions = (feature: SimpleFeature | undefined, scenarioLine: number, stepLine: number): string[] | undefined => {
+const allExpansions = (
+  feature: SimpleFeature | undefined,
+  scenarioLine: number,
+  stepLine: number,
+  keepRow: (rowTags: readonly string[]) => boolean
+): string[] | undefined => {
   if (!feature) {
     return undefined;
   }
@@ -114,6 +122,9 @@ const allExpansions = (feature: SimpleFeature | undefined, scenarioLine: number,
     }
     const texts = new Set<string>();
     for (const row of element.compiledScenarios) {
+      if (!keepRow(row.tags ?? [])) {
+        continue;
+      }
       const text = row.steps[position]?.text;
       if (text !== undefined && text !== written) {
         texts.add(text);
@@ -136,13 +147,23 @@ const reasonOf = (error: unknown): string => {
  * rejects, is a finding naming the feature line. An outline step is checked once per distinct example text.
  * No handler, hook or fixture factory is called.
  */
-export const checkArguments = (model: ProjectModel, plan: ProjectPlan, loaded: LoadedProject): Promise<BindResult> => {
+export const checkArguments = (
+  model: ProjectModel,
+  plan: ProjectPlan,
+  loaded: LoadedProject,
+  options: { readonly tags?: string | undefined } = {}
+): Promise<BindResult> => {
   // A transform that throws after an earlier async one returned leaves that promise unawaited; the
   // executor's matcher handles it, so a rejection there is a finding of the throw, never a crash.
-  return checkEach(model, plan, loaded);
+  return checkEach(model, plan, loaded, createTagMatcher(options.tags));
 };
 
-const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedProject): Promise<BindResult> => {
+const checkEach = async (
+  model: ProjectModel,
+  plan: ProjectPlan,
+  loaded: LoadedProject,
+  tagMatches: (tags: readonly string[]) => boolean
+): Promise<BindResult> => {
   const live = loaded.live;
   const failures: ConversionFailure[] = [];
   let checked = 0;
@@ -201,7 +222,9 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
 
       const authored = modelled?.steps?.[position];
       // An outline step is checked for every example row: the parsed feature has them all, the model the first 25.
-      const rows = authored?.expansions && authored.expansions.length > 0 ? (allExpansions(loaded.parsedFeatures.get(scenario.uri), scenario.line, step.line) ?? authored.expansions) : [];
+      const rows = authored?.expansions && authored.expansions.length > 0 ? (allExpansions(loaded.parsedFeatures.get(scenario.uri), scenario.line, step.line, (rowTags) =>
+              tagMatches([...(modelled?.tags ?? []), ...rowTags])
+            ) ?? authored.expansions) : [];
       const texts = rows.length > 0 ? rows : [step.example ?? step.text];
       const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
       for (const text of texts) {

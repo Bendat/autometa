@@ -507,6 +507,34 @@ ${rows.join("\n")}
     expect(report.diagnostics[0]?.details?.step).toBe("Given a huge latte is ordered");
   });
 
+  it("checks only the outline rows of Examples blocks the tag expression keeps", async () => {
+    const root = bindProject(
+      "bind-tagged-examples",
+      `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    @smoke
+    Examples: Everyday
+      | size  |
+      | small |
+
+    @wip
+    Examples: Not yet
+      | size |
+      | huge |
+`
+    );
+    const smoke = await verifyProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
+    expect(codes(smoke.report)).toEqual([]);
+    expect(smoke.report.exitCode).toBe(0);
+
+    const everything = await verifyProject({ cwd: root, env: cleanEnv() });
+    expect(codes(everything.report)).toEqual(["AM2110"]);
+    expect(everything.report.diagnostics[0]?.details?.step).toBe("Given a huge latte is ordered");
+  });
+
   it("checks each outline row with the definition the plan binds it to, the most specific node's", async () => {
     const root = write("bind-override", {
       "autometa.config.ts": `import { defineConfig } from "@autometa/config";

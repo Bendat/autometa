@@ -380,7 +380,7 @@ const bindStage: StageDef = {
     if (!loaded || !verifiedModel || !plan) {
       return { blocked: "resolve" };
     }
-    const result = await checkArguments(verifiedModel, plan, loaded);
+    const result = await checkArguments(verifiedModel, plan, loaded, { tags: state.tags });
     const lines: string[] = [];
     if (result.failures.length > 0) {
       lines.push("", `Step arguments that do not convert (${result.failures.length})`);
