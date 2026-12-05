@@ -9,7 +9,7 @@ import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import type { ProjectModel } from "../pure";
-import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
+import { NoStepsEnvironmentError, bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -227,6 +227,18 @@ describe("featureEntry options for a host that has already done some of the work
         fallbackEnvironment,
       })
     ).rejects.toThrow(/node "api"\)\. Groups with an environment: shop\./u);
+  });
+
+  it("names the feature and its node on the error, so a host can fail that feature alone (D-63)", async () => {
+    const dir = materialize("scope/global-groups");
+    const load = loaderFor(dir);
+    const apiDir = join(dir, "groups", "api");
+    const failure = await featureEntry("groups/api/login.feature", (file) => (file.startsWith(apiDir) ? {} : load(file)), {
+      cwd: dir,
+      env: {},
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(NoStepsEnvironmentError);
+    expect(failure).toMatchObject({ uri: "groups/api/login.feature", node: "api" });
   });
 });
 

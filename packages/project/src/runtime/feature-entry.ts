@@ -82,6 +82,24 @@ export interface FeatureEntry {
   readonly diagnostics: readonly ProjectDiagnostic[];
 }
 
+/**
+ * A feature whose node has no steps environment (under `stepScoping: "scoped"`, a group feature whose
+ * group exports none). It fails that feature only; a host carries on with the others (D-63).
+ */
+export class NoStepsEnvironmentError extends Error {
+  /** The feature's uri, relative to the project root. */
+  readonly uri: string;
+  /** The node the feature runs on. */
+  readonly node: NodeId;
+
+  constructor(message: string, uri: string, node: NodeId) {
+    super(message);
+    this.name = "NoStepsEnvironmentError";
+    this.uri = uri;
+    this.node = node;
+  }
+}
+
 const noEnvironment = (node: NodeId, groups: readonly string[]): string =>
   `Autometa could not find a steps environment for this feature (node "${node}"). ` +
   `Groups with an environment: ${groups.length > 0 ? groups.join(", ") : "none"}. ` +
@@ -192,7 +210,7 @@ const finishEntry = (
     (definitions.allEnvironments.length === 0 ? options.fallbackEnvironment?.() : undefined);
   if (!environment) {
     const groups = definitions.environments.flatMap((entry) => (entry.kind === "group" && entry.group ? [entry.group] : []));
-    throw new Error(noEnvironment(nodeIdOf(scope), Array.from(new Set(groups)).sort()));
+    throw new NoStepsEnvironmentError(noEnvironment(nodeIdOf(scope), Array.from(new Set(groups)).sort()), uri, nodeIdOf(scope));
   }
   const basePlan = environment.getPlan();
   const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
