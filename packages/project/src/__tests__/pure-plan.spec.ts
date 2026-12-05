@@ -185,11 +185,24 @@ describe("planProject: binding", () => {
     ]);
   });
 
-  it("matches a `Step` definition against any keyword", () => {
+  it("lets a `Step` definition (registered with And or But) run only an And, But or * step", () => {
     const model = build([step("anything goes", "src/steps/a.ts", "Step")], [
-      { uri: "features/k.feature", scenarios: [[use("anything goes", 3, "Given"), use("anything goes", 4, "Then")]] },
+      {
+        uri: "features/k.feature",
+        scenarios: [[use("anything goes", 3, "Given"), use("anything goes", 4, "Then"), use("anything goes", 5, "And"), use("anything goes", 6, "*")]],
+      },
     ]);
-    expect(results(model).map(([, status]) => status)).toEqual(["bound", "bound"]);
+    expect(results(model).map(([, status]) => status)).toEqual(["undefined", "undefined", "bound", "bound"]);
+  });
+
+  it("binds a Given step to the Given definition when an And definition has the same text", () => {
+    const model = build([step("a thing", "src/steps/a.ts", "Given"), step("a thing", "src/steps/a.ts", "Step")], [
+      { uri: "features/k.feature", scenarios: [[use("a thing", 3, "Given"), use("a thing", 4, "And")]] },
+    ]);
+    const plan = planProject(model);
+    // The And step is a wildcard, so both definitions fit it; the Given step only fits the Given one.
+    expect(plan.scenarios[0]?.steps.map((entry) => entry.status)).toEqual(["bound", "ambiguous"]);
+    expect(plan.diagnostics.filter((entry) => entry.code === "AM2102")).toHaveLength(1);
   });
 
   it("matches regular expressions and typed Cucumber expressions", () => {
@@ -357,6 +370,123 @@ describe("planProject: custom parameter types", () => {
   });
 });
 
+describe("planProject: the feature's own registry", () => {
+  const drinkSizes = (): ParameterTypeRegistry => {
+    const registry = new ParameterTypeRegistry();
+    registry.defineParameterType(new ParameterType("drinkSize", /small|medium|large/, String, (value) => value, false, false));
+    return registry;
+  };
+  const twoEnvironments = (root: ParameterTypeRegistry, shop: ParameterTypeRegistry): PlanLive => ({
+    environments: [
+      { environment: { getPlan: () => ({ parameterRegistry: root, stepsById: new Map() }) }, kind: "root" },
+      { environment: { getPlan: () => ({ parameterRegistry: shop, stepsById: new Map() }) }, kind: "group", group: "shop" },
+    ],
+    allEnvironments: [{ getPlan: () => ({}) }, { getPlan: () => ({}) }],
+    idOf: new Map(),
+    nodeOf: new Map(),
+  });
+
+  it("matches an inherited root expression against the group's parameter types", () => {
+    const model = build([step("a {drinkSize} coffee", "src/steps/a.ts")], [
+      { uri: CART, scenarios: [[use("a small coffee", 3)]] },
+      { uri: "features/home.feature", scenarios: [[use("a small coffee", 3)]] },
+    ]);
+    // `{drinkSize}` exists in the shop group's registry only, as it does at run time for a shop feature.
+    const plan = planProject(model, { live: twoEnvironments(new ParameterTypeRegistry(), drinkSizes()) });
+    const [cart, home] = plan.scenarios;
+    expect(cart?.steps[0]?.status).toBe("bound");
+    expect(home?.steps[0]?.status).toBe("undefined");
+    // The group compiles it fine, so the root's missing type is the only thing AM2106 reports.
+    expect(plan.diagnostics.filter((entry) => entry.code === "AM2106")).toHaveLength(1);
+  });
+
+  it("falls back to the definition's own registry when the feature's environment exposes none", () => {
+    const model = build([step("a {drinkSize} coffee", "src/steps/a.ts")], [
+      { uri: CART, scenarios: [[use("a small coffee", 3)]] },
+    ]);
+    const live = twoEnvironments(drinkSizes(), drinkSizes());
+    (live.environments[1] as { environment: { getPlan: () => unknown } }).environment.getPlan = () => ({ stepsById: new Map() });
+    expect(planProject(model, { live }).scenarios[0]?.steps[0]?.status).toBe("bound");
+  });
+});
+
+describe("planProject: usage of outline rows", () => {
+  const outline = (): ScenarioStep => use("a <size> coffee", 3, "Given", { expansions: ["a small coffee", "a large coffee"] });
+
+  it("keeps the definition a bound row runs when another row is undefined", () => {
+    const model = build([step("a small coffee", "src/steps/a.ts")], [{ uri: "features/k.feature", scenarios: [[outline()]] }]);
+    const plan = planProject(model);
+    expect(plan.scenarios[0]?.steps[0]?.status).toBe("undefined");
+    expect(plan.unused).toEqual([]);
+    expect(Object.values(plan.usage)).toEqual([{ uses: 1, blocked: 0 }]);
+  });
+
+  it("keeps the candidates of every failing row", () => {
+    const model = build(
+      [step("a small coffee", "src/groups/shop/shop.ts"), step("a large coffee", "src/groups/admin-api/admin.ts")],
+      [{ uri: "features/k.feature", scenarios: [[outline()]] }]
+    );
+    const plan = planProject(model);
+    expect(plan.scenarios[0]?.steps[0]?.status).toBe("out-of-scope");
+    expect(plan.unused).toEqual([]);
+    expect(Object.values(plan.usage)).toEqual([
+      { uses: 0, blocked: 1 },
+      { uses: 0, blocked: 1 },
+    ]);
+  });
+
+  it("counts a definition once per scenario, however many steps and rows refer to it", () => {
+    const model = build(
+      [step("a {word} coffee", "src/steps/a.ts")],
+      [
+        {
+          uri: "features/k.feature",
+          scenarios: [[outline(), use("a small coffee", 4, "And"), use("a large coffee", 5, "And")], [use("a small coffee", 4)]],
+        },
+      ]
+    );
+    expect(Object.values(planProject(model).usage)).toEqual([{ uses: 2, blocked: 0 }]);
+  });
+});
+
+describe("planProject: global registration order", () => {
+  const twins = (): StepInput[] => [
+    step("a user is signed in", "src/steps/root.ts"),
+    step("a user is signed in", "src/groups/shop/shop.ts"),
+  ];
+
+  it("takes the first definition registered when the group has no environment of its own", () => {
+    const model = build(twins(), [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }], { scoping: "global" });
+    const plan = planProject(model, { live: liveWith(new ParameterTypeRegistry()) });
+    const bound = plan.scenarios[0]?.steps[0];
+    expect(model.steps[bound?.step as string]?.node).toBe("root");
+    expect(bound?.shadows).toHaveLength(1);
+    expect(plan.unused.map((id) => model.steps[id]?.node)).toEqual(["shop"]);
+  });
+
+  it("still ranks by specificity when scoping is scoped", () => {
+    const model = build(twins(), [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }]);
+    const bound = planProject(model).scenarios[0]?.steps[0];
+    expect(model.steps[bound?.step as string]?.node).toBe("shop");
+  });
+
+  it("keeps a group's own environment ahead of one registered earlier elsewhere", () => {
+    const model = build(twins(), [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }], { scoping: "global" });
+    const registry = new ParameterTypeRegistry();
+    const live: PlanLive = {
+      environments: [
+        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map() }) }, kind: "root" },
+        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map() }) }, kind: "group", group: "shop" },
+      ],
+      allEnvironments: [{ getPlan: () => ({}) }, { getPlan: () => ({}) }],
+      idOf: new Map(),
+      nodeOf: new Map(),
+    };
+    const bound = planProject(model, { live }).scenarios[0]?.steps[0];
+    expect(model.steps[bound?.step as string]?.node).toBe("shop");
+  });
+});
+
 describe("planProject: AM2105", () => {
   it("flags a step file whose folder implies one group but whose steps sit on another's environment", () => {
     const registry = new ParameterTypeRegistry();
@@ -380,6 +510,24 @@ describe("planProject: AM2105", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ severity: "warning", node: "shop", file: "src/groups/shop/shop.ts" });
     expect(planProject(model).diagnostics.filter((entry) => entry.code === "AM2105")).toEqual([]);
+  });
+
+  it("does not flag a group's step file when the project exports a single environment", () => {
+    const registry = new ParameterTypeRegistry();
+    const shopStep = {};
+    const model = build([step("the shopper pays", "src/groups/shop/shop.ts")], [
+      { uri: CART, scenarios: [[use("the shopper pays", 3)]] },
+    ]);
+    const shop = Object.values(model.steps).find((entry) => entry.node === "shop");
+    const live: PlanLive = {
+      environments: [
+        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map([["a", shopStep]]) }) }, kind: "root" },
+      ],
+      allEnvironments: [{ getPlan: () => ({}) }],
+      idOf: new Map<unknown, string>([[shopStep, shop?.id as string]]),
+      nodeOf: new Map([[shop?.id as string, "shop"]]),
+    };
+    expect(planProject(model, { live }).diagnostics.filter((entry) => entry.code === "AM2105")).toEqual([]);
   });
 });
 
