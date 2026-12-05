@@ -114,13 +114,17 @@ describe("the HTTP exchange ledger (standalone run, --format messages)", () => {
     // The steps send these values and the service answers with a price; none belongs in a record.
     expect(stream).not.toContain("barista-secret-7421");
     expect(stream).not.toContain("Bearer");
-    const attachments = stream
-      .split("\n")
-      .filter((line) => line.includes(HTTP_EXCHANGE_MEDIA_TYPE))
-      .join("\n");
-    expect(attachments).not.toContain("small");
-    expect(attachments).not.toContain("2.8");
-    expect(attachments).not.toContain("127.0.0.1");
+    // Compared without `durationMs`, a timing that can be any number, such as 2.8.
+    const records = recordsOf<HttpExchangeRecord>(read(path), HTTP_EXCHANGE_MEDIA_TYPE).map(({ record }) => {
+      const { durationMs: _durationMs, ...rest } = record;
+      return JSON.stringify(rest);
+    });
+    expect(records).toHaveLength(2);
+    for (const text of records) {
+      expect(text).not.toContain("small");
+      expect(text).not.toContain("2.8");
+      expect(text).not.toContain("127.0.0.1");
+    }
   });
 
   it("leaves the stream without exchange records when the client has no ledger: other projects are unchanged", async () => {
