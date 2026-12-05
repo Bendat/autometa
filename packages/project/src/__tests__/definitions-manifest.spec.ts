@@ -192,6 +192,39 @@ describe("a step file added after the manifest was written", () => {
     expect(attempt).toThrowError(expect.objectContaining({ code: AM1010 }));
   });
 
+  it("counts several added files, and says so in the plural", async () => {
+    const dir = materialize("added-many");
+    const { path } = await writeFor(dir, true);
+    for (const name of ["late-a.steps.ts", "late-b.steps.ts"]) {
+      writeFileSync(join(dir, "groups", "shop", "cart", "steps", name), "export {};\n", "utf8");
+    }
+    const attempt = featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    await expect(attempt).rejects.toThrow(/2 step files matched by the step roots were added since it was written/u);
+  });
+
+  it("counts several gone files, and says so in the plural", async () => {
+    const dir = materialize("removed-many");
+    const { path, model } = await writeFor(dir, true);
+    const gone = (model.files?.steps ?? []).filter((file) => file.startsWith("groups/shop/cart/") || file.startsWith("groups/api/billing/"));
+    expect(gone.length).toBeGreaterThanOrEqual(2);
+    for (const file of gone) {
+      rmSync(join(dir, file));
+    }
+    const attempt = featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    await expect(attempt).rejects.toThrow(new RegExp(`${gone.length} step files it lists are gone`, "u"));
+  });
+
+  it("checks only the definitions for a manifest written before the globs were recorded", async () => {
+    const dir = materialize("no-globs");
+    const { model } = await writeFor(dir, true);
+    const { stepGlobs: _globs, ...files } = model.files as NonNullable<ProjectModel["files"]>;
+    const older = writeManifest({ ...model, files, rev: "older" }, { cacheDir: join(dir, ".cache") });
+    writeFileSync(join(dir, "groups", "shop", "cart", "steps", "late.steps.ts"), "export {};\n", "utf8");
+    await expect(
+      featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: older } })
+    ).resolves.toMatchObject({ node: "shop/cart" });
+  });
+
   it("is AM1010 when a listed step file has gone", async () => {
     const dir = materialize("removed");
     const { path } = await writeFor(dir, true);

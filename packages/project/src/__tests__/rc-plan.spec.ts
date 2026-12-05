@@ -1,7 +1,7 @@
 import { parseGherkin } from "@autometa/gherkin";
 import { describe, expect, it } from "vitest";
 
-import { createFeatureScopePlan, type RcPlan, type RcStep } from "../rc";
+import { createFeatureScopePlan, withStableIds, type RcHook, type RcPlan, type RcScope, type RcStep } from "../rc";
 
 const step = (id: string): RcStep => ({ id, keyword: "Given", expression: id });
 
@@ -72,5 +72,84 @@ describe("createFeatureScopePlan", () => {
     const { uri: _uri, ...unnamed } = feature as { uri?: string } & typeof feature;
     const plan = createFeatureScopePlan(unnamed, basePlan(), { visible: [], restrictSteps: false });
     expect(plan.root.children.at(-1)?.id).toBe("Plans");
+  });
+});
+
+describe("withStableIds", () => {
+  const hook = (id: string): RcHook => ({ id, type: "BeforeScenario" });
+  const scope = (id: string, steps: RcStep[], hooks: RcHook[], children: RcScope[] = []): RcScope => ({
+    id,
+    kind: "feature",
+    name: id,
+    mode: "default",
+    tags: [],
+    steps,
+    hooks,
+    children,
+    pending: false,
+  });
+
+  it("re-keys steps and hooks with the ids it is given, in every scope and in the lookup tables", () => {
+    const a = step("step-1");
+    const before = hook("hook-1");
+    const inner = scope("inner", [a], [before]);
+    const plan: RcPlan = {
+      root: scope("root", [a], [before], [inner]),
+      stepsById: new Map([[a.id, a]]),
+      hooksById: new Map([[before.id, before]]),
+      scopesById: new Map([["inner", inner]]),
+    };
+
+    const stable = withStableIds(plan, { step: () => "3f9a1c0b7d21", hook: () => "a41c88e02f6d" });
+
+    expect([...stable.stepsById.keys()]).toEqual(["3f9a1c0b7d21"]);
+    expect([...stable.hooksById.keys()]).toEqual(["a41c88e02f6d"]);
+    expect(stable.root.steps.map((entry) => entry.id)).toEqual(["3f9a1c0b7d21"]);
+    expect(stable.root.children[0]?.hooks.map((entry) => (entry as RcHook).id)).toEqual(["a41c88e02f6d"]);
+    // The builder's own plan keeps its ids.
+    expect(a.id).toBe("step-1");
+    expect([...plan.stepsById.keys()]).toEqual(["step-1"]);
+  });
+
+  it("keeps a definition the ids do not name, or that already has its id, as it is", () => {
+    const named = step("same");
+    const unnamed = step("step-2");
+    const kept = hook("hook-2");
+    const plan: RcPlan = {
+      root: scope("root", [named, unnamed], [kept]),
+      stepsById: new Map([
+        [named.id, named],
+        [unnamed.id, unnamed],
+      ]),
+      hooksById: new Map([[kept.id, kept]]),
+      scopesById: new Map(),
+    };
+
+    const stable = withStableIds(plan, {
+      step: (entry) => (entry === named ? "same" : undefined),
+      hook: () => undefined,
+    });
+
+    expect(stable.stepsById.get("same")).toBe(named);
+    expect(stable.stepsById.get("step-2")).toBe(unnamed);
+    expect(stable.hooksById.get("hook-2")).toBe(kept);
+  });
+
+  it("copies a scope the tree does not reach as it was, and tolerates a scope with no lists", () => {
+    const orphan = scope("orphan", [], []);
+    const bare = { id: "root", kind: "root", name: "root", mode: "default", tags: [], pending: false } as unknown as RcScope;
+    const plan: RcPlan = {
+      root: bare,
+      stepsById: new Map(),
+      hooksById: new Map(),
+      scopesById: new Map([["orphan", orphan]]),
+    };
+
+    const stable = withStableIds(plan, { step: () => undefined, hook: () => undefined });
+
+    expect(stable.scopesById.get("orphan")).toBe(orphan);
+    expect(stable.root.steps).toEqual([]);
+    expect(stable.root.hooks).toEqual([]);
+    expect(stable.root.children).toEqual([]);
   });
 });
