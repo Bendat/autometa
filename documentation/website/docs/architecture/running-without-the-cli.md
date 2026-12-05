@@ -177,3 +177,53 @@ A test in `packages/jest-transformer` writes each conformance project to disk an
 | `scope/equal-rank-tie` | known | pass | pass | pass |
 
 `known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `known` in the other columns is `support-root`, which neither transformer loads. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
+
+## Playwright
+
+The Playwright loader (`@autometa/playwright-loader`) is the third adapter. Its Node hooks turn each `.feature` import into an ES module that imports `loadFeature` from the loader's own `runtime` file (by file URL), calls it, and registers the result with `test.describe` and `execute`. Because the bridge is an ES module it uses `featureEntry`, the asynchronous form, with `import()` as `load`: the top-level `await` it needs was already how the previous bridge worked, so no synchronous entry is involved.
+
+```ts title="src/features.spec.ts"
+import "@autometa/playwright-loader/register";
+
+import "../features/login.feature";
+import "../features/checkout.feature";
+```
+
+`pnpm playwright test` and `pnpm exec autometa run` load the same files for the same feature. With no `AUTOMETA_MANIFEST` the worker resolves the project from `process.cwd()`, the folder Playwright runs from.
+
+Behaviour that differs from the previous bridge:
+
+- **Scoping applies.** With `stepScoping: "scoped"` a feature loads only the root's step files and its own group's, and runs in its group's steps environment, as the config always said. A step that lives in another group is now an undefined step (`AM2103`). The previous bridge loaded every step file and registered each feature in the first steps environment it found, so a group's features lost their steps and out-of-scope steps were visible. With `"global"` every file loads but the feature still runs in its group's environment.
+- **The config reaches the executor.** The previous bridge ran with an empty config, so `test.tagFilter` and `test.timeout` in `autometa.config.ts` were ignored under Playwright. They now apply, as they do under Vitest and Jest. `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` still override the tag filter at run time.
+- **No config is an error.** With no `autometa.config.*` the previous bridge fell back to guessed step folders (`src/steps`, `src/step-definitions`, `steps`, then `src`). The new one stops with `AM1001`, as every other runner does.
+- **A feature's uri is relative to the project root** (the config's folder), not to `process.cwd()`. They are the same unless the config sits above the folder Playwright runs from.
+- **Step files load in directory order.** The previous bridge imported `step-definitions.*` files first, then `index.*`, then the rest. The new one imports in the order the roots list them (sorted by path), the same order every runner uses. It matters only when two definitions tie in rank, where the first registered wins.
+- **Files that are not step files are still skipped:** anything under `node_modules` and any file named `*.spec.*` or `*.test.*`, as the previous globs ignored them.
+- **The bridge's debug output is gone.** `AUTOMETA_BRIDGE_DEBUG` used to print the step patterns and plan summary. Call `featureEntry` (or `explain`, both from `@autometa/project`) to see which files a feature loads and which steps it can use.
+- **Support roots are not loaded**, as before. The kit records `resolution/support-root` as a known failure for Playwright, as it does for Vitest and Jest.
+- **Unplaceable features fail with `AM2108`.**
+
+### Going back for one release
+
+The previous bridge is kept for one minor release. The loader is registered without options, so there is one switch, the variable:
+
+```bash
+AUTOMETA_PLAYWRIGHT_LEGACY=1 pnpm playwright test
+```
+
+### How the two are checked against each other
+
+A test in `packages/playwright-loader` writes each conformance project to disk and runs a real Playwright process over each of its features, four ways as for Jest: the previous bridge, and the new one with no manifest, with a static manifest and with a manifest that lists every step. The new modes must meet the project's expectations and report the same scenarios and trace as each other; where the previous bridge reports something else the test records how, and fails if it ever stops differing.
+
+| Case | legacy | no manifest | static manifest | definitions manifest |
+| --- | --- | --- | --- | --- |
+| `resolution/named-config` | pass | pass | pass | pass |
+| `resolution/profile-default` | pass | pass | pass | pass |
+| `resolution/profile-env-var` | pass | pass | pass | pass |
+| `resolution/support-root` | known | known | known | known |
+| `scope/scoped-groups` | known | pass | pass | pass |
+| `scope/global-groups` | known | pass | pass | pass |
+| `scope/hoisted-directory` | known | pass | pass | pass |
+| `scope/equal-rank-tie` | pass | pass | pass | pass |
+
+`known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `known` in the other columns is `support-root`, which neither bridge loads. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
