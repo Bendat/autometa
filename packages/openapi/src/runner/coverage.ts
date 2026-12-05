@@ -93,6 +93,31 @@ export const parseGate = (thresholds: readonly string[] = [], failOn: readonly s
   return { thresholds: parsed, failOn: failOn as GateFailOn[] };
 };
 
+/** The members an envelope of a Cucumber Messages stream can have. Any other object is not one. */
+const ENVELOPE_KEYS = [
+  "attachment",
+  "externalAttachment",
+  "gherkinDocument",
+  "hook",
+  "meta",
+  "parameterType",
+  "parseError",
+  "pickle",
+  "source",
+  "stepDefinition",
+  "suggestion",
+  "testCase",
+  "testCaseFinished",
+  "testCaseStarted",
+  "testRunFinished",
+  "testRunStarted",
+  "testRunHookFinished",
+  "testRunHookStarted",
+  "testStepFinished",
+  "testStepStarted",
+  "undefinedParameterType",
+] as const;
+
 interface PickleInfo {
   readonly name: string;
   readonly uri?: string | undefined;
@@ -127,7 +152,8 @@ export const readExchanges = async (file: string, label: string = file): Promise
       problem = `${label}:${lineNumber} is not JSON. A run stream (--format messages:<file>) has one Cucumber Messages envelope per line.`;
       return;
     }
-    if (!isRecord(envelope)) {
+    const members = isRecord(envelope) ? envelope : {};
+    if (!isRecord(envelope) || !ENVELOPE_KEYS.some((key) => key in members)) {
       problem = `${label}:${lineNumber} is not a Cucumber Messages envelope.`;
       return;
     }
@@ -224,7 +250,8 @@ export const runCoverageOpenapi = async (options: CoverageRunOptions): Promise<C
 
   const observations: CoverageObservation[] = [];
   for (const file of options.messages) {
-    observations.push(...(await readExchanges(resolve(cwd, file), posix(file))));
+    // One at a time: spreading a large stream into `push` would pass every exchange as an argument.
+    for (const observation of await readExchanges(resolve(cwd, file), posix(file))) observations.push(observation);
   }
 
   const outDir = resolve(cwd, options.out ?? "reports");

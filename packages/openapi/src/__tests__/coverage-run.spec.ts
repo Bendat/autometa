@@ -112,6 +112,8 @@ describe("readExchanges", () => {
     ["an empty file", "", "is empty"],
     ["a line that is not JSON", '{"pickle":{"id":"p"}}\nthis is not json\n', "run.ndjson:2 is not JSON"],
     ["a line that is not an envelope", "[1,2]\n", "run.ndjson:1 is not a Cucumber Messages envelope"],
+    ["another JSON report", '{"someOtherReport":true}\n', "run.ndjson:1 is not a Cucumber Messages envelope"],
+    ["an empty object", "{}\n", "run.ndjson:1 is not a Cucumber Messages envelope"],
   ])("refuses %s with AM4418, so half a stream never looks complete", async (_name, content, message) => {
     const dir = tempFiles(content === undefined ? {} : { "run.ndjson": content });
 
@@ -120,6 +122,26 @@ describe("readExchanges", () => {
     expect(error.diagnostics[0]?.code).toBe(AM4418);
     expect(error.message).toContain(message);
   });
+});
+
+describe("a very large stream", () => {
+  it("is read and measured without spreading or copying every exchange", async () => {
+    const { dir, spec, hit } = await project();
+    const count = 150_000;
+    const lines = scenario("1", "Everything at once", []);
+    const attachment = (line: Line) => JSON.stringify(line);
+    const body = JSON.stringify({ version: 1, durationMs: 1, attempts: 1, params: { query: [], header: [] }, ...hit("listOrders", 200) });
+    const exchange = attachment({ attachment: { mediaType: HTTP_EXCHANGE_MEDIA_TYPE, contentEncoding: "IDENTITY", body, testCaseStartedId: "tcs-1" } });
+    const files = tempFiles({ "run.ndjson": `${lines.map(attachment).join("\n")}\n${Array.from({ length: count }, () => exchange).join("\n")}\n` });
+
+    const started = performance.now();
+    const result = await runCoverageOpenapi({ root: dir, cwd: files, specs: { cafe: { source: "specs/cafe.yaml" } }, messages: ["run.ndjson"] });
+
+    expect(result.results[0]?.report.inputs.exchanges).toBe(count);
+    expect(result.results[0]?.report.operations[0]).toMatchObject({ id: "listOrders", exchanges: count, scenarios: 1 });
+    expect(performance.now() - started).toBeLessThan(20_000);
+    expect(spec.hash).toBe(hit("listOrders", 200).specHash);
+  }, 60_000);
 });
 
 describe("runCoverageOpenapi", () => {

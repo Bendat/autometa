@@ -111,7 +111,9 @@ export const computeCoverage = (
     if (observation.scenario) scenarios.add(scenarioKey(observation.scenario));
     const operationId = exchange.operationId;
     if (exchange.match !== "undocumented" && operationId !== undefined && known.has(operationId)) {
-      byOperation.set(operationId, [...(byOperation.get(operationId) ?? []), observation]);
+      const bucket = byOperation.get(operationId);
+      if (bucket) bucket.push(observation);
+      else byOperation.set(operationId, [observation]);
       if (exchange.ambiguous) {
         const entry = ambiguous.get(operationId) ?? { template: exchange.template ?? "", tally: new Tally() };
         entry.tally.add(observation);
