@@ -10,6 +10,7 @@ import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
 import {
+  AM1002,
   ProjectError,
   checkUnknownKeys,
   createTagMatcher,
@@ -258,7 +259,11 @@ export function registerRunCommand(program: Command): Command {
         if (ProjectError.isProjectError(error)) {
           // A config problem (AM1001 and friends): print the diagnostics, not a stack trace.
           // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error.message);
+          console.error(
+            error.code === AM1002 && error.cause instanceof Error && error.cause.stack
+              ? `${error.message}\n${error.cause.stack}`
+              : error.message
+          );
           process.exitCode = error.exitCode;
           return;
         }
