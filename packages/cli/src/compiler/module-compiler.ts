@@ -16,6 +16,14 @@ export interface CompileModulesOptions {
   readonly cwd: string;
   readonly cacheDir: string;
   readonly builder?: BuilderConfig;
+  /**
+   * Bundle the files so none of them runs until it is asked for. The bundle exports `loaders`: a
+   * function per file, keyed by its absolute path with forward slashes, that imports it and returns
+   * its exports. Every file still shares one copy of the modules it imports, so an environment built
+   * in a shared file is the same object in each step file that uses it. Without it the bundle imports
+   * every file at once and exports `modules`, in the order given.
+   */
+  readonly lazy?: boolean;
 }
 
 export interface CompileModulesResult {
@@ -152,6 +160,14 @@ async function createAggregateEntryFile(entries: readonly string[], options: Com
   const uniqueEntries = Array.from(new Set(entries.map((entry) =>
     isAbsolute(entry) ? entry : resolve(options.cwd, entry)
   )));
+
+  if (options.lazy) {
+    const loaders = uniqueEntries
+      .map((entry) => `  ${JSON.stringify(entry.replace(/\\/g, "/"))}: () => import(${JSON.stringify(entry)}),`)
+      .join("\n");
+    await writeFile(aggregatePath, `export const loaders = {\n${loaders}\n};\nexport default loaders;\n`, "utf8");
+    return aggregatePath;
+  }
 
   const moduleIdentifiers = uniqueEntries.map((_, index) => `module_${index}`);
   const imports = uniqueEntries

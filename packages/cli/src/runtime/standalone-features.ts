@@ -1,0 +1,187 @@
+import { pathToFileURL } from "node:url";
+import { relative, resolve } from "node:path";
+
+import type { Config, ExecutorConfig } from "@autometa/config";
+import { CucumberRunner } from "@autometa/runner";
+import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
+import { getProject, featureEntry, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
+
+import { compileModules } from "../compiler/module-compiler";
+import { createCliRuntime } from "./cli-runtime";
+import { registerFeaturesLegacy } from "./legacy-standalone";
+import { StepLoadError } from "./step-load-error";
+
+/** Everything the standalone runtime needs to put the discovered features into the runtime. */
+export interface RegisterFeaturesOptions {
+  /** The working folder. */
+  readonly cwd: string;
+  /** The config file's folder: the project root. */
+  readonly projectRoot: string;
+  /** Where compiled step bundles go. */
+  readonly cacheDir: string;
+  /** The config instance the CLI already loaded, so the project package does not run the file again. */
+  readonly config: Config;
+  /** The config file, absolute. */
+  readonly configPath: string;
+  /** The config resolved under the profile, with the run's tag filter and module selection. */
+  readonly executorConfig: ExecutorConfig;
+  /** The profile the CLI resolved (`-e`, `AUTOMETA_ENVIRONMENT` or the config's selector). */
+  readonly environment: string;
+  /** The feature files to run, absolute. */
+  readonly featureFiles: readonly string[];
+  /** `-g`: narrows the step roots when the config has `modules.relativeRoots`, as it always has here. */
+  readonly groups?: readonly string[] | undefined;
+  /** `-m`: as `groups`. */
+  readonly modules?: readonly string[] | undefined;
+  readonly runtime: ReturnType<typeof createCliRuntime>["runtime"];
+  readonly hookLogger: ReturnType<typeof createCliRuntime>["hookLogger"];
+  readonly dryRun?: boolean;
+}
+
+export interface RegisteredFeatures {
+  /** Every steps environment the step and support files exported, for the definitions catalogue. */
+  readonly environments: readonly RunnerStepsSurface<GlobalWorld>[];
+}
+
+/** `AUTOMETA_STANDALONE_LEGACY=1` (or `true`, `yes`, `on`) selects the earlier loading and scoping code. */
+export const standaloneLegacyRequested = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  /^(1|true|yes|on)$/iu.test(env.AUTOMETA_STANDALONE_LEGACY?.trim() ?? "");
+
+/**
+ * The executor reads AUTOMETA_DRY_RUN while it registers a feature's plan. The flag is set for that
+ * registration only, so a standalone dry run does not leak it into the calling process.
+ */
+const withDryRun = <T>(dryRun: boolean | undefined, register: () => T): T => {
+  if (!dryRun) {
+    return register();
+  }
+  const previous = process.env.AUTOMETA_DRY_RUN;
+  process.env.AUTOMETA_DRY_RUN = "1";
+  try {
+    return register();
+  } finally {
+    if (previous === undefined) {
+      delete process.env.AUTOMETA_DRY_RUN;
+    } else {
+      process.env.AUTOMETA_DRY_RUN = previous;
+    }
+  }
+};
+
+type Loaders = Readonly<Record<string, () => unknown>>;
+
+/**
+ * Bundles every event, support and step file the project lists, without running any of them, and
+ * returns one loader per file. The bundle is built once; `featureEntry` then runs only the files a
+ * feature's node can see, in the order it lists them, so the same steps environments and the same
+ * definitions are shared by every feature in the run.
+ *
+ * A file that fails to compile is a load error (AM1109, exit 3) naming every file in the bundle.
+ */
+const compileLoaders = async (files: readonly string[], options: RegisterFeaturesOptions): Promise<Loaders> => {
+  if (files.length === 0) {
+    return {};
+  }
+  const { projectRoot, cacheDir, executorConfig } = options;
+  try {
+    const compiled = await compileModules(files, {
+      cwd: projectRoot,
+      cacheDir,
+      lazy: true,
+      ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
+    });
+    const bundle = (await import(pathToFileURL(compiled.bundlePath).href)) as { loaders?: Loaders; default?: Loaders };
+    return bundle.loaders ?? bundle.default ?? {};
+  } catch (error) {
+    throw new StepLoadError(error, files.map((file) => relative(projectRoot, file) || file));
+  }
+};
+
+/**
+ * Places every feature on its node and registers it with the runtime. This is the standalone
+ * runtime's half of the project model: the node, the step files and the steps environment of a
+ * feature come from `featureEntry` in `@autometa/project/runtime`, the function the Vitest, Jest and
+ * Playwright adapters call, so the same project gives the same answer under every runner. What stays
+ * here is what only this runtime does: bundling the files with esbuild, running them lazily, and
+ * handing each feature's plan to the CLI's own executor runtime.
+ *
+ * `AUTOMETA_MANIFEST` is read exactly as the adapters read it: when it names a manifest, the project
+ * (profile, file lists) comes from that file instead of the config. `AUTOMETA_STANDALONE_LEGACY=1`
+ * goes back to the earlier code for one minor release.
+ *
+ * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws while it loads.
+ * @throws ProjectError (AM2108) when a feature cannot be placed, (AM1010, AM1011) for a bad manifest.
+ */
+export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
+  if (standaloneLegacyRequested()) {
+    return registerFeaturesLegacy(options);
+  }
+
+  const { cwd, projectRoot, executorConfig, featureFiles, runtime, hookLogger } = options;
+  const resolved = await getProject({
+    cwd,
+    loaded: { config: options.config, path: options.configPath },
+    profile: options.environment,
+    groups: options.groups,
+    modules: options.modules,
+  });
+  // A manifest that lists every step is checked against the steps a run registers (AM1010), by the
+  // file each was registered in. The bundle reports the bundle's own path for every step, not the
+  // file it came from, so the check would fail for a manifest that is not stale. The file lists, the
+  // profile and the scope rules are still the manifest's; only that check is skipped here.
+  const project: ProjectHandle =
+    resolved.model.definitions === true ? { ...resolved, model: { ...resolved.model, definitions: false } } : resolved;
+
+  // The support roots load too, as they always have in this runtime (the adapters skip them).
+  const { events = [], support = [], steps = [] } = project.model.files ?? {};
+  const loaders = await compileLoaders(
+    [...events, ...support, ...steps].map((file) => resolve(project.root, file)),
+    options
+  );
+
+  const load = (file: string): unknown => {
+    const loader = loaders[file.replace(/\\/gu, "/")];
+    if (!loader) {
+      throw new StepLoadError(`"${file}" was listed by the project but not bundled`, [file]);
+    }
+    return Promise.resolve(loader()).catch((error: unknown) => {
+      throw error instanceof StepLoadError ? error : new StepLoadError(error, [relative(projectRoot, file) || file]);
+    });
+  };
+
+  // A project with features and no step files still runs, and reports every step undefined.
+  let empty: RunnerStepsSurface<GlobalWorld> | undefined;
+  const fallbackEnvironment = (): never => {
+    empty ??= CucumberRunner.builder<GlobalWorld>().steps() as unknown as RunnerStepsSurface<GlobalWorld>;
+    return empty as never;
+  };
+
+  const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
+  for (const featureFile of featureFiles) {
+    const entry: FeatureEntry = await featureEntry(featureFile, load, {
+      project,
+      fallbackEnvironment,
+    });
+    const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
+    for (const exported of entry.definitions.allEnvironments) {
+      environments.add(exported as unknown as RunnerStepsSurface<GlobalWorld>);
+    }
+    environments.add(environment);
+
+    // Legacy compatibility for any code that relies on CucumberRunner.steps().
+    CucumberRunner.setSteps(environment);
+    withDryRun(options.dryRun, () => {
+      const coordinated = environment.coordinateFeature({
+        feature: entry.feature,
+        // The plan is the environment's, with this feature's scopes added: the same shape the runner expects.
+        plan: entry.plan as never,
+        config: executorConfig,
+        runtime,
+        hookLogger,
+      });
+      coordinated.register(runtime);
+    });
+  }
+
+  return { environments: Array.from(environments) };
+}
