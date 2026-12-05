@@ -18,6 +18,8 @@ export const AM4408 = "AM4408";
 export const AM4409 = "AM4409";
 /** Generated files are missing, changed or left over: `--check` found drift. */
 export const AM4410 = "AM4410";
+/** There is no spec to generate: none is configured, or the name asked for is not in the config. */
+export const AM4411 = "AM4411";
 /** A JSON Schema dialect the generator and the Standard JSON Schema output do not support. */
 export const AM4413 = "AM4413";
 /** An `operationId` the spec does not have. */
@@ -34,6 +36,7 @@ export type SpecDiagnosticCode =
   | typeof AM4408
   | typeof AM4409
   | typeof AM4410
+  | typeof AM4411
   | typeof AM4413
   | typeof AM4414;
 
