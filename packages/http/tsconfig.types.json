@@ -36,6 +36,9 @@
     },
     {
       "path": "../status-codes/tsconfig.types.json"
+    },
+    {
+      "path": "../messages/tsconfig.types.json"
     }
   ]
 }

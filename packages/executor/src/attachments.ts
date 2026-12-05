@@ -132,3 +132,22 @@ export async function attach(
     ...(context.hookId ? { metadata: { hookId: context.hookId } } : {}),
   });
 }
+
+const ATTACH_API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+
+/**
+ * What the executor offers to packages that must not import it (`@autometa/http`'s ledger): the
+ * running step's context and `attach`. Standalone, the executor is never loaded and the key stays
+ * unset, which tells those packages they are not in a run.
+ */
+export interface AttachApi {
+  tryGetAttachmentContext: typeof tryGetAttachmentContext;
+  attach: typeof attach;
+}
+
+// Published on `globalThis` like the context storage above, so a package reads it without a
+// dependency on the executor and a second copy of the executor shares one answer.
+(globalThis as typeof globalThis & { [ATTACH_API_KEY]?: AttachApi })[ATTACH_API_KEY] = {
+  tryGetAttachmentContext,
+  attach,
+};

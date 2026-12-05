@@ -86,6 +86,24 @@ describe("attach", () => {
     expect(seen.map((event) => event.body)).toEqual(["early"]);
   });
 
+  it("publishes attach and the context lookup on globalThis for packages that do not import the executor", async () => {
+    const seen: AttachmentEvent[] = [];
+    registerTestListener({ onAttachment: ({ event }) => void seen.push(event) });
+    const published = (globalThis as Record<string, unknown>).__AUTOMETA_EXECUTOR_ATTACH_API__ as {
+      tryGetAttachmentContext: typeof tryGetAttachmentContext;
+      attach: typeof attach;
+    };
+    const pickle = { feature: { name: "F" }, scenario: { name: "S" } } as unknown as SimplePickle;
+
+    expect(published.tryGetAttachmentContext()).toBeUndefined();
+    await runWithAttachmentContext({ pickle }, async () => {
+      expect(published.tryGetAttachmentContext()?.pickle).toBe(pickle);
+      await published.attach("from outside", "text/plain");
+    });
+
+    expect(seen.map((event) => event.body)).toEqual(["from outside"]);
+  });
+
   it("ends a runWithAttachmentContext context when its promise settles", async () => {
     const pickle = { feature: { name: "F" }, scenario: { name: "S" } } as unknown as SimplePickle;
     let inside: unknown;

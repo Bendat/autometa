@@ -92,6 +92,27 @@ function syntaxCheck(cwd, file) {
   });
 }
 
+/**
+ * Packages whose `typesVersions` still point at `src/**` although `files` publishes only `dist`.
+ * Under `moduleResolution: "node"` an installed copy of these cannot find its types. Fixing them is
+ * tracked separately; the list may only shrink, and a package that no longer needs its entry here
+ * fails the check until it is removed.
+ */
+const SRC_TYPES_VERSIONS = new Set([
+  "@autometa/errors",
+  "@autometa/openapi",
+  "@autometa/project",
+]);
+
+/** True when `file` is covered by a `files` entry (a file or a directory), as npm packs it. */
+function isPublished(files, file) {
+  const normalized = file.replace(/^\.\//, "");
+  return files.some((entry) => {
+    const published = entry.replace(/^\.\//, "").replace(/\/+$/, "");
+    return normalized === published || normalized.startsWith(`${published}/`);
+  });
+}
+
 const failures = [];
 let checked = 0;
 
@@ -108,6 +129,33 @@ for (const dir of readdirSync(packagesDir).sort()) {
       failures.push(
         `${pkg.name}: exports target ${file} does not exist (not built?)`
       );
+    }
+  }
+
+  // `typesVersions` is what `moduleResolution: "node"` consumers read. Its targets must be built and
+  // must be inside what `files` publishes, or an installed package has no types for them (the
+  // workspace hides this, because `src` exists locally).
+  if (pkg.typesVersions && Array.isArray(pkg.files)) {
+    const unpublished = targets(pkg.typesVersions).filter(
+      (file) => !isPublished(pkg.files, file)
+    );
+    if (SRC_TYPES_VERSIONS.has(pkg.name)) {
+      if (unpublished.length === 0) {
+        failures.push(
+          `${pkg.name}: its typesVersions are fine now; remove it from SRC_TYPES_VERSIONS in this script`
+        );
+      }
+    } else {
+      for (const file of unpublished) {
+        failures.push(
+          `${pkg.name}: typesVersions target ${file} is not published (files: ${pkg.files.join(", ")}); point it at the built declaration under dist`
+        );
+      }
+    }
+    for (const file of targets(pkg.typesVersions)) {
+      if (isPublished(pkg.files, file) && !existsSync(join(cwd, file))) {
+        failures.push(`${pkg.name}: typesVersions target ${file} does not exist (not built?)`);
+      }
     }
   }
 

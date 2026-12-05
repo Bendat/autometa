@@ -21,6 +21,7 @@ export interface RequestConfigBasic<T = unknown> {
   method?: HTTPMethod;
   data?: T;
   queryOptions?: QueryParamSerializationOptions;
+  template?: string;
 }
 
 /**
@@ -37,6 +38,11 @@ export class HTTPRequest<T = unknown> {
   method: HTTPMethod | undefined;
   data: T | undefined;
   queryOptions: QueryParamSerializationOptions = {};
+  /**
+   * The path template this request was built from, such as `/v1/orders/{id}`. The client does not
+   * set it yet (path templates are design HC3); a request hook or plugin can. The ledger records it.
+   */
+  template?: string;
 
   constructor(config?: RequestConfigBasic<T>) {
     if (config) {
@@ -71,6 +77,9 @@ export class HTTPRequest<T = unknown> {
     request.method = original.method;
     request.data = original.data;
     request.queryOptions = { ...original.queryOptions };
+    if (original.template !== undefined) {
+      request.template = original.template;
+    }
     return request;
   }
 }
