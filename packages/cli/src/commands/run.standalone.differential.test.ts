@@ -125,6 +125,8 @@ interface Drive {
   /** Change the project's files after the manifest is written. */
   readonly afterManifest?: (dir: string) => void;
   readonly directory?: string;
+  /** The cache folder, relative to the project: where the bundle and manifests go. The CLI's own default is a mapped folder. */
+  readonly cache?: string;
   /** Extra environment for the CLI process. */
   readonly env?: NodeJS.ProcessEnv;
   /** Extra command-line arguments, such as `-g api`. */
@@ -140,6 +142,7 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
   materializeProject(project, dir, { "package.json": PACKAGE_JSON });
   mkdirSync(dir, { recursive: true });
 
+  const cacheDir = join(dir, drive.cache ?? ".autometa/cache");
   const traceFile = join(dir, "trace.txt");
   const messagesFile = join(dir, "run.ndjson");
   writeFileSync(traceFile, "");
@@ -147,17 +150,17 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
     ...cleanEnv(),
     ...project.env,
     AUTOMETA_KIT_TRACE: traceFile,
-    AUTOMETA_CACHE_DIR: join(dir, ".cache"),
+    AUTOMETA_CACHE_DIR: cacheDir,
     ...(mode === "legacy" ? { AUTOMETA_STANDALONE_LEGACY: "1" } : {}),
     ...drive.env,
   };
 
   const manifest = drive.manifest ?? (mode === "static-manifest" ? "static" : undefined);
   if (manifest === "missing") {
-    env.AUTOMETA_MANIFEST = join(dir, ".cache", "manifests", "missing.json");
+    env.AUTOMETA_MANIFEST = join(cacheDir, "manifests", "missing.json");
   } else if (manifest) {
     const loaded = await loadProject({ cwd: dir, env: { ...env }, features: false, definitions: manifest === "definitions" });
-    env.AUTOMETA_MANIFEST = writeManifest(resolveLoadedProject(loaded), { cacheDir: join(dir, ".cache"), env });
+    env.AUTOMETA_MANIFEST = writeManifest(resolveLoadedProject(loaded), { cacheDir, env });
   }
   drive.afterManifest?.(dir);
 
@@ -253,7 +256,7 @@ describe("standalone and the manifest: failures name their code", () => {
     writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
   };
 
-  it("a manifest that lists every step is read, and not checked against the registered steps", async () => {
+  it("a manifest that lists every step is accepted while it is current", async () => {
     const outcome = await driveProject(scoped, "no-manifest", {
       directory: join(workDir, "definitions"),
       manifest: "definitions",
@@ -262,21 +265,33 @@ describe("standalone and the manifest: failures name their code", () => {
     expect(sorted(outcome)).toEqual(sorted(await driveProject(scoped, "legacy", { directory: join(workDir, "definitions-legacy") })));
   }, 60_000);
 
-  it("an edited step file does not stop a run that reads a definitions manifest (known limitation)", async () => {
-    // The adapters stop with AM1010 here. The bundle reports its own path as the file of every step,
-    // so the standalone runtime cannot tell which file registered a step and skips the check.
+  it("an edited step file stops a run that reads a definitions manifest with AM1010, as in the adapters", async () => {
+    // The bundle's inline source map gives each step the file it was written in, so the check can
+    // tell that the step the manifest lists is no longer the one the file registers.
     const outcome = await driveProject(scoped, "no-manifest", {
       directory: join(workDir, "stale"),
       manifest: "definitions",
       afterManifest: rename,
     });
-    expect(outcome.output).not.toContain("AM1010");
+    expect(outcome.output).toContain("AM1010");
+    expect(outcome.exitCode).not.toBe(0);
+  }, 60_000);
+
+  it("a custom cache folder skips the AM1010 check instead of reading every manifest as stale", async () => {
+    // Call-site capture maps a bundle back to its source only for the CLI's own cache folders.
+    const current = await driveProject(scoped, "no-manifest", {
+      directory: join(workDir, "custom-cache"),
+      cache: "elsewhere",
+      manifest: "definitions",
+    });
+    expect(current.output).not.toContain("AM1010");
+    expect(sorted(current)).toEqual(sorted(await driveProject(scoped, "legacy", { directory: join(workDir, "custom-cache-legacy") })));
   }, 60_000);
 
   it("the files a manifest lists are the files the run loads, not the config's", async () => {
     // Take the api group's environment out of the manifest's step list: its features lose their steps.
     const dropApi = (dir: string): void => {
-      const folder = join(dir, ".cache", "manifests");
+      const folder = join(dir, ".autometa", "cache", "manifests");
       for (const name of readdirSync(folder)) {
         const file = join(folder, name);
         const model = JSON.parse(readFileSync(file, "utf8")) as { files: { steps: string[] } };
@@ -499,11 +514,13 @@ Given("a shopper arrives", () => {});
 });
 
 describe("standalone: other run options", () => {
-  // What a dry run reports, without what differs from run to run: times, the project's folder, and the
-  // stack frames and bundle paths under an unresolved step. Features, scenarios with their marks, the
-  // steps each failure lists and the summary counts are compared.
+  // What a dry run reports, without what differs from run to run: times, the project's folder (the
+  // two runs use different ones), and the stack frames under an unresolved step. Features, scenarios
+  // with their marks, the steps each failure lists with the file and line that registered them, and
+  // the summary counts are compared.
   const report = (output: string): string[] =>
     output
+      .replace(/[^\s(]*\/dry-(?:legacy|new)\//gu, "<project>/")
       .split("\n")
       .map((line) => stripVTControlCharacters(line).trim())
       .filter((line) => /^(Feature:|[✓✗◌-] )/u.test(line) || line.startsWith("Environment:"))

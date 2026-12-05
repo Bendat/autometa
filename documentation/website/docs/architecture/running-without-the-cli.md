@@ -319,7 +319,15 @@ AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
 
 The runtime still uses the resolved config of the run for the executor (tag filter, timeouts, `builder`), because a manifest carries the config as JSON, without functions. The file lists are the manifest's as written: `-g` and `-m` do not narrow them, as they do when the runtime resolves the project itself.
 
-A manifest that lists every step is read but **not checked** (AM1010 never appears under `--standalone`). The check compares each registered step's file with the manifest's, and a bundle reports its own path as the file of every step, so it would reject a manifest that is not stale. The same limitation is why a step's location in an ambiguous-step message points at the bundle (see [dry runs](../reference/cli.md#dry-run)).
+A manifest that lists every step is checked as the adapters check it: if a step file changed after the manifest was written, the run stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. The check compares the file each registered step was written in with the manifest's. The runtime bundles your step files with an inline source map, and the step's call site is mapped back through it to your own file and line, so the files agree.
+
+```bash
+# write a manifest that lists every step, then edit a step's expression
+AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
+# AM1010 error: The manifest at "ci/project.json" is stale: 1 step definition it lists was not registered, ...
+```
+
+The mapping covers the CLI's own cache folders. With a `--cache-dir` (or `AUTOMETA_CACHE_DIR`) of your own, or a `builder.sourcemap` other than `inline`, every step would report the bundle as its file and a current manifest would read as stale, so the runtime skips the AM1010 check for that run; the file lists, profile and scope rules are still the manifest's. The same limit applies to the step location in an ambiguous-step message (see [dry runs](../reference/cli.md#dry-run)).
 
 ### What differs from the earlier runtime
 

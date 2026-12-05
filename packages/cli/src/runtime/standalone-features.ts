@@ -3,6 +3,7 @@ import { relative, resolve } from "node:path";
 
 import type { Config, ExecutorConfig } from "@autometa/config";
 import { CucumberRunner } from "@autometa/runner";
+import { isMappedBundlePath } from "@autometa/scopes";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { getProject, featureEntry, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
 
@@ -70,6 +71,12 @@ const withDryRun = <T>(dryRun: boolean | undefined, register: () => T): T => {
 
 type Loaders = Readonly<Record<string, () => unknown>>;
 
+interface CompiledLoaders {
+  readonly loaders: Loaders;
+  /** True when a step's call site in the bundle maps back to the file it was written in. */
+  readonly mapsToSource: boolean;
+}
+
 /**
  * Bundles every event, support and step file the project lists, without running any of them, and
  * returns one loader per file. The bundle is built once; `featureEntry` then runs only the files a
@@ -78,9 +85,12 @@ type Loaders = Readonly<Record<string, () => unknown>>;
  *
  * A file that fails to compile is a load error (AM1109, exit 3) naming every file in the bundle.
  */
-const compileLoaders = async (files: readonly string[], options: RegisterFeaturesOptions): Promise<Loaders> => {
+const compileLoaders = async (
+  files: readonly string[],
+  options: RegisterFeaturesOptions
+): Promise<CompiledLoaders> => {
   if (files.length === 0) {
-    return {};
+    return { loaders: {}, mapsToSource: true };
   }
   const { projectRoot, cacheDir, executorConfig } = options;
   try {
@@ -91,7 +101,14 @@ const compileLoaders = async (files: readonly string[], options: RegisterFeature
       ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
     });
     const bundle = (await import(pathToFileURL(compiled.bundlePath).href)) as { loaders?: Loaders; default?: Loaders };
-    return bundle.loaders ?? bundle.default ?? {};
+    // Call-site capture maps a bundle frame back through the bundle's inline source map, for the
+    // cache folders the CLI uses. A custom cache folder or another source map setting reports the
+    // bundle's own path as the file of every step.
+    const sourcemap = executorConfig.builder?.sourcemap;
+    return {
+      loaders: bundle.loaders ?? bundle.default ?? {},
+      mapsToSource: (sourcemap === undefined || sourcemap === "inline") && isMappedBundlePath(compiled.bundlePath),
+    };
   } catch (error) {
     throw new StepLoadError(error, files.map((file) => relative(projectRoot, file) || file));
   }
@@ -125,19 +142,23 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     groups: options.groups,
     modules: options.modules,
   });
-  // A manifest that lists every step is checked against the steps a run registers (AM1010), by the
-  // file each was registered in. The bundle reports the bundle's own path for every step, not the
-  // file it came from, so the check would fail for a manifest that is not stale. The file lists, the
-  // profile and the scope rules are still the manifest's; only that check is skipped here.
-  const project: ProjectHandle =
-    resolved.model.definitions === true ? { ...resolved, model: { ...resolved.model, definitions: false } } : resolved;
-
   // The support roots load too, as they always have in this runtime (the adapters skip them).
-  const { events = [], support = [], steps = [] } = project.model.files ?? {};
-  const loaders = await compileLoaders(
-    [...events, ...support, ...steps].map((file) => resolve(project.root, file)),
+  const { events = [], support = [], steps = [] } = resolved.model.files ?? {};
+  const { loaders, mapsToSource } = await compileLoaders(
+    [...events, ...support, ...steps].map((file) => resolve(resolved.root, file)),
     options
   );
+
+  // A manifest that lists every step is checked against the steps a run registers (AM1010), by the
+  // file each was registered in. The bundle carries an inline source map and call-site capture maps a
+  // step back to the user's own file, so the check holds here as it does in the adapters. When it
+  // cannot (a custom cache folder, a different source map setting), every step would report the
+  // bundle as its file and a current manifest would read as stale: the check is skipped, and the file
+  // lists, profile and scope rules are still the manifest's.
+  const project: ProjectHandle =
+    resolved.model.definitions === true && !mapsToSource
+      ? { ...resolved, model: { ...resolved.model, definitions: false } }
+      : resolved;
 
   const load = (file: string): unknown => {
     const loader = loaders[file.replace(/\\/gu, "/")];
