@@ -573,7 +573,7 @@ export class TestPlanBuilder<World> {
    *   AM1010, thrown while the feature is registered, like a stale manifest.
    * - A binding the scenario cannot honour is AM1018: the definition is not one this scenario's steps
    *   environment holds (the plan counts a step visible that the environment never registered, or the
-   *   adapter did not import its file), or its expression does not match the text. The step fails with
+   *   adapter did not import its file), its keyword is not the step's (a Given changed to a Then), or its expression does not match the text. The step fails with
    *   the code when the scenario reaches it, so one scenario fails and the rest of the file runs, as an
    *   undefined step always has. It is never matched again: a second match would pick a definition the
    *   plan, and so the other workers and the Messages stream, did not.
@@ -630,6 +630,18 @@ export class TestPlanBuilder<World> {
             "AM1018",
             `${manifest} binds ${where(step)} to the step definition ${id}, but the steps environment of scenario '${context.scenario}' does not have it: ` +
               `its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, ${rerun.toLowerCase()}`,
+            details(step)
+          )
+        );
+      }
+      if (!this.keywordAccepts(step, definition)) {
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1018",
+            `${manifest} binds ${where(step)} to ${this.describeStepDefinition(definition)} (${id}), which is a ${definition.keyword} step, but the step is now written with ${(step.keyword ?? "").trim()}: the feature file has changed since the manifest was written. ${rerun}`,
             details(step)
           )
         );
@@ -743,16 +755,19 @@ export class TestPlanBuilder<World> {
     step: SimpleStep,
     definitions: readonly StepDefinition<World>[]
   ): StepDefinition<World>[] {
-    const rawKeyword = normalizeKeyword(step.keyword ?? "");
-    const wildcard = isFlexibleKeyword(rawKeyword);
-    const keyword = wildcard ? undefined : normalizeGherkinStepKeyword(rawKeyword);
+    return definitions.filter((definition) => this.keywordAccepts(step, definition));
+  }
 
-    return definitions.filter((definition) => {
-      if (wildcard) {
-        return true;
-      }
-      return keyword ? definition.keyword === keyword : false;
-    });
+  /**
+   * Whether a definition's keyword fits a step's: `And`, `But` and `*` take any definition, any other
+   * keyword takes only a definition of its own. One rule, used by matching and by a recorded binding.
+   */
+  private keywordAccepts(step: SimpleStep, definition: StepDefinition<World>): boolean {
+    const rawKeyword = normalizeKeyword(step.keyword ?? "");
+    if (isFlexibleKeyword(rawKeyword)) {
+      return true;
+    }
+    return definition.keyword === normalizeGherkinStepKeyword(rawKeyword);
   }
 
   private findMatchingStepDefinition(

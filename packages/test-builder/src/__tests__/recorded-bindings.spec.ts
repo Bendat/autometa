@@ -174,6 +174,65 @@ describe("a feature scope with recorded bindings", () => {
     expect(narrow).not.toHaveBeenCalled();
   });
 
+  describe("the keyword of the step", () => {
+    /** A Given and a Then that share one text, so only the keyword tells them apart. */
+    const keywordSetup = () => {
+      const given = vi.fn();
+      const then = vi.fn();
+      const scopes = createScopes<World>();
+      scopes.feature("Cart", () => {
+        scopes.scenario("adds a coffee", () => {
+          scopes.given(/a customer exists/, given);
+          scopes.then(/a customer exists/, then);
+        });
+      });
+      const adapter = createExecutionAdapter(scopes.plan());
+      const [featureScope] = adapter.features;
+      if (!featureScope) {
+        throw new Error("no feature scope");
+      }
+      const all: StepDefinition<World>[] = [];
+      const collect = (scope: ScopeNode<World>): void => {
+        all.push(...scope.steps);
+        scope.children.forEach(collect);
+      };
+      collect(featureScope);
+      const idOf = (keyword: string): string => (all.find((definition) => definition.keyword === keyword) as StepDefinition<World>).id;
+      return { adapter, featureScope, idOf, given, then };
+    };
+
+    const stepsOf = (keywords: string[], bound: (idOf: (keyword: string) => string) => string) => {
+      const { adapter, featureScope, idOf, given, then } = keywordSetup();
+      const feature = featureOf(keywords.map((keyword, index) => step(keyword, "a customer exists", 4 + index)));
+      const lines = Object.fromEntries(keywords.map((_keyword, index) => [4 + index, { step: bound(idOf) }]));
+      const [execution] = buildTestPlan({ feature, adapter, featureScope: withBindings(featureScope, { lines }) }).listExecutables();
+      return { steps: execution?.steps ?? [], idOf, given, then };
+    };
+
+    it("fails with AM1018 when a Given the manifest bound is now a Then, and runs nothing else in its place", async () => {
+      // The manifest bound line 4 to the Given; the feature now says Then, and a Then with the same text exists.
+      const { steps, given, then } = stepsOf(["Then"], (idOf) => idOf("Given"));
+      expect(steps[0]?.id).toContain("unbound-step");
+      const failure = await Promise.resolve()
+        .then(() => steps[0]?.handler({} as never, {} as never))
+        .catch((error: unknown) => error as RecordedBindingError);
+      expect((failure as RecordedBindingError).code).toBe("AM1018");
+      expect((failure as Error).message).toMatch(/is a Given step, but the step is now written with Then/u);
+      expect(given).not.toHaveBeenCalled();
+      expect(then).not.toHaveBeenCalled();
+    });
+
+    it("still runs the recorded Given for an And after a Given, which takes any keyword as the matcher does", () => {
+      const { steps, idOf } = stepsOf(["Given", "And"], (ids) => ids("Given"));
+      expect(steps.map((candidate) => candidate.id)).toEqual([idOf("Given"), idOf("Given")]);
+    });
+
+    it("still binds a * step, and a But step, to the recorded definition", () => {
+      const { steps, idOf } = stepsOf(["*", "But"], (ids) => ids("Then"));
+      expect(steps.map((candidate) => candidate.id)).toEqual([idOf("Then"), idOf("Then")]);
+    });
+  });
+
   it("runs each example row's own definition for an outline step", () => {
     const scopes = createScopes<World>();
     scopes.feature("Cart", () => {

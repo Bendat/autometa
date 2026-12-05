@@ -121,7 +121,7 @@ A binding that cannot be honoured is never replaced by a second match. Each case
 | --- | --- | --- |
 | The manifest has bindings for the feature but none for a step line (the feature was edited after the manifest was written) | [AM1010](../reference/error-codes.md#am1010) | the feature stops while it is registered, naming the manifest, the feature and the step |
 | The recorded definition is not in this scenario's steps environment (its file was not imported by this runner, or the environment does not register it) | [AM1018](../reference/error-codes.md#am1018) | the scenario fails at that step with the code, and the rest of the file runs |
-| The recorded definition's expression does not match the step's text (the feature was edited so its lines moved) | [AM1018](../reference/error-codes.md#am1018) | as above |
+| The recorded definition's keyword is not the step's (a `Given` edited into a `Then`), or its expression does not match the step's text (the feature was edited so its lines moved) | [AM1018](../reference/error-codes.md#am1018) | as above |
 
 ```bash
 pnpm exec autometa run                                  # writes the manifest, with its bindings
