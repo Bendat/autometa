@@ -19,6 +19,8 @@ configs/
                            recorded by the ledger (integration/http-ledger.test.ts)
   recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
+  outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
+                           only the rows that run are resolved (integration/outline-blocks.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
   autometa.unknown.config.ts carries a key with no close match (experimental)
 sub/features/            a folder that makes `autometa run` from sub/ print the AM1006 warning
@@ -95,6 +97,18 @@ List the failed steps of a run with `jq`:
 ```bash
 jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFinished.testStepResult.exception.message' reports/typo.ndjson
 ```
+
+### An outline with an excluded Examples block (`integration/outline-blocks.test.ts`)
+
+`configs/outline-blocks` has one outline: an `@smoke` Examples block whose rows have steps, and a `@wip` block whose row ("a kettle") has none. The project's tag filter is `not @wip`. The plan resolves a scenario from the rows that run, so it has nothing to say about the other block.
+
+| Command | Expected result |
+| --- | --- |
+| `cd configs/outline-blocks && pnpm autometa run` | The two `@smoke` rows pass. Nothing is reported undefined. |
+| `pnpm autometa run --standalone` | The same two rows pass, and the `@wip` row is listed as skipped. |
+| `pnpm autometa verify` | Every stage passes. |
+| `pnpm autometa steps -t @smoke` | No undefined step. |
+| `pnpm autometa steps -t @wip` | Reports `the customer returns a kettle` as undefined. |
 
 ### Recorded bindings (Vitest and the standalone runtime, `integration/recorded-bindings.test.ts`)
 

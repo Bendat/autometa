@@ -1108,7 +1108,7 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 
 `-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/countries`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/cities/districts`) still counts towards its group and gets its own job in a `--by module` matrix.
 
-A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix.
+A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix. The same holds for the checks: `autometa steps`, `autometa verify` and the preflight of `autometa run` resolve only the rows of the blocks that run, so a `@wip` row whose step nothing defines is not reported under `-t @smoke`, and a step only that row uses is not called unused.
 
 ### Job matrices
 

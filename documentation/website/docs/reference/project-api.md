@@ -77,7 +77,7 @@ All paths are **relative to the project root, with forward slashes**. Features a
 | `root` | The project root (the config's folder). Informational; it is stored in the model and left out of `rev`. |
 | `config` | `modules` (`stepScoping`, `hoistedFeatures`, `groups`) and `roots.features`, the parts the rules read. Pass the resolved config; an `ExecutorConfig` fits. |
 | `configFile` | Optional `{ path, hash }`, recorded in the model and folded into `rev`. |
-| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples?, steps? }`; `id` is the id the Gherkin parser gave it. `steps` is `{ keyword, written, text, line, background?, expansions? }[]`, Background first; `planProject` needs it, and `loadProject({ definitions: true })` fills it. |
+| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples?, steps? }`; `id` is the id the Gherkin parser gave it. `steps` is `{ keyword, written, text, line, background?, expansions?, expansionBlocks? }[]`, Background first; `planProject` needs it, and `loadProject({ definitions: true })` fills it. |
 | `steps` | `{ keyword, expression: { kind: "cucumber", source } \| { kind: "regexp", source, flags }, source?: { file, line, column } }`. A step with no `file` belongs to the root. |
 
 The second argument is the selection: `groups`, `modules`, `tags` and `paths`. A path is a feature file or a folder relative to the project root; expand globs first. `"."` names the project root, so it selects every feature, whatever else is listed.
@@ -133,7 +133,8 @@ A feature:
       "steps": [                 // only on a model loaded with definitions; Background steps first
         { "keyword": "Given", "written": "Given", "text": "a lapsed contract", "line": 5 },
         { "keyword": "Step", "written": "And", "text": "a <size> repair", "line": 6,
-          "expansions": ["a small repair", "a large repair"] }   // an outline step: each distinct example text
+          "expansions": ["a small repair", "a large repair"],   // an outline step: each distinct example text
+          "expansionBlocks": [[0], [1]] }                       // and the Examples blocks (0-based) that give each
         // `"expansionsTruncated": true` when there are more than 25 distinct texts and `expansions` is a sample
       ] }
   ]
@@ -308,6 +309,17 @@ Move the definition up to a node this feature's node is under, or put the featur
 AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
 ```
 
+### Outlines whose Examples blocks the selection only partly keeps
+
+A tag on an `Examples` block counts, so `-t @smoke` keeps an outline with a `@smoke` block and a `@wip` block, and a run executes only the rows of the `@smoke` one. The model says which: an outline's scenario has `keptBlocks` (the zero-based indices of the Examples blocks the tag expression keeps; absent when every block runs), and each outline step's `expansionBlocks` lists, parallel to `expansions`, the blocks that give each text. The plan uses them (`rowsThatRun` gives the same split):
+
+- **Resolution and diagnostics** for a selected outline cover only the rows that run. A step an excluded `@wip` row leaves undefined or ambiguous is not reported, in `autometa steps`, `autometa verify` and the preflight of `autometa run`.
+- **Usage** still counts every row, so a definition that only an excluded row uses is not reported unused ([AM2109](./error-codes.md#am2109)): `unused` is about the project, not the selection.
+- **Recorded bindings** hold the rows that run. The texts of the rows it skipped are listed as `skipped` beside them (below).
+- A scenario the selection does not run at all is recorded as before, every row.
+
+A step with more distinct texts than the model keeps (25) is sampled across the Examples blocks, each block's first rows first, so a kept block is not crowded out by one that is not.
+
 ### The result: `ProjectPlan`
 
 Plain data, like the model (`JSON.parse(JSON.stringify(plan))` equals `plan`).
@@ -358,7 +370,7 @@ console.log(plan.bindings?.["features/orders/refund.feature"]);
 | --- | --- |
 | `{ step: id }` | every example row of the line runs this definition |
 | `{ step: null }` | none does: the step is undefined (AM2101) or out of scope (AM2103, AM2104), and fails as an undefined step has always failed |
-| `{ rows: { text: id \| null } }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in |
+| `{ rows: { text: id \| null }, skipped?: text[] }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in. `skipped` names rows of an Examples block the selection excludes: they do not run, so nothing is bound. A worker that registers them knows they are not stale, and fails one that runs anyway with [AM1018](./error-codes.md#am1018) |
 | `{ unrecorded: true }` | an outline step with more distinct example texts than the model keeps (`MAX_EXPANSIONS`, 25: `expansionsTruncated` on the model's step). The plan only saw a sample of its rows, so it records nothing for the step and a worker matches it itself, as it always has |
 
 A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1018](./error-codes.md#am1018). Nothing is ever matched a second time.
