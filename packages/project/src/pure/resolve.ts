@@ -303,6 +303,9 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         tags: effectiveTags,
         ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
         ...(keptRows !== undefined && keptRows !== scenario.examples ? { selectedExamples: keptRows } : {}),
+        ...(keeps !== undefined && keeps.some(Boolean) && !keeps.every(Boolean)
+          ? { keptBlocks: keeps.flatMap((kept, block) => (kept ? [block] : [])) }
+          : {}),
         selected: nodeSelected && (keeps !== undefined ? keeps.some(Boolean) : tagMatches(effectiveTags)),
         ...(scenario.steps !== undefined ? { steps: scenario.steps } : {}),
       };

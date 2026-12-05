@@ -113,6 +113,7 @@ export {
   formatExplanation,
   isVisible,
   MAX_EXPANSIONS,
+  rowsThatRun,
   nodeForFeature,
   nodeForFile,
   nodeIdOf,

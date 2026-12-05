@@ -172,6 +172,48 @@ describe("runPreflight", () => {
     expect(readManifest(second.path).bindings).toEqual(second.bindings);
   });
 
+  it("says nothing about a row of an Examples block the tag expression excludes, and records the rows that run", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": `${ENV}Given("a small latte is ordered", () => {});\nGiven("a huge latte is ordered", () => {});\n`,
+      "features/orders.feature": `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    @smoke
+    Examples: Everyday
+      | size  |
+      | small |
+      | huge  |
+
+    @wip
+    Examples: Not yet
+      | size  |
+      | giant |
+`,
+    });
+    const smoke = await run(dir, { effectiveTags: "@smoke" });
+    expect(smoke.error).toBeUndefined();
+    expect(smoke.result?.status).toBe("clean");
+    expect(smoke.printed).toBe("");
+    const ids = Object.fromEntries(
+      Object.values(smoke.result?.model?.steps ?? {}).map((step) => [step.expression.source, step.id] as const)
+    );
+    // The two rows that run are bound; the row of the other block is named, not bound, because it does not run.
+    expect(smoke.result?.model?.bindings?.["features/orders.feature"]).toEqual({
+      4: {
+        rows: { "a small latte is ordered": ids["a small latte is ordered"], "a huge latte is ordered": ids["a huge latte is ordered"] },
+        skipped: ["a giant latte is ordered"],
+      },
+    });
+
+    // Without the tag expression the `giant` row runs, and nothing defines it.
+    const all = await run(dir);
+    expect(all.result?.status).toBe("findings");
+    expect(all.printed).toContain("a giant latte is ordered");
+  });
+
   it("hands back no model when a file did not finish loading, because its definitions would be missing from it", async () => {
     const dir = project({
       "autometa.config.ts": config(),
