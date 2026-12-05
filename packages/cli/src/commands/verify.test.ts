@@ -466,6 +466,85 @@ describe("verify: the bind stage", () => {
     expect(report.diagnostics[0]?.details?.step).toBe("Given a huge latte is ordered");
   });
 
+  it("checks every example row of an outline, beyond the 25 the model keeps", async () => {
+    const rows = Array.from({ length: 30 }, (_, index) => `      | ${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))} |`);
+    rows[29] = "      | huge |";
+    const root = bindProject(
+      "bind-many-rows",
+      `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    Examples:
+      | size |
+${rows.join("\n")}
+`
+    );
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv() });
+
+    expect(codes(report)).toEqual(["AM2110"]);
+    expect(report.diagnostics[0]?.details?.step).toBe("Given a huge latte is ordered");
+  });
+
+  it("checks each outline row with the definition the plan binds it to, the most specific node's", async () => {
+    const root = write("bind-override", {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["steps/*.steps.ts", "groups/**/autometa.steps.ts"] },
+    modules: { stepScoping: "scoped", groups: { shop: { root: "groups/shop", modules: ["orders"] } } },
+  },
+});
+`,
+      "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+
+export const baseRunner = CucumberRunner.builder()
+  .withWorld({})
+  .parameterTypes([
+    {
+      name: "size",
+      pattern: /small|large/,
+      transform: () => {
+        throw new Error("the root's {size} must not run for a shop feature");
+      },
+    },
+  ])
+  .derivable();
+`,
+      "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a {size} latte is ordered", () => {});
+`,
+      "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("shop").steps();
+export const { Given } = stepsEnvironment;
+
+Given("a {word} latte is ordered", () => {});
+`,
+      "groups/shop/orders/orders.feature": `Feature: Shop orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    Examples:
+      | size  |
+      | small |
+      | giant |
+`,
+    });
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv() });
+
+    expect(report.diagnostics).toEqual([]);
+    expect(report.exitCode).toBe(0);
+  });
+
   it("leaves a conversion that reads the scenario's world for the run, and says so", async () => {
     const root = bindProject(
       "bind-world",

@@ -1,4 +1,5 @@
 import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor";
+import type { SimpleFeature } from "@autometa/gherkin";
 import type { LoadedProject } from "@autometa/project";
 import { selectEnvironment, type RcStep } from "@autometa/project/rc";
 import {
@@ -83,13 +84,48 @@ const settle = async (values: readonly unknown[]): Promise<void> => {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error(`an async parameter transform did not settle within ${SETTLE_MS} ms`)), SETTLE_MS);
-    timer.unref();
   });
   try {
     await Promise.race([Promise.all(pending), timeout]);
   } finally {
     clearTimeout(timer);
   }
+};
+
+/** How specific a node id is: a module over its group over the root, a deeper module over a shallower one (`nodeRank`). */
+const rankOf = (node: string): number => {
+  const depth = node === "root" ? 0 : node.split("/").length;
+  return depth === 0 ? 0 : depth === 1 ? 100 : 100 + depth * 100;
+};
+
+/**
+ * Every distinct text an outline step takes across all the example rows, from the parsed feature (the
+ * model keeps only the first 25). `undefined` when the step is not found or has no placeholders.
+ */
+const allExpansions = (feature: SimpleFeature | undefined, scenarioLine: number, stepLine: number): string[] | undefined => {
+  if (!feature) {
+    return undefined;
+  }
+  const elements = feature.elements.flatMap((element) => ("elements" in element ? element.elements : [element]));
+  for (const element of elements) {
+    if (!("compiledScenarios" in element) || element.location?.line !== scenarioLine) {
+      continue;
+    }
+    const position = element.steps.findIndex((step) => step.location?.line === stepLine);
+    const written = element.steps[position]?.text;
+    if (position < 0 || written === undefined) {
+      return undefined;
+    }
+    const texts = new Set<string>();
+    for (const row of element.compiledScenarios) {
+      const text = row.steps[position]?.text;
+      if (text !== undefined && text !== written) {
+        texts.add(text);
+      }
+    }
+    return Array.from(texts);
+  }
+  return undefined;
 };
 
 const reasonOf = (error: unknown): string => {
@@ -162,13 +198,21 @@ export const checkArguments = async (model: ProjectModel, plan: ProjectPlan, loa
       }
 
       const authored = modelled?.steps?.[position];
-      const texts = authored?.expansions && authored.expansions.length > 0 ? authored.expansions : [step.example ?? step.text];
+      // An outline step is checked for every example row: the parsed feature has them all, the model the first 25.
+      const rows = authored?.expansions && authored.expansions.length > 0 ? (allExpansions(loaded.parsedFeatures.get(scenario.uri), scenario.line, step.line) ?? authored.expansions) : [];
+      const texts = rows.length > 0 ? rows : [step.example ?? step.text];
       const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
       for (const text of texts) {
-        const id = ids.find((candidate) => {
+        // Rows can bind to different definitions: of those that match this text, the plan's rule picks the most specific node.
+        const matching = ids.filter((candidate) => {
           const spec = model.steps[candidate]?.expression;
           return spec !== undefined && liveById.has(candidate) && compile?.(spec).matches(text) === true;
         });
+        const id = matching.reduce<StepId | undefined>(
+          (best, candidate) =>
+            best === undefined || rankOf(model.steps[candidate]?.node ?? "root") > rankOf(model.steps[best]?.node ?? "root") ? candidate : best,
+          undefined
+        );
         const definition = id !== undefined ? liveById.get(id) : undefined;
         if (id === undefined || definition === undefined) {
           continue;
