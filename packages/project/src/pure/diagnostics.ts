@@ -20,6 +20,7 @@
  * - `AM1105`: a project file left a timer, listener or socket running once it had loaded.
  * - `AM1108`: an Autometa API that needs a running scenario was called while loading.
  * - `AM1109`: a project file threw while it was loading.
+ * - `AM1110`: a project file could not be checked because Autometa's loader cannot resolve or load what the test runner can.
  * - `AM1201`: unknown group in `-g`.
  * - `AM1202`: unknown module in `-m`.
  * - `AM1203`: ambiguous module suffix in `-m`.
@@ -51,6 +52,7 @@ export const AM1104 = "AM1104";
 export const AM1105 = "AM1105";
 export const AM1108 = "AM1108";
 export const AM1109 = "AM1109";
+export const AM1110 = "AM1110";
 export const AM1201 = "AM1201";
 export const AM1202 = "AM1202";
 export const AM1203 = "AM1203";
@@ -80,6 +82,7 @@ export type ProjectDiagnosticCode =
   | typeof AM1105
   | typeof AM1108
   | typeof AM1109
+  | typeof AM1110
   | typeof AM1201
   | typeof AM1202
   | typeof AM1203
@@ -166,7 +169,11 @@ export const INTROSPECTION_RULES: Readonly<Record<string, { readonly summary: st
     summary: "A project file threw while Autometa was loading it",
     fix: "Fix the error the stack shows.",
   },
+  AM1110: {
+    summary: "Autometa's loader could not import a project file the test runner may be able to",
+    fix: "No change is needed if the runner loads the file. The steps this file defines were not checked; `--no-preflight` skips the check.",
+  },
 };
 
-/** The introspection codes. AM1108 and AM1109 are errors always; the others follow the strictness schedule. */
+/** The introspection codes. AM1108 and AM1109 are errors always, AM1110 a warning always; the others follow the strictness schedule. */
 export const INTROSPECTION_CODES: readonly string[] = Object.keys(INTROSPECTION_RULES);
