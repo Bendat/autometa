@@ -22,6 +22,8 @@ import {
   TestConfig,
   LoggingConfig,
   ReporterConfig,
+  OpenApiConfig,
+  OpenApiSpecConfig,
   TimeoutSetting,
 } from "./types";
 
@@ -173,6 +175,10 @@ const mergeExecutorConfig = (
 
   if (override.reporting !== undefined) {
     result.reporting = mergeReporting(result.reporting, override.reporting);
+  }
+
+  if (override.openapi !== undefined) {
+    result.openapi = mergeOpenApi(result.openapi, override.openapi);
   }
 
   return result;
@@ -683,6 +689,34 @@ const mergeReporting = (
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
+/**
+ * Specs merge by name: a profile can change one spec's `source` (a different file per environment)
+ * or `validate` and leave the others as they are. A profile that names a spec the default does
+ * not have must give its `source`.
+ */
+const mergeOpenApi = (
+  base: OpenApiConfig | undefined,
+  override: PartialExecutorConfig["openapi"]
+): OpenApiConfig | undefined => {
+  const specs: Record<string, OpenApiSpecConfig> = {};
+  for (const [name, spec] of Object.entries(base?.specs ?? {})) {
+    specs[name] = { ...spec };
+  }
+  for (const [name, change] of Object.entries(override?.specs ?? {})) {
+    const merged = { ...specs[name], ...definedOnly(change) };
+    if (typeof merged.source !== "string") {
+      throw new AutomationError(
+        `openapi.specs.${name} has no "source". Give the spec file in the default config, or in the environment that adds "${name}".`
+      );
+    }
+    specs[name] = merged as OpenApiSpecConfig;
+  }
+  return Object.keys(specs).length === 0 ? undefined : { specs };
+};
+
+const definedOnly = <T extends object>(value: T): Partial<T> =>
+  Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as Partial<T>;
+
 const mergeRoots = (
   base: RootsConfig,
   override: PartialRootsConfig | undefined
@@ -773,7 +807,16 @@ const cloneConfig = (config: ExecutorConfig): ExecutorConfig => ({
   builder: config.builder ? cloneBuilder(config.builder) : undefined,
   logging: config.logging ? cloneLogging(config.logging) : undefined,
   reporting: config.reporting ? cloneReporting(config.reporting) : undefined,
+  openapi: config.openapi ? cloneOpenApi(config.openapi) : undefined,
 });
+
+const cloneOpenApi = (config: OpenApiConfig): OpenApiConfig => {
+  const specs: NonNullable<OpenApiConfig["specs"]> = {};
+  for (const [name, spec] of Object.entries(config.specs ?? {})) {
+    specs[name] = { ...spec };
+  }
+  return config.specs === undefined ? {} : { specs };
+};
 
 const cloneRoots = (roots: RootsConfig): RootsConfig => {
   const cloned: Record<string, string[]> = {};

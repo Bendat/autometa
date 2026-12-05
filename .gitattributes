@@ -1,0 +1,2 @@
+# Golden files are compared byte for byte with generated text, which always uses LF
+packages/openapi/src/__tests__/golden/** text eol=lf

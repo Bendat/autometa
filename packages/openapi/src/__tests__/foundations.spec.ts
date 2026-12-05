@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AM4401, AM4403, AM4404, AM4414, SpecError, createSpec, formatDiagnostic, loadSpec, type SpecDiagnostic } from "../index";
+import { AM4401, AM4403, AM4404, AM4414, SpecError, createSpec, formatDiagnostic, isSpecError, loadSpec, type SpecDiagnostic } from "../index";
 import { canonicalJson, cloneJson } from "../json";
 import { getAt, parsePointer, toRef } from "../pointer";
 import { nearest } from "../spec";
@@ -179,5 +179,16 @@ describe("loadSpec: where the file is and what it holds", () => {
     const spec = loadSpec("api.yaml", { cwd: dir });
     expect(spec.schemas).toEqual([]);
     expect(spec.servers).toEqual([]);
+  });
+});
+
+describe("isSpecError", () => {
+  it("recognises a SpecError, and nothing else", () => {
+    const error = new SpecError([{ code: AM4414, severity: "error", message: "No operation" }]);
+    expect(isSpecError(error)).toBe(true);
+    expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError", diagnostics: [] }))).toBe(true);
+    expect(isSpecError(new Error("x"))).toBe(false);
+    expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError" }))).toBe(false);
+    expect(isSpecError("SpecError")).toBe(false);
   });
 });
