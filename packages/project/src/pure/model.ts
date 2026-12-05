@@ -95,6 +95,29 @@ export type NodeModel = {
   readonly visible: { readonly steps: readonly StepId[] };
 };
 
+/**
+ * One step of a scenario as the model keeps it, so `planProject` can match it without the feature
+ * file. Present on a model loaded with definitions.
+ */
+export type ScenarioStep = {
+  /** `Given`, `When` or `Then`; `Step` for `And`, `But`, `*` and any keyword that is not one of those in English. */
+  readonly keyword: StepKeyword;
+  /** The keyword as written, trimmed (`And`, `Given`). */
+  readonly written: string;
+  readonly text: string;
+  readonly line: number;
+  /** True for a step of the feature's or the rule's Background, which every scenario in it runs first. */
+  readonly background?: true;
+  /**
+   * For a step of an outline whose text holds `<placeholders>`: the distinct texts across the
+   * example rows, at most {@link MAX_EXPANSIONS}. `text` keeps the placeholders as written.
+   */
+  readonly expansions?: readonly string[];
+};
+
+/** The most distinct example-row texts the model keeps for one outline step. */
+export const MAX_EXPANSIONS = 25;
+
 export type ScenarioModel = {
   readonly id: string;
   readonly name: string;
@@ -105,6 +128,8 @@ export type ScenarioModel = {
   readonly tags: readonly string[];
   readonly examples?: number;
   readonly selected: boolean;
+  /** The steps a run executes, Background first. Present on a model loaded with definitions. */
+  readonly steps?: readonly ScenarioStep[];
 };
 
 export type FeatureModel = {
@@ -174,6 +199,8 @@ export type ScenarioInput = {
   readonly ruleTags?: readonly string[] | undefined;
   /** For an outline: how many example rows it has. */
   readonly examples?: number | undefined;
+  /** The scenario's steps, Background first. Leave out for a static load. */
+  readonly steps?: readonly ScenarioStep[] | undefined;
 };
 
 /** What the caller knows about one feature file. */

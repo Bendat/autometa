@@ -379,3 +379,55 @@ throw inner;\n`,
     expect(failure).not.toBeInstanceOf(ProjectError);
   });
 });
+
+describe("loadProject: scenario steps", () => {
+  const STEPS_FEATURE = `Feature: Steps
+  Background:
+    Given a signed-in user
+
+  Scenario Outline: Sizes
+    When they order a <size> coffee
+    And they add <shots> shots
+    Then the <size> cup is full
+    Examples:
+      | size  | shots |
+      | small | 1     |
+      | large | 2     |
+      | small | 3     |
+
+  Rule: Refunds
+    Background:
+      Given a paid order
+
+    Scenario: Refund
+      When they ask for a refund
+`;
+
+  it("carries each scenario's steps, Background first, only when definitions are loaded", async () => {
+    const root = write(join(base, "steps-text"), {
+      "autometa.config.ts": CONFIG(),
+      "features/steps.feature": STEPS_FEATURE,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const withDefinitions = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline, refund] = resolveLoadedProject(withDefinitions).features[0]?.scenarios ?? [];
+
+    expect(outline?.steps?.map((step) => [step.keyword, step.written, step.text, step.background === true])).toEqual([
+      ["Given", "Given", "a signed-in user", true],
+      ["When", "When", "they order a <size> coffee", false],
+      ["Step", "And", "they add <shots> shots", false],
+      ["Then", "Then", "the <size> cup is full", false],
+    ]);
+    // An outline step lists each distinct text its rows give, and a step with no placeholder lists none.
+    expect(outline?.steps?.[0]?.expansions).toBeUndefined();
+    expect(outline?.steps?.[1]?.expansions).toEqual(["they order a small coffee", "they order a large coffee"]);
+    expect(outline?.steps?.[2]?.expansions).toEqual(["they add 1 shots", "they add 2 shots", "they add 3 shots"]);
+    // A Rule's Background runs after the Feature's.
+    expect(refund?.steps?.map((step) => step.text)).toEqual(["a signed-in user", "a paid order", "they ask for a refund"]);
+    expect(refund?.steps?.slice(0, 2).every((step) => step.background === true)).toBe(true);
+    expect(refund?.steps?.[2]?.line).toBe(20);
+
+    const staticLoad = await loadProject({ cwd: root, env: {} });
+    expect(resolveLoadedProject(staticLoad).features[0]?.scenarios.every((scenario) => scenario.steps === undefined)).toBe(true);
+  });
+});
