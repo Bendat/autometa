@@ -77,10 +77,21 @@ describe("the openapi section", () => {
     expect(config.resolve({ environment: "none" }).config.openapi).toBeUndefined();
   });
 
+  it("rejects names that share an output folder, in one section and after an environment merges (AM4417)", () => {
+    const parse = (openapi: unknown) => () => defineConfig({ default: { ...base, openapi } as never });
+    expect(parse({ specs: { cafe: { source: "a.yaml" }, Cafe: { source: "b.yaml" } } })).toThrow(/AM4417/);
+    expect(parse({ specs: { cafe: { source: "a.yaml" }, "cafe.": { source: "b.yaml" } } })).toThrow(/AM4417/);
+    const config = defineConfig({
+      default: { ...base, openapi: { specs: { cafe: { source: "specs/a.yaml" } } } },
+      environments: { ci: { openapi: { specs: { Cafe: { source: "specs/b.yaml" } } } } },
+    });
+    expect(() => config.resolve({ environment: "ci" })).toThrow(/AM4417/);
+  });
+
   it("refuses an environment that adds a spec without saying where it is", () => {
     const config = defineConfig({ default: base, environments: { ci: { openapi: { specs: { a: { validate: "warn" } } } } } });
     expect(() => config.resolve({ environment: "ci" })).toThrow(
-      'openapi.specs.a has no "source". Give the spec file in the default config, or in the environment that adds "a".'
+      'AM4416 openapi.specs.a has no "source". Give the spec file in the default config, or in the environment that adds "a".'
     );
   });
 

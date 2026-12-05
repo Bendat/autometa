@@ -104,9 +104,23 @@ const describe = (error: ErrorObject): string => {
       return `is missing the required property "${String(params.missingProperty)}"`;
     case "type":
       return `must be ${Array.isArray(params.type) ? params.type.join(" or ") : String(params.type)}`;
+    case "not":
+      return "has a combination of fields the OpenAPI schema does not allow";
+    case "oneOf":
+    case "anyOf":
+      return "does not match any shape the OpenAPI schema allows";
     default:
       return error.message ?? "is not valid";
   }
+};
+
+/** What to report when filtering left nothing: `not` errors say the cause best, then the other branch errors. */
+const fallbackErrors = (errors: readonly ErrorObject[]): ErrorObject[] => {
+  const usable = errors.filter((error) => !(error.keyword === "required" && (error.params as { missingProperty?: string }).missingProperty === "$ref"));
+  const nots = usable.filter((error) => error.keyword === "not");
+  if (nots.length > 0) return nots;
+  const branches = usable.filter((error) => BRANCHING.has(error.keyword));
+  return branches.length > 0 ? branches : usable;
 };
 
 /**
@@ -150,9 +164,13 @@ export const checkAgainstSchema = (document: JsonObject, family: SpecFamily): Sc
     enums.set(error.instancePath, entry);
   }
 
+  // A rule written only with `not`, `oneOf` or a condition leaves no specific error: keep the
+  // branch errors rather than report a failed validation as a pass.
+  const reported = kept.length > 0 ? kept : fallbackErrors(errors);
+
   const seen = new Set<string>();
   const problems: SchemaProblem[] = [];
-  for (const error of kept) {
+  for (const error of reported) {
     const path = parsePointer(error.instancePath);
     const where = path.length === 0 ? "the document" : toDotted(path);
     let message: string;

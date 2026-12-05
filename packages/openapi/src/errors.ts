@@ -25,6 +25,11 @@ export const AM4413 = "AM4413";
 /** An `operationId` the spec does not have. */
 export const AM4414 = "AM4414";
 
+/** A file in the output folder is not generated, and generating would overwrite it. */
+export const AM4415 = "AM4415";
+/** Two spec names resolve to the same output folder (on a case-insensitive filesystem). */
+export const AM4417 = "AM4417";
+
 export type SpecDiagnosticCode =
   | typeof AM4401
   | typeof AM4402
@@ -38,7 +43,9 @@ export type SpecDiagnosticCode =
   | typeof AM4410
   | typeof AM4411
   | typeof AM4413
-  | typeof AM4414;
+  | typeof AM4414
+  | typeof AM4415
+  | typeof AM4417;
 
 export type SpecSeverity = "error" | "warning";
 

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { runInThisContext } from "node:vm";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -12,15 +12,21 @@ interface World {
 }
 type Env = RunnerStepsSurface<World>;
 
+/** An absolute project path in the host's own form (`C:\\...\\virtual\\project` on Windows), not a hard-coded POSIX one. It is outside the repository, whose packages are skipped as Autometa's own. */
+const projectFile = (...parts: string[]): string => resolve(tmpdir(), "virtual", "project", ...parts);
+
 /** A step file compiled under a project file name, because this test file is skipped as Autometa's own. */
 const userFile = (file: string, body: string): ((env: Env) => void) =>
 	runInThisContext(`(function (env) {\n${body}\n})`, { filename: file }) as (env: Env) => void;
 
 describe("a step definition's source is the user's step file", () => {
+	const menuFile = projectFile("src", "steps", "menu.steps.ts");
+	const salesFile = projectFile("src", "groups", "sales.steps.ts");
+
 	it("through a steps environment: file and line of the Given call", () => {
 		const env = createRunnerBuilder<World>().steps();
 		userFile(
-			"/virtual/project/src/steps/menu.steps.ts",
+			menuFile,
 			`env.Given("the menu is open", () => undefined);
 
 env.When("a customer orders", () => undefined);
@@ -28,20 +34,20 @@ env.BeforeScenario("reset", () => undefined);`
 		)(env);
 		const plan = env.getPlan();
 		expect(plan.root.steps.map((step) => step.source)).toEqual([
-			expect.objectContaining({ file: "/virtual/project/src/steps/menu.steps.ts", line: 2 }),
-			expect.objectContaining({ file: "/virtual/project/src/steps/menu.steps.ts", line: 4 }),
+			expect.objectContaining({ file: menuFile, line: 2 }),
+			expect.objectContaining({ file: menuFile, line: 4 }),
 		]);
 		expect(plan.root.hooks[0]?.source).toMatchObject({
-			file: "/virtual/project/src/steps/menu.steps.ts",
+			file: menuFile,
 			line: 5,
 		});
 	});
 
 	it("through a group environment", () => {
 		const group = createRunnerBuilder<World>().derivable().group("sales").steps();
-		userFile("/virtual/project/src/groups/sales.steps.ts", `env.Then("the till balances", () => undefined);`)(group);
+		userFile(salesFile, `env.Then("the till balances", () => undefined);`)(group);
 		expect(group.getPlan().root.steps[0]?.source).toMatchObject({
-			file: "/virtual/project/src/groups/sales.steps.ts",
+			file: salesFile,
 			line: 2,
 		});
 	});

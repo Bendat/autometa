@@ -1,9 +1,11 @@
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { PLAYWRIGHT_LEGACY_ENV_VAR, generateBridgeCode } from "../bridge-generator";
-import { isNotStepFile } from "../runtime";
+import type { ProjectHandle } from "@autometa/project/runtime";
+
+import { explicitFiles, isNotStepFile } from "../runtime";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "discovery", "app", "deep");
 const FEATURE = "Feature: Deep\n  Scenario: S\n    Given a step\n";
@@ -80,5 +82,44 @@ describe("files a steps root can match that are not step files", () => {
     expect(isNotStepFile("/p/spec/login.steps.ts")).toBe(false);
     expect(isNotStepFile("/p/steps/attestation.ts")).toBe(false);
     expect(isNotStepFile("/p/steps/test.ts")).toBe(false);
+  });
+});
+
+describe("single Windows separators", () => {
+  it("excludes a dependency whose path has single backslashes, and keeps a step file under a folder named like a test", () => {
+    expect(isNotStepFile("C:\\p\\node_modules\\dep\\index.js")).toBe(true);
+    expect(isNotStepFile("C:\\p\\steps\\login.test.ts")).toBe(true);
+    // The folder is `checkout.spec.d`, the file is a step file: only the file's own name counts.
+    expect(isNotStepFile("C:\\p\\checkout.spec.d\\login.steps.ts")).toBe(false);
+    expect(isNotStepFile("/p/checkout.test.d/login.steps.ts")).toBe(false);
+  });
+});
+
+describe("files the config names explicitly", () => {
+  // Native paths, as the host passes them: `C:\\p\\...` on Windows, `/p/...` elsewhere.
+  const projectRoot = resolve("/p");
+  const at = (...parts: string[]): string => resolve(projectRoot, ...parts);
+  const forward = (file: string): string => file.replace(/\\/gu, "/");
+  const project = (steps: string[], events: string[] = []): ProjectHandle =>
+    ({ root: projectRoot, model: { config: { data: { roots: { steps }, events } } } }) as unknown as ProjectHandle;
+
+  it("lists a file entry (no glob, a code extension) and leaves folders and globs out", () => {
+    const explicit = explicitFiles(project(["node_modules/@org/steps/index.js", "steps", "src/**/*.steps.ts", "README.md"], ["node_modules/@org/events/index.ts"]));
+    expect([...explicit].sort()).toEqual(
+      [forward(at("node_modules", "@org", "events", "index.ts")), forward(at("node_modules", "@org", "steps", "index.js"))].sort()
+    );
+  });
+
+  it("keeps an explicitly named dependency or test file, and still skips one a folder glob finds", () => {
+    const explicit = explicitFiles(project(["node_modules/@org/steps/index.js", "shared/login.spec.ts", "steps"]));
+    expect(isNotStepFile(at("node_modules", "@org", "steps", "index.js"), explicit)).toBe(false);
+    expect(isNotStepFile(at("shared", "login.spec.ts"), explicit)).toBe(false);
+    // Found by the `steps` folder: a dependency, not named.
+    expect(isNotStepFile(at("steps", "node_modules", "dep", "index.js"), explicit)).toBe(true);
+    expect(isNotStepFile(at("steps", "login.spec.ts"), explicit)).toBe(true);
+  });
+
+  it("copes with a config that has no roots or events", () => {
+    expect(explicitFiles({ root: projectRoot, model: { config: {} } } as unknown as ProjectHandle).size).toBe(0);
   });
 });

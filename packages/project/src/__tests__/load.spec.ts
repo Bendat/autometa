@@ -290,9 +290,31 @@ describe("expandRoots", () => {
     const rel = (list: readonly string[]): string[] => list.map((file) => file.slice(root.length + 1).split("\\").join("/"));
     expect(rel(files.events)).toEqual(["events/e.ts"]);
     expect(rel(files.support)).toEqual(["p/param.ts", "s/support.ts", "h/hooks.ts", "a/app.ts", "custom/c.ts"]);
-    // custom/c.ts was listed with the support roots, so the steps root does not list it again.
-    expect(rel(files.steps)).toEqual(["steps/one.ts", "steps/two.mts"]);
+    // custom/c.ts is listed with the support roots and, because the steps root matches it too, with the
+    // steps: a host that loads events and steps and not support still imports it.
+    expect(rel(files.steps)).toEqual(["custom/c.ts", "steps/one.ts", "steps/two.mts"]);
     expect(rel(files.features)).toEqual(["features/f.feature"]);
+  });
+
+  it("keeps a step file in the steps list when a support or events root matches it too", async () => {
+    const root = write(join(base, "roots-overlap"), {
+      "src/steps/defs.ts": "",
+      "src/steps/more.ts": "",
+      "src/support/world.ts": "",
+      "features/f.feature": "Feature: F\n",
+    });
+    const config = {
+      events: ["src/steps/defs.ts"],
+      roots: { features: ["features"], steps: ["src/steps"], support: ["src/support"], app: ["src"] },
+    };
+    for (const files of [await expandRoots(config, root), expandRootsSync(config, root)]) {
+      const rel = (list: readonly string[]): string[] => list.map((file) => file.slice(root.length + 1).split("\\").join("/"));
+      expect(rel(files.events)).toEqual(["src/steps/defs.ts"]);
+      // The app root (src) matches every file, but a file is listed once among the roots that are not steps.
+      expect(rel(files.support)).toEqual(["src/support/world.ts", "src/steps/more.ts"]);
+      // The steps root lists what it matches whatever else matched the file first.
+      expect(rel(files.steps)).toEqual(["src/steps/defs.ts", "src/steps/more.ts"]);
+    }
   });
 
   it("lists the same files, in the same order, with the synchronous form", async () => {

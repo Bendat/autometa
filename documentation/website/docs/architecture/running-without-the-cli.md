@@ -8,16 +8,16 @@ sidebar_position: 5
 
 ## The manifest
 
-When `autometa run` hands the tests to Vitest, Jest or Playwright, it first loads the project once, writes the result as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again.
+When `autometa run` hands the tests to Vitest, Jest or Playwright, it first loads the project once, writes the result as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again.
 
 ```text
-node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
+node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 ```
 
 ```bash
 # What autometa run does for you, spelled out:
 pnpm exec autometa run                       # writes the manifest, runs the tests
-AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json pnpm exec vitest run
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run
 ```
 
 Add `--verbose` to see the file the CLI wrote:
@@ -25,7 +25,7 @@ Add `--verbose` to see the file the CLI wrote:
 ```text
 $ pnpm exec autometa run --verbose
 [autometa] Detected runner: vitest
-[autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
+[autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 [autometa] Running: vitest run
 ```
 
@@ -53,7 +53,7 @@ import { getProject } from "@autometa/project/runtime";
 
 const project = await getProject();
 console.log(project.source);               // "manifest"
-console.log(project.manifestPath);         // .../manifests/3f9c1a7b2d4e.json
+console.log(project.manifestPath);         // .../manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 console.log(project.model.profile?.name);  // "staging"
 console.log(project.model.selection);      // { groups: [], modules: [], tags: "@smoke", paths: [...] }
 ```
@@ -75,6 +75,8 @@ The manifest is **static**: no step file is imported to write it, so it lists no
 ### Where it goes, and clearing it
 
 The folder is the one the CLI uses for its compiled modules, under `manifests/`: `node_modules/.cache/autometa` in the nearest `node_modules` at or above the config's folder (a sub-folder per project when that `node_modules` is shared in a monorepo), otherwise an OS cache folder. `--cache-dir`, `AUTOMETA_CACHE_DIR` and `AUTOMETA_HOME` move it, for the CLI and for anything that calls `writeManifest` or `resolveProjectCacheDir` from `@autometa/project`, because both use the same rule.
+
+Inside `manifests/` each project has its own folder, named by a hash of its root (`projectCacheKey` in `@autometa/project`). The `rev` leaves the root out so that it means the same on every machine, which means two checkouts with identical files have the same `rev`; the folder is what stops them sharing a manifest (which records the absolute root) when they share a cache folder through `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`.
 
 Manifests are small, but they are not deleted when a newer one is written. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again.
 

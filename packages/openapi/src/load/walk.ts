@@ -1,4 +1,4 @@
-import { isObject, type JsonObject, type JsonValue } from "../json";
+import { isObject, setOwn, type JsonObject, type JsonValue } from "../json";
 
 /** What an OpenAPI object is, which decides where its `$ref`s and sub-schemas are. */
 export type Context =
@@ -49,7 +49,7 @@ export const METHODS = ["get", "put", "post", "delete", "options", "head", "patc
 export type Method = (typeof METHODS)[number];
 
 /** Keys of a Schema Object whose value is a schema. */
-const SCHEMA_VALUE_KEYS = new Set([
+export const SCHEMA_VALUE_KEYS = new Set([
   "additionalProperties",
   "items",
   "not",
@@ -63,9 +63,9 @@ const SCHEMA_VALUE_KEYS = new Set([
   "contentSchema",
 ]);
 /** Keys of a Schema Object whose value is a list of schemas. */
-const SCHEMA_LIST_KEYS = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
+export const SCHEMA_LIST_KEYS = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
 /** Keys of a Schema Object whose value maps names to schemas. */
-const SCHEMA_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
+export const SCHEMA_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
 
 /** How a `$ref` found while walking is rewritten. */
 export type RefRewrite =
@@ -75,7 +75,7 @@ export type RefRewrite =
 
 export interface WalkHooks {
   /** Called for every `$ref` in a position that can hold one. Return `undefined` to keep it. */
-  readonly ref?: (ref: string, context: Context, path: readonly string[]) => RefRewrite | undefined;
+  readonly ref?: (ref: string, context: Context, path: readonly string[], siblings: boolean) => RefRewrite | undefined;
   /** Called for every Schema Object after its children are done. */
   readonly schema?: (schema: JsonObject, path: readonly string[]) => JsonObject;
 }
@@ -96,7 +96,7 @@ export const rewrite = (
   }
 
   if (typeof value.$ref === "string" && hooks.ref) {
-    const result = hooks.ref(value.$ref, context, path);
+    const result = hooks.ref(value.$ref, context, path, Object.keys(value).length > 1);
     if (result !== undefined) {
       const { $ref: _ignored, ...siblings } = value;
       if ("inline" in result) {
@@ -119,7 +119,7 @@ const rewriteKeys = (
 ): JsonObject => {
   const out: JsonObject = {};
   for (const [key, child] of Object.entries(source)) {
-    out[key] = key === "$ref" ? child : rewriteChild(key, child, context, [...path, key], hooks);
+    setOwn(out, key, key === "$ref" ? child : rewriteChild(key, child, context, [...path, key], hooks));
   }
   return context === "schema" && hooks.schema ? hooks.schema(out, path) : out;
 };
@@ -135,9 +135,28 @@ const mapOf = (
   }
   const out: JsonObject = {};
   for (const [name, child] of Object.entries(value)) {
-    out[name] = rewrite(child, context, [...path, name], hooks);
+    setOwn(out, name, rewrite(child, context, [...path, name], hooks));
   }
   return out;
+};
+
+/** Whether a `discriminator.mapping` value is a reference rather than a bare schema name. */
+const isMappingReference = (value: string): boolean =>
+  value.includes("/") || value.includes("#") || /\.(json|ya?ml)$/i.test(value);
+
+/** Mapping values that are references are rewritten like the `$ref`s of the `oneOf` they sit beside. */
+const discriminatorOf = (value: JsonValue, path: readonly string[], hooks: WalkHooks): JsonValue => {
+  if (!isObject(value) || !isObject(value.mapping)) return value;
+  const mapping: JsonObject = {};
+  for (const [name, target] of Object.entries(value.mapping)) {
+    if (typeof target !== "string" || !isMappingReference(target)) {
+      setOwn(mapping, name, target);
+      continue;
+    }
+    const rewritten = rewrite({ $ref: target }, "schema", [...path, "mapping", name], hooks);
+    setOwn(mapping, name, isObject(rewritten) && typeof rewritten.$ref === "string" ? rewritten.$ref : target);
+  }
+  return { ...value, mapping };
 };
 
 const listOf = (
@@ -166,7 +185,8 @@ const rewriteChild = (
       return inner ? mapOf(child, inner, path, hooks) : child;
     }
     case "paths":
-      return rewrite(child, "pathItem", path, hooks);
+      // `x-*` entries hold data, not path items: a `$ref` inside one is never followed.
+      return key.startsWith("x-") ? child : rewrite(child, "pathItem", path, hooks);
     case "pathItem":
       if (key === "parameters") return listOf(child, "parameter", path, hooks);
       if ((METHODS as readonly string[]).includes(key)) return rewrite(child, "operation", path, hooks);
@@ -178,7 +198,7 @@ const rewriteChild = (
       if (key === "callbacks") return mapOf(child, "callback", path, hooks);
       return child;
     case "callback":
-      return rewrite(child, "pathItem", path, hooks);
+      return key.startsWith("x-") ? child : rewrite(child, "pathItem", path, hooks);
     case "parameter":
     case "header":
       if (key === "schema") return rewrite(child, "schema", path, hooks);
@@ -198,14 +218,19 @@ const rewriteChild = (
       if (key === "encoding" && isObject(child)) {
         const out: JsonObject = {};
         for (const [name, encoding] of Object.entries(child)) {
-          out[name] = isObject(encoding) && encoding.headers !== undefined
-            ? { ...encoding, headers: mapOf(encoding.headers, "header", [...path, name, "headers"], hooks) }
-            : encoding;
+          setOwn(
+            out,
+            name,
+            isObject(encoding) && encoding.headers !== undefined
+              ? { ...encoding, headers: mapOf(encoding.headers, "header", [...path, name, "headers"], hooks) }
+              : encoding
+          );
         }
         return out;
       }
       return child;
     case "schema":
+      if (key === "discriminator") return discriminatorOf(child, path, hooks);
       if (SCHEMA_VALUE_KEYS.has(key)) return rewrite(child, "schema", path, hooks);
       if (SCHEMA_LIST_KEYS.has(key)) return listOf(child, "schema", path, hooks);
       if (SCHEMA_MAP_KEYS.has(key)) return mapOf(child, "schema", path, hooks);

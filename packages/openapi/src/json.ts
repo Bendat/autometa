@@ -8,6 +8,14 @@ export interface JsonObject {
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * Sets an own property, also for `__proto__`: plain assignment of that key would invoke the
+ * prototype setter and silently drop it.
+ */
+export const setOwn = <T>(target: Record<string, T>, key: string, value: T): void => {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+};
+
 /** A JSON Schema, in the 2020-12 dialect OpenAPI 3.1 uses. Booleans are valid schemas too. */
 export type JsonSchema = JsonObject | boolean;
 
@@ -22,7 +30,7 @@ export const cloneJson = <T extends JsonValue>(value: T): T => {
   if (isObject(value)) {
     const copy: JsonObject = {};
     for (const [key, item] of Object.entries(value)) {
-      copy[key] = cloneJson(item);
+      setOwn(copy, key, cloneJson(item));
     }
     return copy as T;
   }
@@ -38,7 +46,7 @@ export const canonicalJson = (value: JsonValue): string => {
     if (isObject(input)) {
       const sorted: JsonObject = {};
       for (const key of Object.keys(input).sort()) {
-        sorted[key] = sort(input[key] as JsonValue);
+        setOwn(sorted, key, sort(input[key] as JsonValue));
       }
       return sorted;
     }
