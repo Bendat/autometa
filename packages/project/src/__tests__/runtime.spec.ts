@@ -5,11 +5,11 @@ import { join, relative, resolve } from "node:path";
 import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { AM1010, AM1011, ProjectError } from "../diagnostics";
+import { AM1010, AM1011, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import type { ProjectModel } from "../pure";
-import { bind, clearProjectCache, featureEntry, getProject } from "../runtime";
+import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -282,6 +282,87 @@ describe("getProject", () => {
     const dir = materialize("resolution/named-config");
     const handle = await getProject({ cwd: join(dir, "features"), env: {} });
     expect(handle.root).toBe(dir);
+  });
+});
+
+describe("the synchronous entry", () => {
+  const syncLoaderFor = (dir: string) => {
+    const load = loaderFor(dir);
+    return (file: string): unknown => load(file);
+  };
+
+  it("gives the same entry as featureEntry for the same feature", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const wanted = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    clearProjectCache();
+    const entry = featureEntrySync("groups/shop/cart/cart.feature", syncLoaderFor(dir), { cwd: dir, env: {} });
+
+    expect(entry.uri).toBe(wanted.uri);
+    expect(entry.node).toBe(wanted.node);
+    expect(entry.nodeOrigin).toBe(wanted.nodeOrigin);
+    expect(entry.files).toEqual(wanted.files);
+    expect(expressionsOf(entry)).toEqual(expressionsOf(wanted));
+    expect(entry.visibleStepIds).toEqual(wanted.visibleStepIds);
+    expect(entry.project.model.rev).toBe(wanted.project.model.rev);
+  });
+
+  it("stops with the same errors", () => {
+    const dir = materialize("scope/scoped-groups");
+    expect(() =>
+      featureEntrySync("features/smoke.feature", syncLoaderFor(dir), {
+        cwd: dir,
+        env: {},
+        source: "@scope(missing)\nFeature: F\n  Scenario: S\n    Given the service is up\n",
+      })
+    ).toThrowError(expect.objectContaining({ code: AM2108 }));
+  });
+
+  it("refuses a loader that returns a promise, instead of collecting nothing", () => {
+    const dir = materialize("scope/scoped-groups");
+    expect(() =>
+      featureEntrySync("groups/shop/cart/cart.feature", () => Promise.resolve({}), { cwd: dir, env: {} })
+    ).toThrow(/returned a promise/u);
+  });
+
+  it("reads a manifest, and checks it, as the asynchronous entry does", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const { path } = await writeFor(dir, { definitions: true });
+    const entry = featureEntrySync("groups/shop/cart/cart.feature", syncLoaderFor(dir), {
+      cwd: dir,
+      env: { AUTOMETA_MANIFEST: path },
+    });
+    expect(entry.project.source).toBe("manifest");
+    expect(entry.project.manifestPath).toBe(path);
+
+    writeFileSync(
+      join(dir, "steps", "root.steps.ts"),
+      readFileSync(join(dir, "steps", "root.steps.ts"), "utf8").replace("the service is up", "the service is running")
+    );
+    expect(() =>
+      featureEntrySync("groups/shop/cart/cart.feature", syncLoaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } })
+    ).toThrowError(expect.objectContaining({ code: AM1010 }));
+  });
+});
+
+describe("getProjectSync", () => {
+  it("shares its cache with getProject, so a worker resolves once whichever it calls", async () => {
+    const dir = materialize("resolution/profile-env-var");
+    const first = getProjectSync({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } });
+    expect(first.source).toBe("in-process");
+    expect(first.model.files?.steps).toEqual(["steps/alt.steps.ts"]);
+    expect(getProjectSync({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).toBe(first);
+    expect(await getProject({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).toBe(first);
+    clearProjectCache();
+    expect(getProjectSync({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).not.toBe(first);
+  });
+
+  it("reads the manifest the environment names and raises AM1011 for one that is missing", async () => {
+    const dir = materialize("resolution/named-config");
+    const { path } = await writeFor(dir, { definitions: false });
+    expect(getProjectSync({ cwd: dir, env: { AUTOMETA_MANIFEST: path } }).source).toBe("manifest");
+    expect(() => getProjectSync({ cwd: dir, env: { AUTOMETA_MANIFEST: join(dir, "nope.json") } })).toThrowError(
+      expect.objectContaining({ code: AM1011 })
+    );
   });
 });
 

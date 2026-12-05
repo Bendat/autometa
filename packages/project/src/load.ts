@@ -11,7 +11,6 @@ import { requireConfig } from "./find-config";
 import {
   resolveProject,
   type FeatureInput,
-  type HookInput,
   type ProfileModel,
   type ProjectDiagnostic,
   type ProjectFiles,
@@ -19,10 +18,9 @@ import {
   type ProjectModel,
   type ScenarioInput,
   type SelectionInput,
-  type StepInput,
 } from "./pure";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
-import { expandRoots, toRelative } from "./roots";
+import { expandRoots, expandRootsSync, toRelative, type RootFiles } from "./roots";
 import { checkUnknownKeys } from "./unknown-keys";
 
 export interface LoadProjectOptions {
@@ -146,15 +144,20 @@ export const featureInputFor = (uri: string, feature: SimpleFeature, hash?: stri
 
 const readText = (file: string): string => readFileSync(file, "utf8");
 
-/**
- * Loads the project: finds the config (once, the same way for every consumer), runs it, resolves
- * the profile, and lists the files its roots match. With `definitions: true` it also imports the
- * event, support and step files and records what they register.
- *
- * Nothing here applies a selection: the project is loaded whole, and `resolveProject` marks what
- * `-g`, `-m`, `--tags` and paths select. `loadProject` can be called many times in one process.
- */
-export const loadProject = async (options: LoadProjectOptions = {}): Promise<LoadedProject> => {
+/** What every load does before it touches the file system for the roots: the config and the profile. */
+interface Prepared {
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly root: string;
+  readonly configPath: string;
+  readonly resolved: ExecutorConfig;
+  readonly configData: unknown;
+  readonly profile: ProfileModel;
+  readonly diagnostics: ProjectDiagnostic[];
+}
+
+/** Finds and runs the config, checks its keys, and resolves the profile. Synchronous: jiti is. */
+const prepare = (options: LoadProjectOptions): Prepared => {
   const env = options.env ?? process.env;
   const cwd = resolve(options.cwd ?? process.cwd());
 
@@ -186,9 +189,21 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
   const resolved = config.resolve(environment ? { environment } : {});
   const configData: unknown = JSON.parse(JSON.stringify(resolved.config));
   const profile = profileFor(config, resolved.environment, options.profile, env);
+  return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics };
+};
 
+/** What reading the files the roots matched produced. */
+interface Read {
+  readonly files: ProjectFiles;
+  readonly fileHashes: Record<string, string>;
+  readonly parsedFeatures: Map<string, SimpleFeature>;
+  readonly features: FeatureInput[];
+}
+
+/** Lists, hashes and parses the files the roots matched. Synchronous. */
+const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOptions): Read => {
+  const { root } = prepared;
   const fingerprints = options.fingerprints !== false;
-  const roots = await expandRoots(resolved.config as Parameters<typeof expandRoots>[0], root);
   const files: ProjectFiles = {
     events: roots.events.map((file) => toRelative(root, file)),
     support: roots.support.map((file) => toRelative(root, file)),
@@ -216,9 +231,53 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
       features.push(featureInputFor(uri, feature, fingerprints ? sha1(text) : undefined));
     }
   }
+  return { files, fileHashes, parsedFeatures, features };
+};
 
-  let steps: readonly StepInput[] = [];
-  let hooks: readonly HookInput[] | undefined;
+/** Puts the pieces together. `live` is what importing the files collected, when definitions were asked for. */
+const assemble = (
+  prepared: Prepared,
+  read: Read,
+  options: LoadProjectOptions,
+  live: LiveDefinitions | undefined
+): LoadedProject => {
+  const { root, configPath, resolved, configData, profile, diagnostics } = prepared;
+  const fingerprints = options.fingerprints !== false;
+  const hooks = live?.hooks;
+  const input: ProjectInput = {
+    root,
+    config: {
+      roots: { features: (resolved.roots?.features as readonly string[] | undefined) ?? [] },
+      ...(resolved.modules ? { modules: resolved.modules as ProjectInput["config"]["modules"] } : {}),
+    },
+    configFile: { path: configPath, ...(fingerprints ? { hash: sha1(readText(configPath)) } : {}) },
+    features: read.features,
+    steps: live?.steps ?? [],
+    ...(hooks ? { hooks } : {}),
+    configData,
+    profile,
+    definitions: options.definitions === true,
+    files: read.files,
+    ...(fingerprints ? { fileHashes: read.fileHashes } : {}),
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
+  };
+  return { root, configPath, input, resolved, parsedFeatures: read.parsedFeatures, live };
+};
+
+/**
+ * Loads the project: finds the config (once, the same way for every consumer), runs it, resolves
+ * the profile, and lists the files its roots match. With `definitions: true` it also imports the
+ * event, support and step files and records what they register.
+ *
+ * Nothing here applies a selection: the project is loaded whole, and `resolveProject` marks what
+ * `-g`, `-m`, `--tags` and paths select. `loadProject` can be called many times in one process.
+ */
+export const loadProject = async (options: LoadProjectOptions = {}): Promise<LoadedProject> => {
+  const prepared = prepare(options);
+  const { root, resolved } = prepared;
+  const roots = await expandRoots(resolved as Parameters<typeof expandRoots>[0], root);
+  const read = readFiles(prepared, roots, options);
+
   let live: LiveDefinitions | undefined;
   if (options.definitions === true) {
     const importFile =
@@ -231,30 +290,23 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
     for (const file of [...roots.events, ...roots.support, ...roots.steps]) {
       imported.push(await importFile(file));
     }
-    live = collectDefinitions(imported, { root, index: scopeIndexFor(root, configData) });
-    steps = live.steps;
-    hooks = live.hooks;
+    live = collectDefinitions(imported, { root, index: scopeIndexFor(root, prepared.configData) });
   }
+  return assemble(prepared, read, options, live);
+};
 
-  const input: ProjectInput = {
-    root,
-    config: {
-      roots: { features: (resolved.config.roots?.features as readonly string[] | undefined) ?? [] },
-      ...(resolved.config.modules ? { modules: resolved.config.modules as ProjectInput["config"]["modules"] } : {}),
-    },
-    configFile: { path: configPath, ...(fingerprints ? { hash: sha1(readText(configPath)) } : {}) },
-    features,
-    steps,
-    ...(hooks ? { hooks } : {}),
-    configData,
-    profile,
-    definitions: options.definitions === true,
-    files,
-    ...(fingerprints ? { fileHashes } : {}),
-    ...(diagnostics.length > 0 ? { diagnostics } : {}),
-  };
+/** What `loadProjectSync` takes: everything but the options that import step files, which may be asynchronous. */
+export type LoadProjectSyncOptions = Omit<LoadProjectOptions, "definitions" | "importFile">;
 
-  return { root, configPath, input, resolved: resolved.config, parsedFeatures, live };
+/**
+ * `loadProject` without a promise, for hosts that load a feature synchronously (Jest, and Playwright
+ * when it loads CommonJS). It runs the same steps on the same code: only the glob is the synchronous
+ * form. It never imports step files, so it is a static load: the config and the file lists.
+ */
+export const loadProjectSync = (options: LoadProjectSyncOptions = {}): LoadedProject => {
+  const prepared = prepare(options);
+  const roots = expandRootsSync(prepared.resolved as Parameters<typeof expandRootsSync>[0], prepared.root);
+  return assemble(prepared, readFiles(prepared, roots, options), options, undefined);
 };
 
 /** Resolves a loaded project against a selection. Pure; it is `resolveProject` on the loaded input. */

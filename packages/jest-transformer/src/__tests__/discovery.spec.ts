@@ -10,7 +10,9 @@ const FEATURE = "Feature: Deep\n  Scenario: S\n    Given a step\n";
 function run(rootDir: string, transformerConfig?: { configPath?: string }): string {
   const result = transform(FEATURE, join(rootDir, "deep.feature"), {
     config: { rootDir },
-    transformerConfig,
+    // These tests are about the legacy transformer, which reads the config itself. The manifest path
+    // is exercised end to end by differential.spec.ts.
+    transformerConfig: { ...transformerConfig, legacy: true },
   } as never);
   return typeof result === "string" ? result : result.code;
 }

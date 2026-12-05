@@ -14,7 +14,7 @@ pnpm add @autometa/project
 | --- | --- |
 | `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, `loadProject`, `writeManifest`, `readManifest`, and everything in `/pure` |
 | `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
-| `@autometa/project/runtime` | what a runner adapter calls in a worker: `getProject`, `featureEntry`, `bind` |
+| `@autometa/project/runtime` | what a runner adapter calls in a worker: `getProject`, `featureEntry`, `bind`, and the synchronous `getProjectSync` and `featureEntrySync` |
 | `@autometa/project/rc` | the collector that reads step definitions out of the steps environments the RC runner builds |
 | `@autometa/project/testing` | the conformance kit: fixture projects and the checks every host must pass |
 
@@ -419,6 +419,24 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 ```
 
 Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has.
+
+### Synchronous hosts: `featureEntrySync`
+
+Jest collects a feature's tests while a module is being required, and Playwright does the same when it loads CommonJS, so neither can wait for a promise. `featureEntrySync(uri, load, options)` takes the same arguments and runs the same steps in the same order as `featureEntry`; it differs in two ways. The project comes from `getProjectSync` (a manifest is read synchronously either way, and the in-process path lists the roots with the synchronous glob), and `load` must return each module's exports itself, which is what `require` does. A `load` that returns a promise throws instead of collecting nothing.
+
+```ts
+import { featureEntrySync, getProjectSync } from "@autometa/project/runtime";
+
+const project = getProjectSync();     // same cache as getProject
+const entry = featureEntrySync(
+  "src/features/admin-api/get-admin.feature",
+  (file) => require(file),            // the module's own require: Jest's transforms and registry apply
+  { roots: ["events", "steps"] }
+);
+console.log(entry.node, entry.visibleStepIds);
+```
+
+`loadProjectSync(options)` in `@autometa/project` is the same for a static load: the config and the file lists, no step files imported (so it takes no `definitions` or `importFile`). `getProject` and `getProjectSync` share one cache, so a worker resolves the project once whichever it calls.
 
 ## Checking a manifest: `bind`
 

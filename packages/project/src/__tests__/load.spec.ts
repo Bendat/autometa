@@ -5,9 +5,9 @@ import { dirname, join } from "node:path";
 import { defineConfig } from "@autometa/config";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { loadProject, resolveLoadedProject } from "../load";
+import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1004 } from "../diagnostics";
-import { expandRoots, toGlobPatterns } from "../roots";
+import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
 
@@ -200,6 +200,47 @@ export default defineConfig({
   });
 });
 
+describe("loadProjectSync", () => {
+  it("builds the same input as loadProject for a static load, without a promise", async () => {
+    const root = write(join(base, "sync"), {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } });
+`,
+      "features/f.feature": "Feature: F\n  Scenario: S\n    Given a step\n",
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const options = { cwd: root, env: {}, features: false, fingerprints: false } as const;
+    const sync = loadProjectSync(options);
+    const async = await loadProject(options);
+    expect(sync.input).toEqual(async.input);
+    expect(sync.input.files?.steps).toEqual(["steps/a.steps.ts"]);
+    expect(sync.input.definitions).toBe(false);
+    expect(sync.root).toBe(root);
+    expect(sync.parsedFeatures.size).toBe(0);
+  });
+
+  it("parses features and fingerprints when asked, as loadProject does", async () => {
+    const root = join(base, "sync");
+    const sync = loadProjectSync({ cwd: root, env: {} });
+    const async = await loadProject({ cwd: root, env: {} });
+    // Scenario ids come from the parser and differ between parses; nothing else may.
+    const withoutIds = (input: typeof sync.input) => ({
+      ...input,
+      features: input.features.map((feature) => ({
+        ...feature,
+        scenarios: (feature.scenarios ?? []).map(({ id: _id, ...rest }) => rest),
+      })),
+    });
+    expect(withoutIds(sync.input)).toEqual(withoutIds(async.input));
+    expect([...sync.parsedFeatures.keys()]).toEqual(["features/f.feature"]);
+  });
+
+  it("raises the same errors: AM1001 without a config", () => {
+    const empty = write(join(base, "sync-empty"), { "readme.txt": "" });
+    expect(() => loadProjectSync({ cwd: empty, env: {} })).toThrowError(expect.objectContaining({ code: AM1001 }));
+  });
+});
+
 describe("expandRoots", () => {
   it("lists events, then the support roots in the CLI's order, then other roots, then steps, each file once", async () => {
     const root = write(join(base, "roots"), {
@@ -237,6 +278,23 @@ describe("expandRoots", () => {
     // custom/c.ts was listed with the support roots, so the steps root does not list it again.
     expect(rel(files.steps)).toEqual(["steps/one.ts", "steps/two.mts"]);
     expect(rel(files.features)).toEqual(["features/f.feature"]);
+  });
+
+  it("lists the same files, in the same order, with the synchronous form", async () => {
+    const root = write(join(base, "roots-sync"), {
+      "events/e.ts": "",
+      "s/support.ts": "",
+      "custom/c.ts": "",
+      "steps/one.ts": "",
+      "steps/nested/two.ts": "",
+      "features/f.feature": "Feature: F\n",
+    });
+    const config = {
+      events: ["events"],
+      roots: { features: ["features"], steps: ["steps", "custom"], support: ["s"], custom: ["custom"] },
+    };
+    expect(expandRootsSync(config, root)).toEqual(await expandRoots(config, root));
+    expect(expandRootsSync({}, root)).toEqual({ events: [], support: [], steps: [], features: [] });
   });
 
   it("turns a folder into a glob and leaves a glob or a file alone", () => {

@@ -1,5 +1,6 @@
-import { resolve, isAbsolute, relative, dirname, extname } from "path";
+import { resolve, isAbsolute, relative, dirname, extname, join } from "path";
 import { existsSync } from "fs";
+import { fileURLToPath } from "url";
 import type { Config } from "@autometa/config";
 import { CONFIG_ENV_VAR, requireConfig } from "@autometa/project";
 import { createHash } from "crypto";
@@ -17,7 +18,20 @@ export interface JestTransformerOptions {
    * from rootDir (autometa.config.{ts,mts,cts,js,mjs,cjs}, then autometa.<name>.config.<ext>).
    */
   readonly configPath?: string;
+  /**
+   * Use the transform this package shipped before the project manifest: it reads the config in the
+   * transformer, pastes the step roots into the generated module and loads every one of them.
+   * Temporary, for one minor release. The environment variable `AUTOMETA_JEST_LEGACY=1` does the
+   * same, and this option wins over it.
+   */
+  readonly legacy?: boolean;
 }
+
+/** The environment variable that selects the legacy transform. */
+export const JEST_LEGACY_ENV_VAR = "AUTOMETA_JEST_LEGACY";
+
+const legacyRequested = (options: JestTransformerOptions | undefined): boolean =>
+  options?.legacy ?? /^(1|true|yes|on)$/iu.test(globalThis.process.env[JEST_LEGACY_ENV_VAR]?.trim() ?? "");
 
 interface TransformOptions {
   readonly config: {
@@ -42,8 +56,73 @@ let cachedConfigKey: string | undefined;
 /**
  * Jest transformer for .feature files.
  * Converts Gherkin feature files into Jest test suites.
+ *
+ * The generated module asks the project (the manifest `AUTOMETA_MANIFEST` names, or the config
+ * resolved in the test's own process) which step files the feature can see, requires those through
+ * Jest, and registers what they define. Nothing about the project is pasted into the module, so a
+ * cached transform never goes stale when the step files change.
  */
 export function process(
+  sourceText: string,
+  sourcePath: string,
+  options: TransformOptions
+): TransformResult {
+  if (legacyRequested(options.transformerConfig)) {
+    return legacyProcess(sourceText, sourcePath, options);
+  }
+
+  const featureFile = normalizeSlashes(
+    isAbsolute(sourcePath) ? sourcePath : resolve(options.config.rootDir, sourcePath)
+  );
+  const configOption = options.transformerConfig?.configPath;
+  const code = `
+const { describe } = require('@jest/globals');
+const { execute } = require('@autometa/jest-executor');
+const { coordinateRunnerFeature, CucumberRunner } = require('@autometa/runner');
+const { loadFeature } = require(${JSON.stringify(locateRuntime())});
+
+const __entry = loadFeature({
+  feature: ${JSON.stringify(featureFile)},
+  source: ${JSON.stringify(sourceText)},
+  cwd: ${JSON.stringify(normalizeSlashes(options.config.rootDir))},
+  config: ${JSON.stringify(configOption)},
+  load: (file) => require(file),
+});
+
+CucumberRunner.setSteps(__entry.environment);
+
+describe(__entry.feature.name, () => {
+  const { plan, adapter } = coordinateRunnerFeature({
+    feature: __entry.feature,
+    environment: __entry.environment,
+    config: __entry.config,
+    plan: __entry.plan
+  });
+
+  execute({ plan, adapter, config: __entry.config });
+});
+`;
+  return { code };
+}
+
+/**
+ * The module the generated code requires `loadFeature` from: `runtime` next to this file. An
+ * absolute path, so it resolves under pnpm's strict layout, where the user's project does not
+ * list this package's own dependencies.
+ */
+function locateRuntime(): string {
+  const here = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+  for (const name of ["runtime.cjs", "runtime.js", "runtime.ts"]) {
+    const candidate = join(here, name);
+    if (existsSync(candidate)) {
+      return normalizeSlashes(candidate);
+    }
+  }
+  throw new Error(`[autometa] Cannot find the transformer's runtime module next to "${here}".`);
+}
+
+/** The transform this package shipped before the project manifest (`legacy: true`). */
+function legacyProcess(
   sourceText: string,
   sourcePath: string,
   options: TransformOptions
@@ -556,6 +635,7 @@ export function getCacheKey(
   options: {
     readonly configString?: string;
     readonly config?: { readonly rootDir?: string };
+    readonly transformerConfig?: JestTransformerOptions;
   }
 ): string {
   const env = globalThis.process.env;
@@ -565,6 +645,8 @@ export function getCacheKey(
     sourceText,
     sourcePath,
     options.configString ?? options.config?.rootDir ?? "",
+    // The two transforms generate different modules.
+    `legacy=${legacyRequested(options.transformerConfig) ? "1" : "0"}`,
     ...CACHE_KEY_ENV_VARS.map((name) => `${name}=${env[name] ?? ""}`),
   ]) {
     hash.update("\0");
