@@ -3,17 +3,19 @@ import { join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { AM4401, AM4408, AM4411, AM4410, AM4415, AM4417, SpecError } from "../index";
+import { AM4401, AM4408, AM4411, AM4410, AM4415, AM4417, SpecError, loadSpec } from "../index";
 import { GENERATED_ROOT, formatRunDiagnostics, runGenerateOpenapi } from "../runner";
 
 import { fixture, useTempFiles } from "./helpers";
 
 const write = useTempFiles();
 
-// The first load imports the bundler lazily, which under coverage on a busy machine can take longer than a test is allowed.
+// The first load of each OpenAPI version imports the bundler and compiles that version's schema, which under coverage on a
+// busy machine can take longer than a test is allowed. Warm both here, with a timeout of its own.
 beforeAll(async () => {
-  await import("@scalar/json-magic/bundle");
-}, 60_000);
+  await loadSpec(fixture("docs/cafe.yaml"));
+  await loadSpec(fixture("generate/library.yaml"));
+}, 120_000);
 
 const cafe = readFileSync(fixture("docs/cafe.yaml"), "utf8");
 const library = readFileSync(fixture("generate/library.yaml"), "utf8");
@@ -45,7 +47,8 @@ describe("runGenerateOpenapi", () => {
     const check = await runGenerateOpenapi({ root, specs: SPECS, check: true });
     expect(check.exitCode).toBe(1);
     expect(check.findings.some((entry) => entry.code === AM4415)).toBe(true);
-  });
+    // Loads three specs and writes files, so on a loaded CI machine under coverage it needs more than the default five seconds.
+  }, 30_000);
 
   it("rejects spec names that share a folder on a case-insensitive filesystem (AM4417)", async () => {
     const root = project();
