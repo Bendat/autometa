@@ -18,8 +18,8 @@ interface Envelope {
   source?: { uri: string };
   gherkinDocument?: { uri: string };
   pickle?: { id: string; uri: string; name: string; steps: { id: string; text: string }[] };
-  stepDefinition?: { id: string; pattern: { source: string } };
-  hook?: { id: string; type: string };
+  stepDefinition?: { id: string; pattern: { source: string }; sourceReference?: { uri: string; location?: { line: number } } };
+  hook?: { id: string; type: string; sourceReference?: { uri: string; location?: { line: number } } };
   testRunStarted?: { id: string };
   testCase?: { id: string; pickleId: string; testSteps: { id: string; pickleStepId?: string; hookId?: string; stepDefinitionIds?: string[] }[] };
   testCaseStarted?: { id: string; testCaseId: string; attempt: number };
@@ -116,6 +116,37 @@ describe("autometa run --format messages (standalone)", () => {
         }
       }
     }
+  });
+
+  it("points every step definition and hook at the line of the user's step file, relative to the project", async () => {
+    const path = join(scratch, "sources.ndjson");
+    const run = await autometa(["run", "--standalone", "--tags", "@smoke", "--format", `messages:${path}`]);
+    expect(run.exitCode, run.output).toBe(0);
+    const envelopes = read(path);
+
+    // The CLI compiles the step files into a cache bundle; the references are the user's own files, not the bundle's.
+    const references = envelopes.flatMap((e) => [
+      ...(e.stepDefinition?.sourceReference ? [{ kind: "step", label: e.stepDefinition.pattern.source, ...e.stepDefinition.sourceReference }] : []),
+      ...(e.hook?.sourceReference ? [{ kind: "hook", label: e.hook.type, ...e.hook.sourceReference }] : []),
+    ]);
+    expect(references.filter((reference) => reference.kind === "step").length).toBeGreaterThan(5);
+    expect(references.filter((reference) => reference.kind === "hook").length).toBeGreaterThan(0);
+    for (const reference of references) {
+      expect(reference.uri, `${reference.kind} ${reference.label}`).toMatch(/^src\/[\w./-]+\.ts$/u);
+      expect(reference.uri).not.toContain("node_modules");
+      expect(reference.uri).not.toContain("\\");
+    }
+
+    // The line is where the definition is written: the step's expression is on that line of that file.
+    const orderSteps = references.filter((reference) => reference.kind === "step" && reference.uri === "src/steps/orders.steps.ts");
+    expect(orderSteps.length).toBeGreaterThan(0);
+    const lines = readFileSync(join(EXAMPLE_ROOT, "src", "steps", "orders.steps.ts"), "utf8").split("\n");
+    for (const reference of orderSteps) {
+      expect(lines[(reference.location?.line ?? 0) - 1], reference.label).toContain(reference.label);
+    }
+    const hookLines = readFileSync(join(EXAMPLE_ROOT, "src", "step-definitions.ts"), "utf8").split("\n");
+    const beforeFeature = references.find((reference) => reference.kind === "hook" && reference.label === "BEFORE_TEST_RUN");
+    expect(hookLines[(beforeFeature?.location?.line ?? 0) - 1]).toContain("BeforeFeature");
   });
 
   it("records a failing scenario with its message and exits 1: --tags @typo", async () => {

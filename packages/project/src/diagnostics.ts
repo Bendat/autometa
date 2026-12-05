@@ -5,6 +5,7 @@ import {
   AM1002,
   AM1010,
   AM1011,
+  AM1015,
   formatDiagnostic,
   type ProjectDiagnostic,
   type ProjectDiagnosticCode,
@@ -15,6 +16,7 @@ export {
   AM1002,
   AM1004,
   AM1006,
+  AM1015,
   AM1010,
   AM1011,
   AM1101,
@@ -56,7 +58,7 @@ export const CONFIG_ERROR_EXIT_CODE = 2;
 export const LOAD_ERROR_EXIT_CODE = 3;
 
 /** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
-const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, ...INTROSPECTION_CODES]);
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, ...INTROSPECTION_CODES]);
 
 /**
  * The exit code for a set of error diagnostics: 3 when any is a load error, else 2. Exit 3 outranks
@@ -102,6 +104,29 @@ const isCodedByAutometa = (error: unknown): boolean => {
   return error instanceof Error && typeof code === "string" && code.startsWith("AM");
 };
 
+/** What the class is called in any build of `@autometa/errors`. */
+const AUTOMATION_ERROR_NAME = /^_*AutomationError\d*$/u;
+
+/**
+ * True for an error built by any copy of `@autometa/errors`' `AutomationError` (or a subclass of it).
+ * An ESM config imports the package's ES module and the CommonJS CLI the CommonJS one, so the same
+ * validation error is an instance of two different classes and `instanceof` fails across them. The
+ * constructor names along the prototype chain are alike in both: the ES build names the class
+ * `_AutomationError`, and a bundler may add a numeric suffix to avoid a clash.
+ */
+const inheritsAutomationError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  for (let prototype: unknown = Object.getPrototypeOf(error); prototype !== null && prototype !== undefined; prototype = Object.getPrototypeOf(prototype)) {
+    const name = (prototype as { constructor?: { name?: unknown } }).constructor?.name;
+    if (typeof name === "string" && AUTOMATION_ERROR_NAME.test(name)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /**
  * True for an error a config file raises to say its settings are wrong: a schema failure (zod's
  * `ZodError`) or one of Autometa's own coded errors from `defineConfig`. Those are not load
@@ -109,6 +134,7 @@ const isCodedByAutometa = (error: unknown): boolean => {
  */
 export const isConfigValidationError = (error: unknown): boolean =>
   error instanceof AutomationError ||
+  inheritsAutomationError(error) ||
   isCodedByAutometa(error) ||
   (error instanceof Error && (error.name === "ZodError" || Array.isArray((error as { issues?: unknown }).issues)));
 

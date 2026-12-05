@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { resolveProjectCacheDir } from "./cache-dir";
+import { projectCacheKey, resolveProjectCacheDir } from "./cache-dir";
 import { AM1011, ProjectError } from "./diagnostics";
 import type { ProjectModel } from "./pure/core";
 
@@ -18,9 +18,19 @@ export interface WriteManifestOptions {
   readonly env?: NodeJS.ProcessEnv | undefined;
 }
 
-/** `<cache folder>/manifests/<rev>.json`: one file per model revision, so runs never overwrite each other's. */
+/**
+ * `<cache folder>/manifests/<project key>/<rev>.json`: one file per model revision, so runs never
+ * overwrite each other's. The project key is a hash of the project root, which `rev` leaves out so it
+ * means the same on every machine: two checkouts that share a cache folder and have identical files
+ * have the same `rev`, and must not share a manifest, because it records the absolute root.
+ */
 export const manifestPathFor = (model: ProjectModel, options: WriteManifestOptions = {}): string =>
-  join(options.cacheDir ?? resolveProjectCacheDir(model.root, options.env), "manifests", `${model.rev}.json`);
+  join(
+    options.cacheDir ?? resolveProjectCacheDir(model.root, options.env),
+    "manifests",
+    projectCacheKey(model.root),
+    `${model.rev}.json`
+  );
 
 /**
  * Writes the model as the manifest workers read, and returns its absolute path. The file is named by

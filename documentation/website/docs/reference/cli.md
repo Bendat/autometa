@@ -941,12 +941,12 @@ Modes:
 
 ### The project manifest
 
-Before `autometa run` starts Vitest, Jest or Playwright it loads the project once and writes a **static manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<rev>.json`, then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
+Before `autometa run` starts Vitest, Jest or Playwright it loads the project once and writes a **static manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<project key>/<rev>.json` (the project key is a hash of the project root, so checkouts that share a cache folder never share a manifest), then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
 
 ```bash
 pnpm exec autometa run --verbose -e staging --tags "@smoke"
 # [autometa] Detected runner: vitest
-# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json
+# [autometa] Wrote project manifest: /repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
 # [autometa] Running: vitest run
 ```
 
