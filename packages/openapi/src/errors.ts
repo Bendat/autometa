@@ -16,6 +16,10 @@ export const AM4407 = "AM4407";
 export const AM4408 = "AM4408";
 /** A path template and its path parameters do not agree. */
 export const AM4409 = "AM4409";
+/** Generated files are missing, changed or left over: `--check` found drift. */
+export const AM4410 = "AM4410";
+/** A JSON Schema dialect the generator and the Standard JSON Schema output do not support. */
+export const AM4413 = "AM4413";
 /** An `operationId` the spec does not have. */
 export const AM4414 = "AM4414";
 
@@ -29,6 +33,8 @@ export type SpecDiagnosticCode =
   | typeof AM4407
   | typeof AM4408
   | typeof AM4409
+  | typeof AM4410
+  | typeof AM4413
   | typeof AM4414;
 
 export type SpecSeverity = "error" | "warning";
@@ -75,6 +81,14 @@ export class SpecError extends Error {
     this.code = (shown[0] as SpecDiagnostic).code;
   }
 }
+
+/**
+ * True for a `SpecError`, even one made by another copy of this package. The main entry and
+ * `@autometa/openapi/generate` are separate bundles, so `instanceof SpecError` is only safe
+ * between values that came from the same entry.
+ */
+export const isSpecError = (error: unknown): error is SpecError =>
+  error instanceof Error && error.name === "SpecError" && Array.isArray((error as Partial<SpecError>).diagnostics);
 
 const relativeTo = (file: string, cwd: string | undefined): string => {
   if (cwd === undefined) {
