@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import { relative, resolve } from "node:path";
 
 import type { Config, ExecutorConfig } from "@autometa/config";
@@ -7,6 +6,7 @@ import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { getProject, featureEntry, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
 
 import { compileModules } from "../compiler/module-compiler";
+import { importUrl } from "../loaders/import-url";
 import { createCliRuntime } from "./cli-runtime";
 import { registerFeaturesLegacy } from "./legacy-standalone";
 import { StepLoadError } from "./step-load-error";
@@ -99,7 +99,7 @@ const compileLoaders = async (
       lazy: true,
       ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
     });
-    const bundle = (await import(pathToFileURL(compiled.bundlePath).href)) as { loaders?: Loaders; default?: Loaders };
+    const bundle = (await import(importUrl(compiled.bundlePath))) as { loaders?: Loaders; default?: Loaders };
     // Call-site capture maps a bundle frame back through the bundle's inline source map, in any
     // cache folder. Another source map setting reports the bundle's own path as the file of every step.
     const sourcemap = executorConfig.builder?.sourcemap;

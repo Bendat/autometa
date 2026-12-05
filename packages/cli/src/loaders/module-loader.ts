@@ -2,10 +2,11 @@ import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import { builtinModules } from "module";
 import { dirname, extname, isAbsolute, join, resolve } from "path";
-import { pathToFileURL } from "url";
 import { build, type OutputFile } from "esbuild";
 
 import { resolveProjectCacheDir } from "@autometa/project";
+
+import { importUrl } from "./import-url";
 
 const TS_EXTENSIONS = new Set([".ts", ".tsx", ".cts", ".mts"]);
 const BUILTIN_EXTERNALS = new Set<string>([
@@ -39,7 +40,7 @@ export async function loadModule(
     return loadTranspiledModule(filePath, options);
   }
 
-  return import(pathToFileURL(filePath).href);
+  return import(importUrl(filePath));
 }
 
 function isBareSpecifier(specifier: string): boolean {
@@ -108,7 +109,7 @@ async function loadTranspiledModule(
     await fs.writeFile(outputFile, output.text, "utf8");
   }
 
-  const moduleUrl = `${pathToFileURL(outputFile).href}?v=${cacheKey}`;
+  const moduleUrl = `${importUrl(outputFile)}?v=${cacheKey}`;
   return import(moduleUrl);
 }
 
