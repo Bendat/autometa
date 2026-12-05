@@ -21,7 +21,7 @@ import { selectionPaths } from "../utils/project-manifest";
 import { buildStepsReport, type StepsReport } from "../steps/report";
 
 import { formatClean, formatPreflight, hasFindings, type Unchecked } from "./format";
-import { decidePreflight, isStepDiagnostic, preflightEnabled, type PreflightDecision } from "./policy";
+import { decidePreflight, isStepDiagnostic, type PreflightDecision } from "./policy";
 
 export { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, preflightEnabled, type PreflightDecision } from "./policy";
 export { formatPreflight, formatClean, hasFindings } from "./format";

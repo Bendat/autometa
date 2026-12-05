@@ -1,0 +1,121 @@
+/* eslint-disable turbo/no-undeclared-env-vars -- the test clears the variable the guide's example reads */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { loadExecutorConfig } from "../loaders/config";
+
+import { PreflightError, runPreflight } from "./index";
+
+/**
+ * The guide's examples are the real thing: the files in `getting-started/preflight.md` are written to
+ * disk as they appear there, and each output block must be what the preflight prints for them.
+ */
+const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const docsDir = resolve(packageDir, "../../documentation/website/docs");
+/** Windows can check files out with `\r\n`; the blocks are compared with `\n`. */
+const guide = readFileSync(join(docsDir, "getting-started/preflight.md"), "utf8").replace(/\r\n/g, "\n");
+
+/** The text of the `text` block that follows the command block ending with `marker`. */
+const outputAfter = (marker: string, section = ""): string => {
+  const start = guide.indexOf(marker, Math.max(0, guide.indexOf(section)));
+  if (start === -1) throw new Error(`marker not found: ${marker}`);
+  const open = /```text\n/u.exec(guide.slice(start));
+  if (!open) throw new Error(`no output block after: ${marker}`);
+  const from = start + open.index + open[0].length;
+  return guide.slice(from, guide.indexOf("\n```", from) + 1);
+};
+
+const scratch = join(packageDir, ".conformance", "preflight-docs");
+let root: string;
+
+beforeAll(() => {
+  mkdirSync(scratch, { recursive: true });
+  root = mkdtempSync(join(scratch, "guide-"));
+  for (const match of guide.matchAll(/```\w+ title="([^"]+)"\n([\s\S]*?)\n```/gu)) {
+    const target = join(root, ...(match[1] as string).split("/"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, `${match[2]}\n`, "utf8");
+  }
+});
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** What `autometa run` prints before it starts, and what stops it, for the project in `folder`. */
+const preflightOf = async (folder: string, strict = false): Promise<{ printed: string; error?: PreflightError }> => {
+  const dir = join(root, folder);
+  const loaded = await loadExecutorConfig(dir, {});
+  const printed: string[] = [];
+  try {
+    await runPreflight({
+      cwd: dir,
+      projectRoot: dir,
+      config: loaded.config,
+      configPath: loaded.filePath,
+      cacheDir: join(dir, ".cache"),
+      print: (text) => printed.push(text),
+      strict,
+    });
+    return { printed: printed.join("\n") };
+  } catch (error) {
+    if (error instanceof PreflightError) {
+      return { printed: printed.join("\n"), error };
+    }
+    throw error;
+  }
+};
+
+describe("the preflight guide's examples are the real thing", () => {
+  const saved: Record<string, string | undefined> = {};
+
+  beforeAll(() => {
+    for (const key of ["LEDGER_URL", "PAYMENTS_URL"]) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+
+  afterAll(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value !== undefined) {
+        process.env[key] = value;
+      }
+    }
+  });
+
+  it("prints what the guide shows for undefined and ambiguous steps, and goes on", async () => {
+    const { printed, error } = await preflightOf("orders");
+    expect(error).toBeUndefined();
+    expect(printed).toBe(outputAfter("pnpm exec autometa run\n```"));
+  });
+
+  it("stops under --strict with the report the guide shows, and exit code 4", async () => {
+    const { error } = await preflightOf("orders", true);
+    expect(error?.exitCode).toBe(4);
+    expect(`${error?.message}\n`).toBe(outputAfter("pnpm exec autometa run --strict\necho $?   # 4\n```"));
+  });
+
+  it("stops with exit code 3 and the report the guide shows for a step file that throws", async () => {
+    const { error } = await preflightOf("ledger");
+    expect(error?.exitCode).toBe(3);
+    expect(`${error?.message}\n`).toBe(outputAfter("pnpm exec autometa run\necho $?   # 3\n```"));
+  });
+
+  it("prints what the guide shows for a file that connects and reads env while it loads", async () => {
+    const { printed, error } = await preflightOf("payments");
+    expect(error).toBeUndefined();
+    expect(printed).toBe(outputAfter("pnpm exec autometa run\n```", 'title="payments/autometa.config.ts"'));
+  });
+
+  it("loads the fixed version without a finding", async () => {
+    const dir = join(root, "payments");
+    rmSync(join(dir, "steps", "payments.steps.ts"));
+    const { printed, error } = await preflightOf("payments");
+    expect(error).toBeUndefined();
+    expect(printed).toBe("");
+  });
+});

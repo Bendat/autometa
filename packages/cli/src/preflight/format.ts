@@ -31,7 +31,7 @@ const where = (diagnostic: ProjectDiagnostic): string =>
  * file, so it appears once, with the files under it:
  *
  *     AM1102  A project file read an environment variable while Autometa was loading it (2)
- *       Read the variable in a fixture factory, a hook or a step, where the profile is chosen.
+ *       Read the variable in a hook or a step, where the profile is chosen.
  *         src/steps/db.steps.ts:4  BASE_URL
  */
 const introspectionBlocks = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
