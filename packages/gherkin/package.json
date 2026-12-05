@@ -35,6 +35,9 @@
   },
   "author": "Ben Aherne <null@null.com>",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "devDependencies": {
     "@cucumber/cucumber-expressions": "^16.1.2",
     "@types/node": "^18.11.18",
