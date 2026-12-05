@@ -863,7 +863,7 @@ The report goes to standard error, so what a run writes to standard output is un
 | The same, under `--strict` | Prints it and stops. | `4` |
 | Information | Printed, and it never stops a run. | unchanged |
 
-[AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105), the things a step file should not do when it is imported (connect, spawn, listen, read env, write a file, leave a timer running), are warnings until 1.0. A file that stopped half-way is listed under **Not checked**, and the steps it may have defined are not reported as undefined. If the preflight itself fails for a reason it did not expect, it prints [AM1014](./error-codes.md#am1014) as a warning and the run goes on without it.
+[AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105), the things a step file should not do when it is imported (connect, spawn, listen, read env, write a file, leave a timer running), are warnings until 1.0. A file the preflight's loader cannot import but the runner may (an alias only Vite knows, the `vitest` package, a `jest` global) is [AM1110](./error-codes.md#am1110), a warning that `--strict` does not count. A file that stopped half-way is listed under **Not checked**, and the steps it may have defined are not reported as undefined. If the preflight itself fails for a reason it did not expect, it prints [AM1014](./error-codes.md#am1014) as a warning and the run goes on without it.
 
 - `--dry-run` skips the preflight, because it is itself a check.
 - `--watch` runs it once, at startup.

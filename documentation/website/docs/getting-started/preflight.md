@@ -14,6 +14,7 @@ When nothing is wrong it prints nothing. When something is, it prints what and w
 | a step file that throws, or calls an Autometa API that needs a running scenario | the run **stops**, exit code `3` |
 | an undefined, ambiguous or out-of-scope step | printed; the run **continues**, and those scenarios fail as they always did |
 | a step file that connects, spawns, writes, reads env or leaves a timer running while it loads | printed as a **warning**; the run continues |
+| a step file the preflight's loader cannot import but the runner may (a Vite alias, the `vitest` package) | printed as a **warning** ([AM1110](../reference/error-codes.md#am1110)); the run continues, even under `--strict` |
 
 With `--strict`, a warning or a step finding stops the run too, with exit code `4`. Exit code `3` outranks `2` when a run has both, because a file that did not load is usually why the rest looks wrong. The command reference is [`autometa run`](../reference/cli.md#the-preflight).
 
@@ -246,6 +247,64 @@ Given("the payment gateway accepts cards", () => {
 });
 ```
 
+## A step file that only the runner can load
+
+The preflight loads your files with its own loader, which reads none of your runner's configuration. A step file that imports through a Vite alias, a tsconfig `paths` entry or a Jest `moduleNameMapper`, that imports `vitest` itself, or that uses a global such as `jest` or `vi`, may load in your runner and not in the preflight. That is not a fault in your project, so the preflight does not stop the run for it. It reports the file as [AM1110](../reference/error-codes.md#am1110), a warning, and lists what it could not check.
+
+```ts title="inventory/vitest.config.ts"
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
+});
+```
+
+```ts title="inventory/autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+});
+```
+
+```ts title="inventory/steps/stock.steps.ts"
+import { CucumberRunner } from "@autometa/runner";
+
+import { warehouse } from "@/support/warehouse";
+
+export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
+export const { Given } = stepsEnvironment;
+
+Given("the warehouse has {int} crates", (count: number) => warehouse.stock(count));
+```
+
+```gherkin title="inventory/features/stock.feature"
+Feature: Stock
+
+  Scenario: The warehouse is stocked
+    Given the warehouse has 12 crates
+```
+
+```bash
+pnpm exec autometa run
+```
+
+```text
+Preflight: 1 warning.
+
+Warnings (1)
+  AM1110  Autometa's loader could not import a project file the test runner may be able to (1)
+    No change is needed if the runner loads the file. The steps this file defines were not checked; `--no-preflight` skips the check.
+      steps/stock.steps.ts  Could not resolve '@/support/warehouse'. A Vite or Vitest alias, a tsconfig path or a Jest moduleNameMapper entry may map it; Autometa's loader reads none of them, so it could not check this file. The runner loads it, and reports the error itself if it cannot.
+
+Not checked
+  steps/stock.steps.ts did not finish loading, so 1 undefined step that it may define was not reported.
+
+The run continues.
+```
+
+The run goes on and Vitest resolves `@/support/warehouse` through its alias. The step in the feature is listed under **Not checked**, not reported as undefined. If the path really is wrong, the runner fails on it as it always did. `--strict` does not turn this warning into exit code `4`, since it is a limit of the preflight and not of your files. A relative import that does not exist (`./warehous`) is a typo, not a limit, and stays an [AM1109](../reference/error-codes.md#am1109) error that stops the run.
+
 ## What is checked, and what is not
 
 The preflight enforces the [loading contract](../reference/project-api.md#introspection-mode) in this order of certainty:
@@ -253,7 +312,7 @@ The preflight enforces the [loading contract](../reference/project-api.md#intros
 - **Calls that go through Autometa** ([AM1108](../reference/error-codes.md#am1108)) are errors from the start, because there is no doubt about them.
 - **Everything else it can see** ([AM1101](../reference/error-codes.md#am1101) to [AM1105](../reference/error-codes.md#am1105)) is a warning in `autometa run` until 1.0, and an error from 1.0. Warnings stop a run only under `--strict`.
 
-It catches what people do by accident, not evasion: it does not see a function captured before the check began, a native addon or a worker thread. A dependency that reads env when it is imported is not blamed. The config file is not checked; choosing a profile reads env on purpose.
+It catches what people do by accident, not evasion: it does not see a function captured before the check began, a native addon or a worker thread. The checks are lifted when the import ends: a function a dependency captured while they were on (`const { execFileSync } = require("node:child_process")`) works normally afterwards, a timer a step file started at the top level is cleared after it is reported, and a listener an events file registered at the top level is dropped, so neither runs twice when the runner imports the file. A dependency that reads env when it is imported is not blamed. The config file is not checked; choosing a profile reads env on purpose.
 
 A step file that no feature in the run can see is imported too, so that an out-of-scope step is reported as that and not as undefined. If it throws, that is a warning, because the run never imports it.
 
