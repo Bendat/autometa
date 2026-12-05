@@ -278,24 +278,25 @@ describe("planProject: definitions", () => {
     expect(plan.usage[admin?.id as string]).toEqual({ uses: 0, blocked: 1 });
   });
 
-  it("limits unused to the selected nodes and what is above them, and says the count covers a selection", () => {
+  it("reports unused only on the selected nodes, and counts every scenario of the project as a use", async () => {
     const model = build(
       STEPS,
       [
         { uri: REPAIR, scenarios: [[use("the service is up", 4)]] },
+        { uri: "src/groups/admin-api/contract-repair/other.feature", scenarios: [[use("an admin signs in", 4)]] },
         { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
       ],
-      { selection: { groups: ["admin-api"] } }
+      { selection: { groups: ["admin-api"], paths: [REPAIR] } }
     );
     const plan = planProject(model);
     expect(plan.wholeProject).toBe(false);
     expect(plan.scenarios).toHaveLength(1);
+    // "an admin signs in" is used only by a feature outside the selection, and the shop's and the root's
+    // steps are not on a selected node: neither is reported.
     expect(plan.unused.map((id) => model.steps[id]?.expression.source).sort()).toEqual([
       "a contract needs repair",
-      "an admin signs in",
       "an invoice is due",
     ]);
-    expect(plan.limits.join(" ")).toContain("selection narrowed");
   });
 
   it("reports two definitions with the same expression on one node (AM2107)", () => {
@@ -404,6 +405,7 @@ describe("planProject: a model with no definitions", () => {
     const plan = planProject(model);
     expect(plan.scenarios[0]?.steps).toEqual([]);
     expect(plan.limits.join(" ")).toContain("no step text");
+    expect(plan.unused).toEqual([]);
   });
 
   it("is a plain object that survives a JSON round trip", () => {

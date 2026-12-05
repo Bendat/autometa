@@ -314,10 +314,10 @@ Plain data, like the model (`JSON.parse(JSON.stringify(plan))` equals `plan`).
 | --- | --- |
 | `schema`, `rev` | `"autometa.plan/v1"`, and the `rev` of the model the plan was made from |
 | `definitions` | `false` when the model has no step definitions, so nothing could be matched |
-| `wholeProject` | `false` when `-g`, `-m`, `--tags` or a path narrowed the project; `usage` and `unused` then cover the selection |
+| `wholeProject` | `false` when `-g`, `-m`, `--tags` or a path narrowed the project; `scenarios` and `usage` then cover the selection |
 | `scenarios` | each selected scenario: `{ uri, scenario, name, line, node, steps }` |
-| `usage` | by definition id: `{ uses, blocked }`, the scenarios that run it and the scenarios whose step matches it only out of scope |
-| `unused` | definitions on the selected nodes, or above them, that no selected scenario uses |
+| `usage` | by definition id, for the selected scenarios: `{ uses, blocked }`, the scenarios that run it and the scenarios whose step matches it only out of scope |
+| `unused` | definitions on the selected nodes that no scenario of the project refers to, selected or not, so narrowing the selection never makes another group's step look unused. Empty when some scenario carries no step text. |
 | `diagnostics` | the plan's findings, below. The model's own (AM1201 to AM1205, AM2108) stay in `model.diagnostics`. |
 | `limits` | what this plan could not know, as sentences. Empty when it checked everything. |
 

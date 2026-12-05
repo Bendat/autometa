@@ -682,7 +682,7 @@ src/features/ghost/get-ghost.feature     # config declares no group named "ghost
 
 **Status:** emitted. **Severity:** info.
 
-**Meaning.** A step definition that no selected scenario uses. The plan counts the definitions on the selected nodes and the nodes above them, so a narrowed selection (`-g`, `-m`, `--tags`, paths) reports a definition unused when no selected scenario uses it, though one outside the selection may. A definition that a step matches only out of scope ([AM2103](#am2103)) or ambiguously ([AM2102](#am2102)) counts as referred to, not unused.
+**Meaning.** A step definition that no scenario of the project uses. The plan reports the definitions on the selected nodes (so `-g` and `-m` choose which definitions are reported) and counts every scenario of the project as a use, selected or not, so narrowing the selection never makes another group's step look unused. A definition that a step matches only out of scope ([AM2103](#am2103)) or ambiguously ([AM2102](#am2102)) counts as referred to, not unused.
 
 **Emitted by.** `planProject` in `@autometa/project`. Returned in the plan's `diagnostics` (and in `plan.unused`).
 

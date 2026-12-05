@@ -101,13 +101,16 @@ export type ProjectPlan = {
   readonly rev: string;
   /** False when the model had no step definitions, so no step could be matched. */
   readonly definitions: boolean;
-  /** False when `-g`, `-m`, `--tags` or a path narrowed the project, so `usage` and `unused` cover the selection only. */
+  /** False when `-g`, `-m`, `--tags` or a path narrowed the project, so `scenarios` and `usage` cover the selection only. */
   readonly wholeProject: boolean;
   /** Every selected scenario, in the model's order. */
   readonly scenarios: readonly PlanScenario[];
-  /** By definition id; a definition nothing refers to has no entry (it is in `unused`). */
+  /** By definition id, for the selected scenarios; a definition no selected scenario refers to has no entry. */
   readonly usage: { readonly [id: StepId]: PlanUsage };
-  /** Definitions on the selected nodes, or above them, that no selected scenario uses. */
+  /**
+   * Definitions on the selected nodes that no scenario of the project refers to, selected or not, so a
+   * narrowed selection does not make another group's step look unused. Empty when some scenario carries no step text.
+   */
   readonly unused: readonly StepId[];
   /** The plan's own findings (AM2101 to AM2107, AM2109); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
@@ -274,6 +277,49 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return result;
   };
 
+  // What one step of a scenario on `node` binds to. Pure of side effects: the caller counts and reports.
+  const bindUse = (node: NodeId, use: ScenarioStep): PlanStep => {
+    const base = {
+      keyword: use.written,
+      text: use.text,
+      line: use.line,
+      ...(use.background ? { background: true as const } : {}),
+    };
+    if (!definitions) {
+      return { ...base, status: "unchecked" };
+    }
+
+    const texts = use.expansions && use.expansions.length > 0 ? use.expansions : [use.text];
+    const results = texts.map((text) => ({ text, resolution: resolveText(node, use.keyword, text) }));
+    const failing = results
+      .filter((entry) => entry.resolution.status !== "bound")
+      .sort((a, b) => STATUS_ORDER[a.resolution.status] - STATUS_ORDER[b.resolution.status])[0];
+
+    if (failing) {
+      const resolution = failing.resolution as Exclude<Resolution, { status: "bound" }>;
+      return {
+        ...base,
+        status: resolution.status,
+        ...("candidates" in resolution ? { candidates: resolution.candidates } : {}),
+        ...(failing.text !== use.text ? { example: failing.text } : {}),
+      };
+    }
+    const bound = results.map((entry) => entry.resolution as Extract<Resolution, { status: "bound" }>);
+    const ids = Array.from(new Set(bound.map((entry) => entry.step)));
+    const shadows = Array.from(new Set(bound.flatMap((entry) => entry.shadows)));
+    return {
+      ...base,
+      status: "bound",
+      step: ids[0] as StepId,
+      ...(ids.length > 1 ? { steps: ids } : {}),
+      ...(shadows.length > 0 ? { shadows } : {}),
+    };
+  };
+
+  // The definitions a step refers to: the one it binds, or every candidate of an ambiguous or out-of-scope step.
+  const referencedBy = (step: PlanStep): readonly StepId[] =>
+    step.status === "bound" ? (step.steps ?? [step.step as StepId]) : (step.candidates ?? []);
+
   // --- Bind every step of every selected scenario.
   const scenarios: PlanScenario[] = [];
   const usage = new Map<StepId, { uses: number; blocked: number }>();
@@ -285,65 +331,30 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
   const reported = new Set<string>();
   let missingText = false;
 
+  // Definitions that any scenario of the project refers to, selected or not: "unused" is about the project.
+  const referenced = new Set<StepId>();
+
   for (const feature of model.features) {
-    if (!feature.selected) {
-      continue;
-    }
     for (const scenario of feature.scenarios) {
-      if (!scenario.selected) {
-        continue;
-      }
       if (scenario.steps === undefined) {
         missingText = true;
       }
-      const steps: PlanStep[] = (scenario.steps ?? []).map((use): PlanStep => {
-        const base = {
-          keyword: use.written,
-          text: use.text,
-          line: use.line,
-          ...(use.background ? { background: true as const } : {}),
-        };
-        if (!definitions) {
-          return { ...base, status: "unchecked" };
+      if (!feature.selected || !scenario.selected) {
+        if (definitions) {
+          for (const use of scenario.steps ?? []) {
+            for (const id of referencedBy(bindUse(feature.node, use))) {
+              referenced.add(id);
+            }
+          }
         }
-
-        const texts = use.expansions && use.expansions.length > 0 ? use.expansions : [use.text];
-        const results = texts.map((text) => ({ text, resolution: resolveText(feature.node, use.keyword, text) }));
-        const failing = results
-          .filter((entry) => entry.resolution.status !== "bound")
-          .sort((a, b) => STATUS_ORDER[a.resolution.status] - STATUS_ORDER[b.resolution.status])[0];
-
-        let step: PlanStep;
-        if (failing) {
-          const resolution = failing.resolution as Exclude<Resolution, { status: "bound" }>;
-          step = {
-            ...base,
-            status: resolution.status,
-            ...("candidates" in resolution ? { candidates: resolution.candidates } : {}),
-            ...(failing.text !== use.text ? { example: failing.text } : {}),
-          };
-        } else {
-          const bound = results.map((entry) => entry.resolution as Extract<Resolution, { status: "bound" }>);
-          const ids = Array.from(new Set(bound.map((entry) => entry.step)));
-          const shadows = Array.from(new Set(bound.flatMap((entry) => entry.shadows)));
-          step = {
-            ...base,
-            status: "bound",
-            step: ids[0] as StepId,
-            ...(ids.length > 1 ? { steps: ids } : {}),
-            ...(shadows.length > 0 ? { shadows } : {}),
-          };
-        }
-
+        continue;
+      }
+      const steps: PlanStep[] = (scenario.steps ?? []).map((use) => {
+        const step = bindUse(feature.node, use);
         // Usage counts each scenario that runs a step; a Background step counts in every scenario it precedes.
-        for (const id of step.status === "bound" ? (step.steps ?? [step.step as StepId]) : []) {
-          count(id, "uses");
-        }
-        for (const id of step.status === "ambiguous" ? (step.candidates ?? []) : []) {
-          count(id, "uses");
-        }
-        for (const id of step.status === "out-of-scope" ? (step.candidates ?? []) : []) {
-          count(id, "blocked");
+        for (const id of referencedBy(step)) {
+          referenced.add(id);
+          count(id, step.status === "out-of-scope" ? "blocked" : "uses");
         }
 
         // One finding per step in the file, however many scenarios a Background step runs in.
@@ -415,7 +426,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
 
   if (definitions && missingText) {
     limits.push(
-      "Some selected scenarios carry no step text (the project was loaded without feature files, or the manifest predates them), so their steps were not checked."
+      "Some scenarios carry no step text (the project was loaded without feature files, or the manifest predates them), so their steps were not checked and no definition is reported unused."
     );
   }
   if (definitions && !live) {
@@ -431,40 +442,28 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     );
   }
 
-  // --- Unused definitions: on the selected nodes or above them, with no selected scenario using them.
+  // --- Unused definitions: on a selected node, and referred to by no scenario of the project.
   const wholeProject =
     model.selection.groups.length === 0 &&
     model.selection.modules.length === 0 &&
     model.selection.paths.length === 0 &&
     model.selection.tags === undefined;
   const unused: StepId[] = [];
-  if (definitions && scenarios.length > 0) {
-    const relevant = new Set<NodeId>();
-    for (const node of model.nodes) {
-      if (node.selected) {
-        for (const id of chainOf(node.id)) {
-          relevant.add(id);
-        }
-      }
-    }
+  if (definitions && scenarios.length > 0 && !missingText) {
+    const selectedNodes = new Set(model.nodes.filter((node) => node.selected).map((node) => node.id));
     for (const step of allSteps) {
-      if (relevant.has(step.node) && !usage.has(step.id)) {
+      if (selectedNodes.has(step.node) && !referenced.has(step.id)) {
         unused.push(step.id);
         diagnostics.push({
           code: AM2109,
           severity: "info",
-          message: `${describeStep(step)} is not used by any ${wholeProject ? "scenario" : "selected scenario"}.`,
+          message: `${describeStep(step)} is not used by any scenario.`,
           node: step.node,
           ...(step.source.file ? { file: step.source.file } : {}),
           ...(step.source.line !== undefined ? { line: step.source.line } : {}),
           candidates: [step.id],
         });
       }
-    }
-    if (!wholeProject) {
-      limits.push(
-        "The selection narrowed the project, so a definition is reported unused when no selected scenario uses it; a scenario outside the selection may still use it."
-      );
     }
   }
 
