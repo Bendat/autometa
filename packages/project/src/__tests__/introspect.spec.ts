@@ -1,5 +1,5 @@
 import childProcess from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -426,6 +426,40 @@ describe("introspection mode: what a load leaves behind", () => {
       "steps/uses-dep.cjs": "require('../node_modules/dep/index.cjs')();",
     });
     expect(codes(await run(files))).toEqual(["AM1103"]);
+  });
+
+  it("guards a function a dependency captured in an earlier load when the next load runs", async () => {
+    const marker = join(base, "captured-marker.txt");
+    const outside = join(base, "captured-outside.txt");
+    const files = project({
+      // The dependency keeps its copy of the patched functions, and the module cache keeps the dependency.
+      "node_modules/dep/index.cjs": [
+        "const { execFileSync } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const env = process.env;",
+        "module.exports = { run: (script) => execFileSync(process.execPath, ['-e', script]), write: (path) => fs.writeFileSync(path, 'x'), env };",
+      ].join("\n"),
+      "steps/first.cjs": "globalThis.__autometaDep = require('../node_modules/dep/index.cjs'); module.exports = 1;",
+      "steps/second.cjs": [
+        "const dep = require('../node_modules/dep/index.cjs');",
+        "if (dep !== globalThis.__autometaDep) throw new Error('the dependency was loaded again');",
+        `dep.run(${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`)});`,
+      ].join("\n"),
+      "steps/third.cjs": `globalThis.__autometaDep.write(${JSON.stringify(outside)});`,
+      "steps/fourth.cjs": "globalThis.__autometaDep.env.AUTOMETA_TEST_UNSET;",
+    });
+    try {
+      expect(codes(await run([files[1] as string]))).toEqual([]);
+      // Second load: the same dependency, reached through the module cache, is guarded again.
+      const second = await run([files[2] as string, files[3] as string, files[4] as string], "warn", join(base, "no-temp-here"));
+      expect(codes(second)).toEqual(["AM1103", "AM1104", "AM1102"]);
+      expect(existsSync(marker)).toBe(false);
+      expect(existsSync(outside)).toBe(false);
+      // Once that load ends it does what the original does again.
+      expect((globalThis as { __autometaDep?: { run(script: string): Buffer } }).__autometaDep?.run("process.stdout.write('ok')").toString()).toBe("ok");
+    } finally {
+      delete (globalThis as { __autometaDep?: unknown }).__autometaDep;
+    }
   });
 
   it("drops the listeners an events file registers while it loads, and keeps the ones registered before", async () => {

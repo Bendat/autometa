@@ -264,6 +264,22 @@ const pathOf = (value: unknown): string | undefined => {
 /** One introspection load at a time: the patches are global (5.2). Later loads wait for the earlier one. */
 let queue: Promise<unknown> = Promise.resolve();
 
+/** What a patched function does while a load is running: stop the call and record it. */
+interface Session {
+  readonly block: (operation: Operation, detail: string | undefined) => never;
+  readonly write: (name: string, args: unknown[]) => void;
+  readonly env: (key: string, stack: string) => void;
+}
+
+/**
+ * The load in progress, or `undefined` between loads. A dependency can capture a patched function while
+ * it is imported and keep it for the life of the process (a CommonJS `require` of `node:child_process`
+ * that destructures it, say), and the project loader keeps `node_modules` modules across loads. So a
+ * wrapper does not carry its own load's state: it asks for the current session each time it is called,
+ * does what the original does when there is none, and is guarded again by the next load.
+ */
+let session: Session | undefined;
+
 /**
  * Imports `files` one at a time with the detectors on, and reports what they found. A file that
  * throws, or that a detector stopped, is recorded and the load goes on with the next file, so one pass
@@ -329,11 +345,9 @@ const load = async (
   };
 
   // --- layer 2: detectors
-  // A dependency can capture a patched function while it is imported and keep it for the life of the
-  // process (a CommonJS `require` of `node:child_process` that destructures it, say). Restoring the
-  // built-in does not reach that copy, so every wrapper checks this flag and, once the load is over,
-  // does what the original does.
-  let active = true;
+  // Restoring a built-in does not reach a copy a dependency captured, so every wrapper asks for the
+  // current `session` (see above): between loads it does what the original does, and during the next
+  // one it is guarded again.
   const restore: Array<() => void> = [];
   const replace = <T extends object>(target: T, name: string, make: (original: (...args: unknown[]) => unknown) => (...args: unknown[]) => unknown): void => {
     const holder = target as unknown as Record<string, unknown>;
@@ -349,17 +363,17 @@ const load = async (
 
   for (const name of CHILD_PROCESS_FUNCTIONS) {
     replace(childProcess, name, (original) => function guarded(this: unknown, ...args: unknown[]) {
-      return active ? block("spawn", String(args[0] ?? name)) : original.apply(this, args);
+      return session ? session.block("spawn", String(args[0] ?? name)) : original.apply(this, args);
     });
   }
   replace(net.Socket.prototype, "connect", (original) =>
     function connect(this: unknown, ...args: unknown[]): unknown {
-      return active ? block("connect", describeEndpoint(args)) : original.apply(this, args);
+      return session ? session.block("connect", describeEndpoint(args)) : original.apply(this, args);
     }
   );
   replace(net.Server.prototype, "listen", (original) =>
     function listen(this: unknown, ...args: unknown[]): unknown {
-      return active ? block("listen", describeEndpoint(args)) : original.apply(this, args);
+      return session ? session.block("listen", describeEndpoint(args)) : original.apply(this, args);
     }
   );
 
@@ -380,17 +394,13 @@ const load = async (
   };
   for (const name of FS_WRITE_FUNCTIONS) {
     replace(fs, name, (original) => function guarded(this: unknown, ...args: unknown[]) {
-      if (active) {
-        writeGuard(name, args);
-      }
+      session?.write(name, args);
       return original.apply(this, args);
     });
   }
   for (const name of FS_PROMISE_WRITE_FUNCTIONS) {
     replace(fs.promises, name, (original) => function guarded(this: unknown, ...args: unknown[]) {
-      if (active) {
-        writeGuard(name, args);
-      }
+      session?.write(name, args);
       return original.apply(this, args);
     });
   }
@@ -399,20 +409,22 @@ const load = async (
   // --- layer 3: the env proxy
   const realEnv = process.env;
   const stackLimit = Error.stackTraceLimit;
+  const readEnv = (key: string, stack: string): void => {
+    const frame = projectFrame(root, true, stack);
+    if (frame !== undefined) {
+      record("env", key, frame);
+      if (options.detectors === "error") {
+        throw new DetectorError(AM1102, `${INTROSPECTION_RULES[AM1102]?.summary ?? ""}: ${key}`);
+      }
+    }
+  };
   process.env = new Proxy(realEnv, {
     get(target, key) {
-      if (typeof key !== "string" || !active) {
+      if (typeof key !== "string" || !session) {
         return target[key as unknown as string];
       }
       // The first two lines are "Error" and this trap; the next frame is whoever read the variable.
-      const stack = (new Error().stack ?? "").split("\n").slice(2).join("\n");
-      const frame = projectFrame(root, true, stack);
-      if (frame !== undefined) {
-        record("env", key, frame);
-        if (options.detectors === "error") {
-          throw new DetectorError(AM1102, `${INTROSPECTION_RULES[AM1102]?.summary ?? ""}: ${key}`);
-        }
-      }
+      session.env(key, (new Error().stack ?? "").split("\n").slice(2).join("\n"));
       return target[key as string];
     },
     set(target, key, value: unknown) {
@@ -445,6 +457,13 @@ const load = async (
     ...(finding.detail !== undefined ? { detail: finding.detail } : {}),
   });
 
+  const mine: Session = { block, write: writeGuard, env: readEnv };
+  session = mine;
+  restore.push(() => {
+    if (session === mine) {
+      session = undefined;
+    }
+  });
   globals[INTROSPECTION_STATE_KEY] = state;
   restore.push(() => {
     globals[INTROSPECTION_STATE_KEY] = undefined;
@@ -515,7 +534,6 @@ const load = async (
       diagnostics.push(...findings.map(toDiagnostic));
     }
   } finally {
-    active = false;
     tracker?.dispose();
     tracker?.stop();
     for (const undo of restore.reverse()) {
