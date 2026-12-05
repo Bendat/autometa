@@ -1450,7 +1450,7 @@ schema:
 
 **Fix.** Add the missing definition, or correct the name. Names are case-sensitive.
 
-A `$ref` to a `$anchor` in another file (`./defs.json#thing`) is also reported here. References to an anchor in the same file work; across files, point at the schema with a JSON pointer (`./defs.json#/$defs/thing`).
+A `$ref` to a `$anchor` in another file (`./defs.json#thing`) is also reported here, as is a mapping value naming an anchor that file does not declare. References to an anchor in the same file work, and so does a `discriminator.mapping` value that names an anchor in another file; across files, point at the schema with a JSON pointer (`./defs.json#/$defs/thing`).
 
 ### `AM4406` {#am4406}
 

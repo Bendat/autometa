@@ -776,6 +776,31 @@ components:
     expect((result.document.components as Loose).schemas.cat).toEqual({ type: "object" });
   });
 
+  it("resolves a mapping that names an anchor in another file (4811944911)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    Pet:\n      type: object\n      discriminator: {propertyName: k, mapping: {cat: './cat.yaml#cat', dog: './cat.yaml#nothing'}}\n`,
+      "cat.yaml": "type: object\nproperties:\n  inner: {$anchor: cat, type: string}\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    const schemas = (result.document.components as Loose).schemas;
+    expect(schemas.Pet.discriminator.mapping.cat).toBe("#/components/schemas/inner");
+    expect(schemas.inner).toMatchObject({ type: "string" });
+    // An anchor nothing declares is reported where it is written, never skipped.
+    expect(result.diagnostics.map((d) => [d.code, d.pointer])).toEqual([["AM4405", "#/components/schemas/Pet/discriminator/mapping/dog"]]);
+  });
+
+  it("reads #thing in the document it is written in (4812026210)", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths: {}\ncomponents:\n  schemas:\n    Root: {$anchor: thing, type: string}\n    UsesRoot: {$ref: '#thing'}\n    Ext: {$ref: './x.yaml'}\n`,
+      "x.yaml": "type: object\nproperties:\n  a: {$ref: '#thing'}\n  declared: {$anchor: thing, type: number}\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics).toEqual([]);
+    const schemas = (result.document.components as Loose).schemas;
+    expect(schemas.UsesRoot.$ref).toBe("#/components/schemas/Root");
+    expect(schemas.Ext.properties.a.$ref).toBe("#/components/schemas/Ext/properties/declared");
+  });
+
   it("checks an external target that is not an object (4811743933)", async () => {
     for (const body of ['"not a schema"', "[1, 2]"]) {
       const dir = write({

@@ -165,7 +165,7 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
     describeProblem(problem, source, root, readFailures, diagnostics, reportAt);
   }
   diagnostics.push(...found);
-  resolveAnchors(document, diagnostics, locate);
+  resolveAnchors(document, origins, diagnostics, locate);
 
   return { document, root, files: [...files.values()], diagnostics, locate };
 };
@@ -259,10 +259,13 @@ const reportPathItemCycles = (document: JsonObject, diagnostics: SpecDiagnostic[
  * A `$anchor` is declared by a schema, and `#thing` (in a `$ref` or a discriminator mapping) names it. The reference becomes the
  * pointer to that schema, so everything downstream reads pointers only. Run after hoisting, when every schema is in its place.
  */
-const resolveAnchors = (document: JsonObject, diagnostics: SpecDiagnostic[], locate: Bundle["locate"]): void => {
+const resolveAnchors = (document: JsonObject, origins: WeakMap<object, Segments>, diagnostics: SpecDiagnostic[], locate: Bundle["locate"]): void => {
+  // An anchor belongs to the document that declares it: `#thing` is read in the file it is written in.
+  const documentOf = (node: object): string => origins.get(node)?.[1] ?? "";
   const anchors = new Map<string, Segments>();
   walkDocument(document, "document", [], (node, context, path) => {
-    if (context === "schema" && typeof node.$anchor === "string" && !anchors.has(node.$anchor)) anchors.set(node.$anchor, path);
+    const key = `${documentOf(node)}#${node.$anchor}`;
+    if (context === "schema" && typeof node.$anchor === "string" && !anchors.has(key)) anchors.set(key, path);
   });
   const missing = (target: string, at: Segments): void => {
     diagnostics.push({
@@ -277,7 +280,7 @@ const resolveAnchors = (document: JsonObject, diagnostics: SpecDiagnostic[], loc
     if (typeof node.$ref === "string") {
       const { file, fragment } = splitRef(node.$ref);
       if (file === "" && isAnchor(fragment)) {
-        const target = anchors.get(fragment.slice(1));
+        const target = anchors.get(`${documentOf(node)}${fragment}`);
         if (target) node.$ref = toRef(target);
         else missing(node.$ref, [...path, "$ref"]);
       }
@@ -286,7 +289,7 @@ const resolveAnchors = (document: JsonObject, diagnostics: SpecDiagnostic[], loc
     if (!isObject(mapping)) return;
     for (const [name, value] of Object.entries(mapping)) {
       if (typeof value !== "string" || !value.startsWith("#") || !isAnchor(value)) continue;
-      const target = anchors.get(value.slice(1));
+      const target = anchors.get(`${documentOf(node)}${value}`);
       if (target) Object.defineProperty(mapping, name, { value: toRef(target), enumerable: true, writable: true, configurable: true });
       else missing(value, [...path, "discriminator", "mapping", name]);
     }

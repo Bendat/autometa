@@ -164,6 +164,22 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
     settled.set(mapping, (settled.get(mapping) ?? new Set<string>()).add(name));
   };
 
+  /** Where the schema that declares `$anchor: name` is in the bundle: in the root file (`id` undefined) or in the file held at `x-ext/<id>`. */
+  const findAnchor = (id: string | undefined, name: string): Segments | undefined => {
+    let found: Segments | undefined;
+    const visit = (node: JsonObject, context: string, path: Segments): void => {
+      if (found === undefined && context === "schema" && node.$anchor === name) found = path;
+    };
+    if (id === undefined) {
+      walkDocument(document, "document", [], (node, context, path) => {
+        if (origins.get(node) === undefined) visit(node, context, path);
+      });
+    } else if (isObject((document[EXTERNAL] as JsonObject)[id])) {
+      walkDocument((document[EXTERNAL] as JsonObject)[id] as JsonObject, "schema", [EXTERNAL, id], visit);
+    }
+    return found;
+  };
+
   /** Points each `discriminator.mapping` value that names a file at what the bundle holds of it. */
   const resolveMapping = (node: JsonObject, path: readonly string[]): boolean => {
     const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
@@ -172,19 +188,28 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
     for (const [name, target] of Object.entries(mapping)) {
       if (typeof target !== "string" || REMOTE.test(target) || !isFileMapping(target) || settled.get(mapping)?.has(name)) continue;
       const { file, fragment } = splitRef(target);
-      if (isAnchor(fragment) || target.startsWith(PREFIX)) continue;
+      // `#thing` names a schema of the document the mapping is written in; `resolveAnchors` reads it there.
+      if ((file === "" && isAnchor(fragment)) || target.startsWith(PREFIX)) continue;
       const at = [...path, "discriminator", "mapping", name];
       const origin = origins.get(node);
       const owner = (origin && origin[1] !== undefined ? fileOfEntry.get(origin[1]) : undefined) ?? root;
       const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
-      const rest = fragment === "" ? [] : parsePointer(fragment);
+      const anchor = isAnchor(fragment) ? fragment.slice(1) : undefined;
+      const rest = fragment === "" || anchor !== undefined ? [] : parsePointer(fragment);
       let value: string;
       if (absolute === root.path) {
-        if (rest.length > 0 && getAt(document, rest) === undefined) {
+        if (anchor !== undefined) {
+          const found = findAnchor(undefined, anchor);
+          if (!found) {
+            report(`Cannot resolve "$ref: ${target}": no schema in ${absolute} declares that $anchor.`, at);
+            continue;
+          }
+          value = toRef(found);
+        } else if (rest.length > 0 && getAt(document, rest) === undefined) {
           report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
           continue;
         }
-        value = fragment === "" ? "#" : fragment;
+        else value = fragment === "" ? "#" : fragment;
       } else {
         const id = entryOfFile.get(absolute);
         if (id === undefined || !files.has(absolute)) {
@@ -197,7 +222,14 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
           report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
           continue;
         }
-        value = toRef([EXTERNAL, id, ...rest]);
+        if (anchor !== undefined) {
+          const found = findAnchor(id, anchor);
+          if (!found) {
+            report(`Cannot resolve "$ref: ${target}": no schema in ${absolute} declares that $anchor.`, at);
+            continue;
+          }
+          value = toRef(found);
+        } else value = toRef([EXTERNAL, id, ...rest]);
       }
       Object.defineProperty(mapping, name, { value, enumerable: true, writable: true, configurable: true });
       // A reference into `x-ext` is claimed below and settled then; a root pointer is final.
