@@ -11,4 +11,4 @@ fix(cli): `autometa list` fixes from review
 - An invalid `list` option now has a code, AM1016, and still exits 2.
 - Shard weight counts only the example rows of the Examples blocks a tag expression keeps (`ScenarioInput.exampleRows`, `ScenarioModel.selectedExamples`).
 - Feature paths with glob characters are escaped in the arguments `list` gives to `run`.
-- Under Playwright, `autometa run` passes an argument that names an existing file as an anchored, regex-escaped path, so a file such as `case+1.feature` matches only itself.
+- Under Jest and Playwright, `autometa run` expands each feature argument (glob, relative to the working folder) and passes every file as an anchored, regex-escaped expression for exactly that file, so `case+1.feature` and the glob-escaped `case[[]1[]].feature` match only themselves. An argument that matches no file passes unchanged.

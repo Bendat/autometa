@@ -372,9 +372,9 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
     args.push("--watch");
   }
 
-  // Add pattern filters if provided
+  // Add pattern filters if provided. Jest reads them as regular expressions.
   if (patterns.length > 0) {
-    args.push(...patterns);
+    args.push(...(await nativeRunnerFilters(patterns, cwd)));
   }
 
   if (runnerArgs.length > 0) {
@@ -390,24 +390,50 @@ async function spawnJest(options: SpawnRunnerOptions): Promise<OrchestratorResul
 }
 
 /**
- * What Playwright is given for one command-line argument. Playwright reads its filters as regular
- * expressions matched against the whole file path, so `features/case+1.feature` would not match itself.
- * An argument that names an existing file is passed as a regular expression for exactly that file: its
- * whole absolute path, every regular-expression character escaped, either separator accepted, anchored at
- * both ends (a suffix would also select `nested/features/case.feature`). When the real path differs (a
- * symlinked folder, `/var` and `/private/var` on macOS), either form matches. Anything else (a folder, a
- * pattern the user meant as a filter) passes unchanged.
+ * What Jest and Playwright are given for the feature arguments. Both read a filter as a regular
+ * expression matched against the file's path, so `features/case+1.feature` would not match itself, and
+ * neither expands a glob such as the `case[[]1[]].feature` that `autometa list` writes for a file named
+ * `case[1].feature`. Each argument is expanded the way `autometa run` expands it everywhere else (glob,
+ * relative to the working folder), and every file it names is passed as a regular expression for exactly
+ * that file (see {@link anchoredFilter}). An argument that matches no file passes unchanged, so a folder
+ * or a filter the user meant as a pattern still works. Vitest and the standalone runtime expand globs
+ * themselves and are left alone.
  */
-export function playwrightFilter(argument: string, cwd: string): string {
-  const absolute = resolve(cwd, argument);
-  let real: string;
-  try {
-    if (!statSync(absolute).isFile()) {
-      return argument;
+export async function nativeRunnerFilters(patterns: readonly string[], cwd: string): Promise<string[]> {
+  const filters: string[] = [];
+  const isFile = (file: string): boolean => {
+    try {
+      return statSync(resolve(cwd, file)).isFile();
+    } catch {
+      return false;
     }
+  };
+  for (const pattern of patterns) {
+    // A name that is a file as written wins over a glob reading: `a (b).feature` is a file, not a group.
+    const files = isFile(pattern) ? [pattern] : (await expandFilePatterns([pattern], cwd)).filter(isFile);
+    if (files.length === 0) {
+      filters.push(pattern);
+      continue;
+    }
+    for (const file of files) {
+      filters.push(anchoredFilter(resolve(cwd, file)));
+    }
+  }
+  return Array.from(new Set(filters));
+}
+
+/**
+ * A regular expression for exactly one existing file: its whole absolute path, every
+ * regular-expression character escaped, either separator accepted, anchored at both ends (a suffix would
+ * also select `nested/features/case.feature`). When the real path differs (a symlinked folder, `/var` and
+ * `/private/var` on macOS), either form matches.
+ */
+export function anchoredFilter(absolute: string): string {
+  let real = absolute;
+  try {
     real = realpathSync(absolute);
   } catch {
-    return argument;
+    real = absolute;
   }
   const forms = [...new Set([fileFilter(absolute), fileFilter(real)])];
   return forms.length === 1 ? (forms[0] as string) : `(?:${forms.join("|")})`;
@@ -453,7 +479,7 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
   // Add pattern filters if provided (Playwright uses grep or file patterns)
   if (patterns.length > 0) {
     // Playwright accepts file patterns directly after 'test'
-    args.push(...patterns.map((pattern) => playwrightFilter(pattern, cwd)));
+    args.push(...(await nativeRunnerFilters(patterns, cwd)));
   }
 
   // Watch mode - Playwright uses --ui for interactive mode
