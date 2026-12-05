@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 
 import { Command } from "commander";
 
+import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
 
@@ -22,10 +23,16 @@ export async function createCliProgram(): Promise<Command> {
 
   registerRunCommand(program);
   registerListCommand(program);
+  registerGenerateCommand(program);
 
   return program;
 }
 
 export { runFeatures, StepLoadError, LOAD_ERROR_EXIT_CODE } from "./commands/run";
 export { listProject, type ListOptions } from "./commands/list";
+export {
+  generateOpenapi,
+  type GenerateOpenapiOptions,
+  type GenerateOpenapiOutcome,
+} from "./commands/generate";
 export { LISTING_SCHEMA, buildListing, buildMatrix, type Listing, type GithubMatrix } from "./listing/listing";

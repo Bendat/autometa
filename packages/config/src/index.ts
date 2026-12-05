@@ -24,6 +24,10 @@ export {
   TimeoutSchema,
   PartialExecutorConfigSchema,
   ReporterSchema,
+  OpenApiSchema,
+  OpenApiSpecSchema,
+  PartialOpenApiSchema,
+  PartialOpenApiSpecSchema,
 } from "./schema";
 export type {
   ConfigDefinition,
@@ -46,4 +50,6 @@ export type {
   SourceMapSetting,
   LoggingConfig,
   ReporterConfig,
+  OpenApiConfig,
+  OpenApiSpecConfig,
 } from "./types";

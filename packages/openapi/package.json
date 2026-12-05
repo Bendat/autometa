@@ -1,0 +1,87 @@
+{
+  "name": "@autometa/openapi",
+  "version": "0.0.0",
+  "description": "Loads and validates OpenAPI 3.0 and 3.1 specs, normalises them into one model, and generates typed code from them.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bendat/autometa.git",
+    "directory": "packages/openapi"
+  },
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "generate": [
+        "src/generate/index.ts"
+      ],
+      "runner": [
+        "src/runner/index.ts"
+      ],
+      "*": [
+        "src/index.ts"
+      ]
+    }
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit -p tsconfig.dev.json",
+    "type-check:watch": "tsc --noEmit --watch -p tsconfig.dev.json",
+    "build": "tsup",
+    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
+    "build:watch": "tsup --watch",
+    "dev": "tsup --watch",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest --passWithNoTests",
+    "test:ui": "vitest --ui --passWithNoTests",
+    "coverage": "vitest run --coverage --passWithNoTests",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "prettify": "prettier --config .prettierrc 'src/**/*.ts' --write",
+    "clean": "rimraf dist"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./generate": {
+      "import": "./dist/generate/index.js",
+      "require": "./dist/generate/index.cjs",
+      "default": "./dist/generate/index.js",
+      "types": "./dist/generate/index.d.ts"
+    },
+    "./runner": {
+      "import": "./dist/runner/index.js",
+      "require": "./dist/runner/index.cjs",
+      "default": "./dist/runner/index.js",
+      "types": "./dist/runner/index.d.ts"
+    }
+  },
+  "license": "MIT",
+  "dependencies": {
+    "ajv": "^8.12.0",
+    "ajv-draft-04": "^1.0.0",
+    "ajv-formats": "^3.0.1",
+    "yaml": "^2.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "^18.11.18",
+    "@typescript-eslint/eslint-plugin": "^5.54.1",
+    "@typescript-eslint/parser": "^5.54.1",
+    "eslint": "^8.37.0",
+    "eslint-config-custom": "workspace:*",
+    "eslint-config-prettier": "^8.3.0",
+    "rimraf": "^4.1.2",
+    "tsconfig": "workspace:*",
+    "tsup": "^7.2.0",
+    "tsup-config": "workspace:*",
+    "typescript": "^4.9.5",
+    "vitest": "1.4.0"
+  }
+}

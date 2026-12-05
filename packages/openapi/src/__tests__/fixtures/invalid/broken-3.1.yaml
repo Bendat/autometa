@@ -1,0 +1,24 @@
+openapi: 3.1.0
+info:
+  title: Broken cafe API
+  version: '1'
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses: {}
+    post:
+      operationId: createOrder
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Missing'
