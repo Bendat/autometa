@@ -929,3 +929,51 @@ describe("registerVerifyCommand", () => {
     expect((JSON.parse(selection.stdout) as VerifyReport).diagnostics[0]?.code).toBe("AM1201");
   });
 });
+
+describe("verify: an outline whose Examples blocks the tag expression only partly keeps", () => {
+  const place = (name: string): string =>
+    write(name, {
+      "autometa.config.ts": BIND_CONFIG,
+      "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`,
+      "steps/orders.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a small latte is ordered", () => {});
+Given("a huge latte is ordered", () => {});
+`,
+      "features/orders.feature": `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    @smoke
+    Examples: Everyday
+      | size  |
+      | small |
+
+    @wip
+    Examples: Not yet
+      | size  |
+      | huge  |
+      | giant |
+`,
+    });
+
+  it("passes every stage under the tag expression, because the rows that would not resolve do not run", async () => {
+    const root = place("partly-kept");
+    const smoke = await verifyProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
+
+    expect(stageStates(smoke.report)).toEqual({ parse: "ok", resolve: "ok", bind: "ok" });
+    expect(smoke.report.exitCode).toBe(0);
+    expect(codes(smoke.report)).toEqual([]);
+
+    const everything = await verifyProject({ cwd: root, env: cleanEnv() });
+    expect(stageStates(everything.report).resolve).toBe("failed");
+    expect(codes(everything.report)).toEqual(["AM2101"]);
+  });
+});
