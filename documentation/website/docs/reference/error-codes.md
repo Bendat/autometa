@@ -55,7 +55,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), an invalid tag expression ([AM1206](#am1206)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes ([AM1109](#am1109)), in the standalone runtime, when a step or support file throws or fails to compile while loading. Not for a config file that throws, and not under a native runner, which loads the files itself and reports its own code. |
+| `3` | Load error | Yes. [AM1109](#am1109) in the standalone runtime, when a step or support file throws or fails to compile while loading. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config file that throws. |
 | `4` | Diagnostics under `--strict` | No. `--strict` today only turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -75,6 +75,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
+| [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
+| [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1109`](#am1109) | error | `@autometa/cli` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
@@ -195,6 +197,52 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 ```
 
 **Fix.** Run from the config's folder, change the path in the config (`"app/features"`), or move the folder.
+
+### `AM1010` {#am1010}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
+
+**Meaning.** The manifest is stale. A runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists: a definition is missing, or one is registered that the manifest does not list. Only manifests that list step definitions are checked, and only the files the worker actually imported are compared. A step file edited after the manifest was written is the usual cause.
+
+**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts`, called by `featureEntry`).
+
+**Message.**
+
+```text
+AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json" is stale: 1 step definition it lists was not registered, and 1 registered that it does not list. These files changed since it was written: src/steps/orders.steps.ts. Run the command through `autometa run` again to write a new manifest.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run                      # writes the manifest, starts the runner
+sed -i 's/orders are listed/orders are shown/' src/steps/orders.steps.ts   # change a step expression
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json pnpm exec vitest run                        # the feature fails with AM1010; Vitest reports its own exit code
+```
+
+**Fix.** Run through `autometa run` again, which writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself from the files on disk. See [Running without the CLI](../architecture/running-without-the-cli.md).
+
+### `AM1011` {#am1011}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
+
+**Meaning.** The manifest named by `AUTOMETA_MANIFEST` cannot be used: the file is missing or unreadable, it is not JSON, or it does not declare the schema `autometa.project/v1` (it was written by a different major version of Autometa).
+
+**Emitted by.** `@autometa/project` (`readManifest` in `packages/project/src/manifest.ts`, called by `getProject`).
+
+**Message.**
+
+```text
+AM1011 error: The manifest at "/repo/.autometa/missing.json" cannot be used: the file cannot be read (ENOENT). It was named by AUTOMETA_MANIFEST. Run the command through `autometa run` again, or unset AUTOMETA_MANIFEST so the runner resolves the project itself.
+```
+
+**Triggered by.**
+
+```bash
+AUTOMETA_MANIFEST=.autometa/missing.json pnpm exec vitest run   # stops at startup with AM1011
+```
+
+**Fix.** Check the path. A manifest left from an older Autometa is replaced by running through `autometa run`. To work without a manifest, unset `AUTOMETA_MANIFEST`.
 
 ### `AM1109` {#am1109}
 

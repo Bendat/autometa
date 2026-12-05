@@ -9,6 +9,8 @@ export {
   AM1001,
   AM1004,
   AM1006,
+  AM1010,
+  AM1011,
   AM1201,
   AM1202,
   AM1203,
@@ -44,14 +46,18 @@ export {
   type NodeSelection,
   type NodeSelectionRequest,
 } from "./select";
-export { deriveScenarioId, deriveStepId, resolveProject } from "./resolve";
+export { deriveScenarioId, deriveStepId, deriveStepIds, resolveProject } from "./resolve";
 export { explain, formatExplanation, type Explanation, type HiddenStep } from "./explain";
 export type {
   ExpressionSpec,
   FeatureInput,
   FeatureModel,
+  HookDef,
+  HookInput,
   NodeId,
   NodeModel,
+  ProfileModel,
+  ProjectFiles,
   ProjectInput,
   ProjectModel,
   RelPath,

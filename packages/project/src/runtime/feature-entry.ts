@@ -1,0 +1,191 @@
+import { readFileSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+
+import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
+
+import { AM2108, ProjectError } from "../diagnostics";
+import {
+  isVisible,
+  nodeForFeature,
+  nodeForFile,
+  nodeIdOf,
+  visibleSteps,
+  type NodeId,
+  type NodeOrigin,
+  type NodeScope,
+  type ProjectDiagnostic,
+  type StepId,
+} from "../pure";
+import {
+  collectDefinitions,
+  createFeatureScopePlan,
+  selectEnvironment,
+  toProjectPath,
+  type LiveDefinitions,
+  type RcEnvironment,
+  type RcPlan,
+  type RcStep,
+} from "../rc";
+import { bind, type LiveStep } from "./bind";
+import { getProject, type GetProjectOptions, type ProjectHandle } from "./get-project";
+
+/** The groups of files a feature's node loads before it runs. */
+export type RootKind = "events" | "support" | "steps";
+
+export interface FeatureEntryOptions extends GetProjectOptions {
+  /** The feature file's text. Read from the project when omitted. */
+  readonly source?: string | undefined;
+  /**
+   * Which roots to import, in this order: `events`, then `support` (the `parameterTypes`, `support`,
+   * `hooks` and `app` roots and any other), then the feature's node's `steps`. Defaults to all three.
+   * The Vitest adapter loads `events` and `steps`, as it always has.
+   */
+  readonly roots?: readonly RootKind[] | undefined;
+}
+
+/** Everything a host needs to register one feature file. */
+export interface FeatureEntry {
+  /** The feature's uri: relative to the project root, forward slashes. */
+  readonly uri: string;
+  /** The parsed feature, with `uri` set. */
+  readonly feature: SimpleFeature;
+  readonly project: ProjectHandle;
+  /** The node the feature runs on, as the scope rules name it. */
+  readonly scope: NodeScope;
+  readonly node: NodeId;
+  /** The rule that decided the node. */
+  readonly nodeOrigin: NodeOrigin;
+  /** The resolved config as the manifest carries it: JSON, with no functions. */
+  readonly config: unknown;
+  /** The files imported for this feature, absolute, in load order. */
+  readonly files: readonly string[];
+  /** The steps environment the feature runs in. */
+  readonly environment: RcEnvironment;
+  /** The environment's plan with this feature, its rules and its scenarios added, each seeing `visibleSteps`. */
+  readonly plan: RcPlan;
+  /** The step definitions the feature can use, in the order they are tried. */
+  readonly visibleSteps: readonly RcStep[];
+  /** The model's id for each visible step, in the same order. */
+  readonly visibleStepIds: readonly StepId[];
+  readonly definitions: LiveDefinitions;
+  readonly diagnostics: readonly ProjectDiagnostic[];
+}
+
+const NO_ENVIRONMENT =
+  'Autometa could not find a steps environment for this feature. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.';
+
+/**
+ * Everything between a feature file and the host: reads the project (`getProject`), places the
+ * feature on its node, imports the files that node can see with the host's own `load` (so the host's
+ * transforms, caches and watch mode apply), collects what they registered, checks it against the
+ * manifest (`bind`), picks the steps environment for the node, and builds the plan the feature runs
+ * against.
+ *
+ * The visibility rules are the ones in `@autometa/project/pure`; nothing here decides them. Under
+ * `stepScoping: "scoped"` a feature on `admin-api` imports the root's step files and that group's
+ * (and, for a module, the files on its path), and no other group's.
+ *
+ * @param uriOrPath the feature, relative to the project root or absolute.
+ * @param load imports one absolute file path and returns its exports; called once per file, in order.
+ * @throws ProjectError AM1010 when the manifest is stale, AM1011 when it is unreadable, AM2108 when the
+ *   feature cannot be placed.
+ */
+export const featureEntry = async (
+  uriOrPath: string,
+  load: (absoluteFile: string) => unknown,
+  options: FeatureEntryOptions = {}
+): Promise<FeatureEntry> => {
+  const project = await getProject(options);
+  const { model, index, root } = project;
+
+  const absolute = isAbsolute(uriOrPath) ? uriOrPath : resolve(root, uriOrPath);
+  const uri = toProjectPath(root, isAbsolute(uriOrPath) ? relative(root, absolute) : uriOrPath);
+
+  const feature = parseGherkin(options.source ?? readFileSync(absolute, "utf8"));
+  if (!feature.uri) {
+    feature.uri = uri;
+  }
+
+  const placed = nodeForFeature(index, { uri, tags: feature.tags });
+  const failures = placed.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+  if (failures.length > 0) {
+    throw new ProjectError(failures);
+  }
+  const scope = placed.node;
+  // Only a @scope tag can name a group that is not declared; the file rules only produce declared ones.
+  if (scope.kind !== "root" && !index.groups.some((entry) => entry.group === scope.group)) {
+    const wanted = nodeIdOf(scope);
+    throw new ProjectError([
+      {
+        code: AM2108,
+        severity: "error",
+        message: `Feature "${uri}" is placed on "${wanted}" by its @scope tag, but group "${scope.group}" is not declared in config.modules.groups.`,
+        uri,
+        node: wanted,
+      },
+    ]);
+  }
+
+  const kinds = options.roots ?? (["events", "support", "steps"] as const);
+  const stepFiles = model.files?.steps ?? model.nodes.flatMap((node) => node.files.steps);
+  const wanted: string[] = [];
+  for (const kind of kinds) {
+    if (kind === "events") {
+      wanted.push(...(model.files?.events ?? []));
+    } else if (kind === "support") {
+      wanted.push(...(model.files?.support ?? []));
+    } else {
+      wanted.push(...stepFiles.filter((file) => !index.scoped || isVisible(nodeForFile(index, file), scope)));
+    }
+  }
+  const loadedFiles = Array.from(new Set(wanted));
+
+  const modules: unknown[] = [];
+  for (const file of loadedFiles) {
+    modules.push(await load(resolve(root, file)));
+  }
+
+  const definitions = collectDefinitions(modules, { root, index });
+
+  const live: LiveStep<RcStep>[] = definitions.definitions.map((definition) => {
+    const id = definitions.idOf.get(definition) as StepId;
+    const file = definition.source?.file;
+    return {
+      id,
+      node: definitions.nodeOf.get(id) as NodeId,
+      ...(file ? { file: toProjectPath(root, file) } : {}),
+      definition,
+    };
+  });
+  bind(model, live, {
+    loadedFiles: new Set(loadedFiles),
+    ...(project.manifestPath ? { manifestPath: project.manifestPath } : {}),
+  });
+
+  const environment = selectEnvironment(definitions, scope);
+  if (!environment) {
+    throw new Error(NO_ENVIRONMENT);
+  }
+  const basePlan = environment.getPlan();
+  const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
+    step.source?.file ? toProjectPath(root, step.source.file) : undefined
+  );
+  const plan = createFeatureScopePlan(feature, basePlan, { visible, restrictSteps: index.scoped });
+
+  return {
+    uri,
+    feature,
+    project,
+    scope,
+    node: nodeIdOf(scope),
+    nodeOrigin: placed.origin,
+    config: model.config.data,
+    files: loadedFiles.map((file) => resolve(root, file)),
+    environment,
+    plan,
+    visibleSteps: visible,
+    visibleStepIds: visible.map((step) => definitions.idOf.get(step) as StepId),
+    definitions,
+    diagnostics: placed.diagnostics,
+  };
+};

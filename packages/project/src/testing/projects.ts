@@ -1,0 +1,472 @@
+import type { ConformanceProject } from "./types";
+
+/**
+ * The kit's fixture projects. Each isolates one behaviour and carries what every host must report.
+ * The files are plain text so a project can be materialised anywhere below a `node_modules` that
+ * holds the packages the step files import.
+ */
+
+const TRACE = `import { appendFileSync } from "node:fs";
+
+/** Records which definition ran. The conformance harness sets AUTOMETA_KIT_TRACE. */
+export const trace = (label: string): void => {
+  const file = process.env.AUTOMETA_KIT_TRACE;
+  if (file) {
+    appendFileSync(file, label + "\\n");
+  }
+};
+`;
+
+const BASE_RUNNER = `import { CucumberRunner } from "@autometa/runner";
+
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`;
+
+const config = (body: string): string =>
+  `import { defineConfig } from "@autometa/config";\n\nexport default defineConfig(${body});\n`;
+
+const feature = (header: string, scenarios: readonly (readonly [title: string, steps: readonly string[]])[]): string =>
+  `${header}\n\n${scenarios
+    .map(([title, steps]) => `  Scenario: ${title}\n${steps.map((step) => `    ${step}`).join("\n")}\n`)
+    .join("\n")}`;
+
+/** The steps and groups every "groups" project shares: a root environment and two group environments. */
+const groupFiles = {
+  "support/trace.ts": TRACE,
+  "steps/base-runner.ts": BASE_RUNNER,
+  "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("the service is up", () => trace("root:service-up"));
+Given("a user is signed in", () => trace("root:signed-in"));
+`,
+  "groups/api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+import { trace } from "../../support/trace";
+
+export const stepsEnvironment = baseRunner.group("api").steps();
+export const { Given } = stepsEnvironment;
+
+Given("an api admin signs in", () => trace("api:admin"));
+Given("a user is signed in", () => trace("api:signed-in"));
+`,
+  "groups/api/billing/steps/billing.steps.ts": `import { Given } from "../../autometa.steps";
+import { trace } from "../../../../support/trace";
+
+Given("an invoice is due", () => trace("api/billing:invoice-due"));
+`,
+  "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+import { trace } from "../../support/trace";
+
+export const stepsEnvironment = baseRunner.group("shop").steps();
+export const { Given } = stepsEnvironment;
+
+Given("a shopper arrives", () => trace("shop:shopper"));
+Given("a user is signed in", () => trace("shop:signed-in"));
+`,
+  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../../autometa.steps";
+import { trace } from "../../../../support/trace";
+
+Given("the cart has an item", () => trace("shop/cart:item"));
+`,
+} as const;
+
+const groupsConfig = (scoping: "scoped" | "global", hoisted: "tag" | "directory", features: readonly string[]): string =>
+  config(`{
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ${JSON.stringify(features)},
+      steps: ["steps/root.steps.ts", "groups/**/autometa.steps.ts", "groups/**/steps/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "${scoping}",
+      hoistedFeatures: { scope: "${hoisted}", strict: true },
+      groups: {
+        api: { root: "groups/api", modules: ["billing"] },
+        shop: { root: "groups/shop", modules: ["cart"] },
+      },
+    },
+  },
+}`);
+
+/** Features placed by their folder: one at the root, two in a group, one in a module of each group. */
+const placedFeatures = {
+  "features/smoke.feature": feature("Feature: Smoke", [
+    ["root steps run at the root", ["Given the service is up", "And a user is signed in"]],
+  ]),
+  "features/leak.feature": feature("Feature: Leak", [
+    ["a root feature cannot use a group's step", ["Given an api admin signs in"]],
+  ]),
+  "groups/api/login.feature": feature("Feature: Api login", [
+    [
+      "a group's own step wins over the root's",
+      ["Given the service is up", "And an api admin signs in", "And a user is signed in"],
+    ],
+  ]),
+  "groups/api/billing/invoice.feature": feature("Feature: Invoices", [
+    [
+      "a module sees its group and the root",
+      ["Given an invoice is due", "And an api admin signs in", "And the service is up"],
+    ],
+  ]),
+  "groups/shop/browse.feature": feature("Feature: Browse", [
+    ["the other group's own step is used", ["Given a shopper arrives", "And a user is signed in"]],
+  ]),
+  "groups/shop/cart/cart.feature": feature("Feature: Cart", [
+    ["a module of the other group", ["Given the cart has an item", "And a shopper arrives"]],
+  ]),
+  "groups/shop/crossover.feature": feature("Feature: Crossover", [
+    ["a group cannot use a sibling group's step", ["Given an api admin signs in"]],
+  ]),
+} as const;
+
+const hoistedTag = feature("@scope(api:billing)\nFeature: Hoisted by tag", [
+  ["a tag moves a root feature into a module", ["Given the service is up", "And an invoice is due"]],
+]);
+
+const groupScenarios = [
+  { file: "features/hoisted.feature", title: "a tag moves a root feature into a module", status: "passed" },
+  { file: "features/leak.feature", title: "a root feature cannot use a group's step", status: "failed" },
+  { file: "features/smoke.feature", title: "root steps run at the root", status: "passed" },
+  { file: "groups/api/billing/invoice.feature", title: "a module sees its group and the root", status: "passed" },
+  { file: "groups/api/login.feature", title: "a group's own step wins over the root's", status: "passed" },
+  { file: "groups/shop/browse.feature", title: "the other group's own step is used", status: "passed" },
+  { file: "groups/shop/cart/cart.feature", title: "a module of the other group", status: "passed" },
+  { file: "groups/shop/crossover.feature", title: "a group cannot use a sibling group's step", status: "failed" },
+] as const;
+
+const groupTrace = [
+  // features/hoisted.feature
+  "root:service-up",
+  "api/billing:invoice-due",
+  // features/smoke.feature
+  "root:service-up",
+  "root:signed-in",
+  // groups/api/billing/invoice.feature
+  "api/billing:invoice-due",
+  "api:admin",
+  "root:service-up",
+  // groups/api/login.feature
+  "root:service-up",
+  "api:admin",
+  "api:signed-in",
+  // groups/shop/browse.feature
+  "shop:shopper",
+  "shop:signed-in",
+  // groups/shop/cart/cart.feature
+  "shop/cart:item",
+  "shop:shopper",
+] as const;
+
+const groupPlacement = {
+  "features/hoisted.feature": { node: "api/billing", origin: "scope-tag" },
+  "features/leak.feature": { node: "root", origin: "root" },
+  "features/smoke.feature": { node: "root", origin: "root" },
+  "groups/api/billing/invoice.feature": { node: "api/billing", origin: "path" },
+  "groups/api/login.feature": { node: "api", origin: "path" },
+  "groups/shop/browse.feature": { node: "shop", origin: "path" },
+  "groups/shop/cart/cart.feature": { node: "shop/cart", origin: "path" },
+  "groups/shop/crossover.feature": { node: "shop", origin: "path" },
+} as const;
+
+const scopedGroups: ConformanceProject = {
+  name: "scope/scoped-groups",
+  group: "scope",
+  summary:
+    "stepScoping scoped: a module sees its group's and the root's steps, a group never sees a sibling's, and the same sentence defined in the root and two groups runs the feature's own.",
+  files: {
+    ...groupFiles,
+    "autometa.config.ts": groupsConfig("scoped", "tag", ["features", "groups"]),
+    ...placedFeatures,
+    "features/hoisted.feature": hoistedTag,
+  },
+  expect: {
+    model: {
+      features: groupPlacement,
+      visible: {
+        root: ["the service is up", "a user is signed in"],
+        api: ["an api admin signs in", "a user is signed in", "the service is up", "a user is signed in"],
+        "api/billing": [
+          "an invoice is due",
+          "an api admin signs in",
+          "a user is signed in",
+          "the service is up",
+          "a user is signed in",
+        ],
+        shop: ["a shopper arrives", "a user is signed in", "the service is up", "a user is signed in"],
+        "shop/cart": [
+          "the cart has an item",
+          "a shopper arrives",
+          "a user is signed in",
+          "the service is up",
+          "a user is signed in",
+        ],
+      },
+    },
+    scenarios: groupScenarios,
+    trace: groupTrace,
+  },
+};
+
+const globalGroups: ConformanceProject = {
+  name: "scope/global-groups",
+  group: "scope",
+  summary:
+    "stepScoping global: every step is visible to every feature of the same steps environment, and each feature still runs in its own group's environment.",
+  files: {
+    ...groupFiles,
+    "autometa.config.ts": groupsConfig("global", "tag", ["features", "groups"]),
+    ...placedFeatures,
+    "features/hoisted.feature": hoistedTag,
+  },
+  expect: {
+    model: {
+      features: groupPlacement,
+      visible: {
+        root: [
+          "an api admin signs in",
+          "a user is signed in",
+          "an invoice is due",
+          "the service is up",
+          "a user is signed in",
+          "a shopper arrives",
+          "a user is signed in",
+          "the cart has an item",
+        ],
+      },
+    },
+    scenarios: groupScenarios,
+    trace: groupTrace,
+  },
+};
+
+const hoistedDirectory: ConformanceProject = {
+  name: "scope/hoisted-directory",
+  group: "scope",
+  summary:
+    "hoistedFeatures.scope directory: the first folder under a features root names the group and the next ones the module; a folder naming an undeclared group is an error while strict is on.",
+  files: {
+    ...groupFiles,
+    "autometa.config.ts": groupsConfig("scoped", "directory", ["features"]),
+    "features/dir-root.feature": feature("Feature: Directory root", [["a root feature", ["Given the service is up"]]]),
+    "features/api/dir-api.feature": feature("Feature: Directory group", [
+      ["a group by folder", ["Given an api admin signs in", "And a user is signed in"]],
+    ]),
+    "features/api/billing/dir-billing.feature": feature("Feature: Directory module", [
+      ["a module by folder", ["Given an invoice is due", "And the service is up"]],
+    ]),
+    "features/ghost/ghost.feature": feature("Feature: Ghost", [["an undeclared group", ["Given the service is up"]]]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/api/billing/dir-billing.feature": { node: "api/billing", origin: "hoisted-directory" },
+        "features/api/dir-api.feature": { node: "api", origin: "hoisted-directory" },
+        "features/dir-root.feature": { node: "root", origin: "root" },
+        // An undeclared group is an error (AM2108) and the feature stays on the root.
+        "features/ghost/ghost.feature": { node: "root", origin: "root" },
+      },
+      diagnostics: ["AM2108"],
+    },
+    scenarios: [
+      { file: "features/api/billing/dir-billing.feature", title: "a module by folder", status: "passed" },
+      { file: "features/api/dir-api.feature", title: "a group by folder", status: "passed" },
+      { file: "features/dir-root.feature", title: "a root feature", status: "passed" },
+      // The feature file fails while it is collected, so the host reports the file, not a scenario.
+      { file: "features/ghost/ghost.feature", title: "features/ghost/ghost.feature", status: "failed" },
+    ],
+    trace: ["root:service-up", "api:admin", "api:signed-in", "api/billing:invoice-due", "root:service-up"],
+  },
+};
+
+const equalRankTie: ConformanceProject = {
+  name: "scope/equal-rank-tie",
+  group: "scope",
+  summary:
+    "Two definitions of one sentence at the same rank: the one registered first wins (D-49), also when it is registered after nine others, where the RC's counter ids (step-9, step-10) stop sorting in registration order as text.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+}`),
+    "steps/base-runner.ts": BASE_RUNNER,
+    "steps/ties.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a tied step", () => trace("tie:first"));
+Given("a tied step", () => trace("tie:second"));
+Given("filler 1", () => trace("filler"));
+Given("filler 2", () => trace("filler"));
+Given("filler 3", () => trace("filler"));
+Given("filler 4", () => trace("filler"));
+Given("filler 5", () => trace("filler"));
+Given("filler 6", () => trace("filler"));
+Given("a late tied step", () => trace("late:first"));
+Given("a late tied step", () => trace("late:second"));
+`,
+    "features/ties.feature": feature("Feature: Ties", [
+      ["the first registered definition runs", ["Given a tied step"]],
+      ["a late pair is ordered the same way", ["Given a late tied step"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: { "features/ties.feature": { node: "root", origin: "root" } },
+    },
+    scenarios: [
+      { file: "features/ties.feature", title: "a late pair is ordered the same way", status: "passed" },
+      { file: "features/ties.feature", title: "the first registered definition runs", status: "passed" },
+    ],
+    trace: ["late:first", "tie:first"],
+  },
+};
+
+const profileFiles = {
+  "support/trace.ts": TRACE,
+  "autometa.config.ts": config(`{
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/default.steps.ts"] } },
+  environments: { alt: { roots: { steps: ["steps/alt.steps.ts"] } } },
+}`),
+  "steps/base-runner.ts": BASE_RUNNER,
+  "steps/default.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a profile step", () => trace("profile:default"));
+`,
+  "steps/alt.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a profile step", () => trace("profile:alt"));
+`,
+  "features/profile.feature": feature("Feature: Profile", [["the profile picks the step files", ["Given a profile step"]]]),
+} as const;
+
+const profileScenarios = [
+  { file: "features/profile.feature", title: "the profile picks the step files", status: "passed" },
+] as const;
+
+const profileDefault: ConformanceProject = {
+  name: "resolution/profile-default",
+  group: "resolution",
+  summary: "With no profile chosen the config's default roots load.",
+  files: profileFiles,
+  expect: {
+    model: {
+      features: { "features/profile.feature": { node: "root", origin: "root" } },
+      profile: "default",
+    },
+    scenarios: profileScenarios,
+    trace: ["profile:default"],
+  },
+};
+
+const profileEnvVar: ConformanceProject = {
+  name: "resolution/profile-env-var",
+  group: "resolution",
+  summary:
+    "AUTOMETA_ENVIRONMENT picks the profile in every process that resolves the config, so a runner started by the CLI with -e loads the profile's roots.",
+  files: profileFiles,
+  env: { AUTOMETA_ENVIRONMENT: "alt" },
+  expect: {
+    model: {
+      features: { "features/profile.feature": { node: "root", origin: "root" } },
+      profile: "alt",
+    },
+    scenarios: profileScenarios,
+    trace: ["profile:alt"],
+  },
+};
+
+const namedConfig: ConformanceProject = {
+  name: "resolution/named-config",
+  group: "resolution",
+  summary: "A config named autometa.<name>.config.ts is found without -c, and its folder is the project root.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.e2e.config.ts": config(`{
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+}`),
+    "steps/base-runner.ts": BASE_RUNNER,
+    "steps/named.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("the named config was found", () => trace("named:found"));
+`,
+    "features/named.feature": feature("Feature: Named config", [["a named config is discovered", ["Given the named config was found"]]]),
+  },
+  expect: {
+    model: { features: { "features/named.feature": { node: "root", origin: "root" } } },
+    scenarios: [{ file: "features/named.feature", title: "a named config is discovered", status: "passed" }],
+    trace: ["named:found"],
+  },
+};
+
+const supportRoot: ConformanceProject = {
+  name: "resolution/support-root",
+  group: "resolution",
+  summary:
+    "A step file under roots.support is loaded before the scenarios run. The CLI loads it; the Vitest adapter has never loaded support roots, so this is a known difference until the adapters agree.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"], support: ["support-steps"] },
+  },
+}`),
+    "steps/base-runner.ts": BASE_RUNNER,
+    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+import { trace } from "../support/trace";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a step from the steps root", () => trace("steps:root"));
+`,
+    "support-steps/extra.steps.ts": `import { Given } from "../steps/root.steps";
+import { trace } from "../support/trace";
+
+Given("a step from the support root", () => trace("support:extra"));
+`,
+    "features/support.feature": feature("Feature: Support root", [
+      ["a support root's steps are registered", ["Given a step from the steps root", "And a step from the support root"]],
+    ]),
+  },
+  expect: {
+    model: { features: { "features/support.feature": { node: "root", origin: "root" } } },
+    scenarios: [
+      { file: "features/support.feature", title: "a support root's steps are registered", status: "passed" },
+    ],
+    trace: ["steps:root", "support:extra"],
+  },
+  known: {
+    vitest: "the Vitest adapter loads roots.steps and events, never roots.support (project-model 1.3, item 4)",
+  },
+};
+
+/** Every fixture project, in the order the parity table lists them. */
+export const conformanceProjects: readonly ConformanceProject[] = [
+  namedConfig,
+  profileDefault,
+  profileEnvVar,
+  supportRoot,
+  scopedGroups,
+  globalGroups,
+  hoistedDirectory,
+  equalRankTie,
+];

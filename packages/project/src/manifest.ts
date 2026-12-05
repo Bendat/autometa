@@ -1,0 +1,90 @@
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+import { resolveProjectCacheDir } from "./cache-dir";
+import { AM1011, ProjectError } from "./diagnostics";
+import type { ProjectModel } from "./pure";
+
+/** The environment variable that names the manifest a runner should read; `autometa run` sets it. */
+export const MANIFEST_ENV_VAR = "AUTOMETA_MANIFEST";
+
+/** The schema a manifest must declare. */
+export const MANIFEST_SCHEMA = "autometa.project/v1";
+
+export interface WriteManifestOptions {
+  /** Where to write. Defaults to the project's cache folder (`resolveProjectCacheDir`). */
+  readonly cacheDir?: string | undefined;
+  /** Environment for the cache folder lookup. Defaults to `process.env`. */
+  readonly env?: NodeJS.ProcessEnv | undefined;
+}
+
+/** `<cache folder>/manifests/<rev>.json`: one file per model revision, so runs never overwrite each other's. */
+export const manifestPathFor = (model: ProjectModel, options: WriteManifestOptions = {}): string =>
+  join(options.cacheDir ?? resolveProjectCacheDir(model.root, options.env), "manifests", `${model.rev}.json`);
+
+/**
+ * Writes the model as the manifest workers read, and returns its absolute path. The file is named by
+ * the model's `rev`; writing the same model twice gives the same file. It is written to a temporary
+ * file and renamed, so a reader never sees half a manifest. The manifest holds no env values.
+ */
+export const writeManifest = (model: ProjectModel, options: WriteManifestOptions = {}): string => {
+  const path = resolve(manifestPathFor(model, options));
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.${Date.now().toString(36)}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(model, null, 2)}\n`, "utf8");
+  renameSync(temporary, path);
+  return path;
+};
+
+const cache = new Map<string, { readonly signature: string; readonly model: ProjectModel }>();
+
+const unreadable = (path: string, reason: string): ProjectError =>
+  new ProjectError([
+    {
+      code: AM1011,
+      severity: "error",
+      message:
+        `The manifest at "${path}" cannot be used: ${reason}. ` +
+        `It was named by ${MANIFEST_ENV_VAR}. Run the command through \`autometa run\` again, ` +
+        `or unset ${MANIFEST_ENV_VAR} so the runner resolves the project itself.`,
+      manifestPath: path,
+    },
+  ]);
+
+/**
+ * Reads a manifest. Throws AM1011 when the file cannot be read, is not JSON, or does not declare
+ * the `autometa.project/v1` schema. A manifest read twice from an unchanged file is parsed once.
+ */
+export const readManifest = (path: string): ProjectModel => {
+  const absolute = resolve(path);
+  let signature: string;
+  try {
+    const stats = statSync(absolute);
+    signature = `${stats.size}:${stats.mtimeMs}`;
+  } catch (error) {
+    throw unreadable(absolute, `the file cannot be read (${(error as NodeJS.ErrnoException).code ?? "unknown error"})`);
+  }
+  const cached = cache.get(absolute);
+  if (cached?.signature === signature) {
+    return cached.model;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(absolute, "utf8"));
+  } catch (error) {
+    throw unreadable(absolute, `it is not valid JSON (${(error as Error).message})`);
+  }
+  const schema = (parsed as { schema?: unknown } | null)?.schema;
+  if (schema !== MANIFEST_SCHEMA) {
+    throw unreadable(
+      absolute,
+      typeof schema === "string"
+        ? `it uses schema "${schema}", and this version of Autometa reads "${MANIFEST_SCHEMA}"`
+        : `it does not declare a schema, and this version of Autometa reads "${MANIFEST_SCHEMA}"`
+    );
+  }
+  const model = parsed as ProjectModel;
+  cache.set(absolute, { signature, model });
+  return model;
+};

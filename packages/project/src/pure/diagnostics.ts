@@ -10,6 +10,8 @@
  * - `AM1001`: no config found, or the config named with `-c` / `AUTOMETA_CONFIG` is missing.
  * - `AM1004`: a config key Autometa does not know.
  * - `AM1006`: a relative path now resolves against the config's folder, not the working folder.
+ * - `AM1010`: the manifest is stale: the step definitions a worker loaded differ from the manifest's.
+ * - `AM1011`: the manifest is unreadable, or names a schema version this package does not know.
  * - `AM1201`: unknown group in `-g`.
  * - `AM1202`: unknown module in `-m`.
  * - `AM1203`: ambiguous module suffix in `-m`.
@@ -23,6 +25,8 @@
 export const AM1001 = "AM1001";
 export const AM1004 = "AM1004";
 export const AM1006 = "AM1006";
+export const AM1010 = "AM1010";
+export const AM1011 = "AM1011";
 export const AM1201 = "AM1201";
 export const AM1202 = "AM1202";
 export const AM1203 = "AM1203";
@@ -34,6 +38,8 @@ export type ProjectDiagnosticCode =
   | typeof AM1001
   | typeof AM1004
   | typeof AM1006
+  | typeof AM1010
+  | typeof AM1011
   | typeof AM1201
   | typeof AM1202
   | typeof AM1203
@@ -56,6 +62,10 @@ export interface ProjectDiagnostic {
   readonly suggestion?: string;
   /** For AM2108 and AM1204: the feature file or path the finding is about, relative to the project root. */
   readonly uri?: string;
+  /** For AM1010 and AM1011: the manifest file the finding is about. */
+  readonly manifestPath?: string;
+  /** For AM1010: the project files whose step definitions differ from the manifest's. */
+  readonly files?: readonly string[];
   /** For model findings: the node the finding is about, for example `admin-api/contract-repair`. */
   readonly node?: string;
 }

@@ -4,7 +4,7 @@ sidebar_position: 8
 
 # Project model API (`@autometa/project`)
 
-`@autometa/project` finds the config and, through its `/pure` entry, decides which node each feature runs on, which steps it sees and what a selection leaves in. The CLI's standalone runtime uses it; editors, scripts and other tools can call the same functions.
+`@autometa/project` finds the config and, through its `/pure` entry, decides which node each feature runs on, which steps it sees and what a selection leaves in. It also loads a project (`loadProject`), writes and reads the manifest (`writeManifest`, `getProject`), and gives a test runner everything it needs to register one feature (`featureEntry`). The CLI's standalone runtime uses it; editors, scripts and other tools can call the same functions.
 
 ```bash
 pnpm add @autometa/project
@@ -12,8 +12,11 @@ pnpm add @autometa/project
 
 | Entry | Holds |
 | --- | --- |
-| `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, and everything in `/pure` |
+| `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, `loadProject`, `writeManifest`, `readManifest`, and everything in `/pure` |
 | `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
+| `@autometa/project/runtime` | what a runner adapter calls in a worker: `getProject`, `featureEntry`, `bind` |
+| `@autometa/project/rc` | the collector that reads step definitions out of the steps environments the RC runner builds |
+| `@autometa/project/testing` | the conformance kit: fixture projects and the checks every host must pass |
 
 ```ts
 import { resolveProject, explain, formatExplanation } from "@autometa/project/pure";
@@ -90,7 +93,7 @@ model.scoping;      // "scoped" | "global"
 model.nodes;        // root first, then each group followed by its modules; a parent always before its children
 model.features;     // every feature, placed and marked selected or not
 model.steps;        // by derived id, in registration order
-model.diagnostics;  // AM1201 to AM1205 and AM2108
+model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010 and AM1011 are thrown by the runtime, never stored)
 ```
 
 A node:
@@ -134,7 +137,7 @@ Under `stepScoping: "global"` (or with no groups declared), every node's `visibl
 
 ### What the model leaves out
 
-This release fills the parts the scoping code produces: nodes, features, scenarios, steps, selection and diagnostics. Parameter types, hooks, fixtures, env and the profile are not in the model yet.
+The model holds nodes, features, scenarios, steps, hooks, selection, the resolved config (`config.data`, JSON with no functions), the lists of files each root expands to (`files`), the profile and diagnostics. Parameter types are not in the model: the registry that holds them is opaque, so the model cannot list them. Fixtures and env are not in the model yet.
 
 ### Selection
 
@@ -336,3 +339,104 @@ for (const uri of featureFiles) {                       // paths relative to the
   console.log(uri, "->", nodeIdOf(placed.node), `(${placed.origin})`);
 }
 ```
+
+## Loading a project: `loadProject`
+
+`loadProject` does what the CLI does before it runs anything: finds the config, runs it under the profile, expands the roots, parses the features and, when you ask, imports the step files and reads what they registered. `resolveLoadedProject(loaded)` turns the result into a `ProjectModel`; `loaded` also holds the parsed features and the live step objects behind it.
+
+```ts
+import { loadProject, resolveLoadedProject } from "@autometa/project";
+
+// Static: config and file lists only. No step file is imported, no feature is parsed.
+const staticLoad = await loadProject({ cwd: process.cwd(), features: false });
+console.log(resolveLoadedProject(staticLoad).nodes.map((node) => node.id));
+
+// Full: imports events, support and step files, parses features, lists every step and hook.
+const full = await loadProject({ cwd: process.cwd(), definitions: true });
+const model = resolveLoadedProject(full);
+console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `cwd` | `process.cwd()` | where the config search starts |
+| `config` | | an explicit config file, as `-c` gives it |
+| `profile` | | the profile, as `-e` gives it. Else `AUTOMETA_ENVIRONMENT`, else the config's selector |
+| `definitions` | `false` | import the step files and list their steps and hooks |
+| `features` | `true` | parse the feature files |
+| `fingerprints` | `true` | hash the config, features and step files into `rev` |
+| `strict` | `false` | unknown config keys become errors ([AM1004](./error-codes.md#am1004)) |
+| `importFile` | `jiti` | how a step file is imported. Pass your own to use a runner's loader |
+
+## The manifest: `writeManifest` and `getProject`
+
+The manifest is the model, written as JSON, named by its `rev`. `autometa run` writes one and gives its path to the runner through `AUTOMETA_MANIFEST`, so every worker reads the same answer instead of working it out again.
+
+```ts
+import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+
+const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
+const path = writeManifest(resolveLoadedProject(loaded));
+console.log(path);
+// node_modules/.cache/autometa/manifests/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
+```
+
+`getProject()` is what a worker calls. One rule:
+
+1. `AUTOMETA_MANIFEST` names a manifest: read it. A missing file, bad JSON or another schema is [AM1011](./error-codes.md#am1011).
+2. Otherwise resolve the project in this process, with the same code, from the config alone, and remember the result until the config file changes.
+
+```ts
+import { getProject } from "@autometa/project/runtime";
+
+const project = await getProject();
+console.log(project.source);        // "manifest" or "in-process"
+console.log(project.root);          // the config's folder
+console.log(project.model.scoping); // "scoped"
+```
+
+A runner started directly (`pnpm exec vitest run`) and one started by `autometa run` therefore agree on a feature's node and the files it loads. See [Running without the CLI](../architecture/running-without-the-cli.md).
+
+## Registering a feature: `featureEntry`
+
+`featureEntry(uri, load, options)` is the whole step between a feature file and a host. It reads the project, places the feature on its node, imports the step files that node can see with the `load` function you give it, collects what they registered, checks it against the manifest, picks the steps environment and builds the plan.
+
+```ts
+import { featureEntry } from "@autometa/project/runtime";
+
+const entry = await featureEntry(
+  "src/features/admin-api/get-admin.feature",
+  (file) => import(file) // the host's own loader, so its transforms, caches and watch mode apply
+);
+
+console.log(entry.node);            // "admin-api"
+console.log(entry.nodeOrigin);      // "path"
+console.log(entry.files);           // absolute step files imported, in load order
+console.log(entry.visibleStepIds);  // the steps this feature can use, most specific first
+// entry.environment and entry.plan are what the host hands its executor.
+```
+
+Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Pass `roots: ["events", "steps"]` to skip the support roots, as the Vitest adapter always has.
+
+## Checking a manifest: `bind`
+
+`bind(model, liveSteps, options)` compares the steps a worker registered with the manifest. When the manifest lists steps (it was written with `definitions: true`), and a file the worker imported registers different ones, `bind` throws [AM1010](./error-codes.md#am1010) naming those files. A manifest written without definitions lists no steps, so `bind` has nothing to compare and accepts everything: workers then compute visibility from the live definitions with `visibleSteps`.
+
+## Conformance kit
+
+`@autometa/project/testing` holds in-memory fixture projects and the checks that every host (CLI standalone, Vitest, Jest, Playwright) must pass on them. Each host runs the same projects, with and without a manifest, and reports what it registered; `checkRun` compares that with the expected model and `renderParityTable` prints the result.
+
+```ts
+import { conformanceProjects, materializeProject, judgeRun, renderParityTable } from "@autometa/project/testing";
+
+const cells = [];
+for (const project of conformanceProjects) {
+  // Write the project below a node_modules that holds @autometa/runner, then drive your host over it.
+  const dir = materializeProject(project, `.conformance/${project.name}`);
+  const run = await myHost(dir, project.env); // returns { scenarios: [{ file, title, status }], trace: ["label", ...] }
+  cells.push(judgeRun(project, "vitest", "manifest", run));
+}
+console.log(renderParityTable(cells));
+```
+
+A host is known to disagree with a project when the project's `known` lists it with a reason; the cell then reads `known` and does not fail CI. A known case that starts passing fails, so the entry is removed in the change that fixes it.

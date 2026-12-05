@@ -362,7 +362,7 @@ const flattenModuleDeclarations = (
     }
   };
 
-  const cleanedPrefix = normalizeSlashes(prefix.trim()).replace(/\/+$/u, "");
+  const cleanedPrefix = trimTrailingSlashes(normalizeSlashes(prefix.trim()));
   walk(declarations, cleanedPrefix);
 
   return Array.from(new Set(flattened));
@@ -378,7 +378,7 @@ const collectModuleEntries = (modulesConfig: ModulesConfig): ModuleEntry[] => {
       continue;
     }
 
-    const root = normalizeSlashes(group.root.trim()).replace(/\/+$/u, "");
+    const root = trimTrailingSlashes(normalizeSlashes(group.root.trim()));
     if (!root) {
       continue;
     }
@@ -553,7 +553,7 @@ const parseModuleSelector = (
 };
 
 const joinModuleEntry = (moduleDir: string, entry: string): string | undefined => {
-  const moduleTrimmed = normalizeSlashes(moduleDir.trim()).replace(/\/+$/u, "");
+  const moduleTrimmed = trimTrailingSlashes(normalizeSlashes(moduleDir.trim()));
   if (!moduleTrimmed) {
     return undefined;
   }
@@ -579,6 +579,15 @@ const joinModuleEntry = (moduleDir: string, entry: string): string | undefined =
 };
 
 const normalizeSlashes = (value: string): string => value.replace(/\\/gu, "/");
+
+/** Drops trailing slashes with a loop: a `/\/+$/` regex backtracks quadratically on long runs of slashes. */
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+};
 
 type LoggingConfigValue = NonNullable<LoggingConfig>;
 type ReportingConfigValue = NonNullable<ReporterConfig>;

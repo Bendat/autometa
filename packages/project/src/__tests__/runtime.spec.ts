@@ -1,0 +1,306 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, relative, resolve } from "node:path";
+
+import jiti from "jiti";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { AM1010, AM1011, ProjectError } from "../diagnostics";
+import { loadProject, resolveLoadedProject } from "../load";
+import { readManifest, writeManifest } from "../manifest";
+import type { ProjectModel } from "../pure";
+import { bind, featureEntry, getProject } from "../runtime";
+import { conformanceProjects, materializeProject } from "../testing";
+
+import { linkWorkspacePackages } from "./workspace-links";
+
+const scratch = resolve(__dirname, "..", "..", ".conformance");
+let base: string;
+
+beforeAll(() => {
+  mkdirSync(scratch, { recursive: true });
+  linkWorkspacePackages(scratch);
+  base = mkdtempSync(join(scratch, "runtime-"));
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+const project = (name: string) => {
+  const found = conformanceProjects.find((candidate) => candidate.name === name);
+  if (!found) {
+    throw new Error(`no kit project ${name}`);
+  }
+  return found;
+};
+
+const nodeRequireCache = createRequire(__filename).cache;
+
+/**
+ * A module loader that starts from nothing: it forgets what an earlier call imported from this
+ * project, so each feature entry registers its steps in an empty process, as a worker does.
+ */
+const loaderFor = (dir: string) => {
+  for (const key of Object.keys(nodeRequireCache)) {
+    if (key.startsWith(dir)) {
+      delete nodeRequireCache[key];
+    }
+  }
+  const loader = jiti(dir, { interopDefault: true, cache: false });
+  return (file: string): unknown => loader(file);
+};
+
+const materialize = (name: string): string => materializeProject(project(name), join(base, ...name.split("/")));
+
+const expressionsOf = (entry: { visibleSteps: readonly { expression: string | RegExp }[] }): string[] =>
+  entry.visibleSteps.map((step) => String(step.expression));
+
+const writeFor = async (dir: string, extra: { definitions: boolean }): Promise<{ path: string; model: ProjectModel }> => {
+  const loader = loaderFor(dir);
+  const loaded = await loadProject({ cwd: dir, definitions: extra.definitions, importFile: (file) => loader(file) });
+  const model = resolveLoadedProject(loaded);
+  return { model, path: writeManifest(model, { cacheDir: join(dir, ".cache") }) };
+};
+
+describe("featureEntry", () => {
+  it("imports only the files the feature's node can see under stepScoping scoped", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+
+    expect(entry.node).toBe("shop/cart");
+    expect(entry.nodeOrigin).toBe("path");
+    expect(entry.project.source).toBe("in-process");
+    expect(entry.files.map((file) => relative(dir, file).split("\\").join("/"))).toEqual([
+      "groups/shop/autometa.steps.ts",
+      "groups/shop/cart/steps/cart.steps.ts",
+      "steps/root.steps.ts",
+    ]);
+    expect(expressionsOf(entry)).toEqual([
+      "the cart has an item",
+      "a shopper arrives",
+      "a user is signed in",
+      "the service is up",
+      "a user is signed in",
+    ]);
+    expect(entry.visibleStepIds).toHaveLength(5);
+    // The feature's scopes see exactly the visible steps.
+    expect(entry.plan.root.children.at(-1)?.steps).toEqual([...entry.visibleSteps]);
+    expect([...entry.plan.stepsById.values()]).toEqual(expect.arrayContaining([...entry.visibleSteps]));
+    expect(entry.plan.stepsById.size).toBe(entry.visibleSteps.length);
+  });
+
+  it("imports every step file under stepScoping global and still runs in the feature's group environment", async () => {
+    const dir = materialize("scope/global-groups");
+    const entry = await featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: {} });
+
+    expect(entry.files).toHaveLength(5);
+    // The shop environment's own steps first, then the root steps it inherits.
+    expect(expressionsOf(entry)).toEqual([
+      "a shopper arrives",
+      "a user is signed in",
+      "the cart has an item",
+      "the service is up",
+      "a user is signed in",
+    ]);
+  });
+
+  it("places a root feature in a module by its @scope tag", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const entry = await featureEntry("features/hoisted.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(entry.node).toBe("api/billing");
+    expect(entry.nodeOrigin).toBe("scope-tag");
+  });
+
+  it("accepts an absolute feature path and uses the text it is given", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const entry = await featureEntry(join(dir, "features", "smoke.feature"), loaderFor(dir), {
+      cwd: dir,
+      env: {},
+      source: "Feature: Given text\n  Scenario: S\n    Given the service is up\n",
+    });
+    expect(entry.uri).toBe("features/smoke.feature");
+    expect(entry.feature.name).toBe("Given text");
+    expect(entry.feature.uri).toBe("features/smoke.feature");
+  });
+
+  it("can skip the support roots, as the Vitest adapter does", async () => {
+    const dir = materialize("resolution/support-root");
+    const withSupport = await featureEntry("features/support.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(expressionsOf(withSupport)).toEqual(["a step from the steps root", "a step from the support root"]);
+
+    const without = await featureEntry("features/support.feature", loaderFor(dir), {
+      cwd: dir,
+      env: {},
+      roots: ["events", "steps"],
+    });
+    expect(expressionsOf(without)).toEqual(["a step from the steps root"]);
+  });
+
+  it("stops with the placement error for a directory that names an undeclared group", async () => {
+    const dir = materialize("scope/hoisted-directory");
+    await expect(
+      featureEntry("features/ghost/ghost.feature", loaderFor(dir), { cwd: dir, env: {} })
+    ).rejects.toMatchObject({ code: "AM2108" });
+  });
+
+  it("stops with AM2108 when a @scope tag names a group that is not declared", async () => {
+    const dir = materialize("scope/scoped-groups");
+    await expect(
+      featureEntry("features/smoke.feature", loaderFor(dir), {
+        cwd: dir,
+        env: {},
+        source: "@scope(missing)\nFeature: F\n  Scenario: S\n    Given the service is up\n",
+      })
+    ).rejects.toMatchObject({ code: "AM2108", diagnostics: [expect.objectContaining({ node: "missing" })] });
+  });
+});
+
+describe("the manifest", () => {
+  it("gives the same placement and the same visible steps as resolving in-process", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const { path } = await writeFor(dir, { definitions: false });
+    const withManifest = await featureEntry("groups/api/billing/invoice.feature", loaderFor(dir), {
+      cwd: dir,
+      env: { AUTOMETA_MANIFEST: path },
+    });
+    const without = await featureEntry("groups/api/billing/invoice.feature", loaderFor(dir), { cwd: dir, env: {} });
+
+    expect(withManifest.project.source).toBe("manifest");
+    expect(withManifest.project.manifestPath).toBe(path);
+    expect(without.project.source).toBe("in-process");
+    expect(withManifest.node).toBe(without.node);
+    expect(withManifest.visibleStepIds).toEqual(without.visibleStepIds);
+    expect(withManifest.files).toEqual(without.files);
+    expect(withManifest.config).toEqual(without.config);
+  });
+
+  it("checks a manifest written with definitions against what the worker registered", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const { path, model } = await writeFor(dir, { definitions: true });
+    expect(model.definitions).toBe(true);
+
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), {
+      cwd: dir,
+      env: { AUTOMETA_MANIFEST: path },
+    });
+    // The ids a worker derives are the ones the model holds.
+    for (const id of entry.visibleStepIds) {
+      expect(model.steps[id]).toBeDefined();
+    }
+    expect(entry.visibleStepIds).toEqual(model.nodes.find((node) => node.id === "shop/cart")?.visible.steps);
+  });
+
+  it("reports AM1010 naming the file when a step file changed after the manifest was written", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const { path } = await writeFor(dir, { definitions: true });
+
+    const file = join(dir, "groups", "shop", "cart", "steps", "cart.steps.ts");
+    writeFileSync(file, readFileSync(file, "utf8").replace("the cart has an item", "the cart holds an item"), "utf8");
+
+    const attempt = featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), {
+      cwd: dir,
+      env: { AUTOMETA_MANIFEST: path },
+    });
+    await expect(attempt).rejects.toBeInstanceOf(ProjectError);
+    await expect(attempt).rejects.toMatchObject({
+      code: AM1010,
+      exitCode: 3,
+      diagnostics: [expect.objectContaining({ files: ["groups/shop/cart/steps/cart.steps.ts"], manifestPath: path })],
+    });
+    await expect(attempt).rejects.toThrow(/autometa run/u);
+  });
+
+  it("does not compare files the worker did not import", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const { path } = await writeFor(dir, { definitions: true });
+    // The api group's file changes, but a shop feature never imports it.
+    const file = join(dir, "groups", "api", "billing", "steps", "billing.steps.ts");
+    writeFileSync(file, readFileSync(file, "utf8").replace("an invoice is due", "an invoice is overdue"), "utf8");
+
+    await expect(
+      featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } })
+    ).resolves.toMatchObject({ node: "shop" });
+  });
+
+  it("reports AM1011 for a file that is missing, is not JSON, or names another schema", async () => {
+    const dir = materialize("resolution/named-config");
+    const missing = join(dir, "nope.json");
+    await expect(getProject({ cwd: dir, env: { AUTOMETA_MANIFEST: missing } })).rejects.toMatchObject({
+      code: AM1011,
+      exitCode: 3,
+    });
+
+    const garbage = join(dir, "garbage.json");
+    writeFileSync(garbage, "{ not json", "utf8");
+    await expect(getProject({ cwd: dir, env: { AUTOMETA_MANIFEST: garbage } })).rejects.toThrow(/not valid JSON/u);
+
+    const other = join(dir, "other.json");
+    writeFileSync(other, JSON.stringify({ schema: "autometa.project/v9" }), "utf8");
+    await expect(getProject({ cwd: dir, env: { AUTOMETA_MANIFEST: other } })).rejects.toThrow(
+      /uses schema "autometa\.project\/v9"/u
+    );
+    expect(() => readManifest(other)).toThrow(ProjectError);
+  });
+
+  it("writes one file per revision, named by rev, and reads it back unchanged", async () => {
+    const dir = materialize("resolution/named-config");
+    const { path, model } = await writeFor(dir, { definitions: false });
+    expect(path.endsWith(`${model.rev}.json`)).toBe(true);
+    expect(readManifest(path)).toEqual(model);
+    expect(writeManifest(model, { cacheDir: join(dir, ".cache") })).toBe(path);
+  });
+});
+
+describe("getProject", () => {
+  it("resolves in-process under AUTOMETA_ENVIRONMENT and keeps the result until the config changes", async () => {
+    const dir = materialize("resolution/profile-env-var");
+    const first = await getProject({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } });
+    expect(first.source).toBe("in-process");
+    expect(first.model.profile).toEqual({ name: "alt", source: "env-var", available: ["default", "alt"] });
+    expect(first.model.files?.steps).toEqual(["steps/alt.steps.ts"]);
+    expect(await getProject({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).toBe(first);
+
+    const other = await getProject({ cwd: dir, env: {} });
+    expect(other.model.profile?.name).toBe("default");
+    expect(other.model.files?.steps).toEqual(["steps/default.steps.ts"]);
+  });
+
+  it("names a named config's folder as the project root", async () => {
+    const dir = materialize("resolution/named-config");
+    const handle = await getProject({ cwd: join(dir, "features"), env: {} });
+    expect(handle.root).toBe(dir);
+  });
+});
+
+describe("bind", () => {
+  const model = { definitions: false, steps: {}, nodes: [] } as unknown as ProjectModel;
+
+  it("builds the lookup without comparing when the model has no definitions", () => {
+    const bound = bind(model, [{ id: "a", node: "root", definition: 1 }]);
+    expect(bound.get("a")).toBe(1);
+    expect(bound.get("b")).toBeUndefined();
+    expect(bound.ids).toEqual(["a"]);
+  });
+
+  it("names the files of definitions that are missing and extra", () => {
+    const withDefinitions = {
+      definitions: true,
+      steps: {
+        gone: { id: "gone", source: { file: "steps/a.ts" } },
+        kept: { id: "kept", source: { file: "steps/a.ts" } },
+        elsewhere: { id: "elsewhere", source: { file: "steps/b.ts" } },
+      },
+    } as unknown as ProjectModel;
+    expect(() =>
+      bind(
+        withDefinitions,
+        [
+          { id: "kept", node: "root", file: "steps/a.ts", definition: 0 },
+          { id: "new", node: "root", file: "steps/c.ts", definition: 0 },
+        ],
+        { loadedFiles: new Set(["steps/a.ts", "steps/c.ts"]) }
+      )
+    ).toThrowError(/steps\/a\.ts, steps\/c\.ts/u);
+  });
+});
