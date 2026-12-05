@@ -61,6 +61,7 @@
   },
   "devDependencies": {
     "@autometa/events": "workspace:*",
+    "@autometa/openapi": "workspace:*",
     "@types/babel__code-frame": "^7.0.8",
     "@types/node": "^18.11.18",
     "@types/source-map-support": "^0.5.10",
@@ -77,5 +78,13 @@
     "tsup-config": "workspace:*",
     "typescript": "^4.9.5",
     "vitest": "1.4.0"
+  },
+  "peerDependencies": {
+    "@autometa/openapi": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@autometa/openapi": {
+      "optional": true
+    }
   }
 }

@@ -985,6 +985,9 @@ importers:
       '@autometa/events':
         specifier: workspace:*
         version: link:../events
+      '@autometa/openapi':
+        specifier: workspace:*
+        version: link:../openapi
       '@types/babel__code-frame':
         specifier: ^7.0.8
         version: 7.27.0
