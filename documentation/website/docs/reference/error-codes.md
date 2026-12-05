@@ -606,7 +606,7 @@ pnpm exec autometa run     # a step file throws at import time
 echo $?   # 3
 ```
 
-**Fix.** Fix the error the stack shows. If it is "Cannot find module" for something the runner resolves (a Vite alias, a path mapped only by the runner), import it by a relative path or a package name Node resolves: step files are imported by Autometa with jiti, not through the runner, so the AM1109 detail says so. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
+**Fix.** Fix the error the stack shows. A module name only the runner can map (a Vite alias, tsconfig `paths`, a Jest `moduleNameMapper` entry) is [AM1110](#am1110), a warning, not AM1109. A relative import of a file that does not exist stays AM1109; the detail says that Autometa imports step files with jiti, not through the runner. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
 
 ### `AM1110` {#am1110}
 
