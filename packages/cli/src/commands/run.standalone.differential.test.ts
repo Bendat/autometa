@@ -520,7 +520,7 @@ describe("standalone: other run options", () => {
   // the summary counts are compared.
   const report = (output: string): string[] =>
     output
-      .replace(/[^\s(]*\/dry-(?:legacy|new)\//gu, "<project>/")
+      .replace(/[^\s(]*[\\/]dry-(?:legacy|new)[\\/]/gu, "<project>/")
       .split("\n")
       .map((line) => stripVTControlCharacters(line).trim())
       .filter((line) => /^(Feature:|[✓✗◌-] )/u.test(line) || line.startsWith("Environment:"))
