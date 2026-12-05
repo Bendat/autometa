@@ -752,8 +752,11 @@ export class HTTP {
     }
     const retryPolicy = meta.retry;
     const maxRetries = retryPolicy?.attempts ?? 0;
+    // One key for the whole call, so a plugin can tell the attempts of one call from two calls.
+    const exchangeKey = {};
 
     for (let retriesUsed = 0; ; ) {
+      const exchange = { key: exchangeKey, attempt: retriesUsed + 1 };
       const attemptBuilder = baseBuilder.clone();
       await attemptBuilder.resolveDynamicHeaders();
       const request = attemptBuilder.build();
@@ -805,6 +808,7 @@ export class HTTP {
       const requestContext: HTTPRequestContext = {
         request,
         options: attemptOptions,
+        exchange,
       };
 
       let response: HTTPResponse<unknown> | undefined;
@@ -845,6 +849,7 @@ export class HTTP {
           request,
           response: validated,
           options: attemptOptions,
+          exchange,
         });
 
         return validated;
@@ -867,6 +872,7 @@ export class HTTP {
             request,
             options: attemptOptions,
             error: normalized,
+            exchange,
           });
           throw normalized;
         }
