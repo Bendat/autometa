@@ -233,6 +233,46 @@ describe("a feature scope with recorded bindings", () => {
     });
   });
 
+  describe("rows the selection excludes", () => {
+    it("does not stop the file for a row the plan skipped, and fails that row if it does run", async () => {
+      const { adapter, featureScope, idOf, narrow } = setup();
+      const feature = featureOf([step("When", "the customer removes a coffee", 4)]);
+
+      const [execution] = buildTestPlan({
+        feature,
+        adapter,
+        featureScope: withBindings(featureScope, {
+          source: "/cache/manifests/abc/def.json",
+          lines: { 4: { rows: { "the customer adds a coffee": idOf("adds a coffee") }, skipped: ["the customer removes a coffee"] } },
+        }),
+      }).listExecutables();
+
+      const [unbound] = execution?.steps ?? [];
+      expect(unbound?.id).toContain("unbound-step");
+      const failure = await Promise.resolve()
+        .then(() => unbound?.handler({} as never, {} as never))
+        .catch((error: unknown) => error as RecordedBindingError);
+      expect((failure as RecordedBindingError).code).toBe("AM1018");
+      expect((failure as Error).message).toMatch(/does not run this example row/u);
+      expect(narrow).not.toHaveBeenCalled();
+    });
+
+    it("is still AM1010 for a row the plan neither bound nor skipped, which is a feature edited since", () => {
+      const { adapter, featureScope, idOf } = setup();
+      const feature = featureOf([step("When", "the customer removes a coffee", 4)]);
+
+      expect(() =>
+        buildTestPlan({
+          feature,
+          adapter,
+          featureScope: withBindings(featureScope, {
+            lines: { 4: { rows: { "the customer adds a coffee": idOf("adds a coffee") }, skipped: ["the customer adds a tea"] } },
+          }),
+        })
+      ).toThrow(/AM1010/u);
+    });
+  });
+
   it("runs each example row's own definition for an outline step", () => {
     const scopes = createScopes<World>();
     scopes.feature("Cart", () => {

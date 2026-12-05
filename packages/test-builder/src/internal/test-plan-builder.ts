@@ -610,6 +610,21 @@ export class TestPlanBuilder<World> {
         );
       }
       const id = entry === undefined ? undefined : "rows" in entry ? entry.rows[step.text] : entry.step;
+      if (id === undefined && entry !== undefined && "rows" in entry && entry.skipped?.includes(step.text)) {
+        // A row of an Examples block the selection excludes: the plan bound nothing for it because it does not
+        // run. If it does run (the worker's selection is not the manifest's), it fails loudly rather than
+        // being matched, or reported undefined.
+        return this.createRecordedFailure(
+          summary,
+          step,
+          index,
+          new RecordedBindingError(
+            "AM1018",
+            `${manifest} records no binding for ${where(step)}, because the manifest was written for a selection that does not run this example row. The selection of this run differs from it: ${rerun.toLowerCase()}`,
+            details(step)
+          )
+        );
+      }
       if (id === undefined) {
         throw new RecordedBindingError(
           "AM1010",
