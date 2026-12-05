@@ -201,10 +201,24 @@ describe("selectEnvironment", () => {
   const live = (...environments: RcEnvironment[]) =>
     collectDefinitions(environments.map((env) => ({ stepsEnvironment: env })), { root: ROOT, index });
 
-  it("returns nothing when there is no environment, and the only one whatever the node", () => {
+  it("returns nothing when there is no environment", () => {
     expect(selectEnvironment(live(), { kind: "root" })).toBeUndefined();
+  });
+
+  it("lets the node decide when only one environment was exported (scoped loading)", () => {
+    expect(selectEnvironment(live(rootEnv), { kind: "root" })).toBe(rootEnv);
     expect(selectEnvironment(live(apiEnv), { kind: "root" })).toBe(apiEnv);
-    expect(selectEnvironment(live(rootEnv), { kind: "group", group: "api" })).toBe(rootEnv);
+    expect(selectEnvironment(live(apiEnv), { kind: "group", group: "api" })).toBe(apiEnv);
+    expect(selectEnvironment(live(apiEnv), { kind: "module", group: "api", modulePath: ["billing"] })).toBe(apiEnv);
+    expect(selectEnvironment(live(rootEnv), { kind: "group", group: "api" })).toBeUndefined();
+    expect(selectEnvironment(live(apiEnv), { kind: "group", group: "shop" })).toBeUndefined();
+  });
+
+  it("uses the only environment for every node when loading is not scoped", () => {
+    const unscoped = createScopeIndex({ root: ROOT, roots: { features: ["features"] }, modules: { groups: { api: { root: "groups/api" } } } });
+    const only = collectDefinitions([{ stepsEnvironment: rootEnv }], { root: ROOT, index: unscoped });
+    expect(unscoped.scoped).toBe(false);
+    expect(selectEnvironment(only, { kind: "group", group: "api" })).toBe(rootEnv);
   });
 
   it("picks the root environment for a root feature, falling back to the first", () => {
