@@ -95,7 +95,7 @@ export class PreflightError extends AutomationError {
 }
 
 /** Whether node `step` is visible from `feature`: the scope rules, on node ids (project-model 3.6). */
-const feeds = (step: string, feature: string, model: ProjectModel): boolean =>
+export const feeds = (step: string, feature: string, model: ProjectModel): boolean =>
   model.scoping === "global" || step === "root" || step === feature || feature.startsWith(`${step}/`);
 
 /**
