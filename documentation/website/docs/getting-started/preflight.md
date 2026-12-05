@@ -252,10 +252,11 @@ Given("the payment gateway accepts cards", () => {
 The preflight loads your files with its own loader, which reads none of your runner's configuration. A step file that imports through a Vite alias, a tsconfig `paths` entry or a Jest `moduleNameMapper`, that imports `vitest` itself, or that uses a global such as `jest` or `vi`, may load in your runner and not in the preflight. That is not a fault in your project, so the preflight does not stop the run for it. It reports the file as [AM1110](../reference/error-codes.md#am1110), a warning, and lists what it could not check.
 
 ```ts title="inventory/vitest.config.ts"
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
 });
 ```
 
