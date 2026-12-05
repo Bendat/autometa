@@ -38,13 +38,14 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
 | `AM4xxx` | HTTP |
+| `AM44xx` | OpenAPI specs: loading, validation and code generation |
 | `AM5xxx` | Assertions and test quality |
 | `AM6xxx` | Lint |
 | `AM7xxx` | Test integrity under agents |
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, so the deprecated-tag proposal is `AM2402`. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, so the deprecated-tag proposal is `AM2402`. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -106,6 +107,16 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | not assigned | planned |
+| [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
+| [`AM4402`](#am4402) | error | `@autometa/openapi` | emitted |
+| [`AM4403`](#am4403) | error | `@autometa/openapi` | emitted |
+| [`AM4404`](#am4404) | error, warning | `@autometa/openapi` | emitted |
+| [`AM4405`](#am4405) | error, warning | `@autometa/openapi` | emitted |
+| [`AM4406`](#am4406) | error, warning | `@autometa/openapi` | emitted |
+| [`AM4407`](#am4407) | error, warning | `@autometa/openapi` | emitted |
+| [`AM4408`](#am4408) | warning | `@autometa/openapi` | emitted |
+| [`AM4409`](#am4409) | error, warning | `@autometa/openapi` | emitted |
+| [`AM4414`](#am4414) | error | `@autometa/openapi` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 
 ## Descriptive codes
@@ -938,6 +949,230 @@ table.cell(5, 0);   // the table has 4 rows (0 to 3)
 ```
 
 **Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`.
+
+## AM44xx: OpenAPI specs
+
+`@autometa/openapi` reads a spec, checks it and reports every problem it finds in one pass, each with the file, line and column it is on. All of these are plan-time errors: the spec is loaded before any scenario runs, and an error exits with code `2`. A warning does not change the exit code. With `validate: "warn"` (see [Loading a spec](./openapi.md#loading-a-spec)) the findings of `AM4404` to `AM4409` are reported as warnings and the spec still loads.
+
+### `AM4401` {#am4401}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The spec file cannot be read: it does not exist, or the process may not read it. A file the spec refers to with a relative `$ref` is read the same way.
+
+**Emitted by.** `@autometa/openapi` (`readSource` in `packages/openapi/src/load/source.ts`), through `loadSpec`.
+
+**Message.**
+
+```text
+AM4401 specs/cafe.yaml Cannot read the OpenAPI spec (ENOENT).
+```
+
+**Triggered by.**
+
+```ts
+loadSpec("specs/cafe.yaml"); // the file is not there
+```
+
+**Fix.** Check the path. A relative path is read from the folder you pass as `cwd`, which is the folder you run from by default.
+
+### `AM4402` {#am4402}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The file is not valid YAML or JSON. The finding names the line and column where the reader gave up.
+
+**Emitted by.** `@autometa/openapi` (`readSource` in `packages/openapi/src/load/source.ts`).
+
+**Message.**
+
+```text
+AM4402 specs/cafe.yaml:3:1 Not valid YAML or JSON: Flow sequence in block collection must be sufficiently indented and end with a ].
+```
+
+**Triggered by.**
+
+```yaml
+openapi: 3.0.3
+info: [unclosed
+paths: {}
+```
+
+**Fix.** Fix the syntax at the line named. The line is where the reader noticed the problem, which can be a line after the mistake.
+
+### `AM4403` {#am4403}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The document has no `openapi` field, or its version is not one Autometa reads. It reads OpenAPI 3.0.x and 3.1.x. Swagger 2.0 and OpenAPI 3.2 are planned and not read yet.
+
+**Emitted by.** `@autometa/openapi` (`familyOf` in `packages/openapi/src/load/validate.ts`).
+
+**Message.**
+
+```text
+AM4403 specs/old.yaml:1:1 This is a Swagger 2.0 document. Autometa reads OpenAPI 3.0 and 3.1 for now; convert it with a tool such as swagger2openapi first.
+AM4403 specs/new.yaml:1:1 OpenAPI version "3.2.0" is not supported. Autometa reads 3.0.x and 3.1.x for now (3.2 and Swagger 2.0 are planned).
+```
+
+**Triggered by.**
+
+```yaml
+swagger: '2.0'
+info: { title: Old cafe API, version: '1' }
+paths: {}
+```
+
+**Fix.** Convert a Swagger 2.0 document to OpenAPI 3.0 or 3.1 with a converter, or wait for the version to be read.
+
+### `AM4404` {#am4404}
+
+**Status:** emitted. **Severity:** error, or warning with `validate: "warn"`. **Exit code:** 2 for an error.
+
+**Meaning.** The spec breaks a rule of the OpenAPI schema for its version: a required field is missing, a value has the wrong type or is not one of the allowed values, or an object has a field the schema does not allow. The check uses the JSON Schema the OpenAPI Initiative publishes, so it finds what any validator finds. One finding is reported for each problem, not one per alternative the schema tried.
+
+**Emitted by.** `@autometa/openapi` (`checkAgainstSchema` in `packages/openapi/src/load/validate.ts`).
+
+**Message.**
+
+```text
+AM4404 specs/cafe.yaml:2:1 info is missing the required property "version"
+AM4404 specs/cafe.yaml:10:11 paths["/orders/{orderId}"].get.parameters[0].in must be one of: path, query, header, cookie
+```
+
+**Triggered by.**
+
+```yaml
+openapi: 3.0.3
+info:
+  title: Cafe ordering API
+paths: {}
+```
+
+**Fix.** Fix what the message names. The path in the message reads as a path into the document (`paths["/orders"].get.parameters[0]`), and the line points at it. For a spec your team does not own, `validate: "warn"` loads it anyway and keeps the findings as warnings.
+
+### `AM4405` {#am4405}
+
+**Status:** emitted. **Severity:** error, or warning with `validate: "warn"`. **Exit code:** 2 for an error.
+
+**Meaning.** A `$ref` points at something that is not there: a name missing from `components`, or a file with nothing at the fragment. The line is the `$ref`.
+
+**Emitted by.** `@autometa/openapi` (`bundle` in `packages/openapi/src/load/bundle.ts`).
+
+**Message.**
+
+```text
+AM4405 specs/cafe.yaml:14:17 Cannot resolve "$ref: #/components/schemas/Order": nothing is there.
+```
+
+**Triggered by.**
+
+```yaml
+schema:
+  $ref: '#/components/schemas/Order'   # components.schemas has no Order
+```
+
+**Fix.** Add the missing definition, or correct the name. Names are case-sensitive.
+
+### `AM4406` {#am4406}
+
+**Status:** emitted. **Severity:** error, or warning with `validate: "warn"`. **Exit code:** 2 for an error.
+
+**Meaning.** A `$ref` names a remote file (`https://...`). Autometa reads local files only: a run's result should not depend on the network or on a moving target, and following remote references from an untrusted spec is a risk of its own.
+
+**Emitted by.** `@autometa/openapi` (`bundle` in `packages/openapi/src/load/bundle.ts`).
+
+**Message.**
+
+```text
+AM4406 specs/cafe.yaml:29:17 Cannot follow the remote reference "https://example.com/schemas/order.json": Autometa reads local files only. Save the file next to the spec and reference it by a relative path.
+```
+
+**Triggered by.**
+
+```yaml
+schema:
+  $ref: https://example.com/schemas/order.json
+```
+
+**Fix.** Save the file next to the spec and reference it by a relative path.
+
+### `AM4407` {#am4407}
+
+**Status:** emitted. **Severity:** error, or warning with `validate: "warn"`. **Exit code:** 2 for an error.
+
+**Meaning.** Two operations have the same `operationId`. OpenAPI requires ids to be unique, and Autometa names generated code and looks operations up by id. The line is the second use.
+
+**Emitted by.** `@autometa/openapi` (`buildModel` in `packages/openapi/src/model.ts`).
+
+**Message.**
+
+```text
+AM4407 specs/cafe.yaml:22:7 operationId "getOrder" is used by GET /orders/{orderId} and by GET /orders; ids must be unique.
+```
+
+**Triggered by.** Two operations with `operationId: getOrder`. A path item that several paths refer to with `$ref` repeats its ids as well.
+
+**Fix.** Rename one of them.
+
+### `AM4408` {#am4408}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0.
+
+**Meaning.** An operation has no `operationId`, so Autometa derived one from its method and path: `get /orders/{orderId}` is `getOrdersByOrderId`. The name works, but it changes when the path does. The warnings are in `spec.diagnostics` and are listed with a spec's other findings.
+
+**Emitted by.** `@autometa/openapi` (`buildModel` in `packages/openapi/src/model.ts`).
+
+**Message.**
+
+```text
+AM4408 specs/cafe.yaml:115:5 GET /customers/{customerId}/orders has no operationId; using "getCustomersByCustomerIdOrders". Add an operationId to keep the name stable.
+```
+
+**Triggered by.** An operation with no `operationId`.
+
+**Fix.** Add an `operationId` to the operation.
+
+### `AM4409` {#am4409}
+
+**Status:** emitted. **Severity:** error, or warning with `validate: "warn"`. **Exit code:** 2 for an error.
+
+**Meaning.** A path template and its path parameters disagree: the path has a `{name}` segment with no path parameter of that name, or an operation declares a path parameter that is not in the path. Path parameters from the path item and from the operation are read together.
+
+**Emitted by.** `@autometa/openapi` (`buildModel` in `packages/openapi/src/model.ts`).
+
+**Message.**
+
+```text
+AM4409 specs/cafe.yaml:6:5 GET /orders/{orderId} has a {orderId} segment but no path parameter named "orderId".
+AM4409 specs/cafe.yaml:6:5 GET /orders declares the path parameter "orderId", which is not in the path.
+```
+
+**Triggered by.** `/orders/{orderId}` with no `in: path` parameter named `orderId`.
+
+**Fix.** Declare the parameter (`in: path`, `required: true`), or remove it, so the template and the parameters agree.
+
+### `AM4414` {#am4414}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (a `SpecError`).
+
+**Meaning.** `spec.operation(id)` was called with an `operationId` the spec does not have. The message lists the nearest ids.
+
+**Emitted by.** `@autometa/openapi` (`SpecHandle.operation` in `packages/openapi/src/spec.ts`).
+
+**Message.**
+
+```text
+AM4414 No operation "getOrders" in cafe. Did you mean getOrder?
+```
+
+**Triggered by.**
+
+```ts
+loadSpec("specs/cafe.yaml").operation("getOrders");
+```
+
+**Fix.** Use an id the spec has; `spec.ids` lists them.
 
 ## AM5xxx: assertions and test quality
 

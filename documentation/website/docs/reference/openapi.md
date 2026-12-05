@@ -1,0 +1,154 @@
+---
+sidebar_position: 11
+---
+
+# OpenAPI specs (`@autometa/openapi`)
+
+`@autometa/openapi` reads an OpenAPI spec from a local file, checks it against the OpenAPI schema, and turns it into one model of operations, parameters, responses and schemas. It has no dependency on the test runner or on `@autometa/http`, so a script, a lint step or a code generator can use it alone. For a walkthrough with a sample API see [Read an OpenAPI spec](../getting-started/openapi.md).
+
+```bash
+pnpm add -D @autometa/openapi
+```
+
+| Reads | Does not read yet |
+| --- | --- |
+| OpenAPI 3.0.x and 3.1.x, as YAML or JSON, from a local file | Swagger 2.0, OpenAPI 3.2, a spec fetched from a URL, remote `$ref`s |
+
+## Loading a spec
+
+### `loadSpec(source, options?)`
+
+```ts
+import { loadSpec } from "@autometa/openapi";
+
+const spec = loadSpec("specs/cafe.yaml", { name: "cafe-api", validate: "error" });
+```
+
+Reads `source` and every local file it refers to, and returns a [spec handle](#the-spec-handle). It throws a `SpecError` when the spec cannot be used: see [When loading fails](#when-loading-fails).
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `name` | the file name without its extension | The name the spec goes by in messages and in generated code. |
+| `cwd` | `process.cwd()` | The folder a relative `source` is read from, and the folder paths in messages and `spec.source` are shown relative to. |
+| `validate` | `"error"` | `"warn"` keeps schema, reference and quality findings (`AM4404` to `AM4409`) as warnings in `spec.diagnostics` and loads the spec anyway. For specs your team does not own. A file that cannot be read or parsed, and a version that is not supported, still stop the load. |
+
+`loadSpec` reads files with Node's file system and is synchronous: a spec is read once, at plan time, before any scenario runs.
+
+### What loading does
+
+1. **Reads** the file. JSON is read as YAML, which accepts it. A syntax error is `AM4402` with the line.
+2. **Bundles** the files it refers to into one document. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference is inlined. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are not followed (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
+3. **Checks** the document against the OpenAPI Initiative's JSON Schema for its version, and checks references, `operationId`s and path parameters. Every problem is collected, with its file and line.
+4. **Upgrades** the document to OpenAPI 3.1 ([the rules](#how-30-becomes-31)). A 3.1 document is copied unchanged.
+5. **Reads the model**: operations, parameters, request bodies, responses and component schemas.
+
+### How 3.0 becomes 3.1
+
+OpenAPI 3.1 uses JSON Schema 2020-12, and 3.0 uses an older dialect. After loading, every schema is 2020-12, so there is one shape to read.
+
+| In 3.0 | After loading |
+| --- | --- |
+| `type: string`, `nullable: true` | `type: [string, "null"]` |
+| `nullable: true` with an `enum` | `type` gains `"null"`, and the `enum` gains `null` if it lacks it |
+| `nullable: false` | removed |
+| `nullable: true` with no `type`: a `$ref`, or `allOf`, `oneOf` or `anyOf` | `anyOf: [<the schema>, { type: "null" }]` |
+| `minimum: 0`, `exclusiveMinimum: true` | `exclusiveMinimum: 0` (the same for `maximum`) |
+| `exclusiveMinimum: false` | removed |
+| `example: x` in a schema | `examples: [x]` |
+| `openapi: 3.0.3` | `openapi: 3.1.0` (`spec.declaredVersion` keeps `3.0.3`) |
+
+OpenAPI 3.0.3 says `nullable` has no effect without a `type`. Autometa reads `nullable: true` next to a `$ref` or `allOf` as "or null", because that is what a spec that writes it means; reading it as nothing would reject responses the author meant to allow. Examples, defaults and `enum` values are data: a key named `nullable` or `$ref` inside one is left alone.
+
+## The spec handle
+
+`loadSpec` and `createSpec` return a `SpecHandle`.
+
+| Member | Meaning |
+| --- | --- |
+| `name`, `source` | The name, and the path it was read from. |
+| `hash` | `sha256:` and the hex digest of the bundled document, before the upgrade. A change to the spec or to any file it refers to changes it, so a report can name the exact spec it measured. |
+| `declaredVersion` | The `openapi` value the file declared. |
+| `document` | The normalised 3.1 document, with every `$ref` inside it. |
+| `info`, `servers` | Title, version and description; the server URLs. |
+| `operations` | Every operation, in the order the spec lists them. |
+| `schemas` | The schemas under `components.schemas`. |
+| `ids` | Every `operationId` as a constant: `spec.ids.createOrder`. |
+| `diagnostics` | Warnings found while loading. |
+| `operation(id)` | One operation. An unknown id throws `AM4414` with the nearest ids. |
+
+### Operations
+
+```ts
+interface SpecOperation {
+  id: string;            // the operationId, or a derived one
+  derivedId: boolean;    // true when the spec had no operationId
+  method: string;        // "GET", "POST"
+  path: string;          // the template, "/orders/{orderId}"
+  summary?: string;
+  description?: string;
+  tags: readonly string[];
+  deprecated: boolean;
+  parameters: readonly SpecParameter[];
+  requestBody?: SpecRequestBody;
+  responses: readonly SpecResponse[];
+  pointer: string;       // "#/paths/~1orders/post"
+  location?: { file: string; line: number; column: number };
+}
+```
+
+- **Parameters** are the path item's and the operation's together. An operation's own parameter replaces a path-level one with the same name and location. A `$ref` parameter is resolved. Each has `name`, `in` (`path`, `query`, `header` or `cookie`), `required` (always true for a path parameter), `deprecated`, `description` and `schema`.
+- **Request body and responses** carry their `content`, one entry per media type, each with the schema it declares. A `$ref` body or response is resolved. Response `status` is `"200"`, a lower-case class (`"4xx"`) or `"default"`.
+- **A schema** is `{ schema, pointer }`: the schema as written, with its `$ref`s, and where it lives. A schema that is only a `$ref` points at its target (`#/components/schemas/Order`); an inline schema points at the place it is written (`#/paths/~1orders/post/requestBody/content/application~1json/schema`).
+- **`location`** is the file, line and column of the operation, in whichever file it was written, when the spec was read from a file.
+- **A missing `operationId`** is derived from the method and path: `post /v1/admin/cities/contract-repairs` is `postV1AdminCitiesContractRepairs`, and a path parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`). A clash gets a number (`getAB`, `getAB2`). Each derived id is an `AM4408` warning, because it changes when the path does. Give the operation an `operationId` to keep the name stable.
+
+### `createSpec(input)`
+
+Builds a handle from a document that is already normalised (OpenAPI 3.1, every `$ref` inside it), with no file reading or checking. Code generated from a spec uses it to rebuild the handle; you rarely call it yourself.
+
+```ts
+import { createSpec } from "@autometa/openapi";
+
+const spec = createSpec({ name: "cafe", source: "specs/cafe.yaml", hash: "sha256:…", declaredVersion: "3.0.3", document });
+```
+
+## When loading fails
+
+`loadSpec` throws a `SpecError` with every problem found, not only the first:
+
+```ts
+try {
+  loadSpec("specs/cafe.yaml");
+} catch (error) {
+  if (error instanceof SpecError) {
+    error.exitCode;     // 2: a plan-time error
+    error.code;         // the code of the first problem, "AM4404"
+    error.diagnostics;  // every problem: code, severity, message, file, line, column, pointer
+  }
+}
+```
+
+The message lists the problems in file order, with paths relative to `cwd`:
+
+```text
+3 problems in the OpenAPI spec:
+  AM4404 specs/cafe.yaml:2:1 info is missing the required property "version"
+  AM4409 specs/cafe.yaml:6:5 GET /orders/{orderId} has a {orderId} segment but no path parameter named "orderId".
+  AM4405 specs/cafe.yaml:14:17 Cannot resolve "$ref: #/components/schemas/Order": nothing is there.
+```
+
+`formatDiagnostic(diagnostic, { cwd })` prints one finding the same way. The codes are in the [error codes](./error-codes.md#am44xx-openapi-specs): `AM4401` file unreadable, `AM4402` not YAML or JSON, `AM4403` unsupported version, `AM4404` breaks the OpenAPI schema, `AM4405` unresolved `$ref`, `AM4406` remote `$ref`, `AM4407` duplicate `operationId`, `AM4408` derived `operationId` (a warning), `AM4409` path template and parameters disagree, `AM4414` unknown `operationId`.
+
+**What is and is not checked.** OpenAPI 3.0 schemas are checked in full, because the 3.0 schema describes them. In 3.1 the Schema Object is a JSON Schema, and the OpenAPI schema checks only that it is an object or a boolean, so a typo inside a 3.1 schema (`type: strng`) is not found at load time.
+
+## Exports
+
+| Export | Kind |
+| --- | --- |
+| `loadSpec`, `LoadSpecOptions` | function, options |
+| `createSpec`, `CreateSpecInput`, `SpecHandle` | function, types |
+| `SpecError`, `SpecDiagnostic`, `SpecDiagnosticCode`, `formatDiagnostic`, `SPEC_ERROR_EXIT_CODE` | errors |
+| `AM4401` to `AM4409`, `AM4414` | the codes as constants |
+| `deriveOperationId` | the rule for a missing `operationId` |
+| `SpecModel`, `SpecOperation`, `SpecParameter`, `SpecRequestBody`, `SpecResponse`, `SpecContent`, `SchemaRef`, `SpecComponentSchema`, `SpecInfo`, `SpecServer`, `SpecLocation`, `ParameterLocation` | model types |
+| `JsonObject`, `JsonSchema`, `JsonValue`, `OpenApiDocument` | JSON types |
