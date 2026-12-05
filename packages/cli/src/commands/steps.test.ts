@@ -202,7 +202,12 @@ describe("stepsProject", () => {
     await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
       code: "AM1109",
       exitCode: 3,
-      message: expect.stringContaining("boom while loading"),
+      diagnostics: [
+        expect.objectContaining({
+          file: "groups/shop/cart/steps/cart.steps.ts",
+          detail: expect.stringContaining("boom while loading"),
+        }),
+      ],
     });
   });
 
@@ -242,6 +247,118 @@ Given("a shopper arrives", () => {});
       ].join("\n")
     );
     expect(exitCodeFor(report, true)).toBe(0);
+  });
+});
+
+describe("introspection mode", () => {
+  /** A step file in the shop group that does what an import must not. */
+  const SHOP_CART = (body: string): string =>
+    `import { Given } from "../../autometa.steps";\n\n${body}\nGiven("the cart has {int} items", () => {});\n`;
+  const cartFile = "groups/shop/cart/steps/cart.steps.ts";
+
+  it("reports what a step file did while it was imported, as warnings that name the file", async () => {
+    const root = write("introspect-warn", {
+      [cartFile]: SHOP_CART(`export const base = process.env.SHOP_BASE_URL;\n`),
+    });
+    const report = await stepsProject({ cwd: root, env: { ...cleanEnv(), SHOP_BASE_URL: "http://shop.test" } });
+
+    expect(report.warnings).toMatchObject([{ code: "AM1102", file: cartFile, detail: expect.stringContaining("SHOP_BASE_URL") }]);
+    expect(report.counts.warnings).toBe(1);
+    // The definitions still load: nothing is undefined that was not before.
+    expect(report.counts.undefined).toBe(1);
+    const text = formatStepsText(report);
+    expect(text).toContain("Warnings (1)");
+    expect(text).toContain("AM1102  A project file read an environment variable");
+    expect(text).toContain(`${cartFile}:`);
+    expect(text).toContain("SHOP_BASE_URL");
+    expect(exitCodeFor(report, false)).toBe(0);
+    expect(exitCodeFor(report, true)).toBe(4);
+  });
+
+  it("blocks a connect during import and does not report the steps that file may define as undefined", async () => {
+    const root = write("introspect-connect", {
+      [cartFile]: SHOP_CART(`import net from "node:net";\nnet.connect(9, "127.0.0.1");\n`),
+    });
+    const report = await stepsProject({ cwd: root, env: cleanEnv() });
+
+    expect(report.warnings.map((warning) => warning.code)).toEqual(["AM1101"]);
+    expect(report.unchecked).toMatchObject([{ file: cartFile }]);
+    expect(formatStepsText(report)).toContain(`${cartFile} did not finish loading`);
+  });
+
+  it("refuses an HTTP request sent while a step file is imported (AM1108, exit 3), naming the file", async () => {
+    const root = write("introspect-http", {
+      [cartFile]: SHOP_CART(
+        `import { HTTP } from "@autometa/http";\nvoid HTTP.create().url("http://127.0.0.1:9").get();\n`
+      ),
+    });
+
+    await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
+      exitCode: 3,
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: "AM1108", file: cartFile })]),
+    });
+  });
+
+  it("refuses an unawaited poll, and any async function that calls the guard, as the file's AM1108", async () => {
+    const root = write("introspect-poll", {
+      [cartFile]: SHOP_CART(
+        `import { HTTP } from "@autometa/http";\nimport { guardIntrospection } from "@autometa/project/runtime";\n` +
+          `void HTTP.create().url("http://127.0.0.1:9").poll({ until: () => true, attempts: 1 });\n` +
+          `async function later() { await Promise.resolve(); guardIntrospection("Reaching the ledger"); }\nvoid later();\n`
+      ),
+    });
+
+    await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
+      exitCode: 3,
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: "AM1108", file: cartFile })]),
+    });
+  });
+
+  it("reports a module that only the runner may resolve as not checked (AM1110), instead of failing", async () => {
+    const root = write("introspect-alias", {
+      [cartFile]: SHOP_CART(`import "@shop/does-not-exist";\n`),
+    });
+
+    const report = await stepsProject({ cwd: root, env: cleanEnv() });
+    expect(report.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "AM1110", file: cartFile, detail: expect.stringContaining("@shop/does-not-exist") }),
+      ])
+    );
+    expect(report.unchecked).toEqual([{ file: cartFile, skipped: 1 }]);
+  });
+});
+
+describe("a glob that matches nothing", () => {
+  it("selects nothing, rather than the whole project", async () => {
+    const root = write("empty-glob");
+    const report = await stepsProject({ cwd: root, env: cleanEnv(), paths: ["features/missing-*.feature"] });
+
+    expect(report.counts.scenarios).toBe(0);
+    expect(report.wholeProject).toBe(false);
+    expect(report.warnings.map((warning) => warning.code)).toContain("AM1205");
+  });
+});
+
+describe("warnings without a location in the message", () => {
+  it("print the definition's file and line", () => {
+    const report = {
+      schema: STEPS_SCHEMA,
+      profile: "default",
+      tags: null,
+      selection: { groups: [], modules: [], paths: [] },
+      wholeProject: true,
+      counts: { scenarios: 0, steps: 0, definitions: 1, undefined: 0, ambiguous: 0, outOfScope: 0, unused: 0, warnings: 1 },
+      undefined: [],
+      ambiguous: [],
+      outOfScope: [],
+      unused: [],
+      warnings: [{ code: "AM2106", message: "The expression is not valid.", file: "src/steps/orders.ts", line: 12 }],
+      limits: [],
+      unchecked: [],
+    } satisfies Parameters<typeof formatStepsText>[0];
+
+    expect(formatStepsText(report)).toContain("AM2106: The expression is not valid.  (src/steps/orders.ts:12)");
   });
 });
 
@@ -337,5 +454,7 @@ describe("autometa steps (the command)", () => {
     await run("-c", join(broken, "autometa.config.ts"));
     expect(process.exitCode).toBe(3);
     expect(errors.join("\n")).toContain("AM1109");
+    // The file that failed is named, with what it threw.
+    expect(errors.join("\n")).toMatch(/steps\/common\.steps\.ts\s+Error: boom/u);
   });
 });

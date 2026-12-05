@@ -94,7 +94,7 @@ const feeds = (step: string, feature: string, model: ProjectModel): boolean =>
  * A step under a node that a half-loaded file feeds may be defined in that file, so an undefined-step
  * finding there is not trustworthy. They are dropped, and counted per file for the report.
  */
-const dropUnverifiable = (
+export const dropUnverifiable = (
   plan: ProjectPlan,
   model: ProjectModel,
   loaded: LoadedProject
@@ -247,7 +247,7 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     return { status: "incomplete", durationMs: elapsed() };
   }
   const { plan, unchecked } = planned;
-  const report = buildStepsReport(model, plan);
+  const report = buildStepsReport(model, plan, unchecked);
   const diagnostics = [
     ...modelDiagnostics,
     ...plan.diagnostics.filter((diagnostic) => !isStepDiagnostic(diagnostic) && diagnostic.severity !== "info"),

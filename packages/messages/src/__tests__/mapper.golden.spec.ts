@@ -272,13 +272,10 @@ describe("skipped and pending scenarios", () => {
         .scenarioStarted()
         .step(0)
         .step(1, { status: "skipped" })
-        .scenarioCompleted({
-          status: "pending",
-          error: Object.assign(new Error("Scenario pending: waiting for the new menu"), {
-            name: "ScenarioPendingError",
-            reason: "waiting for the new menu",
-          }),
-        }).events,
+        // The executor also reports the steps after the pending one, as skipped.
+        .step(2, { status: "skipped" })
+        // `Pending(reason)` is recorded on the execution result, not as an error.
+        .scenarioCompleted({ status: "pending", result: { status: "pending", reason: "waiting for the new menu" } }).events,
       ...new Script(pickles[3]!, clock).featureCompleted().events,
     ];
 

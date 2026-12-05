@@ -82,6 +82,9 @@
     }
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "dependencies": {
     "@autometa/config": "workspace:*",
     "@autometa/errors": "workspace:*",

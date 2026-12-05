@@ -38,6 +38,9 @@
     }
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "dependencies": {
     "@autometa/events": "workspace:^",
     "@autometa/gherkin": "workspace:^",

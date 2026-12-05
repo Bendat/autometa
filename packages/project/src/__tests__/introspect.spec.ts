@@ -328,6 +328,39 @@ describe("introspection mode", () => {
     ]);
   });
 
+  it("takes an unawaited async call the guard refuses as the file's AM1108, and gives the listeners back", async () => {
+    (globalThis as { __guardAsync?: () => Promise<void> }).__guardAsync = async () => {
+      await Promise.resolve();
+      guardIntrospection("Sending an HTTP poll");
+    };
+    const before = process.listeners("unhandledRejection");
+    try {
+      const files = project({ "steps/fire-and-forget.cjs": "void globalThis.__guardAsync();" });
+      const result = await run(files);
+
+      expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.file])).toEqual([
+        ["AM1108", "error", "steps/fire-and-forget.cjs"],
+      ]);
+      expect(result.incomplete).toEqual(files);
+      expect(process.listeners("unhandledRejection")).toEqual(before);
+    } finally {
+      delete (globalThis as { __guardAsync?: unknown }).__guardAsync;
+    }
+  });
+
+  it("reports any other unhandled rejection a file leaves as that file's AM1109, not a crash", async () => {
+    const files = project({
+      "steps/a.cjs": "Promise.reject(new Error('background failure'));",
+      "steps/b.cjs": "module.exports = { ok: true };",
+    });
+    const result = await run(files);
+
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]).toMatchObject({ code: "AM1109", severity: "error", file: "steps/a.cjs" });
+    expect(result.diagnostics[0]?.detail).toContain("background failure");
+    expect(result.imported).toContainEqual({ ok: true });
+  });
+
   it("makes Autometa's own guard an error under either strictness (AM1108)", async () => {
     (globalThis as { __guard?: () => void }).__guard = () => guardIntrospection("Building the http fixture");
     try {
