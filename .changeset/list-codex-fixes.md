@@ -9,3 +9,5 @@ fix(cli): `autometa list` fixes from review
 - `-m` on a nested module (`-m api/cities/districts`) no longer reports its group as empty or drops its job from a `--by module` matrix.
 - A group's `args` repeat the `-m` the listing was narrowed with, so the job runs only what was counted.
 - An invalid `list` option now has a code, AM1016, and still exits 2.
+- Shard weight counts only the example rows of the Examples blocks a tag expression keeps (`ScenarioInput.exampleRows`, `ScenarioModel.selectedExamples`).
+- Feature paths with glob characters are escaped in the arguments `list` gives to `run`.

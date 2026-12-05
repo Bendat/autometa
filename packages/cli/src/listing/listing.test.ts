@@ -457,3 +457,31 @@ describe("feature paths with glob characters", () => {
     }
   });
 });
+
+describe("weight of an outline under a tag expression", () => {
+  it("counts only the rows of the Examples blocks the expression keeps", () => {
+    const big: ProjectInput = {
+      ...input,
+      features: [
+        {
+          uri: "src/api/countries/rates.feature",
+          name: "Rates",
+          scenarios: [
+            { id: "o", name: "o", line: 1, kind: "outline", tags: [], examples: 1000, exampleTags: [["@smoke"], []], exampleRows: [1, 999] },
+          ],
+        },
+        { uri: "src/api/countries/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
+      ],
+    };
+    const weights = (tags?: string) =>
+      buildListing(resolveProject(big, tags ? { tags } : {}), { include: { groups: false, modules: false, features: true } }).features?.map(
+        (feature) => [feature.path, feature.weight]
+      );
+
+    expect(weights("@smoke")).toEqual([["src/api/countries/rates.feature", 1]]);
+    expect(weights()).toEqual([
+      ["src/api/countries/list.feature", 2],
+      ["src/api/countries/rates.feature", 1000],
+    ]);
+  });
+});

@@ -238,7 +238,7 @@ const weightOf = (scenarios: ProjectModel["features"][number]["scenarios"]): { c
       continue;
     }
     count += 1;
-    weight += scenario.kind === "outline" ? Math.max(1, scenario.examples ?? 1) : 1;
+    weight += scenario.kind === "outline" ? Math.max(1, scenario.selectedExamples ?? scenario.examples ?? 1) : 1;
   }
   return { count, weight };
 };

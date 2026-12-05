@@ -1158,7 +1158,7 @@ autometa list --format github-matrix --shards 3 -t "not @wip"
 {"include":[{"name":"shard 1/3","shard":1,"shards":3,"features":1,"scenarios":4,"args":"-t 'not @wip' groups/orders/place.feature"},{"name":"shard 2/3","shard":2,"shards":3,"features":1,"scenarios":3,"args":"-t 'not @wip' groups/orders/cancellations/refund.feature"},{"name":"shard 3/3","shard":3,"shards":3,"features":2,"scenarios":3,"args":"-t 'not @wip' features/health.feature groups/billing/invoices/invoice.feature"}]}
 ```
 
-- **Balanced by work, not by file.** A feature weighs its kept scenarios, and an outline counts once per example row, so a file with one outline of fifty rows is not mistaken for a light file. The tag expression applies first: a feature with no scenario left is in no shard.
+- **Balanced by work, not by file.** A feature weighs its kept scenarios, and an outline counts once per example row (only the rows of the Examples blocks the tag expression keeps), so a file with one outline of fifty rows is not mistaken for a light file. The tag expression applies first: a feature with no scenario left is in no shard.
 - **Deterministic.** The files are taken heaviest first (ties by path) and each goes to the lightest shard so far (ties to the lowest number). The same project and flags always give the same shards, whatever order the files are found in. Adding a feature changes only the shards its weight pushes the others past; it is a greedy split, not consistent hashing, so a few files may move.
 - **No empty jobs.** With fewer features than shards you get one shard per feature; `shards` in each entry says how many there really are. With nothing to run the matrix is `{"include":[]}`; guard on it as in the [example below](#github-actions).
 - **The jobs run files, not selections.** `args` ends with the feature paths, so the job is `autometa run <flags> <paths>`. `-g` and `-m` are not repeated: the paths already say what to run, and `run` uses explicit paths as they are. The flags you give to `list` (`-c`, `-e`, `-t`) are repeated. A file name with glob characters (`case[1].feature`) is written escaped in `args` (`case[[]1[]].feature`), because `run` reads every path as a glob; the plain name stays in `path` and `features`. A very large suite means a long argument; Linux allows 128 KB in one argument, which is a few thousand files.
@@ -1347,7 +1347,7 @@ autometa list -g billing
 
 ### Known limitations
 
-- Shards balance by scenario count (an outline counts its example rows, including blocks a tag expression excludes, so the balance is approximate), not by how long a scenario takes. Timing-based balancing needs a timings file from an earlier run and is not part of this command.
+- Shards balance by scenario count, not by how long a scenario takes. Timing-based balancing needs a timings file from an earlier run and is not part of this command.
 - There is no `autometa run --shard i/N`: the plan step (`list`) decides the split once and the jobs receive their files, so every job agrees on it even if the checkout differs.
 - Only `github-matrix` is available as a matrix format. Other CI systems can build theirs from `--json`.
 - The tag counts use the config's profile and the tag expression, but not step definitions: a scenario whose steps are undefined still counts. Use [`--dry-run`](#dry-run) to find those.
