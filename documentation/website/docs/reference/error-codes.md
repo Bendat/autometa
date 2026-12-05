@@ -61,7 +61,7 @@ One table for every command. It documents the intent. The last column says what 
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
 | `7` | Env check partial | No |
-| `8` | Report gate failed | No |
+| `8` | Report gate failed | Yes, for [`autometa coverage openapi`](./cli.md#autometa-coverage-openapi) when a `--threshold` is missed or a `--fail-on` finding is present. The report files are still written. |
 | `78` | Env unavailable | No |
 | `130` | Interrupted | Only as a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. The CLI installs no signal handler of its own. |
 
@@ -143,6 +143,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4415`](#am4415) | error | `@autometa/openapi` | emitted |
 | [`AM4416`](#am4416) | error | `@autometa/config` | emitted |
 | [`AM4417`](#am4417) | error | `@autometa/openapi`, `@autometa/config` | emitted |
+| [`AM4418`](#am4418) | error | `@autometa/openapi` | emitted |
+| [`AM4419`](#am4419) | error | `@autometa/openapi` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 
 ## Descriptive codes
@@ -1832,6 +1834,44 @@ AM4417 The OpenAPI specs "cafe" and "Cafe" would generate into the same folder o
 **Triggered by.** `openapi: { specs: { cafe: { source: "a.yaml" }, Cafe: { source: "b.yaml" } } }`.
 
 **Fix.** Rename one spec.
+
+### `AM4418` {#am4418}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `autometa coverage openapi` could not use a run stream: no `--messages` was given, a file is not there or is empty, or a line of it is not a Cucumber Messages envelope. The command stops instead of measuring half a stream, because a coverage report that looks complete but is not would hide untested operations.
+
+**Emitted by.** `@autometa/openapi/runner` (`runCoverageOpenapi`, `readExchanges`).
+
+**Message.**
+
+```text
+AM4418 reports/run.ndjson:42 is not JSON. A run stream (--format messages:<file>) has one Cucumber Messages envelope per line.
+AM4418 Cannot read reports/run.ndjson (ENOENT). Write a run stream with: autometa run --format messages:reports/run.ndjson
+```
+
+**Triggered by.** `autometa coverage openapi --messages reports/run.ndjson` when the file does not exist, is empty, or was cut off in the middle of a line.
+
+**Fix.** Write the stream with `autometa run --format messages:reports/run.ndjson` and pass that path. For shards, pass every shard's file.
+
+### `AM4419` {#am4419}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** An option of `autometa coverage openapi` cannot be used: a `--threshold` that is not `<measure>=<percent>` (the measures are `operations` and `statuses`, the percent is 0 to 100), or a `--fail-on` name the command does not know.
+
+**Emitted by.** `@autometa/openapi/runner` (`parseGate`).
+
+**Message.**
+
+```text
+AM4419 "operations=lots" is not a threshold. Use <measure>=<percent>, with a measure of operations or statuses and a percent from 0 to 100, for example operations=80.
+AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-operation, undeclared-status, ambiguous-match.
+```
+
+**Triggered by.** `autometa coverage openapi --messages run.ndjson --threshold operations=lots`.
+
+**Fix.** Use `--threshold operations=80` and one of `undocumented-operation`, `undeclared-status` or `ambiguous-match` for `--fail-on`.
 
 ## AM5xxx: assertions and test quality
 

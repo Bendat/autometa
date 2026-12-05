@@ -1,5 +1,6 @@
 import { Command } from "commander";
 
+import { registerCoverageCommand } from "./commands/coverage";
 import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
@@ -24,6 +25,7 @@ export async function createCliProgram(): Promise<Command> {
   registerStepsCommand(program);
   registerVerifyCommand(program);
   registerGenerateCommand(program);
+  registerCoverageCommand(program);
 
   return program;
 }
@@ -35,6 +37,11 @@ export {
   type GenerateOpenapiOptions,
   type GenerateOpenapiOutcome,
 } from "./commands/generate";
+export {
+  coverageOpenapi,
+  type CoverageOpenapiOptions,
+  type CoverageOpenapiOutcome,
+} from "./commands/coverage";
 export { stepsProject, type StepsOptions } from "./commands/steps";
 export { verifyProject, type VerifyOptions, type VerifyResult } from "./commands/verify";
 export {
