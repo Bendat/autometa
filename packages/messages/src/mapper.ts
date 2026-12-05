@@ -1,0 +1,965 @@
+import {
+  AttachmentContentEncoding,
+  HookType,
+  IdGenerator,
+  StepDefinitionPatternType,
+  TestStepResultStatus,
+  type Attachment,
+  type Envelope,
+  type Meta,
+  type Pickle,
+  type SourceReference,
+  type TestStep,
+  type TestStepResult,
+} from "@cucumber/messages";
+import type {
+  AttachmentEvent,
+  HookDescriptor,
+  HookEvent,
+  ScenarioCompletedEvent,
+  ScenarioStartedEvent,
+  StepCompletedEvent,
+  StepStartedEvent,
+  TestEvent,
+} from "@autometa/events";
+import type { SimplePickle } from "@autometa/gherkin";
+
+import { loadFeature, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
+import { RECORD_VERSION, SCENARIO_OUTCOME_MEDIA_TYPE, type ScenarioOutcomeRecord } from "./media-types.js";
+import type { Redactor } from "./redact.js";
+import { toDuration, toTimestamp } from "./timestamps.js";
+
+/** A step definition the project registered, for `stepDefinition` messages. */
+export interface StepDefinitionEntry {
+  /** The id the executor reports as `definitionId` on step events. */
+  readonly id: string;
+  readonly expression: string | RegExp;
+  /** Where the definition is written, relative to the project root. */
+  readonly uri?: string;
+  readonly line?: number;
+}
+
+/** A hook the project registered, for `hook` messages. */
+export interface HookEntry {
+  /** The id the executor reports as `hookId` on hook events. */
+  readonly id: string;
+  /** The hook's kind, for example `beforeScenario` or `afterStep`. */
+  readonly kind: string;
+  readonly name?: string;
+  readonly uri?: string;
+  readonly line?: number;
+  readonly tagExpression?: string;
+}
+
+/** A custom parameter type, for `parameterType` messages. */
+export interface ParameterTypeEntry {
+  readonly name: string;
+  readonly regularExpressions: readonly string[];
+  readonly preferForRegularExpressionMatch?: boolean;
+  readonly useForSnippets?: boolean;
+  readonly uri?: string;
+  readonly line?: number;
+}
+
+/**
+ * What the project registered, known before the run starts. Optional: without it the stream has
+ * no `stepDefinition` messages, and hooks are described from the events when they first run.
+ */
+export interface DefinitionCatalogue {
+  readonly steps?: readonly StepDefinitionEntry[];
+  readonly hooks?: readonly HookEntry[];
+  readonly parameterTypes?: readonly ParameterTypeEntry[];
+}
+
+export interface MapperOptions {
+  /** Makes the ids of messages Autometa creates. Defaults to random UUIDs. */
+  readonly newId?: IdGenerator.NewId;
+  /** Gives the text of a feature file, or `undefined` when it cannot be read. */
+  readonly readSource: (uri: string) => string | undefined;
+  /** Rewrites an absolute or host-specific path into a `uri` for definitions and hooks. */
+  readonly toUri?: (path: string) => string;
+  /** Masks secrets in every string written. */
+  readonly redact?: Redactor;
+  /** The `workerId` of every `testCaseStarted`, when more than one process writes. */
+  readonly workerId?: string;
+  /** Longest message written, in characters, for an error message. Default 16384. */
+  readonly maxMessageLength?: number;
+  /** Longest stack trace written, in characters. Default 32768. */
+  readonly maxStackLength?: number;
+  /** Called with a warning about something the mapper could not do (an unreadable feature file). */
+  readonly onWarning?: (message: string) => void;
+}
+
+export interface StartOptions {
+  readonly timestamp: number;
+  readonly meta: Meta;
+  /** Feature files to load now, so `source`, `gherkinDocument` and `pickle` come first. */
+  readonly features?: readonly string[];
+  readonly catalogue?: DefinitionCatalogue;
+}
+
+export interface FinishOptions {
+  readonly timestamp: number;
+  readonly success: boolean;
+  readonly message?: string;
+}
+
+/** The part of a hook event the mapper keeps. */
+type HookRole = "before-case" | "after-case" | "before-step" | "after-step" | "before-run" | "after-run";
+
+interface ItemAttachment {
+  readonly event: AttachmentEvent;
+}
+
+interface ExecutedStep {
+  readonly kind: "step";
+  readonly pickleStepId: string;
+  startedAt: number;
+  finishedAt?: number;
+  status?: "passed" | "failed" | "skipped";
+  durationMs?: number;
+  error?: unknown;
+  definitionId?: string;
+  attachments: ItemAttachment[];
+}
+
+interface ExecutedHook {
+  readonly kind: "hook";
+  readonly role: HookRole;
+  readonly hookId: string;
+  /** The Autometa step id, for step hooks. */
+  readonly forStep?: string;
+  startedAt: number;
+  finishedAt?: number;
+  status?: "passed" | "failed";
+  durationMs?: number;
+  error?: unknown;
+  attachments: ItemAttachment[];
+}
+
+type Executed = ExecutedStep | ExecutedHook;
+
+interface ScenarioRun {
+  readonly binding: Binding;
+  readonly attempt: number;
+  readonly startedAt: number;
+  readonly items: Executed[];
+  readonly attachments: ItemAttachment[];
+}
+
+interface PlannedStep {
+  readonly key: string;
+  readonly id: string;
+  readonly step: TestStep;
+}
+
+interface Binding {
+  readonly simple: SimplePickle;
+  readonly pickle: Pickle;
+  readonly testCaseId: string;
+  /** Maps Autometa's step id to the Cucumber pickle step id. */
+  readonly stepIds: ReadonlyMap<string, string>;
+  attempts: number;
+  /** Set when the first attempt finishes. */
+  planned?: PlannedStep[];
+}
+
+interface OpenRunHook {
+  readonly id: string;
+  readonly hookId: string;
+  readonly key: string;
+}
+
+const REASONS = new Set(["tag-filter", "skip-tag", "skip-mode"]);
+
+/**
+ * Maps Autometa's typed events to Cucumber Messages envelopes. It is a pure state machine: it
+ * reads and writes nothing. Feed it events in the order the bus delivers them; it returns the
+ * envelopes to write, in order.
+ *
+ * What it writes, and when:
+ *
+ * - `start`: `meta`, then `source`, `gherkinDocument` and `pickle` for each feature, then
+ *   `stepDefinition`, `hook` and `parameterType`, then `testRunStarted`.
+ * - A scenario is buffered until it completes, then written at once: `testCase`,
+ *   `testCaseStarted`, for each test step `testStepStarted`, its attachments and
+ *   `testStepFinished`, and `testCaseFinished`. The `testCase` message must list every test
+ *   step before the case starts, and the executor only finds out which hooks ran as it runs
+ *   them. When plan-time hook resolution exists, a scenario can stream as it runs.
+ * - A hook that belongs to no scenario (a feature or rule hook) becomes `testRunHookStarted` and
+ *   `testRunHookFinished`, written as they happen.
+ * - `finish`: any scenario still open, then `testRunFinished`.
+ */
+export class MessagesMapper {
+  private readonly newId: IdGenerator.NewId;
+  private readonly redact: Redactor;
+  private readonly maxMessageLength: number;
+  private readonly maxStackLength: number;
+  private readonly features = new Map<string, LoadedFeature | null>();
+  private readonly claimed = new Set<string>();
+  private readonly bindings = new Map<string, Binding>();
+  private readonly runs = new Map<string, ScenarioRun>();
+  private readonly knownHooks = new Map<string, HookRole>();
+  private readonly hookKeys = new Map<string, string>();
+  private readonly openRunHooks: OpenRunHook[] = [];
+  private readonly emittedStepDefinitions = new Set<string>();
+  private testRunStartedId: string | undefined;
+  private finished = false;
+
+  constructor(private readonly options: MapperOptions) {
+    this.newId = options.newId ?? IdGenerator.uuid();
+    this.redact = options.redact ?? ((text) => text);
+    this.maxMessageLength = options.maxMessageLength ?? 16_384;
+    this.maxStackLength = options.maxStackLength ?? 32_768;
+  }
+
+  start(options: StartOptions): Envelope[] {
+    const out: Envelope[] = [{ meta: options.meta }];
+    for (const uri of options.features ?? []) {
+      out.push(...this.addFeature(uri));
+    }
+    const catalogue = options.catalogue;
+    for (const definition of catalogue?.steps ?? []) {
+      this.emittedStepDefinitions.add(definition.id);
+      out.push({
+        stepDefinition: {
+          id: definition.id,
+          pattern: {
+            source: definition.expression instanceof RegExp ? definition.expression.source : definition.expression,
+            type:
+              definition.expression instanceof RegExp
+                ? StepDefinitionPatternType.REGULAR_EXPRESSION
+                : StepDefinitionPatternType.CUCUMBER_EXPRESSION,
+          },
+          sourceReference: this.reference(definition.uri, definition.line),
+        },
+      });
+    }
+    for (const hook of catalogue?.hooks ?? []) {
+      const role = roleOfKind(hook.kind, hook.kind.endsWith("Step"), !isRunKind(hook.kind));
+      this.knownHooks.set(hook.id, role);
+      out.push({
+        hook: {
+          id: hook.id,
+          ...(hook.name !== undefined ? { name: this.redact(hook.name) } : {}),
+          sourceReference: this.reference(hook.uri, hook.line),
+          ...(hook.tagExpression !== undefined ? { tagExpression: hook.tagExpression } : {}),
+          type: hookTypeOf(role),
+        },
+      });
+    }
+    for (const parameterType of catalogue?.parameterTypes ?? []) {
+      out.push({
+        parameterType: {
+          id: this.newId(),
+          name: parameterType.name,
+          regularExpressions: parameterType.regularExpressions,
+          preferForRegularExpressionMatch: parameterType.preferForRegularExpressionMatch ?? false,
+          useForSnippets: parameterType.useForSnippets ?? true,
+          ...(parameterType.uri !== undefined
+            ? { sourceReference: this.reference(parameterType.uri, parameterType.line) }
+            : {}),
+        },
+      });
+    }
+    this.testRunStartedId = this.newId();
+    out.push({ testRunStarted: { id: this.testRunStartedId, timestamp: toTimestamp(options.timestamp) } });
+    return out;
+  }
+
+  /** Loads a feature file once, and returns its `source`, `gherkinDocument` and `pickle` envelopes. */
+  addFeature(uri: string): Envelope[] {
+    if (this.features.has(uri)) {
+      return [];
+    }
+    const text = this.options.readSource(uri);
+    if (text === undefined) {
+      this.features.set(uri, null);
+      this.options.onWarning?.(
+        `Could not read the feature file "${uri}"; its scenarios are written without a source or Gherkin document.`
+      );
+      return [];
+    }
+    const loaded = loadFeature(uri, this.redact(text), this.newId);
+    this.features.set(uri, loaded);
+    return [...loaded.envelopes];
+  }
+
+  handle(event: TestEvent): Envelope[] {
+    if (this.finished) {
+      return [];
+    }
+    switch (event.type) {
+      case "feature.started":
+        return event.feature.uri ? this.addFeature(event.feature.uri) : [];
+      case "scenario.started":
+        return this.onScenarioStarted(event);
+      case "scenario.completed":
+        return this.onScenarioCompleted(event);
+      case "step.started":
+        return this.onStepStarted(event);
+      case "step.completed":
+        return this.onStepCompleted(event);
+      case "hook.started":
+        return this.onHookStarted(event);
+      case "hook.completed":
+        return this.onHookCompleted(event);
+      case "attachment":
+        return this.onAttachment(event);
+      default:
+        return [];
+    }
+  }
+
+  finish(options: FinishOptions): Envelope[] {
+    if (this.finished) {
+      return [];
+    }
+    const out: Envelope[] = [];
+    for (const run of [...this.runs.values()]) {
+      out.push(...this.flush(run, options.timestamp, undefined));
+    }
+    this.runs.clear();
+    for (const open of this.openRunHooks.splice(0)) {
+      out.push({
+        testRunHookFinished: {
+          testRunHookStartedId: open.id,
+          result: { duration: toDuration(0), status: TestStepResultStatus.UNKNOWN },
+          timestamp: toTimestamp(options.timestamp),
+        },
+      });
+    }
+    this.finished = true;
+    out.push({
+      testRunFinished: {
+        success: options.success,
+        timestamp: toTimestamp(options.timestamp),
+        ...(this.testRunStartedId ? { testRunStartedId: this.testRunStartedId } : {}),
+        ...(options.message !== undefined ? { message: this.redact(options.message) } : {}),
+      },
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Scenarios
+
+  private onScenarioStarted(event: ScenarioStartedEvent): Envelope[] {
+    const out = this.ensureFeatureOf(event.pickle);
+    this.openRun(event.pickle, event.timestamp, out);
+    return out;
+  }
+
+  private onScenarioCompleted(event: ScenarioCompletedEvent): Envelope[] {
+    const out: Envelope[] = [];
+    const run = this.runs.get(event.pickle.id) ?? this.openRun(event.pickle, event.timestamp, out);
+    this.runs.delete(event.pickle.id);
+    out.push(...this.flush(run, event.timestamp, event));
+    return out;
+  }
+
+  private openRun(pickle: SimplePickle, timestamp: number, out: Envelope[]): ScenarioRun {
+    const existing = this.runs.get(pickle.id);
+    if (existing) {
+      return existing;
+    }
+    let binding = this.bindings.get(pickle.id);
+    if (!binding) {
+      binding = this.bind(pickle, out);
+      this.bindings.set(pickle.id, binding);
+    }
+    const run: ScenarioRun = {
+      binding,
+      attempt: binding.attempts,
+      startedAt: timestamp,
+      items: [],
+      attachments: [],
+    };
+    binding.attempts += 1;
+    this.runs.set(pickle.id, run);
+    return run;
+  }
+
+  private ensureFeatureOf(pickle: SimplePickle): Envelope[] {
+    return pickle.uri ? this.addFeature(pickle.uri) : [];
+  }
+
+  private bind(simple: SimplePickle, out: Envelope[]): Binding {
+    const uri = simple.uri ?? simple.feature.uri;
+    if (uri) {
+      out.push(...this.addFeature(uri));
+    }
+    const feature = uri ? this.features.get(uri) : undefined;
+    let pickle = feature ? matchPickle(feature, simple, this.claimed, this.redact) : undefined;
+    if (pickle) {
+      this.claimed.add(pickle.id);
+    } else {
+      pickle = synthesizePickle(simple, uri ?? "", this.newId, this.redact);
+      out.push({ pickle });
+    }
+    const stepIds = new Map<string, string>();
+    simple.steps.forEach((step, index) => {
+      const cucumberStep = pickle?.steps[index];
+      if (cucumberStep) {
+        stepIds.set(step.id, cucumberStep.id);
+      }
+    });
+    return { simple, pickle, testCaseId: this.newId(), stepIds, attempts: 0 };
+  }
+
+  private runOf(pickle: SimplePickle | undefined, timestamp: number): { run: ScenarioRun; out: Envelope[] } | undefined {
+    if (!pickle) {
+      return undefined;
+    }
+    const out: Envelope[] = [];
+    const run = this.runs.get(pickle.id) ?? this.openRun(pickle, timestamp, out);
+    return { run, out };
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Steps
+
+  private onStepStarted(event: StepStartedEvent): Envelope[] {
+    const found = this.runOf(event.pickle, event.timestamp);
+    if (!found) {
+      return [];
+    }
+    const pickleStepId = found.run.binding.stepIds.get(event.step.id);
+    if (pickleStepId === undefined) {
+      return found.out;
+    }
+    const definitionId = event.metadata?.definitionId;
+    found.run.items.push({
+      kind: "step",
+      pickleStepId,
+      startedAt: event.timestamp,
+      attachments: [],
+      ...(typeof definitionId === "string" ? { definitionId } : {}),
+    });
+    return found.out;
+  }
+
+  private onStepCompleted(event: StepCompletedEvent): Envelope[] {
+    const found = this.runOf(event.pickle, event.timestamp);
+    if (!found) {
+      return [];
+    }
+    const pickleStepId = found.run.binding.stepIds.get(event.step.id);
+    const item = [...found.run.items]
+      .reverse()
+      .find((candidate): candidate is ExecutedStep => candidate.kind === "step" && candidate.pickleStepId === pickleStepId);
+    if (item) {
+      item.finishedAt = event.timestamp;
+      item.status = event.metadata?.status ?? "passed";
+      item.durationMs = event.metadata?.durationMs ?? 0;
+      if (event.metadata?.error !== undefined) {
+        item.error = event.metadata.error;
+      }
+      const definitionId = event.metadata?.definitionId;
+      if (typeof definitionId === "string") {
+        item.definitionId = definitionId;
+      }
+    }
+    return found.out;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Hooks
+
+  private hookIdOf(event: HookEvent): string {
+    const given = event.metadata?.hookId;
+    if (typeof given === "string") {
+      return given;
+    }
+    const descriptor = event.hook;
+    const key = `${descriptor.kind}|${descriptor.name ?? ""}|${descriptor.source ?? ""}`;
+    let id = this.hookKeys.get(key);
+    if (id === undefined) {
+      id = this.newId();
+      this.hookKeys.set(key, id);
+    }
+    return id;
+  }
+
+  private describeHook(event: HookEvent): { role: HookRole; hookId: string; pickle?: SimplePickle } {
+    const descriptor = event.hook;
+    const pickle = descriptor.pickle ?? event.pickle;
+    const role = roleOfKind(descriptor.kind, descriptor.step !== undefined, pickle !== undefined);
+    return { role, hookId: this.hookIdOf(event), ...(pickle ? { pickle } : {}) };
+  }
+
+  /** Writes the `hook` message the first time a hook is seen without a catalogue entry. */
+  private ensureHook(event: HookEvent, hookId: string, role: HookRole): Envelope[] {
+    if (this.knownHooks.has(hookId)) {
+      return [];
+    }
+    this.knownHooks.set(hookId, role);
+    const descriptor = event.hook;
+    const location = parseSourceReference(descriptor.source);
+    const name = descriptor.name ?? (role === "before-run" || role === "after-run" ? descriptor.kind : undefined);
+    return [
+      {
+        hook: {
+          id: hookId,
+          ...(name !== undefined ? { name: this.redact(name) } : {}),
+          sourceReference: this.reference(location?.uri, location?.line),
+          type: hookTypeOf(role),
+        },
+      },
+    ];
+  }
+
+  private onHookStarted(event: HookEvent): Envelope[] {
+    const { role, hookId, pickle } = this.describeHook(event);
+    const out = this.ensureHook(event, hookId, role);
+    if (!pickle) {
+      const id = this.newId();
+      this.openRunHooks.push({ id, hookId, key: runHookKey(hookId, event.hook) });
+      out.push({
+        testRunHookStarted: {
+          id,
+          testRunStartedId: this.testRunStartedId ?? "",
+          hookId,
+          ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
+          timestamp: toTimestamp(event.timestamp),
+        },
+      });
+      return out;
+    }
+    const found = this.runOf(pickle, event.timestamp);
+    if (!found) {
+      return out;
+    }
+    found.run.items.push({
+      kind: "hook",
+      role,
+      hookId,
+      ...(event.hook.step ? { forStep: event.hook.step.id } : {}),
+      startedAt: event.timestamp,
+      attachments: [],
+    });
+    return [...out, ...found.out];
+  }
+
+  private onHookCompleted(event: HookEvent): Envelope[] {
+    const { hookId, role, pickle } = this.describeHook(event);
+    const metadata = event.metadata;
+    if (!pickle) {
+      const key = runHookKey(hookId, event.hook);
+      const index = this.openRunHooks.findIndex((open) => open.key === key);
+      const open = index >= 0 ? this.openRunHooks.splice(index, 1)[0] : undefined;
+      if (!open) {
+        return [];
+      }
+      return [
+        {
+          testRunHookFinished: {
+            testRunHookStartedId: open.id,
+            result: this.hookResult(metadata?.status, metadata?.durationMs, metadata?.error),
+            timestamp: toTimestamp(event.timestamp),
+          },
+        },
+      ];
+    }
+    const run = this.runs.get(pickle.id);
+    const item = run
+      ? [...run.items]
+          .reverse()
+          .find(
+            (candidate): candidate is ExecutedHook =>
+              candidate.kind === "hook" &&
+              candidate.hookId === hookId &&
+              candidate.role === role &&
+              candidate.forStep === event.hook.step?.id &&
+              candidate.finishedAt === undefined
+          )
+      : undefined;
+    if (item) {
+      item.finishedAt = event.timestamp;
+      item.status = metadata?.status ?? "passed";
+      item.durationMs = metadata?.durationMs ?? 0;
+      if (metadata?.error !== undefined) {
+        item.error = metadata.error;
+      }
+    }
+    return [];
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Attachments
+
+  private onAttachment(event: AttachmentEvent): Envelope[] {
+    const attachment: ItemAttachment = { event };
+    const hookId = typeof event.metadata?.hookId === "string" ? event.metadata.hookId : undefined;
+    if (event.hook && !event.pickle) {
+      // A run-level hook: attach to the open run hook with that id.
+      const key = hookId === undefined ? undefined : runHookKey(hookId, event.hook);
+      const open = [...this.openRunHooks].reverse().find((candidate) => candidate.key === key);
+      return [
+        {
+          attachment: {
+            ...this.attachmentBody(event),
+            ...(open ? { testRunHookStartedId: open.id } : this.testRunStartedId ? { testRunStartedId: this.testRunStartedId } : {}),
+            timestamp: toTimestamp(event.timestamp),
+          },
+        },
+      ];
+    }
+    const found = this.runOf(event.pickle, event.timestamp);
+    if (!found) {
+      return [];
+    }
+    const { run } = found;
+    if (event.hook) {
+      const target = [...run.items]
+        .reverse()
+        .find(
+          (candidate): candidate is ExecutedHook =>
+            candidate.kind === "hook" && candidate.hookId === hookId && candidate.finishedAt === undefined
+        );
+      (target ?? run).attachments.push(attachment);
+    } else if (event.step) {
+      const pickleStepId = run.binding.stepIds.get(event.step.id);
+      const target = [...run.items]
+        .reverse()
+        .find((candidate): candidate is ExecutedStep => candidate.kind === "step" && candidate.pickleStepId === pickleStepId);
+      (target ?? run).attachments.push(attachment);
+    } else {
+      run.attachments.push(attachment);
+    }
+    return found.out;
+  }
+
+  private attachmentBody(event: AttachmentEvent): Pick<Attachment, "body" | "contentEncoding" | "mediaType" | "fileName"> {
+    const fileName = event.fileName ?? event.name;
+    return {
+      body: event.encoding === "base64" ? event.body : this.redact(event.body),
+      contentEncoding:
+        event.encoding === "base64" ? AttachmentContentEncoding.BASE64 : AttachmentContentEncoding.IDENTITY,
+      mediaType: event.mediaType,
+      ...(fileName !== undefined ? { fileName: this.redact(fileName) } : {}),
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Writing a finished scenario
+
+  private flush(run: ScenarioRun, completedAt: number, completed: ScenarioCompletedEvent | undefined): Envelope[] {
+    const { binding } = run;
+    const out: Envelope[] = [];
+    const scenarioStatus = completed?.metadata?.status;
+    const planned = (binding.planned ??= this.plan(run));
+    if (run.attempt === 0) {
+      out.push({
+        testCase: {
+          id: binding.testCaseId,
+          pickleId: binding.pickle.id,
+          testSteps: planned.map((entry) => entry.step),
+          ...(this.testRunStartedId ? { testRunStartedId: this.testRunStartedId } : {}),
+        },
+      });
+    }
+    const testCaseStartedId = this.newId();
+    const clock = new MonotonicClock(run.startedAt);
+    out.push({
+      testCaseStarted: {
+        attempt: run.attempt,
+        id: testCaseStartedId,
+        testCaseId: binding.testCaseId,
+        ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
+        timestamp: toTimestamp(clock.at(run.startedAt)),
+      },
+    });
+    const outcome = outcomeOf(completed);
+    if (outcome) {
+      out.push({
+        attachment: {
+          body: JSON.stringify(outcome),
+          contentEncoding: AttachmentContentEncoding.IDENTITY,
+          mediaType: SCENARIO_OUTCOME_MEDIA_TYPE,
+          testCaseStartedId,
+          timestamp: toTimestamp(clock.at(run.startedAt)),
+        },
+      });
+    }
+    // Attachments made outside any step or hook go where they happened: before the first test
+    // step that started later, or at the end.
+    const scenarioLevel = [...run.attachments].sort((a, b) => a.event.timestamp - b.event.timestamp);
+    const flushScenarioLevel = (before: number): void => {
+      while (scenarioLevel.length > 0 && (scenarioLevel[0]?.event.timestamp ?? Infinity) <= before) {
+        const attachment = scenarioLevel.shift();
+        if (attachment) {
+          out.push({
+            attachment: {
+              ...this.attachmentBody(attachment.event),
+              testCaseStartedId,
+              timestamp: toTimestamp(clock.at(attachment.event.timestamp)),
+            },
+          });
+        }
+      }
+    };
+    for (const entry of planned) {
+      const item = findItem(run, entry.key);
+      const startedAt = item?.startedAt ?? completedAt;
+      flushScenarioLevel(startedAt);
+      const startTimestamp = clock.at(startedAt);
+      out.push({
+        testStepStarted: {
+          testCaseStartedId,
+          testStepId: entry.id,
+          timestamp: toTimestamp(startTimestamp),
+        },
+      });
+      for (const attachment of item?.attachments ?? []) {
+        out.push({
+          attachment: {
+            ...this.attachmentBody(attachment.event),
+            testCaseStartedId,
+            testStepId: entry.id,
+            timestamp: toTimestamp(clock.at(attachment.event.timestamp)),
+          },
+        });
+      }
+      const finishedAt =
+        item?.finishedAt !== undefined
+          ? Math.min(item.finishedAt, startedAt + (item.durationMs ?? 0))
+          : startedAt;
+      out.push({
+        testStepFinished: {
+          testCaseStartedId,
+          testStepId: entry.id,
+          testStepResult: this.resultOf(item, scenarioStatus, completed),
+          timestamp: toTimestamp(clock.at(Math.max(finishedAt, startedAt))),
+        },
+      });
+    }
+    flushScenarioLevel(Infinity);
+    out.push({
+      testCaseFinished: {
+        testCaseStartedId,
+        timestamp: toTimestamp(clock.at(completedAt)),
+        willBeRetried: false,
+      },
+    });
+    return out;
+  }
+
+  /** Decides the test steps of a test case from what ran in its first attempt. */
+  private plan(run: ScenarioRun): PlannedStep[] {
+    const { binding } = run;
+    const planned: PlannedStep[] = [];
+    const add = (key: string, step: Omit<TestStep, "id">): void => {
+      const id = this.newId();
+      planned.push({ key, id, step: { id, ...step } });
+    };
+    const hooksOf = (role: HookRole, forStep?: string): ExecutedHook[] =>
+      run.items.filter(
+        (item): item is ExecutedHook => item.kind === "hook" && item.role === role && item.forStep === forStep
+      );
+    for (const hook of hooksOf("before-case")) {
+      add(hookKey(hook), { hookId: hook.hookId });
+    }
+    for (const step of binding.simple.steps) {
+      const pickleStepId = binding.stepIds.get(step.id);
+      if (pickleStepId === undefined) {
+        continue;
+      }
+      for (const hook of hooksOf("before-step", step.id)) {
+        add(hookKey(hook), { hookId: hook.hookId });
+      }
+      const executed = run.items.find(
+        (item): item is ExecutedStep => item.kind === "step" && item.pickleStepId === pickleStepId
+      );
+      add(`step:${pickleStepId}`, {
+        pickleStepId,
+        ...(executed?.definitionId !== undefined && this.emittedStepDefinitions.has(executed.definitionId)
+          ? { stepDefinitionIds: [executed.definitionId] }
+          : {}),
+      });
+      for (const hook of hooksOf("after-step", step.id)) {
+        add(hookKey(hook), { hookId: hook.hookId });
+      }
+    }
+    for (const hook of hooksOf("after-case")) {
+      add(hookKey(hook), { hookId: hook.hookId });
+    }
+    return planned;
+  }
+
+  private resultOf(
+    item: Executed | undefined,
+    scenarioStatus: string | undefined,
+    completed: ScenarioCompletedEvent | undefined
+  ): TestStepResult {
+    if (!item || item.status === undefined) {
+      return {
+        duration: toDuration(0),
+        status: item ? TestStepResultStatus.UNKNOWN : TestStepResultStatus.SKIPPED,
+      };
+    }
+    const duration = toDuration(item.durationMs ?? 0);
+    if (item.status === "passed") {
+      return { duration, status: TestStepResultStatus.PASSED };
+    }
+    if (item.status === "skipped") {
+      if (item.kind === "step" && scenarioStatus === "pending") {
+        const reason = pendingReason(completed?.metadata?.error);
+        return {
+          duration,
+          status: TestStepResultStatus.PENDING,
+          ...(reason !== undefined ? { message: this.redact(reason) } : {}),
+        };
+      }
+      return { duration, status: TestStepResultStatus.SKIPPED };
+    }
+    return { duration, ...this.failure(item.error) };
+  }
+
+  private hookResult(status: string | undefined, durationMs: number | undefined, error: unknown): TestStepResult {
+    const duration = toDuration(durationMs ?? 0);
+    if (status === "failed") {
+      return { duration, ...this.failure(error) };
+    }
+    return { duration, status: status === "passed" ? TestStepResultStatus.PASSED : TestStepResultStatus.UNKNOWN };
+  }
+
+  private failure(error: unknown): Pick<TestStepResult, "status" | "message" | "exception"> {
+    if (error === undefined) {
+      return { status: TestStepResultStatus.FAILED };
+    }
+    const type = error instanceof Error ? error.name || error.constructor.name : typeof error;
+    const message = this.bound(this.redact(error instanceof Error ? error.message : String(error)), this.maxMessageLength);
+    const stackTrace =
+      error instanceof Error && error.stack
+        ? this.bound(this.redact(error.stack), this.maxStackLength)
+        : undefined;
+    return {
+      status: TestStepResultStatus.FAILED,
+      message: stackTrace ?? message,
+      exception: { type, message, ...(stackTrace !== undefined ? { stackTrace } : {}) },
+    };
+  }
+
+  private bound(text: string, limit: number): string {
+    return text.length <= limit ? text : `${text.slice(0, limit)}\n[truncated ${text.length - limit} characters]`;
+  }
+
+  private reference(uri: string | undefined, line: number | undefined): SourceReference {
+    const mapped = uri === undefined ? undefined : this.options.toUri ? this.options.toUri(uri) : uri;
+    return {
+      ...(mapped !== undefined ? { uri: mapped } : {}),
+      ...(line !== undefined ? { location: { line } } : {}),
+    };
+  }
+}
+
+// -------------------------------------------------------------------------------------------
+// Helpers
+
+/** Keeps the timestamps of one test case from going backwards. */
+class MonotonicClock {
+  private last: number;
+
+  constructor(start: number) {
+    this.last = start;
+  }
+
+  at(milliseconds: number): number {
+    this.last = Math.max(this.last, milliseconds);
+    return this.last;
+  }
+}
+
+function isRunKind(kind: string): boolean {
+  return kind.endsWith("Feature") || kind.endsWith("Rule") || kind === "setup" || kind === "teardown" || kind === "custom";
+}
+
+function isAfterKind(kind: string): boolean {
+  return kind.startsWith("after") || kind === "teardown";
+}
+
+function roleOfKind(kind: string, hasStep: boolean, hasPickle: boolean): HookRole {
+  const after = isAfterKind(kind);
+  if (!hasPickle) {
+    return after ? "after-run" : "before-run";
+  }
+  if (hasStep) {
+    return after ? "after-step" : "before-step";
+  }
+  return after ? "after-case" : "before-case";
+}
+
+function hookTypeOf(role: HookRole): HookType {
+  switch (role) {
+    case "before-run":
+      return HookType.BEFORE_TEST_RUN;
+    case "after-run":
+      return HookType.AFTER_TEST_RUN;
+    case "before-case":
+      return HookType.BEFORE_TEST_CASE;
+    case "after-case":
+      return HookType.AFTER_TEST_CASE;
+    case "before-step":
+      return HookType.BEFORE_TEST_STEP;
+    case "after-step":
+      return HookType.AFTER_TEST_STEP;
+  }
+}
+
+function runHookKey(hookId: string, descriptor: HookDescriptor): string {
+  return `${hookId}|${descriptor.feature?.id ?? ""}|${descriptor.rule?.id ?? ""}`;
+}
+
+function hookKey(hook: ExecutedHook): string {
+  return `hook:${hook.role}:${hook.hookId}:${hook.forStep ?? ""}`;
+}
+
+function findItem(run: ScenarioRun, key: string): Executed | undefined {
+  if (key.startsWith("step:")) {
+    const pickleStepId = key.slice("step:".length);
+    return run.items.find((item) => item.kind === "step" && item.pickleStepId === pickleStepId);
+  }
+  return run.items.find((item) => item.kind === "hook" && hookKey(item) === key);
+}
+
+function outcomeOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
+  const metadata = completed?.metadata;
+  if (metadata?.status === "skipped" && metadata.reason !== undefined && REASONS.has(metadata.reason)) {
+    return { version: RECORD_VERSION, status: "skipped", reason: metadata.reason };
+  }
+  if (metadata?.status === "pending") {
+    const reason = pendingReason(metadata.error);
+    return { version: RECORD_VERSION, status: "pending", ...(reason !== undefined ? { reason } : {}) };
+  }
+  return undefined;
+}
+
+function pendingReason(error: unknown): string | undefined {
+  const reason = (error as { reason?: unknown } | undefined)?.reason;
+  return typeof reason === "string" && reason.length > 0 ? reason : undefined;
+}
+
+/**
+ * Reads `path:line:column` (as the executor formats a source reference) without a regular
+ * expression, so a long path cannot cause backtracking.
+ */
+export function parseSourceReference(
+  source: string | undefined
+): { readonly uri: string; readonly line?: number } | undefined {
+  if (source === undefined || source.length === 0) {
+    return undefined;
+  }
+  const lastColon = source.lastIndexOf(":");
+  const secondColon = lastColon > 0 ? source.lastIndexOf(":", lastColon - 1) : -1;
+  const column = lastColon > 0 ? Number(source.slice(lastColon + 1)) : Number.NaN;
+  const line = secondColon > 0 ? Number(source.slice(secondColon + 1, lastColon)) : Number.NaN;
+  if (Number.isInteger(line) && Number.isInteger(column) && line > 0) {
+    return { uri: source.slice(0, secondColon), line };
+  }
+  if (Number.isInteger(column) && column > 0 && lastColon > 0) {
+    return { uri: source.slice(0, lastColon), line: column };
+  }
+  return { uri: source };
+}
+

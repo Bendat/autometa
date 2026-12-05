@@ -10,6 +10,7 @@ import { CucumberRunner, STEPS_ENVIRONMENT_META } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { parseGherkin, type SimpleFeature, type SimpleRule } from "@autometa/gherkin";
 import {
+  AM1002,
   ProjectError,
   checkUnknownKeys,
   createTagMatcher,
@@ -43,6 +44,12 @@ import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
 import { resolveCliCacheDir } from "../utils/cache-dir";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
+import {
+  buildCatalogue,
+  parseFormatSpecs,
+  startMessagesOutput,
+  warnMessagesOutput,
+} from "../utils/messages-output";
 
 /** Exit code for a step or support file that throws (or fails to compile) while loading. */
 export const LOAD_ERROR_EXIT_CODE = 3;
@@ -110,6 +117,13 @@ export interface RunCommandOptions {
    * are reported with file:line and make the run fail.
    */
   readonly dryRun?: boolean;
+  /**
+   * Extra outputs, each `name` or `name:path`. The only format is `messages`, which writes the run
+   * as Cucumber Messages (NDJSON) to the path, or to `reports/run.ndjson`. Standalone runtime only:
+   * under a native runner a warning (AM3104) says nothing is written. An invalid value stops the run
+   * with AM1012 and exit code 2.
+   */
+  readonly formats?: readonly string[];
   /**
    * Tag expression that overrides `test.tagFilter` from config and the
    * `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables.
@@ -182,6 +196,12 @@ export function registerRunCommand(program: Command): Command {
       "-t, --tags <expression>",
       "Tag expression selecting scenarios to run (e.g. \"@smoke and not @slow\"). Overrides test.tagFilter and the AUTOMETA_TAGS / CUCUMBER_FILTER_TAGS environment variables"
     )
+    .option(
+      "-f, --format <format>",
+      "Write an extra output: messages[:path] writes the run as Cucumber Messages (NDJSON), by default to reports/run.ndjson. Standalone runtime only",
+      collectRepeatedString,
+      [] as string[]
+    )
     .option("--watch", "Run in watch mode (vitest/jest only)")
     .option("--verbose", "Show detailed output including runner detection")
     .option("--standalone", "Force standalone runtime instead of native runner")
@@ -210,6 +230,7 @@ export function registerRunCommand(program: Command): Command {
         cacheDir?: string;
         config?: string;
         dryRun?: boolean;
+        format?: string[];
         tags?: string;
         watch?: boolean;
         verbose?: boolean;
@@ -236,6 +257,7 @@ export function registerRunCommand(program: Command): Command {
           ...(split.patterns.length > 0 ? { patterns: split.patterns } : {}),
           ...(split.runnerArgs.length > 0 ? { runnerArgs: split.runnerArgs } : {}),
           ...(typeof flags?.dryRun === "boolean" ? { dryRun: flags.dryRun } : {}),
+          ...(Array.isArray(flags?.format) && flags.format.length > 0 ? { formats: flags.format } : {}),
           ...(typeof flags?.tags === "string" && flags.tags.trim().length > 0
             ? { tags: flags.tags.trim() }
             : {}),
@@ -258,7 +280,11 @@ export function registerRunCommand(program: Command): Command {
         if (ProjectError.isProjectError(error)) {
           // A config problem (AM1001 and friends): print the diagnostics, not a stack trace.
           // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error.message);
+          console.error(
+            error.code === AM1002 && error.cause instanceof Error && error.cause.stack
+              ? `${error.message}\n${error.cause.stack}`
+              : error.message
+          );
           process.exitCode = error.exitCode;
           return;
         }
@@ -500,6 +526,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     );
   }
 
+  // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
+  const formatSpecs = parseFormatSpecs(options.formats ?? []);
+
   // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
   // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
   const keyFindings = checkUnknownKeys(config, {
@@ -560,6 +589,12 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
 
     // If a native runner was used (vitest/jest), return its result
     if (orchestratorResult.runner !== "default") {
+      for (const spec of formatSpecs) {
+        warnMessagesOutput(
+          `--format ${spec.format} writes nothing under the "${orchestratorResult.runner}" runner, so "${spec.path}" was not written. ` +
+            `Add --standalone to run with the built-in runtime.`
+        );
+      }
       return {
         success: orchestratorResult.success,
         exitCode: orchestratorResult.exitCode,
@@ -752,7 +787,31 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     }
   }
 
-  const summary = await execute();
+  // The stream starts after registration, when every definition and feature is known, and ends
+  // after the run. A dry run runs no scenarios, so it writes none.
+  const messagesSpec = formatSpecs[0];
+  if (messagesSpec && options.dryRun) {
+    warnMessagesOutput(`--format ${messagesSpec.format} writes nothing in a dry run, so "${messagesSpec.path}" was not written.`);
+  }
+  const messagesOutput =
+    messagesSpec && !options.dryRun
+      ? startMessagesOutput({
+          spec: messagesSpec,
+          cwd,
+          projectRoot,
+          features: featureFiles.map((file) => toProjectPath(projectRoot, file)),
+          catalogue: buildCatalogue(stepsEnvironments, (file) => toProjectPath(projectRoot, file)),
+        })
+      : undefined;
+
+  let summary: RuntimeSummary;
+  try {
+    summary = await execute();
+  } catch (error) {
+    messagesOutput?.finish({ success: false });
+    throw error;
+  }
+  messagesOutput?.finish({ success: summary.success });
   logSummary(summary, resolved.environment, summaryFormatter);
 
   return summary;

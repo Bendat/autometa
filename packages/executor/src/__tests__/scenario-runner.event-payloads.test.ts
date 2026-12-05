@@ -11,9 +11,11 @@ import type {
 import {
   registerTestListener,
   resetEventBus,
+  type AttachmentEvent,
   type StepEventMetadata,
 } from "@autometa/events";
 
+import { attach } from "../attachments";
 import { runScenarioExecution } from "../scenario-runner";
 import type { ScenarioRunContext } from "../scope-lifecycle";
 import { ScenarioPendingError } from "../pending";
@@ -191,7 +193,7 @@ describe("step event payloads", () => {
       "step.started",
       "step.completed",
     ]);
-    expect(seen[0]?.metadata).toEqual({ index: 0, args: [3] });
+    expect(seen[0]?.metadata).toEqual({ index: 0, args: [3], definitionId: "def-0" });
     const completed = seen[1]?.metadata;
     expect(completed).toMatchObject({ index: 0, status: "passed", args: [3] });
     expect(completed?.durationMs).toBeGreaterThanOrEqual(0);
@@ -239,6 +241,7 @@ describe("step event payloads", () => {
       status: "skipped",
       durationMs: 0,
       args: [],
+      definitionId: "def-2",
     });
     expect(seen[7]?.metadata).toMatchObject({ index: 3, status: "skipped" });
   });
@@ -339,5 +342,56 @@ describe("groupStepLogging", () => {
     ]);
     await runScenarioExecution(execution, context);
     expect(group).not.toHaveBeenCalled();
+  });
+});
+
+describe("attachments made in a step", () => {
+  it("are emitted as attachment events that belong to the running step", async () => {
+    resetEventBus();
+    const attachments: AttachmentEvent[] = [];
+    const order: string[] = [];
+    const unsubscribe = registerTestListener({
+      onStepStarted: ({ event }) => void order.push(`started:${event.step.text}`),
+      onAttachment: ({ event, currentScope }) => {
+        attachments.push(event);
+        order.push(`attachment:${event.name ?? event.mediaType}:${currentScope}`);
+      },
+      onStepCompleted: ({ event }) => void order.push(`completed:${event.step.text}`),
+    });
+    const { execution, context } = build([
+      {
+        text: "the order is placed",
+        expression: "the order is placed",
+        handler: async () => {
+          await attach('{"id":42}', "application/json", { name: "order" });
+          await attach(new Uint8Array([104, 105]), "text/plain", { fileName: "hi.txt" });
+        },
+      },
+      { text: "nothing is attached", expression: "nothing is attached", handler: () => undefined },
+    ]);
+    await runScenarioExecution(execution, context);
+    unsubscribe();
+
+    expect(order).toEqual([
+      "started:the order is placed",
+      "attachment:order:step",
+      "attachment:text/plain:step",
+      "completed:the order is placed",
+      "started:nothing is attached",
+      "completed:nothing is attached",
+    ]);
+    expect(attachments[0]).toMatchObject({
+      body: '{"id":42}',
+      encoding: "identity",
+      mediaType: "application/json",
+      name: "order",
+      step: { text: "the order is placed" },
+      pickle: { id: "p" },
+    });
+    expect(attachments[1]).toMatchObject({
+      body: "aGk=",
+      encoding: "base64",
+      fileName: "hi.txt",
+    });
   });
 });

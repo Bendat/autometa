@@ -5,6 +5,13 @@ export {
   InvalidDurationError,
 } from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
+export {
+	attach,
+	runWithAttachmentContext,
+	tryGetAttachmentContext,
+	type AttachmentContext,
+	type AttachOptions,
+} from "./attachments";
 export { collectScenarioHooks } from "./hooks";
 export type { HookCollection, ResolvedHook } from "./hooks";
 export { runScenarioExecution } from "./scenario-runner";

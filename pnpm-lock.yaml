@@ -948,6 +948,9 @@ importers:
       '@autometa/http':
         specifier: workspace:*
         version: link:../http
+      '@autometa/messages':
+        specifier: workspace:*
+        version: link:../messages
       '@autometa/project':
         specifier: workspace:*
         version: link:../project
@@ -1920,6 +1923,61 @@ importers:
       eslint-config-custom:
         specifier: workspace:*
         version: link:../../configuration/eslint-config-custom
+      rimraf:
+        specifier: ^4.1.2
+        version: 4.1.2
+      tsconfig:
+        specifier: workspace:*
+        version: link:../../configuration/tsconfig
+      tsup:
+        specifier: ^7.2.0
+        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@4.9.5))(typescript@4.9.5)
+      tsup-config:
+        specifier: workspace:*
+        version: link:../../configuration/tsup-config
+      typescript:
+        specifier: ^4.9.5
+        version: 4.9.5
+      vitest:
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
+
+  packages/messages:
+    dependencies:
+      '@autometa/events':
+        specifier: workspace:^
+        version: link:../events
+      '@autometa/gherkin':
+        specifier: workspace:^
+        version: link:../gherkin
+      '@cucumber/gherkin':
+        specifier: ^43.1.0
+        version: 43.1.0
+      '@cucumber/messages':
+        specifier: ^35.0.0
+        version: 35.0.0
+      uuid:
+        specifier: ^9.0.1
+        version: 9.0.1
+    devDependencies:
+      '@types/node':
+        specifier: ^18.11.18
+        version: 18.19.24
+      '@typescript-eslint/eslint-plugin':
+        specifier: ^5.54.1
+        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@4.9.5))(eslint@8.37.0)(typescript@4.9.5)
+      '@typescript-eslint/parser':
+        specifier: ^5.54.1
+        version: 5.62.0(eslint@8.37.0)(typescript@4.9.5)
+      eslint:
+        specifier: ^8.37.0
+        version: 8.37.0
+      eslint-config-custom:
+        specifier: workspace:*
+        version: link:../../configuration/eslint-config-custom
+      eslint-config-prettier:
+        specifier: ^8.3.0
+        version: 8.6.0(eslint@8.37.0)
       rimraf:
         specifier: ^4.1.2
         version: 4.1.2
@@ -10507,6 +10565,7 @@ packages:
 
   uuid@8.3.2:
     resolution: {integrity: sha512-+NYs2QeMWy+GWFOEm9xnn6HCDp0l7QBD7ml8zLUmJ+93Q5NF0NocErnwkTkXVFNiX3/fpC6afS8Dhb/gz7R7eg==}
+    deprecated: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
     hasBin: true
 
   uuid@9.0.1:

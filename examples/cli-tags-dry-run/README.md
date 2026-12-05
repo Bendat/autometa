@@ -75,6 +75,23 @@ Blank values are ignored.
 | `AUTOMETA_TAGS=@ambiguous pnpm autometa run --standalone --dry-run` | Exit 1, only the ambiguous step is reported. |
 | `pnpm autometa run --standalone --tags @ambiguous` | Not a dry run: exit 0, the first matching tip definition runs once. Ambiguity is only reported by dry runs. |
 
+### Messages output (standalone runtime, `integration/messages.test.ts`)
+
+`--format messages[:path]` writes the run as [Cucumber Messages](../../documentation/website/docs/reference/messages.md), one JSON object per line. Without a path the file is `reports/run.ndjson`.
+
+| Command | Expected result |
+| --- | --- |
+| `pnpm autometa run --standalone --tags @smoke --format messages:reports/smoke.ndjson` | The file starts with `meta`, then a `source`, `gherkinDocument` and `pickle`s per feature, the `stepDefinition`s and `hook`s, `testRunStarted`, one `testCase` per scenario (skipped ones carry a scenario-outcome attachment with the reason `tag-filter`) and ends with `testRunFinished` (`success: true`). |
+| `pnpm autometa run --standalone --tags @typo --format messages:reports/typo.ndjson` | Exit code 1; the file has a `FAILED` `testStepFinished` whose message says "No step definition matched", and `testRunFinished` has `success: false`. |
+| `pnpm autometa run --standalone --format junit` | Exit code 2 with `AM1012` before any scenario runs. |
+| `pnpm autometa run --standalone --dry-run --format messages` | Nothing is written; `AM3104` warns. |
+
+List the failed steps of a run with `jq`:
+
+```bash
+jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFinished.testStepResult.exception.message' reports/typo.ndjson
+```
+
 ### Vitest runner (`integration/vitest-runner.test.ts`)
 
 Without `--standalone` the CLI spawns Vitest. It passes `--tags` as `AUTOMETA_TAGS` and

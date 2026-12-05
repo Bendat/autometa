@@ -1,0 +1,261 @@
+---
+sidebar_position: 7
+---
+
+# Cucumber Messages (run.ndjson)
+
+Autometa can write a run as a stream of [Cucumber Messages](https://github.com/cucumber/messages): one JSON object per line, in the order things happened. The stream is the canonical record of the run. Reports, JUnit files, test-management posts and failure bundles are all meant to be derived from it, so one run can be converted again later without running the tests twice.
+
+It is a standard Cucumber Messages stream. Any tool that reads Cucumber's `ndjson` (for example Cucumber's own HTML formatter) can read it. What only Autometa knows (what a step did, what an assertion checked) travels as attachments with media types that start with `application/vnd.autometa.`. Other tools ignore those.
+
+## What it looks like
+
+For this feature:
+
+```gherkin title="features/ordering.feature"
+Feature: Ordering coffee
+
+  Background:
+    Given the coffee bar is open
+
+  Scenario: Order a single espresso
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+```
+
+a run that fails on the total writes these lines (long ones shortened). Each is a JSON object with one key that names the message:
+
+```text title="reports/run.ndjson"
+{"meta":{"protocolVersion":"35.0.0","implementation":{"name":"autometa","version":"1.0.0"},"runtime":{"name":"node.js","version":"22.12.0"},...}}
+{"source":{"uri":"features/ordering.feature","data":"Feature: Ordering coffee\n...","mediaType":"text/x.cucumber.gherkin+plain"}}
+{"gherkinDocument":{"uri":"features/ordering.feature","feature":{...},"comments":[]}}
+{"pickle":{"id":"8","uri":"features/ordering.feature","name":"Order a single espresso","steps":[...],...}}
+{"stepDefinition":{"id":"def-order","pattern":{"source":"I order {int} {word}","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/bar.steps.ts","location":{"line":8}}}}
+{"testRunStarted":{"id":"10","timestamp":{"seconds":1700000000,"nanos":0}}}
+{"testCase":{"id":"11","pickleId":"8","testSteps":[{"id":"12","pickleStepId":"5","stepDefinitionIds":["def-open"]},{"id":"13","pickleStepId":"6",...},{"id":"14","pickleStepId":"7",...}],"testRunStartedId":"10"}}
+{"testCaseStarted":{"attempt":0,"id":"15","testCaseId":"11","timestamp":{"seconds":1700000000,"nanos":2000000}}}
+{"testStepStarted":{"testCaseStartedId":"15","testStepId":"12","timestamp":{...}}}
+{"testStepFinished":{"testCaseStartedId":"15","testStepId":"12","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{...}}}
+{"testStepStarted":{"testCaseStartedId":"15","testStepId":"13","timestamp":{...}}}
+{"testStepFinished":{"testCaseStartedId":"15","testStepId":"13","testStepResult":{"duration":{"seconds":0,"nanos":8000000},"status":"FAILED","message":"TypeError: The order total is 3.00 EUR, expected 2.50 EUR\n    at orderTotal (src/steps/bar.steps.ts:12:9)","exception":{"type":"TypeError","message":"The order total is 3.00 EUR, expected 2.50 EUR","stackTrace":"..."}},"timestamp":{...}}}
+{"testStepStarted":{"testCaseStartedId":"15","testStepId":"14","timestamp":{...}}}
+{"testStepFinished":{"testCaseStartedId":"15","testStepId":"14","testStepResult":{"duration":{"seconds":0,"nanos":0},"status":"SKIPPED"},"timestamp":{...}}}
+{"testCaseFinished":{"testCaseStartedId":"15","timestamp":{...},"willBeRetried":false}}
+{"testRunFinished":{"success":false,"timestamp":{...},"testRunStartedId":"10"}}
+```
+
+The steps in the `testCase` are the background step first, then the scenario's steps, exactly as in the pickle. Ids are strings that only mean something inside the file.
+
+## Writing it with the CLI
+
+Add `--format messages` to a standalone run. A path goes after the colon and is relative to the folder you run from; without one the file is `reports/run.ndjson`. The folder is created, and an existing file is replaced.
+
+```bash
+pnpm exec autometa run --standalone --format messages:reports/run.ndjson
+pnpm exec autometa run --standalone --tags @smoke --format messages     # reports/run.ndjson
+```
+
+The file is written as the run goes: everything up to `testRunStarted` before the first scenario, then each scenario as it finishes, then `testRunFinished`. The test run's exit code does not change.
+
+| Situation | What happens |
+| --- | --- |
+| `--format junit` (anything but `messages`), `messages:` or `messages` twice | The run stops before any scenario with [AM1012](./error-codes.md#am1012) and exit code 2. |
+| A native runner (Vitest, Jest, Playwright) runs the tests | Nothing is written; [AM3104](./error-codes.md#am3104) warns and the runner's own result stands. Add `--standalone`. |
+| `--dry-run` | No scenario runs, so nothing is written; AM3104 warns. |
+| The file cannot be opened | AM3104 warns and the tests run without a messages file. |
+
+Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` are masked wherever their values appear in the file, unless the value looks like a setting rather than a secret (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
+
+## Reading it
+
+Each line is independent JSON, so `jq` works without any setup. Which scenarios failed?
+
+```bash
+jq -r 'select(.testStepFinished.testStepResult.status == "FAILED")
+  | .testStepFinished.testStepResult.exception.message' reports/run.ndjson
+```
+
+To say which scenario each failure belongs to, join the messages by id. This reader does it in TypeScript with `parseNdjson` from `@autometa/messages`:
+
+```ts title="scripts/failed-scenarios.ts"
+import { readFileSync } from "node:fs";
+import { parseNdjson } from "@autometa/messages";
+
+const envelopes = parseNdjson(readFileSync("reports/run.ndjson", "utf8"));
+
+const pickles = new Map(envelopes.flatMap((e) => (e.pickle ? [[e.pickle.id, e.pickle] as const] : [])));
+const testCases = new Map(envelopes.flatMap((e) => (e.testCase ? [[e.testCase.id, e.testCase] as const] : [])));
+const attempts = new Map(
+  envelopes.flatMap((e) => (e.testCaseStarted ? [[e.testCaseStarted.id, e.testCaseStarted] as const] : []))
+);
+
+for (const { testStepFinished } of envelopes) {
+  if (testStepFinished?.testStepResult.status !== "FAILED") continue;
+  const attempt = attempts.get(testStepFinished.testCaseStartedId);
+  const testCase = attempt && testCases.get(attempt.testCaseId);
+  const pickle = testCase && pickles.get(testCase.pickleId);
+  if (!attempt || !pickle) continue;
+  console.log(`${pickle.uri}: ${pickle.name} (attempt ${attempt.attempt + 1})`);
+  console.log(`  ${testStepFinished.testStepResult.exception?.message}`);
+}
+```
+
+```text title="output"
+features/ordering.feature: Order a single espresso (attempt 1)
+  The order total is 3.00 EUR, expected 2.50 EUR
+```
+
+The chain is always the same: `testStepFinished.testCaseStartedId` leads to `testCaseStarted`, its `testCaseId` to `testCase`, and its `pickleId` to `pickle`, which names the feature file, the scenario and its steps. `testStepFinished.testStepId` leads to one entry in `testCase.testSteps`, which points at a `pickleStepId` (a step in the feature) or a `hookId` (a hook).
+
+## Writing it from code
+
+The CLI does this for you (above). A tool that runs scenarios itself can start the writer directly:
+
+```ts title="scripts/run-with-messages.ts"
+import { readFileSync } from "node:fs";
+import {
+  NdjsonFileSink,
+  createLiteralRedactor,
+  detectMeta,
+  startMessagesFormatter,
+} from "@autometa/messages";
+
+const formatter = startMessagesFormatter({
+  sink: new NdjsonFileSink("reports/run.ndjson"),
+  meta: detectMeta("1.0.0"),
+  readSource: (uri) => {
+    try {
+      return readFileSync(uri, "utf8");
+    } catch {
+      return undefined;
+    }
+  },
+  features: ["features/ordering.feature"], // loaded first, so the file starts with the sources
+  redact: createLiteralRedactor([process.env.API_KEY ?? ""]),
+});
+
+// ... run the scenarios; the writer listens on the event bus ...
+
+formatter.finish({ success: true }); // writes testRunFinished and closes the file
+```
+
+The writer is a listener like any other (see [Events](./events.md)), so a failure while writing prints one `AUTOMETA_LISTENER_FAILED` warning and the run goes on.
+
+## How events become messages
+
+| Message | Written when | Notes |
+| --- | --- | --- |
+| `meta` | The run starts | Protocol version, Autometa and Node versions, operating system and CPU. |
+| `source`, `gherkinDocument`, `pickle` | The run starts for each feature file given up front, or when the first event of a feature arrives | Parsed from the file with Cucumber's own parser, so ids, locations, tables and doc strings are Cucumber's. If the file cannot be read, a warning says so and the scenario gets a pickle built from the event, without a source or document. |
+| `stepDefinition`, `hook`, `parameterType` | The run starts, from the project's registered definitions; a hook the writer was not told about is written the first time it runs | `hook.type` is `BEFORE_TEST_CASE` or `AFTER_TEST_CASE` for scenario hooks, `BEFORE_TEST_STEP` or `AFTER_TEST_STEP` for step hooks, `BEFORE_TEST_RUN` or `AFTER_TEST_RUN` for feature and rule hooks. |
+| `testRunStarted` | After the definitions | One per file. |
+| `testCase` | When a scenario finishes, before its other messages | One per Cucumber pickle. Lists every test step: before hooks, then for each step its before-step hooks, the step and its after-step hooks, then after hooks. |
+| `testCaseStarted` | Right after its `testCase`, with `attempt` | A repeated scenario writes a new `testCaseStarted` with the next attempt, and no second `testCase`. |
+| `testStepStarted`, `testStepFinished` | For every test step, in order | Steps that never ran are written as `SKIPPED` with a zero duration, so every `testCase` step has a result. |
+| `attachment` | Beside the test step it was made in | See [Attachments](#attachments). |
+| `testCaseFinished` | After the last test step | `willBeRetried` is `false`. |
+| `testRunHookStarted`, `testRunHookFinished` | As a feature or rule hook runs | Written as they happen. |
+| `testRunFinished` | The run ends | `success` is `false` when any scenario failed. |
+
+A scenario is written when it finishes, all at once. A `testCase` has to list every test step before the case starts, and Autometa only learns which hooks ran as it runs them. A reader that follows the file while the run goes on sees each scenario appear as it completes, not step by step.
+
+### Statuses
+
+| Autometa | `testStepResult.status` |
+| --- | --- |
+| A step or hook passed | `PASSED` |
+| A step or hook threw (a failed assertion, a soft-assertion summary, a timeout) | `FAILED`, with `message` (the stack trace when there is one) and `exception` (`type` from the error's name, `message`, `stackTrace`) |
+| A step skipped because an earlier step failed, a step that never ran, any step of a skipped scenario | `SKIPPED` |
+| The step that called `Pending(...)`, when the scenario ends pending | `PENDING`, with the reason as `message` |
+| A step that started and never finished (the run was aborted) | `UNKNOWN` |
+
+`UNDEFINED` and `AMBIGUOUS` are not written yet: a step the runtime could not match shows as `FAILED` with the error the runtime raised. They need steps to be resolved before the run.
+
+A soft-assertion failure fails the step once, at its end. The step's `exception.type` is `EnsureAggregateError` and its message lists every failed assertion, in order:
+
+```text
+2 assertions failed
+
+1) toBe [order total]
+   Expected: 2.5
+   Received: 3
+
+2) toBe [currency]
+   Expected: 'EUR'
+   Received: 'GBP'
+```
+
+### Skipped scenarios
+
+A scenario excluded by a tag filter, an `@skip` tag or skip mode is written as a test case whose steps are all `SKIPPED`. Cucumber Messages has no field for why, so the reason is an Autometa scenario-outcome attachment on the test case (see [Autometa media types](#autometa-media-types)). A scenario that skips itself from a step has no such reason.
+
+## Attachments
+
+An attachment is something a step or hook attached with `attach` (see [Events](./events.md#attachment-events)). It becomes an `attachment` message next to the test step it was made in:
+
+```json
+{"attachment":{"body":"{\"id\":42,\"status\":\"paid\"}","contentEncoding":"IDENTITY","mediaType":"application/json","fileName":"order","testCaseStartedId":"17","testStepId":"15","timestamp":{...}}}
+```
+
+- Text is written as is (`IDENTITY`); binary data is base64 (`BASE64`).
+- Cucumber Messages has a `fileName` but no display name, so Autometa writes `fileName` when given and otherwise the attachment's `name`.
+- An attachment made in a step or hook carries `testStepId`. One made outside both belongs to the test case (`testCaseStartedId` only). One made in a feature or rule hook carries `testRunHookStartedId`.
+
+## Autometa media types
+
+Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. The JSON Schemas are exported from `@autometa/messages` (`RECORD_SCHEMAS`).
+
+| Media type | Holds | Written today? |
+| --- | --- | --- |
+| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending | Yes |
+| `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
+| `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
+| `application/vnd.autometa.http-exchange+json` | One HTTP exchange with redacted headers and a bounded body | Reserved |
+
+"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes these yet; code that wants to can use the helpers:
+
+```ts title="src/steps/orders.steps.ts"
+import { attach } from "@autometa/executor";
+import { activityAttachment, type ActivityRecord } from "@autometa/messages";
+
+const record: ActivityRecord = {
+  version: 1,
+  id: "orders-query-1",
+  kind: "db",
+  name: "orders.findByStatus",
+  startedAt: Date.now(),
+  durationMs: 12,
+  status: "passed",
+  summary: { rows: 3 }, // a summary, never the rows
+};
+
+const { body, mediaType } = activityAttachment(record);
+await attach(body, mediaType);
+```
+
+**Scenario outcome** (`version` 1):
+
+```json
+{ "version": 1, "status": "skipped", "reason": "tag-filter" }
+```
+
+`status` is `skipped` or `pending`. For `skipped`, `reason` is `tag-filter`, `skip-tag` or `skip-mode`. For `pending` it is the reason given to `Pending(...)`, when there was one.
+
+**Activity** (`version` 1): `id`, `kind` (`http`, `db`, `queue`, `browser`, `custom`), `name`, `startedAt` (milliseconds since the epoch), `durationMs`, `status` (`passed` or `failed`), and optionally `parentId`, `attempts`, `summary` (a small object) and `error` (`type` and `message`).
+
+**Assertion** (`version` 1): `matcher`, `mode` (`hard`, `soft` or `polled`), `passed`, and optionally `label`, `source` (`file:line`), `expected` (a short text a passing row can read as a sentence), `activityId` (the activity the asserted value came from), `attempts`, `folded` (`{ checked, failed }` when a repeat was folded into one record) and, on a failure only, `failure` (`message`, `expected`, `actual`). A passing record never carries the actual value.
+
+**HTTP exchange** (`version` 1): `id`, `method`, `url`, `startedAt`, `durationMs`, `request` (`headers`, optional `body`, `bodyTruncated`), and optionally `operationId`, `attempts`, `response` (the same, plus `status`) and `error`.
+
+## Redaction
+
+Everything the writer writes goes through the redactor you give it: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike. `createLiteralRedactor` replaces every occurrence of each listed value with `***` (values shorter than three characters are ignored, and longer ones are replaced first). Base64 attachments are binary data and are written as they are, so redact those where they are made.
+
+**What the CLI masks.** It builds the list from environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The three-character floor above applies to values you pass to `createLiteralRedactor` yourself, which are secrets by your decision. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so pass it to the redactor explicitly when you write the stream from code.
+
+## Limits
+
+- Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).
+- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt`. `willBeRetried` is always `false` until the executor reports retries.
+- `stepMatchArguments` are not written yet, so a reader cannot highlight the matched parameters in a step.
+- Events are per process. Only the standalone runtime writes the stream today. Under Vitest, Jest or Playwright each worker would write its own file and the files would be merged; that comes in a later release.
