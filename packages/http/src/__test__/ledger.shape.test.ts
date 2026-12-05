@@ -169,6 +169,81 @@ describe("describeShape", () => {
       expect(shape?.fields).toEqual(["items:array", "items[]:object", "items[].id:number"]);
       expect(shape?.truncated).toBeGreaterThan(0);
     });
+
+    // An array of this many elements cost about 90 MB and 166 ms when every element got a tuple and a
+    // path string up front. These tests count how many elements are read, so they do not depend on
+    // the speed of the machine.
+    const MILLION = 1_000_000;
+
+    /** An array that counts the numeric indexes read from it. */
+    const counting = (target: unknown[]) => {
+      const reads = { count: 0 };
+      const proxy = new Proxy(target, {
+        get(object, key, receiver) {
+          if (typeof key === "string" && /^\d+$/.test(key)) {
+            reads.count += 1;
+          }
+          return Reflect.get(object, key, receiver);
+        },
+      });
+      return { proxy, reads };
+    };
+
+    it("reads only as many elements of a huge array of objects as the visit budget allows, and counts the rest from its length", () => {
+      const { proxy, reads } = counting(Array.from({ length: MILLION }, () => ({ id: 1 })));
+
+      const shape = describeShape({ items: proxy });
+
+      expect(shape?.fields).toEqual(["items:array", "items[]:object", "items[].id:number"]);
+      expect(reads.count).toBeLessThanOrEqual(10_001);
+      // Every element past the budget is counted without being read.
+      expect(shape?.truncated).toBeGreaterThan(MILLION - 10_100);
+      expect(shape?.truncated).toBeLessThanOrEqual(MILLION);
+    });
+
+    it("walks a huge array of one primitive type without building anything per element", () => {
+      const shape = describeShape({ values: new Array(MILLION).fill(0) });
+
+      expect(shape).toEqual({ fields: ["values:array", "values[]:number"], truncated: 0 });
+    });
+
+    it("keeps a type that first appears late in a huge array of primitives", () => {
+      const values: unknown[] = new Array(MILLION).fill("a");
+      values[MILLION - 1] = null;
+
+      expect(fieldsOf({ values })).toEqual(["values:array", "values[]:null", "values[]:string"]);
+    });
+
+    it("treats the holes of a sparse array as nothing", () => {
+      expect(describeShape({ values: new Array(MILLION) })).toEqual({
+        fields: ["values:array"],
+        truncated: 0,
+      });
+    });
+
+    it("stops at the budget for a map with a huge number of keys, and counts the keys it left out", () => {
+      const map: Record<string, unknown> = {};
+      for (let index = 0; index < 100_000; index += 1) {
+        map[`user${index}@example.test`] = { active: true };
+      }
+
+      const shape = describeShape(map);
+
+      expect(shape?.fields).toEqual(["*:object", "*.active:boolean"]);
+      expect(shape?.truncated).toBeGreaterThan(89_000);
+      expect(shape?.truncated).toBeLessThanOrEqual(100_000);
+    });
+
+    it("counts the elements of an array cut off by the depth limit without reading them", () => {
+      let deep: unknown = new Array(MILLION).fill(0);
+      for (let level = 0; level < MAX_FIELD_DEPTH; level += 1) {
+        deep = { next: deep };
+      }
+
+      const shape = describeShape(deep);
+
+      expect(shape?.truncated).toBe(MILLION);
+    });
   });
 
   it("never holds a value, and keeps nothing of the body", () => {

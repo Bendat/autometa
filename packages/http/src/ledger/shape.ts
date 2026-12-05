@@ -13,6 +13,9 @@
  *   map: its path ends in `.*` and every value merges under it. See {@link looksLikeData}.
  * - Paths are deduplicated and sorted (a parent before its children), and a body past the caps below
  *   is cut after the first {@link MAX_FIELD_PATHS} paths found, and says how many values it left out.
+ * - The walk is lazy: it builds nothing per element and stops when its visit budget runs out, so a
+ *   response of a million elements costs the same as one of ten thousand. A primitive whose type is
+ *   already recorded under its path is skipped as it is met (the merge happens during the walk).
  */
 
 /** Deepest level recorded. The root's children are level 1. */
@@ -99,7 +102,15 @@ export function describeShape(body: unknown): FieldShape | undefined {
     }
   };
 
+  const isContainer = (type: JsonType) => type === "object" || type === "array";
+
   // `path` is where `value` sits ("" for the root), `depth` its level.
+  //
+  // Children are walked one at a time and nothing is built per child: no tuple, no path string, no
+  // key array. Every container child costs a visit and the walk stops when the visits run out, the
+  // rest being counted from the array's length (or by counting keys). A primitive whose type already
+  // sits under the same path is skipped without a visit, because it can add nothing: that is what
+  // merges the elements of an array, and the values of a map, as they are walked.
   const visit = (value: unknown, path: string, depth: number) => {
     const type = typeOf(value);
     if (type === undefined) {
@@ -108,25 +119,74 @@ export function describeShape(body: unknown): FieldShape | undefined {
     if (path !== "") {
       add(`${path}:${type}`);
     }
-    if (type !== "object" && type !== "array") {
+    if (!isContainer(type)) {
       return;
     }
-    const children: [string, unknown][] =
-      type === "array"
-        ? (value as unknown[]).map((element) => [`${path}[]`, element] as [string, unknown])
-        : objectChildren(value as Record<string, unknown>, path);
     if (depth >= MAX_FIELD_DEPTH) {
       // Nothing below this level is recorded; count what is left out.
-      overBudget += children.length;
+      overBudget += type === "array" ? (value as unknown[]).length : countKeys(value as object);
       return;
     }
-    for (const [childPath, child] of children) {
-      visited += 1;
-      if (visited > MAX_VISITED) {
+
+    const merged = new Set<JsonType>();
+    // Whether the child at this path is new: not a primitive of a type this container has already
+    // described under the same path.
+    const worthVisiting = (child: unknown, shared: boolean): boolean => {
+      const childType = typeOf(child);
+      if (childType === undefined) {
+        return false;
+      }
+      if (shared && !isContainer(childType)) {
+        if (merged.has(childType)) {
+          return false;
+        }
+        merged.add(childType);
+      }
+      return true;
+    };
+
+    if (type === "array") {
+      const elements = value as unknown[];
+      const childPath = `${path}[]`;
+      for (let index = 0; index < elements.length; index += 1) {
+        const element = elements[index];
+        if (!worthVisiting(element, true)) {
+          continue;
+        }
+        visited += 1;
+        if (visited > MAX_VISITED) {
+          overBudget += elements.length - index;
+          return;
+        }
+        visit(element, childPath, depth + 1);
+      }
+      return;
+    }
+
+    const object = value as Record<string, unknown>;
+    const isMap = looksLikeMap(object);
+    const prefix = path === "" ? "" : `${path}.`;
+    const mapPath = `${prefix}*`;
+    let exhausted = false;
+    for (const key in object) {
+      if (!hasOwn(object, key)) {
+        continue;
+      }
+      if (exhausted) {
         overBudget += 1;
         continue;
       }
-      visit(child, childPath, depth + 1);
+      const child = object[key];
+      if (!worthVisiting(child, isMap)) {
+        continue;
+      }
+      visited += 1;
+      if (visited > MAX_VISITED) {
+        exhausted = true;
+        overBudget += 1;
+        continue;
+      }
+      visit(child, isMap ? mapPath : `${prefix}${key}`, depth + 1);
     }
   };
 
@@ -152,10 +212,35 @@ function splitEntry(entry: string): [string, string] {
   return [entry.slice(0, colon), entry.slice(colon + 1)];
 }
 
-/** The `[path, value]` of each child of an object: its own names, or `path.*` for a map. */
-function objectChildren(value: Record<string, unknown>, path: string): [string, unknown][] {
-  const keys = Object.keys(value);
-  const isMap = keys.length > MAX_OBJECT_KEYS || keys.some(looksLikeData);
-  const prefix = path === "" ? "" : `${path}.`;
-  return keys.map((key) => [`${prefix}${isMap ? "*" : key}`, value[key]] as [string, unknown]);
+const hasOwn = (value: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
+/** How many own enumerable keys `value` has, counted without building an array of them. */
+function countKeys(value: object): number {
+  let count = 0;
+  for (const key in value) {
+    if (hasOwn(value, key)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * True when an object's keys are data rather than names: more than {@link MAX_OBJECT_KEYS} of them,
+ * or one that {@link looksLikeData}. Stops at the first reason, so a huge object costs at most
+ * {@link MAX_OBJECT_KEYS} + 1 keys to decide.
+ */
+function looksLikeMap(value: object): boolean {
+  let count = 0;
+  for (const key in value) {
+    if (!hasOwn(value, key)) {
+      continue;
+    }
+    count += 1;
+    if (count > MAX_OBJECT_KEYS || looksLikeData(key)) {
+      return true;
+    }
+  }
+  return false;
 }
