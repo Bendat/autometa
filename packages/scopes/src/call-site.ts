@@ -11,8 +11,8 @@ import type { SourceRef } from "./types";
  *
  * A frame is skipped when it is:
  * - a Node internal;
- * - inside an Autometa package (a `@autometa/*` install, a workspace `packages/*` folder, or any
- *   folder whose nearest published `package.json` is named `@autometa/*`).
+ * - inside an Autometa package (a `@autometa/*` install, the `scopes` and `runner` workspace folders,
+ *   or the `dist` folder of any published `@autometa/*` package).
  *
  * The CLI bundles step files into a cache folder before it imports them, so the user's frame
  * is a position in that bundle. It is mapped back through the bundle's inline source map to the
@@ -147,26 +147,38 @@ function isAutometaPackageFrame(candidate: string): boolean {
       return true;
     }
   }
-  return isInsidePublishedAutometaPackage(path.dirname(candidate));
+  return isInsidePublishedAutometaPackage(candidate);
 }
 
-const packageNameByFolder = new Map<string, string | undefined>();
+interface OwningPackage {
+  /** The package's name, or `""` for a private one (the user's project). */
+  readonly name: string;
+  readonly folder: string;
+}
+
+const owningPackageByFolder = new Map<string, OwningPackage | undefined>();
 
 /**
- * True when the nearest `package.json` above `folder` names a published `@autometa/*` package
- * (a private one, such as an example project, is user code). It covers workspace layouts the
- * path patterns do not, for example `packages/core` or a pnpm store folder.
+ * True when `file` is built output (`dist/`) of a published `@autometa/*` package: the nearest
+ * named `package.json` above it is a public `@autometa/*` package and the file sits under that
+ * package's `dist` folder. It covers layouts the path patterns do not, such as `packages/core/dist`
+ * or a pnpm store folder. Source files are not matched: a project's own step files can live in a
+ * folder that belongs to such a package (Autometa's own tests do), and a private package is the
+ * user's project.
  */
-function isInsidePublishedAutometaPackage(folder: string): boolean {
-  const name = packageNameOf(folder);
-  return name !== undefined && name.startsWith("@autometa/");
+function isInsidePublishedAutometaPackage(file: string): boolean {
+  const owner = owningPackageOf(path.dirname(file));
+  if (owner === undefined || !owner.name.startsWith("@autometa/")) {
+    return false;
+  }
+  const relative = path.relative(owner.folder, file).split(path.sep);
+  return relative[0] === "dist";
 }
 
-function packageNameOf(folder: string): string | undefined {
-  if (packageNameByFolder.has(folder)) {
-    return packageNameByFolder.get(folder);
+function owningPackageOf(folder: string): OwningPackage | undefined {
+  if (owningPackageByFolder.has(folder)) {
+    return owningPackageByFolder.get(folder);
   }
-  let name: string | undefined;
   let manifest: { name?: unknown; private?: unknown } | undefined;
   try {
     manifest = JSON.parse(readFileSync(path.join(folder, "package.json"), "utf8")) as {
@@ -176,16 +188,16 @@ function packageNameOf(folder: string): string | undefined {
   } catch {
     manifest = undefined;
   }
+  let owner: OwningPackage | undefined;
   if (typeof manifest?.name === "string") {
-    // A private package is the user's project: nothing above it is Autometa's.
-    name = manifest.private === true ? "" : manifest.name;
+    owner = { name: manifest.private === true ? "" : manifest.name, folder };
   } else {
     // No package.json, or a bare marker such as `{ "type": "commonjs" }`: look one folder up.
     const parent = path.dirname(folder);
-    name = parent === folder ? undefined : packageNameOf(parent);
+    owner = parent === folder ? undefined : owningPackageOf(parent);
   }
-  packageNameByFolder.set(folder, name);
-  return name;
+  owningPackageByFolder.set(folder, owner);
+  return owner;
 }
 
 interface LoadedMap {
