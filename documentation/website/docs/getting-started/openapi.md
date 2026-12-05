@@ -209,7 +209,7 @@ It is OpenAPI 3.0.3 on purpose: `size` and `note` are `nullable`, which 3.0 spel
 ```ts title="read-spec.ts"
 import { loadSpec } from "@autometa/openapi";
 
-const spec = loadSpec("specs/cafe.yaml");
+const spec = await loadSpec("specs/cafe.yaml");
 
 console.log(spec.name, spec.declaredVersion, spec.document.openapi);
 for (const operation of spec.operations) {
