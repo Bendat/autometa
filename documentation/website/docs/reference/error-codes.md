@@ -526,6 +526,8 @@ writeFileSync("reports/started.txt", new Date().toISOString());
 
 The loader reports it for the file that left it, and clears the timer or closes the handle once every file of the load has been imported (a later file may be awaiting it, such as a support file's `ready` promise), so the loading process can exit and the copy of the module the runner imports later is not shadowed by a running one.
 
+A timer or handle that a dependency under `node_modules` starts while it is imported (its own `ready` promise, say) is reported against the file that pulled the dependency in, as a warning, but is left running. A load keeps `node_modules` modules cached, so the dependency cannot start it again, and clearing it would leave the next load in the process waiting on a promise that never settles. Only a resource whose innermost creating file is a project file is cleared.
+
 **Message.**
 
 ```text
