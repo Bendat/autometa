@@ -1691,7 +1691,13 @@ schema:
 
 **Fix.** Add the missing definition, or correct the name. Names are case-sensitive.
 
-A `$ref` to a `$anchor` in another file (`./defs.json#thing`) is also reported here, as is a mapping value naming an anchor that file does not declare. References to an anchor in the same file work, and so does a `discriminator.mapping` value that names an anchor in another file; across files, point at the schema with a JSON pointer (`./defs.json#/$defs/thing`).
+A reference by `$anchor` is reported here too when no schema declares the anchor: `#thing` that nothing in the same file declares, or `./defs.json#thing` when `defs.json` does not declare it, or declares it where no schema can (inside an example, a `default` or an `x-*` entry). The same goes for a `discriminator.mapping` value that names an anchor.
+
+```text
+AM4405 openapi.yaml:9:17 Cannot resolve "$ref: ./defs.json#thing": no schema in /work/specs/defs.json declares that $anchor.
+```
+
+Fix it by declaring `$anchor: thing` on the schema, or by correcting the name. A `$ref` can also point at the schema directly with a JSON pointer (`./defs.json#/$defs/thing`). See [anchors across files](./openapi.md#anchors-across-files).
 
 ### `AM4406` {#am4406}
 
