@@ -727,7 +727,7 @@ import { AfterScenario } from "../step-definitions";
 AfterScenario(({ world }) => world.reset()); // AfterScenario is not set yet when jiti runs this
 ```
 
-Only a `TypeError` of the form `(0 , _module.name) is not a function` counts, and only when the file that made the call imports, by a relative path, a file whose top-level code is still running further down the stack and whose source declares `name`. The same call from a file that is not in a cycle (a misspelled export, or an export of a module that already finished loading) stays AM1109. To get the file checked, move the `import "./steps"` out of `step-definitions.ts` into the config's `roots.steps` list.
+The rule is simple: a `TypeError` of the form `(0 , _module.name) is not a function`, raised while another file of the project (not in `node_modules`) is still loading further down the stack, is AM1110. It costs precision: the preflight does not check whether the export really exists, so a genuinely missing export inside an import cycle is reported as a warning (not blocked, not even under `--strict`) and then fails in the run itself. The same call with nothing else of the project loading (a misspelled export in a file that nothing imports in a cycle) stays AM1109. To get the file checked, move the `import "./steps"` out of `step-definitions.ts` into the config's `roots.steps` list.
 
 A relative import that does not exist (`./steps/helpres`), and any other error, are not this: they stay [AM1109](#am1109) errors.
 
