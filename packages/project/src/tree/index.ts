@@ -12,6 +12,9 @@ export {
   type TreeStep,
 } from "./collect";
 export type {
+  TreeEnvironmentRequest,
+  TreeEnvironmentResult,
+  TreeExecutorLike,
   TreeHookRegistration,
   TreeNodeMeta,
   TreeParameterType,

@@ -7,6 +7,7 @@ import {
   AM1011,
   AM1015,
   AM2503,
+  AM2506,
   formatDiagnostic,
   type ProjectDiagnostic,
   type ProjectDiagnosticCode,
@@ -45,6 +46,7 @@ export {
   AM2112,
   AM2503,
   AM2504,
+  AM2506,
   INTROSPECTION_CODES,
   INTROSPECTION_RULES,
   formatDiagnostic,
@@ -63,7 +65,7 @@ export const CONFIG_ERROR_EXIT_CODE = 2;
 export const LOAD_ERROR_EXIT_CODE = 3;
 
 /** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
-const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, AM2503, ...INTROSPECTION_CODES]);
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, AM2503, AM2506, ...INTROSPECTION_CODES]);
 
 /**
  * The exit code for a set of error diagnostics: 3 when any is a load error, else 2. Exit 3 outranks
