@@ -16,8 +16,8 @@
  * Usage: node ../../scripts/emit-cjs-declarations.mjs [distDir]   (default: ./dist)
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { relativeSpecifiers, resolveRelative, rewriteSpecifiers } from "./declaration-specifiers.mjs";
+import { join, relative, resolve } from "node:path";
+import { relativeSpecifiers, resolveRelative, rewriteSpecifiers, toPosix } from "./declaration-specifiers.mjs";
 
 const distDir = resolve(process.argv[2] ?? "dist");
 
@@ -31,6 +31,8 @@ function declarationFiles(dir) {
   return out;
 }
 
+// Paths in messages are relative to the package and use forward slashes on every platform.
+const shown = (file) => toPosix(relative(process.cwd(), file));
 const problems = [];
 let emitted = 0;
 
@@ -40,7 +42,7 @@ for (const file of declarationFiles(distDir)) {
   for (const { specifier } of relativeSpecifiers(file, text)) {
     const resolved = resolveRelative(file, specifier);
     if (resolved === undefined) {
-      problems.push(`${file}: cannot resolve "${specifier}" to a .d.ts file in dist`);
+      problems.push(`${shown(file)}: cannot resolve "${specifier}" to a .d.ts file in dist`);
     } else {
       targets.set(specifier, resolved);
     }
@@ -61,4 +63,4 @@ if (problems.length > 0) {
   console.error(`emit-cjs-declarations: ${problems.length} unresolved import(s)\n${problems.map((p) => `- ${p}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`emit-cjs-declarations: ${emitted} .d.cts file(s) in ${distDir}`);
+console.log(`emit-cjs-declarations: ${emitted} .d.cts file(s) in ${shown(distDir)}`);

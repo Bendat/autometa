@@ -8,7 +8,7 @@
  * `.d.ts`, `.cjs` in a `.d.cts`) or checked.
  */
 import { existsSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import ts from "typescript";
 
 const isRelative = (specifier) =>
@@ -42,6 +42,9 @@ export function relativeSpecifiers(fileName, text) {
   visit(source);
   return found;
 }
+
+/** A path for messages shown to people: forward slashes on every platform. */
+export const toPosix = (path) => path.split(sep).join("/");
 
 const isFile = (path) => existsSync(path) && statSync(path).isFile();
 

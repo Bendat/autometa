@@ -38,6 +38,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { toPosix } from "./declaration-specifiers.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -301,5 +302,5 @@ const seen = new Set(results.flatMap(({ known }) => known.map((line) => KNOWN_TH
 for (const reason of seen) console.log(`note: known third-party limitation: ${reason}`);
 
 if (!keep && option("--dir") === undefined) rmSync(scratch, { recursive: true, force: true });
-else console.log(`scratch kept at ${scratch}`);
+else console.log(`scratch kept at ${toPosix(scratch)}`);
 if (failed) process.exit(1);

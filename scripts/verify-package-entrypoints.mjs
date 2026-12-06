@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { relativeSpecifiers } from "./declaration-specifiers.mjs";
+import { relativeSpecifiers, toPosix } from "./declaration-specifiers.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagesDir = join(root, "packages");
@@ -145,14 +145,14 @@ function checkDeclarationGraph(name, cwd, entryFiles) {
     const cjs = file.endsWith(".d.cts");
     const [importExtension, declarationExtension] = cjs ? [".cjs", ".d.cts"] : [".js", ".d.ts"];
     for (const { specifier } of relativeSpecifiers(file, readFileSync(file, "utf8"))) {
-      const shown = file.slice(cwd.length + 1);
+      const shown = toPosix(file.slice(cwd.length + 1));
       if (!specifier.endsWith(importExtension)) {
         problems.push(`${name}: ${shown} imports "${specifier}"; relative imports in a ${declarationExtension} file must end in ${importExtension}`);
         continue;
       }
       const target = join(dirname(file), `${specifier.slice(0, -importExtension.length)}${declarationExtension}`);
       if (!existsSync(target)) {
-        problems.push(`${name}: ${shown} imports "${specifier}" but ${target.slice(cwd.length + 1)} does not exist`);
+        problems.push(`${name}: ${shown} imports "${specifier}" but ${toPosix(target.slice(cwd.length + 1))} does not exist`);
       } else {
         queue.push(target);
       }
