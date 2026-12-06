@@ -457,7 +457,42 @@ describe("a step the executor gave up on", () => {
   });
 });
 
+describe("the signal of an abandoned step", () => {
+  it("stays aborted for a handler that polls it after the timeout", async () => {
+    const root = defineSuite({});
+    let sawAbort: Promise<boolean> | undefined;
+    root.Given("a polling step", (world: any) => {
+      sawAbort = new Promise<boolean>((resolve) => {
+        const poll = (): void => {
+          if (world.signal.aborted) {
+            resolve(true);
+            return;
+          }
+          setTimeout(poll, 5);
+        };
+        poll();
+      });
+      return new Promise(() => undefined);
+    });
+    const { steps } = build(root);
+    await failure(() =>
+      runInStepScope(() => steps[0]?.handler({}), { milliseconds: 20, createError: () => new Error("timed out") })
+    );
+    await expect(sawAbort).resolves.toBe(true);
+  });
+});
+
 describe("equality", () => {
+  it("compares symbol keys", async () => {
+    const key = Symbol("value");
+    const root = defineSuite({});
+    root.Given("equal symbols", ({ ensure }: any) => ensure({ [key]: 1 }).toEqual({ [key]: 1 }));
+    root.Given("different symbols", ({ ensure }: any) => ensure({ [key]: 1 }).toEqual({ [key]: 2 }));
+    const { steps } = build(root);
+    await steps[0]?.handler({});
+    expect((await failure(() => steps[1]?.handler({}))).message).toContain("to equal");
+  });
+
   it("compares circular structures", async () => {
     const root = defineSuite({});
     root.Given("a cycle", ({ ensure }: any) => {

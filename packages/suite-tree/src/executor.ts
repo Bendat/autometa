@@ -38,7 +38,6 @@ interface Frame {
   readonly cleanups: { readonly label: string; readonly fn: () => unknown }[];
   /** Where a call that arrives outside any running step or hook lands (a late callback, a helper run at load). */
   readonly idle: Invocation;
-  step: AbortController;
 }
 
 /**
@@ -51,6 +50,8 @@ interface Invocation {
   readonly world: object;
   readonly soft: Failure[];
   readonly attachments: Promise<unknown>[];
+  /** Aborts when the step or hook ends. A read of `signal` after that, even a late one, sees this one. */
+  readonly controller: AbortController;
   ended: boolean;
 }
 
@@ -67,6 +68,12 @@ interface Asymmetric {
 
 const isAsymmetric = (value: unknown): value is Asymmetric =>
   typeof value === "object" && value !== null && (value as Partial<Asymmetric>)[ASYMMETRIC] === true;
+
+/** The enumerable own keys of an object, the symbols' too: `isDeepStrictEqual` compares both. */
+const ownKeys = (value: object): PropertyKey[] => [
+  ...Object.keys(value),
+  ...Object.getOwnPropertySymbols(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key)),
+];
 
 /** Deep equality in which an `is.<matcher>(...)` on the expected side matches whatever passes it. */
 const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, WeakSet<object>>()): boolean => {
@@ -91,10 +98,10 @@ const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, W
     if (typeof actual !== "object" || actual === null || Array.isArray(actual)) {
       return false;
     }
-    const keys = Object.keys(expected);
+    const keys = ownKeys(expected);
     return (
-      keys.length === Object.keys(actual).length &&
-      keys.every((key) => key in actual && equals((actual as Record<string, unknown>)[key], (expected as Record<string, unknown>)[key], seen))
+      keys.length === ownKeys(actual).length &&
+      keys.every((key) => key in actual && equals((actual as Record<PropertyKey, unknown>)[key], (expected as Record<PropertyKey, unknown>)[key], seen))
     );
   }
   return isDeepStrictEqual(actual, expected);
@@ -109,8 +116,7 @@ const frameOf = (raw: object): Frame => {
   if (!frame) {
     frame = {
       cleanups: [],
-      idle: { raw, world: {}, soft: [], attachments: [], ended: false },
-      step: new AbortController(),
+      idle: { raw, world: {}, soft: [], attachments: [], controller: new AbortController(), ended: false },
     };
     frames.set(raw, frame);
   }
@@ -266,7 +272,7 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
   define("skip", {
     value: (reason: string): never => markScenarioPending(reason),
   });
-  define("signal", { get: () => frame.step.signal });
+  define("signal", { get: () => invocation().controller.signal });
   define("cleanup", {
     value: Object.freeze({
       add: (label: string, fn: () => unknown) => {
@@ -338,9 +344,7 @@ const runCleanups = async (raw: object): Promise<void> => {
 };
 
 const withStep = async <T>(raw: object, world: object, run: () => Promise<T> | T): Promise<T> => {
-  const frame = frameOf(raw);
-  const controller = frame.step;
-  const invocation: Invocation = { raw, world, soft: [], attachments: [], ended: false };
+  const invocation: Invocation = { raw, world, soft: [], attachments: [], controller: new AbortController(), ended: false };
   // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
   // handler that never settles would never reach the `finally`), so the step-end finalizer ends it too: the signal
   // aborts and what the handler collected is dropped, not left for the next hook to settle.
@@ -349,10 +353,7 @@ const withStep = async <T>(raw: object, world: object, run: () => Promise<T> | T
       return;
     }
     invocation.ended = true;
-    controller.abort();
-    if (frame.step === controller) {
-      frame.step = new AbortController();
-    }
+    invocation.controller.abort();
   };
   tryGetStepScope()?.onStepEnd(() => {
     if (!invocation.ended) {
