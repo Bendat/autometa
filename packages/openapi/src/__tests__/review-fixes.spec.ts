@@ -114,14 +114,14 @@ components:
     Other: {$ref: '#thing'}
 `);
     expect(spec.diagnostics).toEqual([]);
-    // An anchor in another file is not followed: the reference is reported, with the way out.
+    // An anchor in another file is followed (see anchors.spec.ts); one that sits where no schema can declare it is reported.
     const dir = write({
       "api.yaml": `openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Other: {$ref: './defs.json#thing'}\n`.replace(/\\n/g, "\n"),
       "defs.json": '{"inner": {"$anchor": "thing", "type": "string"}}',
     });
     const result = await bundle(join(dir, "api.yaml"));
     expect(result.diagnostics.map((entry) => entry.code)).toEqual([AM4405]);
-    expect(result.diagnostics[0]?.message).toContain("point at the schema with a JSON pointer");
+    expect(result.diagnostics[0]?.message).toContain("declares that $anchor");
     const missing = await bundle(join(write({ "api.yaml": `openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Other: {$ref: '#nope'}\n`.replace(/\\n/g, "\n") }), "api.yaml"));
     expect(missing.diagnostics.map((entry) => entry.code)).toEqual([AM4405]);
   });
