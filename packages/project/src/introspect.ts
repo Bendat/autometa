@@ -722,7 +722,8 @@ const frameModuleName = (frame: string): string => {
 /**
  * True when a TypeError is the loader's hoisting and not the project's mistake: the message is the
  * form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a function`, and
- * the module `_mod` names is still loading, that is, it is on the stack under the file that calls it.
+ * the module `_mod` names is still loading, that is, its top-level code (not a function it exported) is on
+ * the stack under the file that calls it.
  * That is a cycle: the module imports that file, which imports it back and calls the binding before
  * the first has set it. A module that finished loading is not on the stack, so a missing export
  * called through an acyclic chain stays an error, even when the entry file is on the stack.
@@ -745,7 +746,15 @@ const readsHoistedImport = (message: string, stack: string, file: string): boole
   if (frames.length < 2 || inFile(frames[0] as string)) {
     return false;
   }
-  return frames.slice(1).some((frame) => nameKey(frameModuleName(frame)) === bound);
+  // The module's own code is a frame with no function name that jiti's `evalModule` called; a function it
+  // exported and something later called has a name, or a caller that is not `evalModule`.
+  return frames.some(
+    (frame, index) =>
+      index > 0 &&
+      !frame.includes("(") &&
+      (frames[index + 1] ?? "").trim().startsWith("at evalModule") &&
+      nameKey(frameModuleName(frame)) === bound
+  );
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
