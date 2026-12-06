@@ -1,4 +1,4 @@
-import { equals, getPath } from "@jest/expect-utils";
+import { equals, getPath } from "../core/expect-utils";
 
 import { EQUALITY_TESTERS } from "../core/constants";
 import { type MatcherContext, shouldFail } from "../core/context";

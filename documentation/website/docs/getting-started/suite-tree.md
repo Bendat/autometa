@@ -15,7 +15,7 @@ Built: nodes, steps, hooks, parameter types, matchers, the world a step receives
 ## 1. The root
 
 ```ts title="src/suite.ts"
-import { defineMatcher, defineParameterType, defineSuite } from "@autometa/suite-tree";
+import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
 import { journal } from "./journal";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
@@ -78,7 +78,7 @@ The first `Before` hook empties it, so each scenario starts with an empty journa
 A group is a node under the root, and a module is a node under a group.
 
 ```ts title="src/groups/api/node.ts"
-import { slot } from "@autometa/suite-tree";
+import { slot } from "@autometa/core";
 import { root } from "../../suite";
 
 export const api = root.group("api", {
@@ -249,7 +249,7 @@ Steps of one scenario often need to hand a value on: the order one step placed i
 The cafe's `api/orders` module keeps the order a scenario placed:
 
 ```ts title="src/groups/api/orders/node.ts"
-import { response, slot } from "@autometa/suite-tree";
+import { response, slot } from "@autometa/core";
 import type { PlacedOrder } from "../../../till";
 import { api } from "../node";
 
@@ -427,5 +427,5 @@ The `fixtures` members that appear on the world's types are not yet on the world
 
 ## Next
 
-- [Reference: the suite tree, first slice](../reference/suite-tree-api.md)
+- [Reference: the suite tree](../reference/suite-tree-api.md)
 - [The project API](../reference/project-api.md#a-project-written-as-a-suite-tree), for how a load reads a tree

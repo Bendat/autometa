@@ -2,7 +2,11 @@ import { builtinModules } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 
-import { build } from "esbuild";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as esbuildNs from "esbuild";
+
+const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 import type { BuildOptions } from "esbuild";
 import type {
   BuildHook,

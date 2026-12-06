@@ -1645,7 +1645,7 @@ AM2505  BeforeAll on "root" runs once per worker, which needs the scoped world t
 **Triggered by.**
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/suite-tree";
+import { defineSuite } from "@autometa/core";
 
 export const root = defineSuite({});
 root.BeforeAll(() => {});   // AM2505 when the first feature runs

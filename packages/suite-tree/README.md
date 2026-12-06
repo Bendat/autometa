@@ -52,8 +52,8 @@ declaration compiles, and each stops with `AM2501` until its slice arrives. `Bef
 A project written as a tree is a worked example in `examples/suite-tree-cafe`. The user guide is "Write a project as a
 suite tree" and the reference "Suite tree: reference", both in the documentation website.
 
-Import the package as `@autometa/suite-tree` in a project that runs under Playwright: the ES module build of
-`@autometa/core` does not load in a plain Node ES module process.
+Projects import these functions from `@autometa/core` on every runner, Playwright included; `@autometa/core`
+re-exports this package.
 
 ## Types
 

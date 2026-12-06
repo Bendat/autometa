@@ -1,5 +1,9 @@
 import { AutomationError } from "@autometa/errors";
-import { highlight } from "cli-highlight";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as cliHighlightNs from "cli-highlight";
+
+const { highlight } = "highlight" in cliHighlightNs ? cliHighlightNs : (cliHighlightNs as unknown as { default: typeof cliHighlightNs }).default;
 
 export function transformResponse(
   allowPlainText: boolean,

@@ -1,4 +1,4 @@
-import { slot } from "@autometa/suite-tree";
+import { slot } from "@autometa/core";
 import { root } from "../../suite";
 
 /**
