@@ -7,6 +7,11 @@
  * from CommonJS dependencies in ESM output, or a `require` export that points
  * at a file Node treats as ESM (package.json "type": "module" + .js).
  *
+ * It also checks the declarations each condition points at: `import` must resolve to `.d.ts` and
+ * `require` to `.d.cts` (the CommonJS declarations), every relative import inside those files must
+ * carry its extension and exist, and every subpath must be reachable through `typesVersions` for
+ * `moduleResolution: "node"`.
+ *
  * Requires packages to be built first (`pnpm build`). Usage:
  *   node scripts/verify-package-entrypoints.mjs [packageName ...]
  */
@@ -14,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { relativeSpecifiers } from "./declaration-specifiers.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagesDir = join(root, "packages");
@@ -77,6 +83,91 @@ function load(cwd, mode, spec) {
   });
 }
 
+
+/**
+ * Checks the `types` of each module-format condition. `exports` must look like
+ * `{ import: { types: "x.d.ts", default: "x.js" }, require: { types: "x.d.cts", default: "x.cjs" } }`
+ * (at the top level or under each subpath), so a `require()` consumer under `node16`/`nodenext` is typed from
+ * CommonJS declarations and an `import` consumer from ES module declarations. Returns problems.
+ */
+function checkConditionTypes(name, exportsField) {
+  const problems = [];
+  const walk = (value, where) => {
+    if (!value || typeof value !== "object") return;
+    const hasFormat = "import" in value || "require" in value;
+    if (hasFormat) {
+      if ("types" in value) {
+        problems.push(
+          `${name}: exports${where} has a top-level "types" next to "import"/"require"; give each condition its own "types"`
+        );
+      }
+      for (const [condition, extension] of [
+        ["import", ".d.ts"],
+        ["require", ".d.cts"],
+      ]) {
+        const target = value[condition];
+        const types = target && typeof target === "object" ? target.types : undefined;
+        if (typeof types !== "string") {
+          problems.push(
+            `${name}: exports${where}.${condition} must be an object with a "types" entry ending in ${extension}`
+          );
+        } else if (!types.endsWith(extension)) {
+          problems.push(`${name}: exports${where}.${condition}.types is ${types}; expected a ${extension} file`);
+        }
+        // `types` has to be listed first, TypeScript takes the first condition that matches.
+        if (target && typeof target === "object" && Object.keys(target)[0] !== "types") {
+          problems.push(`${name}: exports${where}.${condition}: "types" must come first`);
+        }
+      }
+      return;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key.startsWith(".")) walk(child, `["${key}"]`);
+    }
+  };
+  walk(exportsField, "");
+  return problems;
+}
+
+/**
+ * Follows every relative import in a declaration file and the files it reaches. Under `node16` /
+ * `nodenext` an ES module needs `.js` and a CommonJS module `.cjs` on a relative import, and the
+ * target must exist next to it (`.d.ts` for the former, `.d.cts` for the latter).
+ */
+function checkDeclarationGraph(name, cwd, entryFiles) {
+  const problems = [];
+  const seen = new Set();
+  const queue = entryFiles.map((file) => join(cwd, file));
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    const cjs = file.endsWith(".d.cts");
+    const [importExtension, declarationExtension] = cjs ? [".cjs", ".d.cts"] : [".js", ".d.ts"];
+    for (const { specifier } of relativeSpecifiers(file, readFileSync(file, "utf8"))) {
+      const shown = file.slice(cwd.length + 1);
+      if (!specifier.endsWith(importExtension)) {
+        problems.push(`${name}: ${shown} imports "${specifier}"; relative imports in a ${declarationExtension} file must end in ${importExtension}`);
+        continue;
+      }
+      const target = join(dirname(file), `${specifier.slice(0, -importExtension.length)}${declarationExtension}`);
+      if (!existsSync(target)) {
+        problems.push(`${name}: ${shown} imports "${specifier}" but ${target.slice(cwd.length + 1)} does not exist`);
+      } else {
+        queue.push(target);
+      }
+    }
+  }
+  return problems;
+}
+
+/** Subpaths of `exports` that `typesVersions` (read by `moduleResolution: "node"`) does not map. */
+function unmappedSubpaths(pkg) {
+  const subs = subpaths(pkg.exports).filter((subpath) => subpath !== ".");
+  const mapped = pkg.typesVersions?.["*"] ?? {};
+  return subs.filter((subpath) => !(subpath.slice(2) in mapped));
+}
+
 // Executor adapters register suites against a test runner's globals, so they
 // can only be evaluated inside that runner. We still verify that their targets
 // exist and parse as the module system Node will pick for them.
@@ -118,6 +209,17 @@ for (const dir of readdirSync(packagesDir).sort()) {
         `${pkg.name}: exports target ${file} does not exist (not built?)`
       );
     }
+  }
+
+  failures.push(...checkConditionTypes(pkg.name, pkg.exports));
+  const declarationEntries = [
+    ...new Set(targets(pkg.exports).filter((file) => /\.d\.c?ts$/.test(file))),
+  ];
+  failures.push(...checkDeclarationGraph(pkg.name, cwd, declarationEntries));
+  for (const subpath of unmappedSubpaths(pkg)) {
+    failures.push(
+      `${pkg.name}: subpath ${subpath} has no "typesVersions" entry, so "moduleResolution": "node" cannot find its types`
+    );
   }
 
   // `typesVersions` is what `moduleResolution: "node"` consumers read. Its targets must be built and
