@@ -551,7 +551,7 @@ const load = async (
       // its configuration): AM1109, or AM1110 when the loader, and not the project, is the cause.
       if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
-        const limit = loaderLimit(failure);
+        const limit = loaderLimit(failure, file);
         findings.push({
           code: limit !== undefined ? AM1110 : AM1109,
           severity: limit !== undefined ? "warning" : "error",
@@ -666,12 +666,15 @@ const isRelativeSpecifier = (name: string): boolean =>
  * would reject a project that works. A relative import that does not exist is a typo, not a limit, and
  * stays an error, as does anything that is not about resolving or loading a module.
  */
-const loaderLimit = (error: unknown): string | undefined => {
+const loaderLimit = (error: unknown, file?: string): string | undefined => {
   if (!(error instanceof Error)) {
     return undefined;
   }
   const code = (error as { code?: unknown }).code;
   const message = error.message;
+  if (error.name === "TypeError" && file !== undefined && readsHoistedImport(message, error.stack ?? "", file)) {
+    return `${message} The file is part of an import cycle, and Autometa's loader runs every import of a file before the file's own code, where the runner (ts-jest) runs them in the order written, so the binding was not set yet. Autometa could not check this file; the runner loads it.`;
+  }
   if (error.name === "ReferenceError") {
     const global = message.split(" ")[0] ?? "";
     return message === `${global} is not defined` && RUNNER_GLOBALS.has(global)
@@ -693,6 +696,24 @@ const loaderLimit = (error: unknown): string | undefined => {
     return `${message.split("\n")[0]} The runner's loader may handle this where Autometa's does not, so it could not check this file; the runner loads it.`;
   }
   return undefined;
+};
+
+/**
+ * True when a TypeError is the loader's hoisting and not the project's mistake: the message is the
+ * form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a function`, and
+ * the file being imported is itself on the stack under another file (the cycle: it imports that file,
+ * which imports it back and calls the binding while the first is still loading). A missing export
+ * called from a file that is not in a cycle has no such frame and stays an error.
+ */
+const readsHoistedImport = (message: string, stack: string, file: string): boolean => {
+  const suffix = ") is not a function";
+  if (!message.startsWith("(0 , ") || !message.endsWith(suffix)) {
+    return false;
+  }
+  const frames = stack.split("\n").filter((line) => line.trimStart().startsWith("at "));
+  const normalised = file.split("\\").join("/");
+  const inFile = (line: string): boolean => line.split("\\").join("/").includes(normalised);
+  return frames.length > 1 && !inFile(frames[0] as string) && frames.slice(1).some(inFile);
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
