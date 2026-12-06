@@ -1,5 +1,91 @@
 # @autometa/runner
 
+## 1.0.0-rc.7
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 98dde261: Expose `ensure.eventually` and `ensure.soft.eventually` on the steps surface, next to `ensure.soft` and `ensure.all`. They do not depend on the world, so they also work on the world-bound facade and outside a step.
+- 18421bca: The `ensure` exposed to step definitions now includes `ensure.soft(subject)` and `ensure.all(callback)`, both in the world-bound facade and in the implicit `ensure` available before a world exists.
+- b2c6c082: A step can declare its table and doc string in its options, and `world.table` and `world.docString` are then typed. The steps environment gains `tableOf` (column types name the runner's own parameter types, so a misspelt name does not compile) and `docStringOf`; `defineTableType`, `defineDocStringType` and the Standard Schema types come from `@autometa/gherkin`, which `@autometa/core` re-exports.
+
+  ```ts
+  const { When, tableOf, docStringOf } = runner.steps();
+
+  When(
+    "I place these orders",
+    async (world) => {
+      for (const order of world.table.hashes()) {
+        order; // { drink: string; shots: number }
+      }
+    },
+    { table: tableOf({ drink: "string", shots: "int" }) }
+  );
+
+  When(
+    "I submit this order",
+    (world) => world.docString.value, // typed by the schema
+    { docString: docStringOf.json(OrderSchema) }
+  );
+  ```
+
+  `transpose: true` reads a vertical (key/value) table through the same declaration and needs a `table`. `tableOf(...).optional()` and `docStringOf(...).optional()` make `table` / `docString` possibly `undefined`. A step that declares nothing is unchanged, and `world.runtime.requireDataTable()`, `requireTable` and the doc-string helpers keep working. The runner now depends on `@autometa/gherkin`.
+
+### Patch Changes
+
+- 8c26bb0f: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- dfe3519a: Timeouts accept duration strings such as `'500ms'`, `'30s'`, `'2m'` and `'1.5h'`, the same forms `@autometa/assertions` takes for `ensure.eventually`. This works for the config `test.timeout`, and for feature, rule, scenario, step and hook timeouts. Numbers (milliseconds), `[value, unit]` tuples and `{ duration, unit }` objects keep working. A malformed string such as `'30sec'` fails with an error that lists the accepted forms (config validation rejects it at load time).
+- ac376fad: A step or hook definition's recorded `source` now points at the user's step file and line instead of the registering library. Autometa's own packages are skipped by package name as well as by path, and a step file the CLI compiled into its cache is mapped back through the bundle's inline source map to the original `.ts` file. The Cucumber Messages `stepDefinition.sourceReference` therefore appears for step files inside the project.
+- Updated dependencies [98dde261]
+- Updated dependencies [d30c3f7f]
+- Updated dependencies [6a931e73]
+- Updated dependencies [18421bca]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [8c26bb0f]
+- Updated dependencies [35770547]
+- Updated dependencies [7fbd4188]
+- Updated dependencies [af891810]
+- Updated dependencies [6c0c368a]
+- Updated dependencies [92575f13]
+- Updated dependencies [53fa9cae]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [db39610b]
+- Updated dependencies [98d48189]
+- Updated dependencies [018f686e]
+- Updated dependencies [0e8b4e84]
+- Updated dependencies [b21db10d]
+- Updated dependencies [9cecf3a6]
+- Updated dependencies [18421bca]
+- Updated dependencies [b745c6a6]
+- Updated dependencies [3a2d744f]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [4fe044d3]
+- Updated dependencies [d56664af]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [606deadc]
+- Updated dependencies [0d23fe30]
+- Updated dependencies [7b7a1986]
+- Updated dependencies [ae247cbe]
+- Updated dependencies [ac376fad]
+- Updated dependencies [1a59ea2e]
+- Updated dependencies [f545199e]
+- Updated dependencies [0066796c]
+  - @autometa/assertions@1.0.0-rc.7
+  - @autometa/coordinator@1.0.0-rc.6
+  - @autometa/cucumber-expressions@1.0.0-rc.4
+  - @autometa/executor@1.0.0-rc.6
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/injection@1.0.0-rc.3
+  - @autometa/scopes@1.0.0-rc.3
+
 ## 1.0.0-rc.6
 
 ### Minor Changes

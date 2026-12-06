@@ -1,6 +1,6 @@
 {
   "name": "@autometa/asserters",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "description": "Type-safe assertion utilities for Autometa",
   "repository": {
     "type": "git",

@@ -1,5 +1,51 @@
 # @autometa/http
 
+## 2.0.0-rc.7
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 1f406f78: Add the HTTP exchange ledger: `ledgerPlugin()` records each call of a client as one `application/vnd.autometa.http-exchange+json` attachment on the step or hook that made it (method, template, status, duration, attempts, the names of the query parameters and headers, the step (the attachment itself links to its test step, test case and pickle); never a header, query or body value), and `scenarioExchanges()` returns the records of the scenario running now. The record also lists `fields`: the paths and JSON types of a JSON response body (never values; maps whose keys may be data collapse to `path.*`; capped at 8 levels and 200 paths with `fieldsTruncated`), taken when the response arrives and before any hook or validator reads it. A retried call is one record whose `attempts` counts the tries. Outside an Autometa run the plugin does nothing and the client behaves as before.
+
+  Plugin callbacks now receive `exchange` (`{ key, attempt }`): the same `key` for every attempt of one call and a 1-based attempt number. A plugin can add `onParsed`, called for each attempt right after its body is parsed and before `onReceive` hooks and schema validation. A plugin can also add `onSettled`, called once when the call is over (after the last attempt, with the response when one arrived and the error when the call failed), so it can record a call as a whole: `onResponse` and `onError` also fire for attempts that are retried, and a response can be followed by a retry when a later plugin throws. `HTTPRequest` gains an optional `template` (the path template the request was built from; nothing sets it yet, a plugin can).
+
+  Add `HTTP_EXCHANGE_STRICT_SCHEMA`: the record's JSON Schema with `additionalProperties: false` on every object, which this package's own tests validate with so that an undeclared field (a header value, a URL) fails. `HTTP_EXCHANGE_SCHEMA` stays tolerant of unknown fields, for readers.
+
+- 5b804345: Define the HTTP exchange record that the ledger will write (OpenAPI design 7.1): `HttpExchangeRecord` (`version: 1`, like every Autometa record), its JSON Schema `HTTP_EXCHANGE_SCHEMA`, the `HTTP_EXCHANGE_MEDIA_TYPE` (`application/vnd.autometa.http-exchange+json`) and `httpExchangeAttachment(record)`. A record holds the method, the path template when the request had one, the status, the duration, the attempts, the names of the query parameters and headers sent, and the step it was made in (the attachment itself links to the test step, test case and pickle). It never holds a header or body value. Nothing writes the record yet.
+- 98dde261: `HTTP.poll` now runs on the retry core it shares with `ensure.eventually` (`pollUntil` from `@autometa/assertions`). Its options, errors and timing are unchanged, and `timeout` and `interval` also accept strings such as `'500ms'`, `'30s'` and `'2m'` (type `Duration`).
+- 0c7157b4: Attach an OpenAPI spec to an HTTP client and name the operation of each ledger record. `HTTP.create({ spec })` and `http.withSpec(spec)` give a client a spec (derived clients inherit it), and the ledger fills `spec`, `specHash`, `template`, `operationId` and `match` (`matched`, or `undocumented` when the spec has no such operation) in each exchange record, plus `ambiguous: true` when the match needed the tie-break between templates. A record still never holds the path that was requested, only the spec's template. Plugins see the spec as `exchange.spec`. `@autometa/http` takes any `HttpSpec` (`name`, `hash`, `match(method, path)`); it does not depend on `@autometa/openapi`.
+
+  `@autometa/openapi`: a spec handle (`loadSpec`, `createSpec`) gains `match(method, path)`, and `createMatcher(operations, servers)` is exported. It matches a method and a path relative to the client's base URL: concrete paths first, then the template with the fewest parameter segments, then the longest literal prefix; the first `servers` path prefix is stripped; a query string is ignored.
+
+- 7a3849cc: feat(cli): `autometa steps` imports step files in introspection mode, and review fixes
+
+  - `autometa steps` loads the project in introspection mode, as the `run` preflight does: importing a step file cannot connect, spawn, listen or write outside the temp and cache folders. What a file did is a warning (AM1101 to AM1105) in the report, printed as in the preflight; `--strict` exits 4 on them. A file stopped half-way is listed under "Not checked" (JSON: `unchecked`), and the undefined steps it may define are left out. A file that throws, or calls a guarded API (AM1108), exits 3 and the message names the file and what it threw.
+  - `@autometa/http` refuses to send a request while a project is being imported (AM1108), the first caller of `guardIntrospection`'s contract.
+  - A step file that fails on a module only the runner resolves (a Vite alias, a runner-mapped path) gets an AM1109 detail saying that Autometa imports step files with jiti, not through the runner.
+  - A feature glob that matches no file now selects nothing instead of the whole project (`autometa steps`, the preflight and the manifest).
+  - Warnings in the `steps` text report show the definition's file and line (AM2106 and the other plan warnings).
+  - The loader (`importIntrospected`) now collects unhandled rejections raised while a file is imported, and in the tick after, as that file's findings (AM1108 for a guard refusal, else AM1109) instead of letting Node end the process, then restores the previous listeners. An unawaited `http.poll()` or any async function that calls the guard is covered.
+
+### Patch Changes
+
+- 8c26bb0f: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- Updated dependencies [98dde261]
+- Updated dependencies [d30c3f7f]
+- Updated dependencies [6a931e73]
+- Updated dependencies [18421bca]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [8c26bb0f]
+- Updated dependencies [4fe044d3]
+- Updated dependencies [d56664af]
+- Updated dependencies [606deadc]
+- Updated dependencies [09aae0fa]
+  - @autometa/assertions@1.0.0-rc.7
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/status-codes@1.0.0-rc.2
+
 ## 2.0.0-rc.6
 
 ### Minor Changes
