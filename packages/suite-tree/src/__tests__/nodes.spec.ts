@@ -226,12 +226,19 @@ describe("step and hook registration", () => {
     expect(recorded.at(-1)).toMatchObject({ kind: "hook", node: "shop", options: { tags: "@slow", order: 5 } });
   });
 
-  it("a file evaluated twice replaces its registrations instead of doubling them", () => {
+  it("keeps one registration per call, also for closures made at one place in a loop", () => {
     const node = defineSuite().group("shop");
-    const register = () => node.Given("a till", () => undefined);
-    register();
-    register();
-    expect(getRegistry().registrations).toHaveLength(1);
+    const seen: string[] = [];
+    for (const till of ["one", "two", "three"]) {
+      node.Given("a till", () => seen.push(till));
+      node.Before(() => seen.push(till));
+    }
+    const recorded = getRegistry().registrations;
+    expect(recorded).toHaveLength(6);
+    for (const registration of recorded) {
+      registration.handler();
+    }
+    expect(seen).toEqual(["one", "one", "two", "two", "three", "three"]);
   });
 
   it("refuses text, options or a handler that cannot work (AM2502)", () => {

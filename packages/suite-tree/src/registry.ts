@@ -53,7 +53,7 @@ export type Registration = StepRegistration | HookRegistration;
 export interface SuiteTreeRegistry {
   /** Latest wins: a node file imported twice replaces the node declared at the same path. */
   readonly nodes: Map<string, NodeMeta>;
-  /** In registration order. A step file imported twice replaces its earlier registrations (same place, same node). */
+  /** In registration order, one per call. A host that loads the project again resets the registry first. */
   registrations: Registration[];
 }
 
@@ -76,34 +76,10 @@ export function resetRegistry(): void {
   registry.registrations = [];
 }
 
-function sameSite(a: SourceRef | undefined, b: SourceRef | undefined): boolean {
-  return a?.file !== undefined && a.file === b?.file && a.line === b.line && a.column === b.column;
-}
-
 /**
- * The same registration seen again: same node, same place in the file, same text and options. The place alone
- * is not enough: when no frame outside Autometa is found, every registration gets an Autometa frame as its place.
+ * Adds a registration. There is no de-duplication: a registration is a call, and a loop makes several at one place
+ * with closures that differ. A host that loads a project twice in one process calls {@link resetRegistry} first.
  */
-function sameRegistration(a: Registration, b: Registration): boolean {
-  if (a.kind !== b.kind || a.node !== b.node || !sameSite(a.source, b.source)) {
-    return false;
-  }
-  if (String(a.handler) !== String(b.handler) || JSON.stringify(a.options) !== JSON.stringify(b.options)) {
-    return false;
-  }
-  if (a.kind === "step") {
-    const other = b as StepRegistration;
-    return a.keyword === other.keyword && a.expression === other.expression;
-  }
-  return a.hook === (b as HookRegistration).hook;
-}
-
 export function record(registration: Registration): void {
-  const registry = getRegistry();
-  const index = registry.registrations.findIndex((existing) => sameRegistration(existing, registration));
-  if (index === -1) {
-    registry.registrations.push(registration);
-  } else {
-    registry.registrations[index] = registration;
-  }
+  getRegistry().registrations.push(registration);
 }
