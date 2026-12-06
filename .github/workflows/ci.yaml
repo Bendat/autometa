@@ -88,6 +88,9 @@ jobs:
         run: pnpm build
       - name: Verify built entry points load in plain Node
         run: pnpm run verify:entrypoints
+      - name: Type-check the packed packages as a consumer (CommonJS, ESM, node, bundler)
+        if: runner.os == 'Linux'
+        run: pnpm run verify:consumer-types
       - name: Test generated types
         if: runner.os == 'Linux'
         run: pnpm test:types
