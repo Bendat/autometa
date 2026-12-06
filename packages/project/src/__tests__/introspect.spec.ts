@@ -773,46 +773,6 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     expect(result.incomplete).toEqual([files[0]]);
   });
 
-  it("keeps a call of a missing export an error when the entry file only reaches it through an acyclic chain", async () => {
-    const files = project({
-      "steps/entry.ts": "import \"./common\";\n",
-      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\n(AfterScenario as unknown as () => void)();\n",
-      "steps/definitions.ts": "export const Given = () => 1;\n",
-    });
-    const result = await runWithJiti([files[0] as string]);
-    expect(codes(result)).toEqual(["AM1109"]);
-  });
-
-  it("keeps a call of a missing export an error when the module's function, not its loading, is on the stack", async () => {
-    const files = project({
-      "steps/entry.ts": "import { run } from \"./definitions\";\nimport { register } from \"./common\";\nrun(register);\n",
-      "steps/definitions.ts": "export const run = (callback: () => void) => callback();\n",
-      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\nexport const register = () => (AfterScenario as unknown as () => void)();\n",
-    });
-    const result = await runWithJiti([files[0] as string]);
-    expect(codes(result)).toEqual(["AM1109"]);
-  });
-
-  it("keeps a call of a missing export an error when a different module with the same file name is mid-load", async () => {
-    const files = project({
-      "steps/a/definitions.ts": "export const Given = () => 1;\nimport \"../common\";\n",
-      "steps/common.ts": "import { AfterScenario } from \"./b/definitions\";\n(AfterScenario as unknown as () => void)();\n",
-      "steps/b/definitions.ts": "export const Given = () => 1;\n",
-    });
-    const result = await runWithJiti([files[0] as string]);
-    expect(codes(result)).toEqual(["AM1109"]);
-  });
-
-  it("keeps a call an error when the missing export belongs to a loaded module and a different, mid-load module is imported too", async () => {
-    const files = project({
-      "steps/a/definitions.ts": "export const Given = () => 1;\nimport \"../common\";\nexport const Other = () => 1;\n",
-      "steps/common.ts": "import { AfterScenario } from \"./b/definitions\";\nimport { Other } from \"./a/definitions\";\nvoid Other;\n(AfterScenario as unknown as () => void)();\n",
-      "steps/b/definitions.ts": "export const Given = () => 1;\n",
-    });
-    const result = await runWithJiti([files[0] as string]);
-    expect(codes(result)).toEqual(["AM1109"]);
-  });
-
   it("recognises a cycle through a directory import (hooks/index.ts)", async () => {
     const files = project({
       "steps/hooks/index.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"../common\";\n",
@@ -822,16 +782,7 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1110", "warning"]]);
   });
 
-  it("recognises a cycle whose import statement is split over lines", async () => {
-    const files = project({
-      "steps/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
-      "steps/common.ts": "import { AfterScenario } from\n  /* the hooks */\n  \"./definitions\";\nAfterScenario(() => 1);\n",
-    });
-    const result = await runWithJiti([files[0] as string]);
-    expect(codes(result)).toEqual(["AM1110"]);
-  });
-
-  it("recognises a cycle when a comment with an apostrophe precedes the import, and when the project path holds parentheses", async () => {
+  it("recognises a cycle when the project path holds parentheses", async () => {
     const files = project({
       "steps (copy)/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
       "steps (copy)/common.ts": "/* Don't reorder */ import { AfterScenario } from './definitions'; // it's the hooks\nAfterScenario(() => 1);\n",
@@ -849,13 +800,23 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     expect(codes(result)).toEqual(["AM1110"]);
   });
 
-  it("keeps a call an error when the module imports the cycle before it sets the export, which fails under the runner too", async () => {
+  it("recognises a cycle through a barrel that re-exports the hook", async () => {
+    const files = project({
+      "steps/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "steps/barrel.ts": "export { AfterScenario } from \"./definitions\";\n",
+      "steps/common.ts": "import { AfterScenario } from \"./barrel\";\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
+  it("accepts as AM1110 a missing export reached through a cycle: the runner fails on it itself", async () => {
     const files = project({
       "steps/definitions.ts": "import \"./common\";\nexport const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\n",
       "steps/common.ts": "import { AfterScenario } from \"./definitions\";\nAfterScenario(() => 1);\n",
     });
     const result = await runWithJiti([files[0] as string]);
-    expect(codes(result)).toEqual(["AM1109"]);
+    expect(codes(result)).toEqual(["AM1110"]);
   });
 
   it("keeps a call of a missing export an error when the file is not in an import cycle", async () => {

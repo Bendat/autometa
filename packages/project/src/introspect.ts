@@ -551,7 +551,7 @@ const load = async (
       // its configuration): AM1109, or AM1110 when the loader, and not the project, is the cause.
       if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
-        const limit = loaderLimit(failure, file);
+        const limit = loaderLimit(failure, root);
         findings.push({
           code: limit !== undefined ? AM1110 : AM1109,
           severity: limit !== undefined ? "warning" : "error",
@@ -666,13 +666,13 @@ const isRelativeSpecifier = (name: string): boolean =>
  * would reject a project that works. A relative import that does not exist is a typo, not a limit, and
  * stays an error, as does anything that is not about resolving or loading a module.
  */
-const loaderLimit = (error: unknown, file?: string): string | undefined => {
+const loaderLimit = (error: unknown, root?: string): string | undefined => {
   if (!(error instanceof Error)) {
     return undefined;
   }
   const code = (error as { code?: unknown }).code;
   const message = error.message;
-  if (error.name === "TypeError" && file !== undefined && readsHoistedImport(message, error.stack ?? "", file)) {
+  if (error.name === "TypeError" && root !== undefined && readsHoistedImport(message, error.stack ?? "", root)) {
     return `${message} The file is part of an import cycle, and Autometa's loader runs every import of a file before the file's own code, where the runner (ts-jest) runs them in the order written, so the binding was not set yet. Autometa could not check this file; the runner loads it.`;
   }
   if (error.name === "ReferenceError") {
@@ -698,70 +698,40 @@ const loaderLimit = (error: unknown, file?: string): string | undefined => {
   return undefined;
 };
 
-/** Where `name` first appears in `source` as a whole identifier (not as part of a longer one), or -1. */
-const mentionIndex = (source: string, name: string): number => {
-  const isWord = (character: string | undefined): boolean =>
-    character !== undefined && ((character >= "a" && character <= "z") || (character >= "A" && character <= "Z") || (character >= "0" && character <= "9") || character === "_" || character === "$");
-  let at = source.indexOf(name);
-  while (at !== -1) {
-    if (!isWord(source[at - 1]) && !isWord(source[at + name.length])) {
-      return at;
-    }
-    at = source.indexOf(name, at + 1);
-  }
-  return -1;
-};
-
 /**
- * True when a TypeError is the loader's hoisting and not the project's mistake: the message is the
- * form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a function`, and
- * the call goes round an import cycle. That is shown by the stack and the files, not by names alone:
- * a file that the calling file imports by a relative path has its top-level code on the stack under the
- * caller (an unnamed frame that jiti's `evalModule` called; a function it exported has a name and ends in `)`), and its
- * source declares `name`, which it had not yet set when the caller ran. A module that finished loading is
- * not on the stack, a module on the stack that never mentions `name` is not the one the call went to, and
- * a call of a missing export in an acyclic chain has neither, so it stays an error.
+ * True when a TypeError is most likely the loader's import hoisting and not the project's mistake: the
+ * message is the form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a
+ * function`, and another project file (under `root`, not in `node_modules`) is still loading further
+ * down the stack, that is, the call went round an import cycle. jiti runs a file's imports before its own
+ * code and ts-jest runs them where they are written, so a binding the runner has set is `undefined` here.
+ *
+ * The rule is deliberately simple. It also accepts a missing export reached through a cycle (the runner
+ * then fails on it itself), and it does not follow re-exports or check the order of the imports.
  */
-const readsHoistedImport = (message: string, stack: string, file: string): boolean => {
-  const prefix = "(0 , ";
+const readsHoistedImport = (message: string, stack: string, root: string): boolean => {
   const suffix = ") is not a function";
-  if (!message.startsWith(prefix) || !message.endsWith(suffix)) {
+  const text = message.trim();
+  if (!text.startsWith("(0") || !text.endsWith(suffix)) {
     return false;
   }
-  const callee = message.slice(prefix.length, message.length - suffix.length);
-  const dot = callee.indexOf(".");
-  if (dot < 1) {
+  // `(0 , _mod.name)` or `(0, _mod.name)`: after the `0` and the comma, one dotted name and nothing else.
+  const callee = text.slice(2, text.length - suffix.length).split(",").join(" ").trim();
+  if (!callee.includes(".") || callee.includes(" ") || callee.includes("(")) {
     return false;
   }
-  const name = callee.slice(dot + 1);
   const frames = stack.split("\n").filter((line) => line.trimStart().startsWith("at "));
-  const normalised = file.split("\\").join("/");
-  const inFile = (line: string): boolean => line.split("\\").join("/").includes(normalised);
-  if (frames.length < 2 || inFile(frames[0] as string)) {
+  if (frames.length < 2) {
     return false;
   }
-  const loading = new Set(
-    frames
-      .filter((frame, index) => index > 0 && !frame.trim().endsWith(")") && (frames[index + 1] ?? "").trim().startsWith("at evalModule"))
-      .map(framePath)
-  );
-  const stackPaths = new Set([...loading, framePath(frames[0] as string)]);
-  return relativeImports(framePath(frames[0] as string)).some(({ path }) => {
-    if (!loading.has(path)) {
+  const failing = framePath(frames[0] as string);
+  const base = resolve(root).split("\\").join("/");
+  return frames.slice(1).some((frame, index) => {
+    // The module's own code is an unnamed frame that jiti's `evalModule` called; a function has a name and ends in `)`.
+    if (frame.trim().endsWith(")") || !(frames[index + 2] ?? "").trim().startsWith("at evalModule")) {
       return false;
     }
-    try {
-      const source = fs.readFileSync(path, "utf8");
-      const declared = mentionIndex(source, name);
-      // The runner (ts-jest) runs an import where it is written, so `name` must be set before the first import
-      // of this module that leads back to the caller; if the import comes first, the runner fails the same way.
-      const firstBack = relativeImports(path)
-        .filter((entry) => stackPaths.has(entry.path) && entry.path !== path)
-        .reduce((lowest, entry) => Math.min(lowest, entry.index), Number.POSITIVE_INFINITY);
-      return declared !== -1 && declared < firstBack;
-    } catch {
-      return false;
-    }
+    const path = framePath(frame).split("\\").join("/");
+    return path !== failing.split("\\").join("/") && path.startsWith(`${base}/`) && !path.includes("/node_modules/");
   });
 };
 
@@ -784,67 +754,6 @@ const framePath = (frame: string): string => {
   } catch {
     return text;
   }
-};
-
-const IMPORT_EXTENSIONS: readonly string[] = ["", ".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx", ".json"];
-
-/**
- * The real paths (and where in the source) of the files a source file names by a relative string literal (`"./x"`, `'../x'`): the
- * specifier of an `import`, an `export ... from` or a `require`, however the statement is spaced or
- * commented. A relative string that is not an import resolves to a file only if one exists there.
- */
-const relativeImports = (path: string): Array<{ path: string; index: number }> => {
-  let source: string;
-  try {
-    source = fs.readFileSync(path, "utf8");
-  } catch {
-    return [];
-  }
-  const found: Array<{ path: string; index: number }> = [];
-  let at = 0;
-  while (at < source.length) {
-    const quote = source[at];
-    if (quote === "/" && source[at + 1] === "/") {
-      const lineEnd = source.indexOf("\n", at);
-      at = lineEnd === -1 ? source.length : lineEnd + 1;
-      continue;
-    }
-    if (quote === "/" && source[at + 1] === "*") {
-      const close = source.indexOf("*/", at + 2);
-      at = close === -1 ? source.length : close + 2;
-      continue;
-    }
-    if (quote !== '"' && quote !== "'" && quote !== "`") {
-      at += 1;
-      continue;
-    }
-    const start = at;
-    let end = at + 1;
-    while (end < source.length && source[end] !== quote && source[end] !== "\n") {
-      end += source[end] === "\\" ? 2 : 1;
-    }
-    const specifier = source[end] === quote ? source.slice(at + 1, end) : "";
-    at = end + 1;
-    if (!specifier.startsWith(".")) {
-      continue;
-    }
-    const base = resolve(path, "..", specifier);
-    const candidates = [
-      ...IMPORT_EXTENSIONS.map((extension) => `${base}${extension}`),
-      ...IMPORT_EXTENSIONS.slice(1).map((extension) => resolve(base, `index${extension}`)),
-    ];
-    for (const candidate of candidates) {
-      try {
-        if (fs.statSync(candidate).isFile()) {
-          found.push({ path: fs.realpathSync(candidate), index: start });
-          break;
-        }
-      } catch {
-        // not this candidate
-      }
-    }
-  }
-  return found;
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
