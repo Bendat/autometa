@@ -748,13 +748,79 @@ const readsHoistedImport = (message: string, stack: string, file: string): boole
   }
   // The module's own code is a frame with no function name that jiti's `evalModule` called; a function it
   // exported and something later called has a name, or a caller that is not `evalModule`.
-  return frames.some(
-    (frame, index) =>
-      index > 0 &&
-      !frame.includes("(") &&
-      (frames[index + 1] ?? "").trim().startsWith("at evalModule") &&
-      nameKey(frameModuleName(frame)) === bound
-  );
+  const loading = frames
+    .filter(
+      (frame, index) =>
+        index > 0 &&
+        !frame.includes("(") &&
+        (frames[index + 1] ?? "").trim().startsWith("at evalModule") &&
+        nameKey(frameModuleName(frame)) === bound
+    )
+    .map(framePath);
+  if (loading.length === 0) {
+    return false;
+  }
+  // The name is only a basename: `a/definitions.ts` and `b/definitions.ts` both give `_definitions`. Resolve what
+  // the calling file imports and require one of those files to be the module that is mid-load.
+  const imported = new Set(relativeImports(framePath(frames[0] as string)));
+  return loading.some((path) => imported.has(path));
+};
+
+/** The file a stack frame points at, with its `:line:column` removed, as a real path. */
+const framePath = (frame: string): string => {
+  let text = frame.trim().slice("at ".length);
+  const open = text.lastIndexOf("(");
+  if (open !== -1 && text.endsWith(")")) {
+    text = text.slice(open + 1, -1);
+  }
+  for (let cut = 0; cut < 2; cut++) {
+    const colon = text.lastIndexOf(":");
+    if (colon > 1) {
+      text = text.slice(0, colon);
+    }
+  }
+  try {
+    return fs.realpathSync(text);
+  } catch {
+    return text;
+  }
+};
+
+const IMPORT_EXTENSIONS: readonly string[] = ["", ".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx", ".json"];
+
+/** The real paths of the files a source file imports by a relative specifier (`from "./x"`, `require("./x")`). */
+const relativeImports = (path: string): string[] => {
+  let source: string;
+  try {
+    source = fs.readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const lead of ['from "', "from '", 'require("', "require('", 'import("', "import('"]) {
+    const quote = lead.slice(-1);
+    let at = source.indexOf(lead);
+    while (at !== -1) {
+      const start = at + lead.length;
+      const end = source.indexOf(quote, start);
+      const specifier = end === -1 ? "" : source.slice(start, end);
+      if (specifier.startsWith(".")) {
+        const base = resolve(path, "..", specifier);
+        for (const candidate of [...IMPORT_EXTENSIONS.map((extension) => `${base}${extension}`), ...IMPORT_EXTENSIONS.slice(1).map((extension) => resolve(base, `index${extension}`))]) {
+          try {
+            if (fs.statSync(candidate).isFile()) {
+              found.push(fs.realpathSync(candidate));
+              break;
+            }
+          } catch {
+            // not this candidate
+          }
+        }
+      }
+      at = source.indexOf(lead, start);
+    }
+  }
+  return found;
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
