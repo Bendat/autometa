@@ -1,6 +1,7 @@
 import { relative, resolve } from "node:path";
 
 import type { Config, ExecutorConfig } from "@autometa/config";
+import type { FeatureFailure } from "@autometa/messages";
 import { CucumberRunner } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import {
@@ -60,6 +61,12 @@ export interface RegisteredFeatures {
    * must use them too (`buildCatalogue`), not the builder's per-process counter.
    */
   readonly ids?: ReadonlyMap<object, string>;
+  /**
+   * The features that failed before any scenario ran (no steps environment for the node, D-63). Each is
+   * already registered with the runtime as a failed scenario, so the console report and the exit code
+   * show it; the Messages stream has no pickle for it, so `autometa run` hands these to it.
+   */
+  readonly failures?: readonly FeatureFailure[];
 }
 
 /** The model as a static one: no definitions to check against, and so no recorded bindings. */
@@ -207,6 +214,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
 
   const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
   const ids = new Map<object, string>();
+  const failures: FeatureFailure[] = [];
   for (const featureFile of featureFiles) {
     let entry: FeatureEntry;
     try {
@@ -225,6 +233,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
         throw error;
       }
       runtime.loadFailure(error.uri, error);
+      failures.push({ uri: error.uri, error, code: error.code, node: error.node });
       continue;
     }
     const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
@@ -254,5 +263,5 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   }
 
-  return { environments: Array.from(environments), ids };
+  return { environments: Array.from(environments), ids, failures };
 }

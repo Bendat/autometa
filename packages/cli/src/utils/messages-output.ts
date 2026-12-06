@@ -10,6 +10,7 @@ import {
   detectMeta,
   startMessagesFormatter,
   type DefinitionCatalogue,
+  type FeatureFailure,
   type HookEntry,
   type StepDefinitionEntry,
 } from "@autometa/messages";
@@ -212,6 +213,8 @@ export interface MessagesOutputOptions {
   /** The feature files of the run, as paths relative to the project root. */
   readonly features: readonly string[];
   readonly catalogue: DefinitionCatalogue;
+  /** Features that failed before their scenarios ran (D-63): each is written as a failed test-run hook. */
+  readonly featureFailures?: readonly FeatureFailure[];
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -234,6 +237,7 @@ export function startMessagesOutput(options: MessagesOutputOptions): MessagesOut
       meta: detectMeta(implementationVersion()),
       features: options.features,
       catalogue: options.catalogue,
+      ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
       readSource: (uri) => {
         try {
           return readFileSync(resolvePath(options.projectRoot, uri), "utf8");
