@@ -379,3 +379,71 @@ describe("hooks that run once per feature file have no scenario", () => {
     expect(error.message).toContain("State belongs to one scenario");
   });
 });
+
+describe("names that are properties of every object", () => {
+  it("a slot may be called constructor, toString or __proto__: none is inherited from Object.prototype", async () => {
+    const root = defineSuite({});
+    const cafe = root.group("cafe", { state: { constructor: slot<number>(), toString: slot<string>() } } as never);
+    const orders = cafe.module("orders", { state: { ["__proto__"]: slot<number>() } } as never);
+    expect(Object.keys(readNode(cafe)?.own.state ?? {})).toEqual(["constructor", "toString"]);
+    expect(Object.keys(readNode(orders)?.own.state ?? {})).toEqual(["__proto__"]);
+    orders.Given("odd names", ({ state }: any) => {
+      state.constructor = 1;
+      state.toString = "two";
+      state["__proto__"] = 3;
+      expect([state.constructor, state.toString, state["__proto__"]]).toEqual([1, "two", 3]);
+    });
+    await build(orders).steps[0]?.handler({});
+  });
+
+  it("a redeclared slot named constructor is still checked against the ancestor that declared it", () => {
+    const root = defineSuite({ state: { constructor: slot<number>() } } as never);
+    expect(failure(() => root.group("cafe", { state: { constructor: response<number>("Count") } } as never)).code).toBe("AM2509");
+  });
+});
+
+describe("work a step leaves behind", () => {
+  it("a handle called after the step ended reaches no scenario (AM2510)", async () => {
+    const root = defineSuite({ state: { value: slot<string>() } });
+    let late: (() => void) | undefined;
+    root.Given("a deferred write", () => {
+      late = () => root.state.value.set("late");
+    });
+    const { steps } = build(root);
+    await steps[0]?.handler({});
+    const error = failure(() => late?.());
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain("outside a running step or hook");
+  });
+});
+
+describe("a step on a node outside the feature's chain (global scoping)", () => {
+  it("has its own node's slots, and does not touch a same-named slot of the feature's node", async () => {
+    const root = defineSuite({});
+    const one = root.group("one", { state: { order: slot<string>(), onlyOne: slot<number>() } });
+    const two = root.group("two", { state: { order: slot<string>() } });
+    one.Given("one writes", ({ state }: any) => {
+      state.order = "from one";
+      state.onlyOne = 1;
+      one.state.order.set("from one, through the handle");
+    });
+    two.Given("two writes", ({ state }: any) => {
+      state.order = "from two";
+    });
+    two.Then("two reads", ({ state }: any) => state.order);
+    // The feature is on group "two"; the registrations of both groups are offered to it.
+    const meta = readNode(two) as NodeMeta;
+    const registrations = getRegistry().registrations;
+    const built = createTreeEnvironment({
+      node: meta.path,
+      chain: chainOf(meta),
+      steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
+      hooks: [],
+    }) as unknown as Built;
+    const raw = {};
+    await built.steps[0]?.handler(raw);
+    expect((await failureOf(() => built.steps[2]?.handler(raw))).code).toBe("AM2507");
+    await built.steps[1]?.handler(raw);
+    await expect(Promise.resolve(built.steps[2]?.handler(raw))).resolves.toBe("from two");
+  });
+});

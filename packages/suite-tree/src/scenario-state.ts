@@ -18,7 +18,8 @@ export const slotsSeenBy = (chain: readonly NodeMeta[]): Map<string, SlotRef> =>
   const seen = new Map<string, SlotRef>();
   for (const node of chain) {
     for (const [name, declared] of Object.entries(node.own.state)) {
-      seen.set(name, { name, kind: declared.kind, phrase: declared.phrase, owner: node });
+      const key = seen.get(name)?.key ?? `${node.path}\u0000${name}`;
+      seen.set(name, { name, key, kind: declared.kind, phrase: declared.phrase, owner: node });
     }
   }
   return seen;
@@ -85,15 +86,15 @@ export const scenarioStateOf = (raw: object): ScenarioState => {
     const values = new Map<string, unknown>();
     state = {
       read: (slot) => {
-        if (!values.has(slot.name)) {
+        if (!values.has(slot.key)) {
           throw stateUnset(slot.name, slot.owner.path, slot.phrase, settersOf(slot));
         }
-        return values.get(slot.name);
+        return values.get(slot.key);
       },
       write: (slot, value) => {
-        values.set(slot.name, value);
+        values.set(slot.key, value);
       },
-      has: (slot) => values.has(slot.name),
+      has: (slot) => values.has(slot.key),
     };
     stores.set(raw, state);
   }

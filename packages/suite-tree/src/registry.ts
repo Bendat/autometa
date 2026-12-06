@@ -33,6 +33,8 @@ export interface StateSlot {
 /** A slot as the store and its errors name it: its name, what it is, and the node that declares it. */
 export interface SlotRef {
   readonly name: string;
+  /** Identifies the slot in a scenario's store: the root-most node that declares the name, and the name. A redeclaration shares it; a sibling's slot of the same name does not. */
+  readonly key: string;
   readonly kind: "slot" | "response";
   readonly phrase: string | undefined;
   readonly owner: NodeMeta;

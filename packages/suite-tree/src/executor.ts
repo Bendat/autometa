@@ -469,7 +469,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   const steps = request.steps.map((registration: StepRegistration) => {
     const own = chain.find((node) => node.path === registration.node);
-    const nodeChain = own ? chainTo(own) : chain;
+    const nodeChain = chainTo(own ?? registration.owner);
     const handler = (...received: unknown[]): unknown => {
       const raw = received[received.length - 1] as object;
       const parameters = received.slice(0, -1);
@@ -486,7 +486,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   const hooks = request.hooks.map((registration: HookRegistration) => {
     const own = chain.find((node) => node.path === registration.node);
-    const nodeChain = own ? chainTo(own) : chain;
+    const nodeChain = chainTo(own ?? registration.owner);
     const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (
       h: (context: { world: unknown }) => unknown,
@@ -538,7 +538,8 @@ export const installExecutor = (): void => {
   // The state of the scenario the running step or hook belongs to; a feature-scoped hook has none.
   registry.currentState = () => {
     const running = invocations.getStore();
-    return running === undefined
+    // A callback a step left behind keeps that step's context after the step ended: it reaches no scenario.
+    return running === undefined || running.ended
       ? undefined
       : { node: running.node, state: running.scope === "scenario" ? scenarioStateOf(running.raw) : undefined };
   };

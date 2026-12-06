@@ -125,9 +125,9 @@ function inheritedKey(parent: NodeMeta | undefined, pick: (meta: NodeMeta) => Re
 /** The slot an ancestor declared under `name`: the nearest one, with the node that declares it. */
 function inheritedSlot(parent: NodeMeta | undefined, name: string): { readonly slot: StateSlot; readonly node: NodeMeta } | undefined {
   for (let node = parent; node !== undefined; node = node.parent) {
-    const slot = node.own.state[name];
-    if (slot !== undefined) {
-      return { slot, node };
+    // Own properties only: a slot named `constructor` or `toString` is not inherited from Object.prototype.
+    if (Object.prototype.hasOwnProperty.call(node.own.state, name)) {
+      return { slot: node.own.state[name] as StateSlot, node };
     }
   }
   return undefined;
@@ -142,7 +142,7 @@ const describeSlot = (slot: StateSlot): string => (slot.kind === "response" ? `r
  */
 function readState(value: unknown, parent: NodeMeta | undefined, path: string): Readonly<Record<string, StateSlot>> {
   const declared = recordOf("state", value);
-  const slots: Record<string, StateSlot> = {};
+  const slots: [string, StateSlot][] = [];
   for (const [name, entry] of Object.entries(declared)) {
     if (name === "has") {
       throw stateNameReserved(path);
@@ -156,9 +156,10 @@ function readState(value: unknown, parent: NodeMeta | undefined, path: string): 
     if (inherited !== undefined && (inherited.slot.kind !== slot.kind || inherited.slot.phrase !== slot.phrase)) {
       throw stateConflict(name, path, inherited.node.path, describeSlot(inherited.slot), describeSlot(slot));
     }
-    slots[name] = Object.freeze(slot);
+    slots.push([name, Object.freeze(slot)]);
   }
-  return Object.freeze(slots);
+  // fromEntries defines own properties, so a slot named `__proto__` is a slot and not a prototype.
+  return Object.freeze(Object.fromEntries(slots));
 }
 
 /** Checks a declaration and reads out what is implemented. Slots a later slice builds stop here (AM2501). */
@@ -335,7 +336,7 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
   for (let node: NodeMeta | undefined = meta; node !== undefined; node = node.parent) {
     chain.unshift(node);
   }
-  const handles: Record<string, StateHandle<unknown>> = {};
+  const handles: [string, StateHandle<unknown>][] = [];
   for (const [name, slot] of slotsSeenBy(chain)) {
     const reach = (call: string) => {
       const label = `${meta.path === "root" ? "root" : meta.name}.state.${name}.${call}()`;
@@ -351,13 +352,16 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
       }
       return current.state;
     };
-    handles[name] = Object.freeze({
-      get: () => reach("get").read(slot),
-      set: (value: unknown) => reach("set").write(slot, value),
-      has: () => reach("has").has(slot),
-    });
+    handles.push([
+      name,
+      Object.freeze({
+        get: () => reach("get").read(slot),
+        set: (value: unknown) => reach("set").write(slot, value),
+        has: () => reach("has").has(slot),
+      }),
+    ]);
   }
-  return Object.freeze(handles);
+  return Object.freeze(Object.fromEntries(handles));
 }
 
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
