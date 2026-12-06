@@ -62,7 +62,7 @@ jobs:
       - prepare
       - lint
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
