@@ -298,18 +298,6 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
     walkDocument(document, "document", [], (node, context, path) => {
       if (context === "schema") {
         if (resolveMapping(node, path)) changed = true;
-        // `$ref: '#cat'` is read in the file it is written in, `$ref: './models.yaml#cat'` in the file it names.
-        if (typeof node.$ref === "string" && !REMOTE.test(node.$ref) && isAnchor(splitRef(node.$ref).fragment)) {
-          if (splitRef(node.$ref).file === "") {
-            if (keepAnchor(node, node.$ref)) changed = true;
-          } else {
-            const target = anchorRef(node, node.$ref, [...path, "$ref"]);
-            if (target !== undefined) {
-              node.$ref = target;
-              changed = true;
-            }
-          }
-        }
         const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
         if (isObject(mapping)) {
           for (const [key, ref] of Object.entries(mapping)) {
@@ -319,6 +307,21 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
             if (name === undefined) continue;
             Object.defineProperty(mapping, key, { value: `#/components/schemas/${name}`, enumerable: true, writable: true, configurable: true });
             settle(mapping, key);
+            changed = true;
+          }
+        }
+      }
+      // `$ref: '#cat'` is read in the file it is written in, `$ref: './models.yaml#cat'` in the file it names.
+      if (typeof node.$ref === "string" && !REMOTE.test(node.$ref) && isAnchor(splitRef(node.$ref).fragment)) {
+        if (splitRef(node.$ref).file === "") {
+          if (context === "schema" && keepAnchor(node, node.$ref)) changed = true;
+        } else if (context !== "schema") {
+          // An anchor names a schema, so a reference to one from anywhere else has nothing to point at.
+          report(`Cannot resolve "$ref: ${node.$ref}": a $anchor names a schema, and this reference is not in a schema position.`, [...path, "$ref"]);
+        } else {
+          const target = anchorRef(node, node.$ref, [...path, "$ref"]);
+          if (target !== undefined) {
+            node.$ref = target;
             changed = true;
           }
         }

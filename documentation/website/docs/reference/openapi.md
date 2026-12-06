@@ -132,7 +132,7 @@ components:
 
 `Cat` and `Dog` are moved into `components.schemas` under those names, and the references become `#/components/schemas/Cat` and `#/components/schemas/Dog`. In a schema file, the anchor may be on a nested schema (`properties.inner`); the schema that declares it is moved, and named after where it sits (`inner`).
 
-An anchor the file does not declare, or declares in a place that is not a schema, is [`AM4405`](./error-codes.md#am4405), with the line of the reference.
+An anchor the file does not declare, or declares in a place that is not a schema, is [`AM4405`](./error-codes.md#am4405), with the line of the reference. So is a `$ref` to an anchor in another file from a place that is not a schema (a response, a parameter): an anchor names a schema, so use a JSON pointer there.
 
 ### How 3.0 becomes 3.1
 

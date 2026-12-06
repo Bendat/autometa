@@ -160,6 +160,24 @@ components:
   });
 });
 
+describe("a $ref to an $anchor outside a schema position", () => {
+  it("is reported, since an anchor only names a schema", async () => {
+    const dir = write({
+      "api.yaml": `${MINIMAL}paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        '200': {$ref: './responses.yaml#missing'}
+`,
+      "responses.yaml": "description: ok\n",
+    });
+    const result = await bundle(join(dir, "api.yaml"));
+    expect(result.diagnostics.map((entry) => [entry.code, entry.pointer])).toEqual([[AM4405, "#/paths/~1pets/get/responses/200/$ref"]]);
+    expect(result.diagnostics[0]?.message).toContain("not in a schema position");
+  });
+});
+
 describe("generating from a spec whose anchors cross files", () => {
   it("writes types and schemas for what the anchors name", async () => {
     const dir = write({
