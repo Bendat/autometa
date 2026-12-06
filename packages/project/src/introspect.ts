@@ -717,7 +717,7 @@ const mentionsIdentifier = (source: string, name: string): boolean => {
  * form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a function`, and
  * the call goes round an import cycle. That is shown by the stack and the files, not by names alone:
  * a file that the calling file imports by a relative path has its top-level code on the stack under the
- * caller (an unnamed frame that jiti's `evalModule` called; a function it exported has a name), and its
+ * caller (an unnamed frame that jiti's `evalModule` called; a function it exported has a name and ends in `)`), and its
  * source declares `name`, which it had not yet set when the caller ran. A module that finished loading is
  * not on the stack, a module on the stack that never mentions `name` is not the one the call went to, and
  * a call of a missing export in an acyclic chain has neither, so it stays an error.
@@ -742,7 +742,7 @@ const readsHoistedImport = (message: string, stack: string, file: string): boole
   }
   const loading = new Set(
     frames
-      .filter((frame, index) => index > 0 && !frame.includes("(") && (frames[index + 1] ?? "").trim().startsWith("at evalModule"))
+      .filter((frame, index) => index > 0 && !frame.trim().endsWith(")") && (frames[index + 1] ?? "").trim().startsWith("at evalModule"))
       .map(framePath)
   );
   return relativeImports(framePath(frames[0] as string)).some((path) => {
@@ -795,16 +795,25 @@ const relativeImports = (path: string): string[] => {
   let at = 0;
   while (at < source.length) {
     const quote = source[at];
+    if (quote === "/" && source[at + 1] === "/") {
+      const lineEnd = source.indexOf("\n", at);
+      at = lineEnd === -1 ? source.length : lineEnd + 1;
+      continue;
+    }
+    if (quote === "/" && source[at + 1] === "*") {
+      const close = source.indexOf("*/", at + 2);
+      at = close === -1 ? source.length : close + 2;
+      continue;
+    }
     if (quote !== '"' && quote !== "'" && quote !== "`") {
       at += 1;
       continue;
     }
-    const end = source.indexOf(quote, at + 1);
-    const specifier = end === -1 ? "" : source.slice(at + 1, end);
-    if (end === -1 || specifier.includes("\n")) {
-      at += 1;
-      continue;
+    let end = at + 1;
+    while (end < source.length && source[end] !== quote && source[end] !== "\n") {
+      end += source[end] === "\\" ? 2 : 1;
     }
+    const specifier = source[end] === quote ? source.slice(at + 1, end) : "";
     at = end + 1;
     if (!specifier.startsWith(".")) {
       continue;
