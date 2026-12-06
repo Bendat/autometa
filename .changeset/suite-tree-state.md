@@ -1,0 +1,7 @@
+---
+"@autometa/suite-tree": minor
+"@autometa/core": minor
+"@autometa/project": patch
+---
+
+State in the suite tree (slice 2). A node declares `state: { createJob: response<CreateJobResponse>("Create Contract Repair"), terminalJob: slot<ContractRepairJob>() }`, and a step or hook reads and writes the slots with property syntax on `world.state` (`state.createJob = ...`, `state.createJob`), typed by the slot. `state.has(name)` asks whether a slot was set. The node exports `state` as handles with `.get()`, `.set(value)` and `.has()`, so a helper that was not handed the world can use the running scenario's slots. Every scenario starts with empty slots on every host, and the world of `BeforeFeature` and `AfterFeature` has no `state`. A node sees its own slots and its ancestors'; a descendant may declare an inherited slot again as the same slot. New errors: `AM2507` (a slot read before anything set it; the message names the slot, a response's phrase, the node and the steps that assign it), `AM2508` (a slot named `has`), `AM2509` (an inherited slot redeclared as another kind of slot, or a response with another phrase) and `AM2510` (state used outside a scenario, or through the handle of a node that does not see the slot). `slot` and `response` no longer stop with `AM2501`, and `@autometa/core` re-exports them. A `response(...)` slot is a slot that carries its phrase; matching `{response}` in step text and naming ledger entries need later work. `@autometa/project`'s conformance project `behaviour/tree-world` gains two scenarios for state.
