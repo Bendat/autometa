@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@autometa/suite-tree": ["../src/index.ts"],
+      "@autometa/gherkin": ["../../gherkin/src/index.ts"],
+      "@autometa/*": ["../../*/src/index.ts"]
+    }
+  },
+  "include": ["*.ts", "groups/**/*.ts"]
+}
