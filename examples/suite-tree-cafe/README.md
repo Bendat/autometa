@@ -57,13 +57,15 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 
 ```bash
 pnpm --filter @autometa/examples-suite-tree-cafe run features              # all four, one after the other
-pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone   # autometa run --standalone
-pnpm --filter @autometa/examples-suite-tree-cafe run features:vitest
+pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone   pnpm --filter @autometa/examples-suite-tree-cafe run features:vitest
 pnpm --filter @autometa/examples-suite-tree-cafe run features:jest
 pnpm --filter @autometa/examples-suite-tree-cafe run features:playwright
 ```
 
-Build the packages first (`pnpm build`); the example runs against their built output.
+Build the packages first (`pnpm build`); the example runs against their built output. The standalone script runs the
+CLI's built entry point directly (`node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone`), because pnpm
+links the `autometa` bin only when the CLI was already built at install time; in your own project
+`pnpm exec autometa run --standalone` does the same.
 
 ## Notes
 

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "features": "pnpm run features:standalone && pnpm run features:vitest && pnpm run features:jest && pnpm run features:playwright",
-    "features:standalone": "autometa run --standalone",
+    "features:standalone": "node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone",
     "features:vitest": "vitest run --config vitest.config.ts",
     "features:jest": "jest --config jest.config.cjs --no-cache",
     "features:playwright": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
