@@ -1,5 +1,53 @@
 # @autometa/playwright-executor
 
+## 1.0.0-rc.6
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Patch Changes
+
+- 8c26bb0f: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 9cecf3a6: Report a feature where every scenario is skipped from the Playwright runner process only. Playwright loads spec files in the runner process and again in every worker, so the feature's events would otherwise be emitted once per process.
+- Updated dependencies [8c26bb0f]
+- Updated dependencies [35770547]
+- Updated dependencies [7fbd4188]
+- Updated dependencies [72786509]
+- Updated dependencies [af891810]
+- Updated dependencies [f89d6e70]
+- Updated dependencies [6c0c368a]
+- Updated dependencies [92575f13]
+- Updated dependencies [53fa9cae]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [db39610b]
+- Updated dependencies [98d48189]
+- Updated dependencies [018f686e]
+- Updated dependencies [0e8b4e84]
+- Updated dependencies [b21db10d]
+- Updated dependencies [9cecf3a6]
+- Updated dependencies [18421bca]
+- Updated dependencies [b745c6a6]
+- Updated dependencies [3a2d744f]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [606deadc]
+- Updated dependencies [4402c7a3]
+- Updated dependencies [4c2efd59]
+- Updated dependencies [0d23fe30]
+- Updated dependencies [465813ec]
+- Updated dependencies [da5065e5]
+- Updated dependencies [7b7a1986]
+- Updated dependencies [7b7a1986]
+- Updated dependencies [ae247cbe]
+- Updated dependencies [ac376fad]
+- Updated dependencies [1a59ea2e]
+- Updated dependencies [f545199e]
+- Updated dependencies [0066796c]
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/executor@1.0.0-rc.6
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/test-builder@1.0.0-rc.5
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

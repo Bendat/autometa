@@ -1,6 +1,6 @@
 {
   "name": "@autometa/errors",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "description": "Error utilities for Autometa runtimes.",
   "repository": {
     "type": "git",

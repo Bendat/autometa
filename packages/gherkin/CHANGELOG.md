@@ -1,5 +1,37 @@
 # Gherkin
 
+## 1.0.0-rc.3
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 5b1e84a0: Add `DataTable`, a grid of strings with cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()` (same behaviour) and Cucumber-JVM's `row(i)`, `column(i | header)`, `cell(row, column)`, `subTable(fromRow, fromColumn, toRow?, toColumn?)`, `height`, `width` and `isEmpty`. Numbers are grid positions: the header row is row 0, as in `raw()`. Add `hashesBy(keyColumn?)`, which keys each body row by one column (it replaces the matrix table and `getCell`), and `asInstances(Class, { headerMap, strict })`. `createDataTable(raw, { transpose: true })` reads a vertical key/value table. Out-of-range access, unknown headers and duplicate keys throw errors that name the call and the table's size. Cells are never coerced.
+
+  `MatrixTable`, the `"matrix"` shape of `createTable`, and `getCell` / `getCellOrThrow` on the horizontal, vertical and matrix tables are now marked `@deprecated` with a pointer to `hashesBy()`. Nothing was removed.
+
+- 018f686e: `SimplePickleFeatureRef` gains an optional `uri` (the feature file path), populated by the pickle generator. Feature events and pickles now expose `feature.uri`.
+- 39a36a48: Add `tableOf`, `docStringOf`, `defineTableType` and `defineDocStringType`, the declarations a step uses to type its table and doc string.
+
+  - `tableOf({ drink: "string", shots: "int" })` types `hashes()`, `column(name)` and `hashesBy(name)`. A header matches a key as written or in camelCase, a column can name its `header`, be `optional`, or take a parameter-type name, a parameter type as a value, or any Standard Schema. `tableOf()` declares a table of strings, `.optional()` lets a step run without one, and `tableOf.schema(S)` validates each row with one schema. A column the spec does not name is an error with a did-you-mean unless the spec says `{ extraColumns: "ignore" }`.
+  - An empty cell stays `""` in an untyped table and a `string` column, is `undefined` in an optional column, and is an error naming the cell in any other required typed column. A cell is matched as a whole.
+  - `defineTableType` registers an entry, row or whole-table converter (Cucumber-JVM's `@DataTableType`), passed as the step's table declaration; the converted result is `table.value`.
+  - `docStringOf()`, `docStringOf({ contentType })`, `docStringOf.json()` and `docStringOf.json(S)` give a typed `docString.content`, `docString.contentType` and `docString.value`; `defineDocStringType` registers a transformer or a JSON schema.
+  - `resolveTable` and `resolveDocString` read a table or doc string through its declaration. Failures are `StepDataError`s with stable codes (`AM2301`-`AM2312`, `AM3301`, `AM3302`) that name the cell, row and column.
+  - Adds `StandardSchemaV1` and its helpers; Autometa depends on no schema library.
+
+- 88baf72c: Parse with `@cucumber/gherkin` 43 and `@cucumber/messages` 35. A step can now carry both a data table and a doc string, written in either order: `SimpleStep` has `dataTable` and `docString`, the pickle step has `dataTable` and `docString`, and `simpleToAst` fills both on the Cucumber AST step. Comments inside the description of a feature, rule, background, scenario, outline or examples block parse and stay out of the description. `simpleToGherkin` now writes the doc string media type after the opening `"""`.
+
+  The two Cucumber packages are ESM-only, so they are bundled into `dist/index.js` and `dist/index.cjs`. `require("@autometa/gherkin")` keeps working on Node releases that cannot `require()` an ES module. `@cucumber/messages` stays a dependency because the declarations reference its types.
+
+### Patch Changes
+
+- 8c26bb0f: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 2c356adf: `generatePickles` now expands a Scenario Outline inside a `Rule` into one pickle per Examples row (it was emitted as a single unexpanded scenario). A row's pickle tags now include the Examples tags, as in Cucumber's own pickle compiler, for outlines at the top level and inside rules.
+- 5462ca51: `DataTable` accessor misuse (an index outside the table, a missing or repeated header, a bad `subTable` range, `rowsHash()` on a table that is not two columns wide) now throws a `StepDataError` with code `AM3303`, instead of a plain `RangeError` or `Error`. The out-of-range message gives the valid rows and columns with an en dash: `AM3303: cell(5, 0) is outside the table: it has 4 rows (0–3; row 0 is the header) and 3 columns (0–2).`
+
 ## 1.0.0-rc.2
 
 ### Minor Changes

@@ -1,5 +1,39 @@
 # @autometa/test-builder
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 606deadc: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 465813ec: A recorded binding of an outline step may list rows the selection skipped (`skipped`). Registering such a row is no longer AM1010 (a stale manifest): nothing is bound for it because it does not run. A row that does run anyway (the worker's selection is not the one the manifest was written for) fails with AM1018 instead of being matched.
+- 7b7a1986: A feature scope that carries recorded bindings (`ScopeNode.bindings`) is built from them: each step runs the definition the plan bound it to and nothing is matched again, so every worker agrees with the plan about which definition a step runs. A step line the bindings do not cover is AM1010 (`RecordedBindingError`, thrown while the feature is registered). A recorded definition the scenario's steps environment does not have, whose keyword is not the step's (a Given edited into a Then; And, But and \* take any), or whose expression does not match the step's text, is AM1018: the step fails with that code when the scenario reaches it, and the rest of the file runs. A scope without bindings matches as before.
+- f545199e: Closest-step suggestions for undefined steps are now placeholder-aware. Parameters (`{string}`, `{int}`, custom parameter types, regex groups), optional text and `a/b` alternatives no longer count as differences, so typos in steps with long strings or several numbers produce suggestions instead of none. When no same-keyword definition passes the similarity threshold, the best one is still shown as "Closest step (weak match)" in both the run-time error and the `--dry-run` report. `StepResolutionIssue.suggestions` gains an optional `weakMatch` flag.
+
+### Patch Changes
+
+- 8c26bb0f: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- Updated dependencies [8c26bb0f]
+- Updated dependencies [dfe3519a]
+- Updated dependencies [5b1e84a0]
+- Updated dependencies [018f686e]
+- Updated dependencies [2c356adf]
+- Updated dependencies [5462ca51]
+- Updated dependencies [39a36a48]
+- Updated dependencies [88baf72c]
+- Updated dependencies [606deadc]
+- Updated dependencies [0d23fe30]
+- Updated dependencies [7b7a1986]
+- Updated dependencies [ae247cbe]
+- Updated dependencies [ac376fad]
+- Updated dependencies [1a59ea2e]
+- Updated dependencies [0066796c]
+  - @autometa/cucumber-expressions@1.0.0-rc.4
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/scopes@1.0.0-rc.3
+
 ## 1.0.0-rc.4
 
 ### Minor Changes
