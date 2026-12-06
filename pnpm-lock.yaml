@@ -1197,6 +1197,9 @@ importers:
       '@autometa/status-codes':
         specifier: workspace:*
         version: link:../status-codes
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@autometa/types':
         specifier: workspace:*
         version: link:../types
@@ -1206,10 +1209,10 @@ importers:
         version: 18.19.24
       '@typescript-eslint/eslint-plugin':
         specifier: ^5.54.1
-        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@4.9.5))(eslint@8.37.0)(typescript@4.9.5)
+        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@5.9.3))(eslint@8.37.0)(typescript@5.9.3)
       '@typescript-eslint/parser':
         specifier: ^5.54.1
-        version: 5.62.0(eslint@8.37.0)(typescript@4.9.5)
+        version: 5.62.0(eslint@8.37.0)(typescript@5.9.3)
       eslint:
         specifier: ^8.37.0
         version: 8.37.0
@@ -1227,13 +1230,13 @@ importers:
         version: link:../../configuration/tsconfig
       tsup:
         specifier: ^7.2.0
-        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@4.9.5))(typescript@4.9.5)
+        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.9.3))(typescript@5.9.3)
       tsup-config:
         specifier: workspace:*
         version: link:../../configuration/tsup-config
       typescript:
-        specifier: ^4.9.5
-        version: 4.9.5
+        specifier: ^5.9.3
+        version: 5.9.3
       vitest:
         specifier: 1.4.0
         version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
@@ -2489,6 +2492,55 @@ importers:
       typescript:
         specifier: ^4.9.5
         version: 4.9.5
+      vitest:
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
+
+  packages/suite-tree:
+    dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@autometa/scopes':
+        specifier: workspace:*
+        version: link:../scopes
+    devDependencies:
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../gherkin
+      '@types/node':
+        specifier: ^18.11.18
+        version: 18.19.24
+      '@typescript-eslint/eslint-plugin':
+        specifier: ^5.54.1
+        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@5.9.3))(eslint@8.37.0)(typescript@5.9.3)
+      '@typescript-eslint/parser':
+        specifier: ^5.54.1
+        version: 5.62.0(eslint@8.37.0)(typescript@5.9.3)
+      eslint:
+        specifier: ^8.37.0
+        version: 8.37.0
+      eslint-config-custom:
+        specifier: workspace:*
+        version: link:../../configuration/eslint-config-custom
+      eslint-config-prettier:
+        specifier: ^8.3.0
+        version: 8.6.0(eslint@8.37.0)
+      rimraf:
+        specifier: ^4.1.2
+        version: 4.1.2
+      tsconfig:
+        specifier: workspace:*
+        version: link:../../configuration/tsconfig
+      tsup:
+        specifier: ^7.2.0
+        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.9.3))(typescript@5.9.3)
+      tsup-config:
+        specifier: workspace:*
+        version: link:../../configuration/tsup-config
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
       vitest:
         specifier: 1.4.0
         version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)

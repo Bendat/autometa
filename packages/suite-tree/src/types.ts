@@ -1,0 +1,554 @@
+// The types of the suite tree. Nothing here exists at run time: every export is a type.
+//
+// Layout of this file:
+//   1. helpers and scopes
+//   2. env (the sketch of env-module-aware.md section 4, with the same rules)
+//   3. state slots, fixtures, parameter types, table and doc-string types, assertion matchers
+//   4. the spec: what a node is, as one flat record of types, and how a child extends its parent's
+//   5. the world at a step, a hook and a fixture factory
+//   6. step functions, hooks, step packs
+//   7. the node and the registration functions
+//   8. what the collector reads from a node (decl), for the project model
+// ============================================================== 1. helpers and scopes
+/** Type equality, for the checks that compare a state slot's type with the inherited one. */
+export type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+export type Flat<T> = { [K in keyof T]: T[K] } & {};
+
+/** Widest first. D-69: a plain factory is per-scenario; `fixture(f, { scope })` sets a wider one. */
+export type Scope = 'run' | 'worker' | 'feature' | 'scenario';
+/** The scopes a fixture of scope S may depend on: the same or a wider one. */
+export type AtLeastAsWide = {
+  run: 'run';
+  worker: 'run' | 'worker';
+  feature: 'run' | 'worker' | 'feature';
+  scenario: Scope;
+};
+
+/** A message in type position: assigning something to it fails with the text in the error. */
+export type Msg<Text extends string> = Text;
+
+// ============================================================== 2. env
+export declare const REFINED: unique symbol;
+
+/** A declared variable (env-module-aware 4). `~env` is the phantom that carries its type; `meta` is what the
+ *  collector reads at run time (D-31: names and flags, never values). */
+export interface EnvVar<Out, Opt extends boolean = false, Sec extends boolean = false> {
+  readonly '~env': { readonly out: Out; readonly optional: Opt; readonly secret: Sec };
+  readonly meta: { readonly optional: boolean; readonly secret: boolean; readonly hasDefault: boolean };
+  optional(): EnvVar<Out, true, Sec>;
+  default(value: Out | string): EnvVar<Out, false, Sec>;
+  required(): EnvVar<Out, false, Sec>;
+  secret(): EnvVar<Out, Opt, true>;
+  narrow<O2 extends Out>(check: (v: Out) => v is O2): EnvVar<O2, Opt, Sec>;
+}
+/** What the parent handle returns: a refinement. Nothing here can widen the type or undo `secret()`. */
+export interface Refined<Out, Opt extends boolean, Sec extends boolean> {
+  readonly [REFINED]: true;
+  readonly '~env': { readonly out: Out; readonly optional: Opt; readonly secret: Sec };
+  default(value: Out | string): Refined<Out, false, Sec>;
+  required(): Refined<Out, false, Sec>;
+  secret(): Refined<Out, Opt, true>;
+  narrow<O2 extends Out>(check: (v: Out) => v is O2): Refined<O2, Opt, Sec>;
+}
+export type EnvLike = { readonly '~env': { readonly out: any; readonly optional: boolean; readonly secret: boolean } };
+export type EnvShape = Record<string, EnvLike>;
+
+export type EnvValue<V extends EnvLike> = V['~env']['optional'] extends true ? V['~env']['out'] | undefined : V['~env']['out'];
+export type InferEnv<S> = { readonly [K in keyof S]: S[K] extends EnvLike ? EnvValue<S[K]> : never };
+
+export type ParentHandle<P> = {
+  readonly [K in keyof P]: P[K] extends EnvLike
+    ? Refined<P[K]['~env']['out'], P[K]['~env']['optional'], P[K]['~env']['secret']> : never;
+};
+export type EnvConflict<K extends string> =
+  `env key ${K} is inherited: refine it with parent.${K}.required(), .default(), .narrow() or .secret()`;
+export type NoEnvConflicts<P, C> = {
+  [K in keyof C]: K extends keyof P ? (C[K] extends { readonly [REFINED]: true } ? C[K] : EnvConflict<K & string>) : C[K];
+};
+export type EnvDef<P, C> = (parent: ParentHandle<P>) => C & NoEnvConflicts<P, C>;
+export type MergeEnv<P, C> = Flat<Omit<P, keyof C> & C>;
+
+export declare const PARENT: unique symbol;
+/** A schema value: the root's, a code-first file's, or a generated module (D-31). */
+export interface EnvSchema<S extends EnvShape, Parent = unknown> {
+  readonly [PARENT]?: Parent;
+  readonly shape: S;
+  extend<C extends EnvShape = {}>(def: EnvDef<S, C>): EnvSchema<MergeEnv<S, C>, S>;
+}
+
+// ============================================================== 3. slots of a declaration
+// ---- state (E2, D-24)
+export interface Slot<T> { readonly kind: 'slot'; readonly '~slot': T }
+export interface ResponseSlot<T> { readonly kind: 'response'; readonly phrase: string; readonly '~slot': T }
+export type SlotLike = Slot<any> | ResponseSlot<any>;
+export type StateDecl = Record<string, SlotLike>;
+export type StateOut<D> = { [K in keyof D]: D[K] extends SlotLike ? D[K]['~slot'] : never };
+export type StateConflict<K extends string> = `state slot ${K} is inherited with another type: use the same type, or pick another name`;
+export type NoStateConflicts<P, C> = {
+  [K in keyof C]: K extends 'has' ? Msg<'state slot name "has" is reserved: state.has(...) uses it'>
+    : K extends keyof P ? (Equal<C[K] extends SlotLike ? C[K]['~slot'] : never, P[K]> extends true ? C[K] : StateConflict<K & string>)
+    : C[K];
+};
+
+// ---- parameter, table and doc-string types: named conversions registered on a node (D-27, D-41)
+/** What a node registers by name: a parameter type, a table type or a doc-string type. */
+export interface Named<N extends string = string> { readonly name: N }
+/** `defineParameterType(...)`. `~out` is a phantom that carries the type a step receives. */
+export interface ParameterType<N extends string = string, Out = unknown> extends Named<N> {
+  readonly kind: 'parameterType';
+  readonly regexp: readonly RegExp[];
+  readonly transformer: (this: unknown, ...groups: string[]) => unknown;
+  readonly '~out': Out;
+}
+/** What `defineTableType(...)` of `@autometa/gherkin` returns, as far as a node needs to know (D-41). */
+export interface TableTypeLike<N extends string = string> extends Named<N> { readonly kind: 'tableType' }
+/** What `defineDocStringType(...)` of `@autometa/gherkin` returns, as far as a node needs to know (D-41). */
+export interface DocStringTypeLike<N extends string = string> extends Named<N> { readonly kind: 'docStringType' }
+
+export type NamedList = readonly Named[];
+export type NamedMap<L extends NamedList> = { [E in L[number] as E['name']]: E extends { readonly '~out': infer O } ? O : unknown };
+export type NamedConflict<N extends string> = `${N} is already registered on an ancestor: names are unique across the tree`;
+export type NoNameConflicts<PMap, L extends NamedList> = {
+  [I in keyof L]: L[I] extends Named<infer N> ? (N extends keyof PMap ? NamedConflict<N> : L[I]) : L[I];
+};
+
+// ---- assertions (assertions.md AS2): matchers on the chain, facets as namespaces under `ensure`
+export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[]> {
+  readonly kind: 'matcher';
+  readonly '~matcher': { readonly subject: S; readonly args: A };
+}
+export type MatcherDecl = Record<string, MatcherDef>;
+export type FacetDecl = Record<string, object>;
+export type AssertionName<Key, Inherited, What extends string> = Key extends keyof Inherited ? `${What} ${Key & string} is inherited: pick another name` : never;
+export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyof P ? AssertionName<K, P, What> : C[K] };
+
+// ---- fixtures (E3, D-30, D-69)
+/** Package fixtures sit at the top of the world; your own sit under `app` (D-23). */
+export type Space = 'app' | 'top';
+export interface Fx<Out = unknown, S extends Scope = Scope> { readonly out: Out; readonly scope: S }
+
+export declare const FX_WORLD: unique symbol;
+/** `fixture(factory, { scope })`. `Sp` is the spec its factory's world was typed from (a phantom). */
+export interface FixtureDef<Out, S extends Scope, Sp, Sx extends Space = 'app'> {
+  readonly kind: 'fixture';
+  readonly scope: S;
+  readonly space: Sx;
+  readonly [FX_WORLD]?: (spec: Sp) => Out;
+}
+/** `override(factory)` or `override(fixture(factory, { scope }))`. */
+export interface OverrideDef<Out, Sp, S extends Scope | 'inherit' = 'inherit'> {
+  readonly kind: 'override';
+  readonly scope: S;
+  readonly [FX_WORLD]?: (spec: Sp) => Out;
+}
+export type FactoryOf<Sp extends Spec, Out = unknown> = (world: FactoryWorld<Sp, 'scenario'>) => Out | Promise<Out>;
+
+
+/**
+ * The same `fixture` and `override`, already bound to one node's world. `fixtures({ fixture, override }) {...}` takes them
+ * from its parameter. A parameter with no annotation makes the method wait until the node's env is known, which a call to
+ * the module-level `fixture(...)` cannot (section 4 of the doc).
+ */
+export interface FixtureKit<Sp extends Spec> {
+  fixture<S extends Scope = 'scenario', T = unknown>(factory: (world: FactoryWorld<Sp, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp>;
+  packageFixture<S extends Scope = 'scenario', T = unknown>(factory: (world: FactoryWorld<Sp, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp, 'top'>;
+  override<T = unknown>(factory: (world: FactoryWorld<Sp, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp, 'inherit'>;
+  override<S extends Scope, T = unknown>(factory: (world: FactoryWorld<Sp, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp, S>;
+}
+
+export type FixtureEntry<Sp extends Spec> =
+  | ((world: FactoryWorld<Sp, 'scenario'>) => unknown)
+  | FixtureDef<unknown, Scope, Sp, Space>
+  | OverrideDef<unknown, Sp, Scope | 'inherit'>;
+export type FixtureDecl<Sp extends Spec> = Record<string, FixtureEntry<Sp>>;
+
+/** Names the world already uses (E1): a fixture with one of them is a compile error. */
+export type Reserved =
+  | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
+  | 'table' | 'docString' | 'scenario' | 'step';
+
+export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
+  : E extends (...a: any) => infer R ? Awaited<R> : never;
+export type EntryScope<E, Inherited extends Scope> =
+  E extends FixtureDef<any, infer S, any, any> ? S
+  : E extends OverrideDef<any, any, infer S> ? (S extends 'inherit' ? Inherited : S)
+  : 'scenario';
+export type IsOverride<E> = E extends OverrideDef<any, any, any> ? true : false;
+export type IsTop<E> = E extends FixtureDef<any, any, any, 'top'> ? true : false;
+
+/** The keys a node's env value adds or changes: a schema-valued env lists every key it inherits too, so compare to the parent's. */
+export type SameEnv<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export type ChangedEnvKeys<PE, CE> = {
+  [K in keyof CE & string]: K extends keyof PE
+    ? (SameEnv<CE[K] extends { '~env': infer X } ? X : never, PE[K] extends { '~env': infer Y } ? Y : never> extends true ? never : K)
+    : K;
+}[keyof CE & string];
+export type OverrideKeys<F> = { [K in keyof F]: IsOverride<F[K]> extends true ? K : never }[keyof F] & string;
+export type InheritedFx<P extends Spec> = P['app'] & P['top'];
+export type FxMsg<K extends string, Text extends string> = `fixture ${K} ${Text}`;
+export type InheritedOut<P extends Spec, K> = K extends keyof InheritedFx<P> ? (InheritedFx<P>[K] extends Fx<infer O, any> ? O : never) : never;
+/** The text of what is wrong with one entry, or `never` when nothing is. */
+export type Violation<P extends Spec, F, K extends keyof F> =
+  K extends Reserved ? FxMsg<K & string, 'is a built-in name of the world: pick another name'>
+  : IsOverride<F[K]> extends true
+    ? (K extends keyof InheritedFx<P>
+        ? ([EntryOut<F[K]>] extends [InheritedOut<P, K>] ? never
+            : FxMsg<K & string, 'is overridden with a value that is not assignable to the inherited one'>)
+        : FxMsg<K & string, 'marks override(...) but nothing is inherited under that name'>)
+    : K extends keyof InheritedFx<P> ? FxMsg<K & string, 'is inherited: wrap the replacement in override(...)'>
+    : never;
+/**
+ * Only the offending keys, so a good entry keeps its contextual type. An intersection with a mapped type that
+ * mentions every key (`F & Checks<F>`) stops TypeScript typing `override(...)` and `fixture(...)` calls inside.
+ */
+export type CompatOK<P extends Spec, E, K> = [EntryOut<E>] extends [InheritedOut<P, K>] ? true : false;
+export type Violates<P extends Spec, F, K extends keyof F> =
+  K extends Reserved ? true
+  : IsOverride<F[K]> extends true
+    ? (K extends keyof InheritedFx<P> ? (CompatOK<P, F[K], K> extends true ? false : true) : true)
+    : K extends keyof InheritedFx<P> ? true : false;
+export type FxMessage<P extends Spec, K> =
+  K extends Reserved ? `fixture ${K & string} is a built-in name of the world: pick another name`
+  : K extends keyof InheritedFx<P>
+    ? `fixture ${K & string} is inherited: replace it with override(...), returning a value assignable to the inherited one`
+    : `fixture ${K & string} marks override(...) but nothing is inherited under that name`;
+export type ViolatingKeys<P extends Spec, F> = { [K in keyof F]: Violates<P, F, K> extends true ? K : never }[keyof F];
+/**
+ * Checks the entries after inference, as a property the declaration must also have when something is wrong. The
+ * property's name is the message, so the compiler's "Property '...' is missing" reads as the advice. Any
+ * check written on the `fixtures` slot itself (`F & Checks<F>`) makes TypeScript give up typing `fixture(...)` and
+ * `override(...)` inside it (section 4 of the doc); a check beside the slot does not.
+ */
+export type FixtureChecks<P extends Spec, F> =
+  [ViolatingKeys<P, F>] extends [never] ? {} : { readonly [Text in FxMessage<P, ViolatingKeys<P, F>>]: true };
+
+/** The merged fixtures of a node: its parent's, with its own added and its overrides in place. */
+export type OverriddenSpace<P extends Spec, K> = K extends keyof P['top'] ? 'top' : 'app';
+export type SpaceOf<P extends Spec, F, K extends keyof F> =
+  IsOverride<F[K]> extends true ? OverriddenSpace<P, K> : IsTop<F[K]> extends true ? 'top' : 'app';
+export type InheritedScope<P extends Spec, K> =
+  K extends keyof P['app'] ? (P['app'][K] extends Fx<any, infer S> ? S : never)
+  : K extends keyof P['top'] ? (P['top'][K] extends Fx<any, infer S> ? S : never) : 'scenario';
+export type FxIn<P extends Spec, F, Sx extends Space> = {
+  [K in keyof F as SpaceOf<P, F, K> extends Sx ? K : never]:
+    Fx<EntryOut<F[K]>, EntryScope<F[K], InheritedScope<P, K> & Scope>>;
+};
+export type MergeFx<P extends Spec, F, Sx extends Space> = Flat<Omit<P[Sx], keyof F> & FxIn<P, F, Sx>>;
+
+// ============================================================== 4. the spec
+/** What a node is, as types. Every node's spec is already merged with its parent's, so a step never walks a chain. */
+export interface Spec {
+  readonly env: object;
+  readonly state: object;
+  readonly app: object;
+  readonly top: object;
+  readonly params: object;
+  readonly tables: object;
+  readonly docs: object;
+  readonly matchers: object;
+  readonly facets: object;
+  /** Only what this node declares itself: keys, for the collector (project-model's `own`). */
+  readonly own: {
+    readonly env: string; readonly state: string; readonly fixtures: string;
+    readonly parameterTypes: string; readonly tableTypes: string; readonly docStringTypes: string;
+    readonly matchers: string; readonly facets: string; readonly packs: string; readonly overrides: string;
+  };
+}
+export interface EmptySpec extends Spec {
+  readonly env: {}; readonly state: {}; readonly app: {}; readonly top: {}; readonly params: {};
+  readonly tables: {}; readonly docs: {}; readonly matchers: {}; readonly facets: {};
+  readonly own: {
+    readonly env: never; readonly state: never; readonly fixtures: never; readonly parameterTypes: never;
+    readonly tableTypes: never; readonly docStringTypes: never; readonly matchers: never; readonly facets: never; readonly packs: never; readonly overrides: never;
+  };
+}
+
+/** The node's own declaration, one generic per slot (a function-valued slot cannot share one with another). */
+/** F defaults to its own constraint (an index signature) so TypeScript types the factories from it; no fixtures means that default. */
+export type Declared<F> = string extends keyof F ? {} : F;
+export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F0, U extends readonly AnyPack[], F = Declared<F0>> = {
+  readonly env: MergeEnv<P['env'], CE>;
+  readonly state: Flat<Omit<P['state'], keyof CS> & StateOut<CS>>;
+  readonly app: MergeFx<P, F, 'app'>;
+  readonly top: MergeFx<P, F, 'top'>;
+  readonly params: Flat<P['params'] & NamedMap<CP>>;
+  readonly tables: Flat<P['tables'] & NamedMap<CT>>;
+  readonly docs: Flat<P['docs'] & NamedMap<CD>>;
+  readonly matchers: Flat<P['matchers'] & CM>;
+  readonly facets: Flat<P['facets'] & CA>;
+  readonly own: {
+    readonly env: ChangedEnvKeys<P['env'], CE>; readonly state: keyof CS & string; readonly fixtures: keyof F & string;
+    readonly parameterTypes: CP[number]['name']; readonly tableTypes: CT[number]['name']; readonly docStringTypes: CD[number]['name'];
+    readonly matchers: keyof CM & string; readonly facets: keyof CA & string; readonly packs: U[number]['name'];
+    readonly overrides: OverrideKeys<F>;
+  };
+};
+
+// ============================================================== 5. the world
+export interface Logger { (message: string): void }
+export interface Cleanup { add(label: string, fn: () => unknown): void }
+export interface Signal { readonly aborted: boolean }
+export interface ScenarioInfo { readonly name: string; readonly tags: readonly string[] }
+export interface StepInfo { readonly text: string }
+
+export type CoreChain<T> = { toBe(expected: T): void; toEqual(expected: unknown): void };
+/** A matcher is on the chain only where the subject fits (assertions AS2). */
+export type Chain<T, M> = CoreChain<T> & {
+  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any> ? (T extends Sub ? K : never) : never]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => void : never;
+};
+export type Ensure<M, Fa> = (<T>(subject: T) => Chain<T, M>) & Fa;
+export type Is<M> = { readonly [K in keyof M]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => unknown : never };
+
+/** The state as a step reads and writes it: property syntax (D-24). */
+export type StateOf<St> = { -readonly [K in keyof St]: St[K] } & { has(key: keyof St & string): boolean };
+
+/** In words, for the error text (a union inside a template literal would print one message per member). */
+export type ScopeText = { run: 'run'; worker: 'run or worker'; feature: 'run, worker or feature'; scenario: 'any' };
+export declare const SCOPE_ERROR: unique symbol;
+/** What a fixture of a narrower scope looks like to a wider one: not a value, a message. The message is the type's
+ *  own argument, so TypeScript prints it in every error that mentions the type. */
+export interface ScopeError<Message extends string> { readonly [SCOPE_ERROR]: Message }
+export type FxValues<M, Sc extends Scope> = {
+  readonly [K in keyof M]: M[K] extends Fx<infer O, infer Own> ? (Own extends AtLeastAsWide[Sc] ? O
+    : ScopeError<`fixture ${K & string} is ${Own}-scoped: a ${Sc}-scoped fixture can only use ${ScopeText[Sc]} fixtures`>) : never;
+};
+
+/** What exists at every scope: env, fixtures of that scope or wider, `log` and the shared built-ins. */
+export type BaseWorld<S extends Spec, Sc extends Scope> = {
+  readonly env: InferEnv<S['env']>;
+  readonly app: FxValues<S['app'], Sc>;
+  readonly log: Logger;
+  readonly signal: Signal;
+  readonly cleanup: Cleanup;
+  readonly ensure: Ensure<S['matchers'], S['facets']>;
+  readonly is: Is<S['matchers']>;
+} & FxValues<S['top'], Sc>;
+export type ScenarioMembers<S extends Spec> = {
+  readonly state: StateOf<S['state']>;
+  readonly scenario: ScenarioInfo;
+  readonly attach: (name: string, data: unknown) => void;
+  readonly skip: (reason: string) => never;
+};
+export type StepMembers = { readonly step: StepInfo; readonly table: unknown; readonly docString: unknown };
+
+/** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
+export type FactoryWorld<S extends Spec, Sc extends Scope> =
+  Flat<BaseWorld<S, Sc> & (Sc extends 'scenario' ? ScenarioMembers<S> : {})>;
+/** The world a step handler receives, and `this` in a `function` handler (E1, D-23). */
+export type WorldOf<N extends AnyNode> = StepWorld<N['~spec']>;
+export type StepWorld<S extends Spec> = Flat<BaseWorld<S, 'scenario'> & ScenarioMembers<S> & StepMembers>;
+export type HookWorld<S extends Spec, H extends HookKind> = H extends 'BeforeRun' | 'AfterRun' ? FactoryWorld<S, 'run'>
+  : H extends 'BeforeAll' | 'AfterAll' ? FactoryWorld<S, 'worker'>
+  : H extends 'BeforeFeature' | 'AfterFeature' ? FactoryWorld<S, 'feature'>
+  : H extends 'BeforeStep' | 'AfterStep' ? StepWorld<S>
+  : FactoryWorld<S, 'scenario'>;
+
+// ============================================================== 6. steps, hooks, packs
+export type BuiltIns = {
+  int: number; float: number; number: number; double: number; byte: number; short: number; long: number;
+  bigdecimal: string; biginteger: bigint; word: string; string: string; '': string;
+};
+/** Names inside `{...}` in a Cucumber expression, in reading order (`\{` is literal text). */
+export type Names<E extends string> =
+  E extends `${infer Pre}{${infer Name}}${infer Rest}`
+    ? Pre extends `${string}\\` ? Names<Rest> : [Name, ...Names<Rest>]
+    : [];
+export type MapNames<N extends string[], M> = N extends [infer H extends string, ...infer T extends string[]]
+  ? [H extends keyof M ? M[H] : never, ...MapNames<T, M>] : [];
+export type ArgsOf<E extends string, M> = MapNames<Names<E>, M>;
+export type UnknownNames<E extends string, M> = Exclude<Names<E>[number], keyof M>;
+/** Not `E & Check<E>`: the intersection collapses to `never` and loses the text. A conditional keeps both. */
+export type CheckExpr<E extends string, M> = [UnknownNames<E, M>] extends [never] ? E : `Unknown parameter type {${UnknownNames<E, M>}}`;
+
+export type ParamMap<S extends Spec> = BuiltIns & S['params'];
+export type Handler<Args extends unknown[], W> = (this: W, ...args: [...Args, W]) => unknown;
+export interface StepOptions { readonly timeout?: number; readonly tags?: string }
+
+/** `Given`, `When`, `Then`: arguments first, the world last, `this` bound to it (E1). Options sit in the middle (D-27). */
+export interface StepFn<PM, W> {
+  <const E extends string>(expression: CheckExpr<E, PM>, handler: Handler<ArgsOf<E, PM>, W>): void;
+  <const E extends string>(expression: CheckExpr<E, PM>, options: StepOptions, handler: Handler<ArgsOf<E, PM>, W>): void;
+}
+export type HookKind =
+  | 'BeforeRun' | 'AfterRun' | 'BeforeAll' | 'AfterAll' | 'BeforeFeature' | 'AfterFeature'
+  | 'Before' | 'After' | 'BeforeStep' | 'AfterStep';
+export interface HookOptions { readonly tags?: string; readonly order?: number }
+export interface HookFn<W> {
+  (handler: (this: W, world: W) => unknown): void;
+  (options: HookOptions, handler: (this: W, world: W) => unknown): void;
+}
+
+// ---- step packs (E8)
+/** What a distributed pack needs from the node it is attached to: a partial world, and parameter types by value. */
+export interface Requires {
+  readonly world?: object;
+  readonly parameterTypes?: readonly ParameterType[];
+}
+export declare const NEED: unique symbol;
+export interface Need<T> { readonly [NEED]: T }
+
+export interface StepPack<N extends string = string, W = unknown, PM = unknown> {
+  readonly kind: 'stepPack';
+  readonly name: N;
+  readonly '~needs': { readonly world: W; readonly params: PM };
+}
+export type AnyPack = StepPack<string, any, any>;
+export interface PackSteps<W, PM> { readonly Given: StepFn<PM, W>; readonly When: StepFn<PM, W>; readonly Then: StepFn<PM, W> }
+
+export type PackWorldOf<R extends Requires> = (R['world'] extends Need<infer T> ? T : {}) & PackBuiltIns;
+export type PackBuiltIns = { readonly log: Logger };
+export type PackParamsOf<R extends Requires> = BuiltIns & (R['parameterTypes'] extends readonly ParameterType[] ? NamedMap<R['parameterTypes']> : {});
+
+
+/** Which of the pack's needs the node cannot provide, as text. Empty when it can provide them all. */
+export type MissingKeys<Need, Have, Prefix extends string = ''> = {
+  [K in keyof Need & string]: K extends keyof Have
+    ? ([Have[K]] extends [Need[K]] ? never
+        : Need[K] extends object ? (Have[K] extends object ? MissingKeys<Need[K], Have[K], `${Prefix}${K}.`> | never : `${Prefix}${K}`) : `${Prefix}${K}`)
+    : `${Prefix}${K}`;
+}[keyof Need & string];
+export type MissingParams<Need, Have> = { [K in keyof Need & string]: K extends keyof Have ? ([Have[K]] extends [Need[K]] ? never : K) : K }[keyof Need & string];
+export type PackNeeds<Pk> = Pk extends StepPack<any, infer W, infer PM> ? [W, PM] : never;
+export type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (k: infer I) => void ? I : never;
+export type LastOf<U> = UnionToIntersection<U extends unknown ? () => U : never> extends () => infer R ? R : never;
+/** A union of names as one string, 'a, b, c' (the order is the compiler's), so the message names every missing piece at once. */
+export type Join<U, L = LastOf<U>> = [U] extends [never] ? '' : [Exclude<U, L>] extends [never] ? `${L & string}` : `${Join<Exclude<U, L>>}, ${L & string}`;
+export type CheckPack<S extends Spec, Pk> =
+  Pk extends StepPack<infer N, infer W, infer PM>
+    ? [MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>] extends [never]
+      ? Pk
+      : `step pack ${N} needs ${Join<MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>>}, which this node does not provide`
+    : never;
+export type CheckPacks<S extends Spec, U extends readonly unknown[]> = { [I in keyof U]: CheckPack<S, U[I]> };
+
+// ============================================================== 7. nodes
+export type NodeKind = 'root' | 'group' | 'module';
+
+export interface NodeBase<K extends NodeKind, S extends Spec> {
+  readonly kind: K;
+  readonly name: string;
+  /** 'root', 'admin-api' or 'admin-api/contract-repair': the node id of project-model.md. */
+  readonly path: string;
+  readonly '~spec': S;
+  readonly decl: NodeDecl<K, S>;
+  // E6: step files import these from their node's alias; destructuring them is the intended use.
+  readonly Given: StepFn<ParamMap<S>, StepWorld<S>>;
+  readonly When: StepFn<ParamMap<S>, StepWorld<S>>;
+  readonly Then: StepFn<ParamMap<S>, StepWorld<S>>;
+  readonly Before: HookFn<HookWorld<S, 'Before'>>;
+  readonly After: HookFn<HookWorld<S, 'After'>>;
+  readonly BeforeStep: HookFn<HookWorld<S, 'BeforeStep'>>;
+  readonly AfterStep: HookFn<HookWorld<S, 'AfterStep'>>;
+  readonly BeforeAll: HookFn<HookWorld<S, 'BeforeAll'>>;
+  readonly AfterAll: HookFn<HookWorld<S, 'AfterAll'>>;
+  readonly BeforeFeature: HookFn<HookWorld<S, 'BeforeFeature'>>;
+  readonly AfterFeature: HookFn<HookWorld<S, 'AfterFeature'>>;
+  readonly BeforeRun: HookFn<HookWorld<S, 'BeforeRun'>>;
+  readonly AfterRun: HookFn<HookWorld<S, 'AfterRun'>>;
+  /** E4, the D-15 experiment: the running step's world, for helpers. Throws outside a step. */
+  readonly current: () => StepWorld<S>;
+  /** E2: imported handles, with `.get()` and `.set()` (D-24). */
+  readonly state: { readonly [K in keyof S['state']]: StateHandle<S['state'][K]> };
+}
+export interface StateHandle<T> { get(): T; set(value: T): void; has(): boolean }
+
+export interface RootNode<S extends Spec> extends NodeBase<'root', S> { readonly group: NodeFn<S, 'group'> }
+export interface GroupNode<S extends Spec> extends NodeBase<'group', S> { readonly module: NodeFn<S, 'module'> }
+export interface ModuleNode<S extends Spec> extends NodeBase<'module', S> {}
+export type AnyNode = NodeBase<NodeKind, any>;
+
+export type NodeOf<Kd extends 'group' | 'module', S extends Spec> = Kd extends 'group' ? GroupNode<S> : ModuleNode<S>;
+
+/**
+ * What a fixture factory's world is typed from: the parent's spec plus this node's own env. TypeScript infers a
+ * `fixture(...)` or `override(...)` call from the contextual type of the whole `fixtures` slot, and can only do that for
+ * type parameters it already has a candidate for. So the slots a factory can see are the parent's, plus `env`,
+ * and a node without its own env takes the second signature below (section 4 of the doc).
+ */
+export type Ctx<P extends Spec, CE> = ExtendSpec<P, CE, {}, [], [], [], {}, {}, {}, []>;
+
+/** Everything a node can declare. Every slot has its final type from day one (D-66). */
+export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F, U extends readonly AnyPack[]> {
+  readonly state?: CS & NoStateConflicts<P['state'], CS>;
+  readonly parameterTypes?: CP & NoNameConflicts<P['params'], CP>;
+  readonly tableTypes?: CT & NoNameConflicts<P['tables'], CT>;
+  readonly docStringTypes?: CD & NoNameConflicts<P['docs'], CD>;
+  readonly assertions?: {
+    readonly matchers?: CM & NoDups<P['matchers'], CM, 'matcher'>;
+    readonly facets?: CA & NoDups<P['facets'], CA, 'facet'>;
+    readonly mode?: 'hard' | 'soft';
+  };
+  /** D-31: a named requirement set from config, or keys of this node's env that must all be present. */
+  readonly requires?: string | readonly (keyof MergeEnv<P['env'], CE> & string)[];
+  /**
+   * Write a method, `fixtures() { return {...}; }`. A function is checked after the node's env is inferred, and an
+   * object literal is not: TypeScript resolves `override(...)` inside an object before it knows the env.
+   */
+  readonly fixtures?: (this: void, kit: FixtureKit<Ctx<P, CE>>) => F;
+  readonly use?: U & CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, []>, U>;
+}
+
+export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
+  /** A node with its own env. */
+  <const N extends string, CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
+    const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
+    F extends FixtureDecl<Ctx<P, CE>> = FixtureDecl<Ctx<P, CE>>, const U extends readonly AnyPack[] = []>(
+    name: N,
+    /** `env`: inline `(parent) => ({...})`, or a schema value extended from the parent's (env-module-aware 3.2, 3.3). */
+    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, F> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
+  ): NodeOf<Kd, ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, U>>;
+  /** A node that adds no env keys: it keeps every inherited one. */
+  <const N extends string, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
+    const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
+    F extends FixtureDecl<Ctx<P, {}>> = FixtureDecl<Ctx<P, {}>>, const U extends readonly AnyPack[] = []>(
+    name: N,
+    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, F>
+  ): NodeOf<Kd, ExtendSpec<P, {}, CS, CP, CT, CD, CM, CA, F, U>>;
+}
+
+/** The root: `defineSuite({...})` (T2). Its env is a schema value, since it extends nothing. */
+export interface DefineSuite {
+  <CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
+    const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
+    F extends FixtureDecl<Ctx<EmptySpec, CE>> = FixtureDecl<Ctx<EmptySpec, CE>>, const U extends readonly AnyPack[] = []>(
+    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, F> & { readonly env: EnvSchema<CE> }
+  ): RootNode<ExtendSpec<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U>>;
+  <CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
+    const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
+    F extends FixtureDecl<Ctx<EmptySpec, {}>> = FixtureDecl<Ctx<EmptySpec, {}>>, const U extends readonly AnyPack[] = []>(
+    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, F>
+  ): RootNode<ExtendSpec<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>>;
+}
+
+// ============================================================== 8. what the collector reads (project-model.md 3.5)
+/** Run-time record of a node's own declaration. Names and flags only: no values, no functions (3.3). */
+export type ScopeOfFx<X> = X extends Fx<any, infer Sc> ? Sc : never;
+export interface NodeDecl<K extends NodeKind, S extends Spec> {
+  readonly kind: K;
+  readonly name: string;
+  readonly parent?: string;
+  /** Every key the node sees (inherited and own): names and flags, never values (T7). `hasDefault` is runtime-only. */
+  readonly env: { readonly [K in keyof S['env'] & string]: {
+    /** No default and not optional: the type knows `optional` but not `default`, so this is runtime data. */
+    readonly required: boolean;
+    readonly secret: S['env'][K] extends { readonly '~env': { readonly secret: infer Sc } } ? Sc : never;
+    readonly hasDefault: boolean;
+  } };
+  readonly own: {
+    readonly env: readonly S['own']['env'][];
+    readonly fixtures: { readonly [Key in S['own']['fixtures']]: {
+      readonly space: Key extends keyof S['top'] ? 'top' : 'app';
+      readonly scope: Key extends keyof S['top'] ? ScopeOfFx<S['top'][Key]> : Key extends keyof S['app'] ? ScopeOfFx<S['app'][Key]> : never;
+      readonly override: Key extends S['own']['overrides'] ? true : false;
+    } };
+    readonly state: { readonly [Key in S['own']['state']]: { readonly kind: 'slot' | 'response'; readonly phrase?: string } };
+    readonly parameterTypes: readonly S['own']['parameterTypes'][];
+    readonly tableTypes: readonly S['own']['tableTypes'][];
+    readonly docStringTypes: readonly S['own']['docStringTypes'][];
+    readonly matchers: readonly S['own']['matchers'][];
+    readonly facets: readonly S['own']['facets'][];
+    readonly packs: readonly S['own']['packs'][];
+    readonly requires?: string | readonly string[];
+    readonly assertionMode: 'hard' | 'soft';
+  };
+}

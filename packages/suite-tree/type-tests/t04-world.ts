@@ -1,0 +1,97 @@
+// Claim 4 (E1, D-23, D-24): the world at a step in a module. A step registered on a module sees the root's, the
+// group's and the module's fixtures, state, env and matchers, fully typed. Arguments first, the world last, `this` bound
+// to the same world. Typed parameters come from parameter types declared on an ancestor.
+import type { Assert, Equal } from './schema';
+import type { WorldOf } from '@autometa/suite-tree';
+import type { Clock, Db, ContractRepairController, ContractRepairJob, CreateJobResponse, HttpClient } from './support';
+import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+const { Given, When, Then, Before, After, current, state } = contractRepairModule;
+
+type W = WorldOf<typeof contractRepairModule>;
+
+// ---- what the world holds (D-23): app for your services, state for slots, package fixtures and built-ins at the top
+type _http = Assert<Equal<W['http'], HttpClient>>;                                             // package fixture, top level
+type _app = Assert<Equal<keyof W['app'], 'clock' | 'db' | 'contractRepair'>>;                  // root's, group's
+type _clock = Assert<Equal<W['app']['clock'], Clock>>;                                         // root, run scope
+type _db = Assert<Equal<W['app']['db'], Db>>;                                                  // root, worker scope
+type _ctl = Assert<Equal<W['app']['contractRepair'], ContractRepairController>>;               // group
+type _envKeys = Assert<Equal<keyof W['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'ADMIN_API_URL'>>;
+type _envUrl = Assert<Equal<W['env']['ADMIN_API_URL'], string>>;                               // group's key
+type _envKey = Assert<Equal<W['env']['GATEWAY_API_KEY'], string>>;                             // optional at the root, required in admin-api
+type _envMode = Assert<Equal<W['env']['MODE'], 'local' | 'ci' | 'deployed'>>;                  // root's key
+type _stateTarget = Assert<Equal<W['state']['targetEnvironment'], string>>;                    // group's slot
+type _stateCreate = Assert<Equal<W['state']['createJob'], CreateJobResponse>>;                 // module's slot
+type _stateJob = Assert<Equal<W['state']['terminalJob'], ContractRepairJob>>;
+type _builtins = Assert<Equal<keyof W & ('attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'),
+  'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'>>;
+
+// ---- arguments first, the world last; each argument typed by its parameter type
+When('I create a job with batchSize {int} for {word}', async (batchSize, environment, world) => {
+  type _a1 = Assert<Equal<typeof batchSize, number>>;
+  type _a2 = Assert<Equal<typeof environment, string>>;
+  type _a3 = Assert<Equal<typeof world, W>>;
+});
+Then('the job ends {jobState}', (expected) => {
+  // @ts-expect-error  the world is last: with one expression argument, the first parameter is that argument, not the world
+  expected.state;
+});
+// a parameter type declared on the module (jobState), and one on the root (statusCode), both usable here
+Then('request ends with {statusCode} and job {jobState}', (code, jobState) => {
+  type _c = Assert<Equal<typeof code, number>>;
+  type _j = Assert<Equal<typeof jobState, 'done' | 'failed'>>;
+});
+
+// ---- `this` is the same world (cucumber-js style)
+When('I use this', async function (this: W) {
+  type _t = Assert<Equal<typeof this, W>>;
+});
+When('I use this with an argument {int}', async function (n) {
+  type _n = Assert<Equal<typeof n, number>>;
+  type _t = Assert<Equal<typeof this.state.targetEnvironment, string>>;
+  this.state.targetEnvironment = String(n);
+});
+
+// ---- state: property syntax, read and write (D-24); writing the wrong type is an error
+Given('state is typed', ({ state }) => {
+  state.targetEnvironment = 'staging';
+  const target: string = state.targetEnvironment;
+  // @ts-expect-error  Type 'number' is not assignable to type 'string'
+  state.targetEnvironment = 3;
+  // @ts-expect-error  Type 'string' is not assignable to type 'ContractRepairJob'
+  state.terminalJob = 'done';
+  // @ts-expect-error  Property 'notDeclared' does not exist on the module's state
+  state.notDeclared = 1;
+  // @ts-expect-error  and reading an undeclared slot is the same error
+  void state.notDeclared;
+  if (state.has('terminalJob')) void state.terminalJob.state;                                   // optional reads, D-24
+  // @ts-expect-error  has() takes a declared slot name
+  state.has('notDeclared');
+  void target;
+});
+
+// ---- imported handles (the D-15 experiment): .get() and .set()
+const handle = state.targetEnvironment;
+type _get = Assert<Equal<ReturnType<typeof handle.get>, string>>;
+handle.set('x');
+// @ts-expect-error  set takes the slot's type
+handle.set(1);
+type _cur = Assert<Equal<ReturnType<typeof current>, WorldOf<typeof contractRepairModule>>>;
+
+// ---- expressions: an unknown parameter type is a compile error naming it
+// @ts-expect-error  Unknown parameter type {drinkSiz}
+Given('I order {drinkSiz}', () => {});
+// the expression gains a parameter and the handler is not updated: the world's position now receives the new argument
+// @ts-expect-error  Property 'state' does not exist on type 'number'
+Given('I have {int} things', ({ state }) => { void state; });
+// a handler with more parameters than the expression provides
+// @ts-expect-error  Target signature provides too few arguments
+Given('I have things', (a, b, c) => { void [a, b, c]; });
+
+// ---- step options sit in the middle (D-27)
+Given('a slow step', { timeout: 5000 }, ({ log }) => { log('x'); });
+// @ts-expect-error  unknown option
+Given('a step with a bad option', { timeoutt: 5000 }, () => {});
+
+// ---- hooks: the world is the only parameter; its type depends on the scope
+Before(({ state, scenario }) => { state.targetEnvironment = scenario.name; });
+After({ tags: '@cleanup' }, ({ app }) => { void app.contractRepair; });
