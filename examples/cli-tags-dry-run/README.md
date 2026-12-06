@@ -20,7 +20,8 @@ configs/
   recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
   group-without-environment/ a scoped project of its own: a billing group with a steps environment and a shipping group
-                           without one, so the shipping feature fails with AM2112 while the others run
+                           without one, so the shipping feature fails with AM2112, and a feature with @scope(returns) fails with AM2108,
+                           while the others run
                            (integration/feature-failures.test.ts)
   outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
@@ -103,11 +104,13 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 
 ### A feature that fails before its scenarios run (`integration/feature-failures.test.ts`)
 
-`configs/group-without-environment` is a scoped project with two groups. `billing` exports a steps environment; `shipping` exports none, so its feature has nowhere to run and fails with [AM2112](../../documentation/website/docs/reference/error-codes.md#am2112). That feature has no scenario that ran, so no test case; the Messages stream reports it as a failed `BEFORE_TEST_RUN` hook ([why](../../documentation/website/docs/reference/messages.md#a-feature-that-fails-before-its-scenarios-run)).
+`configs/group-without-environment` is a scoped project with two groups. `billing` exports a steps environment; `shipping` exports none, so its feature has nowhere to run and fails with [AM2112](../../documentation/website/docs/reference/error-codes.md#am2112). A third feature carries `@scope(returns)`, a group the config does not declare, so it cannot be placed and fails with [AM2108](../../documentation/website/docs/reference/error-codes.md#am2108). The other two features run. A failed feature has no scenario that ran, so no test case; the Messages stream reports it as a failed `BEFORE_TEST_RUN` hook ([why](../../documentation/website/docs/reference/messages.md#a-feature-that-fails-before-its-scenarios-run)).
 
 | Command | Expected result |
 | --- | --- |
-| `cd configs/group-without-environment && pnpm autometa run --standalone --format messages:reports/run.ndjson` | Exit code 1. The console lists the shipping feature as a failed scenario (`Total: 3 | Passed: 2 | Failed: 1`). The file has a `hook` of type `BEFORE_TEST_RUN`, then after `testRunStarted` a `testRunHookStarted`, an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, `uri`, `node`) and a `FAILED` `testRunHookFinished`. Two `testCase`s (the features that ran), none for the shipping feature. `testRunFinished` has `success: false`. |
+| `cd configs/group-without-environment && pnpm autometa run --standalone --format messages:reports/run.ndjson` | Exit code 1 (not 2). The preflight prints the AM2108 error and says the run continues. The console lists both failed features as failed scenarios (`Total: 4 | Passed: 2 | Failed: 2`). The file has, for each, a `hook` of type `BEFORE_TEST_RUN`, then after `testRunStarted` a `testRunHookStarted`, an `application/vnd.autometa.feature-failure+json` attachment (`code`, `uri`, `node`) and a `FAILED` `testRunHookFinished`. Two `testCase`s (the features that ran), none for the failed ones. `testRunFinished` has `success: false`. |
+| `... pnpm autometa run --standalone --strict` | The preflight stops on the AM2108 error before anything runs: exit code 4. |
+| `... pnpm autometa run` | Vitest runs the project; the same two features fail and the other two pass (exit code 1). |
 
 ### An outline with an excluded Examples block (`integration/outline-blocks.test.ts`)
 

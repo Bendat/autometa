@@ -218,7 +218,7 @@ Some features fail before any scenario of theirs runs. The usual case: under `st
 {"testRunFinished":{"success":false,"timestamp":{...},"testRunStartedId":"51535b57-..."}}
 ```
 
-That run has three features: two ran and passed (each has its `testCase`), and the one above failed. The failed feature's `source`, `gherkinDocument` and `pickle` are written like any other feature's, so a viewer can show the file, but it has no `testCase`, `testCaseStarted` or `testStepFinished`. `testRunFinished.success` is `false`.
+The same project has two features that ran and passed, each with its `testCase`. A feature that cannot be placed ([AM2108](./error-codes.md#am2108), for example a `@scope` tag naming a group the config does not declare) is written the same way, with `code` `AM2108` and `exception.type` `ProjectError`. The failed feature's `source`, `gherkinDocument` and `pickle` are written like any other feature's, so a viewer can show the file, but it has no `testCase`, `testCaseStarted` or `testStepFinished`. `testRunFinished.success` is `false`.
 
 To list the features that failed this way, read the attachment (it carries the code and the node, which the hook's name does not):
 
