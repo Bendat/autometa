@@ -22,7 +22,7 @@ When a project has groups and modules, Autometa has to answer three questions fo
 ## The rules
 
 1. **A file belongs to a node by its folder.** A file belongs to the deepest declared module under its group's root. If it is under a group's root but in no declared module, it belongs to the group. Anywhere else, it belongs to the root. A built-in (`node:`) module belongs to the root.
-2. **A feature is placed by the same rule on its path.** If that gives the root, and `modules.hoistedFeatures.scope` is `"directory"`, the first folder below a features root names the group and the folders after it name the module. A folder that names a group or module the config does not declare is an error (AM2108) while `hoistedFeatures.strict` is on, which is the default. In `"tag"` mode, the default, a feature outside every group stays on the root unless it carries a `@scope` tag.
+2. **A feature is placed by the same rule on its path.** If that gives the root, and `modules.hoistedFeatures.scope` is `"directory"`, the first folder below a features root names the group and the folders after it name the module. A folder that names a group or module the config does not declare is an error (AM2108, which fails that feature and no other) while `hoistedFeatures.strict` is on, which is the default. In `"tag"` mode, the default, a feature outside every group stays on the root unless it carries a `@scope` tag.
 3. **A `@scope` tag overrides the path.** `@scope(admin-api)`, `@scope(admin-api:contract-repair)`, and the `:` and `=` spellings (`@scope:admin-api`, `@scope=admin-api/contract-repair`) place the feature on that node. `@scope(<group>)` on a feature that is already inside that group keeps the module its path gave: a tag naming only the group never moves a feature up from its module.
 4. **Visibility.** With `modules.stepScoping: "scoped"` and at least one group declared, a feature on the root sees root steps only; a feature on a group sees root steps and that group's; a feature on a module sees root steps, its group's, and the steps of every module on its path. Without it (`"global"`, the default), every feature sees every step.
 5. **Ranking.** Candidates are tried module first, then group, then root; a deeper module before a shallower one. Steps of the same rank are tried in the order they were registered.
@@ -111,11 +111,13 @@ The audit feature does not see the `contract-repair` step: it is on the group, a
 
 ### A feature that cannot be placed
 
-With `hoistedFeatures: { scope: "directory" }` (strict by default), a feature at `features/ghost/login.feature` implies a group called `ghost`. If the config declares no such group, the run stops:
+With `hoistedFeatures: { scope: "directory" }` (strict by default), a feature at `features/ghost/login.feature` implies a group called `ghost`. If the config declares no such group, that feature fails and the other features run:
 
 ```text
 AM2108 error: Feature "features/ghost/login.feature" is under "features" and implies group "ghost", but "ghost" is not declared in config.modules.groups.
 ```
+
+The same happens under every runner (the standalone runtime, Vitest, Jest and Playwright), and under `autometa run` the [preflight](../reference/cli.md#the-preflight) prints the error first and the run goes on. With `--format messages` the failed feature is written to `run.ndjson` as a [failed test-run hook](../reference/messages.md#a-feature-that-fails-before-its-scenarios-run). `--strict` stops the run before anything starts instead (exit code 4). `autometa steps` and `autometa verify` check without running anything, so they report it as an error (exit code 2).
 
 Declare the group, move the feature, or set `hoistedFeatures.strict` to `false` to leave such a feature on the root.
 

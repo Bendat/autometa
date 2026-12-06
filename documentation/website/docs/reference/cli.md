@@ -817,7 +817,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
 | `AM1013` | warning | The project manifest could not be written (see [The project manifest](#the-project-manifest)). The runner resolves the project itself. | 0 |
-| `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default). See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 2 |
+| `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or a `@scope` tag names an undeclared group. That feature fails and the run goes on; `autometa steps` and `autometa verify` report it with exit code 2, and `autometa run --strict` stops with 4. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 1 for `run` (the feature fails), 2 for `steps` and `verify` |
 
 `AM1201` to `AM1205` (a selection naming an unknown group or module, an ambiguous module suffix, a path outside the selection, a selection that matches nothing) are reported by `resolveProject` in [`@autometa/project`](./project-api.md). `autometa run` does not print them yet; it keeps the module selection errors from the config.
 
@@ -857,7 +857,8 @@ The report goes to standard error, so what a run writes to standard output is un
 
 | Finding | What the preflight does | Exit code |
 | --- | --- | --- |
-| A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing, a feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
+| A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
+| A feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and the run continues. That feature fails (the others run), under every runner. Under `--strict` it stops. | `1` when the run ends (the feature failed), or `4` under `--strict` |
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
 | An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
 | The same, under `--strict` | Prints it and stops. | `4` |
