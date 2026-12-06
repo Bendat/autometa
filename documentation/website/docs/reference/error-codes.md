@@ -129,6 +129,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | emitted |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
+| [`AM2505`](#am2505) | error | `@autometa/suite-tree` | emitted |
+| [`AM2506`](#am2506) | error | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1621,6 +1623,49 @@ modules: {
 ```
 
 or remove it from the tree.
+
+### `AM2505` {#am2505}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when a feature stops with it (it is thrown when the feature's environment is built, before any scenario runs).
+
+**Meaning.** A node registers a hook that runs once per run (`BeforeRun`, `AfterRun`) or once per worker (`BeforeAll`, `AfterAll`). These hooks need the scoped world that holds fixtures, which a later slice of the suite tree builds, so nothing runs them yet. Accepting the hook and never calling it would hide a missing set-up or tear-down, so the feature stops instead.
+
+**Emitted by.** `@autometa/suite-tree` (`hookScopeNotYet`, `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2505  BeforeAll on "root" runs once per worker, which needs the scoped world that arrives in slice 3 of the suite tree. Remove it for now, or use BeforeFeature/AfterFeature for set-up per feature file.
+```
+
+**Triggered by.**
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({});
+root.BeforeAll(() => {});   // AM2505 when the first feature runs
+```
+
+**Fix.** `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature` work today. Use `BeforeFeature` and `AfterFeature` for set-up and tear-down per feature file, or keep the hook out of the tree until the fixtures slice is released.
+
+### `AM2506` {#am2506}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` (the feature cannot be loaded for a run).
+
+**Meaning.** A feature is placed on a suite tree, and the tree this process holds has nothing that can build an environment to run it in. The executor is installed by importing `@autometa/suite-tree`. It is missing when the copy of the package that declared the nodes is not the copy the host loaded, or when something cleared the tree's registry.
+
+**Emitted by.** `@autometa/project` (`finishTreeEntry`, `packages/project/src/runtime/tree-entry.ts`), as a `ProjectError`.
+
+**Message.**
+
+```text
+AM2506 error: Feature "features/orders.feature" is on a suite tree, but the tree in this process has no executor. Import @autometa/suite-tree (or @autometa/core) from the project's own files, so the same copy that declared the nodes runs them.
+```
+
+**Triggered by.** Two copies of `@autometa/suite-tree` in one process, for example a project that imports the package from a path the host's bundler resolves to a different file than Node's.
+
+**Fix.** Import the package by its name from the project's own files, and keep one copy in `node_modules` (`pnpm why @autometa/suite-tree`).
 
 ## AM31xx: events and listeners
 
