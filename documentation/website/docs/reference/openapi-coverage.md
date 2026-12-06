@@ -1,0 +1,195 @@
+---
+sidebar_position: 12
+---
+
+# API coverage from an OpenAPI spec
+
+Which operations of your API did the suite call, and which statuses did it see? Autometa answers from the run itself: attach the spec to your HTTP client, run the suite, then run `autometa coverage openapi` on the run's `run.ndjson`. Nothing is read from your step code, and nothing needs the service to be instrumented.
+
+```text
+ spec ──► http client ──► ledger record per call ──► run.ndjson ──► autometa coverage openapi ──► coverage.json + Markdown
+        (spec attached)   (operationId, no path)    (messages)
+```
+
+This page covers the first slice: **operations and statuses**. What is and is not counted yet is at the [end of the page](#what-is-counted-and-what-is-not-yet).
+
+## 1. Attach the spec to the client
+
+Give the client the spec and the [ledger plugin](./http-client.md#the-exchange-ledger):
+
+```ts title="src/steps/cafe.steps.ts"
+import { HTTP, ledgerPlugin } from "@autometa/http";
+import { loadSpec } from "@autometa/openapi";
+
+const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
+
+const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(`${env.CAFE_URL}/v1`);
+
+When("I place an order for {string}", async (item: string, world) => {
+  world.response = await cafe.route("orders").data({ item }).post();
+});
+```
+
+Every call from `cafe`, and from any client derived from it (`cafe.route(...)`, `cafe.header(...)`), now carries the spec's name and hash, and the operation it matched. The record never holds the path you requested, a header value, or a body value, only the spec's own template. The rules for matching a call to an operation (concrete paths first, the `servers` path prefix, ties) are in [Attaching an OpenAPI spec](./http-client.md#the-exchange-ledger) and [Matching a call](./openapi.md#matching-a-call).
+
+A different client can use a different spec: `cafe.withSpec(otherSpec)`. A call made in a `Given` step counts too: coverage is about what the suite exercised, setup included.
+
+## 2. Run the suite and keep the stream
+
+```bash
+pnpm exec autometa run --format messages:reports/run.ndjson
+```
+
+Each call is an attachment on the step that made it. Nothing else is needed: the coverage command reads the same file any other report reads.
+
+## 3. Run the coverage command
+
+Name the specs in the config, as for [`generate openapi`](./cli.md#autometa-generate-openapi):
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } },
+  },
+});
+```
+
+```bash
+pnpm exec autometa coverage openapi --messages reports/run.ndjson
+```
+
+```text
+cafe: operations 3/4 (75%), statuses 5/7 (71.4%), 2 findings
+  reports/cafe.coverage.json
+  reports/cafe.coverage.md
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--messages <files...>` | One or more run streams. Their calls are merged (see [Shards and several runs](#shards-and-several-runs)). Required. |
+| `--spec <names...>` | Only these specs, by their name in `openapi.specs`. Default: every configured spec. |
+| `--out <dir>` | Where `<spec>.coverage.json` and `<spec>.coverage.md` go, relative to the folder you run from. Default `reports`. |
+| `--threshold <measure=percent...>` | A gate: `operations=80 statuses=50`. Exit code `8` when a measure is below its percent. |
+| `--fail-on <finding...>` | A gate: `undocumented-operation`, `undeclared-status` or `ambiguous-match`. Exit code `8` when there is one. |
+| `-c`, `-e` | The config file and the profile, as for `run`. |
+
+The full option list, exit codes and errors are in the [CLI reference](./cli.md#autometa-coverage-openapi).
+
+**Why a command, not a reporter inside `run`.** The calls are already in the stream, so the command works on any stored run, on the merge of several shards' streams, and on a run from another machine, without running the tests again. A reporter hook inside `run` would only see one process's run and would need a place in the run pipeline that does not exist yet. A `run`-time hook can call the same function later.
+
+## 4. Read the Markdown
+
+This is the file written by the command above, from the example in `examples/cli-tags-dry-run/configs/api-coverage` (seven scenarios against a small cafe service; one operation is never called, one call is not in the spec, and one status is not declared):
+
+```md
+## API coverage: cafe
+
+`specs/cafe.yaml` · OpenAPI 3.0.3 · `sha256:bfc1f33d…` · 8 exchanges in 7 scenarios
+
+| Measure | Covered | Total | % |
+| --- | ---: | ---: | ---: |
+| Operations | 3 | 4 | 75% |
+| Statuses | 5 | 7 | 71.4% |
+
+| Operation | Endpoint | Statuses | Scenarios |
+| --- | --- | --- | ---: |
+| `listOrders` | `GET /orders` | `200+` | 1 |
+| `createOrder` | `POST /orders` | `201+` `400+` `503!` | 4 |
+| `getOrder` | `GET /orders/{orderId}` | `200+` `404+` | 2 |
+| `cancelOrder` | `DELETE /orders/{orderId}` | not hit | 0 |
+
+`+` seen, `-` declared and not seen, `!` seen and not declared. `4XX` is one status, covered by any 4xx. `default` is not counted.
+
+### Findings
+
+- **undocumented** `GET` (no path is recorded), 1 exchange, from "Review the audit trail" (features/orders.feature), step "I read the audit trail"
+- **undeclared status** `createOrder` returned 503, 1 exchange, from "Place an order while the kitchen is closed" (features/orders.feature)
+```
+
+Put it in a CI job summary with `cat reports/cafe.coverage.md >> "$GITHUB_STEP_SUMMARY"`. With a gate, the measures get a `Gate` column and the file ends with the verdict:
+
+```md
+| Measure | Covered | Total | % | Gate |
+| --- | ---: | ---: | ---: | ---: |
+| Operations | 3 | 4 | 75% | 80% FAIL |
+| Statuses | 5 | 7 | 71.4% | 70% pass |
+
+**Gate failed:** operations 75% < 80%; 1 undocumented exchange (undocumented-operation). Exit code 8.
+```
+
+## 5. Read coverage.json
+
+`coverage.json` is complete and versioned (`"version": 1`; a reader ignores fields it does not know). It is what a tool, a dashboard or an agent reads; the Markdown is built from it. This is the shape, cut down:
+
+```json
+{
+  "version": 1,
+  "spec": { "name": "cafe", "source": "specs/cafe.yaml", "hash": "sha256:bfc1f33d…", "declaredVersion": "3.0.3", "title": "Cafe orders", "version": "1.0.0" },
+  "inputs": { "sources": 1, "exchanges": 8, "scenarios": 7 },
+  "measures": {
+    "operations": { "covered": 3, "total": 4, "percent": 75 },
+    "statuses": { "covered": 5, "total": 7, "percent": 71.4 }
+  },
+  "operations": [
+    {
+      "id": "cancelOrder", "method": "DELETE", "path": "/orders/{orderId}", "tags": ["orders"], "deprecated": false,
+      "state": "not-hit", "exchanges": 0, "scenarios": 0,
+      "statuses": [
+        { "status": "204", "covered": false, "exchanges": 0, "seen": [] },
+        { "status": "404", "covered": false, "exchanges": 0, "seen": [] }
+      ],
+      "undeclaredStatuses": []
+    }
+  ],
+  "findings": [
+    {
+      "kind": "undocumented", "method": "GET", "exchanges": 1,
+      "scenarios": [{ "name": "Review the audit trail", "uri": "features/orders.feature" }],
+      "steps": ["I read the audit trail"]
+    },
+    { "kind": "undeclared-status", "operationId": "createOrder", "status": 503, "exchanges": 1, "scenarios": [{ "name": "Place an order while the kitchen is closed", "uri": "features/orders.feature" }] }
+  ],
+  "skipped": { "otherSpecs": [], "withoutSpec": 0 }
+}
+```
+
+`gate` is added when a threshold or `--fail-on` was given. The same computation is available from code: `computeCoverage(spec, observations)` and `renderCoverageMarkdown(report)` in `@autometa/openapi`, and `runCoverageOpenapi` in `@autometa/openapi/runner` (what the command calls).
+
+## How it is counted
+
+**Conditions.** One per operation, and one per *declared status* of each operation:
+
+- `200` and `404` are two conditions; a class such as `4XX` is **one** condition, covered by any status from 400 to 499.
+- A status that has its own condition and falls in a declared class counts for both: a `400` covers a declared `400` and a declared `4XX`.
+- `default` is **not a target**: it declares no condition. An operation that declares only `default` is full as soon as it is called, and every status is declared for it.
+- A call that ended without a response (a refused connection, a timeout) covers the operation, and no status.
+
+**Operation states.** `full`: called, and every declared status seen. `partial`: called, some declared status not seen. `not-hit`: never called.
+
+**Measures.** *Operations* is the operations called over the operations in the spec. *Statuses* is the declared status conditions seen over the declared status conditions. They are reported on their own lines: there is no blended score. *Exercised*, not verified: a call counts whether or not a step checked the answer (design 7.3).
+
+**Findings.**
+
+| Finding | Meaning |
+| --- | --- |
+| `undocumented` | The client had the spec, and the spec has no operation for the call. A record holds no path, so the finding names the method, the template when a plugin set one, and the steps and scenarios that made the calls. |
+| `undeclared-status` | The operation was called and answered with a status it does not declare (and it has no `default`). |
+| `ambiguous` | The call matched more than one template and the tie-break chose. Fix the spec: two templates overlap. |
+
+### Shards and several runs
+
+Pass every stream: `--messages shards/a/run.ndjson shards/b/run.ndjson` (the shell expands `shards/*/run.ndjson`; on Windows, list the files). The calls are one list, so workers, shards, retries and several runs merge, and a condition is covered once however many calls reached it. A scenario is counted once by its feature file and name.
+
+Records are merged by **spec hash**: only calls recorded against exactly this version of the spec count. Calls recorded against another version (the spec changed since the run), and calls from clients with no spec, are listed under `skipped` in `coverage.json` and under "Not counted" in the Markdown, never mixed in.
+
+## What is counted, and what is not yet
+
+| Counted now | Not yet |
+| --- | --- |
+| Operations called, in `full`, `partial` and `not-hit` | Parameters, enum values, request and response body fields |
+| Declared statuses seen (`4XX` once, `default` not a target) | Verified calls (a step checked the answer) next to exercised |
+| Findings: undocumented, ambiguous, undeclared status | Response conformance against the spec (`warn` and `fail`) |
+| Merging streams, by spec hash | Merging two `coverage.json` files, `--allow-spec-drift` |
+| `--threshold` and `--fail-on` on the command line, exit code 8 | `thresholds` and `failOn` in the config, by tag, `exclude` |
+| `coverage.json` and Markdown | HTML, SARIF, JUnit, diff against a baseline or a changed spec |
+| A match by method and path | `tagged` matches (`.operation(id)`), deprecated operations in use, derived `operationId`s as a note |

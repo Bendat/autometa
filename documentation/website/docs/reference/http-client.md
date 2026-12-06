@@ -518,7 +518,7 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
 
-**Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. Coverage counts these records later (a spec's coverage is computed from the run, never from the code):
+**Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](./openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code):
 
 ```ts title="src/steps/cafe.steps.ts"
 import { HTTP, ledgerPlugin } from "@autometa/http";

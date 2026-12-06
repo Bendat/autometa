@@ -1,0 +1,25 @@
+export { computeCoverage, type ComputeCoverageOptions } from "./compute";
+export { renderCoverageMarkdown } from "./markdown";
+export {
+  COVERAGE_VERSION,
+  type AmbiguousFinding,
+  type CoverageExchange,
+  type CoverageFinding,
+  type CoverageGate,
+  type CoverageGateConfig,
+  type GateFailOn,
+  type GateMeasure,
+  type CoverageFindingKind,
+  type CoverageMeasure,
+  type CoverageObservation,
+  type CoverageReport,
+  type CoverageScenario,
+  type CoverageScenarioRef,
+  type CoverageSkipped,
+  type OperationCoverage,
+  type OperationState,
+  type StatusCoverage,
+  type UndeclaredStatus,
+  type UndeclaredStatusFinding,
+  type UndocumentedFinding,
+} from "./types";

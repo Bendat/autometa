@@ -29,6 +29,10 @@ export const AM4414 = "AM4414";
 export const AM4415 = "AM4415";
 /** Two spec names resolve to the same output folder (on a case-insensitive filesystem). */
 export const AM4417 = "AM4417";
+/** A run stream given to `autometa coverage openapi` cannot be read, or holds no Cucumber Messages. */
+export const AM4418 = "AM4418";
+/** An option of `autometa coverage openapi` that cannot be used: a threshold or `--fail-on` value. */
+export const AM4419 = "AM4419";
 
 export type SpecDiagnosticCode =
   | typeof AM4401
@@ -45,7 +49,9 @@ export type SpecDiagnosticCode =
   | typeof AM4413
   | typeof AM4414
   | typeof AM4415
-  | typeof AM4417;
+  | typeof AM4417
+  | typeof AM4418
+  | typeof AM4419;
 
 export type SpecSeverity = "error" | "warning";
 

@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Cafe orders
+  version: 1.0.0
+servers:
+  - url: /v1
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List the orders of the day.
+      tags: [orders]
+      responses:
+        "200":
+          description: The orders.
+    post:
+      operationId: createOrder
+      summary: Place an order.
+      tags: [orders]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item]
+              properties:
+                item: { type: string }
+      responses:
+        "201":
+          description: The order was placed.
+        "400":
+          description: The order has no item.
+  /orders/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getOrder
+      summary: Read one order.
+      tags: [orders]
+      responses:
+        "200":
+          description: The order.
+        "404":
+          description: There is no such order.
+    delete:
+      operationId: cancelOrder
+      summary: Cancel an order.
+      tags: [orders]
+      responses:
+        "204":
+          description: The order was cancelled.
+        "404":
+          description: There is no such order.
