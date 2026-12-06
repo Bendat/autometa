@@ -18,6 +18,7 @@
     "@autometa/examples-parameter-types-preset",
     "@autometa/examples-playwright-functions",
     "@autometa/examples-runner-composition",
+    "@autometa/examples-suite-tree-cafe",
     "@autometa/examples-vitest-decorators",
     "@autometa/examples-vitest-functions",
     "@autometa/examples-vitest-modules-scoping",

@@ -561,6 +561,67 @@ importers:
         specifier: 5.4.5
         version: 5.4.5
 
+  examples/suite-tree-cafe:
+    dependencies:
+      '@autometa/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@autometa/executor':
+        specifier: workspace:*
+        version: link:../../packages/executor
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../../packages/gherkin
+      '@autometa/jest-executor':
+        specifier: workspace:*
+        version: link:../../packages/jest-executor
+      '@autometa/playwright-executor':
+        specifier: workspace:*
+        version: link:../../packages/playwright-executor
+      '@autometa/runner':
+        specifier: workspace:*
+        version: link:../../packages/runner
+      '@autometa/scopes':
+        specifier: workspace:*
+        version: link:../../packages/scopes
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../../packages/suite-tree
+      '@autometa/vitest-executor':
+        specifier: workspace:*
+        version: link:../../packages/vitest-executor
+    devDependencies:
+      '@autometa/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
+      '@autometa/jest-transformer':
+        specifier: workspace:*
+        version: link:../../packages/jest-transformer
+      '@autometa/playwright-loader':
+        specifier: workspace:*
+        version: link:../../packages/playwright-loader
+      '@autometa/vitest-plugins':
+        specifier: workspace:*
+        version: link:../../packages/vitest-plugins
+      '@playwright/test':
+        specifier: ^1.40.0
+        version: 1.57.0
+      '@types/node':
+        specifier: 18.19.24
+        version: 18.19.24
+      jest:
+        specifier: ^29.7.0
+        version: 29.7.0(@types/node@18.19.24)(ts-node@10.9.2(@types/node@18.19.24)(typescript@4.9.5))
+      typescript:
+        specifier: 5.4.5
+        version: 5.4.5
+      vite:
+        specifier: ^5.0.0
+        version: 5.1.6(@types/node@18.19.24)(terser@5.16.6)
+      vitest:
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
+
   examples/vitest-decorators:
     dependencies:
       '@autometa/assertions':
