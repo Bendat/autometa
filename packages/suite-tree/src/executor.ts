@@ -317,18 +317,32 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | 
 const stateObject = (raw: object, chain: readonly NodeMeta[]): object => {
   const slots = slotsSeenBy(chain);
   const scenario = scenarioStateOf(raw);
+  // A callback a step left behind keeps that step's async context after the step ended: it must not write to the scenario.
+  const live = (): void => {
+    const running = invocations.getStore();
+    if (running?.ended === true && running.raw === raw) {
+      throw stateUnavailable("state was used by a callback that a step left behind, after the step ended. Finish the work before the step does.");
+    }
+  };
   const state: Record<string, unknown> = {};
   for (const [name, slot] of slots) {
     Object.defineProperty(state, name, {
       enumerable: false,
       configurable: false,
-      get: () => scenario.read(slot),
-      set: (value: unknown) => scenario.write(slot, value),
+      get: () => {
+        live();
+        return scenario.read(slot);
+      },
+      set: (value: unknown) => {
+        live();
+        scenario.write(slot, value);
+      },
     });
   }
   Object.defineProperty(state, "has", {
     enumerable: false,
     value: (name: string): boolean => {
+      live();
       const slot = slots.get(name);
       if (slot === undefined) {
         throw invalid(

@@ -1,3 +1,5 @@
+import { AsyncResource } from "node:async_hooks";
+
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry, response, slot } from "../index";
@@ -407,13 +409,38 @@ describe("work a step leaves behind", () => {
     const root = defineSuite({ state: { value: slot<string>() } });
     let late: (() => void) | undefined;
     root.Given("a deferred write", () => {
-      late = () => root.state.value.set("late");
+      late = AsyncResource.bind(() => root.state.value.set("late"));
     });
     const { steps } = build(root);
     await steps[0]?.handler({});
     const error = failure(() => late?.());
     expect(error.code).toBe("AM2510");
     expect(error.message).toContain("outside a running step or hook");
+  });
+});
+
+describe("work a step leaves behind, through the world", () => {
+  it("a write through world.state after the step ended is AM2510 and leaves the newer value alone", async () => {
+    const root = defineSuite({ state: { value: slot<string>() } });
+    let late: (() => void) | undefined;
+    root.Given("a deferred write", ({ state }: any) => {
+      // bind keeps the step's async context, as a timer or a promise callback does
+      late = AsyncResource.bind(() => {
+        state.value = "late";
+      });
+    });
+    root.Given("a newer write", ({ state }: any) => {
+      state.value = "new";
+    });
+    root.Then("the value", ({ state }: any) => state.value);
+    const { steps } = build(root);
+    const raw = {};
+    await steps[0]?.handler(raw);
+    await steps[1]?.handler(raw);
+    const error = failure(() => late?.());
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain("left behind");
+    await expect(Promise.resolve(steps[2]?.handler(raw))).resolves.toBe("new");
   });
 });
 
