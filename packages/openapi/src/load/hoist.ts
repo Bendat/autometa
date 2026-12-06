@@ -175,9 +175,66 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
         if (origins.get(node) === undefined) visit(node, context, path);
       });
     } else if (isObject((document[EXTERNAL] as JsonObject)[id])) {
-      walkDocument((document[EXTERNAL] as JsonObject)[id] as JsonObject, "schema", [EXTERNAL, id], visit);
+      const content = (document[EXTERNAL] as JsonObject)[id] as JsonObject;
+      // A file that is a whole OpenAPI document is read from its top, so the anchors under `components` are found; any other file is a Schema Object.
+      walkDocument(content, typeof content.openapi === "string" ? "document" : "schema", [EXTERNAL, id], visit);
     }
     return found;
+  };
+
+  /** The file a node was written in: the one its origin names, else the root. */
+  const ownerOf = (node: JsonObject): SourceFile => {
+    const origin = origins.get(node);
+    return (origin && origin[1] !== undefined ? fileOfEntry.get(origin[1]) : undefined) ?? root;
+  };
+
+  /**
+   * Where the schema a reference by `$anchor` names is in the bundle, as a pointer: `./models.yaml#cat`, or `#cat` read in the
+   * file `node` was written in. `undefined` when it cannot be pointed at yet: the file is asked for (`wanted`) or the finding is made.
+   */
+  const anchorRef = (node: JsonObject, target: string, at: Segments): string | undefined => {
+    const { file, fragment } = splitRef(target);
+    const owner = ownerOf(node);
+    const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
+    const name = fragment.slice(1);
+    const id = absolute === root.path ? undefined : entryOfFile.get(absolute);
+    if (id === undefined && absolute !== root.path) {
+      if (env.requested.has(absolute)) report(`Cannot resolve "$ref: ${target}": ${absolute} was not loaded.`, at);
+      else wanted.add(absolute);
+      return undefined;
+    }
+    const found = findAnchor(id, name);
+    if (!found) {
+      report(`Cannot resolve "$ref: ${target}": no schema in ${absolute} declares that $anchor.`, at);
+      return undefined;
+    }
+    return toRef(found);
+  };
+
+  /** The anchors the document holds outside `x-ext`, by the file they were written in: `<x-ext id>#<name>`. Read again each pass. */
+  let visible = new Set<string>();
+  const seeVisible = (): void => {
+    visible = new Set<string>();
+    walkDocument(document, "document", [], (node, context) => {
+      const id = origins.get(node)?.[1];
+      if (context === "schema" && typeof node.$anchor === "string" && id !== undefined) visible.add(`${id}#${node.$anchor}`);
+    });
+  };
+
+  /**
+   * `#cat` written in an external file names a schema of that file. Hoisting copies only what a reference reaches, so the schema
+   * can be left behind in the file, and the file dropped with it. It is hoisted like the target of a pointer, then, and
+   * `resolveAnchors` points the reference at it once it sits in `components`. An anchor nothing declares is reported there.
+   */
+  const keepAnchor = (node: JsonObject, target: string): boolean => {
+    const id = origins.get(node)?.[1];
+    const { file, fragment } = splitRef(target);
+    if (id === undefined || file !== "" || !isAnchor(fragment) || visible.has(`${id}#${fragment.slice(1)}`)) return false;
+    const found = findAnchor(id, fragment.slice(1));
+    const schema = found ? getAt(document, found) : undefined;
+    if (!found || schema === undefined || claim("schemas", toRef(found), schema) === undefined) return false;
+    visible.add(`${id}#${fragment.slice(1)}`);
+    return true;
   };
 
   /** Points each `discriminator.mapping` value that names a file at what the bundle holds of it. */
@@ -188,48 +245,43 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
     for (const [name, target] of Object.entries(mapping)) {
       if (typeof target !== "string" || REMOTE.test(target) || !isFileMapping(target) || settled.get(mapping)?.has(name)) continue;
       const { file, fragment } = splitRef(target);
-      // `#thing` names a schema of the document the mapping is written in; `resolveAnchors` reads it there.
-      if ((file === "" && isAnchor(fragment)) || target.startsWith(PREFIX)) continue;
+      // `#thing` names a schema of the file the mapping is written in. In the root file `resolveAnchors` reads it; in another file
+      // the schema is hoisted, if the hoisting left it behind.
+      if (file === "" && isAnchor(fragment)) {
+        if (keepAnchor(node, target)) changed = true;
+        continue;
+      }
+      if (target.startsWith(PREFIX)) continue;
       const at = [...path, "discriminator", "mapping", name];
-      const origin = origins.get(node);
-      const owner = (origin && origin[1] !== undefined ? fileOfEntry.get(origin[1]) : undefined) ?? root;
-      const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
-      const anchor = isAnchor(fragment) ? fragment.slice(1) : undefined;
-      const rest = fragment === "" || anchor !== undefined ? [] : parsePointer(fragment);
       let value: string;
-      if (absolute === root.path) {
-        if (anchor !== undefined) {
-          const found = findAnchor(undefined, anchor);
-          if (!found) {
-            report(`Cannot resolve "$ref: ${target}": no schema in ${absolute} declares that $anchor.`, at);
-            continue;
-          }
-          value = toRef(found);
-        } else if (rest.length > 0 && getAt(document, rest) === undefined) {
-          report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
-          continue;
-        }
-        else value = fragment === "" ? "#" : fragment;
+      if (isAnchor(fragment)) {
+        const found = anchorRef(node, target, at);
+        if (found === undefined) continue;
+        value = found;
       } else {
-        const id = entryOfFile.get(absolute);
-        if (id === undefined || !files.has(absolute)) {
-          if (env.requested.has(absolute)) report(`Cannot resolve "$ref: ${target}": ${absolute} was not loaded.`, at);
-          else wanted.add(absolute);
-          continue;
-        }
-        if (rest.length > 0 && getAt(document, [EXTERNAL, id, ...rest]) === undefined) {
-          // The file is there but nothing is at the fragment: the same finding as a `$ref` to it.
-          report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
-          continue;
-        }
-        if (anchor !== undefined) {
-          const found = findAnchor(id, anchor);
-          if (!found) {
-            report(`Cannot resolve "$ref: ${target}": no schema in ${absolute} declares that $anchor.`, at);
+        const owner = ownerOf(node);
+        const absolute = file === "" ? owner.path : resolve(dirname(owner.path), decoded(file));
+        const rest = fragment === "" ? [] : parsePointer(fragment);
+        if (absolute === root.path) {
+          if (rest.length > 0 && getAt(document, rest) === undefined) {
+            report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
             continue;
           }
-          value = toRef(found);
-        } else value = toRef([EXTERNAL, id, ...rest]);
+          value = fragment === "" ? "#" : fragment;
+        } else {
+          const id = entryOfFile.get(absolute);
+          if (id === undefined || !files.has(absolute)) {
+            if (env.requested.has(absolute)) report(`Cannot resolve "$ref: ${target}": ${absolute} was not loaded.`, at);
+            else wanted.add(absolute);
+            continue;
+          }
+          if (rest.length > 0 && getAt(document, [EXTERNAL, id, ...rest]) === undefined) {
+            // The file is there but nothing is at the fragment: the same finding as a `$ref` to it.
+            report(`Cannot resolve "$ref: ${target}": ${absolute} has nothing at ${fragment}.`, at);
+            continue;
+          }
+          value = toRef([EXTERNAL, id, ...rest]);
+        }
       }
       Object.defineProperty(mapping, name, { value, enumerable: true, writable: true, configurable: true });
       // A reference into `x-ext` is claimed below and settled then; a root pointer is final.
@@ -242,9 +294,22 @@ export const hoistExternals = (document: JsonObject, env: HoistEnv): string[] =>
   const inlined = new Map<string, number>();
   for (let pass = 0; pass < 1000; pass += 1) {
     let changed = false;
+    seeVisible();
     walkDocument(document, "document", [], (node, context, path) => {
       if (context === "schema") {
         if (resolveMapping(node, path)) changed = true;
+        // `$ref: '#cat'` is read in the file it is written in, `$ref: './models.yaml#cat'` in the file it names.
+        if (typeof node.$ref === "string" && !REMOTE.test(node.$ref) && isAnchor(splitRef(node.$ref).fragment)) {
+          if (splitRef(node.$ref).file === "") {
+            if (keepAnchor(node, node.$ref)) changed = true;
+          } else {
+            const target = anchorRef(node, node.$ref, [...path, "$ref"]);
+            if (target !== undefined) {
+              node.$ref = target;
+              changed = true;
+            }
+          }
+        }
         const mapping = isObject(node.discriminator) ? node.discriminator.mapping : undefined;
         if (isObject(mapping)) {
           for (const [key, ref] of Object.entries(mapping)) {
