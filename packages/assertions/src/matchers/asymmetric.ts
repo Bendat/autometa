@@ -1,4 +1,4 @@
-import { equals, getObjectKeys, isA } from "@jest/expect-utils";
+import { equals, getObjectKeys, isA } from "../core/expect-utils";
 
 import { EQUALITY_TESTERS } from "../core/constants";
 

@@ -15,7 +15,7 @@ The first slice of the tree is built: nodes, steps, hooks, parameter types, matc
 ## 1. The root
 
 ```ts title="src/suite.ts"
-import { defineMatcher, defineParameterType, defineSuite } from "@autometa/suite-tree";
+import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
 import { journal } from "./journal";
 
 const MENU = ["espresso", "latte", "cortado"] as const;

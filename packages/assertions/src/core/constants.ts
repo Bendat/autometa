@@ -1,4 +1,4 @@
-import { iterableEquality, subsetEquality, type Tester } from "@jest/expect-utils";
+import { iterableEquality, subsetEquality, type Tester } from "./expect-utils";
 
 export const MATCHER_CALL = "ensure(received)";
 

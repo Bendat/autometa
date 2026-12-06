@@ -1,4 +1,8 @@
-import { printExpected, printReceived } from "jest-matcher-utils";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as matcherUtilsNs from "jest-matcher-utils";
+
+const { printExpected, printReceived } = "printExpected" in matcherUtilsNs ? matcherUtilsNs : (matcherUtilsNs as unknown as { default: typeof matcherUtilsNs }).default;
 
 /** A value as a failure message prints it, on one line, for the received side. */
 export function showReceived(value: unknown): string {

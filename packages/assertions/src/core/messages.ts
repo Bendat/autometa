@@ -1,5 +1,11 @@
-import { diff } from "jest-diff";
-import { printExpected, printReceived, replaceMatchedToAsymmetricMatcher } from "jest-matcher-utils";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as jestDiffNs from "jest-diff";
+
+const { diff } = "diff" in jestDiffNs ? jestDiffNs : (jestDiffNs as unknown as { default: typeof jestDiffNs }).default;
+import * as matcherUtilsNs from "jest-matcher-utils";
+
+const { printExpected, printReceived, replaceMatchedToAsymmetricMatcher } = "printExpected" in matcherUtilsNs ? matcherUtilsNs : (matcherUtilsNs as unknown as { default: typeof matcherUtilsNs }).default;
 
 import { isMatcherValue } from "../matchers/asymmetric";
 import { MATCHER_CALL } from "./constants";

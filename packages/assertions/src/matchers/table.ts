@@ -1,4 +1,4 @@
-import { equals } from "@jest/expect-utils";
+import { equals } from "../core/expect-utils";
 import { inspect } from "node:util";
 
 import { EQUALITY_TESTERS, MATCHER_CALL } from "../core/constants";
