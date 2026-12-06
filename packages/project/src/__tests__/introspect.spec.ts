@@ -822,6 +822,15 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1110", "warning"]]);
   });
 
+  it("recognises a cycle whose import statement is split over lines", async () => {
+    const files = project({
+      "steps/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "steps/common.ts": "import { AfterScenario } from\n  /* the hooks */\n  \"./definitions\";\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
   it("keeps a call of a missing export an error when the file is not in an import cycle", async () => {
     const files = project({
       "steps/definitions.ts": "export const Given = () => 1;\n",

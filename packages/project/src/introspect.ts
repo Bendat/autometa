@@ -779,7 +779,11 @@ const framePath = (frame: string): string => {
 
 const IMPORT_EXTENSIONS: readonly string[] = ["", ".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx", ".json"];
 
-/** The real paths of the files a source file imports by a relative specifier (`from "./x"`, `require("./x")`). */
+/**
+ * The real paths of the files a source file names by a relative string literal (`"./x"`, `'../x'`): the
+ * specifier of an `import`, an `export ... from` or a `require`, however the statement is spaced or
+ * commented. A relative string that is not an import resolves to a file only if one exists there.
+ */
 const relativeImports = (path: string): string[] => {
   let source: string;
   try {
@@ -788,27 +792,37 @@ const relativeImports = (path: string): string[] => {
     return [];
   }
   const found: string[] = [];
-  for (const lead of ['from "', "from '", 'require("', "require('", 'import("', "import('"]) {
-    const quote = lead.slice(-1);
-    let at = source.indexOf(lead);
-    while (at !== -1) {
-      const start = at + lead.length;
-      const end = source.indexOf(quote, start);
-      const specifier = end === -1 ? "" : source.slice(start, end);
-      if (specifier.startsWith(".")) {
-        const base = resolve(path, "..", specifier);
-        for (const candidate of [...IMPORT_EXTENSIONS.map((extension) => `${base}${extension}`), ...IMPORT_EXTENSIONS.slice(1).map((extension) => resolve(base, `index${extension}`))]) {
-          try {
-            if (fs.statSync(candidate).isFile()) {
-              found.push(fs.realpathSync(candidate));
-              break;
-            }
-          } catch {
-            // not this candidate
-          }
+  let at = 0;
+  while (at < source.length) {
+    const quote = source[at];
+    if (quote !== '"' && quote !== "'" && quote !== "`") {
+      at += 1;
+      continue;
+    }
+    const end = source.indexOf(quote, at + 1);
+    const specifier = end === -1 ? "" : source.slice(at + 1, end);
+    if (end === -1 || specifier.includes("\n")) {
+      at += 1;
+      continue;
+    }
+    at = end + 1;
+    if (!specifier.startsWith(".")) {
+      continue;
+    }
+    const base = resolve(path, "..", specifier);
+    const candidates = [
+      ...IMPORT_EXTENSIONS.map((extension) => `${base}${extension}`),
+      ...IMPORT_EXTENSIONS.slice(1).map((extension) => resolve(base, `index${extension}`)),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          found.push(fs.realpathSync(candidate));
+          break;
         }
+      } catch {
+        // not this candidate
       }
-      at = source.indexOf(lead, start);
     }
   }
   return found;
