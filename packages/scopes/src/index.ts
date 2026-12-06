@@ -4,3 +4,4 @@ export { createExecutionAdapter } from "./execution-adapter";
 export { DecoratorScopeRegistry } from "./decorator-registry";
 export * from "./types";
 export { orderByRankThenRegistration } from "./step-order";
+export { captureCallSite } from "./call-site";

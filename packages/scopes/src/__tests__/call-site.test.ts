@@ -226,4 +226,27 @@ describe("folders named like Autometa's own", () => {
     caller(wrapper, scopes);
     expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file: user, line: 3 });
   });
+
+  it("skips the source files of the real @autometa/suite-tree package, which registers steps for the user", () => {
+    const scopes = createScopes();
+    const dir = join(base, "workspace", "packages", "suite-tree", "src");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(base, "workspace", "packages", "suite-tree", "package.json"), JSON.stringify({ name: "@autometa/suite-tree" }));
+    const library = join(dir, "node.ts");
+    const user = join(base, "workspace", "app", "steps.ts");
+    const wrapper = runInThisContext(`(function (scopes) {\n  scopes.given("wrapped", () => undefined);\n})`, {
+      filename: library,
+    }) as (scopes: Scopes) => void;
+    const caller = runInThisContext(`(function (wrapper, scopes) {\n\n  wrapper(scopes);\n})`, { filename: user }) as (
+      wrapper: (scopes: Scopes) => void,
+      scopes: Scopes
+    ) => void;
+    caller(wrapper, scopes);
+    expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file: user, line: 3 });
+  });
+
+  it("exports captureCallSite for the packages that register on a user's behalf", async () => {
+    const { captureCallSite } = await import("../index");
+    expect(captureCallSite()).toMatchObject({ file: expect.any(String) });
+  });
 });
