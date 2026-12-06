@@ -235,6 +235,7 @@
     "@autometa/config": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/scopes": "workspace:*",
+    "@autometa/suite-tree": "workspace:*",
     "@autometa/injection": "workspace:*",
     "@autometa/phrases": "workspace:*",
     "@autometa/types": "workspace:*",
@@ -257,7 +258,7 @@
     "tsconfig": "workspace:*",
     "tsup": "^7.2.0",
     "tsup-config": "workspace:*",
-    "typescript": "^4.9.5",
+    "typescript": "^5.9.3",
     "vitest": "1.4.0"
   },
   "typesVersions": {

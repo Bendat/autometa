@@ -138,7 +138,6 @@ export type {
 // Cucumber Expressions
 export {
   createParameterTypes,
-  defineParameterType,
   createDefaultParameterTypes,
   defineDefaultParameterTypes,
   attachTransform,
@@ -158,6 +157,25 @@ export type {
   StepDiffList,
   LimitedStepDiffs,
 } from "@autometa/cucumber-expressions";
+
+// Suite tree (internal: @autometa/suite-tree). `defineParameterType` takes both shapes: the suite tree's
+// `defineParameterType({ name, regexp, transformer })` and the builder's `defineParameterType(registry, definition)`.
+export {
+  defineParameterType,
+  defineSuite,
+  defineMatcher,
+  SuiteTreeError,
+} from "./suite-tree";
+export type {
+  AnyNode,
+  GroupNode,
+  ModuleNode,
+  NodeDecl,
+  RootNode,
+  StepWorld,
+  SuiteTree,
+  WorldOf,
+} from "./suite-tree";
 
 // Gherkin
 export { 
