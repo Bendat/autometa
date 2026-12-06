@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  isTreeParameterTypeDefinition,
   SuiteTreeError,
   defineEnv,
   defineMatcher,
@@ -136,6 +137,13 @@ describe("parameter types, table types, doc-string types and matchers", () => {
     expect(failure(() => defineParameterType({ name: "a", regexp: "x" as never, transformer: (s) => s })).message).toContain("RegExp");
     expect(failure(() => defineParameterType({ name: "a", regexp: [], transformer: (s) => s })).code).toBe("AM2502");
     expect(failure(() => defineParameterType({ name: "a", regexp: /x/, transformer: 1 as never })).message).toContain("function");
+  });
+
+  it("tells a tree-shaped parameter type definition from the builder's by its keys", () => {
+    expect(isTreeParameterTypeDefinition({ name: "n", regexp: /x/, transformer: () => 1 })).toBe(true);
+    expect(isTreeParameterTypeDefinition({ name: "n", pattern: /x/, transform: () => 1 })).toBe(false);
+    expect(isTreeParameterTypeDefinition(null)).toBe(false);
+    expect(isTreeParameterTypeDefinition({ regexp: /x/, transformer: () => 1 })).toBe(false);
   });
 
   it("defineMatcher needs a check", () => {
