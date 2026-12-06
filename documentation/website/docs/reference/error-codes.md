@@ -727,7 +727,7 @@ import { AfterScenario } from "../step-definitions";
 AfterScenario(({ world }) => world.reset()); // AfterScenario is not set yet when jiti runs this
 ```
 
-Only a `TypeError` of the form `(0 , _module.name) is not a function` whose stack also holds the file being loaded counts. The same call from a file that is not in a cycle (a misspelled export) stays AM1109. To get the file checked, move the `import "./steps"` out of `step-definitions.ts` into the config's `roots.steps` list.
+Only a `TypeError` of the form `(0 , _module.name) is not a function` whose stack still holds the module that call names (it is mid-load, so the calls go round a cycle) counts. The same call from a file that is not in a cycle (a misspelled export) stays AM1109. To get the file checked, move the `import "./steps"` out of `step-definitions.ts` into the config's `roots.steps` list.
 
 A relative import that does not exist (`./steps/helpres`), and any other error, are not this: they stay [AM1109](#am1109) errors.
 

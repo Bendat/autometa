@@ -773,6 +773,16 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     expect(result.incomplete).toEqual([files[0]]);
   });
 
+  it("keeps a call of a missing export an error when the entry file only reaches it through an acyclic chain", async () => {
+    const files = project({
+      "steps/entry.ts": "import \"./common\";\n",
+      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\n(AfterScenario as unknown as () => void)();\n",
+      "steps/definitions.ts": "export const Given = () => 1;\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1109"]);
+  });
+
   it("keeps a call of a missing export an error when the file is not in an import cycle", async () => {
     const files = project({
       "steps/definitions.ts": "export const Given = () => 1;\n",

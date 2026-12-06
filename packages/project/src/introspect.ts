@@ -698,22 +698,54 @@ const loaderLimit = (error: unknown, file?: string): string | undefined => {
   return undefined;
 };
 
+/** A name reduced to its letters and digits, lower-cased: `step-definitions` and `_stepDefinitions` agree. */
+const nameKey = (name: string): string => {
+  let key = "";
+  for (const character of name.toLowerCase()) {
+    if ((character >= "a" && character <= "z") || (character >= "0" && character <= "9")) {
+      key += character;
+    }
+  }
+  return key;
+};
+
+/** The file name, without its extension, of a stack frame such as `at fn (/p/steps/common.ts:3:36)`. */
+const frameModuleName = (frame: string): string => {
+  const posixFrame = frame.split("\\").join("/");
+  const name = posixFrame.slice(posixFrame.lastIndexOf("/") + 1);
+  const colon = name.indexOf(":");
+  const base = colon === -1 ? name : name.slice(0, colon);
+  const dot = base.indexOf(".");
+  return dot === -1 ? base : base.slice(0, dot);
+};
+
 /**
  * True when a TypeError is the loader's hoisting and not the project's mistake: the message is the
  * form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a function`, and
- * the file being imported is itself on the stack under another file (the cycle: it imports that file,
- * which imports it back and calls the binding while the first is still loading). A missing export
- * called from a file that is not in a cycle has no such frame and stays an error.
+ * the module `_mod` names is still loading, that is, it is on the stack under the file that calls it.
+ * That is a cycle: the module imports that file, which imports it back and calls the binding before
+ * the first has set it. A module that finished loading is not on the stack, so a missing export
+ * called through an acyclic chain stays an error, even when the entry file is on the stack.
  */
 const readsHoistedImport = (message: string, stack: string, file: string): boolean => {
+  const prefix = "(0 , ";
   const suffix = ") is not a function";
-  if (!message.startsWith("(0 , ") || !message.endsWith(suffix)) {
+  if (!message.startsWith(prefix) || !message.endsWith(suffix)) {
     return false;
   }
+  const callee = message.slice(prefix.length, message.length - suffix.length);
+  const dot = callee.indexOf(".");
+  if (dot < 1) {
+    return false;
+  }
+  const bound = nameKey(callee.slice(0, dot));
   const frames = stack.split("\n").filter((line) => line.trimStart().startsWith("at "));
   const normalised = file.split("\\").join("/");
   const inFile = (line: string): boolean => line.split("\\").join("/").includes(normalised);
-  return frames.length > 1 && !inFile(frames[0] as string) && frames.slice(1).some(inFile);
+  if (frames.length < 2 || inFile(frames[0] as string)) {
+    return false;
+  }
+  return frames.slice(1).some((frame) => nameKey(frameModuleName(frame)) === bound);
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
