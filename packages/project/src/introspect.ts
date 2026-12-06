@@ -760,9 +760,10 @@ const readsHoistedImport = (message: string, stack: string, file: string): boole
 /** The file a stack frame points at, with its `:line:column` removed, as a real path. */
 const framePath = (frame: string): string => {
   let text = frame.trim().slice("at ".length);
-  const open = text.lastIndexOf("(");
+  // `fn (/path:1:2)`: the wrapper opens at the first " (", so a folder such as `project (copy)` stays in the path.
+  const open = text.indexOf(" (");
   if (open !== -1 && text.endsWith(")")) {
-    text = text.slice(open + 1, -1);
+    text = text.slice(open + 2, -1);
   }
   for (let cut = 0; cut < 2; cut++) {
     const colon = text.lastIndexOf(":");

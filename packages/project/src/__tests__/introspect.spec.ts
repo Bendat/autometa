@@ -840,6 +840,15 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     expect(codes(result)).toEqual(["AM1110"]);
   });
 
+  it("recognises a cycle when the call is inside a named function and the project path holds parentheses", async () => {
+    const files = project({
+      "app (copy)/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "app (copy)/common.ts": "import { AfterScenario } from \"./definitions\";\nfunction register() {\n  AfterScenario(() => 1);\n}\nregister();\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
   it("keeps a call of a missing export an error when the file is not in an import cycle", async () => {
     const files = project({
       "steps/definitions.ts": "export const Given = () => 1;\n",
