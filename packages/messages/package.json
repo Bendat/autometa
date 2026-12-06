@@ -25,7 +25,7 @@
     "type-check": "tsc --noEmit -p tsconfig.dev.json",
     "type-check:watch": "tsc --noEmit --watch -p tsconfig.dev.json",
     "build": "tsup",
-    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
+    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json && node ../../scripts/emit-cjs-declarations.mjs",
     "build:watch": "tsup --watch",
     "dev": "tsup --watch",
     "test": "vitest run --coverage",
@@ -41,16 +41,26 @@
   ],
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "default": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": "./dist/index.js"
     },
     "./testing": {
-      "import": "./dist/testing/index.js",
-      "require": "./dist/testing/index.cjs",
-      "default": "./dist/testing/index.js",
-      "types": "./dist/testing/index.d.ts"
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
+      },
+      "default": "./dist/testing/index.js"
     }
   },
   "license": "MIT",

@@ -22,7 +22,7 @@
     "type-check": "tsc --noEmit -p tsconfig.dev.json",
     "type-check:watch": "tsc --noEmit --watch -p tsconfig.dev.json",
     "build": "tsup",
-    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
+    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json && node ../../scripts/emit-cjs-declarations.mjs",
     "build:watch": "tsup --watch",
     "dev": "tsup --watch",
     "test": "vitest run --passWithNoTests",
@@ -36,106 +36,191 @@
   },
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "default": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": "./dist/index.js"
     },
     "./assert": {
-      "import": "./dist/assert.js",
-      "require": "./dist/assert.cjs",
-      "default": "./dist/assert.js",
-      "types": "./dist/assert.d.ts"
+      "import": {
+        "types": "./dist/assert.d.ts",
+        "default": "./dist/assert.js"
+      },
+      "require": {
+        "types": "./dist/assert.d.cts",
+        "default": "./dist/assert.cjs"
+      },
+      "default": "./dist/assert.js"
     },
     "./http": {
-      "import": "./dist/http.js",
-      "require": "./dist/http.cjs",
-      "default": "./dist/http.js",
-      "types": "./dist/http.d.ts"
+      "import": {
+        "types": "./dist/http.d.ts",
+        "default": "./dist/http.js"
+      },
+      "require": {
+        "types": "./dist/http.d.cts",
+        "default": "./dist/http.cjs"
+      },
+      "default": "./dist/http.js"
     },
     "./config": {
-      "import": "./dist/config.js",
-      "require": "./dist/config.cjs",
-      "default": "./dist/config.js",
-      "types": "./dist/config.d.ts"
+      "import": {
+        "types": "./dist/config.d.ts",
+        "default": "./dist/config.js"
+      },
+      "require": {
+        "types": "./dist/config.d.cts",
+        "default": "./dist/config.cjs"
+      },
+      "default": "./dist/config.js"
     },
     "./cucumber": {
-      "import": "./dist/cucumber.js",
-      "require": "./dist/cucumber.cjs",
-      "default": "./dist/cucumber.js",
-      "types": "./dist/cucumber.d.ts"
+      "import": {
+        "types": "./dist/cucumber.d.ts",
+        "default": "./dist/cucumber.js"
+      },
+      "require": {
+        "types": "./dist/cucumber.d.cts",
+        "default": "./dist/cucumber.cjs"
+      },
+      "default": "./dist/cucumber.js"
     },
     "./gherkin": {
-      "import": "./dist/gherkin.js",
-      "require": "./dist/gherkin.cjs",
-      "default": "./dist/gherkin.js",
-      "types": "./dist/gherkin.d.ts"
+      "import": {
+        "types": "./dist/gherkin.d.ts",
+        "default": "./dist/gherkin.js"
+      },
+      "require": {
+        "types": "./dist/gherkin.d.cts",
+        "default": "./dist/gherkin.cjs"
+      },
+      "default": "./dist/gherkin.js"
     },
     "./executor": {
-      "import": "./dist/executor.js",
-      "require": "./dist/executor.cjs",
-      "default": "./dist/executor.js",
-      "types": "./dist/executor.d.ts"
+      "import": {
+        "types": "./dist/executor.d.ts",
+        "default": "./dist/executor.js"
+      },
+      "require": {
+        "types": "./dist/executor.d.cts",
+        "default": "./dist/executor.cjs"
+      },
+      "default": "./dist/executor.js"
     },
     "./scopes": {
-      "import": "./dist/scopes.js",
-      "require": "./dist/scopes.cjs",
-      "default": "./dist/scopes.js",
-      "types": "./dist/scopes.d.ts"
+      "import": {
+        "types": "./dist/scopes.d.ts",
+        "default": "./dist/scopes.js"
+      },
+      "require": {
+        "types": "./dist/scopes.d.cts",
+        "default": "./dist/scopes.cjs"
+      },
+      "default": "./dist/scopes.js"
     },
     "./injection": {
-      "import": "./dist/injection.js",
-      "require": "./dist/injection.cjs",
-      "default": "./dist/injection.js",
-      "types": "./dist/injection.d.ts"
+      "import": {
+        "types": "./dist/injection.d.ts",
+        "default": "./dist/injection.js"
+      },
+      "require": {
+        "types": "./dist/injection.d.cts",
+        "default": "./dist/injection.cjs"
+      },
+      "default": "./dist/injection.js"
     },
     "./phrases": {
-      "import": "./dist/phrases.js",
-      "require": "./dist/phrases.cjs",
-      "default": "./dist/phrases.js",
-      "types": "./dist/phrases.d.ts"
+      "import": {
+        "types": "./dist/phrases.d.ts",
+        "default": "./dist/phrases.js"
+      },
+      "require": {
+        "types": "./dist/phrases.d.cts",
+        "default": "./dist/phrases.cjs"
+      },
+      "default": "./dist/phrases.js"
     },
     "./types": {
-      "import": "./dist/types.js",
-      "require": "./dist/types.cjs",
-      "default": "./dist/types.js",
-      "types": "./dist/types.d.ts"
+      "import": {
+        "types": "./dist/types.d.ts",
+        "default": "./dist/types.js"
+      },
+      "require": {
+        "types": "./dist/types.d.cts",
+        "default": "./dist/types.cjs"
+      },
+      "default": "./dist/types.js"
     },
     "./errors": {
-      "import": "./dist/errors.js",
-      "require": "./dist/errors.cjs",
-      "default": "./dist/errors.js",
-      "types": "./dist/errors.d.ts"
+      "import": {
+        "types": "./dist/errors.d.ts",
+        "default": "./dist/errors.js"
+      },
+      "require": {
+        "types": "./dist/errors.d.cts",
+        "default": "./dist/errors.cjs"
+      },
+      "default": "./dist/errors.js"
     },
     "./status-codes": {
-      "import": "./dist/status-codes.js",
-      "require": "./dist/status-codes.cjs",
-      "default": "./dist/status-codes.js",
-      "types": "./dist/status-codes.d.ts"
+      "import": {
+        "types": "./dist/status-codes.d.ts",
+        "default": "./dist/status-codes.js"
+      },
+      "require": {
+        "types": "./dist/status-codes.d.cts",
+        "default": "./dist/status-codes.cjs"
+      },
+      "default": "./dist/status-codes.js"
     },
     "./datetime": {
-      "import": "./dist/datetime.js",
-      "require": "./dist/datetime.cjs",
-      "default": "./dist/datetime.js",
-      "types": "./dist/datetime.d.ts"
+      "import": {
+        "types": "./dist/datetime.d.ts",
+        "default": "./dist/datetime.js"
+      },
+      "require": {
+        "types": "./dist/datetime.d.cts",
+        "default": "./dist/datetime.cjs"
+      },
+      "default": "./dist/datetime.js"
     },
     "./dto": {
-      "import": "./dist/dto.js",
-      "require": "./dist/dto.cjs",
-      "default": "./dist/dto.js",
-      "types": "./dist/dto.d.ts"
+      "import": {
+        "types": "./dist/dto.d.ts",
+        "default": "./dist/dto.js"
+      },
+      "require": {
+        "types": "./dist/dto.d.cts",
+        "default": "./dist/dto.cjs"
+      },
+      "default": "./dist/dto.js"
     },
     "./bind": {
-      "import": "./dist/bind.js",
-      "require": "./dist/bind.cjs",
-      "default": "./dist/bind.js",
-      "types": "./dist/bind.d.ts"
+      "import": {
+        "types": "./dist/bind.d.ts",
+        "default": "./dist/bind.js"
+      },
+      "require": {
+        "types": "./dist/bind.d.cts",
+        "default": "./dist/bind.cjs"
+      },
+      "default": "./dist/bind.js"
     },
     "./runner": {
-      "import": "./dist/runner.js",
-      "require": "./dist/runner.cjs",
-      "default": "./dist/runner.js",
-      "types": "./dist/runner.d.ts"
+      "import": {
+        "types": "./dist/runner.d.ts",
+        "default": "./dist/runner.js"
+      },
+      "require": {
+        "types": "./dist/runner.d.cts",
+        "default": "./dist/runner.cjs"
+      },
+      "default": "./dist/runner.js"
     }
   },
   "license": "MIT",
@@ -174,5 +259,57 @@
     "tsup-config": "workspace:*",
     "typescript": "^4.9.5",
     "vitest": "1.4.0"
+  },
+  "typesVersions": {
+    "*": {
+      "assert": [
+        "dist/assert.d.ts"
+      ],
+      "http": [
+        "dist/http.d.ts"
+      ],
+      "config": [
+        "dist/config.d.ts"
+      ],
+      "cucumber": [
+        "dist/cucumber.d.ts"
+      ],
+      "gherkin": [
+        "dist/gherkin.d.ts"
+      ],
+      "executor": [
+        "dist/executor.d.ts"
+      ],
+      "scopes": [
+        "dist/scopes.d.ts"
+      ],
+      "injection": [
+        "dist/injection.d.ts"
+      ],
+      "phrases": [
+        "dist/phrases.d.ts"
+      ],
+      "types": [
+        "dist/types.d.ts"
+      ],
+      "errors": [
+        "dist/errors.d.ts"
+      ],
+      "status-codes": [
+        "dist/status-codes.d.ts"
+      ],
+      "datetime": [
+        "dist/datetime.d.ts"
+      ],
+      "dto": [
+        "dist/dto.d.ts"
+      ],
+      "bind": [
+        "dist/bind.d.ts"
+      ],
+      "runner": [
+        "dist/runner.d.ts"
+      ]
+    }
   }
 }
