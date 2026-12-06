@@ -698,18 +698,18 @@ const loaderLimit = (error: unknown, file?: string): string | undefined => {
   return undefined;
 };
 
-/** True when `name` appears in `source` as a whole identifier (not as part of a longer one). */
-const mentionsIdentifier = (source: string, name: string): boolean => {
+/** Where `name` first appears in `source` as a whole identifier (not as part of a longer one), or -1. */
+const mentionIndex = (source: string, name: string): number => {
   const isWord = (character: string | undefined): boolean =>
     character !== undefined && ((character >= "a" && character <= "z") || (character >= "A" && character <= "Z") || (character >= "0" && character <= "9") || character === "_" || character === "$");
   let at = source.indexOf(name);
   while (at !== -1) {
     if (!isWord(source[at - 1]) && !isWord(source[at + name.length])) {
-      return true;
+      return at;
     }
     at = source.indexOf(name, at + 1);
   }
-  return false;
+  return -1;
 };
 
 /**
@@ -745,12 +745,20 @@ const readsHoistedImport = (message: string, stack: string, file: string): boole
       .filter((frame, index) => index > 0 && !frame.trim().endsWith(")") && (frames[index + 1] ?? "").trim().startsWith("at evalModule"))
       .map(framePath)
   );
-  return relativeImports(framePath(frames[0] as string)).some((path) => {
+  const stackPaths = new Set([...loading, framePath(frames[0] as string)]);
+  return relativeImports(framePath(frames[0] as string)).some(({ path }) => {
     if (!loading.has(path)) {
       return false;
     }
     try {
-      return mentionsIdentifier(fs.readFileSync(path, "utf8"), name);
+      const source = fs.readFileSync(path, "utf8");
+      const declared = mentionIndex(source, name);
+      // The runner (ts-jest) runs an import where it is written, so `name` must be set before the first import
+      // of this module that leads back to the caller; if the import comes first, the runner fails the same way.
+      const firstBack = relativeImports(path)
+        .filter((entry) => stackPaths.has(entry.path) && entry.path !== path)
+        .reduce((lowest, entry) => Math.min(lowest, entry.index), Number.POSITIVE_INFINITY);
+      return declared !== -1 && declared < firstBack;
     } catch {
       return false;
     }
@@ -781,18 +789,18 @@ const framePath = (frame: string): string => {
 const IMPORT_EXTENSIONS: readonly string[] = ["", ".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx", ".json"];
 
 /**
- * The real paths of the files a source file names by a relative string literal (`"./x"`, `'../x'`): the
+ * The real paths (and where in the source) of the files a source file names by a relative string literal (`"./x"`, `'../x'`): the
  * specifier of an `import`, an `export ... from` or a `require`, however the statement is spaced or
  * commented. A relative string that is not an import resolves to a file only if one exists there.
  */
-const relativeImports = (path: string): string[] => {
+const relativeImports = (path: string): Array<{ path: string; index: number }> => {
   let source: string;
   try {
     source = fs.readFileSync(path, "utf8");
   } catch {
     return [];
   }
-  const found: string[] = [];
+  const found: Array<{ path: string; index: number }> = [];
   let at = 0;
   while (at < source.length) {
     const quote = source[at];
@@ -810,6 +818,7 @@ const relativeImports = (path: string): string[] => {
       at += 1;
       continue;
     }
+    const start = at;
     let end = at + 1;
     while (end < source.length && source[end] !== quote && source[end] !== "\n") {
       end += source[end] === "\\" ? 2 : 1;
@@ -827,7 +836,7 @@ const relativeImports = (path: string): string[] => {
     for (const candidate of candidates) {
       try {
         if (fs.statSync(candidate).isFile()) {
-          found.push(fs.realpathSync(candidate));
+          found.push({ path: fs.realpathSync(candidate), index: start });
           break;
         }
       } catch {
