@@ -22,8 +22,7 @@ afterAll(() => {
 });
 
 const runJest = (file: string, cwd: string) =>
-  // The preflight imports the example's step files with jiti, which this example's Jest-only imports do not survive.
-  autometa(["run", "--no-preflight", file], { cwd, timeoutMs: 170_000 });
+  autometa(["run", file], { cwd, timeoutMs: 170_000 });
 
 describe("autometa run with Jest and a file name that holds regular-expression characters", () => {
   it("runs features/regex-names/case+1.feature and nothing else", async () => {

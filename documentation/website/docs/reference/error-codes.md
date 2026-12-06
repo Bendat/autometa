@@ -715,7 +715,21 @@ echo $?   # 3
 
 **Status:** emitted. **Severity:** warning. **Exit code:** none, and not even `4` under `--strict`.
 
-**Meaning.** A step, support or event file could not be imported by the loader introspection mode uses (the preflight's), for a reason that is the loader's and not the project's: it cannot resolve a bare module name that a Vite or Vitest `alias`, a tsconfig `paths` entry or a Jest `moduleNameMapper` entry would map; it loaded a package's CommonJS entry where the runner loads the ES module one (`vitest` itself refuses to be required; `ERR_REQUIRE_ESM`, `ERR_PACKAGE_PATH_NOT_EXPORTED`); or the file used a global that only the runner defines (`jest`, `vi`, `expect`, `describe`). The runner may load the file without trouble, so this does not stop a run. The file is treated as one that did not finish loading: the steps it may define are listed under **Not checked** and are not reported as undefined.
+**Meaning.** A step, support or event file could not be imported by the loader introspection mode uses (the preflight's), for a reason that is the loader's and not the project's: it cannot resolve a bare module name that a Vite or Vitest `alias`, a tsconfig `paths` entry or a Jest `moduleNameMapper` entry would map; it loaded a package's CommonJS entry where the runner loads the ES module one (`vitest` itself refuses to be required; `ERR_REQUIRE_ESM`, `ERR_PACKAGE_PATH_NOT_EXPORTED`); or the file used a global that only the runner defines (`jest`, `vi`, `expect`, `describe`); or the file is part of an import cycle that only the runner's load order survives. Autometa's loader (jiti) runs every `import` of a file before the file's own code, while ts-jest runs them where they are written, so a binding that the runner has set by then is still `undefined` here and calling it throws `(0 , _stepDefinitions.AfterScenario) is not a function`. The runner may load the file without trouble, so this does not stop a run. The file is treated as one that did not finish loading: the steps it may define are listed under **Not checked** and are not reported as undefined.
+
+For example, this layout works in Jest and is AM1110 in the preflight, because `step-definitions.ts` imports `./steps` at the end and `steps/common.ts` imports the hooks back from it:
+
+```ts
+// src/step-definitions.ts
+export const { Given, AfterScenario } = runner.steps();
+import "./steps";
+
+// src/steps/common.ts
+import { AfterScenario } from "../step-definitions";
+AfterScenario(({ world }) => world.reset()); // AfterScenario is not set yet when jiti runs this
+```
+
+The rule is simple: a `TypeError` of the form `(0 , _module.name) is not a function`, raised while another file of the project (not in `node_modules`) is still loading further down the stack, is AM1110. It costs precision: the preflight does not check whether the export really exists, so a genuinely missing export inside an import cycle is reported as a warning (not blocked, not even under `--strict`) and then fails in the run itself. The same call with nothing else of the project loading (a misspelled export in a file that nothing imports in a cycle) stays AM1109. To get the file checked, move the `import "./steps"` out of `step-definitions.ts` into the config's `roots.steps` list.
 
 A relative import that does not exist (`./steps/helpres`), and any other error, are not this: they stay [AM1109](#am1109) errors.
 

@@ -49,6 +49,16 @@ const run = (files: string[], detectors: "error" | "warn" = "warn", temp?: strin
     display: (file) => file.slice(root.length + 1),
   });
 
+/** `run` with the loader the preflight uses (jiti), which is the one that hoists imports. */
+const runWithJiti = (files: string[]): Promise<IntrospectedImport> => {
+  const loader = jiti(root, { interopDefault: true, cache: false, requireCache: false });
+  return importIntrospected(files, (file) => loader(file), {
+    root,
+    detectors: "warn",
+    display: (file) => file.slice(root.length + 1),
+  });
+};
+
 const codes = (result: IntrospectedImport): string[] => result.diagnostics.map((diagnostic) => diagnostic.code);
 
 describe("introspection mode", () => {
@@ -749,6 +759,73 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
     for (const body of ["throw new Error('the ledger is offline');", "const x = ;", "ledgerClient.start();", "null.field;"]) {
       expect(codes(await warn(body)), body).toEqual(["AM1109"]);
     }
+  });
+
+  it("downgrades a call through an import cycle that the loader's hoisting breaks (a hook bound after the cyclic import)", async () => {
+    // Jest's ts-jest runs `import "./steps"` where it is written, after the binding is set. jiti runs it first.
+    const files = project({
+      "steps/definitions.ts": "export const Given = () => 1;\nexport const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1110", "warning"]]);
+    expect(result.diagnostics[0]?.detail).toContain("import cycle");
+    expect(result.incomplete).toEqual([files[0]]);
+  });
+
+  it("recognises a cycle through a directory import (hooks/index.ts)", async () => {
+    const files = project({
+      "steps/hooks/index.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"../common\";\n",
+      "steps/common.ts": "import { AfterScenario } from \"./hooks\";\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity])).toEqual([["AM1110", "warning"]]);
+  });
+
+  it("recognises a cycle when the project path holds parentheses", async () => {
+    const files = project({
+      "steps (copy)/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "steps (copy)/common.ts": "/* Don't reorder */ import { AfterScenario } from './definitions'; // it's the hooks\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
+  it("recognises a cycle when the call is inside a named function and the project path holds parentheses", async () => {
+    const files = project({
+      "app (copy)/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "app (copy)/common.ts": "import { AfterScenario } from \"./definitions\";\nfunction register() {\n  AfterScenario(() => 1);\n}\nregister();\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
+  it("recognises a cycle through a barrel that re-exports the hook", async () => {
+    const files = project({
+      "steps/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "steps/barrel.ts": "export { AfterScenario } from \"./definitions\";\n",
+      "steps/common.ts": "import { AfterScenario } from \"./barrel\";\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
+  it("accepts as AM1110 a missing export reached through a cycle: the runner fails on it itself", async () => {
+    const files = project({
+      "steps/definitions.ts": "import \"./common\";\nexport const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\n",
+      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\nAfterScenario(() => 1);\n",
+    });
+    const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
+  it("keeps a call of a missing export an error when the file is not in an import cycle", async () => {
+    const files = project({
+      "steps/definitions.ts": "export const Given = () => 1;\n",
+      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\n(AfterScenario as unknown as () => void)();\n",
+    });
+    const result = await runWithJiti([files[1] as string]);
+    expect(codes(result)).toEqual(["AM1109"]);
   });
 
   it("keeps going with the next file after one it could not import", async () => {
