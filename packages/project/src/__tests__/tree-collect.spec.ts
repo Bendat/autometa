@@ -1,0 +1,270 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { ProjectError } from "../diagnostics";
+import { loadProject, resolveLoadedProject } from "../load";
+import { planProject } from "../pure";
+import {
+  TREE_REGISTRY,
+  collectTreeDefinitions,
+  isTreeProject,
+  readTreeRegistry,
+  resetTreeRegistry,
+  type TreeRegistry,
+} from "../tree";
+import { createScopeIndex } from "../pure/core";
+
+import { linkWorkspacePackages } from "./workspace-links";
+
+const scratch = resolve(__dirname, "..", "..", ".conformance");
+let base: string;
+
+beforeAll(() => {
+  mkdirSync(scratch, { recursive: true });
+  linkWorkspacePackages(scratch, ["runner", "suite-tree"]);
+  base = mkdtempSync(join(scratch, "tree-collect-"));
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+afterEach(() => {
+  resetTreeRegistry();
+});
+
+let counter = 0;
+const project = (files: Readonly<Record<string, string>>): string => {
+  counter += 1;
+  const dir = join(base, `project-${counter}`);
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(dir, ...path.split("/"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content, "utf8");
+  }
+  return dir;
+};
+
+const CONFIG = `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["suite.ts", "groups/**/*.ts", "steps/**/*.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { shop: { root: "groups/shop", modules: ["cart"] } },
+    },
+  },
+});
+`;
+
+const SUITE = `import { defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({});
+export const { Given, When, Then, Before } = root;
+`;
+
+const load = (dir: string, extra: { definitions?: boolean } = {}) =>
+  loadProject({ cwd: dir, env: { ...process.env, AUTOMETA_ENVIRONMENT: undefined }, definitions: true, ...extra });
+
+describe("the suite tree's collector", () => {
+  it("reads a tree from the files' registrations, with each step on the node that registered it", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `${SUITE}
+Given("the shop is open", () => {});
+Before(() => {});
+`,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const cart = shop.module("cart", {});
+`,
+      "groups/shop/steps.ts": `import { shop, cart } from "./node";
+
+shop.Given("a shopper arrives", () => {});
+cart.When("the shopper adds {int} items", (count) => count);
+cart.AfterStep({ tags: "@slow", order: 3 }, () => {});
+`,
+    });
+    const loaded = await load(dir);
+    const model = resolveLoadedProject(loaded);
+
+    expect(Object.values(model.steps).map((step) => [step.node, step.keyword, step.expression.source, step.source.file])).toEqual([
+      ["root", "Given", "the shop is open", "suite.ts"],
+      ["shop", "Given", "a shopper arrives", "groups/shop/steps.ts"],
+      ["shop/cart", "When", "the shopper adds {int} items", "groups/shop/steps.ts"],
+    ]);
+    expect(Object.values(model.hooks ?? {}).map((hook) => [hook.node, hook.kind, hook.tags, hook.order])).toEqual([
+      ["root", "Before", [], undefined],
+      ["shop/cart", "AfterStep", ["@slow"], 3],
+    ]);
+    expect(model.diagnostics).toEqual([]);
+    expect(loaded.live?.environments).toEqual([]);
+  });
+
+  it("compiles an expression against the parameter types of its node and the nodes above it", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+
+export const money = defineParameterType({ name: "money", regexp: /\\d+ dollars/, transformer: (text) => text });
+export const root = defineSuite({ parameterTypes: [money] });
+export const { Given } = root;
+Given("a price of {money}", () => {});
+`,
+      "groups/shop/node.ts": `import { defineParameterType } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+export const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text });
+export const shop = root.group("shop", { parameterTypes: [size] });
+shop.Given("a {size} basket costing {money}", () => {});
+`,
+      "features/home.feature": `Feature: Home
+  Scenario: A price
+    Given a price of 5 dollars
+`,
+      "groups/shop/basket.feature": `Feature: Basket
+  Scenario: A basket
+    Given a large basket costing 5 dollars
+    And a price of 7 dollars
+  Scenario: Not a size
+    Given a huge basket costing 5 dollars
+`,
+    });
+    const loaded = await load(dir);
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    const status = (uri: string): unknown =>
+      plan.scenarios.filter((scenario) => scenario.uri === uri).map((scenario) => scenario.steps.map((step) => step.status));
+    expect(status("features/home.feature")).toEqual([["bound"]]);
+    expect(status("groups/shop/basket.feature")).toEqual([["bound", "bound"], ["undefined"]]);
+    // The live table gave the plan the nodes' own parameter types, so nothing was matched approximately.
+    expect(plan.limits.join("\n")).not.toContain("matched approximately");
+  });
+
+  it("stops a project that registers steps through the builder and through a tree (AM2503)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `${SUITE}Given("the shop is open", () => {});\n`,
+      "steps/builder.steps.ts": `import { CucumberRunner } from "@autometa/runner";
+
+export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
+export const { Given } = stepsEnvironment;
+Given("a builder step", () => {});
+`,
+    });
+    const error = await load(dir).catch((caught: unknown) => caught);
+    expect(ProjectError.isProjectError(error)).toBe(true);
+    const failure = error as ProjectError;
+    expect(failure.code).toBe("AM2503");
+    expect(failure.exitCode).toBe(3);
+    expect(failure.message).toContain("builder");
+    expect(failure.message).toContain("suite tree");
+  });
+
+  it("reports a node the config does not declare (AM2504) and leaves its steps out", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `${SUITE}Given("the shop is open", () => {});\n`,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const returns = shop.module("returns", {});
+returns.Given("a return is requested", () => {});
+export const kiosk = root.group("kiosk", {});
+kiosk.Given("a kiosk is idle", () => {});
+`,
+    });
+    const loaded = await load(dir);
+    const model = resolveLoadedProject(loaded);
+    expect(model.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.node])).toEqual([
+      ["AM2504", "error", "shop/returns"],
+      ["AM2504", "error", "kiosk"],
+    ]);
+    expect(model.diagnostics[0]?.message).toContain("modules.groups");
+    expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual(["the shop is open"]);
+  });
+
+  it("loads the same project again in one process without doubling its steps", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `${SUITE}Given("the shop is open", () => {});\n`,
+    });
+    const first = await load(dir);
+    const second = await load(dir);
+    expect(second.input.steps).toHaveLength(1);
+    expect(second.input.steps).toEqual(first.input.steps);
+  });
+
+  it("sees no tree in a project that never touched the suite tree, and in a static load", async () => {
+    const dir = project({ "autometa.config.ts": CONFIG, "suite.ts": `${SUITE}Given("the shop is open", () => {});\n` });
+    const stale = await load(dir);
+    expect(stale.input.steps).toHaveLength(1);
+
+    const empty = project({ "autometa.config.ts": CONFIG });
+    const loaded = await load(empty);
+    expect(loaded.input.steps).toEqual([]);
+    expect(isTreeProject(readTreeRegistry())).toBe(false);
+
+    const withTree = project({ "autometa.config.ts": CONFIG, "suite.ts": `${SUITE}Given("the shop is open", () => {});\n` });
+    const statics = await load(withTree, { definitions: false });
+    expect(statics.live).toBeUndefined();
+    expect(statics.input.steps).toEqual([]);
+  });
+});
+
+describe("collectTreeDefinitions", () => {
+  const index = createScopeIndex({
+    roots: { features: ["features"] },
+    modules: { stepScoping: "scoped", groups: { shop: { root: "groups/shop", modules: ["cart"] } } },
+  });
+  const noOwn = { parameterTypes: [], tableTypes: [], docStringTypes: [], matchers: {}, facets: {}, assertionMode: "hard" as const };
+  const rootMeta = { kind: "root" as const, name: "root", path: "root", parent: undefined, own: noOwn };
+  const registry = (extra: Partial<TreeRegistry> = {}): TreeRegistry => ({
+    nodes: new Map([["root", rootMeta]]),
+    registrations: [],
+    ...extra,
+  });
+
+  it("reads the registry from the process-wide symbol and nothing else", () => {
+    const holder = globalThis as Record<symbol, unknown>;
+    const saved = holder[TREE_REGISTRY];
+    try {
+      delete holder[TREE_REGISTRY];
+      expect(readTreeRegistry()).toBeUndefined();
+      holder[TREE_REGISTRY] = { nodes: [], registrations: "no" };
+      expect(readTreeRegistry()).toBeUndefined();
+      expect(isTreeProject(undefined)).toBe(false);
+      resetTreeRegistry();
+    } finally {
+      if (saved === undefined) {
+        delete holder[TREE_REGISTRY];
+      } else {
+        holder[TREE_REGISTRY] = saved;
+      }
+    }
+  });
+
+  it("gives a step with no call site an empty source, and keeps registration order for ids", () => {
+    const step = (expression: string) => ({
+      kind: "step" as const,
+      node: "root",
+      keyword: "Given" as const,
+      expression,
+      options: {},
+      handler: () => undefined,
+      source: undefined,
+    });
+    const live = collectTreeDefinitions(registry({ registrations: [step("a"), step("a"), step("b")] }), {
+      root: "/work",
+      index,
+    });
+    expect(live.steps.map((input) => [input.node, input.source])).toEqual([["root", {}], ["root", {}], ["root", {}]]);
+    const ids = live.tree.stepDefinitions.map((definition) => definition.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(live.nodeOf.get(ids[0] as string)).toBe("root");
+  });
+});

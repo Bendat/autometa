@@ -1,12 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, resolveLoadedProject } from "../load";
 import { planProject } from "../pure";
-import { checkModel, checkPlan, conformanceProjects, materializeProject, summarizeModel } from "../testing";
+import {
+  checkModel,
+  checkPlan,
+  conformanceProjects,
+  materializeProject,
+  summarizeModel,
+  treeConformanceProjects,
+} from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
 
@@ -16,7 +22,7 @@ let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
-  linkWorkspacePackages(scratch);
+  linkWorkspacePackages(scratch, ["runner", "suite-tree"]);
   base = mkdtempSync(join(scratch, "model-"));
 });
 
@@ -30,7 +36,7 @@ const envOf = (extra: Readonly<Record<string, string>> | undefined): NodeJS.Proc
   return { ...env, ...extra };
 };
 
-describe.each(conformanceProjects.map((project) => [project.name, project] as const))("%s", (_name, project) => {
+describe.each([...conformanceProjects, ...treeConformanceProjects].map((project) => [project.name, project] as const))("%s", (_name, project) => {
   const directory = (): string => materializeProject(project, join(base, ...project.name.split("/")));
 
   it("resolves to the placements the project states, from a static load", async () => {
@@ -42,12 +48,10 @@ describe.each(conformanceProjects.map((project) => [project.name, project] as co
 
   it("resolves to the placements and the visible steps the project states, with definitions", async () => {
     const dir = directory();
-    const loader = jiti(dir, { interopDefault: true });
     const loaded = await loadProject({
       cwd: dir,
       env: envOf(project.env),
       definitions: true,
-      importFile: (file) => loader(file),
     });
     const model = resolveLoadedProject(loaded);
     expect(checkModel(project, model)).toEqual([]);
@@ -59,12 +63,10 @@ describe.each(conformanceProjects.map((project) => [project.name, project] as co
 
   it("plans to what the project states, with the live table and without it", async () => {
     const dir = directory();
-    const loader = jiti(dir, { interopDefault: true });
     const loaded = await loadProject({
       cwd: dir,
       env: envOf(project.env),
       definitions: true,
-      importFile: (file) => loader(file),
     });
     const model = resolveLoadedProject(loaded);
     // Every kit project uses only the standard parameter types, so the approximate plan agrees with the exact one.
