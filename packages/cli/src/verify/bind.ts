@@ -226,7 +226,7 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
       const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
       for (const text of texts) {
         // Rows can bind to different definitions: of those that match this text, the plan's rule picks the most specific node.
-        const matching = ids.filter((candidate) => {
+        const matching: StepId[] = ids.filter((candidate) => {
           const spec = model.steps[candidate]?.expression;
           return spec !== undefined && liveById.has(candidate) && compile?.(spec).matches(text) === true;
         });

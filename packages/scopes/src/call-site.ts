@@ -12,7 +12,7 @@ import type { SourceRef } from "./types";
  * A frame is skipped when it is:
  * - a Node internal;
  * - inside an Autometa package, found by the owning package's name and not by folder name (a
- *   `@autometa/*` install, any file of `@autometa/scopes` or `@autometa/runner`, or the `dist` folder
+ *   `@autometa/*` install, any file of `@autometa/scopes`, `@autometa/runner` or `@autometa/suite-tree`, or the `dist` folder
  *   of any published `@autometa/*` package).
  *
  * The CLI bundles step files into a cache folder before it imports them, so the user's frame
@@ -138,7 +138,7 @@ const FRAME_SKIP_PATTERNS = ["/node_modules/@autometa/"];
  * user's. Matched by the owning package's name, not by folder name, so a project folder that
  * happens to be called `packages/runner` is the user's code.
  */
-const REGISTERING_PACKAGES = new Set(["@autometa/scopes", "@autometa/runner"]);
+const REGISTERING_PACKAGES = new Set(["@autometa/scopes", "@autometa/runner", "@autometa/suite-tree"]);
 
 function isAutometaPackageFrame(candidate: string): boolean {
   for (const pattern of FRAME_SKIP_PATTERNS) {
@@ -158,7 +158,7 @@ interface OwningPackage {
 const owningPackageByFolder = new Map<string, OwningPackage | undefined>();
 
 /**
- * True when `file` belongs to Autometa: any file of the `scopes` or `runner` package (by the nearest
+ * True when `file` belongs to Autometa: any file of the `scopes`, `runner` or `suite-tree` package (by the nearest
  * named `package.json`), or built output (`dist/`) of any other published `@autometa/*` package: the
  * file sits under that package's `dist` folder. It covers layouts the path patterns do not, such as `packages/core/dist`
  * or a pnpm store folder. Source files are not matched: a project's own step files can live in a

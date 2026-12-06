@@ -23,6 +23,9 @@
       "path": "packages/scopes/tsconfig.types.json"
     },
     {
+      "path": "packages/suite-tree/tsconfig.types.json"
+    },
+    {
       "path": "packages/runner/tsconfig.types.json"
     },
     {

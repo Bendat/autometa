@@ -33,6 +33,7 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM22xx` | Scaffolding |
 | `AM23xx` | Step data: declared tables and doc strings |
 | `AM24xx` | Tags and modes |
+| `AM25xx` | Suite tree: nodes and their declarations |
 | `AM3xxx` | Execution |
 | `AM31xx` | Events and listeners |
 | `AM32xx` | Decorators and DTOs |
@@ -45,7 +46,7 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, so the deprecated-tag proposal is `AM2402`. `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, so the deprecated-tag proposal is `AM2402`. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -124,6 +125,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2310`](#am2310) | error | `@autometa/gherkin` | emitted |
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
+| [`AM2501`](#am2501) | error | `@autometa/suite-tree` | emitted |
+| [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1494,6 +1497,62 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 ```
 
 **Fix.** Rename one header, or map them with the `headers` option.
+
+## AM25xx: suite tree
+
+### `AM2501` {#am2501}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
+
+**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `state` and `response(...)` in slice 2, `fixtures`, `fixture(...)`, `override(...)` and `packageFixture(...)` in slice 3, `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
+
+**Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
+
+**Message.**
+
+```text
+AM2501  The fixtures slot is declared in the types but not implemented yet: it arrives in slice 3 of the suite tree. Remove it for now.
+```
+
+**Triggered by.** A node that declares a slot a later slice builds:
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({
+  fixtures() {
+    return {};
+  },
+});
+```
+
+**Fix.** Remove the slot until its slice is released. An empty `state: {}` and an empty `use: []` are accepted, because they say nothing.
+
+### `AM2502` {#am2502}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs. The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+
+**Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2502  parameterTypes: "statusCode" is already registered on this node or an ancestor. Names are unique across the tree.
+```
+
+**Triggered by.** A group that registers a parameter type its root already has:
+
+```ts title="src/groups/cafe/node.ts"
+import { defineParameterType } from "@autometa/core";
+import { root, statusCode } from "../../suite";
+
+const again = defineParameterType({ name: statusCode.name, regexp: /\d{3}/, transformer: Number });
+export const cafe = root.group("cafe", { parameterTypes: [again] });   // AM2502
+```
+
+**Fix.** Use the inherited one, or pick another name. A sibling may register the same name; an ancestor and a descendant may not.
 
 ## AM31xx: events and listeners
 

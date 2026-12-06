@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["support.ts", "schema.ts", "stress/*.ts"]
+}

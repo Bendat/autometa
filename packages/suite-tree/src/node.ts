@@ -1,0 +1,322 @@
+import { captureCallSite } from "@autometa/scopes";
+
+import { invalid, notYet } from "./errors";
+import { record, getRegistry, type NodeMeta, type StepKeyword } from "./registry";
+import type {
+  AnyNode,
+  DefineSuite,
+  HookKind,
+  HookOptions,
+  NodeDecl,
+  NodeKind,
+  NodeFn,
+  RootNode,
+  GroupNode,
+  ModuleNode,
+  Spec,
+  StepOptions,
+  MatcherDef,
+  ParameterType,
+  TableTypeLike,
+  DocStringTypeLike,
+} from "./types";
+
+/**
+ * Where a node keeps its {@link NodeMeta}: a registered symbol, so a collector that loaded another copy of this
+ * package reads the same field.
+ */
+const META = Symbol.for("@autometa/suite-tree/node");
+
+const SLOTS = ["env", "state", "fixtures", "parameterTypes", "tableTypes", "docStringTypes", "assertions", "requires", "use"];
+const ASSERTION_KEYS = ["matchers", "facets", "mode"];
+const HOOKS: readonly HookKind[] = [
+  "Before", "After", "BeforeStep", "AfterStep", "BeforeAll", "AfterAll",
+  "BeforeFeature", "AfterFeature", "BeforeRun", "AfterRun",
+];
+
+/** What a node of this package carries, or `undefined` for anything else. */
+export function readNode(value: unknown): NodeMeta | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  return (value as { [META]?: NodeMeta })[META];
+}
+
+export function isSuiteNode(value: unknown): value is AnyNode {
+  return readNode(value) !== undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function checkName(what: string, name: unknown): asserts name is string {
+  if (typeof name !== "string" || name.trim() === "") {
+    throw invalid(`${what} needs a non-empty name.`);
+  }
+  if (name.includes("/") || name.includes("\\") || name.trim() !== name) {
+    throw invalid(`${what}("${name}"): a name cannot contain a slash or start or end with a space. It becomes a part of the node's path.`);
+  }
+  if (name === "root") {
+    throw invalid(`${what}("root"): "root" is the path of the root node.`);
+  }
+}
+
+function listOf<T>(slot: string, value: unknown, kind: string): readonly T[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw invalid(`${slot} must be a list of ${kind} types.`);
+  }
+  for (const item of value) {
+    if (!isRecord(item) || item["kind"] !== kind) {
+      throw invalid(`${slot} holds something that is not a ${kind}: build each entry with define${kind[0]?.toUpperCase()}${kind.slice(1)}(...).`);
+    }
+  }
+  return value as readonly T[];
+}
+
+function recordOf(slot: string, value: unknown): Record<string, unknown> {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    throw invalid(`${slot} must be an object of named entries.`);
+  }
+  return value;
+}
+
+/** The name of each entry, and an error for a repeat inside one list or against an ancestor (names are unique across the tree). */
+function uniqueNames(slot: string, entries: readonly { readonly name: string }[], inherited: (name: string) => boolean): void {
+  const seen = new Set<string>();
+  for (const { name } of entries) {
+    if (seen.has(name) || inherited(name)) {
+      throw invalid(`${slot}: "${name}" is already registered on this node or an ancestor. Names are unique across the tree.`);
+    }
+    seen.add(name);
+  }
+}
+
+function inheritedBy(parent: NodeMeta | undefined, pick: (meta: NodeMeta) => readonly { readonly name: string }[]): (name: string) => boolean {
+  return (name) => {
+    for (let node = parent; node !== undefined; node = node.parent) {
+      if (pick(node).some((entry) => entry.name === name)) {
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+function inheritedKey(parent: NodeMeta | undefined, pick: (meta: NodeMeta) => Readonly<Record<string, unknown>>): (name: string) => boolean {
+  return (name) => {
+    for (let node = parent; node !== undefined; node = node.parent) {
+      if (name in pick(node)) {
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+/** Checks a declaration and reads out what slice 1 implements. Slots a later slice builds stop here (AM2501). */
+function readDeclaration(def: unknown, parent: NodeMeta | undefined): NodeMeta["own"] & { readonly requires: undefined } {
+  if (def !== undefined && !isRecord(def)) {
+    throw invalid("A node's declaration must be an object.");
+  }
+  const declaration = def ?? {};
+  for (const key of Object.keys(declaration)) {
+    if (!SLOTS.includes(key)) {
+      throw invalid(`Unknown slot "${key}" in a node's declaration. The slots are ${SLOTS.join(", ")}. Hooks are registered with the node's Before, After, BeforeAll ... functions.`);
+    }
+  }
+  if (declaration["env"] !== undefined) {
+    throw notYet("env", "The env slot");
+  }
+  if (declaration["requires"] !== undefined) {
+    throw notYet("requires", "The requires slot");
+  }
+  if (declaration["state"] !== undefined && Object.keys(recordOf("state", declaration["state"])).length > 0) {
+    throw notYet("state", "The state slot");
+  }
+  if (declaration["fixtures"] !== undefined) {
+    throw notYet("fixtures", "The fixtures slot");
+  }
+  if (declaration["use"] !== undefined && (!Array.isArray(declaration["use"]) || declaration["use"].length > 0)) {
+    throw notYet("packs", "The use slot");
+  }
+
+  const parameterTypes = listOf<ParameterType>("parameterTypes", declaration["parameterTypes"], "parameterType");
+  const tableTypes = listOf<TableTypeLike>("tableTypes", declaration["tableTypes"], "tableType");
+  const docStringTypes = listOf<DocStringTypeLike>("docStringTypes", declaration["docStringTypes"], "docStringType");
+  uniqueNames("parameterTypes", parameterTypes, inheritedBy(parent, (n) => n.own.parameterTypes));
+  uniqueNames("tableTypes", tableTypes, inheritedBy(parent, (n) => n.own.tableTypes));
+  uniqueNames("docStringTypes", docStringTypes, inheritedBy(parent, (n) => n.own.docStringTypes));
+
+  const assertions = recordOf("assertions", declaration["assertions"]);
+  for (const key of Object.keys(assertions)) {
+    if (!ASSERTION_KEYS.includes(key)) {
+      throw invalid(`Unknown key "${key}" in assertions. The keys are ${ASSERTION_KEYS.join(", ")}.`);
+    }
+  }
+  const matchers = recordOf("assertions.matchers", assertions["matchers"]);
+  for (const [name, matcher] of Object.entries(matchers)) {
+    if (!isRecord(matcher) || matcher["kind"] !== "matcher") {
+      throw invalid(`assertions.matchers.${name} is not a matcher: build it with defineMatcher(...).`);
+    }
+  }
+  const facets = recordOf("assertions.facets", assertions["facets"]);
+  const inheritedMatcher = inheritedKey(parent, (n) => n.own.matchers);
+  const inheritedFacet = inheritedKey(parent, (n) => n.own.facets);
+  for (const name of Object.keys(matchers)) {
+    if (inheritedMatcher(name)) {
+      throw invalid(`assertions.matchers: "${name}" is inherited. A matcher cannot be replaced; pick another name.`);
+    }
+  }
+  for (const name of Object.keys(facets)) {
+    if (inheritedFacet(name)) {
+      throw invalid(`assertions.facets: "${name}" is inherited. A facet cannot be replaced; pick another name.`);
+    }
+  }
+  const mode = assertions["mode"];
+  if (mode !== undefined && mode !== "hard" && mode !== "soft") {
+    throw invalid(`assertions.mode must be "hard" or "soft", not ${JSON.stringify(mode)}.`);
+  }
+
+  // Copies: the caller may go on using the arrays and records it passed in, and the node must not see that.
+  return {
+    parameterTypes: Object.freeze([...parameterTypes]),
+    tableTypes: Object.freeze([...tableTypes]),
+    docStringTypes: Object.freeze([...docStringTypes]),
+    matchers: Object.freeze({ ...matchers }) as Record<string, MatcherDef>,
+    facets: Object.freeze({ ...facets }) as Record<string, object>,
+    assertionMode: mode ?? parent?.own.assertionMode ?? "hard",
+    requires: undefined,
+  };
+}
+
+function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, own: NodeMeta["own"]): NodeDecl<NodeKind, Spec> {
+  const decl = {
+    kind,
+    name,
+    ...(parent !== undefined ? { parent: parent.path } : {}),
+    env: Object.freeze({}),
+    own: Object.freeze({
+      env: Object.freeze([]),
+      fixtures: Object.freeze({}),
+      state: Object.freeze({}),
+      parameterTypes: Object.freeze(own.parameterTypes.map((entry) => entry.name)),
+      tableTypes: Object.freeze(own.tableTypes.map((entry) => entry.name)),
+      docStringTypes: Object.freeze(own.docStringTypes.map((entry) => entry.name)),
+      matchers: Object.freeze(Object.keys(own.matchers)),
+      facets: Object.freeze(Object.keys(own.facets)),
+      packs: Object.freeze([]),
+      assertionMode: own.assertionMode,
+    }),
+  };
+  return Object.freeze(decl) as unknown as NodeDecl<NodeKind, Spec>;
+}
+
+function stepFunction(path: string, keyword: StepKeyword) {
+  return function register(expression: unknown, optionsOrHandler: unknown, maybeHandler?: unknown): void {
+    const hasOptions = typeof optionsOrHandler !== "function";
+    const options = hasOptions ? optionsOrHandler : {};
+    const handler = hasOptions ? maybeHandler : optionsOrHandler;
+    if (typeof expression !== "string" || expression.trim() === "") {
+      throw invalid(`${keyword}(...) on "${path}" needs the step text as its first argument.`);
+    }
+    if (hasOptions && !isRecord(options)) {
+      throw invalid(`${keyword}("${expression}") on "${path}": options go between the text and the handler, as an object.`);
+    }
+    if (typeof handler !== "function") {
+      throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
+    }
+    record({
+      kind: "step",
+      node: path,
+      keyword,
+      expression,
+      options: options as StepOptions,
+      handler: handler as (...args: any[]) => unknown,
+      source: captureCallSite(),
+    });
+  };
+}
+
+function hookFunction(path: string, hook: HookKind) {
+  return function register(optionsOrHandler: unknown, maybeHandler?: unknown): void {
+    const hasOptions = typeof optionsOrHandler !== "function";
+    const options = hasOptions ? optionsOrHandler : {};
+    const handler = hasOptions ? maybeHandler : optionsOrHandler;
+    if (hasOptions && !isRecord(options)) {
+      throw invalid(`${hook}(...) on "${path}": options go before the handler, as an object.`);
+    }
+    if (typeof handler !== "function") {
+      throw invalid(`${hook}(...) on "${path}" needs a handler function as its last argument.`);
+    }
+    record({
+      kind: "hook",
+      node: path,
+      hook,
+      options: options as HookOptions,
+      handler: handler as (...args: any[]) => unknown,
+      source: captureCallSite(),
+    });
+  };
+}
+
+/** E4: the running step's world, for helpers. Reaches the executor in the slice that runs a tree. */
+function currentFunction(path: string) {
+  return function current(): never {
+    throw invalid(`current() on "${path}" was called outside a running step. Call it from a step or a hook.`);
+  };
+}
+
+function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
+  const own = readDeclaration(def, parent);
+  const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;
+  const decl = makeDecl(kind, name, parent, own);
+  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own });
+
+  const node: Record<string | symbol, unknown> = { kind, name, path, decl };
+  for (const keyword of ["Given", "When", "Then"] as const) {
+    node[keyword] = stepFunction(path, keyword);
+  }
+  for (const hook of HOOKS) {
+    node[hook] = hookFunction(path, hook);
+  }
+  node["current"] = currentFunction(path);
+  node["state"] = Object.freeze({});
+  Object.defineProperty(node, META, { value: meta, enumerable: false });
+  if (kind === "root") {
+    node["group"] = (groupName: unknown, groupDef?: unknown) => {
+      checkName("root.group", groupName);
+      return child("group", groupName, meta, groupDef);
+    };
+  } else if (kind === "group") {
+    node["module"] = (moduleName: unknown, moduleDef?: unknown) => {
+      checkName("group.module", moduleName);
+      return child("module", moduleName, meta, moduleDef);
+    };
+  }
+  getRegistry().nodes.set(path, meta);
+  return Object.freeze(node) as unknown as AnyNode;
+}
+
+function child(kind: "group" | "module", name: string, parent: NodeMeta, def: unknown): AnyNode {
+  return createNode(kind, name, parent, def);
+}
+
+/**
+ * The root of the suite: `defineSuite({...})`. Groups hang off it with `root.group(name, def?)`, and a step file
+ * binds to its node by importing `Given`, `When`, `Then` and the hooks from it.
+ *
+ * ```ts
+ * export const root = defineSuite({ parameterTypes: [statusCode] });
+ * export const { Given, When, Then } = root;
+ * ```
+ */
+export const defineSuite = ((def?: unknown): RootNode<any> => createNode("root", "root", undefined, def) as RootNode<any>) as DefineSuite;
+
+export type { NodeFn, GroupNode, ModuleNode };
