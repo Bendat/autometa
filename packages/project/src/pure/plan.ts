@@ -43,7 +43,8 @@ export type PlanLive = {
   readonly nodeOf: ReadonlyMap<StepId, NodeId>;
   /**
    * The environment of one node, when each node has its own (a suite tree: a module's parameter types are
-   * its own and its ancestors', not its group's). Consulted before the group rule above.
+   * its own and its ancestors', not its group's). Consulted before the group rule above, and a definition is
+   * compiled against its own node's environment, whichever feature uses it.
    */
   readonly environmentOf?: ((node: NodeId) => PlanLiveEnvironment | undefined) | undefined;
 };
@@ -305,7 +306,9 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
    * environment that exposes no registry falls back to the definition's own.
    */
   const compileFor = (step: StepDef, featureNode: NodeId): CompiledExpression =>
-    compileWith(step, registryOf(featureNode) ?? registryOf(step.node));
+    // A live table with an environment per node (a suite tree) compiles a definition with its own node's types:
+    // a node's parameter types are not shared with its siblings, even where scoping lets the feature see the step.
+    live?.environmentOf ? compile(step) : compileWith(step, registryOf(featureNode) ?? registryOf(step.node));
 
   const allSteps = Object.values(model.steps);
   /** Registration order: `model.steps` is built in the order the definitions registered. */

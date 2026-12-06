@@ -145,6 +145,42 @@ shop.Given("a {size} basket costing {money}", () => {});
     expect(plan.limits.join("\n")).not.toContain("matched approximately");
   });
 
+  it("compiles a step another node's feature can see with the step's own node's parameter types (global scoping)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG.replace('stepScoping: "scoped"', 'stepScoping: "global"').replace(
+        'groups: { shop: { root: "groups/shop", modules: ["cart"] } }',
+        'groups: { shop: { root: "groups/shop", modules: ["a"] }, kiosk: { root: "groups/kiosk", modules: ["b"] } }'
+      ),
+      "suite.ts": SUITE,
+      "groups/kiosk/node.ts": `import { defineParameterType } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+export const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text });
+export const kiosk = root.group("kiosk", { parameterTypes: [size] });
+kiosk.Given("a {size} basket", () => {});
+`,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+`,
+      "groups/shop/basket.feature": `Feature: Basket
+  Scenario: Another group's step
+    Given a large basket
+`,
+    });
+    const loaded = await load(dir);
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    expect(plan.scenarios.map((scenario) => scenario.steps.map((step) => step.status))).toEqual([["bound"]]);
+  });
+
+  it("keeps two loads that overlap in one process apart", async () => {
+    const one = project({ "autometa.config.ts": CONFIG, "suite.ts": `${SUITE}Given("the first project", () => {});\n` });
+    const two = project({ "autometa.config.ts": CONFIG, "suite.ts": `${SUITE}Given("the second project", () => {});\n` });
+    const [first, second] = await Promise.all([load(one), load(two)]);
+    expect(first.input.steps.map((step) => step.expression.source)).toEqual(["the first project"]);
+    expect(second.input.steps.map((step) => step.expression.source)).toEqual(["the second project"]);
+  });
+
   it("stops a project that registers steps through the builder and through a tree (AM2503)", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG,

@@ -42,6 +42,18 @@ export const resetTreeRegistry = (): void => {
   }
 };
 
+let tail: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `work` when every earlier call has finished. The registry is process-wide, so a load that clears it,
+ * imports files and reads it back must not overlap another one: two loads in one process queue here.
+ */
+export const withTreeRegistry = <T>(work: () => Promise<T>): Promise<T> => {
+  const run = tail.then(work, work);
+  tail = run.catch(() => undefined);
+  return run;
+};
+
 /**
  * True when the loaded files declared a suite tree: some node was created with `defineSuite`, `group` or
  * `module`. This is how a project is told from one built with the builder; a project may use either, not both.

@@ -4,6 +4,7 @@ export {
   isTreeProject,
   readTreeRegistry,
   resetTreeRegistry,
+  withTreeRegistry,
   type TreeDefinitions,
   type TreeHook,
   type TreeLive,

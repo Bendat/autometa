@@ -595,19 +595,19 @@ import { defineConfig } from "@autometa/config";
 export default defineConfig({
   default: {
     roots: {
-      features: ["features", "groups"],
+      features: ["features", "src/groups"],
       steps: ["src/suite.ts", "src/groups/**/*.ts"],
     },
     modules: {
       stepScoping: "scoped",
-      groups: { cafe: { root: "groups/cafe", modules: ["orders"] } },
+      groups: { cafe: { root: "src/groups/cafe", modules: ["orders"] } },
     },
   },
 });
 ```
 
 ```ts title="src/groups/cafe/node.ts"
-import { root } from "../suite";
+import { root } from "../../suite";
 
 export const cafe = root.group("cafe", {});
 export const orders = cafe.module("orders", {});
