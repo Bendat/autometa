@@ -35,7 +35,7 @@ function compile(rootNames: string[], compilerOptions: ts.CompilerOptions) {
 describe("the suite tree's type claims", () => {
   it("compile, and every @ts-expect-error is a real error", () => {
     const { options: compilerOptions, fileNames } = options();
-    expect(fileNames.filter((file) => /t0\d-/.test(file))).toHaveLength(8);
+    expect(fileNames.filter((file) => /t0\d-/.test(file))).toHaveLength(9);
     expect(compile(fileNames, compilerOptions).diagnostics).toEqual([]);
   }, 120_000);
 
@@ -53,6 +53,61 @@ describe("the suite tree's type claims", () => {
     const messages = ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
     expect(messages.some((message) => message.includes("'\"root\"' is not assignable to type '\"group\"'"))).toBe(true);
   }, 120_000);
+});
+
+/** Compiles `source` as a file beside the type tests and returns the text of every diagnostic. */
+function diagnosticsOf(source: string): string[] {
+  const { options: compilerOptions } = options();
+  const probe = join(typeTests, "probe.state.tmp.ts").replace(/\\/g, "/");
+  const host = ts.createCompilerHost(compilerOptions);
+  const read = host.readFile.bind(host);
+  host.readFile = (file) => (file.replace(/\\/g, "/") === probe ? source : read(file));
+  const exists = host.fileExists.bind(host);
+  host.fileExists = (file) => file.replace(/\\/g, "/") === probe || exists(file);
+  const program = ts.createProgram({ rootNames: [probe], options: compilerOptions, host });
+  return ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+}
+
+describe("what the compiler says about state (slice 2)", () => {
+  it("names the reserved word `has`, for a slot and for a response", () => {
+    const messages = diagnosticsOf(
+      [
+        "import { response, slot } from '@autometa/suite-tree';",
+        "import { root } from './suite';",
+        "root.group('a', { state: { has: slot<boolean>() } });",
+        "root.group('b', { state: { has: response<boolean>('Has') } });",
+      ].join("\n")
+    );
+    expect(messages.filter((message) => message.includes('state slot name \\"has\\" is reserved: state.has(...) uses it'))).toHaveLength(2);
+  });
+
+  it("names a slot redeclared with another type, and says what to do", () => {
+    const messages = diagnosticsOf(
+      [
+        "import { slot } from '@autometa/suite-tree';",
+        "import { adminApi } from './groups/admin-api/node';",
+        "adminApi.module('conflict', { state: { targetEnvironment: slot<number>() } });",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain(
+      "state slot targetEnvironment is inherited with another type: use the same type, or pick another name"
+    );
+  });
+
+  it("is silent about the same type again, and about siblings that use a name differently", () => {
+    const messages = diagnosticsOf(
+      [
+        "import { slot } from '@autometa/suite-tree';",
+        "import { root } from './suite';",
+        "import { adminApi } from './groups/admin-api/node';",
+        "adminApi.module('same', { state: { targetEnvironment: slot<string>() } });",
+        "root.group('one', { state: { shared: slot<string>() } });",
+        "root.group('two', { state: { shared: slot<number>() } });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  });
 });
 
 describe("the cost of type-checking a large suite", () => {

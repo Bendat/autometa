@@ -1,7 +1,8 @@
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, notYet } from "./errors";
-import { record, getRegistry, type NodeMeta, type StepKeyword } from "./registry";
+import { invalid, notYet, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
+import { record, getRegistry, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
+import { seesSlot, slotsSeenBy } from "./scenario-state";
 import type {
   AnyNode,
   DefineSuite,
@@ -19,6 +20,7 @@ import type {
   ParameterType,
   TableTypeLike,
   DocStringTypeLike,
+  StateHandle,
 } from "./types";
 
 /**
@@ -120,8 +122,47 @@ function inheritedKey(parent: NodeMeta | undefined, pick: (meta: NodeMeta) => Re
   };
 }
 
-/** Checks a declaration and reads out what slice 1 implements. Slots a later slice builds stop here (AM2501). */
-function readDeclaration(def: unknown, parent: NodeMeta | undefined): NodeMeta["own"] & { readonly requires: undefined } {
+/** The slot an ancestor declared under `name`: the nearest one, with the node that declares it. */
+function inheritedSlot(parent: NodeMeta | undefined, name: string): { readonly slot: StateSlot; readonly node: NodeMeta } | undefined {
+  for (let node = parent; node !== undefined; node = node.parent) {
+    const slot = node.own.state[name];
+    if (slot !== undefined) {
+      return { slot, node };
+    }
+  }
+  return undefined;
+}
+
+const describeSlot = (slot: StateSlot): string => (slot.kind === "response" ? `response("${slot.phrase ?? ""}")` : "slot()");
+
+/**
+ * The `state` slot: each entry is `slot<T>()` or `response<T>(phrase)`. A descendant may declare a name again as the
+ * same kind of slot (the type check compares the types, which are gone at run time); another kind, or a response
+ * with another phrase, is a conflict. `has` is the name of `state.has(...)`.
+ */
+function readState(value: unknown, parent: NodeMeta | undefined, path: string): Readonly<Record<string, StateSlot>> {
+  const declared = recordOf("state", value);
+  const slots: Record<string, StateSlot> = {};
+  for (const [name, entry] of Object.entries(declared)) {
+    if (name === "has") {
+      throw stateNameReserved(path);
+    }
+    if (!isRecord(entry) || (entry["kind"] !== "slot" && entry["kind"] !== "response")) {
+      throw invalid(`state.${name} is not a slot: build it with slot<T>() or response<T>("phrase").`);
+    }
+    const slot: StateSlot =
+      entry["kind"] === "response" ? { kind: "response", phrase: entry["phrase"] as string } : { kind: "slot" };
+    const inherited = inheritedSlot(parent, name);
+    if (inherited !== undefined && (inherited.slot.kind !== slot.kind || inherited.slot.phrase !== slot.phrase)) {
+      throw stateConflict(name, path, inherited.node.path, describeSlot(inherited.slot), describeSlot(slot));
+    }
+    slots[name] = Object.freeze(slot);
+  }
+  return Object.freeze(slots);
+}
+
+/** Checks a declaration and reads out what is implemented. Slots a later slice builds stop here (AM2501). */
+function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly requires: undefined } {
   if (def !== undefined && !isRecord(def)) {
     throw invalid("A node's declaration must be an object.");
   }
@@ -137,9 +178,6 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined): NodeMeta["
   if (declaration["requires"] !== undefined) {
     throw notYet("requires", "The requires slot");
   }
-  if (declaration["state"] !== undefined && Object.keys(recordOf("state", declaration["state"])).length > 0) {
-    throw notYet("state", "The state slot");
-  }
   if (declaration["fixtures"] !== undefined) {
     throw notYet("fixtures", "The fixtures slot");
   }
@@ -147,6 +185,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined): NodeMeta["
     throw notYet("packs", "The use slot");
   }
 
+  const state = readState(declaration["state"], parent, path);
   const parameterTypes = listOf<ParameterType>("parameterTypes", declaration["parameterTypes"], "parameterType");
   const tableTypes = listOf<TableTypeLike>("tableTypes", declaration["tableTypes"], "tableType");
   const docStringTypes = listOf<DocStringTypeLike>("docStringTypes", declaration["docStringTypes"], "docStringType");
@@ -192,6 +231,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined): NodeMeta["
     matchers: Object.freeze({ ...matchers }) as Record<string, MatcherDef>,
     facets: Object.freeze({ ...facets }) as Record<string, object>,
     assertionMode: mode ?? parent?.own.assertionMode ?? "hard",
+    state,
     requires: undefined,
   };
 }
@@ -205,7 +245,11 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
     own: Object.freeze({
       env: Object.freeze([]),
       fixtures: Object.freeze({}),
-      state: Object.freeze({}),
+      state: Object.freeze(
+        Object.fromEntries(
+          Object.entries(own.state).map(([name, slot]) => [name, Object.freeze(slot.kind === "response" ? { kind: slot.kind, phrase: slot.phrase } : { kind: slot.kind })])
+        )
+      ),
       parameterTypes: Object.freeze(own.parameterTypes.map((entry) => entry.name)),
       tableTypes: Object.freeze(own.tableTypes.map((entry) => entry.name)),
       docStringTypes: Object.freeze(own.docStringTypes.map((entry) => entry.name)),
@@ -281,9 +325,44 @@ function currentFunction(path: string) {
   };
 }
 
+/**
+ * `node.state.createJob.get()`, `.set(value)` and `.has()`: the node's slots (and its ancestors') as handles that find
+ * the running scenario themselves (E2, the imported form of D-24). They work in a step or hook of the node or of a
+ * node below it, and nowhere else (AM2510).
+ */
+function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unknown>>> {
+  const chain: NodeMeta[] = [];
+  for (let node: NodeMeta | undefined = meta; node !== undefined; node = node.parent) {
+    chain.unshift(node);
+  }
+  const handles: Record<string, StateHandle<unknown>> = {};
+  for (const [name, slot] of slotsSeenBy(chain)) {
+    const reach = (call: string) => {
+      const label = `${meta.path === "root" ? "root" : meta.name}.state.${name}.${call}()`;
+      const current = getRegistry().currentState?.();
+      if (current === undefined) {
+        throw stateUnavailable(`${label} was called outside a running step or hook. Call it from a step or a hook of "${slot.owner.path}" or a node below it.`);
+      }
+      if (current.state === undefined) {
+        throw stateUnavailable(`${label} was called in a BeforeFeature or AfterFeature hook. State belongs to one scenario: use Before and After.`);
+      }
+      if (!seesSlot(current.node, slot.owner)) {
+        throw stateUnavailable(`${label}: "${name}" is declared on "${slot.owner.path}", and the running step belongs to "${current.node}". Only that node and the nodes below it see the slot.`);
+      }
+      return current.state;
+    };
+    handles[name] = Object.freeze({
+      get: () => reach("get").read(slot),
+      set: (value: unknown) => reach("set").write(slot, value),
+      has: () => reach("has").has(slot),
+    });
+  }
+  return Object.freeze(handles);
+}
+
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
-  const own = readDeclaration(def, parent);
   const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;
+  const own = readDeclaration(def, parent, path);
   const decl = makeDecl(kind, name, parent, own);
   const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own });
 
@@ -295,7 +374,7 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
     node[hook] = hookFunction(meta, hook);
   }
   node["current"] = currentFunction(path);
-  node["state"] = Object.freeze({});
+  node["state"] = stateHandles(meta);
   Object.defineProperty(node, META, { value: meta, enumerable: false });
   if (kind === "root") {
     node["group"] = (groupName: unknown, groupDef?: unknown) => {

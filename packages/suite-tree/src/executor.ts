@@ -10,7 +10,8 @@ import {
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
-import { hookScopeNotYet, invalid } from "./errors";
+import { hookScopeNotYet, invalid, stateUnavailable } from "./errors";
+import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import {
   getRegistry,
   type EnvironmentRequest,
@@ -48,6 +49,10 @@ interface Frame {
 interface Invocation {
   readonly raw: object;
   readonly world: object;
+  /** The path of the node whose world this is. */
+  readonly node: string;
+  /** `feature` for the hooks that run once per feature file: no scenario holds state there. */
+  readonly scope: "scenario" | "feature";
   readonly soft: Failure[];
   readonly attachments: Promise<unknown>[];
   /** Aborts when the step or hook ends. A read of `signal` after that, even a late one, sees this one. */
@@ -116,7 +121,7 @@ const frameOf = (raw: object): Frame => {
   if (!frame) {
     frame = {
       cleanups: [],
-      idle: { raw, world: {}, soft: [], attachments: [], controller: new AbortController(), ended: false },
+      idle: { raw, world: {}, node: "root", scope: "scenario", soft: [], attachments: [], controller: new AbortController(), ended: false },
     };
     frames.set(raw, frame);
   }
@@ -168,7 +173,7 @@ const verdict = async (result: unknown): Promise<boolean> => {
 };
 
 /** The world a step or a hook receives, for one node's chain, over the runner's own world `raw`. */
-const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
+const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | "feature"): object => {
   const nodePath = chain[chain.length - 1]?.path ?? "root";
   let byNode = worlds.get(raw);
   if (!byNode) {
@@ -254,6 +259,13 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
   const define = (name: string, descriptor: PropertyDescriptor): void => {
     Object.defineProperty(world, name, { enumerable: true, configurable: false, ...descriptor });
   };
+  define("state", scope === "scenario" ? { value: stateObject(raw, chain) } : {
+    get: (): never => {
+      throw stateUnavailable(
+        `state was read in a BeforeFeature or AfterFeature hook of "${nodePath}". State belongs to one scenario: use Before and After.`
+      );
+    },
+  });
   define("ensure", { value: ensure });
   define("is", { value: Object.freeze(is) });
   define("log", {
@@ -296,6 +308,38 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
   define("docString", { get: () => runtime.getDocstring() });
   byNode.set(nodePath, world);
   return world;
+};
+
+/**
+ * `world.state`: a property for each slot the node sees, with property syntax (D-24). `state.has(name)` asks whether a
+ * slot was set; it is not a slot's name. Writing a name that is not a slot fails, instead of adding a property.
+ */
+const stateObject = (raw: object, chain: readonly NodeMeta[]): object => {
+  const slots = slotsSeenBy(chain);
+  const scenario = scenarioStateOf(raw);
+  const state: Record<string, unknown> = {};
+  for (const [name, slot] of slots) {
+    Object.defineProperty(state, name, {
+      enumerable: false,
+      configurable: false,
+      get: () => scenario.read(slot),
+      set: (value: unknown) => scenario.write(slot, value),
+    });
+  }
+  Object.defineProperty(state, "has", {
+    enumerable: false,
+    value: (name: string): boolean => {
+      const slot = slots.get(name);
+      if (slot === undefined) {
+        throw invalid(
+          `state.has("${String(name)}"): "${chain[chain.length - 1]?.path ?? "root"}" has no state slot of that name. ` +
+            `Its slots are ${slots.size === 0 ? "none" : [...slots.keys()].join(", ")}.`
+        );
+      }
+      return scenario.has(slot);
+    },
+  });
+  return Object.preventExtensions(state);
 };
 
 /** After a step or a hook: wait for what it started, then report what a soft assertion collected. */
@@ -343,8 +387,13 @@ const runCleanups = async (raw: object): Promise<void> => {
   }
 };
 
-const withStep = async <T>(raw: object, world: object, run: () => Promise<T> | T): Promise<T> => {
-  const invocation: Invocation = { raw, world, soft: [], attachments: [], controller: new AbortController(), ended: false };
+const withStep = async <T>(
+  raw: object,
+  world: object,
+  where: { readonly node: string; readonly scope: "scenario" | "feature" },
+  run: () => Promise<T> | T
+): Promise<T> => {
+  const invocation: Invocation = { raw, world, node: where.node, scope: where.scope, soft: [], attachments: [], controller: new AbortController(), ended: false };
   // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
   // handler that never settles would never reach the `finally`), so the step-end finalizer ends it too: the signal
   // aborts and what the handler collected is dropped, not left for the next hook to settle.
@@ -424,8 +473,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     const handler = (...received: unknown[]): unknown => {
       const raw = received[received.length - 1] as object;
       const parameters = received.slice(0, -1);
-      const world = treeWorld(raw, nodeChain);
-      return withStep(raw, world, () => registration.handler.apply(world, [...parameters, world]));
+      const world = treeWorld(raw, nodeChain, "scenario");
+      return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, () => registration.handler.apply(world, [...parameters, world]));
     };
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
@@ -438,6 +487,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const hooks = request.hooks.map((registration: HookRegistration) => {
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = own ? chainTo(own) : chain;
+    const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (
       h: (context: { world: unknown }) => unknown,
       o?: object
@@ -445,8 +495,10 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     return register(
       ({ world }) => {
         const raw = world as object;
-        const tree = treeWorld(raw, nodeChain);
-        return withStep(raw, tree, () => registration.handler.apply(tree, [tree]));
+        const tree = treeWorld(raw, nodeChain, scope);
+        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, () =>
+          registration.handler.apply(tree, [tree])
+        );
       },
       {
         ...optionsOf(registration.options),
@@ -483,6 +535,13 @@ export const installExecutor = (): void => {
   registry.executor = executor;
   // The world of the step or hook whose async context this is: it works in every hook, not only where the runner opens its own world context.
   registry.currentWorld = () => invocations.getStore()?.world;
+  // The state of the scenario the running step or hook belongs to; a feature-scoped hook has none.
+  registry.currentState = () => {
+    const running = invocations.getStore();
+    return running === undefined
+      ? undefined
+      : { node: running.node, state: running.scope === "scenario" ? scenarioStateOf(running.raw) : undefined };
+  };
 };
 
 installExecutor();

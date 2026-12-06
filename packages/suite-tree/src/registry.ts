@@ -19,7 +19,37 @@ export interface NodeMeta {
     readonly matchers: Readonly<Record<string, MatcherDef>>;
     readonly facets: Readonly<Record<string, object>>;
     readonly assertionMode: "hard" | "soft";
+    /** The state slots this node declares (`slot<T>()`, `response<T>(phrase)`), by name. */
+    readonly state: Readonly<Record<string, StateSlot>>;
   };
+}
+
+/** The run-time half of a `slot<T>()` or `response<T>(phrase)`: all the node holds of it (the type is erased). */
+export interface StateSlot {
+  readonly kind: "slot" | "response";
+  readonly phrase?: string;
+}
+
+/** A slot as the store and its errors name it: its name, what it is, and the node that declares it. */
+export interface SlotRef {
+  readonly name: string;
+  readonly kind: "slot" | "response";
+  readonly phrase: string | undefined;
+  readonly owner: NodeMeta;
+}
+
+/** One scenario's slots. A slot is "set" once written, whatever the value (`undefined` too). */
+export interface ScenarioState {
+  read(slot: SlotRef): unknown;
+  write(slot: SlotRef, value: unknown): void;
+  has(slot: SlotRef): boolean;
+}
+
+/** What the running step or hook can reach: the node it belongs to, and its scenario's state when it has one. */
+export interface CurrentState {
+  readonly node: string;
+  /** `undefined` in a hook that runs once per feature file: no scenario holds state there. */
+  readonly state: ScenarioState | undefined;
 }
 
 export type StepKeyword = "Given" | "When" | "Then";
@@ -61,6 +91,8 @@ export interface SuiteTreeRegistry {
   executor?: TreeExecutor;
   /** The tree world of the step or hook that is running now, or `undefined` outside one. `node.current()` reads it. */
   currentWorld?: () => unknown;
+  /** The state of the step or hook that is running now, or `undefined` outside one. `node.state.x.get()` reads it. */
+  currentState?: () => CurrentState | undefined;
   /** Latest wins: a node file imported twice replaces the node declared at the same path. */
   readonly nodes: Map<string, NodeMeta>;
   /** In registration order, one per call. A host that loads the project again resets the registry first. */
