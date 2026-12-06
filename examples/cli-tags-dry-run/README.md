@@ -19,6 +19,9 @@ configs/
                            recorded by the ledger (integration/http-ledger.test.ts)
   recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
+  group-without-environment/ a scoped project of its own: a billing group with a steps environment and a shipping group
+                           without one, so the shipping feature fails with AM2112 while the others run
+                           (integration/feature-failures.test.ts)
   outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
@@ -97,6 +100,14 @@ List the failed steps of a run with `jq`:
 ```bash
 jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFinished.testStepResult.exception.message' reports/typo.ndjson
 ```
+
+### A feature that fails before its scenarios run (`integration/feature-failures.test.ts`)
+
+`configs/group-without-environment` is a scoped project with two groups. `billing` exports a steps environment; `shipping` exports none, so its feature has nowhere to run and fails with [AM2112](../../documentation/website/docs/reference/error-codes.md#am2112). That feature has no scenario that ran, so no test case; the Messages stream reports it as a failed `BEFORE_TEST_RUN` hook ([why](../../documentation/website/docs/reference/messages.md#a-feature-that-fails-before-its-scenarios-run)).
+
+| Command | Expected result |
+| --- | --- |
+| `cd configs/group-without-environment && pnpm autometa run --standalone --format messages:reports/run.ndjson` | Exit code 1. The console lists the shipping feature as a failed scenario (`Total: 3 | Passed: 2 | Failed: 1`). The file has a `hook` of type `BEFORE_TEST_RUN`, then after `testRunStarted` a `testRunHookStarted`, an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, `uri`, `node`) and a `FAILED` `testRunHookFinished`. Two `testCase`s (the features that ran), none for the shipping feature. `testRunFinished` has `success: false`. |
 
 ### An outline with an excluded Examples block (`integration/outline-blocks.test.ts`)
 

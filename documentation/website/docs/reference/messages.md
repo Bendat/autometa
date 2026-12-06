@@ -165,6 +165,7 @@ The writer is a listener like any other (see [Events](./events.md)), so a failur
 | `attachment` | Beside the test step it was made in | See [Attachments](#attachments). |
 | `testCaseFinished` | After the last test step | `willBeRetried` is `false`. |
 | `testRunHookStarted`, `testRunHookFinished` | As a feature or rule hook runs | Written as they happen. |
+| `hook` (`BEFORE_TEST_RUN`), `testRunHookStarted`, `attachment`, `testRunHookFinished` | Right after `testRunStarted`, for each feature that failed before its scenarios ran | See [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run). |
 | `testRunFinished` | The run ends | `success` is `false` when any scenario failed. |
 
 A scenario is written when it finishes, all at once. A `testCase` has to list every test step before the case starts, and Autometa only learns which hooks ran as it runs them. A reader that follows the file while the run goes on sees each scenario appear as it completes, not step by step.
@@ -200,6 +201,84 @@ A soft-assertion failure fails the step once, at its end. The step's `exception.
 
 A scenario excluded by a tag filter, an `@skip` tag or skip mode is written as a test case whose steps are all `SKIPPED`. Cucumber Messages has no field for why, so the reason is an Autometa scenario-outcome attachment on the test case (see [Autometa media types](#autometa-media-types)). A scenario that skips itself from a step has no such reason.
 
+### A feature that fails before its scenarios run
+
+Some features fail before any scenario of theirs runs. The usual case: under `stepScoping: "scoped"` a group's feature needs a steps environment for that group, and the group exports none ([AM2112](./error-codes.md#am2112)). That feature has no test case, because nothing ran, so there is no scenario to hang a failure on. The console report still shows it (a failed "scenario" named by the feature file) and the exit code is `1`; `run.ndjson` shows it as a **failed `BEFORE_TEST_RUN` hook**, written right after `testRunStarted`:
+
+```text title="reports/run.ndjson (shortened)"
+{"source":{"uri":"groups/shipping/tracking/tracking.feature","data":"Feature: Parcel tracking\n...","mediaType":"text/x.cucumber.gherkin+plain"}}
+{"gherkinDocument":{"uri":"groups/shipping/tracking/tracking.feature","feature":{...}}}
+{"pickle":{"id":"159036d3-...","uri":"groups/shipping/tracking/tracking.feature","name":"A customer follows a parcel",...}}
+{"hook":{"id":"3d28f712-...","name":"Feature could not run: groups/shipping/tracking/tracking.feature","sourceReference":{"uri":"groups/shipping/tracking/tracking.feature"},"type":"BEFORE_TEST_RUN"}}
+{"testRunStarted":{"id":"51535b57-...","timestamp":{...}}}
+{"testRunHookStarted":{"id":"baa88df8-...","testRunStartedId":"51535b57-...","hookId":"3d28f712-...","timestamp":{...}}}
+{"attachment":{"body":"{\"version\":1,\"uri\":\"groups/shipping/tracking/tracking.feature\",\"code\":\"AM2112\",\"node\":\"shipping/tracking\",\"message\":\"AM2112: Autometa could not find a steps environment for this feature (node \\\"shipping/tracking\\\")...\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.feature-failure+json","testRunHookStartedId":"baa88df8-...","timestamp":{...}}}
+{"testRunHookFinished":{"testRunHookStartedId":"baa88df8-...","result":{"duration":{"seconds":0,"nanos":0},"status":"FAILED","message":"NoStepsEnvironmentError: AM2112: Autometa could not find a steps environment for this feature (node \"shipping/tracking\")...","exception":{"type":"NoStepsEnvironmentError","message":"AM2112: Autometa could not find a steps environment for this feature (node \"shipping/tracking\")...","stackTrace":"..."}},"timestamp":{...}}}
+...
+{"testRunFinished":{"success":false,"timestamp":{...},"testRunStartedId":"51535b57-..."}}
+```
+
+That run has three features: two ran and passed (each has its `testCase`), and the one above failed. The failed feature's `source`, `gherkinDocument` and `pickle` are written like any other feature's, so a viewer can show the file, but it has no `testCase`, `testCaseStarted` or `testStepFinished`. `testRunFinished.success` is `false`.
+
+To list the features that failed this way, read the attachment (it carries the code and the node, which the hook's name does not):
+
+```bash
+jq -r 'select(.attachment.mediaType == "application/vnd.autometa.feature-failure+json")
+  | .attachment.body | fromjson | "\(.code) \(.uri) (node \(.node))"' reports/run.ndjson
+# AM2112 groups/shipping/tracking/tracking.feature (node shipping/tracking)
+```
+
+The same in TypeScript, joining the failed hook to its record:
+
+```ts title="scripts/failed-features.ts"
+import { readFileSync } from "node:fs";
+import { FEATURE_FAILURE_MEDIA_TYPE, parseNdjson, type FeatureFailureRecord } from "@autometa/messages";
+
+const envelopes = parseNdjson(readFileSync("reports/run.ndjson", "utf8"));
+const failedHooks = new Set(
+  envelopes.flatMap((e) => (e.testRunHookFinished?.result.status === "FAILED" ? [e.testRunHookFinished.testRunHookStartedId] : []))
+);
+
+for (const { attachment } of envelopes) {
+  if (attachment?.mediaType !== FEATURE_FAILURE_MEDIA_TYPE || !failedHooks.has(attachment.testRunHookStartedId ?? "")) continue;
+  const record = JSON.parse(attachment.body) as FeatureFailureRecord;
+  console.log(`${record.code} ${record.uri} (node ${record.node})`);
+}
+```
+
+```text title="output"
+AM2112 groups/shipping/tracking/tracking.feature (node shipping/tracking)
+```
+
+#### Why a failed hook, and what each Cucumber tool shows
+
+Cucumber Messages offers four places for a failure that has no scenario. Autometa uses the one that the common viewers already show. This was checked against the released packages (`@cucumber/messages` 35.0.0, the current version; `@cucumber/html-formatter` 25.0.0 with `@cucumber/react-components` 24.5.2 and `@cucumber/query` 16.4.0; `@cucumber/pretty-formatter` 4.3.0, which cucumber-js 13 uses for its `pretty`, `progress` and summary output; `@cucumber/junit-xml-formatter` 0.17.0) by feeding each one the stream above:
+
+| Where the failure could go | HTML report | `pretty` and summary (cucumber-js) | JUnit XML | Allure (`allure-cucumberjs` 3.16.0) |
+| --- | --- | --- | --- | --- |
+| A failed `BEFORE_TEST_RUN` hook (`testRunHookStarted` and `testRunHookFinished`) | Shown, under the "Hooks" heading, with the exception and stack trace | Shown, as "Failed hooks" with the exception, and counted: `1 hook (1 failed)` | Shown, as a `<testcase>` with a `<failure>` element | Shown, as a global error named "BeforeAll hook" with the message and trace |
+| `testRunFinished.exception` | Not shown | Shown, as "Failed test run" | Not shown | Not read |
+| A `parseError` envelope for the feature's uri | Not shown | Not shown (cucumber-js logs it, stops, and writes no test run) | Not shown | Not read |
+| An attachment with only a `testRunStartedId` | Not shown (only attachments of a test case or a run hook are collected) | Printed as a loose block, tied to nothing | Not shown | Not read |
+
+Allure's adapter is a cucumber-js formatter, so it sees these messages as cucumber-js emits them rather than by reading a file; the table is from reading its source. A `parseError` is meant for a Gherkin file that did not parse, which is a different failure, and no viewer above renders it. So the failed run hook is the only place all of them show. It is also close to what the schema describes: a `BEFORE_TEST_RUN` hook is something that must succeed before any scenario runs, and a feature that cannot be set up has failed that. JUnit's own counts (`tests`, `failures` on the `<testsuite>`) leave a failed run hook out, though its `<testcase>` and `<failure>` are written.
+
+Autometa adds the `feature-failure` attachment to the hook because the hook cannot say what the failure was about in a machine-readable way: the record names the feature, the node it was placed on and the diagnostic code (`AM2112`), so Autometa's own reports and your scripts need not parse a sentence. The Cucumber pretty formatter prints it with the other attachments. Pass `includeAttachments: false` there to hide it.
+
+#### No test case is invented for it
+
+The failed feature has no `testCase`. A test case needs a pickle that ran. The feature's own pickles did not run, and writing test cases for them with invented results would mean choosing what each step "did". The alternatives, and what they cost:
+
+| Choice | Counts in the stream | Cost |
+| --- | --- | --- |
+| **Failed hook only (what Autometa does)** | Test cases: only the scenarios that ran. The console report counts the failed feature as one failed scenario, so its total is one higher. | The stream never says a scenario ran that did not. The HTML report's headline counts test cases, so it reads "2 / 2 passed" while its "Hooks" section lists the failure. `testRunFinished.success` is `false`. |
+| A test case for each of the feature's pickles, with a failed hook step and `SKIPPED` steps (what Cucumber writes when a `Before` hook fails) | The headline shows the failure. The number of failed scenarios is the feature's scenario count, not the one the console shows. | It claims scenarios ran that did not, and it has to decide which of the feature's pickles a tag filter would have selected. |
+| One synthetic pickle named for the feature | Matches the console: one failed scenario per failed feature. | It invents a scenario that is not in any Gherkin file, and every reader that joins a pickle to its source finds no match. |
+
+A reader that needs the failed features reads the feature-failure records above, not the test case counts.
+
+When it is not written: `--dry-run` runs no scenario and writes no stream (see the table above), and a native runner writes nothing. A failure that stops the run before any feature is registered (a config that throws, a step file that does not load) has no feature to attach to: it is the CLI's error and exit code.
+
 ## Attachments
 
 An attachment is something a step or hook attached with `attach` (see [Events](./events.md#attachment-events)). It becomes an `attachment` message next to the test step it was made in:
@@ -214,11 +293,12 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 
 ## Autometa media types
 
-Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`), and `@autometa/http` exports the schema of the HTTP exchange.
+Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`, and one for each, such as `FEATURE_FAILURE_SCHEMA`), and `@autometa/http` exports the schema of the HTTP exchange.
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
 | `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending | Yes |
+| `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
 | `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](./http-client.md#the-exchange-ledger)) |
@@ -251,6 +331,18 @@ await attach(body, mediaType);
 ```
 
 `status` is `skipped` or `pending`. For `skipped`, `reason` is `tag-filter`, `skip-tag` or `skip-mode`. For `pending` it is the reason given to `Pending(...)`, when there was one.
+
+**Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2112`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
+
+```json
+{
+  "version": 1,
+  "uri": "groups/shipping/tracking/tracking.feature",
+  "code": "AM2112",
+  "node": "shipping/tracking",
+  "message": "AM2112: Autometa could not find a steps environment for this feature (node \"shipping/tracking\")..."
+}
+```
 
 **Activity** (`version` 1): `id`, `kind` (`http`, `db`, `queue`, `browser`, `custom`), `name`, `startedAt` (milliseconds since the epoch), `durationMs`, `status` (`passed` or `failed`), and optionally `parentId`, `attempts`, `summary` (a small object) and `error` (`type` and `message`).
 

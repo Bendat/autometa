@@ -1109,7 +1109,7 @@ Feature: Broken
 
 **Meaning.** A feature's node has no steps environment. Under `stepScoping: "scoped"` the node decides which environment a feature runs in, so a group's feature needs an environment registered for that group; it does not borrow the root's. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run.
 
-**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message.
+**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message. Under `autometa run --standalone --format messages` the feature is also written to `run.ndjson`, as a failed `BEFORE_TEST_RUN` hook with an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, the feature's `uri` and its `node`), so a Cucumber Messages reader sees it ([where it appears](./messages.md#a-feature-that-fails-before-its-scenarios-run)). It has no test case.
 
 **Message.**
 
