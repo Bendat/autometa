@@ -551,7 +551,7 @@ const load = async (
       // its configuration): AM1109, or AM1110 when the loader, and not the project, is the cause.
       if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
-        const limit = loaderLimit(failure);
+        const limit = loaderLimit(failure, root);
         findings.push({
           code: limit !== undefined ? AM1110 : AM1109,
           severity: limit !== undefined ? "warning" : "error",
@@ -666,12 +666,15 @@ const isRelativeSpecifier = (name: string): boolean =>
  * would reject a project that works. A relative import that does not exist is a typo, not a limit, and
  * stays an error, as does anything that is not about resolving or loading a module.
  */
-const loaderLimit = (error: unknown): string | undefined => {
+const loaderLimit = (error: unknown, root?: string): string | undefined => {
   if (!(error instanceof Error)) {
     return undefined;
   }
   const code = (error as { code?: unknown }).code;
   const message = error.message;
+  if (error.name === "TypeError" && root !== undefined && readsHoistedImport(message, error.stack ?? "", root)) {
+    return `${message} The file is part of an import cycle, and Autometa's loader runs every import of a file before the file's own code, where the runner (ts-jest) runs them in the order written, so the binding was not set yet. Autometa could not check this file; the runner loads it.`;
+  }
   if (error.name === "ReferenceError") {
     const global = message.split(" ")[0] ?? "";
     return message === `${global} is not defined` && RUNNER_GLOBALS.has(global)
@@ -693,6 +696,74 @@ const loaderLimit = (error: unknown): string | undefined => {
     return `${message.split("\n")[0]} The runner's loader may handle this where Autometa's does not, so it could not check this file; the runner loads it.`;
   }
   return undefined;
+};
+
+/**
+ * True when a TypeError is most likely the loader's import hoisting and not the project's mistake: the
+ * message is the form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a
+ * function`, and another project file (under `root`, not in `node_modules`) is still loading further
+ * down the stack, that is, the call went round an import cycle. jiti runs a file's imports before its own
+ * code and ts-jest runs them where they are written, so a binding the runner has set is `undefined` here.
+ *
+ * The rule is deliberately simple. It also accepts a missing export reached through a cycle (the runner
+ * then fails on it itself), and it does not follow re-exports or check the order of the imports.
+ */
+const readsHoistedImport = (message: string, stack: string, root: string): boolean => {
+  const suffix = ") is not a function";
+  const text = message.trim();
+  if (!text.startsWith("(0") || !text.endsWith(suffix)) {
+    return false;
+  }
+  // `(0 , _mod.name)` or `(0, _mod.name)`: after the `0` and the comma, one dotted name and nothing else.
+  const callee = text.slice(2, text.length - suffix.length).split(",").join(" ").trim();
+  if (!callee.includes(".") || callee.includes(" ") || callee.includes("(")) {
+    return false;
+  }
+  const frames = stack.split("\n").filter((line) => line.trimStart().startsWith("at "));
+  if (frames.length < 2) {
+    return false;
+  }
+  const failing = framePath(frames[0] as string);
+  // Stack paths are real paths (`framePath`), so the root must be too, or a symlinked project never matches.
+  const base = realRoot(root).split("\\").join("/");
+  return frames.slice(1).some((frame, index) => {
+    // The module's own code is an unnamed frame that jiti's `evalModule` called; a function has a name and ends in `)`.
+    if (frame.trim().endsWith(")") || !(frames[index + 2] ?? "").trim().startsWith("at evalModule")) {
+      return false;
+    }
+    const path = framePath(frame).split("\\").join("/");
+    return path !== failing.split("\\").join("/") && path.startsWith(`${base}/`) && !path.includes("/node_modules/");
+  });
+};
+
+/** `root` resolved through symlinks (a project opened through a linked folder, or macOS's `/tmp`). */
+const realRoot = (root: string): string => {
+  try {
+    return fs.realpathSync(resolve(root));
+  } catch {
+    return resolve(root);
+  }
+};
+
+/** The file a stack frame points at, with its `:line:column` removed, as a real path. */
+const framePath = (frame: string): string => {
+  let text = frame.trim().slice("at ".length);
+  // `fn (/path:1:2)`: the wrapper opens at the first " (", so a folder such as `project (copy)` stays in the path.
+  const open = text.indexOf(" (");
+  if (open !== -1 && text.endsWith(")")) {
+    text = text.slice(open + 2, -1);
+  }
+  for (let cut = 0; cut < 2; cut++) {
+    const colon = text.lastIndexOf(":");
+    if (colon > 1) {
+      text = text.slice(0, colon);
+    }
+  }
+  try {
+    return fs.realpathSync(text);
+  } catch {
+    return text;
+  }
 };
 
 /** The async resource types that keep the event loop alive, with the name `getActiveResourcesInfo` gives them. */
