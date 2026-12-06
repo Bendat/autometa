@@ -69,9 +69,8 @@ links the `autometa` bin only when the CLI was already built at install time; in
 
 ## Notes
 
-- The imports are from `@autometa/suite-tree`. `@autometa/core` re-exports the same functions, but its ES module build
-  does not load in a plain Node ES module process, which Playwright's loader is, so a project that runs under
-  Playwright imports from `@autometa/suite-tree`.
+- The imports are from `@autometa/core`, the same on all four runners. Its ES module build loads in a plain Node ES
+  module process, which is what Playwright's loader is.
 - The host packages each need what the feature files import at run time: the executor of the host
   (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`), `@autometa/runner`,
   `@autometa/executor`, `@autometa/gherkin` and `@autometa/scopes`.
@@ -79,3 +78,6 @@ links the `autometa` bin only when the CLI was already built at install time; in
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
 - State, fixtures, `defineEnv` and step packs are not part of this slice. State lives in the module `journal.ts`.
   `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` stop the run with AM2505 until they are built.
+- `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
+  Playwright applies `paths`, so without the override it would load every package from `src` instead of the built
+  packages a project installs.

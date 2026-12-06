@@ -5,7 +5,8 @@
     "types": ["node"],
     "moduleResolution": "Bundler",
     "module": "ESNext",
-    "noEmit": true
+    "noEmit": true,
+    "paths": {}
   },
   "include": ["src/**/*.ts", "autometa.config.ts", "vitest.config.ts", "playwright.config.ts"],
   "exclude": ["dist", "node_modules", "src/features.spec.ts"]

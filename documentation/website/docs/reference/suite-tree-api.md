@@ -6,7 +6,7 @@ sidebar_position: 13
 
 The functions of `@autometa/suite-tree` that work today, what a step and a hook receive, and what stops with an error. For a walk-through, see [Write a project as a suite tree](../getting-started/suite-tree.md).
 
-The package is imported as `@autometa/suite-tree`. `@autometa/core` re-exports `defineSuite`, `defineMatcher`, `defineParameterType` and the types, but its ES module build does not load in a plain Node ES module process (which is what Playwright's loader is), so a project that runs under Playwright imports from `@autometa/suite-tree`.
+A project imports `defineSuite`, `defineMatcher`, `defineParameterType` and the types from `@autometa/core`, on every runner, Playwright included. `@autometa/suite-tree` is the package that implements them and exports the same names; import from it directly only when a project depends on no other part of Autometa.
 
 ## Status of the slices
 
@@ -21,7 +21,7 @@ The package is imported as `@autometa/suite-tree`. `@autometa/core` re-exports `
 ## Nodes
 
 ```ts
-import { defineSuite } from "@autometa/suite-tree";
+import { defineSuite } from "@autometa/core";
 
 const root = defineSuite({ parameterTypes: [drink], assertions: { matchers: { toBeOnTheMenu } } });
 const api = root.group("api", {});

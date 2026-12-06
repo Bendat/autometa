@@ -1,4 +1,4 @@
-import { defineMatcher, defineParameterType, defineSuite } from "@autometa/suite-tree";
+import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
 import { journal } from "./journal";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
