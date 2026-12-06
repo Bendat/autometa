@@ -698,35 +698,29 @@ const loaderLimit = (error: unknown, file?: string): string | undefined => {
   return undefined;
 };
 
-/** A name reduced to its letters and digits, lower-cased: `step-definitions` and `_stepDefinitions` agree. */
-const nameKey = (name: string): string => {
-  let key = "";
-  for (const character of name.toLowerCase()) {
-    if ((character >= "a" && character <= "z") || (character >= "0" && character <= "9")) {
-      key += character;
+/** True when `name` appears in `source` as a whole identifier (not as part of a longer one). */
+const mentionsIdentifier = (source: string, name: string): boolean => {
+  const isWord = (character: string | undefined): boolean =>
+    character !== undefined && ((character >= "a" && character <= "z") || (character >= "A" && character <= "Z") || (character >= "0" && character <= "9") || character === "_" || character === "$");
+  let at = source.indexOf(name);
+  while (at !== -1) {
+    if (!isWord(source[at - 1]) && !isWord(source[at + name.length])) {
+      return true;
     }
+    at = source.indexOf(name, at + 1);
   }
-  return key;
-};
-
-/** The file name, without its extension, of a stack frame such as `at fn (/p/steps/common.ts:3:36)`. */
-const frameModuleName = (frame: string): string => {
-  const posixFrame = frame.split("\\").join("/");
-  const name = posixFrame.slice(posixFrame.lastIndexOf("/") + 1);
-  const colon = name.indexOf(":");
-  const base = colon === -1 ? name : name.slice(0, colon);
-  const dot = base.indexOf(".");
-  return dot === -1 ? base : base.slice(0, dot);
+  return false;
 };
 
 /**
  * True when a TypeError is the loader's hoisting and not the project's mistake: the message is the
  * form jiti's transform gives a call through a named import, `(0 , _mod.name) is not a function`, and
- * the module `_mod` names is still loading, that is, its top-level code (not a function it exported) is on
- * the stack under the file that calls it.
- * That is a cycle: the module imports that file, which imports it back and calls the binding before
- * the first has set it. A module that finished loading is not on the stack, so a missing export
- * called through an acyclic chain stays an error, even when the entry file is on the stack.
+ * the call goes round an import cycle. That is shown by the stack and the files, not by names alone:
+ * a file that the calling file imports by a relative path has its top-level code on the stack under the
+ * caller (an unnamed frame that jiti's `evalModule` called; a function it exported has a name), and its
+ * source declares `name`, which it had not yet set when the caller ran. A module that finished loading is
+ * not on the stack, a module on the stack that never mentions `name` is not the one the call went to, and
+ * a call of a missing export in an acyclic chain has neither, so it stays an error.
  */
 const readsHoistedImport = (message: string, stack: string, file: string): boolean => {
   const prefix = "(0 , ";
@@ -739,31 +733,28 @@ const readsHoistedImport = (message: string, stack: string, file: string): boole
   if (dot < 1) {
     return false;
   }
-  const bound = nameKey(callee.slice(0, dot));
+  const name = callee.slice(dot + 1);
   const frames = stack.split("\n").filter((line) => line.trimStart().startsWith("at "));
   const normalised = file.split("\\").join("/");
   const inFile = (line: string): boolean => line.split("\\").join("/").includes(normalised);
   if (frames.length < 2 || inFile(frames[0] as string)) {
     return false;
   }
-  // The module's own code is a frame with no function name that jiti's `evalModule` called; a function it
-  // exported and something later called has a name, or a caller that is not `evalModule`.
-  const loading = frames
-    .filter(
-      (frame, index) =>
-        index > 0 &&
-        !frame.includes("(") &&
-        (frames[index + 1] ?? "").trim().startsWith("at evalModule") &&
-        nameKey(frameModuleName(frame)) === bound
-    )
-    .map(framePath);
-  if (loading.length === 0) {
-    return false;
-  }
-  // The name is only a basename: `a/definitions.ts` and `b/definitions.ts` both give `_definitions`. Resolve what
-  // the calling file imports and require one of those files to be the module that is mid-load.
-  const imported = new Set(relativeImports(framePath(frames[0] as string)));
-  return loading.some((path) => imported.has(path));
+  const loading = new Set(
+    frames
+      .filter((frame, index) => index > 0 && !frame.includes("(") && (frames[index + 1] ?? "").trim().startsWith("at evalModule"))
+      .map(framePath)
+  );
+  return relativeImports(framePath(frames[0] as string)).some((path) => {
+    if (!loading.has(path)) {
+      return false;
+    }
+    try {
+      return mentionsIdentifier(fs.readFileSync(path, "utf8"), name);
+    } catch {
+      return false;
+    }
+  });
 };
 
 /** The file a stack frame points at, with its `:line:column` removed, as a real path. */
