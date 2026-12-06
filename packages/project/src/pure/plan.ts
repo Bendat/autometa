@@ -41,6 +41,11 @@ export type PlanLive = {
   readonly idOf: ReadonlyMap<unknown, StepId>;
   /** The node each step id belongs to, from its file. */
   readonly nodeOf: ReadonlyMap<StepId, NodeId>;
+  /**
+   * The environment of one node, when each node has its own (a suite tree: a module's parameter types are
+   * its own and its ancestors', not its group's). Consulted before the group rule above.
+   */
+  readonly environmentOf?: ((node: NodeId) => PlanLiveEnvironment | undefined) | undefined;
 };
 
 export type PlanOptions = {
@@ -214,6 +219,10 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
 
   // The environment whose parameter types a definition on `node` was registered with.
   const environmentFor = (node: NodeId): PlanLiveEnvironment | undefined => {
+    const own = live?.environmentOf?.(node);
+    if (own !== undefined) {
+      return own;
+    }
     if (!live || live.allEnvironments.length === 0) {
       return undefined;
     }
