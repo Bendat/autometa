@@ -556,7 +556,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     );
   }
 
-  const { environments: stepsEnvironments, ids: definitionIds } = await registerFeatures({
+  const { environments: stepsEnvironments, ids: definitionIds, failures: featureFailures } = await registerFeatures({
     cwd,
     projectRoot,
     cacheDir,
@@ -587,6 +587,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
           projectRoot,
           features: featureFiles.map((file) => toRelative(projectRoot, file)),
           catalogue: buildCatalogue(stepsEnvironments, (file) => toRelative(projectRoot, file), definitionIds),
+          ...(featureFailures && featureFailures.length > 0 ? { featureFailures } : {}),
         })
       : undefined;
 

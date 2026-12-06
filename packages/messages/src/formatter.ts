@@ -4,6 +4,7 @@ import type { Meta } from "@cucumber/messages";
 import {
   MessagesMapper,
   type DefinitionCatalogue,
+  type FeatureFailure,
   type MapperOptions,
 } from "./mapper.js";
 import type { EnvelopeSink } from "./ndjson.js";
@@ -20,6 +21,11 @@ export interface MessagesFormatterOptions extends MapperOptions {
   /** Feature files (uris) to load before the run starts. */
   readonly features?: readonly string[];
   readonly catalogue?: DefinitionCatalogue;
+  /**
+   * Features that failed before their scenarios ran (no steps environment, a feature that cannot be
+   * placed). Each is written as a failed test-run hook, so the stream shows it.
+   */
+  readonly featureFailures?: readonly FeatureFailure[];
   /** Milliseconds since the epoch. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
@@ -46,6 +52,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
       meta: options.meta,
       ...(options.features ? { features: options.features } : {}),
       ...(options.catalogue ? { catalogue: options.catalogue } : {}),
+      ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
     })
   );
   const stop = registerTestListener(

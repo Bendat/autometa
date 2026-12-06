@@ -54,8 +54,8 @@ One table for every command. It documents the intent. The last column says what 
 | Exit code | Meaning | Returned today? |
 | --- | --- | --- |
 | `0` | Success | Yes |
-| `1` | Test failures | Yes, for failed scenarios in the standalone runtime, and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004), [AM2108](#am2108)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -1033,11 +1033,11 @@ AM2107 warning: Given "a tied step" is defined 2 times on the root: steps/a.step
 
 ### `AM2108` {#am2108}
 
-**Status:** emitted. **Severity:** error, or warning. **Exit code:** 2 for an error, 0 for a warning.
+**Status:** emitted. **Severity:** error, or warning. **Exit code:** `1` under `autometa run` (the feature fails and the run goes on; `4` under `--strict`, which stops before anything runs), `2` for `autometa steps` and `autometa verify`, which run nothing. `0` for a warning.
 
-**Meaning.** A feature cannot be placed on the node (group or module) its directory or `@scope` tag names. An error when a directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or when a `@scope` tag names an undeclared group. A warning when a `@scope` tag names an undeclared module whose group or an ancestor module is declared; the feature runs on that ancestor.
+**Meaning.** A feature cannot be placed on the node (group or module) its directory or `@scope` tag names. An error when a directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or when a `@scope` tag names an undeclared group. A warning when a `@scope` tag names an undeclared module whose group or an ancestor module is declared; the feature runs on that ancestor. An error fails that one feature, whichever runner runs it: the standalone runtime, Vitest, Jest and Playwright alike, and the other features run (D-63, as for [AM2112](#am2112)). The [preflight](./cli.md#the-preflight) of `autometa run` prints it and does not stop the run.
 
-**Emitted by.** `@autometa/project` (`packages/project/src/pure/nodes.ts:342` for directories, `packages/project/src/pure/resolve.ts:109`, `:123` and `:137` for `@scope` tags). The CLI stops on an error before running anything.
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/nodes.ts:342` for directories, `packages/project/src/pure/resolve.ts:109`, `:123` and `:137` for `@scope` tags), and thrown as a `ProjectError` by `featureEntry` in `@autometa/project/runtime` for the feature that cannot be placed. Under `autometa run --standalone --format messages` the feature is also written to `run.ndjson` as a failed `BEFORE_TEST_RUN` hook with an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2108`, the feature's `uri` and the `node` it wanted) ([where it appears](./messages.md#a-feature-that-fails-before-its-scenarios-run)).
 
 **Message.**
 
@@ -1049,6 +1049,29 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 
 ```text
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
+```
+
+What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/group-without-environment`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the two other features there pass, and the stack traces are left out):
+
+```text
+Preflight: 1 error.
+
+Errors (1)
+  AM2108: Feature "features/refunds.feature" is placed on "returns" by its @scope tag, but group "returns" is not declared in config.modules.groups. The run fails this feature; the plan reads it as a root feature.
+
+The run continues, and a feature that cannot be placed fails while the other features run, as under any runner. `--strict` stops the run instead.
+Feature: Opening hours
+  ✓ Scenario: The shop shows today's opening hours (2 ms)
+  ✗ Scenario: features/refunds.feature (0.00 ms)
+    ProjectError: AM2108 error: Feature "features/refunds.feature" is placed on "returns" by its @scope tag, but group "returns" is not declared in config.modules.groups.
+  ✓ Scenario: An invoice is due in 30 days (0.53 ms)
+Environment: default | Total: 3 | Passed: 2 | Failed: 1 | Duration: 4 ms
+```
+
+The exit code is `1`. Before this release the run stopped before any scenario with exit code `2` and ran nothing. `--strict` prints the same report and stops with exit code `4`:
+
+```text
+--strict: the run did not start (exit code 4).
 ```
 
 **Fix.** Declare the group or module in `modules.groups`, or move the feature. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed).
@@ -1123,7 +1146,7 @@ Feature: Broken
 
 **Meaning.** A feature's node has no steps environment. Under `stepScoping: "scoped"` the node decides which environment a feature runs in, so a group's feature needs an environment registered for that group; it does not borrow the root's. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run.
 
-**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message.
+**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message. Under `autometa run --standalone --format messages` the feature is also written to `run.ndjson`, as a failed `BEFORE_TEST_RUN` hook with an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, the feature's `uri` and its `node`), so a Cucumber Messages reader sees it ([where it appears](./messages.md#a-feature-that-fails-before-its-scenarios-run)). It has no test case.
 
 **Message.**
 

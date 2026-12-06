@@ -49,20 +49,11 @@ const workDir = join(packageDir, ".conformance", "standalone");
 const MODES = ["legacy", "no-manifest", "static-manifest"] as const;
 type Mode = (typeof MODES)[number];
 
-/**
- * Projects where the standalone runtime and the kit's expectation differ, in every mode, and why. The
- * runtime checks every feature's placement before it runs any scenario, so a feature that cannot be
- * placed stops the whole run (exit code 2) where the adapters fail that one feature and run the rest.
- */
-const STANDALONE_KNOWN: Readonly<Record<string, string>> = {
-  "scope/hoisted-directory":
-    "AM2108 stops the whole run with exit code 2 before any scenario runs; the adapters fail only the unplaceable feature",
-};
-
 /** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
   "hooks/order": "the earlier runtime runs hooks in the order the files registered them, and unwinds nothing",
   "scope/single-environment": "the earlier runtime stops the whole run when a group's feature finds no steps environment",
+  "scope/hoisted-directory": "the earlier runtime stops the whole run (exit code 2) when a feature cannot be placed (AM2108)",
 };
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -98,6 +89,9 @@ interface Message {
   readonly testCase?: { readonly id: string; readonly pickleId: string };
   readonly testCaseStarted?: { readonly id: string; readonly testCaseId: string };
   readonly testStepFinished?: { readonly testCaseStartedId: string; readonly testStepResult: { readonly status: string } };
+  readonly testRunHookStarted?: { readonly id: string };
+  readonly attachment?: { readonly mediaType: string; readonly body: string; readonly testRunHookStartedId?: string };
+  readonly testRunHookFinished?: { readonly testRunHookStartedId: string; readonly result: { readonly status: string } };
 }
 
 /** One scenario per test case: passed when every step passed. */
@@ -120,27 +114,38 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
       failed.add(message.testStepFinished.testCaseStartedId);
     }
   }
-  return started.map((id) => {
+  const scenarios: HostRun["scenarios"][number][] = started.map((id) => {
     const pickle = pickles.get(pickleOfCase.get(caseOfStart.get(id) as string) as string);
     return { file: pickle?.uri ?? "?", title: pickle?.name ?? "?", status: failed.has(id) ? "failed" : "passed" } as const;
   });
+  return [...scenarios, ...failedFeaturesFrom(ndjson)];
 };
 
 /**
- * A feature that fails before it has scenarios (no steps environment for its node) has no pickle, so
- * the Messages output cannot name it. The console report does: a failed "scenario" titled by the
+ * A feature that fails before it has scenarios (no steps environment for its node, a feature that cannot
+ * be placed) has no pickle. The Messages stream reports it as a failed test-run hook with an Autometa
+ * `feature-failure` attachment (issue 617), and the host reports it as a failed "scenario" titled by the
  * feature's uri, as the adapters report the file.
  */
-const failedFeaturesFrom = (output: string): HostRun["scenarios"][number][] =>
-  stripVTControlCharacters(output)
+const failedFeaturesFrom = (ndjson: string): HostRun["scenarios"][number][] => {
+  const messages = ndjson
     .split("\n")
-    .flatMap((line) => {
-      const marker = "✗ Scenario: ";
-      const at = line.indexOf(marker);
-      if (at < 0) return [];
-      const title = line.slice(at + marker.length).replace(/ \([\d.]+ ms\)$/u, "");
-      return title.endsWith(".feature") ? [{ file: title, title, status: "failed" as const }] : [];
-    });
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line) as Message);
+  const failedHooks = new Set(
+    messages.flatMap((message) =>
+      message.testRunHookFinished?.result.status === "FAILED" ? [message.testRunHookFinished.testRunHookStartedId] : []
+    )
+  );
+  return messages.flatMap((message) => {
+    const attachment = message.attachment;
+    if (attachment?.mediaType !== "application/vnd.autometa.feature-failure+json" || !failedHooks.has(attachment.testRunHookStartedId ?? "")) {
+      return [];
+    }
+    const { uri } = JSON.parse(attachment.body) as { uri: string };
+    return [{ file: uri, title: uri, status: "failed" as const }];
+  });
+};
 
 interface Drive {
   /** Write the manifest this way and name it with AUTOMETA_MANIFEST. */
@@ -193,10 +198,7 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
   drive.afterManifest?.(dir);
 
   const outcome = await execute(["run", "--standalone", "-f", `messages:${messagesFile}`, ...(drive.args ?? [])], dir, env);
-  const scenarios = [
-    ...(existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : []),
-    ...failedFeaturesFrom(outcome.output),
-  ];
+  const scenarios = existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : [];
   const trace = readFileSync(traceFile, "utf8").split("\n").filter(Boolean);
   return { scenarios, trace, output: outcome.output, exitCode: outcome.code };
 };
@@ -210,7 +212,7 @@ const passed = (scenarios: HostRun["scenarios"]): string[] =>
   scenarios.filter((scenario) => scenario.status === "passed").map((scenario) => `${scenario.file}::${scenario.title}`).sort();
 
 const withKnown = (project: ConformanceProject, mode?: Mode): ConformanceProject => {
-  const reason = STANDALONE_KNOWN[project.name] ?? (mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined);
+  const reason = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
   return reason ? { ...project, known: { ...project.known, standalone: reason } } : project;
 };
 

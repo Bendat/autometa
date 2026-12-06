@@ -299,16 +299,29 @@ describe("runPreflight", () => {
     expect(printed).toBe("");
   });
 
-  it("stops with exit code 2 for a feature on a group the config does not declare (AM2108)", async () => {
+  it("prints a feature on a group the config does not declare (AM2108) and lets the run go on (D-63)", async () => {
     const dir = project({
       "autometa.config.ts": config(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
       "steps/orders.steps.ts": BASKET,
       "features/orders.feature": `@scope(ghost)\n${FEATURE("Given a basket")}`,
     });
-    const { error } = await run(dir);
-    expect(error?.exitCode).toBe(2);
+    const { result, printed, error } = await run(dir);
+    expect(error).toBeUndefined();
+    expect(result?.status).toBe("findings");
+    expect(printed).toContain("Preflight: 1 error.");
+    expect(printed).toContain("AM2108");
+    expect(printed).toContain("The run continues, and a feature that cannot be placed fails");
+  });
+
+  it("stops under --strict, with exit code 4, for a feature on a group the config does not declare (AM2108)", async () => {
+    const dir = project({
+      "autometa.config.ts": config(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": `@scope(ghost)\n${FEATURE("Given a basket")}`,
+    });
+    const { error } = await run(dir, { strict: true });
+    expect(error?.exitCode).toBe(4);
     expect(error?.code).toBe("AM2108");
-    expect(error?.message).toContain("The run did not start (exit code 2).");
   });
 
   it("gives a load error's exit code 3 priority over a selection error's 2", async () => {

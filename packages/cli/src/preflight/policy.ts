@@ -5,6 +5,7 @@ import {
   AM2102,
   AM2103,
   AM2104,
+  AM2108,
   exitCodeOfDiagnostics,
   type ProjectDiagnostic,
 } from "@autometa/project";
@@ -36,13 +37,27 @@ export const preflightEnabled = (flag: boolean | undefined, env: NodeJS.ProcessE
 export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP_CODES.has(diagnostic.code);
 
 /**
+ * A feature that cannot be placed (AM2108) is an error about that one feature. The run goes on and that
+ * feature fails, as it does under Vitest, Jest and Playwright when they run without the CLI (D-63); the
+ * preflight still prints it, and `--strict` still stops on it.
+ */
+export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean => diagnostic.code === AM2108 && diagnostic.severity === "error";
+
+/**
  * The findings that stop the run whatever else is true: errors that are not step diagnostics. A
  * config, selection or load error cannot be run past (a load error means a file's steps are unknown),
  * so they stop before any service starts. AM1004 is left out because `autometa run` has already
- * printed or thrown it before the preflight starts.
+ * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) is left
+ * out too: it fails that feature, not the run.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
-  diagnostics.filter((diagnostic) => diagnostic.severity === "error" && diagnostic.code !== AM1004 && !isStepDiagnostic(diagnostic));
+  diagnostics.filter(
+    (diagnostic) =>
+      diagnostic.severity === "error" &&
+      diagnostic.code !== AM1004 &&
+      !isStepDiagnostic(diagnostic) &&
+      !isFeatureFailure(diagnostic)
+  );
 
 export type PreflightDecision =
   | { readonly stop: false }
@@ -58,7 +73,8 @@ export type PreflightDecision =
 
 /**
  * What the preflight does with a set of diagnostics. Errors that are not step diagnostics stop the
- * run (exit 3 for a load error, else 2). Step diagnostics and warnings print and the run continues,
+ * run (exit 3 for a load error, else 2), except a feature that cannot be placed (AM2108), which prints
+ * and fails that feature. Step diagnostics and warnings print and the run continues,
  * unless `--strict`, which stops on any warning or error that is left (exit 4), except AM1110 (a file
  * the preflight's loader could not import, that the runner may). Information never fails.
  */
