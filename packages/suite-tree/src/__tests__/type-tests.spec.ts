@@ -41,13 +41,14 @@ describe("the suite tree's type claims", () => {
 
   it("fail on a wrong type: the checks would notice a regression", () => {
     const { options: compilerOptions } = options();
-    const probe = join(typeTests, "probe.tmp.ts");
+    // The compiler host names files with forward slashes on every platform.
+    const probe = join(typeTests, "probe.tmp.ts").replace(/\\/g, "/");
     const host = ts.createCompilerHost(compilerOptions);
     const read = host.readFile.bind(host);
     host.readFile = (file) =>
-      file === probe ? "import { root } from './suite';\nexport const wrong: 'group' = root.kind;\n" : read(file);
+      file.replace(/\\/g, "/") === probe ? "import { root } from './suite';\nexport const wrong: 'group' = root.kind;\n" : read(file);
     const original = host.fileExists.bind(host);
-    host.fileExists = (file) => file === probe || original(file);
+    host.fileExists = (file) => file.replace(/\\/g, "/") === probe || original(file);
     const program = ts.createProgram({ rootNames: [probe], options: compilerOptions, host });
     const messages = ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
     expect(messages.some((message) => message.includes("'\"root\"' is not assignable to type '\"group\"'"))).toBe(true);
