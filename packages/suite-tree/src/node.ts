@@ -184,12 +184,13 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined): NodeMeta["
     throw invalid(`assertions.mode must be "hard" or "soft", not ${JSON.stringify(mode)}.`);
   }
 
+  // Copies: the caller may go on using the arrays and records it passed in, and the node must not see that.
   return {
-    parameterTypes,
-    tableTypes,
-    docStringTypes,
-    matchers: matchers as Record<string, MatcherDef>,
-    facets: facets as Record<string, object>,
+    parameterTypes: Object.freeze([...parameterTypes]),
+    tableTypes: Object.freeze([...tableTypes]),
+    docStringTypes: Object.freeze([...docStringTypes]),
+    matchers: Object.freeze({ ...matchers }) as Record<string, MatcherDef>,
+    facets: Object.freeze({ ...facets }) as Record<string, object>,
     assertionMode: mode ?? parent?.own.assertionMode ?? "hard",
     requires: undefined,
   };

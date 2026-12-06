@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import type { MatcherDef, ParameterType } from "../types";
 import {
   isTreeParameterTypeDefinition,
   SuiteTreeError,
@@ -168,6 +169,20 @@ describe("parameter types, table types, doc-string types and matchers", () => {
       env: [],
       packs: [],
     });
+  });
+
+  it("keeps its own copy of the lists and records it was given", () => {
+    const later = defineParameterType({ name: "later", regexp: /x/, transformer: (s) => s });
+    const types: ParameterType[] = [statusCode];
+    const matchers: Record<string, MatcherDef> = { toBeEven };
+    const root = defineSuite({ parameterTypes: types, assertions: { matchers } } as never);
+    types.push(later);
+    matchers["toBeOdd"] = toBeEven;
+    expect(readNode(root)?.own.parameterTypes).toEqual([statusCode]);
+    expect(Object.isFrozen(readNode(root)?.own.parameterTypes)).toBe(true);
+    expect(Object.keys(readNode(root)?.own.matchers ?? {})).toEqual(["toBeEven"]);
+    expect(() => root.group("a", { parameterTypes: [later] } as never)).not.toThrow();
+    expect(() => root.group("b", { assertions: { matchers: { toBeOdd: toBeEven } } } as never)).not.toThrow();
   });
 
   it("a child inherits the assertion mode and may set its own", () => {

@@ -292,9 +292,9 @@ export interface ScenarioInfo { readonly name: string; readonly tags: readonly s
 export interface StepInfo { readonly text: string }
 
 export type CoreChain<T> = { toBe(expected: T): void; toEqual(expected: unknown): void };
-/** A matcher is on the chain only where the subject fits (assertions AS2). */
+/** A matcher is on the chain only where the whole subject fits (assertions AS2): a union is checked as one, not member by member. */
 export type Chain<T, M> = CoreChain<T> & {
-  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any> ? (T extends Sub ? K : never) : never]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => void : never;
+  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => void : never;
 };
 export type Ensure<M, Fa> = (<T>(subject: T) => Chain<T, M>) & Fa;
 export type Is<M> = { readonly [K in keyof M]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => unknown : never };

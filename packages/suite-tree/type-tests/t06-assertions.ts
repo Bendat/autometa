@@ -39,6 +39,18 @@ moduleA.When('wrong subject', ({ ensure }) => {
   ensure('x').toBeSettled();
 });
 
+// ---- a union subject fits only when every member does
+moduleA.When('mixed subject', ({ ensure }) => {
+  const mixed = 'x' as string | number;
+  // @ts-expect-error  toBeISODate takes a string: not offered on string | number
+  ensure(mixed).toBeISODate();
+  // @ts-expect-error  toBeEven takes a number: not offered on string | number
+  ensure(mixed).toBeEven();
+  const text = 'x' as 'a' | 'b';
+  ensure(text).toBeISODate();                                       // every member is a string
+  ensure(text).toBe('a');
+});
+
 // ---- the type at a level is the type of that level: a parent does not see its children's additions
 groupA.When('group level', ({ ensure }) => {
   ensure(4).toBeEven();
