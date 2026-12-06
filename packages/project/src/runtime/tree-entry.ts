@@ -49,6 +49,19 @@ export interface TreeEntryInput {
  * registered on a new environment by the tree's executor, so the host, the plan and the Messages stream see the
  * same shapes as for a builder project.
  */
+/**
+ * Under global scoping every step is visible to every feature. The runner picks the first match, so the steps of the
+ * feature's own node come first, the nearest node before the ones above it, as the planner offers them; the rest keep
+ * their registration order after them.
+ */
+const ownFirst = (steps: readonly TreeStep[], chainPaths: readonly string[]): TreeStep[] => {
+  const rank = (step: TreeStep): number => {
+    const at = chainPaths.indexOf(step.node);
+    return at === -1 ? chainPaths.length : chainPaths.length - 1 - at;
+  };
+  return steps.map((step, position) => ({ step, position })).sort((a, b) => rank(a.step) - rank(b.step) || a.position - b.position).map((entry) => entry.step);
+};
+
 export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const { project, uri, feature, scope, registry, loadedFiles } = input;
   const { model, index, root } = project;
@@ -96,7 +109,7 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
         live.tree.stepDefinitions.filter((step) => isVisible(scopeOfNode(step.node), scope)),
         (step) => nodeRank(scopeOfNode(step.node))
       )
-    : [...live.tree.stepDefinitions];
+    : ownFirst(live.tree.stepDefinitions, chain.map((meta) => meta.path));
   const hooks: TreeHook[] = live.tree.hookDefinitions.filter((hook) => isVisible(scopeOfNode(hook.node), scope));
 
   const built = executor.createEnvironment({

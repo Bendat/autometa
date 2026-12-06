@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -6,7 +7,6 @@ import {
   markScenarioPending,
   tryGetAttachmentContext,
   tryGetStepScope,
-  tryGetWorld,
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
@@ -33,12 +33,29 @@ const UNSCOPED = new Set(["BeforeRun", "AfterRun", "BeforeAll", "AfterAll"]);
 
 type Failure = { readonly message: string };
 
+/** What the steps and hooks over one runner world share: the cleanups of the scenario and the current step's signal. */
 interface Frame {
   readonly cleanups: { readonly label: string; readonly fn: () => unknown }[];
-  readonly soft: Failure[];
-  readonly attachments: Promise<unknown>[];
+  /** Where a call that arrives outside any running step or hook lands (a late callback, a helper run at load). */
+  readonly idle: Invocation;
   step: AbortController;
 }
+
+/**
+ * What one step or hook collects as it runs: the failures of a soft node and the work it started. It is private to the
+ * invocation, so a step the executor abandons after its timeout takes its pending assertions with it instead of
+ * leaving them for the next hook to settle.
+ */
+interface Invocation {
+  readonly raw: object;
+  readonly world: object;
+  readonly soft: Failure[];
+  readonly attachments: Promise<unknown>[];
+  ended: boolean;
+}
+
+/** The invocation a call belongs to follows the call's async context, so a late callback keeps its own. */
+const invocations = new AsyncLocalStorage<Invocation>();
 
 const ASYMMETRIC: unique symbol = Symbol("@autometa/suite-tree/asymmetric");
 
@@ -52,12 +69,23 @@ const isAsymmetric = (value: unknown): value is Asymmetric =>
   typeof value === "object" && value !== null && (value as Partial<Asymmetric>)[ASYMMETRIC] === true;
 
 /** Deep equality in which an `is.<matcher>(...)` on the expected side matches whatever passes it. */
-const equals = (actual: unknown, expected: unknown): boolean => {
+const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, WeakSet<object>>()): boolean => {
   if (isAsymmetric(expected)) {
     return expected.matches(actual);
   }
+  if (typeof expected === "object" && expected !== null && typeof actual === "object" && actual !== null) {
+    // A pair compared already is on the way down this path: a cycle, which agrees with itself.
+    const partners = seen.get(expected) ?? new WeakSet<object>();
+    if (partners.has(actual)) {
+      return true;
+    }
+    partners.add(actual);
+    seen.set(expected, partners);
+  }
   if (Array.isArray(expected)) {
-    return Array.isArray(actual) && actual.length === expected.length && expected.every((entry, index) => equals(actual[index], entry));
+    return (
+      Array.isArray(actual) && actual.length === expected.length && expected.every((entry, index) => equals(actual[index], entry, seen))
+    );
   }
   if (typeof expected === "object" && expected !== null && Object.getPrototypeOf(expected) === Object.prototype) {
     if (typeof actual !== "object" || actual === null || Array.isArray(actual)) {
@@ -66,7 +94,7 @@ const equals = (actual: unknown, expected: unknown): boolean => {
     const keys = Object.keys(expected);
     return (
       keys.length === Object.keys(actual).length &&
-      keys.every((key) => key in actual && equals((actual as Record<string, unknown>)[key], (expected as Record<string, unknown>)[key]))
+      keys.every((key) => key in actual && equals((actual as Record<string, unknown>)[key], (expected as Record<string, unknown>)[key], seen))
     );
   }
   return isDeepStrictEqual(actual, expected);
@@ -75,13 +103,15 @@ const equals = (actual: unknown, expected: unknown): boolean => {
 const frames = new WeakMap<object, Frame>();
 /** The world of each node's chain over one runner world: a root hook and a group's step share `raw`, not a surface. */
 const worlds = new WeakMap<object, Map<string, object>>();
-/** The world of the step or hook running over `raw`, for `current()`. */
-const active = new WeakMap<object, object>();
 
 const frameOf = (raw: object): Frame => {
   let frame = frames.get(raw);
   if (!frame) {
-    frame = { cleanups: [], soft: [], attachments: [], step: new AbortController() };
+    frame = {
+      cleanups: [],
+      idle: { raw, world: {}, soft: [], attachments: [], ended: false },
+      step: new AbortController(),
+    };
     frames.set(raw, frame);
   }
   return frame;
@@ -144,11 +174,15 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
     return known;
   }
   const frame = frameOf(raw);
+  const invocation = (): Invocation => {
+    const running = invocations.getStore();
+    return running !== undefined && running.raw === raw ? running : frame.idle;
+  };
   const matchers = matchersOf(chain);
   const soft = modeOf(chain) === "soft";
   const fail = (message: string): void => {
     if (soft) {
-      frame.soft.push({ message });
+      invocation().soft.push({ message });
       return;
     }
     throw new EnsureError(message);
@@ -180,7 +214,7 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
           // Observe a rejection now, so a step that awaits something else meanwhile raises no unhandled rejection;
           // the step still waits for `tracked` itself and fails with what it rejected with.
           tracked.catch(() => undefined);
-          frame.attachments.push(tracked);
+          invocation().attachments.push(tracked);
           return;
         }
         if ((outcome as { pass?: unknown } | null)?.pass !== true) {
@@ -200,6 +234,8 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
       matches: (actual: unknown): boolean => {
         const outcome = matcher.check(actual, ...args);
         if (outcome instanceof Promise) {
+          // The matcher started its work already: observe a rejection, so the diagnostic below is the only failure.
+          outcome.catch(() => undefined);
           throw invalid(`is.${name}(...) is used inside toEqual, which is synchronous, but the matcher "${name}" is asynchronous. Use ensure(value).${name}(...) instead.`);
         }
         return (outcome as { pass?: unknown } | null)?.pass === true;
@@ -216,7 +252,7 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
   define("is", { value: Object.freeze(is) });
   define("log", {
     value: (message: string) => {
-      frame.attachments.push(attachToStep(String(message), "text/x.cucumber.log+plain").catch(() => undefined));
+      invocation().attachments.push(attachToStep(String(message), "text/x.cucumber.log+plain").catch(() => undefined));
     },
   });
   define("attach", {
@@ -224,7 +260,7 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
       const text = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
       const mediaType =
         data instanceof Uint8Array ? "application/octet-stream" : typeof data === "string" ? "text/plain" : "application/json";
-      frame.attachments.push(attachToStep(text ?? "null", mediaType, { name }).catch(() => undefined));
+      invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name }).catch(() => undefined));
     },
   });
   define("skip", {
@@ -257,12 +293,11 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
 };
 
 /** After a step or a hook: wait for what it started, then report what a soft assertion collected. */
-const settle = async (raw: object): Promise<void> => {
-  const frame = frameOf(raw);
-  const pending = frame.attachments.splice(0);
+const settle = async (invocation: Invocation): Promise<void> => {
+  const pending = invocation.attachments.splice(0);
   const outcomes = await Promise.allSettled(pending);
   const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
-  const failures = frame.soft.splice(0);
+  const failures = invocation.soft.splice(0);
   if (rejected) {
     throw rejected.reason;
   }
@@ -274,11 +309,12 @@ const settle = async (raw: object): Promise<void> => {
   }
 };
 
-/** What a step or hook that threw leaves behind is dropped, so it cannot fail the next one. */
-const discard = async (raw: object): Promise<void> => {
-  const frame = frameOf(raw);
-  await Promise.allSettled(frame.attachments.splice(0));
-  frame.soft.splice(0);
+/** What a step or hook that threw, or that the executor gave up on, leaves behind is dropped. */
+const discard = (invocation: Invocation): void => {
+  for (const pending of invocation.attachments.splice(0)) {
+    pending.catch(() => undefined);
+  }
+  invocation.soft.splice(0);
 };
 
 const runCleanups = async (raw: object): Promise<void> => {
@@ -304,42 +340,37 @@ const runCleanups = async (raw: object): Promise<void> => {
 const withStep = async <T>(raw: object, world: object, run: () => Promise<T> | T): Promise<T> => {
   const frame = frameOf(raw);
   const controller = frame.step;
-  let ended = false;
-  // The signal aborts when the step ends, including when the executor abandons a handler that overran its timeout
-  // (its `finally` would not run until the handler settled), so the step-end finalizer does it too.
+  const invocation: Invocation = { raw, world, soft: [], attachments: [], ended: false };
+  // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
+  // handler that never settles would never reach the `finally`), so the step-end finalizer ends it too: the signal
+  // aborts and what the handler collected is dropped, not left for the next hook to settle.
   const end = (): void => {
-    if (ended) {
+    if (invocation.ended) {
       return;
     }
-    ended = true;
+    invocation.ended = true;
     controller.abort();
     if (frame.step === controller) {
       frame.step = new AbortController();
     }
   };
-  tryGetStepScope()?.onStepEnd(end);
-  const before = active.get(raw);
-  active.set(raw, world);
+  tryGetStepScope()?.onStepEnd(() => {
+    if (!invocation.ended) {
+      discard(invocation);
+    }
+    end();
+  });
   try {
-    const value = await run();
-    // A handler the executor abandoned after its timeout may settle much later: the step is over, and so is its frame.
-    if (!ended) {
-      await settle(raw);
+    const value = await invocations.run(invocation, async () => run());
+    // A handler the executor abandoned after its timeout may settle much later: the step is over, and so is its state.
+    if (!invocation.ended) {
+      await settle(invocation);
     }
     return value;
   } catch (error) {
-    if (!ended) {
-      await discard(raw);
-    }
+    discard(invocation);
     throw error;
   } finally {
-    if (active.get(raw) === world) {
-      if (before) {
-        active.set(raw, before);
-      } else {
-        active.delete(raw);
-      }
-    }
     end();
   }
 };
@@ -449,10 +480,8 @@ const executor: TreeExecutor = { createEnvironment: createTreeEnvironment };
 export const installExecutor = (): void => {
   const registry = getRegistry();
   registry.executor = executor;
-  registry.currentWorld = () => {
-    const raw = tryGetWorld<object>();
-    return raw === undefined ? undefined : active.get(raw);
-  };
+  // The world of the step or hook whose async context this is: it works in every hook, not only where the runner opens its own world context.
+  registry.currentWorld = () => invocations.getStore()?.world;
 };
 
 installExecutor();

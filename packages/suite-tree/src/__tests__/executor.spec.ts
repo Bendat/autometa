@@ -435,3 +435,79 @@ describe("an asynchronous matcher that fails", () => {
     await expect(steps[1]?.handler(raw)).resolves.toBeUndefined();
   });
 });
+
+describe("a step the executor gave up on", () => {
+  it("takes its pending assertions and soft failures with it, so the next hook is not failed by them", async () => {
+    const toBeNever = defineMatcher({ check: () => new Promise<{ pass: boolean }>(() => undefined) });
+    const root = defineSuite({ assertions: { matchers: { toBeNever }, mode: "soft" } });
+    root.Given("a stuck step", ({ ensure }: any) => {
+      ensure(1).toBe(2);
+      ensure(1).toBeNever();
+      return new Promise(() => undefined);
+    });
+    root.After(() => undefined);
+    const { steps, hooks } = build(root);
+    const raw = {};
+    const outcome = await failure(() =>
+      runInStepScope(() => steps[0]?.handler(raw), { milliseconds: 20, createError: () => new Error("timed out") })
+    );
+    expect(outcome.message).toBe("timed out");
+    // Neither the unresolved matcher nor the collected failure reaches the hook that follows.
+    await expect(hooks[0]?.handler({ world: raw })).resolves.toBeUndefined();
+  });
+});
+
+describe("equality", () => {
+  it("compares circular structures", async () => {
+    const root = defineSuite({});
+    root.Given("a cycle", ({ ensure }: any) => {
+      const a: Record<string, unknown> = {};
+      a.self = a;
+      const b: Record<string, unknown> = {};
+      b.self = b;
+      ensure(a).toEqual(a);
+      ensure(a).toEqual(b);
+    });
+    await expect(build(root).steps[0]?.handler({})).resolves.toBeUndefined();
+  });
+});
+
+describe("an asynchronous matcher inside toEqual that rejects", () => {
+  it("raises the diagnostic and no unhandled rejection", async () => {
+    const toReject = defineMatcher({
+      check: async () => {
+        throw new Error("matcher blew up");
+      },
+    });
+    const root = defineSuite({ assertions: { matchers: { toReject } } });
+    root.Given("a check", ({ ensure, is }: any) => ensure(1).toEqual(is.toReject()));
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", listener);
+    try {
+      const error = await failure(() => build(root).steps[0]?.handler({}));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(error).toBeInstanceOf(SuiteTreeError);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
+  });
+});
+
+describe("current() in a hook", () => {
+  it("is the hook's world wherever the runner runs the hook", async () => {
+    const root = defineSuite({});
+    let seen: unknown;
+    let hookWorld: unknown;
+    root.After(function (this: unknown) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      hookWorld = this;
+      seen = root.current();
+    });
+    await build(root).hooks[0]?.handler({ world: {} });
+    expect(seen).toBe(hookWorld);
+  });
+});
