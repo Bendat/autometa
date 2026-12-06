@@ -32,5 +32,5 @@ export {
   PhraseParser,
   FromPhrase,
   AddPhraseImpl,
-  IFromPhrase,
 } from "./from-phrase";
+export type { IFromPhrase } from "./from-phrase";
