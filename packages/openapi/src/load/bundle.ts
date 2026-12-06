@@ -198,19 +198,16 @@ const describeProblem = (
     reportAt(AM4405, `Cannot resolve "$ref: ${reference}": ${target} cannot be read.`, source, problem.pointer);
     return;
   }
-  // An anchor in the same file is reported once, by the pass that looks for the declaration.
-  if (file === "" && isAnchor(fragment)) return;
+  // A reference by `$anchor`, in this file or another, is followed (or reported once) by the hoisting and the pass after it.
+  if (isAnchor(fragment)) return;
   if (file === "" && source === root) {
     reportAt(AM4405, `Cannot resolve "$ref: ${reference}": nothing is there.`, source, problem.pointer);
     return;
   }
   const where = file === "" ? source.path : resolve(dirname(source.path), decoded(file));
-  const hint = isAnchor(fragment)
-    ? " A reference to a $anchor in another file is not supported: point at the schema with a JSON pointer."
-    : "";
   reportAt(
     AM4405,
-    `Cannot resolve "$ref: ${reference}": ${where} has nothing at ${fragment === "" ? "its top level" : fragment}.${hint}`,
+    `Cannot resolve "$ref: ${reference}": ${where} has nothing at ${fragment === "" ? "its top level" : fragment}.`,
     source,
     problem.pointer
   );

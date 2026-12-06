@@ -37,10 +37,102 @@ Reads `source` and every local file it refers to, and returns a promise of a [sp
 ### What loading does
 
 1. **Reads** the file. JSON is read as YAML, which accepts it. A syntax error is `AM4402` with the line.
-2. **Bundles** the files it refers to into one document, with [`@scalar/json-magic`](https://github.com/scalar/scalar/tree/main/packages/json-magic), a maintained reference bundler that Autometa wraps. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied once and moved into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`, and a name already taken gets a number). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference to another file is inlined, with what sits beside the `$ref` taking precedence, so it is checked and upgraded like any other; `location` still names the file and line. What a reference is comes from where it sits in the OpenAPI grammar (a header called `schema` is a header, a schema called `callbacks` is a schema), so a reference to another file goes to the right `components` section (`schemas`, `parameters`, `responses`, `requestBodies`, `headers`, `examples`, `links`, `callbacks` or `securitySchemes`) wherever it is written, including inside `examples` maps. Literal values (a Link Object's `requestBody`, example values, `enum`, `x-*`) are never read as references. A mapping value in `discriminator.mapping` that is a reference (`./types.json#/Cat`) moves with the `oneOf` entries it names; a file only a mapping names is read too, and a file that cannot be read stops the load (`AM4401`, `AM4402`), also with `validate: "warn"`. A component name is made from the reference and keeps only letters, digits, `.`, `_` and `-`. A `$anchor` reference (`#thing`) is found by its anchor in the file it is written in (two files may each declare `thing`), in a schema position only. A `discriminator.mapping` value may name an anchor in another file (`./cat.yaml#cat`); a `$ref` to an anchor in another file is not supported (`AM4405`, with the way out). `x-*` entries, examples, defaults and enum values are data: a `$ref` inside one is never followed. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are never fetched (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
+2. **Bundles** the files it refers to into one document, with [`@scalar/json-magic`](https://github.com/scalar/scalar/tree/main/packages/json-magic), a maintained reference bundler that Autometa wraps. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied once and moved into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`, and a name already taken gets a number). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference to another file is inlined, with what sits beside the `$ref` taking precedence, so it is checked and upgraded like any other; `location` still names the file and line. What a reference is comes from where it sits in the OpenAPI grammar (a header called `schema` is a header, a schema called `callbacks` is a schema), so a reference to another file goes to the right `components` section (`schemas`, `parameters`, `responses`, `requestBodies`, `headers`, `examples`, `links`, `callbacks` or `securitySchemes`) wherever it is written, including inside `examples` maps. Literal values (a Link Object's `requestBody`, example values, `enum`, `x-*`) are never read as references. A mapping value in `discriminator.mapping` that is a reference (`./types.json#/Cat`) moves with the `oneOf` entries it names; a file only a mapping names is read too, and a file that cannot be read stops the load (`AM4401`, `AM4402`), also with `validate: "warn"`. A component name is made from the reference and keeps only letters, digits, `.`, `_` and `-`. A `$anchor` reference (`#thing`) is found by its anchor in the file it is written in (two files may each declare `thing`), in a schema position only; when the reference is in a schema taken from another file, the schema that declares the anchor is moved into `components.schemas` with it, even if nothing else refers to it, so it is never left behind in a file that is dropped. A `$ref` or a `discriminator.mapping` value may also name an anchor in another file (`./cat.yaml#cat`), and that file may be a schema or a whole OpenAPI document; see [anchors across files](#anchors-across-files). `x-*` entries, examples, defaults and enum values are data: a `$ref` inside one is never followed. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are never fetched (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
 3. **Checks** the document against the OpenAPI Initiative's JSON Schema for its version, and checks references, `operationId`s and path parameters. Every problem is collected, with its file and line.
 4. **Upgrades** the document to OpenAPI 3.1 ([the rules](#how-30-becomes-31)). A 3.1 document is copied unchanged.
 5. **Reads the model**: operations, parameters, request bodies, responses and component schemas.
+
+### Anchors across files
+
+A `$anchor` names a schema without a path, and `#cat` names it. Autometa reads `#cat` in the file it is written in, so two files may each declare an anchor called `cat`. After loading, every anchor reference is the pointer of the schema it names (`#/components/schemas/Cat`), so the generated types and schemas follow it like any other reference.
+
+An anchor is declared by a schema, and only there: an `$anchor` inside an example, a `default`, an `enum` or an `x-*` entry is data, and declares nothing.
+
+**A mapping that names an anchor beside it.** The root refers to one schema of a file, and that schema's `discriminator.mapping` names a sibling by its anchor:
+
+```yaml
+# openapi.yaml
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200":
+          description: The pets.
+          content:
+            application/json:
+              schema: { $ref: ./types.yaml#/$defs/Use }
+```
+
+```yaml
+# types.yaml
+$defs:
+  Use:
+    oneOf:
+      - { $ref: "#cat" }
+    discriminator:
+      propertyName: kind
+      mapping: { cat: "#cat" }
+  Cat:
+    $anchor: cat
+    type: object
+    required: [kind]
+    properties:
+      kind: { type: string }
+```
+
+Only `Use` is referred to by a pointer, but `Cat` comes along. `types.yaml` is not kept in the loaded document, so `Cat` is moved into `components.schemas` under the name it has in the file, and both `#cat` entries become `#/components/schemas/Cat`:
+
+```yaml
+components:
+  schemas:
+    Use:
+      oneOf:
+        - { $ref: "#/components/schemas/Cat" }
+      discriminator:
+        propertyName: kind
+        mapping: { cat: "#/components/schemas/Cat" }
+    Cat:
+      $anchor: cat
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string }
+```
+
+**An anchor in another file.** A mapping value or a `$ref` may name the anchor of a schema in another file, written `<file>#<anchor>`:
+
+```yaml
+# openapi.yaml
+components:
+  schemas:
+    Pet:
+      oneOf:
+        - { $ref: ./models.yaml#cat }
+        - { $ref: ./models.yaml#dog }
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: ./models.yaml#cat
+          dog: ./models.yaml#dog
+```
+
+The other file may be a schema file, or a whole OpenAPI document that declares the schemas under `components.schemas`:
+
+```yaml
+# models.yaml
+openapi: 3.1.0
+info: { title: Models, version: "1" }
+paths: {}
+components:
+  schemas:
+    Cat: { $anchor: cat, type: object, properties: { kind: { type: string } } }
+    Dog: { $anchor: dog, type: object, properties: { kind: { type: string } } }
+```
+
+`Cat` and `Dog` are moved into `components.schemas` under those names, and the references become `#/components/schemas/Cat` and `#/components/schemas/Dog`. In a schema file, the anchor may be on a nested schema (`properties.inner`); the schema that declares it is moved, and named after where it sits (`inner`).
+
+An anchor the file does not declare, or declares in a place that is not a schema, is [`AM4405`](./error-codes.md#am4405), with the line of the reference. So is a `$ref` to an anchor in another file from a place that is not a schema (a response, a parameter): an anchor names a schema, so use a JSON pointer there.
 
 ### How 3.0 becomes 3.1
 
