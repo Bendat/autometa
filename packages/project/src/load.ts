@@ -13,7 +13,7 @@ import {
 } from "@autometa/gherkin";
 import jiti from "jiti";
 
-import { ProjectError, configLoadFailure } from "./diagnostics";
+import { AM2503, ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import {
@@ -32,6 +32,7 @@ import {
 } from "./pure/core";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
 import { expandRoots, expandRootsSync, stepRootPatterns, toRelative, type RootFiles } from "./roots";
+import { collectTreeDefinitions, isTreeProject, readTreeRegistry, resetTreeRegistry } from "./tree";
 import { checkUnknownKeys } from "./unknown-keys";
 
 export interface LoadProjectOptions {
@@ -541,6 +542,8 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
         return (file: string): unknown => loader(file);
       })());
     const files = [...roots.events, ...roots.support, ...roots.steps];
+    // The suite tree's registry is process-wide: this load must see what its files register now.
+    resetTreeRegistry();
     let imported: readonly unknown[];
     if (options.mode === "introspect") {
       // What a load reads is what the files register as they run, so a second load in this process must
@@ -561,13 +564,40 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
       incomplete = result.incomplete.map((file) => toRelative(root, file));
       prepared.diagnostics.push(...result.diagnostics);
     } else {
+      // Same reason as above: a suite tree's nodes and steps are what the files register as they run, and a
+      // module the require cache already holds would register nothing the second time.
+      if (!options.importFile) {
+        evictProjectModules(root);
+      }
       const collected: unknown[] = [];
       for (const file of files) {
         collected.push(await importFile(file));
       }
+      if (!options.importFile) {
+        evictProjectModules(root);
+      }
       imported = collected;
     }
-    live = collectDefinitions(imported, { root, index: scopeIndexFor(root, prepared.configData) });
+    const index = scopeIndexFor(root, prepared.configData);
+    live = collectDefinitions(imported, { root, index });
+    const tree = readTreeRegistry();
+    if (isTreeProject(tree)) {
+      // A project is written with the builder or with the suite tree, not both: each makes its own steps.
+      if (live.allEnvironments.length > 0 || live.steps.length > 0) {
+        throw new ProjectError([
+          {
+            code: AM2503,
+            severity: "error",
+            message:
+              "The project's files register steps through the builder (CucumberRunner.steps() or runner.group(...).steps()) " +
+              "and through a suite tree (defineSuite, group, module). Use one: move the steps to the tree, or declare no tree nodes.",
+          },
+        ]);
+      }
+      const collected = collectTreeDefinitions(tree, { root, index });
+      prepared.diagnostics.push(...collected.tree.diagnostics);
+      live = collected;
+    }
   }
   return assemble(prepared, read, options, live, incomplete);
 };
