@@ -724,7 +724,8 @@ const readsHoistedImport = (message: string, stack: string, root: string): boole
     return false;
   }
   const failing = framePath(frames[0] as string);
-  const base = resolve(root).split("\\").join("/");
+  // Stack paths are real paths (`framePath`), so the root must be too, or a symlinked project never matches.
+  const base = realRoot(root).split("\\").join("/");
   return frames.slice(1).some((frame, index) => {
     // The module's own code is an unnamed frame that jiti's `evalModule` called; a function has a name and ends in `)`.
     if (frame.trim().endsWith(")") || !(frames[index + 2] ?? "").trim().startsWith("at evalModule")) {
@@ -733,6 +734,15 @@ const readsHoistedImport = (message: string, stack: string, root: string): boole
     const path = framePath(frame).split("\\").join("/");
     return path !== failing.split("\\").join("/") && path.startsWith(`${base}/`) && !path.includes("/node_modules/");
   });
+};
+
+/** `root` resolved through symlinks (a project opened through a linked folder, or macOS's `/tmp`). */
+const realRoot = (root: string): string => {
+  try {
+    return fs.realpathSync(resolve(root));
+  } catch {
+    return resolve(root);
+  }
 };
 
 /** The file a stack frame points at, with its `:line:column` removed, as a real path. */

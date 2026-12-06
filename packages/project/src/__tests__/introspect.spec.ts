@@ -1,5 +1,5 @@
 import childProcess, { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -797,6 +797,20 @@ describe("introspection mode: what Autometa's loader cannot import (AM1110)", ()
       "app (copy)/common.ts": "import { AfterScenario } from \"./definitions\";\nfunction register() {\n  AfterScenario(() => 1);\n}\nregister();\n",
     });
     const result = await runWithJiti([files[0] as string]);
+    expect(codes(result)).toEqual(["AM1110"]);
+  });
+
+  it("recognises a cycle when the project is opened through a symlinked folder", async () => {
+    project({
+      "steps/definitions.ts": "export const { AfterScenario } = { AfterScenario: (_: () => void) => 1 };\nimport \"./common\";\n",
+      "steps/common.ts": "import { AfterScenario } from \"./definitions\";\nAfterScenario(() => 1);\n",
+    });
+    const real = root;
+    const link = join(base, `link-${Date.now()}`);
+    // A junction needs no privileges on Windows; elsewhere the type is ignored.
+    symlinkSync(real, link, "junction");
+    root = link;
+    const result = await runWithJiti([join(link, "steps", "definitions.ts")]);
     expect(codes(result)).toEqual(["AM1110"]);
   });
 
