@@ -192,6 +192,61 @@ function isPublished(files, file) {
   });
 }
 
+/** Finds `<name>/package.json` the way Node would, walking up `node_modules` from `cwd`. */
+function findDependencyManifest(cwd, name) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const candidate = join(dir, "node_modules", name, "package.json");
+    if (existsSync(candidate)) return JSON.parse(readFileSync(candidate, "utf8"));
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** True when a dependency ships no ES module build, so Node loads it as CommonJS. */
+function isCommonJsOnly(manifest) {
+  if (manifest.type === "module" || manifest.module) return false;
+  return !targets(manifest.exports).some((file) => file.endsWith(".mjs"))
+    && !JSON.stringify(manifest.exports ?? {}).includes('"import"');
+}
+
+/** Returns `{ specifier, names }` for every named import or re-export from a bare specifier. */
+function* namedBareImports(source) {
+  const pattern = /(?:import|export)\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
+  for (const match of source.matchAll(pattern)) {
+    const specifier = match[2];
+    if (specifier.startsWith(".") || specifier.startsWith("node:")) continue;
+    const names = match[1].split(",").map((part) => part.trim().split(/\s+as\s+/)[0]).filter(Boolean);
+    yield { specifier, names };
+  }
+}
+
+/**
+ * Node (and loaders like Playwright's) only expose the names of a CommonJS dependency they can
+ * detect statically, so `import { getPath } from "cjs-pkg"` can pass in plain Node and still fail
+ * elsewhere ("Named export 'getPath' not found"). Flag every named import from a CommonJS-only
+ * dependency in the built ES module files; use a default import and destructure instead.
+ */
+function checkCommonJsNamedImports(pkg, cwd) {
+  const problems = [];
+  const distDir = join(cwd, "dist");
+  if (pkg.type !== "module" || !existsSync(distDir)) return problems;
+  const manifests = new Map();
+  for (const file of readdirSync(distDir)) {
+    if (!file.endsWith(".js")) continue;
+    for (const { specifier, names } of namedBareImports(readFileSync(join(distDir, file), "utf8"))) {
+      const parts = specifier.split("/");
+      const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+      if (!manifests.has(name)) manifests.set(name, findDependencyManifest(cwd, name));
+      const manifest = manifests.get(name);
+      if (manifest && isCommonJsOnly(manifest)) {
+        problems.push(
+          `${pkg.name}: dist/${file} imports { ${names.join(", ")} } from "${specifier}", which is CommonJS; use a default import and destructure it`
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 const failures = [];
 let checked = 0;
 
@@ -252,6 +307,8 @@ for (const dir of readdirSync(packagesDir).sort()) {
       }
     }
   }
+
+  failures.push(...checkCommonJsNamedImports(pkg, cwd));
 
   if (RUNNER_BOUND.has(pkg.name)) {
     for (const file of new Set(targets(pkg.exports).filter((f) => /\.c?js$/.test(f)))) {
