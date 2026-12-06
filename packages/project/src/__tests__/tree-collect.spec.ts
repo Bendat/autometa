@@ -173,6 +173,35 @@ export const shop = root.group("shop", {});
     expect(plan.scenarios.map((scenario) => scenario.steps.map((step) => step.status))).toEqual([["bound"]]);
   });
 
+  it("offers a node's own steps before the ones it inherits, whichever registered first (global scoping)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG.replace('stepScoping: "scoped"', 'stepScoping: "global"').replace(
+        'groups: { shop: { root: "groups/shop", modules: ["cart"] } }',
+        'groups: { shop: { root: "groups/shop", modules: ["a"] } }'
+      ),
+      "suite.ts": `${SUITE}Given("a basket", () => {});\n`,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+shop.Given("a basket", () => {});
+`,
+      "groups/shop/basket.feature": `Feature: Basket
+  Scenario: The group's own step wins
+    Given a basket
+`,
+    });
+    const loaded = await load(dir);
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    // The root's definition registered first, and still the group's feature binds to the group's.
+    const model = resolveLoadedProject(loaded);
+    const nodeOf = (id: string | undefined): string | undefined => (model.steps as Record<string, { node?: string }>)[id ?? ""]?.node;
+    const bound = plan.scenarios[0]?.steps[0];
+    expect(bound?.status).toBe("bound");
+    expect(nodeOf(bound?.step)).toBe("shop");
+    expect(nodeOf(plan.unused[0])).toBe("root");
+    expect(plan.unused).toHaveLength(1);
+  });
+
   it("keeps two loads that overlap in one process apart", async () => {
     const one = project({ "autometa.config.ts": CONFIG, "suite.ts": `${SUITE}Given("the first project", () => {});\n` });
     const two = project({ "autometa.config.ts": CONFIG, "suite.ts": `${SUITE}Given("the second project", () => {});\n` });

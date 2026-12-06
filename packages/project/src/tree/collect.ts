@@ -163,6 +163,10 @@ export const collectTreeDefinitions = (
     if (!nodes.has(registration.node)) {
       continue;
     }
+    // A file that ran again made a new node object for its path; what the old one registered is stale.
+    if (registration.owner !== undefined && registration.owner !== registry.nodes.get(registration.node)) {
+      continue;
+    }
     if (registration.kind === "step") {
       stepRegistrations.push(registration);
     } else {
@@ -243,11 +247,15 @@ export const collectTreeDefinitions = (
     if (known) {
       return known;
     }
-    const chain = new Set(chainOf(meta).map((level) => level.path));
+    // Nearest node first, registration order within a node: an environment offers its own definitions before the ones
+    // it inherits, as the builder's does, so the nearer of two matching definitions wins.
+    const levels = chainOf(meta).map((level) => level.path).reverse();
     const environment: TreeNodeEnvironment = {
       getPlan: () => ({
         parameterRegistry: parameterRegistryOf(node),
-        stepsById: new Map(stepDefinitions.filter((step) => chain.has(step.node)).map((step) => [step.id, step] as const)),
+        stepsById: new Map(
+          levels.flatMap((level) => stepDefinitions.filter((step) => step.node === level).map((step) => [step.id, step] as const))
+        ),
       }),
     };
     environments.set(node, environment);
