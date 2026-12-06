@@ -1,0 +1,81 @@
+# Suite tree example: a cafe
+
+A project written as a suite tree, run by the standalone runtime, Vitest, Jest and Playwright. It is the
+`vitest-modules-scoping` example (a root, one group with two modules, hoisted features, hooks) without a builder: each
+node of the tree declares its own steps and hooks, and a step's handler receives a world that has `ensure`, `is` and
+the rest.
+
+It needs no API or network access.
+
+## The tree
+
+```
+src/
+  suite.ts                    root: parameter type {drink}, matcher toBeOnTheMenu, a Before hook, root steps
+  journal.ts                  what the scenario did so far (a tree keeps no world of its own: state is a module)
+  features/
+    root.feature              features of the root
+    hoisted-tag.feature       @scope(api:example): a feature outside the module's folder
+  groups/api/
+    node.ts                   the group "api"
+    api.steps.ts              its steps and its Before hook
+    api.feature
+    example/{node.ts, example.steps.ts, ordering.feature}     module api/example
+    other/{node.ts, other.steps.ts, ordering.feature}         module api/other
+```
+
+`autometa.config.ts` lists the node files as step files and says where the groups are:
+
+```ts
+roots: {
+  features: ["src/features", "src/groups"],
+  steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+},
+modules: {
+  stepScoping: "scoped",
+  hoistedFeatures: { scope: "tag", strict: true },
+  groups: { api: { root: "src/groups/api", modules: ["example", "other"] } },
+},
+```
+
+A feature is placed by its folder (`src/groups/api/example/` is the module `api/example`) or by a `@scope(...)` tag.
+A feature at a node sees that node's steps, its group's and the root's. Both modules define
+`the api module step is visible`; each module's features reach only their own.
+
+## What it shows
+
+| Behaviour | Where |
+| --- | --- |
+| A hook on the root runs before the hook of a group | `suite.ts`, `groups/api/api.steps.ts`, `the api setup ran after the root setup` |
+| A step's parameters come first, then the world | `Then("{drink} is on the menu", (name, { ensure }) => ...)` |
+| A parameter type declared on the root is used in a group | `the api group serves a {drink}` |
+| A matcher declared on the root, as `ensure(x).toBeOnTheMenu()` and as `is.toBeOnTheMenu()` inside `toEqual` | `groups/api/api.steps.ts` |
+| Two modules, one step text, no clash | `example.steps.ts`, `other.steps.ts` |
+| A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |
+
+## Running it
+
+```bash
+pnpm --filter @autometa/examples-suite-tree-cafe run features              # all four, one after the other
+pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone   pnpm --filter @autometa/examples-suite-tree-cafe run features:vitest
+pnpm --filter @autometa/examples-suite-tree-cafe run features:jest
+pnpm --filter @autometa/examples-suite-tree-cafe run features:playwright
+```
+
+Build the packages first (`pnpm build`); the example runs against their built output. The standalone script runs the
+CLI's built entry point directly (`node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone`), because pnpm
+links the `autometa` bin only when the CLI was already built at install time; in your own project
+`pnpm exec autometa run --standalone` does the same.
+
+## Notes
+
+- The imports are from `@autometa/suite-tree`. `@autometa/core` re-exports the same functions, but its ES module build
+  does not load in a plain Node ES module process, which Playwright's loader is, so a project that runs under
+  Playwright imports from `@autometa/suite-tree`.
+- The host packages each need what the feature files import at run time: the executor of the host
+  (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`), `@autometa/runner`,
+  `@autometa/executor`, `@autometa/gherkin` and `@autometa/scopes`.
+- Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
+  ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
+- State, fixtures, `defineEnv` and step packs are not part of this slice. State lives in the module `journal.ts`.
+  `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` stop the run with AM2505 until they are built.

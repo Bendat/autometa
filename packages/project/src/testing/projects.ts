@@ -310,12 +310,6 @@ const treeScopedGroups: ConformanceProject = {
     "features/hoisted.feature": hoistedTag,
   },
   expect: scopedGroups.expect,
-  known: {
-    vitest: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
-    jest: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
-    playwright: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
-    standalone: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
-  },
 };
 
 const globalGroups: ConformanceProject = {
@@ -802,6 +796,86 @@ Given("a step from the support root", () => trace("support:extra"));
   },
 };
 
+/**
+ * What a suite tree's world gives a step and a hook: parameter types, matchers, `ensure`, `is`, `cleanup`,
+ * `scenario`, `step`, `current()` and the hooks that wrap a scenario. Every host must run it the same way.
+ */
+const treeWorld: ConformanceProject = {
+  name: "behaviour/tree-world",
+  group: "behaviour",
+  summary:
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks, scenario and step info, and a failing assertion failing the scenario.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "suite.ts": `import { defineMatcher, defineParameterType, defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() });
+const toBeEven = defineMatcher({ check: (actual: number) => ({ pass: actual % 2 === 0 }) });
+
+export const root = defineSuite({ parameterTypes: [size], assertions: { matchers: { toBeEven } } });
+export const { Given, When, Then, Before, After, current } = root;
+
+Before(() => trace("before"));
+After(() => trace("after"));
+
+Given("a {size} cup", (size: string, { cleanup }) => {
+  trace(\`size:\${size}\`);
+  cleanup.add("rinse the cup", () => trace("cleanup"));
+});
+
+When("the cup holds {int} shots", (shots: number, { ensure, is, scenario, step }) => {
+  ensure(shots).toBeEven();
+  ensure({ shots }).toEqual({ shots: is.toBeEven() });
+  trace(\`scenario:\${scenario.name}\`);
+  trace(\`step:\${step.text}\`);
+});
+
+Then("the world is the one the helper sees", (world) => {
+  trace(current() === world ? "current:same" : "current:different");
+});
+
+Then("the cup holds an odd number of shots", ({ ensure }) => {
+  ensure(3).toBeEven();
+});
+`,
+    "features/world.feature": feature("Feature: World", [
+      [
+        "a step reads its world",
+        ["Given a small cup", "When the cup holds 4 shots", "Then the world is the one the helper sees"],
+      ],
+      ["a failing assertion fails the scenario", ["Given a large cup", "Then the cup holds an odd number of shots"]],
+    ]),
+  },
+  expect: {
+    model: { features: { "features/world.feature": { node: "root", origin: "root" } } },
+    scenarios: [
+      { file: "features/world.feature", title: "a failing assertion fails the scenario", status: "failed" },
+      { file: "features/world.feature", title: "a step reads its world", status: "passed" },
+    ],
+    trace: [
+      "before",
+      "size:SMALL",
+      "scenario:a step reads its world",
+      "step:the cup holds 4 shots",
+      "current:same",
+      "after",
+      "cleanup",
+      "before",
+      "size:LARGE",
+      "after",
+      "cleanup",
+    ],
+    ordered: true,
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -815,16 +889,16 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   equalRankTie,
   hookOrder,
   teardownUnwindsSetup,
+  treeScopedGroups,
+  treeWorld,
 ];
 
-/**
- * Kit projects written as a suite tree. They are checked at the model level (`conformance-model.spec.ts`) and
- * against the builder project they mirror (`suite-tree-differential.spec.ts`). They join `conformanceProjects`,
- * and so the hosts' differential runs, when a host can run a tree.
- */
-export const treeConformanceProjects: readonly ConformanceProject[] = [treeScopedGroups];
-
-/** The builder project each tree project mirrors, by name. */
+/** The builder project each tree project mirrors, by name. `suite-tree-differential.spec.ts` holds the two to each other. */
 export const treeMirrors: Readonly<Record<string, string>> = {
   "scope/tree-scoped-groups": "scope/scoped-groups",
 };
+
+/** The kit's suite-tree projects: the ones of `conformanceProjects` that have a builder twin. */
+export const treeConformanceProjects: readonly ConformanceProject[] = conformanceProjects.filter(
+  (project) => project.name in treeMirrors
+);

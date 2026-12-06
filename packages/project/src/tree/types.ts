@@ -35,6 +35,8 @@ export interface TreeNodeMeta {
 export interface TreeStepRegistration {
   readonly kind: "step";
   readonly node: string;
+  /** The node object the registration was made on. A registration whose owner is no longer the node of its path is stale. */
+  readonly owner?: unknown;
   readonly keyword: "Given" | "When" | "Then";
   readonly expression: string;
   readonly options: { readonly timeout?: number | undefined; readonly tags?: string | undefined };
@@ -45,13 +47,35 @@ export interface TreeStepRegistration {
 export interface TreeHookRegistration {
   readonly kind: "hook";
   readonly node: string;
+  readonly owner?: unknown;
   readonly hook: string;
   readonly options: { readonly tags?: string | undefined; readonly order?: number | undefined };
   readonly handler: (...args: never[]) => unknown;
   readonly source: TreeSourceRef | undefined;
 }
 
+/** What an executor builds one feature's environment from (`@autometa/suite-tree`'s `EnvironmentRequest`). */
+export interface TreeEnvironmentRequest {
+  readonly node: string;
+  readonly chain: readonly TreeNodeMeta[];
+  readonly steps: readonly TreeStepRegistration[];
+  readonly hooks: readonly TreeHookRegistration[];
+}
+
+/** The environment, and the plan's definition made for each registration, in the request's order. */
+export interface TreeEnvironmentResult {
+  readonly environment: object;
+  readonly steps: readonly object[];
+  readonly hooks: readonly object[];
+}
+
+export interface TreeExecutorLike {
+  createEnvironment(request: TreeEnvironmentRequest): TreeEnvironmentResult;
+}
+
 export interface TreeRegistry {
   readonly nodes: ReadonlyMap<string, TreeNodeMeta>;
   readonly registrations: readonly (TreeStepRegistration | TreeHookRegistration)[];
+  /** Installed by `@autometa/suite-tree`: builds the executable environment of a feature. */
+  readonly executor?: TreeExecutorLike | undefined;
 }

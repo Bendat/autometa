@@ -218,7 +218,8 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
   return Object.freeze(decl) as unknown as NodeDecl<NodeKind, Spec>;
 }
 
-function stepFunction(path: string, keyword: StepKeyword) {
+function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
+  const path = meta.path;
   return function register(expression: unknown, optionsOrHandler: unknown, maybeHandler?: unknown): void {
     const hasOptions = typeof optionsOrHandler !== "function";
     const options = hasOptions ? optionsOrHandler : {};
@@ -235,6 +236,7 @@ function stepFunction(path: string, keyword: StepKeyword) {
     record({
       kind: "step",
       node: path,
+      owner: meta,
       keyword,
       expression,
       options: options as StepOptions,
@@ -244,7 +246,8 @@ function stepFunction(path: string, keyword: StepKeyword) {
   };
 }
 
-function hookFunction(path: string, hook: HookKind) {
+function hookFunction(meta: NodeMeta, hook: HookKind) {
+  const path = meta.path;
   return function register(optionsOrHandler: unknown, maybeHandler?: unknown): void {
     const hasOptions = typeof optionsOrHandler !== "function";
     const options = hasOptions ? optionsOrHandler : {};
@@ -258,6 +261,7 @@ function hookFunction(path: string, hook: HookKind) {
     record({
       kind: "hook",
       node: path,
+      owner: meta,
       hook,
       options: options as HookOptions,
       handler: handler as (...args: any[]) => unknown,
@@ -266,10 +270,14 @@ function hookFunction(path: string, hook: HookKind) {
   };
 }
 
-/** E4: the running step's world, for helpers. Reaches the executor in the slice that runs a tree. */
+/** E4: the running step's world, for helpers. The executor says what it is; outside a step or a hook there is none. */
 function currentFunction(path: string) {
-  return function current(): never {
-    throw invalid(`current() on "${path}" was called outside a running step. Call it from a step or a hook.`);
+  return function current(): unknown {
+    const world = getRegistry().currentWorld?.();
+    if (world === undefined) {
+      throw invalid(`current() on "${path}" was called outside a running step. Call it from a step or a hook.`);
+    }
+    return world;
   };
 }
 
@@ -281,10 +289,10 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
 
   const node: Record<string | symbol, unknown> = { kind, name, path, decl };
   for (const keyword of ["Given", "When", "Then"] as const) {
-    node[keyword] = stepFunction(path, keyword);
+    node[keyword] = stepFunction(meta, keyword);
   }
   for (const hook of HOOKS) {
-    node[hook] = hookFunction(path, hook);
+    node[hook] = hookFunction(meta, hook);
   }
   node["current"] = currentFunction(path);
   node["state"] = Object.freeze({});

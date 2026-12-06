@@ -625,6 +625,8 @@ console.log(Object.values(model.steps).map((step) => `${step.node}: ${step.expre
 
 `loaded.live` is a `LiveDefinitions` with no builder environments (`environments` and `allEnvironments` are empty) and a `tree` member holding the registrations. The plan reads each node's own parameter types from it: an expression on a node can use `{money}` when the node or an ancestor defines it, and not when only a sibling does. `loadProject` clears the registry before it imports the files, and forgets the project's own modules from Node's require cache when it uses its default loader, so loading again in one process reads the files again. A custom `importFile` has to do the same for its own cache.
 
+A tree project runs like a builder project: `featureEntry` collects the tree's definitions, binds the feature against the steps its node sees, and asks the tree's executor (installed by importing `@autometa/suite-tree`) for the environment to run them in, so the standalone runtime, Vitest, Jest, Playwright and the Messages stream need nothing of their own. A tree with no executor in the process stops the feature with [AM2506](./error-codes.md#am2506). See [Write a project as a suite tree](../getting-started/suite-tree.md) and the [suite tree reference](./suite-tree-api.md).
+
 The collector is also exported from `@autometa/project/tree` (`collectTreeDefinitions`, `isTreeProject`, `readTreeRegistry`) for a host that reads the registry itself.
 
 ### Introspection mode

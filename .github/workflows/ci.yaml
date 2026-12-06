@@ -62,7 +62,7 @@ jobs:
       - prepare
       - lint
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -193,6 +193,9 @@ jobs:
         env:
           BREW_BUDDY_BASE_URL: http://127.0.0.1:4000
         run: pnpm --filter @autometa/examples-jest-functions run features
+
+      - name: Run suite tree example (standalone, Vitest, Jest, Playwright)
+        run: pnpm --filter @autometa/examples-suite-tree-cafe run features
 
       - name: Stop Brew Buddy API
         if: always()

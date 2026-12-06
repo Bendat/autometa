@@ -11,7 +11,6 @@ import {
   conformanceProjects,
   materializeProject,
   summarizeModel,
-  treeConformanceProjects,
 } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -36,7 +35,7 @@ const envOf = (extra: Readonly<Record<string, string>> | undefined): NodeJS.Proc
   return { ...env, ...extra };
 };
 
-describe.each([...conformanceProjects, ...treeConformanceProjects].map((project) => [project.name, project] as const))("%s", (_name, project) => {
+describe.each(conformanceProjects.map((project) => [project.name, project] as const))("%s", (_name, project) => {
   const directory = (): string => materializeProject(project, join(base, ...project.name.split("/")));
 
   it("resolves to the placements the project states, from a static load", async () => {

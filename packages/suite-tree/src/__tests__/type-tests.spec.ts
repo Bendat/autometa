@@ -80,9 +80,11 @@ describe("the cost of type-checking a large suite", () => {
     const large = measure(10);
     expect(small.diagnostics).toEqual([]);
     expect(large.diagnostics).toEqual([]);
-    // 30 modules x 10 steps = 300 steps. 143,899 instantiations over the baseline on TypeScript 5.9.3 when this
-    // was written; the design's prototype measured 155,005. The budget leaves room for another compiler version.
-    expect(large.instantiations).toBeLessThan(400_000);
+    // 30 modules x 10 steps = 300 steps. The 150 steps between the two runs cost about 72,000 instantiations on
+    // TypeScript 5.9.3 when this was written (143,899 for all 300 over the baseline; the design's prototype measured
+    // 155,005). The budget leaves room for another compiler version. The fixed cost of loading the libraries is
+    // left out: the type tests read the package's sources, which load the runner's types for the executor.
+    expect(large.instantiations - small.instantiations).toBeLessThan(200_000);
     // Doubling the steps must roughly double the work (the fixed cost of loading the libraries is in both).
     expect(large.instantiations / small.instantiations).toBeLessThan(2.2);
   }, 240_000);

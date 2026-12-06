@@ -1,0 +1,40 @@
+{
+  "name": "@autometa/examples-suite-tree-cafe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#groups/*": "./src/groups/*/node.ts"
+  },
+  "scripts": {
+    "features": "pnpm run features:standalone && pnpm run features:vitest && pnpm run features:jest && pnpm run features:playwright",
+    "features:standalone": "node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone",
+    "features:vitest": "vitest run --config vitest.config.ts",
+    "features:jest": "jest --config jest.config.cjs --no-cache",
+    "features:playwright": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
+    "type-check": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@autometa/config": "workspace:*",
+    "@autometa/executor": "workspace:*",
+    "@autometa/gherkin": "workspace:*",
+    "@autometa/jest-executor": "workspace:*",
+    "@autometa/playwright-executor": "workspace:*",
+    "@autometa/runner": "workspace:*",
+    "@autometa/scopes": "workspace:*",
+    "@autometa/suite-tree": "workspace:*",
+    "@autometa/vitest-executor": "workspace:*"
+  },
+  "devDependencies": {
+    "@autometa/cli": "workspace:*",
+    "@autometa/jest-transformer": "workspace:*",
+    "@autometa/playwright-loader": "workspace:*",
+    "@autometa/vitest-plugins": "workspace:*",
+    "@playwright/test": "^1.40.0",
+    "@types/node": "18.19.24",
+    "jest": "^29.7.0",
+    "typescript": "5.4.5",
+    "vite": "^5.0.0",
+    "vitest": "1.4.0"
+  }
+}

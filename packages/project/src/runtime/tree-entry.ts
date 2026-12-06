@@ -1,0 +1,166 @@
+import { resolve } from "node:path";
+
+import { AM2506, ProjectError } from "../diagnostics";
+import {
+  isVisible,
+  nodeIdOf,
+  nodeRank,
+  orderByRank,
+  type NodeId,
+  type NodeScope,
+  type ProjectDiagnostic,
+  type StepId,
+} from "../pure/core";
+import { createFeatureScopePlan, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcStep } from "../rc";
+import { collectTreeDefinitions, type TreeHook, type TreeLive, type TreeStep } from "../tree/collect";
+import type { TreeRegistry } from "../tree/types";
+import { bind, type LiveStep } from "./bind";
+import type { FeatureEntry } from "./feature-entry";
+import type { ProjectHandle } from "./get-project";
+
+/** The scope of a node id: `root`, `group` or `group/module/...`. */
+export const scopeOfNode = (id: NodeId): NodeScope => {
+  if (id === "root") {
+    return { kind: "root" };
+  }
+  const [group, ...modulePath] = id.split("/") as [string, ...string[]];
+  return modulePath.length === 0 ? { kind: "group", group } : { kind: "module", group, modulePath };
+};
+
+/** How far down the tree a hook's node is: the root is 0, a group 1, and a module one more than its path is deep. */
+const hookNodeRank = (node: NodeScope): number =>
+  node.kind === "root" ? 0 : node.kind === "group" ? 1 : 1 + node.modulePath.length;
+
+export interface TreeEntryInput {
+  readonly project: ProjectHandle;
+  readonly uri: string;
+  readonly feature: FeatureEntry["feature"];
+  readonly scope: NodeScope;
+  readonly nodeOrigin: FeatureEntry["nodeOrigin"];
+  readonly diagnostics: readonly ProjectDiagnostic[];
+  readonly loadedFiles: readonly string[];
+  readonly registry: TreeRegistry;
+  readonly manifestPath?: string | undefined;
+}
+
+/**
+ * The entry for a feature of a project written as a suite tree. It does what the builder's path does and
+ * differs only where the builder's environments come from: the steps and hooks the feature's node can see are
+ * registered on a new environment by the tree's executor, so the host, the plan and the Messages stream see the
+ * same shapes as for a builder project.
+ */
+/**
+ * Under global scoping every step is visible to every feature. The runner picks the first match, so the steps of the
+ * feature's own node come first, the nearest node before the ones above it, as the planner offers them; the rest keep
+ * their registration order after them.
+ */
+const ownFirst = (steps: readonly TreeStep[], chainPaths: readonly string[]): TreeStep[] => {
+  const rank = (step: TreeStep): number => {
+    const at = chainPaths.indexOf(step.node);
+    return at === -1 ? chainPaths.length : chainPaths.length - 1 - at;
+  };
+  return steps.map((step, position) => ({ step, position })).sort((a, b) => rank(a.step) - rank(b.step) || a.position - b.position).map((entry) => entry.step);
+};
+
+export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
+  const { project, uri, feature, scope, registry, loadedFiles } = input;
+  const { model, index, root } = project;
+
+  const live: TreeLive = collectTreeDefinitions(registry, { root, index });
+  const errors = live.tree.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+  if (errors.length > 0) {
+    throw new ProjectError(errors);
+  }
+  const executor = registry.executor;
+  if (!executor) {
+    throw new ProjectError([
+      {
+        code: AM2506,
+        severity: "error",
+        message:
+          `Feature "${uri}" is on a suite tree, but the tree in this process has no executor. ` +
+          "Import @autometa/suite-tree (or @autometa/core) from the project's own files, so the same copy that declared the nodes runs them.",
+        uri,
+      },
+    ]);
+  }
+
+  const stepLive: LiveStep<RcStep>[] = live.tree.stepDefinitions.map((definition) => ({
+    id: definition.id,
+    node: definition.node,
+    ...(definition.source?.file ? { file: definition.source.file } : {}),
+    definition,
+  }));
+  bind(model, stepLive, {
+    loadedFiles: new Set(loadedFiles),
+    root,
+    ...(project.manifestPath ? { manifestPath: project.manifestPath } : {}),
+  });
+
+  const nodeId = nodeIdOf(scope);
+  const chain = [...new Set(["root", ...nodeId.split("/").map((_, position, parts) => parts.slice(0, position + 1).join("/"))])]
+    .flatMap((id) => {
+      const meta = live.tree.nodes.get(id);
+      return meta ? [meta] : [];
+    });
+
+  const steps: TreeStep[] = index.scoped
+    ? orderByRank(
+        live.tree.stepDefinitions.filter((step) => isVisible(scopeOfNode(step.node), scope)),
+        (step) => nodeRank(scopeOfNode(step.node))
+      )
+    : ownFirst(live.tree.stepDefinitions, chain.map((meta) => meta.path));
+  const hooks: TreeHook[] = live.tree.hookDefinitions.filter((hook) => isVisible(scopeOfNode(hook.node), scope));
+
+  const built = executor.createEnvironment({
+    node: nodeId,
+    chain,
+    steps: steps.map((step) => step.registration),
+    hooks: hooks.map((hook) => hook.registration),
+  });
+  const environment = built.environment as unknown as RcEnvironment;
+
+  const stepIds = new Map<object, StepId>(steps.map((step, position) => [built.steps[position] as object, step.id] as const));
+  const hookIds = new Map<object, string>(hooks.map((hook, position) => [built.hooks[position] as object, hook.id] as const));
+  const basePlan = withStableIds(environment.getPlan(), {
+    step: (step) => stepIds.get(step),
+    hook: (hook) => hookIds.get(hook),
+  });
+  const visible = steps.map((step) => basePlan.stepsById.get(step.id) as RcStep);
+  const hookNodes = new Map<string, NodeId>(hooks.map((hook) => [hook.id, hook.node] as const));
+
+  const recorded = model.bindings;
+  const manifestPath = input.manifestPath;
+  const bindings = recorded?.[uri];
+  const plan = createFeatureScopePlan(feature, basePlan, {
+    visible,
+    restrictSteps: index.scoped,
+    hookRank: (hook: RcHook) => hookNodeRank(scopeOfNode(hookNodes.get(hook.id) ?? "root")),
+    ...(bindings ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: bindings } } : {}),
+  });
+
+  const definitions: LiveDefinitions = {
+    ...live,
+    environments: [{ environment, kind: scope.kind === "root" ? "root" : "group", ...(scope.kind !== "root" ? { group: scope.group } : {}) }],
+    allEnvironments: [environment],
+    idOf: new Map(Array.from(basePlan.stepsById.values()).map((step) => [step, step.id] as const)),
+    hookIdOf: new Map(Array.from(basePlan.hooksById.values()).map((hook) => [hook, hook.id] as const)),
+  };
+
+  return {
+    uri,
+    feature,
+    project,
+    scope,
+    node: nodeId,
+    nodeOrigin: input.nodeOrigin,
+    config: model.config.data,
+    files: loadedFiles.map((file) => resolve(root, file)),
+    environment,
+    plan,
+    visibleSteps: visible,
+    visibleStepIds: visible.map((step) => step.id),
+    definitions,
+    diagnostics: input.diagnostics,
+  };
+};

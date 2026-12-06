@@ -39,8 +39,20 @@ export const { Given, When, Then } = cafe;
 ## What runs today
 
 Slice 1 of the plan: nodes, steps and hooks on them, parameter types, table and doc-string types, matchers and
-facets. The other slots of a declaration (`env`, `requires`, `state`, `fixtures`, `use`) have their final
-types already, so a declaration compiles, and each stops with `AM2501` until its slice arrives.
+facets, and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
+Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
+`log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); the hooks are `Before`,
+`After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature`.
+
+The other slots of a declaration (`env`, `requires`, `state`, `fixtures`, `use`) have their final types already, so a
+declaration compiles, and each stops with `AM2501` until its slice arrives. `BeforeRun`, `AfterRun`, `BeforeAll` and
+`AfterAll` stop a feature with `AM2505` until the scoped world exists.
+
+A project written as a tree is a worked example in `examples/suite-tree-cafe`. The user guide is "Write a project as a
+suite tree" and the reference "Suite tree: reference (first slice)", both in the documentation website.
+
+Import the package as `@autometa/suite-tree` in a project that runs under Playwright: the ES module build of
+`@autometa/core` does not load in a plain Node ES module process.
 
 ## Types
 

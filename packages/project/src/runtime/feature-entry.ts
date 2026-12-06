@@ -28,8 +28,10 @@ import {
   type RcPlan,
   type RcStep,
 } from "../rc";
+import { isTreeProject, readTreeRegistry } from "../tree/collect";
 import { bind, type LiveStep } from "./bind";
 import { getProject, getProjectSync, type GetProjectOptions, type ProjectHandle } from "./get-project";
+import { finishTreeEntry } from "./tree-entry";
 
 /** The groups of files a feature's node loads before it runs. */
 export type RootKind = "events" | "support" | "steps";
@@ -193,6 +195,22 @@ const finishEntry = (
   const { uri, feature, scope, loadedFiles } = placement;
 
   const definitions = collectDefinitions(modules, { root, index });
+
+  // A project written as a suite tree leaves its steps in the tree's registry, not in builder environments.
+  const tree = readTreeRegistry();
+  if (definitions.allEnvironments.length === 0 && isTreeProject(tree)) {
+    return finishTreeEntry({
+      project,
+      uri,
+      feature,
+      scope,
+      nodeOrigin: placement.nodeOrigin,
+      diagnostics: placement.diagnostics,
+      loadedFiles,
+      registry: tree,
+      ...(project.manifestPath ? { manifestPath: toPosix(project.manifestPath) } : {}),
+    });
+  }
 
   const live: LiveStep<RcStep>[] = definitions.definitions.map((definition) => {
     const id = definitions.idOf.get(definition) as StepId;

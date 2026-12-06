@@ -51,6 +51,8 @@ type Mode = (typeof MODES)[number];
 
 /** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
+  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
+  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
   "hooks/order": "the earlier runtime runs hooks in the order the files registered them, and unwinds nothing",
   "scope/single-environment": "the earlier runtime stops the whole run when a group's feature finds no steps environment",
   "scope/hoisted-directory": "the earlier runtime stops the whole run (exit code 2) when a feature cannot be placed (AM2108)",

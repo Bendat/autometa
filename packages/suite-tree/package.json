@@ -49,6 +49,8 @@
   },
   "dependencies": {
     "@autometa/errors": "workspace:*",
+    "@autometa/executor": "workspace:*",
+    "@autometa/runner": "workspace:*",
     "@autometa/scopes": "workspace:*"
   },
   "devDependencies": {
