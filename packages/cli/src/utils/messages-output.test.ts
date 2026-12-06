@@ -194,6 +194,37 @@ describe("startMessagesOutput", () => {
     expect(lines.at(-1).testRunFinished.success).toBe(true);
   });
 
+  it("writes a feature that failed before its scenarios ran as a failed test-run hook (issue 617)", () => {
+    dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
+    writeFileSync(join(dir, "login.feature"), "Feature: Signing in\n\n  Scenario: A member signs in\n    Given the sign-in page is open\n");
+    const output = startMessagesOutput({
+      spec: { format: "messages", path: "run.ndjson" },
+      cwd: dir,
+      projectRoot: dir,
+      features: ["login.feature"],
+      catalogue: {},
+      featureFailures: [{ uri: "login.feature", code: "AM2112", node: "api", error: new Error("AM2112: no steps environment") }],
+      env: {},
+    });
+    output?.finish({ success: false });
+    const lines = readFileSync(join(dir, "run.ndjson"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(lines.map((line) => Object.keys(line)[0])).toEqual([
+      "meta",
+      "source",
+      "gherkinDocument",
+      "pickle",
+      "hook",
+      "testRunStarted",
+      "testRunHookStarted",
+      "attachment",
+      "testRunHookFinished",
+      "testRunFinished",
+    ]);
+    expect(lines.find((line) => line.testRunHookFinished).testRunHookFinished.result.status).toBe("FAILED");
+    expect(JSON.parse(lines.find((line) => line.attachment).attachment.body)).toMatchObject({ uri: "login.feature", code: "AM2112", node: "api" });
+    expect(lines.at(-1).testRunFinished.success).toBe(false);
+  });
+
   it("warns with AM3104 and returns nothing when the file cannot be opened", () => {
     dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
     writeFileSync(join(dir, "blocker"), "not a folder");

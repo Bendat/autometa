@@ -3,7 +3,7 @@ import { INTROSPECTION_CODES, type ProjectDiagnostic } from "@autometa/project";
 import { introspectionBlocks, uncheckedLines, type Unchecked } from "../steps/introspection-text";
 import { formatStepFindings, plural, type StepsReport } from "../steps/report";
 
-import type { PreflightDecision } from "./policy";
+import { isFeatureFailure, type PreflightDecision } from "./policy";
 
 export type { Unchecked };
 
@@ -91,6 +91,10 @@ export const formatPreflight = (input: PreflightText): string => {
     lines.push(`--strict: the run did not start (exit code ${decision.exitCode}).`);
   } else if (decision.stop) {
     lines.push(`The run did not start (exit code ${decision.exitCode}).`);
+  } else if (errors.some(isFeatureFailure)) {
+    lines.push(
+      "The run continues, and a feature that cannot be placed fails while the other features run, as under any runner. `--strict` stops the run instead."
+    );
   } else if (input.report && input.report.counts.undefined + input.report.counts.ambiguous + input.report.counts.outOfScope > 0) {
     lines.push("The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.");
   } else {

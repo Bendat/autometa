@@ -397,7 +397,7 @@ const singleEnvironment: ConformanceProject = {
   name: "scope/single-environment",
   group: "scope",
   summary:
-    "A scoped project that exports one steps environment resolves like any other (D-53 item 4): the node decides, so the root's features run in it and a group's feature, whose group has no environment, fails with AM2108 instead of borrowing the only one.",
+    "A scoped project that exports one steps environment resolves like any other (D-53 item 4): the node decides, so the root's features run in it and a group's feature, whose group has no environment, fails with AM2112 instead of borrowing the only one.",
   files: {
     "support/trace.ts": TRACE,
     "steps/base-runner.ts": BASE_RUNNER,

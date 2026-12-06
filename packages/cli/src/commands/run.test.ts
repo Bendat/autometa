@@ -715,7 +715,7 @@ describe("runFeatures", () => {
     expect(setStepsMock).toHaveBeenCalledWith(expect.objectContaining({ id: "api-env" }));
   });
 
-  it("stops with an AM2108 error when a directory-scoped feature implies a group the config does not declare", async () => {
+  it("stops the earlier runtime (AUTOMETA_STANDALONE_LEGACY) with an AM2108 error when a directory-scoped feature implies a group the config does not declare", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
       roots: { features: ["src/features/**/*.feature"], steps: ["steps"] },

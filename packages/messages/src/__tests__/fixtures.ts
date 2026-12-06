@@ -10,6 +10,7 @@ import {
   createMeta,
   serializeEnvelope,
   type DefinitionCatalogue,
+  type FeatureFailure,
   type MapperOptions,
 } from "../index.js";
 
@@ -32,6 +33,7 @@ export function mapRun(options: {
   readonly events: readonly TestEvent[];
   readonly preload?: boolean;
   readonly catalogue?: DefinitionCatalogue;
+  readonly featureFailures?: readonly FeatureFailure[];
   readonly success?: boolean;
   readonly mapper?: Partial<MapperOptions>;
   readonly startAt?: number;
@@ -51,6 +53,7 @@ export function mapRun(options: {
     meta: META,
     ...(options.preload === false ? {} : { features: Object.keys(options.sources) }),
     ...(options.catalogue ? { catalogue: options.catalogue } : {}),
+    ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
   });
   for (const event of options.events) {
     out.push(...mapper.handle(event));

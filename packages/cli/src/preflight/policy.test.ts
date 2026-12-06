@@ -22,10 +22,18 @@ describe("decidePreflight: which diagnostics stop a run", () => {
   });
 
   it("stops with exit 2 for a selection error", () => {
-    for (const code of ["AM1201", "AM1202", "AM1203", "AM2108"]) {
+    for (const code of ["AM1201", "AM1202", "AM1203"]) {
       const decision = decidePreflight([diagnostic(code, "error")]);
       expect(decision, code).toMatchObject({ stop: true, exitCode: 2, reason: "error" });
     }
+  });
+
+  it("goes on for a feature that cannot be placed (AM2108): that feature fails, the run does not stop (D-63)", () => {
+    expect(decidePreflight([diagnostic("AM2108", "error")])).toEqual({ stop: false });
+    expect(stoppingErrors([diagnostic("AM2108", "error"), diagnostic("AM1201", "error")]).map((entry) => entry.code)).toEqual(["AM1201"]);
+    // A selection error beside it still stops the run, and the feature that cannot be placed is not what stopped it.
+    const decision = decidePreflight([diagnostic("AM2108", "error"), diagnostic("AM1201", "error")]);
+    expect(decision).toMatchObject({ stop: true, exitCode: 2, reason: "error" });
   });
 
   it("stops with exit 3 for a load error: a file that threw, the guard, a stale or unreadable manifest", () => {
@@ -69,6 +77,14 @@ describe("decidePreflight: which diagnostics stop a run", () => {
           reason: "strict",
         });
       }
+    });
+
+    it("stops with exit 4 for a feature that cannot be placed", () => {
+      expect(decidePreflight([diagnostic("AM2108", "error")], { strict: true })).toMatchObject({
+        stop: true,
+        exitCode: STRICT_EXIT_CODE,
+        reason: "strict",
+      });
     });
 
     it("never fails on information", () => {

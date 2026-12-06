@@ -4,11 +4,13 @@ import {
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
   AUTOMETA_MEDIA_TYPES,
+  FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
   RECORD_SCHEMAS,
   SCENARIO_OUTCOME_MEDIA_TYPE,
   activityAttachment,
   assertionAttachment,
+  featureFailureAttachment,
   isAutometaMediaType,
   scenarioOutcomeAttachment,
   type ActivityRecord,
@@ -60,6 +62,11 @@ describe("record schemas", () => {
       SCENARIO_OUTCOME_MEDIA_TYPE,
       { version: 1, status: "skipped", reason: "skip-tag" },
       scenarioOutcomeAttachment({ version: 1, status: "skipped", reason: "skip-tag" }),
+    ],
+    [
+      FEATURE_FAILURE_MEDIA_TYPE,
+      { version: 1, uri: "groups/api/login.feature", code: "AM2112", node: "api", message: "AM2112: no steps environment" },
+      featureFailureAttachment({ version: 1, uri: "groups/api/login.feature", code: "AM2112", node: "api", message: "AM2112: no steps environment" }),
     ],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;

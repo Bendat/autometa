@@ -173,7 +173,7 @@ bad.diagnostics.map((d) => d.code);   // ["AM1201", "AM1205"]
 | `AM1203` | error | A module suffix matches more than one module. The message lists the candidates. |
 | `AM1204` | warning | An explicit path is entirely outside the selected groups and modules. |
 | `AM1205` | warning | The selection matches no scenarios. |
-| `AM2108` | error | A directory-scoped feature implies a group or module the config does not declare while `hoistedFeatures.strict` is on, or a `@scope` tag names a group that is not declared. The feature is placed on the root. |
+| `AM2108` | error | A directory-scoped feature implies a group or module the config does not declare while `hoistedFeatures.strict` is on, or a `@scope` tag names a group that is not declared. The plan places the feature on the root, and a run fails that feature (the other features run), under every runner. |
 | `AM2108` | warning | A `@scope` tag names a module that is not declared. The feature runs on its nearest declared ancestor. |
 
 Diagnostics have `code`, `severity`, `message`, and, where they apply, `uri` (the feature or path) and `node`.

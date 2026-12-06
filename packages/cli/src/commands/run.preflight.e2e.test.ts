@@ -184,19 +184,38 @@ describe("autometa run: the preflight", () => {
       expect(existsSync(join(cache, "manifests"))).toBe(false);
     }, 120_000);
 
-    it("stops before the runner spawns, with exit code 2, for a feature on a group the config does not declare", async () => {
+    it("prints a feature on a group the config does not declare (AM2108) and runs the other features (D-63)", async () => {
+      scaffold({
+        "autometa.config.ts": CONFIG(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
+        "features/orders.feature": `@scope(ghost)\n${FEATURE}`,
+        "features/basket.feature": "Feature: Basket\n\n  Scenario: A customer has a basket\n    Given a customer has a basket\n",
+      });
+
+      // The preflight no longer stops the run for a feature that cannot be placed: that feature fails, as it
+      // does when Vitest runs without the CLI, and the other feature's scenario runs.
+      const result = await runFeatures({ cwd: dir });
+
+      expect(result.exitCode).toBe(1);
+      expect(ran()).toHaveLength(1);
+      const text = preflightText();
+      expect(text).toContain("AM2108");
+      expect(text).toContain("The run continues, and a feature that cannot be placed fails");
+      expect(text).not.toContain("The run did not start");
+    }, 120_000);
+
+    it("stops on a feature that cannot be placed under --strict, with exit code 4, before the runner starts", async () => {
       scaffold({
         "autometa.config.ts": CONFIG(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
         "features/orders.feature": `@scope(ghost)\n${FEATURE}`,
       });
 
-      const error = await runFeatures({ cwd: dir }).then(
+      const error = await runFeatures({ cwd: dir, strict: true }).then(
         () => undefined,
         (caught: unknown) => caught
       );
 
       expect(error).toBeInstanceOf(PreflightError);
-      expect((error as PreflightError).exitCode).toBe(2);
+      expect((error as PreflightError).exitCode).toBe(4);
       expect((error as PreflightError).message).toContain("AM2108");
       expect(ran()).toEqual([]);
     }, 120_000);
@@ -245,19 +264,19 @@ describe("autometa run: the preflight", () => {
       expect(firstReport).toBeLessThanOrEqual(Math.min(...ran()));
     }, 60_000);
 
-    it("stops before any scenario runs, with exit code 2, for a feature on a group the config does not declare", async () => {
+    it("fails only a feature on a group the config does not declare (AM2108) and runs the other features (D-63)", async () => {
       scaffold({
         "autometa.config.ts": CONFIG(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),
         "features/orders.feature": `@scope(ghost)\n${FEATURE}`,
+        "features/basket.feature": "Feature: Basket\n\n  Scenario: A customer has a basket\n    Given a customer has a basket\n",
       });
 
-      const error = await runFeatures({ cwd: dir, mode: "standalone" }).then(
-        () => undefined,
-        (caught: unknown) => caught
-      );
+      const summary = await runFeatures({ cwd: dir, mode: "standalone" });
 
-      expect((error as PreflightError).exitCode).toBe(2);
-      expect(ran()).toEqual([]);
+      expect(summary).toMatchObject({ success: false, total: 2, passed: 1, failed: 1 });
+      expect(summary.scenarios.find((scenario) => scenario.status === "failed")?.name).toBe("features/orders.feature");
+      expect(ran()).toHaveLength(1);
+      expect(preflightText()).toContain("The run continues, and a feature that cannot be placed fails");
     }, 60_000);
 
     it("runs the step files once more afterwards without a clash: the same project, preflight on and off", async () => {

@@ -132,8 +132,8 @@ const declareNodes = (index: ScopeIndex): DeclaredNode[] => {
  * Finds the declared node a feature really runs on. Only a `@scope` tag can name a node that is not
  * declared: the file rules only ever produce declared groups and modules. The tag can name a module
  * that is not declared, or a group that is not. A module that is not declared falls back to the nearest declared
- * ancestor (the steps it sees are the same). A group that is not declared falls back to the root.
- * Both are AM2108.
+ * ancestor (the steps it sees are the same). A group that is not declared falls back to the root for the
+ * plan, and the run fails that feature (D-63). Both are AM2108.
  */
 const declaredNodeFor = (
   scope: NodeScope,
@@ -183,7 +183,7 @@ const declaredNodeFor = (
     diagnostic: {
       code: AM2108,
       severity: "error",
-      message: `Feature "${uri}" is placed on "${wanted}" by its @scope tag, but group "${group}" is not declared in config.modules.groups. It runs on "root" instead.`,
+      message: `Feature "${uri}" is placed on "${wanted}" by its @scope tag, but group "${group}" is not declared in config.modules.groups. The run fails this feature; the plan reads it as a root feature.`,
       uri,
       node: wanted,
     },
