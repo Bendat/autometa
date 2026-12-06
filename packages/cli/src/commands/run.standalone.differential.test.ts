@@ -49,20 +49,11 @@ const workDir = join(packageDir, ".conformance", "standalone");
 const MODES = ["legacy", "no-manifest", "static-manifest"] as const;
 type Mode = (typeof MODES)[number];
 
-/**
- * Projects where the standalone runtime and the kit's expectation differ, in every mode, and why. The
- * runtime checks every feature's placement before it runs any scenario, so a feature that cannot be
- * placed stops the whole run (exit code 2) where the adapters fail that one feature and run the rest.
- */
-const STANDALONE_KNOWN: Readonly<Record<string, string>> = {
-  "scope/hoisted-directory":
-    "AM2108 stops the whole run with exit code 2 before any scenario runs; the adapters fail only the unplaceable feature",
-};
-
 /** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
   "hooks/order": "the earlier runtime runs hooks in the order the files registered them, and unwinds nothing",
   "scope/single-environment": "the earlier runtime stops the whole run when a group's feature finds no steps environment",
+  "scope/hoisted-directory": "the earlier runtime stops the whole run (exit code 2) when a feature cannot be placed (AM2108)",
 };
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -221,7 +212,7 @@ const passed = (scenarios: HostRun["scenarios"]): string[] =>
   scenarios.filter((scenario) => scenario.status === "passed").map((scenario) => `${scenario.file}::${scenario.title}`).sort();
 
 const withKnown = (project: ConformanceProject, mode?: Mode): ConformanceProject => {
-  const reason = STANDALONE_KNOWN[project.name] ?? (mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined);
+  const reason = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
   return reason ? { ...project, known: { ...project.known, standalone: reason } } : project;
 };
 

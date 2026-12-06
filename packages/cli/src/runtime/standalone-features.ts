@@ -4,6 +4,8 @@ import type { Config, ExecutorConfig } from "@autometa/config";
 import type { FeatureFailure } from "@autometa/messages";
 import { CucumberRunner } from "@autometa/runner";
 import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
+import { AM2108, type ProjectDiagnostic } from "@autometa/project";
+import { toPosix } from "@autometa/project/pure";
 import {
   getProject,
   featureEntry,
@@ -68,6 +70,41 @@ export interface RegisteredFeatures {
    */
   readonly failures?: readonly FeatureFailure[];
 }
+
+/**
+ * The diagnostics of a `ProjectError`. `featureEntry` comes from the runtime entry of `@autometa/project`,
+ * a separate bundle from the main entry this file imports `ProjectDiagnostic` from, so the class is not the
+ * same one and `instanceof` cannot tell: the name and the diagnostics can.
+ */
+const diagnosticsOf = (error: unknown): readonly ProjectDiagnostic[] => {
+  const diagnostics = (error as { diagnostics?: unknown } | null)?.diagnostics;
+  return error instanceof Error && error.name === "ProjectError" && Array.isArray(diagnostics)
+    ? (diagnostics as ProjectDiagnostic[])
+    : [];
+};
+
+/**
+ * What failed, when the error is about this one feature and not the project: the feature fails and the run
+ * goes on. `undefined` for any other error, which stops the run.
+ */
+const featureFailureOf = (error: unknown, featureFile: string, projectRoot: string): FeatureFailure | undefined => {
+  if (error instanceof NoStepsEnvironmentError) {
+    return { uri: error.uri, error, code: error.code, node: error.node };
+  }
+  // A feature that cannot be placed (AM2108) is thrown before any file is imported, so it says
+  // nothing about the other features. Any other project error (a stale manifest, say) stops the run.
+  const diagnostics = diagnosticsOf(error);
+  if (diagnostics.length > 0 && diagnostics.every((diagnostic) => diagnostic.code === AM2108)) {
+    const [first] = diagnostics;
+    return {
+      uri: first?.uri ?? toPosix(relative(projectRoot, featureFile)),
+      error,
+      code: AM2108,
+      ...(first?.node !== undefined ? { node: first.node } : {}),
+    };
+  }
+  return undefined;
+};
 
 /** The model as a static one: no definitions to check against, and so no recorded bindings. */
 const withoutDefinitions = (model: ProjectModel): ProjectModel => {
@@ -156,10 +193,11 @@ const compileLoaders = async (
  * (profile, file lists) comes from that file instead of the config. `AUTOMETA_STANDALONE_LEGACY=1`
  * goes back to the earlier code for one minor release.
  *
- * A feature whose node has no steps environment fails that feature, and the run goes on.
+ * A feature whose node has no steps environment (AM2112), or that cannot be placed on a node (AM2108),
+ * fails that feature, and the run goes on (D-63), as under Vitest, Jest and Playwright.
  *
  * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws while it loads.
- * @throws ProjectError (AM2108) when a feature cannot be placed, (AM1010, AM1011) for a bad manifest.
+ * @throws ProjectError (AM1010, AM1011) for a bad manifest.
  */
 export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
   if (standaloneLegacyRequested()) {
@@ -223,17 +261,15 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
         fallbackEnvironment,
       });
     } catch (error) {
-      if (!(error instanceof NoStepsEnvironmentError)) {
+      const failure = featureFailureOf(error, featureFile, projectRoot);
+      // A feature that fails alone (D-63) fails that feature, as the Vitest, Jest and Playwright adapters
+      // do; the other features still run. Registered as a load failure, so another feature's focus, a
+      // skip or a mode cannot hide it.
+      if (!failure || !runtime.loadFailure) {
         throw error;
       }
-      // A group feature whose group has no steps environment fails that feature, as the Vitest, Jest
-      // and Playwright adapters do (D-63); the other features still run.
-      // Registered as a load failure, so another feature's focus, a skip or a mode cannot hide it.
-      if (!runtime.loadFailure) {
-        throw error;
-      }
-      runtime.loadFailure(error.uri, error);
-      failures.push({ uri: error.uri, error, code: error.code, node: error.node });
+      runtime.loadFailure(failure.uri, error as Error);
+      failures.push(failure);
       continue;
     }
     const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
