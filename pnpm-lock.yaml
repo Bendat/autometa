@@ -997,6 +997,9 @@ importers:
       '@autometa/openapi':
         specifier: workspace:*
         version: link:../openapi
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@types/babel__code-frame':
         specifier: ^7.0.8
         version: 7.27.0
@@ -1932,6 +1935,9 @@ importers:
         specifier: ^1.21.0
         version: 1.21.7
     devDependencies:
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24
@@ -2256,6 +2262,9 @@ importers:
         specifier: ^1.21.0
         version: 1.21.7
     devDependencies:
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24
@@ -2501,6 +2510,12 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/executor':
+        specifier: workspace:*
+        version: link:../executor
+      '@autometa/runner':
+        specifier: workspace:*
+        version: link:../runner
       '@autometa/scopes':
         specifier: workspace:*
         version: link:../scopes
@@ -2782,6 +2797,9 @@ importers:
         specifier: ^1.21.0
         version: 1.21.7
     devDependencies:
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

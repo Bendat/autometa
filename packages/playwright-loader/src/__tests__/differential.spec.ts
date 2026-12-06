@@ -47,6 +47,8 @@ const playwrightBin = join(dirname(createRequire(import.meta.url).resolve("@play
  * whatever the feature's group, and registers the feature in the first steps environment it finds.
  */
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
+  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
+  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
   "scope/scoped-groups": "legacy loads every group's step files and runs each feature in the first environment, so the other group's features lose their steps and out-of-scope steps are visible",
   "scope/global-groups": "legacy runs every feature in the first steps environment, so the other group's features lose their steps",
   "scope/hoisted-directory": "legacy never places a feature, so the feature in an undeclared group runs instead of failing with AM2108",

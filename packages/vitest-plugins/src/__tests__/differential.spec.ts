@@ -42,6 +42,8 @@ const vitestBin = join(dirname(createRequire(import.meta.url).resolve("vitest/pa
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
   "resolution/support-root": "legacy never imports roots.support",
   "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
+  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
+  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
   "hooks/order": "legacy runs hooks in the order the files registered them",
 };
 

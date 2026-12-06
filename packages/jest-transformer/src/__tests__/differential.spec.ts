@@ -52,6 +52,8 @@ const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
   "scope/hoisted-directory": "legacy skips glob step roots and picks one environment, so group folders lose their steps",
   "resolution/support-root": "legacy never loads roots.support",
   "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
+  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
+  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
   "hooks/order": "legacy runs hooks in the order the files registered them",
   "scope/equal-rank-tie": "legacy requires the folder roots.steps names, which has no index file",
 };
