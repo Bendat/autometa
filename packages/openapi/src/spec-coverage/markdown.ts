@@ -4,8 +4,11 @@ const SCENARIOS_LISTED = 5;
 
 const percent = (value: CoverageMeasure): string => (value.percent === null ? "-" : `${value.percent}%`);
 
-/** Escapes what would break a Markdown table cell or a code span in a name a person wrote. */
-const cell = (text: string): string => text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+/**
+ * Escapes what would break a Markdown table cell in a name a person wrote. Backslashes go
+ * first, so a name ending in `\` can't swallow the escape added to a following `|`.
+ */
+const cell = (text: string): string => text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
 const code = (text: string): string => `\`${text.replace(/`/g, "'")}\``;
 
@@ -80,7 +83,7 @@ export const renderCoverageMarkdown = (report: CoverageReport): string => {
   lines.push("| Operation | Endpoint | Statuses | Scenarios |", "| --- | --- | --- | ---: |");
   for (const operation of report.operations) {
     lines.push(
-      `| ${code(operation.id)} | ${cell(code(`${operation.method} ${operation.path}`))} | ${cell(statusCell(operation))} | ${operation.scenarios} |`
+      `| ${cell(code(operation.id))} | ${cell(code(`${operation.method} ${operation.path}`))} | ${cell(statusCell(operation))} | ${operation.scenarios} |`
     );
   }
   lines.push("", "`+` seen, `-` declared and not seen, `!` seen and not declared. `4XX` is one status, covered by any 4xx. `default` is not counted.");

@@ -311,7 +311,21 @@ describe("renderCoverageMarkdown", () => {
     expect(markdown).toContain("**Gate failed:** operations 60% < 90%. Exit code 8.");
   });
 
-  it("says what it did not count, and escapes a pipe in a name", async () => {
+  it("escapes backslashes and pipes in names so a table row keeps its cells", async () => {
+    const spec = await load();
+    const report = computeCoverage(spec, []);
+    const [first, ...rest] = report.operations;
+    if (first === undefined) throw new Error("the cafe spec has operations");
+    const markdown = renderCoverageMarkdown({
+      ...report,
+      operations: [{ ...first, id: "list|orders", path: "/orders/a\\|b" }, ...rest],
+    });
+
+    const row = markdown.split("\n").find((line) => line.includes("list"));
+    expect(row).toBe("| `list\\|orders` | `GET /orders/a\\\\\\|b` | not hit | 0 |");
+  });
+
+  it("says what it did not count", async () => {
     const spec = await load();
     const report = computeCoverage(spec, [
       { exchange: { method: "GET", specHash: "sha256:old", spec: "cafe" } },
