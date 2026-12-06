@@ -5,8 +5,10 @@ import { AutomationError } from "@autometa/errors";
  *
  * - `AM2501`: the declaration uses a slot or a function that a later slice of the suite tree implements.
  * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind).
+ * - `AM2503`, `AM2504`: the project collector's (`@autometa/project`): a tree mixed with the builder, a node the config lacks.
+ * - `AM2505`: a hook of a kind that runs once per run or per worker is registered, and nothing runs those yet.
  */
-export type SuiteTreeErrorCode = "AM2501" | "AM2502";
+export type SuiteTreeErrorCode = "AM2501" | "AM2502" | "AM2505";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -43,4 +45,13 @@ export function notYet(feature: NotYet, what: string): SuiteTreeError {
 
 export function invalid(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2502", message);
+}
+
+/** A `BeforeRun`, `AfterRun`, `BeforeAll` or `AfterAll` hook is registered: they need the fixture scopes of slice 3. */
+export function hookScopeNotYet(hook: string, node: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2505",
+    `${hook} on "${node}" runs once per ${hook.endsWith("Run") ? "run" : "worker"}, which needs the scoped world that arrives in slice 3 of the suite tree. ` +
+      "Remove it for now, or use BeforeFeature/AfterFeature for set-up per feature file."
+  );
 }

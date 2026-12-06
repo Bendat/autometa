@@ -27,6 +27,8 @@ export type StepKeyword = "Given" | "When" | "Then";
 export interface StepRegistration {
   readonly kind: "step";
   readonly node: string;
+  /** The node object the registration was made on: a file that runs again makes a new one, and what the old one registered is stale. */
+  readonly owner: NodeMeta;
   readonly keyword: StepKeyword;
   readonly expression: string;
   readonly options: StepOptions;
@@ -37,6 +39,7 @@ export interface StepRegistration {
 export interface HookRegistration {
   readonly kind: "hook";
   readonly node: string;
+  readonly owner: NodeMeta;
   readonly hook: HookKind;
   readonly options: HookOptions;
   readonly handler: (...args: any[]) => unknown;
@@ -51,6 +54,13 @@ export type Registration = StepRegistration | HookRegistration;
  * markers.
  */
 export interface SuiteTreeRegistry {
+  /**
+   * What builds the executable environment of one feature from the nodes and registrations above. `@autometa/suite-tree`
+   * installs it when it loads, so a collector that reads this registry needs no import of the executor.
+   */
+  executor?: TreeExecutor;
+  /** The tree world of the step or hook that is running now, or `undefined` outside one. `node.current()` reads it. */
+  currentWorld?: () => unknown;
   /** Latest wins: a node file imported twice replaces the node declared at the same path. */
   readonly nodes: Map<string, NodeMeta>;
   /** In registration order, one per call. A host that loads the project again resets the registry first. */
@@ -82,4 +92,27 @@ export function resetRegistry(): void {
  */
 export function record(registration: Registration): void {
   getRegistry().registrations.push(registration);
+}
+
+/** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */
+export interface EnvironmentRequest {
+  /** The feature's node path. */
+  readonly node: string;
+  /** The nodes from the root down to `node`. */
+  readonly chain: readonly NodeMeta[];
+  /** The steps the feature can see, in the order they are tried (most specific first). */
+  readonly steps: readonly StepRegistration[];
+  /** The hooks of the nodes in `chain`, in registration order. */
+  readonly hooks: readonly HookRegistration[];
+}
+
+/** The environment, and the plan's definition made for each registration, in the request's order. */
+export interface EnvironmentResult {
+  readonly environment: object;
+  readonly steps: readonly object[];
+  readonly hooks: readonly object[];
+}
+
+export interface TreeExecutor {
+  createEnvironment(request: EnvironmentRequest): EnvironmentResult;
 }

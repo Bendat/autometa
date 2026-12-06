@@ -19,3 +19,7 @@ export type {
 
 // Declared in the types and built in a later slice: each stops at the call with AM2501.
 export { defineEnv, defineStepPack, fixture, need, override, packageFixture, response, slot } from "./unbuilt";
+
+import "./executor";
+export { createTreeEnvironment } from "./executor";
+export type { EnvironmentRequest, EnvironmentResult, TreeExecutor } from "./registry";
