@@ -127,6 +127,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
 | [`AM2501`](#am2501) | error | `@autometa/suite-tree` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
+| [`AM2503`](#am2503) | error | `@autometa/project` | emitted |
+| [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1530,6 +1532,72 @@ export const cafe = root.group("cafe", { parameterTypes: [again] });   // AM2502
 ```
 
 **Fix.** Use the inherited one, or pick another name. A sibling may register the same name; an ancestor and a descendant may not.
+
+### `AM2503` {#am2503}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` (the project cannot be loaded).
+
+**Meaning.** The project's files register steps in two ways at once: through the builder (`CucumberRunner.steps()` or `runner.group(...).steps()`) and through a suite tree (`defineSuite`, `group`, `module`). A project is written one way or the other. Each way decides for itself which node a step belongs to and which world it runs in, so a project that mixes them has two answers. A load tells a tree project from a builder project by what its files leave behind: if importing them created a tree node, it is a tree project, and a builder environment or a step registered on one is the mix.
+
+**Emitted by.** `@autometa/project` (`loadProject`, `packages/project/src/load.ts`), as a `ProjectError`.
+
+**Message.**
+
+```text
+AM2503 error: The project's files register steps through the builder (CucumberRunner.steps() or runner.group(...).steps()) and through a suite tree (defineSuite, group, module). Use one: move the steps to the tree, or declare no tree nodes.
+```
+
+**Triggered by.** A tree beside a builder environment in one project:
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+export const { Given } = root;
+Given("the cafe is open", () => {});
+```
+
+```ts title="src/steps/legacy.steps.ts"
+import { CucumberRunner } from "@autometa/runner";
+
+export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();   // AM2503
+stepsEnvironment.Given("the till is empty", () => {});
+```
+
+**Fix.** Move the builder's steps onto nodes of the tree (a step file imports `Given` from its node), or take the tree out. To migrate a project a node at a time, do it on a branch: the two models do not run side by side.
+
+### `AM2504` {#am2504}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2` (a finding about the project, not a failed load).
+
+**Meaning.** The suite tree declares a group or a module that the config does not declare under `modules.groups`. The config places features (a feature file is on the node its folder names) and a static load, which imports no step file, finds the nodes from it alone, so a node that exists only in code could not have features. The steps registered on such a node are left out of the model, so nothing else reports them as defined.
+
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions`, `packages/project/src/tree/collect.ts`), as a diagnostic on the loaded project's model. It carries `node`, the node's id.
+
+**Message.**
+
+```text
+AM2504 error: The suite tree declares module "cafe/returns", which the config does not declare under modules.groups. Declare it there, or remove it from the tree.
+```
+
+**Triggered by.** A module in the tree that the config has no entry for:
+
+```ts title="src/groups/cafe/node.ts"
+import { root } from "../../suite";
+
+export const cafe = root.group("cafe", {});
+export const returns = cafe.module("returns", {});   // AM2504 when modules.groups.cafe has no "returns"
+```
+
+**Fix.** Add the node to the config:
+
+```ts title="autometa.config.ts"
+modules: {
+  groups: { cafe: { root: "src/groups/cafe", modules: ["returns"] } },
+},
+```
+
+or remove it from the tree.
 
 ## AM31xx: events and listeners
 

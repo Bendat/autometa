@@ -578,6 +578,55 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 | `detectors` | `"error"` | with `mode: "introspect"`: whether the detectors' findings ([AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105)) are errors or warnings. `autometa run`'s preflight passes `"warn"` until 1.0 |
 | `writable` | | with `mode: "introspect"`: folders a file may write to while it loads, besides the temp folder and any `node_modules/.cache` |
 
+### A project written as a suite tree
+
+With `definitions: true`, a load reads steps from two places and picks one by what the files leave behind.
+
+- **Builder project.** The files export steps environments (`CucumberRunner.steps()`, `runner.group(...).steps()`). The collector reads each environment's steps and hooks. A step's node is the one its file sits in.
+- **Suite-tree project.** Importing the files created tree nodes (`defineSuite`, `root.group`, `group.module` from `@autometa/suite-tree`, or from `@autometa/core`). The collector reads what the nodes registered. A step's node is the node it was **registered on**, whichever file it is in, and its id is the id the model derives for that node, keyword and expression, the same ids the builder gives.
+
+The rule has no flag and no config key. A project that makes tree nodes and also exports a builder environment is an error ([AM2503](./error-codes.md#am2503)); a project that makes neither has no steps.
+
+The config still declares the nodes under `modules.groups`, as it does for a builder project. Features are placed by their folder from the config alone (a static load imports no step file), so the tree is checked against the config and does not replace it. A group or module the tree declares and the config does not is [AM2504](./error-codes.md#am2504), and its steps are left out of the model.
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: {
+      features: ["features", "groups"],
+      steps: ["src/suite.ts", "src/groups/**/*.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      groups: { cafe: { root: "groups/cafe", modules: ["orders"] } },
+    },
+  },
+});
+```
+
+```ts title="src/groups/cafe/node.ts"
+import { root } from "../suite";
+
+export const cafe = root.group("cafe", {});
+export const orders = cafe.module("orders", {});
+export const { Given } = orders;
+
+Given("a latte is ordered", () => {});
+```
+
+```ts
+const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
+const model = resolveLoadedProject(loaded);
+console.log(Object.values(model.steps).map((step) => `${step.node}: ${step.expression.source}`));
+// ["cafe/orders: a latte is ordered"]
+```
+
+`loaded.live` is a `LiveDefinitions` with no builder environments (`environments` and `allEnvironments` are empty) and a `tree` member holding the registrations. The plan reads each node's own parameter types from it: an expression on a node can use `{money}` when the node or an ancestor defines it, and not when only a sibling does. `loadProject` clears the registry before it imports the files, and forgets the project's own modules from Node's require cache when it uses its default loader, so loading again in one process reads the files again. A custom `importFile` has to do the same for its own cache.
+
+The collector is also exported from `@autometa/project/tree` (`collectTreeDefinitions`, `isTreeProject`, `readTreeRegistry`) for a host that reads the registry itself.
+
 ### Introspection mode
 
 Loading a project runs user code: every event, support and step file is imported so what it registers can be read. The contract is that **importing registers things and does nothing else**. An import must not read env, open a connection or start a server, spawn a process, write a file outside the cache and temp folders, or leave a timer, listener or socket running. Calling `define*` functions, building plain values and importing other modules are all fine.
