@@ -15,8 +15,8 @@ export {
 } from "./attachments";
 export { collectScenarioHooks } from "./hooks";
 export type { HookCollection, ResolvedHook } from "./hooks";
-export { createStepArgumentMatcher, runScenarioExecution } from "./scenario-runner";
-export type { ScenarioRunContext, StepArgumentMatcher } from "./scenario-runner";
+export { runScenarioExecution } from "./scenario-runner";
+export type { ScenarioRunContext } from "./scenario-runner";
 export { registerFeaturePlan } from "./execute-plan";
 export {
 	DRY_RUN_ENV_VAR,

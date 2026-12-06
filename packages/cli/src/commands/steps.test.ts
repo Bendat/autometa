@@ -458,3 +458,66 @@ describe("autometa steps (the command)", () => {
     expect(errors.join("\n")).toMatch(/steps\/common\.steps\.ts\s+Error: boom/u);
   });
 });
+
+describe("stepsProject: an outline whose Examples blocks the tag expression only partly keeps", () => {
+  const files = {
+  "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/*.steps.ts"] } },
+});
+`,
+  "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`,
+  "steps/orders.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a small latte is ordered", () => {});
+// Only the work-in-progress rows use this one.
+Given("a huge latte is ordered", () => {});
+`,
+  "features/orders.feature": `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    @smoke
+    Examples: Everyday
+      | size  |
+      | small |
+
+    @wip
+    Examples: Not yet
+      | size  |
+      | huge  |
+      | giant |
+`,
+};
+  const place = (name: string): string => {
+    const root = join(base, name);
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(root, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    return root;
+  };
+
+  it("reports no undefined step for a row of an excluded block, and does not call its step unused", async () => {
+    const root = place("partly-kept");
+    const smoke = await stepsProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
+
+    expect(smoke.counts).toMatchObject({ scenarios: 1, undefined: 0, ambiguous: 0, outOfScope: 0 });
+    expect(smoke.undefined).toEqual([]);
+    // The `huge` definition is only used by an excluded row, which is still a use: the project refers to it.
+    expect(smoke.unused).toEqual([]);
+
+    const everything = await stepsProject({ cwd: root, env: cleanEnv() });
+    expect(everything.counts.undefined).toBe(1);
+    expect(everything.undefined[0]).toMatchObject({ step: "Given a giant latte is ordered" });
+  });
+});

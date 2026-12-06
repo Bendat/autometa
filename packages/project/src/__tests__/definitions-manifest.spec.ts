@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -9,8 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AM1010, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { MANIFESTS_KEPT, manifestPathFor, readManifest, writeManifest } from "../manifest";
-import { toPosix, type ProjectModel } from "../pure";
-import { featureEntry, featureEntrySync } from "../runtime";
+import { planProject, toPosix, type ProjectModel } from "../pure";
+import { featureEntry, featureEntrySync, getProject } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -78,6 +78,113 @@ const writeFor = async (dir: string, definitions: boolean): Promise<{ path: stri
   const model = resolveLoadedProject(loaded);
   return { model, path: writeManifest(model, { cacheDir: join(dir, ".cache") }) };
 };
+
+/** A definitions manifest as `autometa run` writes it: the model with the plan's recorded bindings. */
+const writeWithBindings = async (
+  dir: string,
+  fingerprints = true
+): Promise<{ path: string; model: ProjectModel }> => {
+  const loader = loaderFor(dir);
+  const loaded = await loadProject({ cwd: dir, definitions: true, fingerprints, importFile: (file) => loader(file) });
+  const model = resolveLoadedProject(loaded);
+  const { bindings } = planProject(model, { live: loaded.live });
+  const withBindings = { ...model, ...(bindings ? { bindings } : {}) };
+  return { model: withBindings, path: writeManifest(withBindings, { cacheDir: join(dir, ".cache") }) };
+};
+
+describe("recorded bindings in the manifest", () => {
+  const scopeOf = (entry: Awaited<ReturnType<typeof featureEntry>>) =>
+    entry.plan.root.children.find((child) => child.kind === "feature") as unknown as {
+      bindings?: { source?: string; lines: Record<number, unknown> };
+    };
+
+  it("round-trips through the manifest file", async () => {
+    const dir = materialize("bindings-roundtrip");
+    const { model, path } = await writeWithBindings(dir);
+    expect(Object.keys(model.bindings ?? {})).toContain("groups/shop/cart/cart.feature");
+    expect(readManifest(path).bindings).toEqual(model.bindings);
+    expect(path).toBe(manifestPathFor(model, { cacheDir: join(dir, ".cache") }));
+  });
+
+  it("names two manifests apart when the features differ but the revision does not (the preflight loads without fingerprints)", async () => {
+    const dir = materialize("bindings-distinct");
+    const feature = join(dir, "groups", "shop", "cart", "cart.feature");
+    const before = await writeWithBindings(dir, false);
+    const original = readFileSync(feature, "utf8");
+    // A step's text changes, so the line binds to another definition. Nothing in `rev` sees that.
+    writeFileSync(feature, original.replace("a shopper arrives", "a user is signed in"), "utf8");
+    const after = await writeWithBindings(dir, false);
+
+    expect(after.model.rev).toBe(before.model.rev);
+    expect(after.model.bindings).not.toEqual(before.model.bindings);
+    expect(after.path).not.toBe(before.path);
+    // The older run's manifest is still there, unchanged, for the workers that were about to read it.
+    expect(readManifest(before.path).bindings).toEqual(before.model.bindings);
+    expect(readManifest(after.path).bindings).toEqual(after.model.bindings);
+    // Each run's workers read their own: the old manifest is not stale for the feature it was written from.
+    writeFileSync(feature, original, "utf8");
+    const loader = loaderFor(dir);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loader, { cwd: dir, env: { AUTOMETA_MANIFEST: before.path } });
+    expect(scopeOf(entry).bindings?.lines).toEqual(before.model.bindings?.["groups/shop/cart/cart.feature"]);
+    expect(scopeOf(entry).bindings?.source).toBe(toPosix(before.path));
+  });
+
+  it("puts the feature's recorded lines on its scope, naming the manifest as their source", async () => {
+    const dir = materialize("bindings-scope");
+    const { model, path } = await writeWithBindings(dir);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    const scope = scopeOf(entry);
+    expect(scope.bindings?.source).toBe(toPosix(path));
+    expect(scope.bindings?.lines).toEqual(model.bindings?.["groups/shop/cart/cart.feature"]);
+    // Every recorded id is a definition the feature can see, under the id the plan's steps carry.
+    const ids = new Set(entry.visibleSteps.map((visible) => visible.id));
+    for (const recorded of Object.values(scope.bindings?.lines ?? {}) as { step?: string | null }[]) {
+      if (recorded.step) {
+        expect(ids.has(recorded.step)).toBe(true);
+      }
+    }
+  });
+
+  it("matches the steps of a feature the manifest does not list, as a worker always has", async () => {
+    const dir = materialize("bindings-new-feature");
+    const { path } = await writeWithBindings(dir);
+    // Added after the manifest was written, or a file run by an explicit path that the roots never listed.
+    writeFileSync(join(dir, "groups", "shop", "cart", "late.feature"), "Feature: Late\n  Scenario: Added later\n    Given a shopper arrives\n", "utf8");
+
+    const entry = await featureEntry("groups/shop/cart/late.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(scopeOf(entry).bindings).toBeUndefined();
+    // A feature the manifest lists still runs its recorded bindings.
+    const listed = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(scopeOf(listed).bindings).toBeDefined();
+  });
+
+  it("shows the manifest's path with forward slashes in the scope, whatever the platform gave", async () => {
+    const dir = materialize("bindings-posix");
+    const { path } = await writeWithBindings(dir);
+    const native = path.replace(/\//gu, "\\");
+    const project = { ...(await getProject({ cwd: dir, manifest: path })), manifestPath: native };
+
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { project });
+    expect(scopeOf(entry).bindings?.source).toBe(toPosix(path));
+
+  });
+
+  it("is not recorded by a static manifest or one written without a plan, so a worker matches for itself", async () => {
+    const dir = materialize("bindings-none");
+    const { path } = await writeFor(dir, true);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(scopeOf(entry).bindings).toBeUndefined();
+  });
+
+  it("takes a model the caller already holds, so the standalone runtime reads no file", async () => {
+    const dir = materialize("bindings-model");
+    const { model } = await writeWithBindings(dir);
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, model, env: { AUTOMETA_MANIFEST: "" } });
+    expect(entry.project.source).toBe("in-process");
+    expect(scopeOf(entry).bindings?.source).toBeUndefined();
+    expect(scopeOf(entry).bindings?.lines).toEqual(model.bindings?.["groups/shop/cart/cart.feature"]);
+  });
+});
 
 describe("a step file added after the manifest was written", () => {
   it("records each step root's glob in the manifest", async () => {
@@ -252,8 +359,8 @@ describe("pruning manifests", () => {
     expect(MANIFESTS_KEPT).toBe(10);
     // Writing the last one (the newest) pruned the four oldest at the 11th write on, one at a time.
     expect(left).toHaveLength(10);
-    expect(left[0]).toBe("a04.json");
-    expect(left.at(-1)).toBe("a13.json");
+    expect(left[0]).toMatch(/^a04-/u);
+    expect(left.at(-1)).toMatch(/^a13-/u);
     expect(existsSync(paths[0] as string)).toBe(false);
     expect(existsSync(paths.at(-1) as string)).toBe(true);
   });
@@ -267,7 +374,7 @@ describe("pruning manifests", () => {
     expect(existsSync(fresh)).toBe(true);
     const left = readdirSync(join(fresh, "..")).sort();
     expect(left).toHaveLength(3);
-    expect(left).toContain("f2e5b.json");
+    expect(left.some((name) => name.startsWith("f2e5b-"))).toBe(true);
     expect(paths.filter((path) => existsSync(path))).toHaveLength(2);
   });
 
@@ -275,7 +382,7 @@ describe("pruning manifests", () => {
     const cacheDir = join(base, "cache-same");
     writeMany(cacheDir, 3);
     const path = writeManifest(model("a01"), { cacheDir });
-    expect(readdirSync(join(path, "..")).sort()).toEqual(["a00.json", "a01.json", "a02.json"]);
+    expect(readdirSync(join(path, "..")).map((name) => name.split("-")[0]).sort()).toEqual(["a00", "a01", "a02"]);
   });
 
   it("leaves another project's manifests, and files that are not manifests, alone", () => {
@@ -292,14 +399,24 @@ describe("pruning manifests", () => {
     expect(readFileSync(join(folder, "notes.txt"), "utf8")).toBe("keep me");
     expect(readFileSync(join(folder, "saved-copy.json"), "utf8")).toBe("{}");
     expect(readFileSync(join(folder, "ci-project.json"), "utf8")).toBe("{}");
-    expect(readdirSync(folder).filter((entry) => /^[0-9a-f]+\.json$/u.test(entry))).toHaveLength(10);
+    expect(readdirSync(folder).filter((entry) => /^[0-9a-f]+(-[0-9a-f]+)?\.json$/u.test(entry))).toHaveLength(10);
+  });
+
+  it("gives the same model the same file, and a model that differs in any recorded field another", () => {
+    const cacheDir = join(base, "cache-content");
+    const first = writeManifest({ ...model("c0ffee"), bindings: { "a.feature": { 3: { step: "step-1" } } } }, { cacheDir });
+    const again = writeManifest({ ...model("c0ffee"), bindings: { "a.feature": { 3: { step: "step-1" } } } }, { cacheDir });
+    const other = writeManifest({ ...model("c0ffee"), bindings: { "a.feature": { 3: { step: "step-2" } } } }, { cacheDir });
+    expect(again).toBe(first);
+    expect(other).not.toBe(first);
+    expect(basename(first).startsWith("c0ffee-")).toBe(true);
   });
 
   it("treats a keep below 1 as 1", () => {
     const cacheDir = join(base, "cache-one");
     writeMany(cacheDir, 4);
     const path = writeManifest(model("1a57"), { cacheDir, keep: 0 });
-    expect(readdirSync(join(path, "..")).sort()).toEqual(["1a57.json"]);
+    expect(readdirSync(join(path, "..")).map((name) => name.split("-")[0])).toEqual(["1a57"]);
   });
 });
 

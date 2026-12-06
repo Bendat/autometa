@@ -85,6 +85,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1015`](#am1015) | error | `@autometa/project` | emitted |
 | [`AM1016`](#am1016) | error | `@autometa/cli` | emitted |
 | [`AM1017`](#am1017) | error | `@autometa/cli` | emitted |
+| [`AM1018`](#am1018) | error | `@autometa/test-builder` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -110,6 +111,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2109`](#am2109) | info | `@autometa/project` | emitted |
 | [`AM2110`](#am2110) | error | `@autometa/cli` | emitted |
 | [`AM2111`](#am2111) | error | `@autometa/cli` | emitted |
+| [`AM2112`](#am2112) | error | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
@@ -282,9 +284,9 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 **Status:** emitted. **Severity:** error. **Exit code:** 3 (`ProjectError.exitCode`). A native runner reports its own code for the failed run.
 
-**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The Vitest, Jest and Playwright adapters make this check; the standalone runtime reads such a manifest but does not (see [Running without the CLI](../architecture/running-without-the-cli.md#the-standalone-runtime)).
+**Meaning.** The manifest is stale. Either a runner worker imported the step files and the step definitions they registered differ from the ones the manifest lists (a definition is missing, or one is registered that the manifest does not list), or the step roots' globs, which the manifest records, now match other files than the manifest lists: a step file was added, or one it lists is gone. Only manifests that list step definitions are checked. The definitions comparison covers the files the worker actually imported; the glob comparison covers the whole project, once per process. A step file edited, added or deleted after the manifest was written is the usual cause. The same code is raised for a manifest that records bindings for a feature and has none for one of its step lines (the feature was edited since). The Vitest, Jest and Playwright adapters and the standalone runtime all make these checks.
 
-**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts`, called by `featureEntry`).
+**Emitted by.** `@autometa/project` (`bind` in `packages/project/src/runtime/bind.ts` called by `featureEntry`), and `@autometa/test-builder` for a step line the recorded bindings do not cover.
 
 **Message.**
 
@@ -297,6 +299,13 @@ A step file added after the manifest was written reads:
 ```text
 AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: 1 step file matched by the step roots was added since it was written. These files changed since it was written: src/steps/refunds.steps.ts. Run the command through `autometa run` again to write a new manifest.
 ```
+
+A step line of an edited feature that the manifest has no binding for reads:
+
+```text
+AM1010 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
+```
+
 
 **Triggered by.**
 
@@ -473,6 +482,36 @@ autometa verify --since no-such-ref
 ```
 
 **Fix.** Run the command inside the repository, check the ref (`git rev-parse --verify <ref>`), fetch it in CI (`fetch-depth: 0` for `actions/checkout`), or drop `--changed` to verify the whole project.
+
+### `AM1018` {#am1018}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (`RecordedBindingError.exitCode`). It fails one scenario, so it is an ordinary test failure under every runner (the standalone runtime exits `1`, and Vitest, Jest and Playwright report their own failed-test code), as a step that throws is. It is not a load error: the rest of the run goes ahead. A step with no binding at all, [AM1010](#am1010), is the load error (exit `3`).
+
+**Meaning.** A definitions manifest records which definition each step of each feature is bound to (the plan the preflight made), and a worker runs that definition instead of matching the step again. This is raised when the worker cannot run the recorded one: the definition is not in the steps environment of the scenario (its file was not imported by this runner, or the environment does not register it), its keyword is not the step's (a `Given` edited into a `Then`, with a `Then` definition of the same text available), or its expression does not match the step's text (the feature was edited since, so its lines moved). `And`, `But` and `*` take a definition of any keyword, as they do when a worker matches. The worker never picks another definition instead, because the other workers and the Messages stream would then disagree about which definition ran. The scenario fails at that step, with this code, when it reaches it; the rest of the file runs. A step with no recorded binding at all is [AM1010](#am1010).
+
+**Emitted by.** `@autometa/test-builder` (`executeRecordedBindings` in `packages/test-builder/src/internal/test-plan-builder.ts`, as a `RecordedBindingError`).
+
+**Message.**
+
+```text
+AM1018 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "Given a customer has a paid order" (features/orders/refund.feature:4) to the step definition 3f9a1c0b7d21, but the steps environment of scenario 'A customer is refunded' does not have it: its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, run the command through `autometa run` again to write a new manifest.
+```
+
+An edited feature reads:
+
+```text
+AM1018 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "When the customer removes a coffee" (features/cart.feature:4) to When /the customer adds a coffee/ (a41c88e02f6d), which does not match that text: the feature file has changed since the manifest was written. Run the command through `autometa run` again to write a new manifest.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run                                   # writes the manifest, with its bindings
+sed -i 's/adds a coffee/removes a coffee/' features/cart.feature   # a step now matches another definition
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run   # the scenario fails at that step with AM1018
+```
+
+**Fix.** Run through `autometa run` again, which plans the project and writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself and matches each step. If the manifest is current, the plan and the runner disagree about which steps are visible (for example a step file the adapter does not load, such as a `roots.support` file under an adapter that skips support roots): fix the project so every file that registers steps is loaded by every runner.
 
 ### `AM1101` {#am1101}
 
@@ -1063,6 +1102,62 @@ Feature: Broken
 ```
 
 **Fix.** Correct the line the finding names.
+
+### `AM2112` {#am2112}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` under `autometa run --standalone` (the feature fails and the run goes on); a native runner reports its own failure for the feature's file.
+
+**Meaning.** A feature's node has no steps environment. Under `stepScoping: "scoped"` the node decides which environment a feature runs in, so a group's feature needs an environment registered for that group; it does not borrow the root's. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run.
+
+**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message.
+
+**Message.**
+
+```text
+AM2112: Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: none. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.
+```
+
+**Triggered by.** A scoped project with a group, a root environment and no environment for the group:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["steps/root.steps.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { api: { root: "groups/api", modules: ["billing"] } },
+    },
+  },
+});
+```
+
+```ts title="steps/root.steps.ts"
+import { CucumberRunner } from "@autometa/runner";
+
+export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
+export const { Given } = stepsEnvironment;
+
+Given("the service is up", () => {});
+```
+
+```gherkin title="groups/api/login.feature"
+Feature: Api login
+
+  Scenario: Sign in
+    Given the service is up
+```
+
+**Fix.** Register the group's steps on its own environment, `baseRunner.group("<name>").steps()`, in a step file under the group (and make `baseRunner` derivable with `.derivable()` so the group inherits the root's steps and hooks):
+
+```ts title="groups/api/autometa.steps.ts"
+import { baseRunner } from "../../steps/base-runner";
+
+export const stepsEnvironment = baseRunner.group("api").steps();
+export const { Given } = stepsEnvironment;
+```
 
 ### `AM2201` {#am2201}
 

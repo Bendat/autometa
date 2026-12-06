@@ -906,11 +906,17 @@ export class ScopeLifecycle<World> {
     // inherited parent hooks first. Hook ids are not a usable tie-breaker:
     // they are "hook-<n>" strings, so "hook-10" sorts before "hook-9", and a
     // group's own hook may have a smaller id than an inherited parent hook.
+    //
+    // Teardown unwinds setup (D-63): the position breaks a tie in registration
+    // order for "asc" (setup) and in reverse for "desc" (teardown). The plan
+    // lists a project's hooks root, group, module (`createFeatureScopePlan`),
+    // so teardown runs module, group, root, and the last registered first.
     return hooks
       .map((entry, index) => ({ entry, index }))
       .sort(
         (a, b) =>
-          this.compareHooks(a.entry, b.entry, direction) || a.index - b.index
+          this.compareHooks(a.entry, b.entry, direction) ||
+          (direction === "asc" ? a.index - b.index : b.index - a.index)
       )
       .map(({ entry }) => entry);
   }

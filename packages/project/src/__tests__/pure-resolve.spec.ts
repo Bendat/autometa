@@ -432,4 +432,15 @@ describe("tags on an Examples block", () => {
     // Everything kept: nothing to say beyond `examples`.
     expect(outline("@api")?.selectedExamples).toBeUndefined();
   });
+
+  it("records which Examples blocks the expression keeps, only when it keeps some and not all", () => {
+    const outline = (tags: string) => withOutline(tags).features[0]?.scenarios[0];
+
+    expect(outline("@smoke and @api")?.keptBlocks).toEqual([2]);
+    expect(outline("@slow and @api")?.keptBlocks).toEqual([1]);
+    expect(outline("not @slow and @api")?.keptBlocks).toEqual([0, 2]);
+    // Every block runs: nothing to record. No block runs: the outline is not selected, and nothing is recorded.
+    expect(outline("@api")?.keptBlocks).toBeUndefined();
+    expect(outline("@smoke and @slow")?.keptBlocks).toBeUndefined();
+  });
 });

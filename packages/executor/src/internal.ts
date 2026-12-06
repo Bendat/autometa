@@ -1,0 +1,7 @@
+/**
+ * NOT PUBLIC API. `@autometa/executor/internal` exists only so other Autometa packages (the CLI's
+ * `verify`) can reuse executor helpers. Nothing exported here carries a semver promise: it may change or
+ * disappear in any release, including a patch. Do not import it from your own code.
+ */
+export { createStepArgumentMatcher } from "./scenario-runner";
+export type { StepArgumentMatcher } from "./scenario-runner";

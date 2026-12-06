@@ -27,6 +27,13 @@ export interface GetProjectOptions {
   readonly modules?: readonly string[] | undefined;
   /** A manifest to read. Defaults to the file `AUTOMETA_MANIFEST` names. */
   readonly manifest?: string | undefined;
+  /**
+   * A model the caller already resolved, such as the one `autometa run`'s preflight produced: used as it
+   * is, with no config search, no load and no manifest file. A manifest (`manifest` or `AUTOMETA_MANIFEST`)
+   * still wins. The standalone runtime runs in the process that ran the preflight, so it is handed the
+   * model, bindings included, instead of reading it back from disk.
+   */
+  readonly model?: ProjectModel | undefined;
   /** Environment to read the variables from. Defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv | undefined;
 }
@@ -100,6 +107,10 @@ const sourceFor = (options: GetProjectOptions): Source => {
   if (manifest) {
     const path = resolve(options.cwd ?? process.cwd(), manifest);
     return { kind: "manifest", handle: handleFor(readManifest(path), "manifest", path) };
+  }
+
+  if (options.model) {
+    return { kind: "manifest", handle: handleFor(options.model, "in-process") };
   }
 
   const cwd = resolve(options.cwd ?? process.cwd());

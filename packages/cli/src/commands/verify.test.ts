@@ -740,6 +740,7 @@ describe("verify: --changed", () => {
     expect(byPath.report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
   });
 
+  // Two repositories and three verifications spawn many git processes; Windows needs more than the default 5s.
   it("compares against the ref given to --since, including commits since then", async () => {
     const root = repo("changed-since");
     touch(root, "groups/shop/cart/cart.feature", `${CLEAN["groups/shop/cart/cart.feature"]}\n  Scenario: Committed\n    Given a user is signed in\n`);
@@ -762,7 +763,7 @@ describe("verify: --changed", () => {
     touch(failing, "groups/shop/cart/cart.feature", `${BROKEN["groups/shop/cart/cart.feature"]}\n`);
     const broken = await verifyProject({ cwd: failing, env: cleanEnv(), since: "HEAD", tags: "@smoke" });
     expect(broken.report.next[0]?.argv).toEqual(["autometa", "verify", "--since", "HEAD", "-t", "@smoke"]);
-  });
+  }, 60_000);
 
   it("compares a branch with where it left the ref, not with what the ref gained since", async () => {
     const root = repo("changed-branch");
@@ -926,5 +927,53 @@ describe("registerVerifyCommand", () => {
     const selection = await run(write("command-selection", CLEAN), ["-g", "nope", "--json"]);
     expect(selection.exitCode).toBe(2);
     expect((JSON.parse(selection.stdout) as VerifyReport).diagnostics[0]?.code).toBe("AM1201");
+  });
+});
+
+describe("verify: an outline whose Examples blocks the tag expression only partly keeps", () => {
+  const place = (name: string): string =>
+    write(name, {
+      "autometa.config.ts": BIND_CONFIG,
+      "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`,
+      "steps/orders.steps.ts": `import { baseRunner } from "./base-runner";
+
+export const stepsEnvironment = baseRunner.steps();
+export const { Given } = stepsEnvironment;
+
+Given("a small latte is ordered", () => {});
+Given("a huge latte is ordered", () => {});
+`,
+      "features/orders.feature": `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    @smoke
+    Examples: Everyday
+      | size  |
+      | small |
+
+    @wip
+    Examples: Not yet
+      | size  |
+      | huge  |
+      | giant |
+`,
+    });
+
+  it("passes every stage under the tag expression, because the rows that would not resolve do not run", async () => {
+    const root = place("partly-kept");
+    const smoke = await verifyProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
+
+    expect(stageStates(smoke.report)).toEqual({ parse: "ok", resolve: "ok", bind: "ok" });
+    expect(smoke.report.exitCode).toBe(0);
+    expect(codes(smoke.report)).toEqual([]);
+
+    const everything = await verifyProject({ cwd: root, env: cleanEnv() });
+    expect(stageStates(everything.report).resolve).toBe("failed");
+    expect(codes(everything.report)).toEqual(["AM2101"]);
   });
 });

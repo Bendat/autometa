@@ -112,14 +112,14 @@ const BACKOFFICE_SCENARIOS = [
 ];
 
 // Root hooks are inherited by every group and run exactly once per scenario.
-// With equal `order`, inherited hooks run before the group's own hooks, for
-// `BeforeScenario` and `AfterScenario` alike.
-const BREW_BUDDY_LIFECYCLE = ["root:before", "brew-buddy:before", "root:after", "brew-buddy:after"];
+// With equal `order`, inherited hooks run before the group's own `BeforeScenario`
+// hooks, and teardown unwinds setup: the group's `AfterScenario` runs before the root's.
+const BREW_BUDDY_LIFECYCLE = ["root:before", "brew-buddy:before", "brew-buddy:after", "root:after"];
 
 // The backoffice `BeforeScenario` hook sets `order: 1`, so it runs before the
 // inherited root hook (default order 5). Its `AfterScenario` has the default
-// order, so the inherited root `AfterScenario` runs first.
-const BACKOFFICE_LIFECYCLE = ["backoffice:before", "root:before", "root:after", "backoffice:after"];
+// order, so it unwinds the root's setup and runs before the root `AfterScenario`.
+const BACKOFFICE_LIFECYCLE = ["backoffice:before", "root:before", "backoffice:after", "root:after"];
 
 describe("group environments inherit root steps, hooks, parameter types and assertion plugins", () => {
   test("-g brew-buddy: root hooks run once per scenario around the group's hooks; the group's composition root app is used", () => {

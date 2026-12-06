@@ -68,7 +68,8 @@ export interface PreflightResult {
    * `autometa run` writes as the run's manifest, so the files are never imported a second time (D-53).
    * Absent when the preflight could not finish, and when a file was half-loaded (it threw, or a detector
    * stopped it), because the model's definitions would then be incomplete and a worker would find the
-   * manifest stale.
+   * manifest stale. It carries the plan's recorded bindings (`model.bindings`), so each worker runs the
+   * definition the plan bound a step to and matches nothing itself.
    */
   readonly model?: ProjectModel;
   readonly durationMs: number;
@@ -94,7 +95,10 @@ export class PreflightError extends AutomationError {
   }
 }
 
-/** Whether node `step` is visible from `feature`: the scope rules, on node ids (project-model 3.6). */
+/**
+ * Whether node `step` is visible from `feature`: the scope rules, on node ids (project-model 3.6).
+ * Internal to the CLI (shared by the preflight and `verify`); the package entry point does not export it.
+ */
 export const feeds = (step: string, feature: string, model: ProjectModel): boolean =>
   model.scoping === "global" || step === "root" || step === feature || feature.startsWith(`${step}/`);
 
@@ -166,9 +170,17 @@ const softenUnreachable = (
   });
 };
 
-/** The model, when every file loaded whole, so its definitions are complete enough to write as a manifest. */
-const completeModel = (model: ProjectModel, loaded: LoadedProject): { readonly model?: ProjectModel } =>
-  (loaded.incomplete ?? []).length === 0 ? { model } : {};
+/**
+ * The model, when every file loaded whole, so its definitions are complete enough to write as a manifest.
+ * It carries the plan's recorded bindings (`planProject`), which a worker executes instead of matching
+ * each step again.
+ */
+const completeModel = (
+  model: ProjectModel,
+  loaded: LoadedProject,
+  plan: ProjectPlan
+): { readonly model?: ProjectModel } =>
+  (loaded.incomplete ?? []).length === 0 ? { model: plan.bindings ? { ...model, bindings: plan.bindings } : model } : {};
 
 const incompleteWarning = (error: unknown): ProjectDiagnostic => ({
   code: AM1014 as ProjectDiagnostic["code"],
@@ -275,11 +287,11 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     if (options.verbose) {
       console.log(`[autometa] Preflight took ${elapsed()} ms.`);
     }
-    return { status: "findings", report, ...completeModel(model, loaded), durationMs: elapsed() };
+    return { status: "findings", report, ...completeModel(model, loaded, plan), durationMs: elapsed() };
   }
   if (options.verbose) {
     console.log(formatClean(report, elapsed()));
   }
-  return { status: "clean", report, ...completeModel(model, loaded), durationMs: elapsed() };
+  return { status: "clean", report, ...completeModel(model, loaded, plan), durationMs: elapsed() };
 };
 

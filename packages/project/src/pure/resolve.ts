@@ -40,7 +40,7 @@ export const deriveStepId = (
   return ordinal > 1 ? `${base}-${ordinal}` : base;
 };
 
-/** The model's scenario id: a short hash of the feature's uri and the parser's id for the scenario. */
+/** The model's scenario id: a short hash of the feature's uri and the loader's key for the scenario. */
 export const deriveScenarioId = (uri: string, astId: string): string => shortHash(uri, astId);
 
 /**
@@ -303,6 +303,9 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         tags: effectiveTags,
         ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
         ...(keptRows !== undefined && keptRows !== scenario.examples ? { selectedExamples: keptRows } : {}),
+        ...(keeps !== undefined && keeps.some(Boolean) && !keeps.every(Boolean)
+          ? { keptBlocks: keeps.flatMap((kept, block) => (kept ? [block] : [])) }
+          : {}),
         selected: nodeSelected && (keeps !== undefined ? keeps.some(Boolean) : tagMatches(effectiveTags)),
         ...(scenario.steps !== undefined ? { steps: scenario.steps } : {}),
       };

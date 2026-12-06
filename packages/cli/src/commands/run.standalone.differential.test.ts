@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
-import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+import { loadProject, planProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 import {
   conformanceProjects,
   judgeRun,
@@ -27,9 +27,10 @@ import { describe, expect, it } from "vitest";
  * - `static-manifest`: the project model read from a manifest written without step definitions,
  *   named by `AUTOMETA_MANIFEST`.
  *
- * A manifest that lists every step is a fourth way the adapters are driven. The standalone runtime
- * reads one but does not check it (see the last block of "failures name their code"), so it is not a
- * column here.
+ * A manifest that lists every step, with the plan's recorded bindings, is a fourth way the adapters are
+ * driven. The standalone runtime reads one, checks it and runs the bindings (see "failures name their
+ * code" and "runs the bindings the manifest records"), so it is not a column here. In the `no-manifest`
+ * column the run's own preflight supplies the same model, bindings included.
  *
  * The new modes must report what the legacy mode reports, scenario for scenario and trace entry for
  * trace entry, and must meet each project's expectations. Scenario results come from the run's own
@@ -56,13 +57,12 @@ type Mode = (typeof MODES)[number];
 const STANDALONE_KNOWN: Readonly<Record<string, string>> = {
   "scope/hoisted-directory":
     "AM2108 stops the whole run with exit code 2 before any scenario runs; the adapters fail only the unplaceable feature",
-  "scope/single-environment":
-    "a group's feature that finds no steps environment stops the whole run before any scenario; the adapters fail only that feature",
 };
 
 /** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
 const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
-  "hooks/order": "the earlier runtime runs hooks in the order the files registered them",
+  "hooks/order": "the earlier runtime runs hooks in the order the files registered them, and unwinds nothing",
+  "scope/single-environment": "the earlier runtime stops the whole run when a group's feature finds no steps environment",
 };
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -126,6 +126,22 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
   });
 };
 
+/**
+ * A feature that fails before it has scenarios (no steps environment for its node) has no pickle, so
+ * the Messages output cannot name it. The console report does: a failed "scenario" titled by the
+ * feature's uri, as the adapters report the file.
+ */
+const failedFeaturesFrom = (output: string): HostRun["scenarios"][number][] =>
+  stripVTControlCharacters(output)
+    .split("\n")
+    .flatMap((line) => {
+      const marker = "✗ Scenario: ";
+      const at = line.indexOf(marker);
+      if (at < 0) return [];
+      const title = line.slice(at + marker.length).replace(/ \([\d.]+ ms\)$/u, "");
+      return title.endsWith(".feature") ? [{ file: title, title, status: "failed" as const }] : [];
+    });
+
 interface Drive {
   /** Write the manifest this way and name it with AUTOMETA_MANIFEST. */
   readonly manifest?: "static" | "definitions" | "missing";
@@ -166,13 +182,21 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
   if (manifest === "missing") {
     env.AUTOMETA_MANIFEST = join(cacheDir, "manifests", "missing.json");
   } else if (manifest) {
-    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: false, definitions: manifest === "definitions" });
-    env.AUTOMETA_MANIFEST = writeManifest(resolveLoadedProject(loaded), { cacheDir, env });
+    // A definitions manifest is what `autometa run` writes after its preflight: the features and every step
+    // definition, with the plan's recorded bindings.
+    const definitions = manifest === "definitions";
+    const loaded = await loadProject({ cwd: dir, env: { ...env }, features: definitions, definitions });
+    const model = resolveLoadedProject(loaded);
+    const bindings = definitions ? planProject(model, { live: loaded.live }).bindings : undefined;
+    env.AUTOMETA_MANIFEST = writeManifest(bindings ? { ...model, bindings } : model, { cacheDir, env });
   }
   drive.afterManifest?.(dir);
 
   const outcome = await execute(["run", "--standalone", "-f", `messages:${messagesFile}`, ...(drive.args ?? [])], dir, env);
-  const scenarios = existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : [];
+  const scenarios = [
+    ...(existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : []),
+    ...failedFeaturesFrom(outcome.output),
+  ];
   const trace = readFileSync(traceFile, "utf8").split("\n").filter(Boolean);
   return { scenarios, trace, output: outcome.output, exitCode: outcome.code };
 };
@@ -339,6 +363,57 @@ describe("standalone and the manifest: failures name their code", () => {
     expect(outcome.output).toContain("AM1011");
     expect(outcome.exitCode).toBe(3);
     expect(outcome.scenarios).toEqual([]);
+  }, 60_000);
+});
+
+describe("standalone runs the bindings the manifest records", () => {
+  const ties = conformanceProjects.find((project) => project.name === "scope/equal-rank-tie") as ConformanceProject;
+
+  /** Records the second definition of "a tied step" for the line that is bound to the first. */
+  const rebind = (dir: string): void => {
+    const folder = join(dir, ".autometa", "cache", "manifests");
+    for (const name of readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((entry) => join(key, entry)))) {
+      const file = join(folder, name);
+      const manifest = JSON.parse(readFileSync(file, "utf8")) as {
+        steps: Record<string, { expression: { source: string } }>;
+        bindings: Record<string, Record<string, { step?: string }>>;
+      };
+      const [first, second] = Object.entries(manifest.steps)
+        .filter(([, step]) => step.expression.source === "a tied step")
+        .map(([id]) => id);
+      const lines = manifest.bindings["features/ties.feature"] as Record<string, { step?: string }>;
+      const line = Object.keys(lines).find((key) => lines[key]?.step === first);
+      expect(line).toBeDefined();
+      (lines[line as string] as { step?: string }).step = second as string;
+      writeFileSync(file, JSON.stringify(manifest));
+    }
+  };
+
+  it("runs the recorded definition where matching again would have picked another", async () => {
+    const matched = await driveProject(ties, "no-manifest", { directory: join(workDir, "ties-matched"), manifest: "definitions" });
+    expect(matched.trace).toContain("tie:first");
+    expect(matched.trace).not.toContain("tie:second");
+
+    const recorded = await driveProject(ties, "no-manifest", {
+      directory: join(workDir, "ties-recorded"),
+      manifest: "definitions",
+      afterManifest: rebind,
+    });
+    expect(recorded.trace).toContain("tie:second");
+    expect(recorded.trace).not.toContain("tie:first");
+    expect(recorded.output).not.toContain("AM101");
+  }, 60_000);
+
+  it("matches the steps of a feature the manifest does not list", async () => {
+    const outcome = await driveProject(ties, "no-manifest", {
+      directory: join(workDir, "ties-new-feature"),
+      manifest: "definitions",
+      afterManifest: (dir) => {
+        writeFileSync(join(dir, "features", "late.feature"), "Feature: Late\n  Scenario: Added later\n    Given a tied step\n");
+      },
+    });
+    expect(outcome.output).not.toContain("AM101");
+    expect(outcome.scenarios).toContainEqual({ file: "features/late.feature", title: "Added later", status: "passed" });
   }, 60_000);
 });
 
@@ -533,7 +608,67 @@ Given("a shopper arrives", () => {});
     const outcome = await driveProject(missing, "no-manifest", { directory: join(workDir, "extra-missing-env") });
     expect(outcome.output).toContain('(node "api")');
     expect(outcome.output).toContain("Groups with an environment: shop");
-    expect(outcome.scenarios).toEqual([]);
+    // D-63: the feature fails and the run goes on, as the adapters do (the whole run no longer aborts).
+    expect(outcome.scenarios).toEqual([{ file: "groups/api/api.feature", title: "groups/api/api.feature", status: "failed" }]);
+    expect(outcome.exitCode).toBe(1);
+  }, 60_000);
+});
+
+describe("standalone: a stale keyword in the recorded bindings", () => {
+  // One sentence is both a Given and a Then. The manifest binds the last line to the Given, as it would if
+  // that line had been a Given when the manifest was written.
+  const keywords = extra("extra/stale-keyword", {
+    "support/trace.ts": TRACE_TS,
+    "autometa.config.ts": configFile(`{ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } }`),
+    "steps/base.ts": `import { CucumberRunner } from "@autometa/runner";
+export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+`,
+    "steps/refunds.steps.ts": `import { baseRunner } from "./base";
+import { trace } from "../support/trace";
+export const stepsEnvironment = baseRunner.steps();
+export const { Given, Then } = stepsEnvironment;
+Given("the refund is on the account", () => trace("given"));
+Then("the refund is on the account", () => trace("then"));
+`,
+    "features/refunds.feature": `Feature: Refunds
+  Scenario: A refund is checked
+    Then the refund is on the account
+`,
+  });
+
+  const toGiven = (dir: string): void => {
+    const folder = join(dir, ".autometa", "cache", "manifests");
+    for (const name of readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((entry) => join(key, entry)))) {
+      const file = join(folder, name);
+      const manifest = JSON.parse(readFileSync(file, "utf8")) as {
+        steps: Record<string, { keyword: string }>;
+        bindings: Record<string, Record<string, { step?: string }>>;
+      };
+      const given = Object.entries(manifest.steps).find(([, step]) => step.keyword === "Given")?.[0];
+      for (const line of Object.values(manifest.bindings["features/refunds.feature"] ?? {})) {
+        line.step = given as string;
+      }
+      writeFileSync(file, JSON.stringify(manifest));
+    }
+  };
+
+  it("runs the Then the manifest records when it is still a Then", async () => {
+    const outcome = await driveProject(keywords, "no-manifest", { directory: join(workDir, "keyword-current"), manifest: "definitions" });
+    expect(outcome.trace).toEqual(["then"]);
+    expect(outcome.exitCode).toBe(0);
+  }, 60_000);
+
+  it("fails the scenario with AM1018, runs neither definition and exits 1, an ordinary test failure", async () => {
+    const outcome = await driveProject(keywords, "no-manifest", {
+      directory: join(workDir, "keyword-stale"),
+      manifest: "definitions",
+      afterManifest: toGiven,
+    });
+    expect(outcome.output).toContain("AM1018");
+    expect(outcome.output).toMatch(/is a Given step, but the step is now written with Then/u);
+    expect(outcome.trace).toEqual([]);
+    expect(outcome.scenarios).toEqual([{ file: "features/refunds.feature", title: "A refund is checked", status: "failed" }]);
+    expect(outcome.exitCode).toBe(1);
   }, 60_000);
 });
 

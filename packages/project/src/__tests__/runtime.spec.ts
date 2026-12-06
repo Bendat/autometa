@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 import jiti from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import { toPosix, type ProjectModel } from "../pure";
-import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
+import { NoStepsEnvironmentError, bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -228,6 +228,18 @@ describe("featureEntry options for a host that has already done some of the work
       })
     ).rejects.toThrow(/node "api"\)\. Groups with an environment: shop\./u);
   });
+
+  it("names the feature and its node on the error, so a host can fail that feature alone (D-63)", async () => {
+    const dir = materialize("scope/global-groups");
+    const load = loaderFor(dir);
+    const apiDir = join(dir, "groups", "api");
+    const failure = await featureEntry("groups/api/login.feature", (file) => (file.startsWith(apiDir) ? {} : load(file)), {
+      cwd: dir,
+      env: {},
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(NoStepsEnvironmentError);
+    expect(failure).toMatchObject({ uri: "groups/api/login.feature", node: "api" });
+  });
 });
 
 describe("the manifest", () => {
@@ -317,10 +329,10 @@ describe("the manifest", () => {
     expect(() => readManifest(other)).toThrow(ProjectError);
   });
 
-  it("writes one file per revision, named by rev, and reads it back unchanged", async () => {
+  it("writes one file per manifest, named by rev and a hash of its text, and reads it back unchanged", async () => {
     const dir = materialize("resolution/named-config");
     const { path, model } = await writeFor(dir, { definitions: false });
-    expect(path.endsWith(`${model.rev}.json`)).toBe(true);
+    expect(basename(path)).toMatch(new RegExp(`^${model.rev}-[0-9a-f]{16}\\.json$`, "u"));
     expect(readManifest(path)).toEqual(model);
     expect(writeManifest(model, { cacheDir: join(dir, ".cache") })).toBe(path);
   });

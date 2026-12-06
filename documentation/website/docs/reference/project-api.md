@@ -77,7 +77,7 @@ All paths are **relative to the project root, with forward slashes**. Features a
 | `root` | The project root (the config's folder). Informational; it is stored in the model and left out of `rev`. |
 | `config` | `modules` (`stepScoping`, `hoistedFeatures`, `groups`) and `roots.features`, the parts the rules read. Pass the resolved config; an `ExecutorConfig` fits. |
 | `configFile` | Optional `{ path, hash }`, recorded in the model and folded into `rev`. |
-| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples?, steps? }`; `id` is the id the Gherkin parser gave it. `steps` is `{ keyword, written, text, line, background?, expansions? }[]`, Background first; `planProject` needs it, and `loadProject({ definitions: true })` fills it. |
+| `features` | `{ uri, name, tags?, hash?, scenarios? }`. A scenario is `{ id, name, line, kind: "scenario" \| "outline", rule?, tags?, ruleTags?, examples?, steps? }`; `id` is the id the Gherkin parser gave it. `steps` is `{ keyword, written, text, line, background?, expansions?, expansionBlocks? }[]`, Background first; `planProject` needs it, and `loadProject({ definitions: true })` fills it. |
 | `steps` | `{ keyword, expression: { kind: "cucumber", source } \| { kind: "regexp", source, flags }, source?: { file, line, column } }`. A step with no `file` belongs to the root. |
 
 The second argument is the selection: `groups`, `modules`, `tags` and `paths`. A path is a feature file or a folder relative to the project root; expand globs first. `"."` names the project root, so it selects every feature, whatever else is listed.
@@ -93,7 +93,8 @@ model.scoping;      // "scoped" | "global"
 model.nodes;        // root first, then each group followed by its modules; a parent always before its children
 model.features;     // every feature, placed and marked selected or not
 model.steps;        // by derived id, in registration order
-model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010 and AM1011 are thrown by the runtime, never stored)
+model.diagnostics;  // AM1201 to AM1205 and AM2108 (AM1010, AM1011 and AM1018 are raised by the runtime, never stored)
+model.bindings;     // only in a manifest `autometa run` wrote after its preflight: the recorded bindings, below
 ```
 
 A node:
@@ -132,7 +133,9 @@ A feature:
       "steps": [                 // only on a model loaded with definitions; Background steps first
         { "keyword": "Given", "written": "Given", "text": "a lapsed contract", "line": 5 },
         { "keyword": "Step", "written": "And", "text": "a <size> repair", "line": 6,
-          "expansions": ["a small repair", "a large repair"] }   // an outline step: each distinct example text
+          "expansions": ["a small repair", "a large repair"],   // an outline step: each distinct example text
+          "expansionBlocks": [[0], [1]] }                       // and the Examples blocks (0-based) that give each
+        // `"expansionsTruncated": true` when there are more than 25 distinct texts and `expansions` is a sample
       ] }
   ]
 }
@@ -306,6 +309,17 @@ Move the definition up to a node this feature's node is under, or put the featur
 AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
 ```
 
+### Outlines whose Examples blocks the selection only partly keeps
+
+A tag on an `Examples` block counts, so `-t @smoke` keeps an outline with a `@smoke` block and a `@wip` block, and a run executes only the rows of the `@smoke` one. The model says which: an outline's scenario has `keptBlocks` (the zero-based indices of the Examples blocks the tag expression keeps; absent when every block runs), and each outline step's `expansionBlocks` lists, parallel to `expansions`, the blocks that give each text. The plan uses them (`rowsThatRun` gives the same split):
+
+- **Resolution and diagnostics** for a selected outline cover only the rows that run. A step an excluded `@wip` row leaves undefined or ambiguous is not reported, in `autometa steps`, `autometa verify` and the preflight of `autometa run`.
+- **Usage** still counts every row, so a definition that only an excluded row uses is not reported unused ([AM2109](./error-codes.md#am2109)): `unused` is about the project, not the selection.
+- **Recorded bindings** hold the rows that run. The texts of the rows it skipped are listed as `skipped` beside them (below).
+- A scenario the selection does not run at all is recorded as before, every row.
+
+A step with more distinct texts than the model keeps (25) is sampled across the Examples blocks, each block's first rows first, so a kept block is not crowded out by one that is not.
+
 ### The result: `ProjectPlan`
 
 Plain data, like the model (`JSON.parse(JSON.stringify(plan))` equals `plan`).
@@ -317,6 +331,7 @@ Plain data, like the model (`JSON.parse(JSON.stringify(plan))` equals `plan`).
 | `wholeProject` | `false` when `-g`, `-m`, `--tags` or a path narrowed the project; `scenarios` and `usage` then cover the selection |
 | `scenarios` | each selected scenario: `{ uri, scenario, name, line, node, steps }` |
 | `usage` | by definition id, for the selected scenarios: `{ uses, blocked }`, the scenarios that run it and the scenarios whose step matches it only out of scope |
+| `bindings` | the **recorded bindings**: by feature uri, then step line, the definition the step runs. Covers every feature of the project, selected or not. Present only when the model has definitions and every scenario carries its step text. See [Recorded bindings](#recorded-bindings) |
 | `unused` | definitions on the selected nodes that no scenario of the project refers to, selected or not, so narrowing the selection never makes another group's step look unused. Empty when some scenario carries no step text. |
 | `diagnostics` | the plan's findings, below. The model's own (AM1201 to AM1205, AM2108) stay in `model.diagnostics`. |
 | `limits` | what this plan could not know, as sentences. Empty when it checked everything. |
@@ -330,6 +345,35 @@ A step in `scenarios[].steps` is `{ keyword, text, line, background?, status, ..
 | `ambiguous` | two or more definitions on the same node match ([AM2102](./error-codes.md#am2102)) | `candidates`, in the order a run tries them; a run takes the first |
 | `out-of-scope` | a definition matches, but not one this feature's node can see ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) | `candidates`, the definitions that match |
 | `unchecked` | the model has no step definitions | |
+
+### Recorded bindings
+
+`plan.bindings` is what a worker runs. `autometa run` copies it into the manifest it writes (`model.bindings`), and each worker executes the definition recorded for a step instead of matching the step again.
+
+```ts
+import { loadProject, planProject, resolveLoadedProject } from "@autometa/project";
+
+const loaded = await loadProject({ definitions: true, mode: "introspect" });
+const model = resolveLoadedProject(loaded);
+const plan = planProject(model, { live: loaded.live });
+
+console.log(plan.bindings?.["features/orders/refund.feature"]);
+// {
+//   4: { step: "3f9a1c0b7d21" },
+//   5: { step: "a41c88e02f6d" },
+//   6: { step: null },                                   // undefined or out of scope: nothing runs it
+//   9: { rows: { "a small coffee is poured": "3f9a1c0b7d21", "a large coffee is poured": "81c0e4a95b10" } }   // an outline step whose rows differ
+// }
+```
+
+| Entry | Means |
+| --- | --- |
+| `{ step: id }` | every example row of the line runs this definition |
+| `{ step: null }` | none does: the step is undefined (AM2101) or out of scope (AM2103, AM2104), and fails as an undefined step has always failed |
+| `{ rows: { text: id \| null }, skipped?: text[] }` | the rows of an outline step bind differently, by the step's text with the placeholders filled in. `skipped` names rows of an Examples block the selection excludes: they do not run, so nothing is bound. A worker that registers them knows they are not stale, and fails one that runs anyway with [AM1018](./error-codes.md#am1018) |
+| `{ unrecorded: true }` | an outline step with more distinct example texts than the model keeps (`MAX_EXPANSIONS`, 25: `expansionsTruncated` on the model's step). The plan only saw a sample of its rows, so it records nothing for the step and a worker matches it itself, as it always has |
+
+A definition that ties with another at the same rank is recorded as the first registered, the one a run has always taken. The line is the step's line in the feature file; an outline's compiled rows keep the template's line, and a Background step has its own. A worker checks each recorded binding: a step line with none is [AM1010](./error-codes.md#am1010), and a definition the scenario does not have, or one whose expression no longer matches the text, is [AM1018](./error-codes.md#am1018). Nothing is ever matched a second time.
 
 ### How a step is matched
 
@@ -584,7 +628,7 @@ The guard reads one flag on `globalThis` (`Symbol.for("autometa.introspection")`
 
 ## The manifest: `writeManifest` and `getProject`
 
-The manifest is the model, written as JSON, named by its `rev`. `autometa run` writes one and gives its path to the runner through `AUTOMETA_MANIFEST`, so every worker reads the same answer instead of working it out again.
+The manifest is the model, written as JSON, named by its `rev` and a hash of its text (`<rev>-<content hash>.json`), so two manifests that differ in anything a worker reads, such as the recorded bindings, are two files even when their `rev` is the same. `autometa run` writes one and gives its path to the runner through `AUTOMETA_MANIFEST`, so every worker reads the same answer instead of working it out again.
 
 ```ts
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
@@ -595,7 +639,7 @@ console.log(path);
 // node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json   (honours AUTOMETA_CACHE_DIR)
 ```
 
-`writeManifest` also **prunes**: after it writes, the project's folder keeps only its newest `keep` manifests (default `MANIFESTS_KEPT`, ten, by modification time), the one just written always among them, and deletes the rest. Other projects' folders, and files that are not `<rev>.json`, are left alone; a manifest that cannot be deleted stays, and never fails the write.
+`writeManifest` also **prunes**: after it writes, the project's folder keeps only its newest `keep` manifests (default `MANIFESTS_KEPT`, ten, by modification time), the one just written always among them, and deletes the rest. Other projects' folders, and files that are not named `<rev>-<hash>.json` (or the older `<rev>.json`), are left alone; a manifest that cannot be deleted stays, and never fails the write.
 
 ```ts
 import { MANIFESTS_KEPT, writeManifest } from "@autometa/project";
@@ -616,10 +660,23 @@ const loaded = await loadProject({ profile: "staging", tags: "@smoke", definitio
 const path = writeManifest(resolveLoadedProject(loaded, { groups: ["billing"], tags: "@smoke" }));
 ```
 
+A definitions manifest also carries the plan's [recorded bindings](#recorded-bindings): `autometa run` writes `{ ...model, bindings: plan.bindings }`. `bindings` is not part of the `rev`, which depends on the features and steps the bindings are a function of.
+
+```ts
+import { loadProject, planProject, resolveLoadedProject, writeManifest } from "@autometa/project";
+
+// What `autometa run` writes after its preflight.
+const loaded = await loadProject({ definitions: true, mode: "introspect" });
+const model = resolveLoadedProject(loaded);
+const { bindings } = planProject(model, { live: loaded.live });
+const path = writeManifest(bindings ? { ...model, bindings } : model);
+```
+
 `getProject()` is what a worker calls. One rule:
 
-1. `AUTOMETA_MANIFEST` names a manifest: read it. A missing file, bad JSON or another schema is [AM1011](./error-codes.md#am1011).
-2. Otherwise resolve the project in this process, with the same code, from the config alone, and remember the result until the config file changes.
+1. `options.manifest` or `AUTOMETA_MANIFEST` names a manifest: read it. A missing file, bad JSON or another schema is [AM1011](./error-codes.md#am1011).
+2. Otherwise, a `model` you pass is used as it is (the CLI's standalone runtime is handed the preflight's, bindings included, and reads no file).
+3. Otherwise resolve the project in this process, with the same code, from the config alone, and remember the result until the config file changes.
 
 ```ts
 import { getProject } from "@autometa/project/runtime";
@@ -669,6 +726,8 @@ console.log(entry.visibleStepIds);  // the steps this feature can use, most spec
 // entry.environment and entry.plan are what the host hands its executor.
 ```
 
+When the manifest records bindings, `entry.plan`'s feature scope carries the feature's lines (`scope.bindings`, with the manifest's path as its `source`), and the test builder runs them. A feature the manifest does not list (added after it was written, or one the roots never listed) has no bindings, and a worker matches its steps itself; one it does list but whose step lines it has no binding for is [AM1010](./error-codes.md#am1010).
+
 Under `stepScoping: "scoped"` a feature imports only the root's step files and its own group's (and, for a module, the files on its path). Under `"global"` it imports all of them. Every runner loads the events, the support roots and the steps, in that order; pass `roots: ["events", "steps"]` to skip the support roots in a tool that does not need them. A step file that a support, events or `app` root matches as well as the steps root (`roots.app: ["src"]` with `roots.steps: ["src/steps"]`) is listed under both, and imported once: the steps list keeps every file the steps root matches, so a tool that loads only events and steps still imports it.
 
 `featureEntrySync` is `featureEntry` for a host that cannot wait. Its `load` must return the module's exports (pass `require`). A loader that returns a promise throws [AM1015](./error-codes.md#am1015), naming the file.
@@ -676,7 +735,7 @@ Under `stepScoping: "scoped"` a feature imports only the root's step files and i
 Two options serve a host that does part of the work itself, as the CLI's standalone runtime does:
 
 - `project` is a project you already read with `getProject`, so each feature does not look it up again (a manifest is read from disk on every lookup).
-- `fallbackEnvironment` supplies a steps environment when the imported files export none at all, so a project with features and no step files can still report undefined steps. Without it that is an error. It is not used when some environment was exported but none fits the feature's group: that error names the node and the groups that have one.
+- `fallbackEnvironment` supplies a steps environment when the imported files export none at all, so a project with features and no step files can still report undefined steps. Without it that is an error. It is not used when some environment was exported but none fits the feature's group: that error names the node and the groups that have one. The error is a `NoStepsEnvironmentError` ([AM2112](./error-codes.md#am2112)), exported from `@autometa/project/runtime`, with `code`, the feature's `uri` and its `node`: a host can fail that feature alone and run the rest, as all four runners do.
 
 ```ts
 import { featureEntry, getProject } from "@autometa/project/runtime";

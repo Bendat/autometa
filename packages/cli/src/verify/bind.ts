@@ -1,11 +1,11 @@
-import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor";
+import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor/internal";
 import type { SimpleFeature } from "@autometa/gherkin";
 import type { LoadedProject } from "@autometa/project";
 import { selectEnvironment, type RcStep } from "@autometa/project/rc";
 import {
   createExpressionCompiler,
-  createTagMatcher,
   registryFrom,
+  rowsThatRun,
   type ProjectModel,
   type ProjectPlan,
   type ScenarioModel,
@@ -96,16 +96,16 @@ const settle = async (values: readonly unknown[]): Promise<void> => {
 };
 
 /**
- * Every distinct text an outline step takes across the example rows a run executes, from the parsed
- * feature (the model keeps only the first 25). `keepRow` receives a row's own tags (the outline's and its
- * Examples block's), so rows of a block the tag expression excludes are not checked. `undefined` when the
- * step is not found or has no placeholders.
+ * Every distinct text a step with more distinct texts than the model keeps (25) takes across the example rows a run
+ * executes. The model keeps only a sample of such a step, so its rows are read from the parsed feature. The
+ * Examples blocks that run are the plan's (`keptBlocks`), not worked out here again. `undefined` when the step
+ * is not found.
  */
 const allExpansions = (
   feature: SimpleFeature | undefined,
   scenarioLine: number,
   stepLine: number,
-  keepRow: (rowTags: readonly string[]) => boolean
+  kept: readonly number[] | undefined
 ): string[] | undefined => {
   if (!feature) {
     return undefined;
@@ -122,7 +122,7 @@ const allExpansions = (
     }
     const texts = new Set<string>();
     for (const row of element.compiledScenarios) {
-      if (!keepRow(row.tags ?? [])) {
+      if (kept !== undefined && !kept.includes(element.exampleGroups.findIndex((group) => group.id === row.exampleGroupId))) {
         continue;
       }
       const text = row.steps[position]?.text;
@@ -150,20 +150,14 @@ const reasonOf = (error: unknown): string => {
 export const checkArguments = (
   model: ProjectModel,
   plan: ProjectPlan,
-  loaded: LoadedProject,
-  options: { readonly tags?: string | undefined } = {}
+  loaded: LoadedProject
 ): Promise<BindResult> => {
   // A transform that throws after an earlier async one returned leaves that promise unawaited; the
   // executor's matcher handles it, so a rejection there is a finding of the throw, never a crash.
-  return checkEach(model, plan, loaded, createTagMatcher(options.tags));
+  return checkEach(model, plan, loaded);
 };
 
-const checkEach = async (
-  model: ProjectModel,
-  plan: ProjectPlan,
-  loaded: LoadedProject,
-  tagMatches: (tags: readonly string[]) => boolean
-): Promise<BindResult> => {
+const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedProject): Promise<BindResult> => {
   const live = loaded.live;
   const failures: ConversionFailure[] = [];
   let checked = 0;
@@ -221,10 +215,13 @@ const checkEach = async (
       }
 
       const authored = modelled?.steps?.[position];
-      // An outline step is checked for every example row: the parsed feature has them all, the model the first 25.
-      const rows = authored?.expansions && authored.expansions.length > 0 ? (allExpansions(loaded.parsedFeatures.get(scenario.uri), scenario.line, step.line, (rowTags) =>
-              tagMatches([...(modelled?.tags ?? []), ...rowTags])
-            ) ?? authored.expansions) : [];
+      // An outline step is checked for every example row that runs, as the plan resolved it: the rows of the
+      // Examples blocks the selection keeps. A step with more distinct texts than the model keeps is read whole.
+      const rows = authored?.expansions && authored.expansions.length > 0
+        ? authored.expansionsTruncated
+          ? (allExpansions(loaded.parsedFeatures.get(scenario.uri), scenario.line, step.line, modelled?.keptBlocks) ?? rowsThatRun(authored, modelled?.keptBlocks).run)
+          : rowsThatRun(authored, modelled?.keptBlocks).run
+        : [];
       const texts = rows.length > 0 ? rows : [step.example ?? step.text];
       const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
       for (const text of texts) {

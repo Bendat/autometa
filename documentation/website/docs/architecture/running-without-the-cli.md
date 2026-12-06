@@ -8,7 +8,7 @@ sidebar_position: 5
 
 ## The manifest
 
-When `autometa run` hands the tests to Vitest, Jest or Playwright, it writes the project as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev`, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again. When the [preflight](../getting-started/preflight.md) ran, the manifest also lists every step and hook definition the preflight collected, so the workers can check what they register against it.
+When `autometa run` hands the tests to Vitest, Jest or Playwright, it writes the project as a **manifest** (the project model as JSON, schema `autometa.project/v1`) in the cache folder, in a folder named for the project and named by its `rev` and a hash of its text, and starts the runner with `AUTOMETA_MANIFEST` pointing at that file. Each worker reads the manifest instead of finding the config and listing the roots again. When the [preflight](../getting-started/preflight.md) ran, the manifest also lists every step and hook definition the preflight collected, so the workers can check what they register against it.
 
 ```text
 node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json
@@ -44,6 +44,8 @@ The manifest records what **this run** resolved, not what a worker would work ou
 
 Its `rev` is a hash of all of that, so each profile, each tag filter and each selection gets its own file, and running the same thing twice reuses the file. Two runs in the same project never overwrite each other's manifest.
 
+The file is named `<rev>-<content hash>.json`: the `rev`, then a hash of the manifest's own text. The `rev` alone cannot tell two manifests apart, because the preflight loads without fingerprints, so a feature edited between two runs (a step added, a line moved) leaves it unchanged while the recorded bindings change. Named by the `rev` alone, the second run would replace the first's file under workers that were about to read it, and they would fail with [AM1010](../reference/error-codes.md#am1010) or [AM1018](../reference/error-codes.md#am1018). Hashing the text means that cannot happen, whatever the model comes to hold, and identical runs still write one file.
+
 ```bash
 pnpm exec autometa run -e staging --tags "@smoke" features/orders/*.feature
 ```
@@ -66,8 +68,8 @@ console.log(project.model.selection);      // { groups: [], modules: [], tags: "
 
 | | Written when | Lists | Checked by workers |
 | --- | --- | --- | --- |
-| **Definitions manifest** (`definitions: true`) | the [preflight](../getting-started/preflight.md) ran (the default) | the step definitions and hooks every step file registered, each with the id the model gives it, and every scenario's steps | yes: [AM1010](../reference/error-codes.md#am1010) when it no longer matches |
-| **Static manifest** (`definitions: false`) | `--no-preflight`, `AUTOMETA_PREFLIGHT=0`, `--dry-run`, or a preflight that could not finish | the config, the profile, the selection and the file lists only | no: it lists no steps, so it cannot go stale |
+| **Definitions manifest** (`definitions: true`) | the [preflight](../getting-started/preflight.md) ran (the default) | the step definitions and hooks every step file registered, each with the id the model gives it, every scenario's steps, and the definition the plan [bound each step to](#recorded-bindings-a-worker-runs-what-the-plan-chose) | yes: [AM1010](../reference/error-codes.md#am1010) when it no longer matches |
+| **Static manifest** (`definitions: false`) | `--no-preflight`, `AUTOMETA_PREFLIGHT=0`, `--dry-run`, or a preflight that could not finish | the config, the profile, the selection and the file lists only | no: it lists no steps, so it cannot go stale. It records no bindings either, so a worker matches each step for itself |
 
 The preflight already imports every step file, in introspection mode, to find undefined and ambiguous steps before anything starts. The CLI writes that same model as the manifest: **no step file is imported a second time**, so a definitions manifest costs only the write. A static manifest imports nothing and parses no feature file either (each worker reads its own feature file, and a feature that does not parse fails on its own, not the whole run).
 
@@ -95,6 +97,43 @@ AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a
 
 The check is over the whole project, not only the files the worker's feature can see, so the answer does not depend on which feature a worker happens to run first. A static manifest is not checked: it records the globs, but lists no steps to compare. A manifest written before this check existed has no globs, and gets the older check only.
 
+### Recorded bindings: a worker runs what the plan chose
+
+The preflight plans the project: it binds every step of every feature to the one definition that step runs, in this process, once. A definitions manifest records that choice (`bindings`, by the feature's uri and then the step's line), and a worker **executes it instead of matching the step again**. Every worker, the Messages stream and the preflight's plan therefore agree on which definition a step runs, whatever order each worker registered its files in.
+
+```ts title="what the manifest records"
+import { getProject } from "@autometa/project/runtime";
+
+const project = await getProject();
+console.log(project.model.bindings?.["features/orders/refund.feature"]);
+// {
+//   4: { step: "3f9a1c0b7d21" },            // "Given a customer has a paid order": this definition
+//   5: { step: "a41c88e02f6d" },            // "When the customer asks for a refund"
+//   6: { step: null },                      // "Then the refund reaches the card": no definition, reported undefined as before
+// }
+```
+
+An entry is `{ step: id }` (the definition every example row of the line runs), `{ step: null }` (none does: the step is undefined or out of scope, and fails as an undefined step always has), for an outline step whose example rows bind differently, `{ rows: { "<the row's text>": id | null }, skipped: ["<text>", ...] }` (`skipped` names the rows of an Examples block the selection excludes, which do not run: nothing is bound for them, a worker that registers them does not call them stale, and one that runs them anyway fails with [AM1018](../reference/error-codes.md#am1018)), or `{ unrecorded: true }` for an outline step with more distinct example texts than the model keeps (25): the plan saw only a sample of its rows, so that one step is matched by the worker as it always has been. Two definitions that tie at the same rank (the plan reports it as ambiguous) record the first registered, which is the one a run has always taken. The bindings cover the whole project, not only the selected scenarios, because a worker builds a feature's whole plan before it filters scenarios.
+
+A binding that cannot be honoured is never replaced by a second match. Each case has a code:
+
+| What the worker finds | Code | What happens |
+| --- | --- | --- |
+| The manifest has bindings for the feature but none for a step line (the feature was edited after the manifest was written) | [AM1010](../reference/error-codes.md#am1010) | the feature stops while it is registered, naming the manifest, the feature and the step |
+| The recorded definition is not in this scenario's steps environment (its file was not imported by this runner, or the environment does not register it) | [AM1018](../reference/error-codes.md#am1018) | the scenario fails at that step with the code, and the rest of the file runs |
+| The recorded definition's keyword is not the step's (a `Given` edited into a `Then`), or its expression does not match the step's text (the feature was edited so its lines moved) | [AM1018](../reference/error-codes.md#am1018) | as above |
+
+```bash
+pnpm exec autometa run                                  # writes the manifest, with its bindings
+printf '    And the customer is emailed\n' >> features/orders/refund.feature   # a step line the manifest has no binding for
+AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run
+# AM1010 error: the manifest at ".../3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
+```
+
+A feature file the manifest does not list at all (added after it was written, or run by an explicit path the roots never listed, such as a file under a dot folder) has no recorded bindings, and a worker matches its steps itself, as it always has. Only a feature the manifest does know can be stale.
+
+The bindings are written only when there is something to bind: a [static manifest](#a-definitions-manifest-and-a-static-one), a model with no definitions, and a manifest written when a file was half-loaded carry none, and then a worker matches each step itself, as it does without the CLI.
+
 ### When no manifest is written
 
 - **You set `AUTOMETA_MANIFEST` yourself.** The CLI leaves it alone: it loads and writes nothing, and the runner reads your file. Use this to run against a manifest produced earlier, for example once per CI pipeline and shared by several jobs. A path that does not exist stops every worker with [AM1011](../reference/error-codes.md#am1011).
@@ -103,7 +142,7 @@ The check is over the whole project, not only the files the worker's feature can
   AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run   # the runner reads ci/project.json
   ```
 
-- **`--standalone`, or no native runner is found.** The built-in runtime loads the project itself, in the CLI process, through the same functions (see [The standalone runtime](#the-standalone-runtime)). It reads a manifest too, when you name one with `AUTOMETA_MANIFEST`.
+- **`--standalone`, or no native runner is found.** The built-in runtime runs in the CLI process that ran the preflight, so it takes the preflight's model, recorded bindings included, directly instead of reading a file (see [The standalone runtime](#the-standalone-runtime)). It reads a manifest too, when you name one with `AUTOMETA_MANIFEST`.
 - **`--watch`.** A manifest is fixed when it is written, while a watching worker must see step files that are added or removed, so in watch mode each worker resolves the project itself, as it does without the CLI.
 - **The manifest could not be written** (a read-only cache folder, for example). The CLI prints [AM1013](../reference/error-codes.md#am1013) as a warning and carries on: the runner resolves the project itself.
 
@@ -113,7 +152,7 @@ The folder is the one the CLI uses for its compiled modules, under `manifests/`:
 
 Inside `manifests/` each project has its own folder, named by a hash of its root (`projectCacheKey` in `@autometa/project`). The `rev` leaves the root out so that it means the same on every machine, which means two checkouts with identical files have the same `rev`; the folder is what stops them sharing a manifest (which records the absolute root) when they share a cache folder through `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`.
 
-Writing a manifest **prunes** the project's folder: only the newest ten manifests (by modification time) stay, the one just written always among them. Every profile, tag filter, selection and edit to a step file makes a new `rev`, so without this the folder would grow by a file per run. Other projects' folders, and files in the folder that are not `<rev>.json`, are never touched. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again. A manifest that a long run is still reading can be pruned by ten newer runs of the same project, which is the one reason to point `AUTOMETA_MANIFEST` at a copy outside the cache folder for a job that outlives that many runs.
+Writing a manifest **prunes** the project's folder: only the newest ten manifests (by modification time) stay, the one just written always among them. Every profile, tag filter, selection and edit to a step file makes a new `rev`, so without this the folder would grow by a file per run. Other projects' folders, and files in the folder that are not named `<rev>-<hash>.json` (or the older `<rev>.json`), are never touched. Delete the `manifests/` folder at any time; the next `autometa run` writes what it needs again. A manifest that a long run is still reading can be pruned by ten newer runs of the same project, which is the one reason to point `AUTOMETA_MANIFEST` at a copy outside the cache folder for a job that outlives that many runs.
 
 ```ts title="pruning from your own code"
 import { loadProject, resolveLoadedProject, writeManifest } from "@autometa/project";
@@ -138,7 +177,7 @@ Because both paths run the same functions, a feature has the same node, the same
 
 ## Stale and unreadable manifests
 
-A manifest that lists step definitions is checked against what a worker registers and against the step roots' globs. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files. A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
+A manifest that lists step definitions is checked against what a worker registers, against the step roots' globs, and (when it records bindings) against the feature it is asked to run. If a step file changed, was added or was deleted after the manifest was written, the worker stops with [AM1010](../reference/error-codes.md#am1010) and exit code 3 naming the files; so it does for a feature the manifest has no bindings for. A binding the worker cannot honour is [AM1018](../reference/error-codes.md#am1018): it fails that one scenario, an ordinary test failure with exit code 1 under every runner, and the rest of the run goes ahead. A manifest that is missing, is not JSON or names another schema is [AM1011](../reference/error-codes.md#am1011). The fix for both is to run through `autometa run` again, or to unset `AUTOMETA_MANIFEST`.
 
 A static manifest (config and file lists only) lists no steps. Workers then compute what each feature can see from the step definitions they registered, with the same `visibleSteps` rule, so nothing is left unchecked that was ever checked.
 
@@ -236,8 +275,9 @@ The conformance kit (`@autometa/project/testing`) holds ten small projects: conf
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
 | `scope/single-environment` | known | pass | pass | pass |
 | `hooks/order` | known | pass | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
 
-`known` in the legacy column is a case the old transform gets wrong: it never imports `roots.support`, it runs a group's feature in the only environment whatever its node, and it runs hooks in the order the files registered them. The new modes pass all ten.
+`known` in the legacy column is a case the old transform gets wrong: it never imports `roots.support`, it runs a group's feature in the only environment whatever its node, and it runs hooks in the order the files registered them. The new modes pass all eleven.
 
 ## Jest
 
@@ -294,8 +334,9 @@ A test in `packages/jest-transformer` writes each conformance project to disk an
 | `scope/equal-rank-tie` | known | pass | pass | pass |
 | `scope/single-environment` | known | pass | pass | pass |
 | `hooks/order` | known | pass | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
 
-`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `hooks/order`, `single-environment` and `support-root` are known in the legacy column too: legacy runs hooks in file order, uses the only environment for any group, and never loads support roots. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
+`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `hooks/order`, `single-environment` and `support-root` are known in the legacy column too: legacy runs hooks in file order, uses the only environment for any group, and never loads support roots. `hooks/teardown-unwinds-setup` passes in the legacy column too: it needs only the reversed teardown, which every path shares. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
 
 ## Playwright
 
@@ -346,6 +387,7 @@ A test in `packages/playwright-loader` writes each conformance project to disk a
 | `scope/equal-rank-tie` | pass | pass | pass | pass |
 | `scope/single-environment` | known | pass | pass | pass |
 | `hooks/order` | known | pass | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
 
 `known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `hooks/order`, `single-environment` and `support-root` are known in the legacy column too, for the same reasons as under Jest. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
 
@@ -374,9 +416,13 @@ groups/shop/browse.feature -> steps/root.steps.ts, groups/shop/autometa.steps.ts
 
 The conformance kit's `resolution/support-root` case passes under every runner. This runtime has always loaded the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other root besides `features` and `steps`) and still does. `featureEntry` (its `files` and `visibleStepIds`) and `explain`, both from `@autometa/project`, show which files a feature loads and which steps it can use.
 
+### The preflight's model and its bindings
+
+When the run's [preflight](../getting-started/preflight.md) ran, the runtime is handed its model (the definitions it imported and the plan's [recorded bindings](#recorded-bindings-a-worker-runs-what-the-plan-chose)) instead of resolving the project again, so each step runs the definition the plan bound it to, as under the three adapters. With `--no-preflight` there is no model to hand over: the runtime resolves the project from the config it has already loaded and matches each step for itself, as it did before. If the bundle does not map steps back to your files (a `builder.sourcemap` other than `inline`), the ids the run registers would not be the model's, so the runtime drops the bindings for that run as it drops the AM1010 check.
+
 ### Reading a manifest
 
-The runtime resolves the project from the config it has already loaded, so the config file is not run a second time. When `AUTOMETA_MANIFEST` names a manifest, the profile and the file lists come from it instead, as under the adapters:
+The runtime resolves the project from the config it has already loaded, so the config file is not run a second time. When `AUTOMETA_MANIFEST` names a manifest, the profile, the file lists and the recorded bindings come from it instead, as under the adapters:
 
 ```bash
 AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
@@ -420,6 +466,7 @@ The one exception is a `builder.sourcemap` other than `inline`: every step would
   This is why `examples/modules-optional-roots` registers on its group. Without scoping the single environment still serves every node.
 - **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
 - **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
+- **A group's feature with no steps environment ([AM2112](../reference/error-codes.md#am2112)) fails that feature and the run goes on**, as under Vitest, Jest and Playwright. The earlier runtime stopped the whole run; the console report names the feature as a failed entry titled by its uri, and the exit code is 1.
 - **A feature that cannot be placed** still stops the whole run before any scenario, with `AM2108` and exit code 2. The adapters fail only that feature and run the rest, so the conformance kit lists `scope/hoisted-directory` as a known case for this host.
 - **A project with features and no step files** still runs and reports each step as undefined.
 
@@ -446,8 +493,9 @@ A test in `packages/cli` writes each conformance project to disk and runs the bu
 | `scope/scoped-groups` | pass | pass | pass |
 | `scope/global-groups` | pass | pass | pass |
 | `scope/hoisted-directory` | known | known | known |
-| `scope/single-environment` | known | known | known |
+| `scope/single-environment` | known | pass | pass |
 | `scope/equal-rank-tie` | pass | pass | pass |
 | `hooks/order` | known | pass | pass |
+| `hooks/teardown-unwinds-setup` | pass | pass | pass |
 
-`known` is a feature that cannot run: an unplaceable feature (`scope/hoisted-directory`) or a group with no environment (`scope/single-environment`). The run stops before any scenario instead of failing one feature, in the earlier code and in the new. `hooks/order` is known in the legacy column only: the earlier runtime runs hooks in the order the files registered them, where the project model runs the root's, then the group's, then the module's. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.
+`known` is a feature that cannot run. In `scope/hoisted-directory` it is an unplaceable feature: the run stops before any scenario instead of failing one feature, in the earlier code and in the new. In `scope/single-environment` it is the legacy column only: the earlier runtime stops the whole run when a group has no steps environment, where the project model fails that group's feature and runs the rest. `hooks/order` is known in the legacy column only: the earlier runtime runs hooks in the order the files registered them, where the project model runs the root's, then the group's, then the module's, and unwinds them in teardown. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.

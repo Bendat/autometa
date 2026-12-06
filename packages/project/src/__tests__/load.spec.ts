@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
+import { MAX_EXPANSIONS } from "../pure";
 import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
@@ -95,6 +96,20 @@ describe("loadProject", () => {
     const model = resolveLoadedProject(loaded, { tags: "@ruled" });
     expect(model.features[0]?.scenarios.map((scenario) => scenario.selected)).toEqual([false, false, true]);
     expect(model.config.data).toMatchObject({ runner: "vitest", roots: { steps: ["steps"] } });
+  });
+
+  it("gives a scenario the same id on every load of the same file, so identical runs write one manifest", async () => {
+    const root = write(join(base, "stable-ids"), {
+      "autometa.config.ts": CONFIG(),
+      "features/loading.feature": FEATURE,
+    });
+    const ids = async (): Promise<string[]> =>
+      resolveLoadedProject(await loadProject({ cwd: root, env: {} })).features.flatMap((feature) =>
+        feature.scenarios.map((scenario) => scenario.id)
+      );
+    const first = await ids();
+    expect(await ids()).toEqual(first);
+    expect(new Set(first).size).toBe(3);
   });
 
   it("resolves the profile from the flag, the environment variable, then the config's default, and names the others", async () => {
@@ -443,6 +458,153 @@ describe("loadProject: scenario steps", () => {
     Scenario: Refund
       When they ask for a refund
 `;
+
+  it("marks an outline step whose rows give more distinct texts than the model keeps, and no other", async () => {
+    const rows = Array.from({ length: MAX_EXPANSIONS + 5 }, (_, position) => `      | ${position} | ${position % 2} |`).join("\n");
+    const root = write(join(base, "steps-truncated"), {
+      "autometa.config.ts": CONFIG(),
+      "features/many.feature": `Feature: Many
+  Scenario Outline: Counts
+    When they order <count> coffees
+    And they pay with card <flag>
+    Examples:
+      | count | flag |
+${rows}
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded).features[0]?.scenarios ?? [];
+    const [many, few] = outline?.steps ?? [];
+
+    expect(many?.expansions).toHaveLength(MAX_EXPANSIONS);
+    expect(many?.expansionsTruncated).toBe(true);
+    // Two distinct texts fit: nothing is missing, so nothing is marked.
+    expect(few?.expansions).toHaveLength(2);
+    expect(few?.expansionsTruncated).toBeUndefined();
+  });
+
+  it("records which Examples blocks give each expansion, for an outline with more than one", async () => {
+    const root = write(join(base, "steps-blocks"), {
+      "autometa.config.ts": CONFIG(),
+      "features/blocks.feature": `Feature: Blocks
+  Scenario Outline: Drinks
+    Given a <drink> is in the cart
+    And the cart is open
+    @smoke
+    Examples:
+      | drink  |
+      | coffee |
+      | tea    |
+    @wip
+    Examples:
+      | drink  |
+      | tea    |
+      | mocha  |
+  Scenario Outline: One block
+    Given a <drink> is in the cart
+    Examples:
+      | drink  |
+      | coffee |
+      | tea    |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [drinks, single] = resolveLoadedProject(loaded, { tags: "@smoke" }).features[0]?.scenarios ?? [];
+
+    expect(drinks?.steps?.[0]?.expansions).toEqual(["a coffee is in the cart", "a tea is in the cart", "a mocha is in the cart"]);
+    // `tea` is in both blocks. A step with no placeholders has no expansions to place.
+    expect(drinks?.steps?.[0]?.expansionBlocks).toEqual([[0], [0, 1], [1]]);
+    expect(drinks?.steps?.[1]?.expansionBlocks).toBeUndefined();
+    expect(drinks?.keptBlocks).toEqual([0]);
+    // One block: every row runs or none does, so nothing is recorded.
+    expect(single?.steps?.[0]?.expansionBlocks).toBeUndefined();
+    expect(single?.keptBlocks).toBeUndefined();
+  });
+
+  it("samples a step with more distinct texts than the model keeps across the Examples blocks, so none is crowded out", async () => {
+    const wip = Array.from({ length: MAX_EXPANSIONS + 3 }, (_, position) => `      | wip ${position} |`).join("\n");
+    const root = write(join(base, "steps-blocks-truncated"), {
+      "autometa.config.ts": CONFIG(),
+      "features/blocks.feature": `Feature: Blocks
+  Scenario Outline: Many
+    Given a <drink> is in the cart
+    @wip
+    Examples:
+      | drink |
+${wip}
+    @smoke
+    Examples:
+      | drink |
+      | coffee |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded, { tags: "@smoke" }).features[0]?.scenarios ?? [];
+    const step = outline?.steps?.[0];
+
+    expect(step?.expansionsTruncated).toBe(true);
+    expect(step?.expansions).toHaveLength(MAX_EXPANSIONS);
+    // The one row of the kept block is in the sample although the other block's rows come first in the file.
+    const at = step?.expansions?.indexOf("a coffee is in the cart") as number;
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(step?.expansionBlocks?.[at]).toEqual([1]);
+    expect(outline?.keptBlocks).toEqual([1]);
+  });
+
+  it("keeps a kept block's row in the sample even when another block gives the same text first", async () => {
+    // Block 0 gives 26 distinct texts and the last of them is the only row of block 1.
+    const wip = Array.from({ length: MAX_EXPANSIONS + 1 }, (_, position) => `      | item ${position} |`).join("\n");
+    const root = write(join(base, "steps-blocks-duplicate"), {
+      "autometa.config.ts": CONFIG(),
+      "features/blocks.feature": `Feature: Blocks
+  Scenario Outline: Many
+    Given a <drink> is in the cart
+    @wip
+    Examples:
+      | drink |
+${wip}
+    @smoke
+    Examples:
+      | drink |
+      | item ${MAX_EXPANSIONS} |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded, { tags: "@smoke" }).features[0]?.scenarios ?? [];
+    const step = outline?.steps?.[0];
+
+    expect(step?.expansionsTruncated).toBe(true);
+    expect(step?.expansions).toHaveLength(MAX_EXPANSIONS);
+    expect(step?.expansions).toContain(`a item ${MAX_EXPANSIONS} is in the cart`);
+    const at = step?.expansions?.indexOf(`a item ${MAX_EXPANSIONS} is in the cart`) as number;
+    expect(step?.expansionBlocks?.[at]).toEqual([0, 1]);
+  });
+
+  it("keeps a row whose text is the template's own among the expansions, when other rows differ", async () => {
+    const root = write(join(base, "steps-template-row"), {
+      "autometa.config.ts": CONFIG(),
+      "features/literal.feature": `Feature: Literal
+  Scenario Outline: Drinks
+    Given a <drink> is in the cart
+    And the cart is open
+    Examples:
+      | drink   |
+      | <drink> |
+      | coffee  |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const [outline] = resolveLoadedProject(loaded).features[0]?.scenarios ?? [];
+
+    expect(outline?.steps?.[0]?.expansions).toEqual(["a <drink> is in the cart", "a coffee is in the cart"]);
+    // Every row gives this step its own text: there is nothing to expand.
+    expect(outline?.steps?.[1]?.expansions).toBeUndefined();
+  });
 
   it("carries each scenario's steps, Background first, only when definitions are loaded", async () => {
     const root = write(join(base, "steps-text"), {

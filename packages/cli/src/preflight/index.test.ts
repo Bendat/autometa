@@ -3,9 +3,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readManifest } from "@autometa/project";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { loadExecutorConfig } from "../loaders/config";
+import { prepareRunManifest } from "../utils/project-manifest";
 
 import { PreflightError, runPreflight, type PreflightOptions, type PreflightResult } from "./index";
 
@@ -111,6 +113,105 @@ describe("runPreflight", () => {
       "the customer pays",
     ]);
     expect(result?.model?.files?.stepGlobs).toEqual(["steps/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"]);
+  });
+
+  it("records what each step binds to in the model, so a worker runs the plan's choice and matches nothing", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": FEATURE("Given a basket", "When the customer pays", "Then a receipt is printed"),
+    });
+    const { result } = await run(dir);
+    const ids = Object.fromEntries(
+      Object.values(result?.model?.steps ?? {}).map((step) => [step.expression.source, step.id] as const)
+    );
+    // Lines 4 to 6 of the feature; the last step has no definition, which the plan records as none.
+    expect(result?.model?.bindings).toEqual({
+      "features/orders.feature": {
+        4: { step: ids["a basket"] },
+        5: { step: ids["the customer pays"] },
+        6: { step: null },
+      },
+    });
+  });
+
+  it("writes two runs over different feature text to two manifests, each read by its own workers", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": FEATURE("Given a basket", "When the customer pays"),
+    });
+    const write = async (): Promise<{ path: string; rev: string; bindings: unknown }> => {
+      const { result } = await run(dir);
+      const model = result?.model;
+      const manifest = await prepareRunManifest({
+        cwd: dir,
+        projectRoot: dir,
+        config: (await loadExecutorConfig(dir, {})).config,
+        configPath: join(dir, "autometa.config.ts"),
+        cacheDir: join(dir, ".cache"),
+        env: {},
+        ...(model ? { model } : {}),
+      });
+      return { path: manifest.path as string, rev: model?.rev as string, bindings: model?.bindings };
+    };
+
+    const first = await write();
+    // The preflight loads without fingerprints, so `rev` does not see the feature's text. A step is added.
+    writeFileSync(
+      join(dir, "features", "orders.feature"),
+      FEATURE("Given a basket", "When the customer pays", "Then a receipt is printed"),
+      "utf8"
+    );
+    const second = await write();
+
+    expect(second.rev).toBe(first.rev);
+    expect(second.bindings).not.toEqual(first.bindings);
+    expect(second.path).not.toBe(first.path);
+    expect(readManifest(first.path).bindings).toEqual(first.bindings);
+    expect(readManifest(second.path).bindings).toEqual(second.bindings);
+  });
+
+  it("says nothing about a row of an Examples block the tag expression excludes, and records the rows that run", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": `${ENV}Given("a small latte is ordered", () => {});\nGiven("a huge latte is ordered", () => {});\n`,
+      "features/orders.feature": `Feature: Orders
+
+  Scenario Outline: Latte sizes
+    Given a <size> latte is ordered
+
+    @smoke
+    Examples: Everyday
+      | size  |
+      | small |
+      | huge  |
+
+    @wip
+    Examples: Not yet
+      | size  |
+      | giant |
+`,
+    });
+    const smoke = await run(dir, { effectiveTags: "@smoke" });
+    expect(smoke.error).toBeUndefined();
+    expect(smoke.result?.status).toBe("clean");
+    expect(smoke.printed).toBe("");
+    const ids = Object.fromEntries(
+      Object.values(smoke.result?.model?.steps ?? {}).map((step) => [step.expression.source, step.id] as const)
+    );
+    // The two rows that run are bound; the row of the other block is named, not bound, because it does not run.
+    expect(smoke.result?.model?.bindings?.["features/orders.feature"]).toEqual({
+      4: {
+        rows: { "a small latte is ordered": ids["a small latte is ordered"], "a huge latte is ordered": ids["a huge latte is ordered"] },
+        skipped: ["a giant latte is ordered"],
+      },
+    });
+
+    // Without the tag expression the `giant` row runs, and nothing defines it.
+    const all = await run(dir);
+    expect(all.result?.status).toBe("findings");
+    expect(all.printed).toContain("a giant latte is ordered");
   });
 
   it("hands back no model when a file did not finish loading, because its definitions would be missing from it", async () => {

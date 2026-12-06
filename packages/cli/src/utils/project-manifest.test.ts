@@ -68,7 +68,8 @@ describe("prepareRunManifest", () => {
     const result = await prepareRunManifest({ cwd: root, projectRoot: root, config, configPath, cacheDir, env: {} });
 
     expect(result.status).toBe("written");
-    expect(result.path).toBe(join(cacheDir, "manifests", projectCacheKey(root), `${result.rev}.json`));
+    expect(dirname(result.path)).toBe(join(cacheDir, "manifests", projectCacheKey(root)));
+    expect(basename(result.path)).toMatch(new RegExp(`^${result.rev}-[0-9a-f]{16}\\.json$`, "u"));
     const manifest = readModel(result.path);
     expect(manifest.schema).toBe("autometa.project/v1");
     expect(manifest.rev).toBe(result.rev);
@@ -95,7 +96,7 @@ describe("prepareRunManifest", () => {
       env: { AUTOMETA_CACHE_DIR: "elsewhere" },
     });
 
-    expect(result.path).toBe(join(root, "elsewhere", "manifests", projectCacheKey(root), `${result.rev}.json`));
+    expect(dirname(result.path)).toBe(join(root, "elsewhere", "manifests", projectCacheKey(root)));
   });
 
   it("gives two checkouts with identical files their own manifests in one shared cache folder", async () => {

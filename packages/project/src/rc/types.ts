@@ -28,6 +28,21 @@ export interface RcHook {
   readonly source?: RcSourceRef | undefined;
 }
 
+/**
+ * What the project plan recorded for one feature: the id of the definition each step line is bound to
+ * (`null` for none), as `@autometa/scopes` `RecordedBindings` has it. `source` is the manifest it came from.
+ */
+export interface RecordedBindings {
+  readonly source?: string;
+  readonly lines: {
+    readonly [line: number]:
+      | { readonly step: string | null }
+      | { readonly rows: { readonly [text: string]: string | null }; readonly skipped?: readonly string[] }
+      | { readonly unrecorded: true }
+      | undefined;
+  };
+}
+
 export interface RcScope {
   readonly id: string;
   readonly kind: string;
@@ -38,6 +53,8 @@ export interface RcScope {
   readonly hooks: readonly unknown[];
   readonly children: readonly RcScope[];
   readonly pending: boolean;
+  /** On a feature scope: the bindings a worker executes instead of matching its steps (`@autometa/scopes` `RecordedBindings`). */
+  readonly bindings?: RecordedBindings;
 }
 
 export interface RcPlan {

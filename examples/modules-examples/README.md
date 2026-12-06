@@ -70,9 +70,9 @@ same behaviour from the inside.
 | Behaviour | Where it is shown | Checked by |
 | --- | --- | --- |
 | Root steps registered on `baseRunner.steps()` work in every group without re-registration | `common.steps.ts` (`the common steps are loaded`, `the lifecycle so far is {trail}`), used by brew-buddy and backoffice features | every group scenario passes; `-g brew-buddy` / `-g backoffice` tests |
-| Root hooks run in every group, once per scenario | `common.steps.ts` `BeforeScenario` / `AfterScenario` | exact lifecycle per scenario, e.g. `root:before > brew-buddy:before > root:after > brew-buddy:after` |
-| Hook order: with equal `order`, inherited hooks run before group hooks (Before and After) | brew-buddy hooks have the default order | brew-buddy lifecycle; `the brew-buddy setup ran after the root setup` |
-| An explicit `order` still wins over inheritance | backoffice `BeforeScenario(..., { order: 1 })` | backoffice lifecycle `backoffice:before > root:before > root:after > backoffice:after` |
+| Root hooks run in every group, once per scenario | `common.steps.ts` `BeforeScenario` / `AfterScenario` | exact lifecycle per scenario, e.g. `root:before > brew-buddy:before > brew-buddy:after > root:after` |
+| Hook order: with equal `order`, inherited hooks run before group hooks for Before, and after them for After (teardown unwinds setup) | brew-buddy hooks have the default order | brew-buddy lifecycle; `the brew-buddy setup ran after the root setup` |
+| An explicit `order` still wins over inheritance | backoffice `BeforeScenario(..., { order: 1 })` | backoffice lifecycle `backoffice:before > root:before > backoffice:after > root:after` |
 | Parameter types from `.parameterTypes(...)` on the base runner work in root and group steps | `{trail}` in `lifecycle.ts`, used by `common.steps.ts` and brew-buddy steps | `the brew-buddy app audits {trail}` / `the brew-buddy audit log is {trail}` |
 | Assertion plugins survive `.extendWorld(...)` / `.extendApp(...)` (typed and at runtime) | `ensure.lifecycle` in brew-buddy and backoffice steps | `pnpm type-check`; `the brew-buddy setup ran after the root setup`, `the backoffice setup ran before the root setup` |
 | A group's `extendApp(App.compositionRoot(...))` yields the group's app, built on the base app's services | `src/groups/brew-buddy/autometa.steps.ts` (`BrewBuddyApp` depends on the base `AuditLog`) | `the brew-buddy app is available` |
