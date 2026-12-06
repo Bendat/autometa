@@ -5,6 +5,7 @@ import {
   createStepRuntime,
   markScenarioPending,
   tryGetAttachmentContext,
+  tryGetStepScope,
   tryGetWorld,
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
@@ -72,7 +73,10 @@ const equals = (actual: unknown, expected: unknown): boolean => {
 };
 
 const frames = new WeakMap<object, Frame>();
-const worlds = new WeakMap<object, object>();
+/** The world of each node's chain over one runner world: a root hook and a group's step share `raw`, not a surface. */
+const worlds = new WeakMap<object, Map<string, object>>();
+/** The world of the step or hook running over `raw`, for `current()`. */
+const active = new WeakMap<object, object>();
 
 const frameOf = (raw: object): Frame => {
   let frame = frames.get(raw);
@@ -129,8 +133,13 @@ const verdict = async (result: unknown): Promise<boolean> => {
 
 /** The world a step or a hook receives, for one node's chain, over the runner's own world `raw`. */
 const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
-  const key = raw;
-  const known = worlds.get(key);
+  const nodePath = chain[chain.length - 1]?.path ?? "root";
+  let byNode = worlds.get(raw);
+  if (!byNode) {
+    byNode = new Map();
+    worlds.set(raw, byNode);
+  }
+  const known = byNode.get(nodePath);
   if (known) {
     return known;
   }
@@ -163,13 +172,15 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
         // A matcher may be asynchronous: the step waits for the verdict before it ends.
         const outcome = matcher.check(subject, ...args);
         if (outcome instanceof Promise) {
-          frame.attachments.push(
-            verdict(outcome).then((pass) => {
-              if (!pass) {
-                fail(`expected ${describe(subject)} to pass ${name}(${args.map(describe).join(", ")})`);
-              }
-            })
-          );
+          const tracked = verdict(outcome).then((pass) => {
+            if (!pass) {
+              fail(`expected ${describe(subject)} to pass ${name}(${args.map(describe).join(", ")})`);
+            }
+          });
+          // Observe a rejection now, so a step that awaits something else meanwhile raises no unhandled rejection;
+          // the step still waits for `tracked` itself and fails with what it rejected with.
+          tracked.catch(() => undefined);
+          frame.attachments.push(tracked);
           return;
         }
         if ((outcome as { pass?: unknown } | null)?.pass !== true) {
@@ -241,7 +252,7 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
   });
   define("table", { get: () => runtime.getDataTable() });
   define("docString", { get: () => runtime.getDocstring() });
-  worlds.set(key, world);
+  byNode.set(nodePath, world);
   return world;
 };
 
@@ -249,14 +260,25 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[]): object => {
 const settle = async (raw: object): Promise<void> => {
   const frame = frameOf(raw);
   const pending = frame.attachments.splice(0);
-  await Promise.all(pending);
+  const outcomes = await Promise.allSettled(pending);
+  const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
   const failures = frame.soft.splice(0);
+  if (rejected) {
+    throw rejected.reason;
+  }
   if (failures.length === 1) {
     throw new EnsureError((failures[0] as Failure).message);
   }
   if (failures.length > 1) {
     throw new EnsureError(`${failures.length} assertions failed:\n${failures.map((entry) => `  - ${entry.message}`).join("\n")}`);
   }
+};
+
+/** What a step or hook that threw leaves behind is dropped, so it cannot fail the next one. */
+const discard = async (raw: object): Promise<void> => {
+  const frame = frameOf(raw);
+  await Promise.allSettled(frame.attachments.splice(0));
+  frame.soft.splice(0);
 };
 
 const runCleanups = async (raw: object): Promise<void> => {
@@ -279,16 +301,46 @@ const runCleanups = async (raw: object): Promise<void> => {
   }
 };
 
-const withStep = async <T>(raw: object, run: () => Promise<T> | T): Promise<T> => {
+const withStep = async <T>(raw: object, world: object, run: () => Promise<T> | T): Promise<T> => {
   const frame = frameOf(raw);
+  const controller = frame.step;
+  let ended = false;
+  // The signal aborts when the step ends, including when the executor abandons a handler that overran its timeout
+  // (its `finally` would not run until the handler settled), so the step-end finalizer does it too.
+  const end = (): void => {
+    if (ended) {
+      return;
+    }
+    ended = true;
+    controller.abort();
+    if (frame.step === controller) {
+      frame.step = new AbortController();
+    }
+  };
+  tryGetStepScope()?.onStepEnd(end);
+  const before = active.get(raw);
+  active.set(raw, world);
   try {
     const value = await run();
-    await settle(raw);
+    // A handler the executor abandoned after its timeout may settle much later: the step is over, and so is its frame.
+    if (!ended) {
+      await settle(raw);
+    }
     return value;
+  } catch (error) {
+    if (!ended) {
+      await discard(raw);
+    }
+    throw error;
   } finally {
-    // A late callback sees the step's signal aborted.
-    frame.step.abort();
-    frame.step = new AbortController();
+    if (active.get(raw) === world) {
+      if (before) {
+        active.set(raw, before);
+      } else {
+        active.delete(raw);
+      }
+    }
+    end();
   }
 };
 
@@ -341,7 +393,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       const raw = received[received.length - 1] as object;
       const parameters = received.slice(0, -1);
       const world = treeWorld(raw, nodeChain);
-      return withStep(raw, () => registration.handler.apply(world, [...parameters, world]));
+      return withStep(raw, world, () => registration.handler.apply(world, [...parameters, world]));
     };
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
@@ -362,7 +414,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       ({ world }) => {
         const raw = world as object;
         const tree = treeWorld(raw, nodeChain);
-        return withStep(raw, () => registration.handler.apply(tree, [tree]));
+        return withStep(raw, tree, () => registration.handler.apply(tree, [tree]));
       },
       {
         ...optionsOf(registration.options),
@@ -399,7 +451,7 @@ export const installExecutor = (): void => {
   registry.executor = executor;
   registry.currentWorld = () => {
     const raw = tryGetWorld<object>();
-    return raw === undefined ? undefined : worlds.get(raw);
+    return raw === undefined ? undefined : active.get(raw);
   };
 };
 

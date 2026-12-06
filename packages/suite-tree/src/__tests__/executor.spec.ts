@@ -1,6 +1,6 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-import { isScenarioPendingError } from "@autometa/executor";
+import { isScenarioPendingError, runInStepScope } from "@autometa/executor";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -321,5 +321,117 @@ describe("the registry", () => {
     const built = getRegistry().executor?.createEnvironment({ node: "root", chain: [meta], steps: getRegistry().registrations as StepRegistration[], hooks: [] });
     expect(built?.steps).toHaveLength(1);
     expect(typeof (built?.environment as { coordinateFeature?: unknown }).coordinateFeature).toBe("function");
+  });
+});
+
+describe("the world of a node", () => {
+  it("is the node's own over the runner's world, whichever of its hooks and steps ran first", async () => {
+    const root = defineSuite({});
+    const group = root.group("shop", { assertions: { matchers: { toBeEven }, mode: "soft" } });
+    const seen: string[] = [];
+    root.Before(({ ensure }: any) => {
+      seen.push(`root:${typeof ensure(2).toBeEven}`);
+    });
+    group.Given("an even number", ({ ensure }: any) => {
+      seen.push(`group:${typeof ensure(2).toBeEven}`);
+      // The group is soft: both failures are collected, not the first thrown.
+      ensure(1).toBe(2);
+      ensure(1).toBe(3);
+    });
+    const built = build(group);
+    const raw = {};
+    await built.hooks[0]?.handler({ world: raw });
+    const error = await failure(() => built.steps[0]?.handler(raw));
+    expect(seen).toEqual(["root:undefined", "group:function"]);
+    expect(error.message).toContain("2 assertions failed");
+  });
+
+  it("sees the running step through current(), and the step that called it after a hook of another node", async () => {
+    const root = defineSuite({});
+    const group = root.group("shop", {});
+    let fromHook: unknown;
+    let fromStep: unknown;
+    let stepWorld: unknown;
+    root.Before(() => {
+      fromHook = root.current();
+    });
+    group.Given("a step", function (this: unknown) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      stepWorld = this;
+      fromStep = group.current();
+    });
+    const built = build(group);
+    const raw = {};
+    const storage = (globalThis as Record<string, unknown>)["__AUTOMETA_EXECUTOR_WORLD_CONTEXT__"] as AsyncLocalStorage<unknown>;
+    await storage.run(raw, async () => {
+      await built.hooks[0]?.handler({ world: raw });
+      await built.steps[0]?.handler(raw);
+    });
+    expect(fromHook).toBeDefined();
+    expect(fromHook).not.toBe(stepWorld);
+    expect(fromStep).toBe(stepWorld);
+  });
+});
+
+describe("the signal", () => {
+  it("is aborted when the executor abandons a handler that overran its timeout", async () => {
+    const root = defineSuite({});
+    let signal: { aborted: boolean } | undefined;
+    root.Given("a slow step", (world: any) => {
+      signal = world.signal;
+      return new Promise(() => undefined);
+    });
+    const { steps } = build(root);
+    const raw = {};
+    const outcome = await failure(() =>
+      runInStepScope(() => steps[0]?.handler(raw), { milliseconds: 20, createError: () => new Error("timed out") })
+    );
+    expect(outcome.message).toBe("timed out");
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe("an asynchronous matcher that fails", () => {
+  it("raises no unhandled rejection while the step awaits something else, and fails the step", async () => {
+    const toBeNever = defineMatcher({
+      check: async () => {
+        throw new Error("matcher blew up");
+      },
+    });
+    const root = defineSuite({ assertions: { matchers: { toBeNever } } });
+    root.Given("a check", async ({ ensure }: any) => {
+      ensure(1).toBeNever();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", listener);
+    try {
+      const error = await failure(() => build(root).steps[0]?.handler({}));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(error.message).toBe("matcher blew up");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", listener);
+    }
+  });
+
+  it("leaves nothing behind for the next step when its own step threw", async () => {
+    const toBeNever = defineMatcher({
+      check: async () => ({ pass: false }),
+    });
+    const root = defineSuite({ assertions: { matchers: { toBeNever }, mode: "soft" } });
+    root.Given("a throwing step", ({ ensure }: any) => {
+      ensure(1).toBeNever();
+      ensure(1).toBe(2);
+      throw new Error("the step's own error");
+    });
+    root.Given("a clean step", () => undefined);
+    const { steps } = build(root);
+    const raw = {};
+    expect((await failure(() => steps[0]?.handler(raw))).message).toBe("the step's own error");
+    await expect(steps[1]?.handler(raw)).resolves.toBeUndefined();
   });
 });
