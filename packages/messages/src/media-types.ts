@@ -37,9 +37,17 @@ export const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+
  */
 export const SCENARIO_OUTCOME_MEDIA_TYPE = "application/vnd.autometa.scenario-outcome+json";
 
+/**
+ * Why a feature failed before any of its scenarios ran (D-63): no steps environment for its node
+ * (`AM2112`), or a feature that cannot be placed (`AM2108`). The feature has no test case, so the
+ * record rides on the failed test-run hook that reports it. Emitted by this package.
+ */
+export const FEATURE_FAILURE_MEDIA_TYPE = "application/vnd.autometa.feature-failure+json";
+
 export const AUTOMETA_MEDIA_TYPES = [
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
+  FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 ] as const;
@@ -134,6 +142,25 @@ export interface ScenarioOutcomeRecord {
   readonly reason?: string;
 }
 
+/**
+ * `application/vnd.autometa.feature-failure+json`, version 1.
+ *
+ * A feature that fails before its scenarios run has no pickle to hang a failure on, so the stream
+ * reports it as a failed `BEFORE_TEST_RUN` hook (`testRunHookFinished`), which Cucumber's own
+ * viewers display. This record, attached to that hook, gives a reader what the hook cannot: the
+ * stable code and the feature it is about. The message is redacted and size-limited.
+ */
+export interface FeatureFailureRecord {
+  readonly version: 1;
+  /** The feature file, relative to the project root, with forward slashes. */
+  readonly uri: string;
+  /** The diagnostic code, for example `AM2112` or `AM2108`, when the failure has one. */
+  readonly code?: string;
+  /** The node the feature was placed on (`root`, `api`, `api/billing`), when it was placed. */
+  readonly node?: string;
+  readonly message: string;
+}
+
 /** The body and media type of an attachment that carries one of Autometa's records. */
 export interface RecordAttachment {
   readonly mediaType: AutometaMediaType;
@@ -154,4 +181,8 @@ export function assertionAttachment(record: AssertionRecord): RecordAttachment {
 
 export function scenarioOutcomeAttachment(record: ScenarioOutcomeRecord): RecordAttachment {
   return { mediaType: SCENARIO_OUTCOME_MEDIA_TYPE, body: JSON.stringify(record) };
+}
+
+export function featureFailureAttachment(record: FeatureFailureRecord): RecordAttachment {
+  return { mediaType: FEATURE_FAILURE_MEDIA_TYPE, body: JSON.stringify(record) };
 }

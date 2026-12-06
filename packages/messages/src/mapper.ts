@@ -25,7 +25,13 @@ import type {
 import type { SimplePickle } from "@autometa/gherkin";
 
 import { loadFeature, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
-import { RECORD_VERSION, SCENARIO_OUTCOME_MEDIA_TYPE, type ScenarioOutcomeRecord } from "./media-types.js";
+import {
+  FEATURE_FAILURE_MEDIA_TYPE,
+  RECORD_VERSION,
+  SCENARIO_OUTCOME_MEDIA_TYPE,
+  type FeatureFailureRecord,
+  type ScenarioOutcomeRecord,
+} from "./media-types.js";
 import type { Redactor } from "./redact.js";
 import { toDuration, toTimestamp } from "./timestamps.js";
 
@@ -90,12 +96,32 @@ export interface MapperOptions {
   readonly onWarning?: (message: string) => void;
 }
 
+/**
+ * A feature that failed before any of its scenarios ran, so there is no pickle to carry the failure
+ * (D-63): no steps environment for its node (`AM2112`), or a feature that cannot be placed (`AM2108`).
+ */
+export interface FeatureFailure {
+  /** The feature file, relative to the project root. */
+  readonly uri: string;
+  /** What went wrong. An `Error` gives the exception its type and stack trace. */
+  readonly error: unknown;
+  /** The diagnostic code, such as `AM2112`, when the error carries one. */
+  readonly code?: string;
+  /** The node the feature was placed on, when it was placed. */
+  readonly node?: string;
+}
+
 export interface StartOptions {
   readonly timestamp: number;
   readonly meta: Meta;
   /** Feature files to load now, so `source`, `gherkinDocument` and `pickle` come first. */
   readonly features?: readonly string[];
   readonly catalogue?: DefinitionCatalogue;
+  /**
+   * Features that failed before their scenarios ran. Each is written as a failed `BEFORE_TEST_RUN`
+   * hook, right after `testRunStarted`, with its feature loaded first so a viewer can show it.
+   */
+  readonly featureFailures?: readonly FeatureFailure[];
 }
 
 export interface FinishOptions {
@@ -195,7 +221,10 @@ const SCENARIO_FAILURE_KEY = "hook:scenario-failure";
  * What it writes, and when:
  *
  * - `start`: `meta`, then `source`, `gherkinDocument` and `pickle` for each feature, then
- *   `stepDefinition`, `hook` and `parameterType`, then `testRunStarted`.
+ *   `stepDefinition`, `hook` and `parameterType`, then `testRunStarted`. A feature that failed before
+ *   its scenarios ran (`featureFailures`) gets a `BEFORE_TEST_RUN` `hook` before `testRunStarted`, and
+ *   after it `testRunHookStarted`, an Autometa `feature-failure` attachment and a `FAILED`
+ *   `testRunHookFinished`. It has no test case: see the docs for why.
  * - A scenario is buffered until it completes, then written at once: `testCase`,
  *   `testCaseStarted`, for each test step `testStepStarted`, its attachments and
  *   `testStepFinished`, and `testCaseFinished`. The `testCase` message must list every test
@@ -278,9 +307,58 @@ export class MessagesMapper {
         },
       });
     }
+    const failures = (options.featureFailures ?? []).map((failure) => ({ failure, hookId: this.newId() }));
+    for (const { failure, hookId } of failures) {
+      // The feature's source and Gherkin document come first, so a viewer can show it with its failure.
+      out.push(...this.addFeature(failure.uri));
+      out.push({
+        hook: {
+          id: hookId,
+          name: this.redact(`Feature could not run: ${failure.uri}`),
+          sourceReference: this.reference(failure.uri, undefined),
+          type: HookType.BEFORE_TEST_RUN,
+        },
+      });
+    }
     this.testRunStartedId = this.newId();
     out.push({ testRunStarted: { id: this.testRunStartedId, timestamp: toTimestamp(options.timestamp) } });
+    for (const { failure, hookId } of failures) {
+      out.push(...this.featureFailureEnvelopes(failure, hookId, options.timestamp));
+    }
     return out;
+  }
+
+  private featureFailureEnvelopes(failure: FeatureFailure, hookId: string, timestamp: number): Envelope[] {
+    const startedId = this.newId();
+    const result: TestStepResult = { duration: toDuration(0), ...this.failure(failure.error) };
+    const record: FeatureFailureRecord = {
+      version: RECORD_VERSION,
+      uri: failure.uri,
+      ...(failure.code !== undefined ? { code: failure.code } : {}),
+      ...(failure.node !== undefined ? { node: failure.node } : {}),
+      message: result.exception?.message ?? "The feature failed before its scenarios ran.",
+    };
+    return [
+      {
+        testRunHookStarted: {
+          id: startedId,
+          testRunStartedId: this.testRunStartedId ?? "",
+          hookId,
+          ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
+          timestamp: toTimestamp(timestamp),
+        },
+      },
+      {
+        attachment: {
+          body: JSON.stringify(record),
+          contentEncoding: AttachmentContentEncoding.IDENTITY,
+          mediaType: FEATURE_FAILURE_MEDIA_TYPE,
+          testRunHookStartedId: startedId,
+          timestamp: toTimestamp(timestamp),
+        },
+      },
+      { testRunHookFinished: { testRunHookStartedId: startedId, result, timestamp: toTimestamp(timestamp) } },
+    ];
   }
 
   /** Loads a feature file once, and returns its `source`, `gherkinDocument` and `pickle` envelopes. */
