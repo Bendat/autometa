@@ -2,7 +2,12 @@ import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import { builtinModules } from "module";
 import { dirname, extname, isAbsolute, join, resolve } from "path";
-import { build, type OutputFile } from "esbuild";
+import type { OutputFile } from "esbuild";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as esbuildNs from "esbuild";
+
+const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 
 import { resolveProjectCacheDir } from "@autometa/project";
 

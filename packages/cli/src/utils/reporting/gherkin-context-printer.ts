@@ -1,6 +1,10 @@
 import fs from "node:fs";
 
-import { codeFrameColumns } from "@babel/code-frame";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as codeFrameNs from "@babel/code-frame";
+
+const { codeFrameColumns } = "codeFrameColumns" in codeFrameNs ? codeFrameNs : (codeFrameNs as unknown as { default: typeof codeFrameNs }).default;
 import pc from "picocolors";
 
 import type {

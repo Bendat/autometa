@@ -1,5 +1,9 @@
 import { findUnknownConfigKeys, type ConfigDefinitionInput } from "@autometa/config";
-import { distance } from "closest-match";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as closestMatchNs from "closest-match";
+
+const { distance } = "distance" in closestMatchNs ? closestMatchNs : (closestMatchNs as unknown as { default: typeof closestMatchNs }).default;
 
 import { AM1004, type ProjectDiagnostic } from "./diagnostics";
 

@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 
-import { LineCounter, isMap, isPair, isScalar, isSeq, parseDocument, type Document, type Node } from "yaml";
+import type { Document, LineCounter as LineCounterType, Node } from "yaml";
+// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
+// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
+import * as yamlNs from "yaml";
+
+const { LineCounter, isMap, isPair, isScalar, isSeq, parseDocument } = "parseDocument" in yamlNs ? yamlNs : (yamlNs as unknown as { default: typeof yamlNs }).default;
 
 import { AM4401, AM4402, SpecError, type SpecDiagnostic } from "../errors";
 import type { JsonValue } from "../json";
@@ -22,13 +27,13 @@ const keyOf = (pair: unknown): unknown => {
   return undefined;
 };
 
-const positionOf = (node: Node | null | undefined, lineCounter: LineCounter): { line: number; column: number } => {
+const positionOf = (node: Node | null | undefined, lineCounter: LineCounterType): { line: number; column: number } => {
   const offset = node?.range?.[0] ?? 0;
   const { line, col } = lineCounter.linePos(offset);
   return { line, column: col };
 };
 
-const makeLocator = (document: Document.Parsed, lineCounter: LineCounter): SourceFile["locate"] => {
+const makeLocator = (document: Document.Parsed, lineCounter: LineCounterType): SourceFile["locate"] => {
   return (segments) => {
     let node: Node | null | undefined = document.contents as Node | null;
     // The node the answer is read from: a map entry is located by its key, as an editor does.
