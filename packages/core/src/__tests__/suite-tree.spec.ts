@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite } from "../index";
+import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite, response, slot } from "../index";
 
 describe("the suite tree through @autometa/core", () => {
   it("defineSuite makes a root node that hangs groups and modules off it", () => {
@@ -27,7 +27,9 @@ describe("the suite tree through @autometa/core", () => {
     expect(typeof defineParameterType.many).toBe("function");
   });
 
-  it("a slot a later slice builds stops with the suite tree's own error", () => {
+  it("slot and response declare a node's state, and a value that is neither stops with the suite tree's own error", () => {
+    const root = defineSuite({ state: { note: slot<string>(), order: response<number>("Place Order") } });
+    expect(root.decl.own.state).toEqual({ note: { kind: "slot" }, order: { kind: "response", phrase: "Place Order" } });
     expect(() => defineSuite({ state: { count: {} } } as never)).toThrow(SuiteTreeError);
   });
 });

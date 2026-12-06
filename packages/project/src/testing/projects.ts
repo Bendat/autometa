@@ -804,7 +804,7 @@ const treeWorld: ConformanceProject = {
   name: "behaviour/tree-world",
   group: "behaviour",
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks, scenario and step info, and a failing assertion failing the scenario.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks, scenario and step info, a failing assertion failing the scenario, and state slots that hold a value within a scenario and start empty in the next.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -813,13 +813,17 @@ const treeWorld: ConformanceProject = {
     roots: { features: ["features"], steps: ["suite.ts"] },
   },
 }`),
-    "suite.ts": `import { defineMatcher, defineParameterType, defineSuite } from "@autometa/suite-tree";
+    "suite.ts": `import { defineMatcher, defineParameterType, defineSuite, slot } from "@autometa/suite-tree";
 import { trace } from "./support/trace";
 
 const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() });
 const toBeEven = defineMatcher({ check: (actual: number) => ({ pass: actual % 2 === 0 }) });
 
-export const root = defineSuite({ parameterTypes: [size], assertions: { matchers: { toBeEven } } });
+export const root = defineSuite({
+  parameterTypes: [size],
+  assertions: { matchers: { toBeEven } },
+  state: { counted: slot<number>() },
+});
 export const { Given, When, Then, Before, After, current } = root;
 
 Before(() => trace("before"));
@@ -844,6 +848,19 @@ Then("the world is the one the helper sees", (world) => {
 Then("the cup holds an odd number of shots", ({ ensure }) => {
   ensure(3).toBeEven();
 });
+
+Given("the barista counts {int} cups", (cups: number, { state }) => {
+  state.counted = cups;
+});
+
+Then("the count is kept", ({ state }) => {
+  trace(\`counted:\${state.counted}\`);
+});
+
+Then("no count is kept", ({ state, ensure }) => {
+  trace(\`has:\${state.has("counted")}\`);
+  ensure(state.has("counted")).toBe(false);
+});
 `,
     "features/world.feature": feature("Feature: World", [
       [
@@ -851,12 +868,16 @@ Then("the cup holds an odd number of shots", ({ ensure }) => {
         ["Given a small cup", "When the cup holds 4 shots", "Then the world is the one the helper sees"],
       ],
       ["a failing assertion fails the scenario", ["Given a large cup", "Then the cup holds an odd number of shots"]],
+      ["a slot keeps what a step stored in its scenario", ["Given the barista counts 3 cups", "Then the count is kept"]],
+      ["a slot starts empty in the next scenario", ["Then no count is kept"]],
     ]),
   },
   expect: {
     model: { features: { "features/world.feature": { node: "root", origin: "root" } } },
     scenarios: [
       { file: "features/world.feature", title: "a failing assertion fails the scenario", status: "failed" },
+      { file: "features/world.feature", title: "a slot keeps what a step stored in its scenario", status: "passed" },
+      { file: "features/world.feature", title: "a slot starts empty in the next scenario", status: "passed" },
       { file: "features/world.feature", title: "a step reads its world", status: "passed" },
     ],
     trace: [
@@ -871,6 +892,12 @@ Then("the cup holds an odd number of shots", ({ ensure }) => {
       "size:LARGE",
       "after",
       "cleanup",
+      "before",
+      "counted:3",
+      "after",
+      "before",
+      "has:false",
+      "after",
     ],
     ordered: true,
   },
