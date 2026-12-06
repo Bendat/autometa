@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
@@ -13,7 +13,7 @@ import {
 } from "@autometa/gherkin";
 import jiti from "jiti";
 
-import { ProjectError, configLoadFailure } from "./diagnostics";
+import { AM2503, ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import {
@@ -32,6 +32,7 @@ import {
 } from "./pure/core";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
 import { expandRoots, expandRootsSync, stepRootPatterns, toRelative, type RootFiles } from "./roots";
+import { collectTreeDefinitions, isTreeProject, readTreeRegistry, resetTreeRegistry, withTreeRegistry } from "./tree";
 import { checkUnknownKeys } from "./unknown-keys";
 
 export interface LoadProjectOptions {
@@ -127,13 +128,44 @@ export interface LoadedProject {
   readonly unparsed?: readonly UnparsedFeature[] | undefined;
 }
 
-/** Forgets the modules under `root` (not `node_modules`) in Node's require cache, so importing them runs them again. */
-const evictProjectModules = (root: string): void => {
+/**
+ * True when `file`, below `root`, belongs to a package of its own: some folder between it and `root` holds a
+ * package.json. A workspace package that sits under the project root (a monorepo whose root is the project) is
+ * a host's own code, not the project's, and its singletons must survive a reload.
+ */
+const inNestedPackage = (root: string, file: string, known: Map<string, boolean>): boolean => {
+  const folders: string[] = [];
+  let result = false;
+  for (let folder = dirname(file); folder.length > root.length; folder = dirname(folder)) {
+    const cached = known.get(folder);
+    if (cached !== undefined) {
+      result = cached;
+      break;
+    }
+    folders.push(folder);
+    if (existsSync(resolve(folder, "package.json"))) {
+      result = true;
+      break;
+    }
+  }
+  for (const folder of folders) {
+    known.set(folder, result);
+  }
+  return result;
+};
+
+/**
+ * Forgets the project's own modules in Node's require cache, so importing them runs them again. Only files under
+ * `root` that are not in a nested package and not under `node_modules` go: a host's modules, the workspace
+ * packages and every dependency keep their singletons.
+ */
+export const evictProjectModules = (root: string): void => {
   const { cache } = createRequire(resolve(root, "package.json"));
   const prefix = `${root.split("\\").join("/").replace(/\/$/u, "")}/`;
+  const nested = new Map<string, boolean>();
   for (const key of Object.keys(cache)) {
     const path = key.split("\\").join("/");
-    if (path.startsWith(prefix) && !path.includes("/node_modules/")) {
+    if (path.startsWith(prefix) && !path.includes("/node_modules/") && !inNestedPackage(resolve(root), key, nested)) {
       delete cache[key];
     }
   }
@@ -540,34 +572,66 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
         const loader = jiti(root, { interopDefault: true });
         return (file: string): unknown => loader(file);
       })());
-    const files = [...roots.events, ...roots.support, ...roots.steps];
-    let imported: readonly unknown[];
-    if (options.mode === "introspect") {
-      // What a load reads is what the files register as they run, so a second load in this process must
-      // run them again. The default loader shares Node's require cache; drop the project's own entries.
-      if (!options.importFile) {
-        evictProjectModules(root);
+    // The registry is process-wide: two loads in one process take turns from the reset to the read.
+    await withTreeRegistry(async () => {
+      const files = [...roots.events, ...roots.support, ...roots.steps];
+      // The suite tree's registry is process-wide: this load must see what its files register now.
+      resetTreeRegistry();
+      let imported: readonly unknown[];
+      if (options.mode === "introspect") {
+        // What a load reads is what the files register as they run, so a second load in this process must
+        // run them again. The default loader shares Node's require cache; drop the project's own entries.
+        if (!options.importFile) {
+          evictProjectModules(root);
+        }
+        const result = await importIntrospected(files, importFile, {
+          root,
+          detectors: options.detectors ?? "error",
+          ...(options.writable ? { writable: options.writable } : {}),
+          display: (file) => toRelative(root, file),
+        });
+        if (!options.importFile) {
+          evictProjectModules(root);
+        }
+        imported = result.imported;
+        incomplete = result.incomplete.map((file) => toRelative(root, file));
+        prepared.diagnostics.push(...result.diagnostics);
+      } else {
+        // Same reason as above: a suite tree's nodes and steps are what the files register as they run, and a
+        // module the require cache already holds would register nothing the second time.
+        if (!options.importFile) {
+          evictProjectModules(root);
+        }
+        const collected: unknown[] = [];
+        for (const file of files) {
+          collected.push(await importFile(file));
+        }
+        if (!options.importFile) {
+          evictProjectModules(root);
+        }
+        imported = collected;
       }
-      const result = await importIntrospected(files, importFile, {
-        root,
-        detectors: options.detectors ?? "error",
-        ...(options.writable ? { writable: options.writable } : {}),
-        display: (file) => toRelative(root, file),
-      });
-      if (!options.importFile) {
-        evictProjectModules(root);
+      const index = scopeIndexFor(root, prepared.configData);
+      live = collectDefinitions(imported, { root, index });
+      const tree = readTreeRegistry();
+      if (isTreeProject(tree)) {
+        // A project is written with the builder or with the suite tree, not both: each makes its own steps.
+        if (live.allEnvironments.length > 0 || live.steps.length > 0) {
+          throw new ProjectError([
+            {
+              code: AM2503,
+              severity: "error",
+              message:
+                "The project's files register steps through the builder (CucumberRunner.steps() or runner.group(...).steps()) " +
+                "and through a suite tree (defineSuite, group, module). Use one: move the steps to the tree, or declare no tree nodes.",
+            },
+          ]);
+        }
+        const collected = collectTreeDefinitions(tree, { root, index });
+        prepared.diagnostics.push(...collected.tree.diagnostics);
+        live = collected;
       }
-      imported = result.imported;
-      incomplete = result.incomplete.map((file) => toRelative(root, file));
-      prepared.diagnostics.push(...result.diagnostics);
-    } else {
-      const collected: unknown[] = [];
-      for (const file of files) {
-        collected.push(await importFile(file));
-      }
-      imported = collected;
-    }
-    live = collectDefinitions(imported, { root, index: scopeIndexFor(root, prepared.configData) });
+    });
   }
   return assemble(prepared, read, options, live, incomplete);
 };

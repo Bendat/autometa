@@ -71,6 +71,7 @@ const NAMED_EXPORTS = {
   "@autometa/project/pure": "planProject",
   "@autometa/project/runtime": "MANIFEST_ENV_VAR",
   "@autometa/project/rc": "createFeatureScopePlan",
+  "@autometa/project/tree": "collectTreeDefinitions",
   "@autometa/project/testing": "materializeProject",
   "@autometa/errors": "AutomationError",
   "@autometa/suite-tree": "defineSuite",

@@ -220,6 +220,104 @@ const scopedGroups: ConformanceProject = {
   },
 };
 
+/**
+ * The same project as `scope/scoped-groups`, written as a suite tree: a root, two groups and a module in each,
+ * every step registered on the node its file declares. Its model must equal the builder's (same placements, same
+ * visible steps, same plan); `suite-tree-differential.spec.ts` holds the two to each other.
+ */
+const treeFiles = {
+  "support/trace.ts": TRACE,
+  "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+Given("the service is up", () => trace("root:service-up"));
+Given("a user is signed in", () => trace("root:signed-in"));
+`,
+  "groups/api/node.ts": `import { root } from "../../suite";
+
+export const api = root.group("api", {});
+export const { Given } = api;
+`,
+  "groups/api/api.steps.ts": `import { trace } from "../../support/trace";
+import { Given } from "./node";
+
+Given("an api admin signs in", () => trace("api:admin"));
+Given("a user is signed in", () => trace("api:signed-in"));
+`,
+  "groups/api/billing/node.ts": `import { api } from "../node";
+
+export const billing = api.module("billing", {});
+export const { Given } = billing;
+`,
+  "groups/api/billing/billing.steps.ts": `import { trace } from "../../../support/trace";
+import { Given } from "./node";
+
+Given("an invoice is due", () => trace("api/billing:invoice-due"));
+`,
+  "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const { Given } = shop;
+`,
+  "groups/shop/shop.steps.ts": `import { trace } from "../../support/trace";
+import { Given } from "./node";
+
+Given("a shopper arrives", () => trace("shop:shopper"));
+Given("a user is signed in", () => trace("shop:signed-in"));
+`,
+  "groups/shop/cart/node.ts": `import { shop } from "../node";
+
+export const cart = shop.module("cart", {});
+export const { Given } = cart;
+`,
+  "groups/shop/cart/cart.steps.ts": `import { trace } from "../../../support/trace";
+import { Given } from "./node";
+
+Given("the cart has an item", () => trace("shop/cart:item"));
+`,
+} as const;
+
+const treeConfig = config(`{
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["features", "groups"],
+      steps: ["suite.ts", "groups/**/node.ts", "groups/**/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      hoistedFeatures: { scope: "tag", strict: true },
+      groups: {
+        api: { root: "groups/api", modules: ["billing"] },
+        shop: { root: "groups/shop", modules: ["cart"] },
+      },
+    },
+  },
+}`);
+
+const treeScopedGroups: ConformanceProject = {
+  name: "scope/tree-scoped-groups",
+  group: "scope",
+  summary:
+    "scope/scoped-groups written as a suite tree: nodes declare their steps, a module sees its group's and the root's, and the model, the visible steps and the plan equal the builder project's.",
+  files: {
+    ...treeFiles,
+    "autometa.config.ts": treeConfig,
+    ...placedFeatures,
+    "features/hoisted.feature": hoistedTag,
+  },
+  expect: scopedGroups.expect,
+  known: {
+    vitest: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
+    jest: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
+    playwright: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
+    standalone: "a suite tree's steps do not run in a host yet (the executor arrives with the tree's runtime)",
+  },
+};
+
 const globalGroups: ConformanceProject = {
   name: "scope/global-groups",
   group: "scope",
@@ -718,3 +816,15 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   hookOrder,
   teardownUnwindsSetup,
 ];
+
+/**
+ * Kit projects written as a suite tree. They are checked at the model level (`conformance-model.spec.ts`) and
+ * against the builder project they mirror (`suite-tree-differential.spec.ts`). They join `conformanceProjects`,
+ * and so the hosts' differential runs, when a host can run a tree.
+ */
+export const treeConformanceProjects: readonly ConformanceProject[] = [treeScopedGroups];
+
+/** The builder project each tree project mirrors, by name. */
+export const treeMirrors: Readonly<Record<string, string>> = {
+  "scope/tree-scoped-groups": "scope/scoped-groups",
+};

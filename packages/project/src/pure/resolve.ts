@@ -44,19 +44,20 @@ export const deriveStepId = (
 export const deriveScenarioId = (uri: string, astId: string): string => shortHash(uri, astId);
 
 /**
- * Gives every step its node and its derived id, in registration order. A step's node is the one
- * its file sits in (`root` for a step with no file); a node that registers the same keyword and
+ * Gives every step its node and its derived id, in registration order. A step's node is the one its
+ * registration names (`node`, set by the suite tree), else the one its file sits in (`root` for a step with
+ * no file); a node that registers the same keyword and
  * expression twice gets `-2`, `-3` on the repeats. `resolveProject` and the collectors both use
  * this, so an id means the same thing wherever it was derived.
  */
 export const deriveStepIds = (
   index: ScopeIndex,
-  steps: readonly Pick<StepInput, "keyword" | "expression" | "source">[]
+  steps: readonly Pick<StepInput, "keyword" | "expression" | "source" | "node">[]
 ): { readonly node: NodeId; readonly id: StepId }[] => {
   const seen = new Map<string, number>();
   return steps.map((step) => {
     const file = step.source?.file;
-    const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
+    const node = step.node ?? nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
     const key = `${node}|${step.keyword}|${step.expression.kind}|${step.expression.source}`;
     const ordinal = (seen.get(key) ?? 0) + 1;
     seen.set(key, ordinal);
@@ -71,12 +72,12 @@ export const deriveStepIds = (
  */
 export const deriveHookIds = (
   index: ScopeIndex,
-  hooks: readonly Pick<HookInput, "kind" | "description" | "tags" | "source">[]
+  hooks: readonly Pick<HookInput, "kind" | "description" | "tags" | "source" | "node">[]
 ): { readonly node: NodeId; readonly id: string }[] => {
   const seen = new Map<string, number>();
   return hooks.map((hook) => {
     const file = hook.source?.file;
-    const node = nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
+    const node = hook.node ?? nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
     const tags = (hook.tags ?? []).join(",");
     const key = [node, hook.kind, hook.description ?? "", tags].join("|");
     const ordinal = (seen.get(key) ?? 0) + 1;
@@ -331,7 +332,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     stepsByNode.set(step.node, list);
   }
   const scopeOfStep = (step: StepDef): NodeScope =>
-    step.source.file ? nodeForFile(index, step.source.file) : { kind: "root" };
+    declared.get(step.node)?.scope ?? (step.source.file ? nodeForFile(index, step.source.file) : { kind: "root" });
 
   // Step files the step roots match, by the node whose folder holds them, in load order.
   const rootStepFiles = new Map<NodeId, string[]>();

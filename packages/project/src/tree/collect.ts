@@ -1,0 +1,288 @@
+import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
+
+import { AM2504, type ProjectDiagnostic } from "../pure/diagnostics";
+import {
+  deriveHookIds,
+  deriveStepIds,
+  type HookInput,
+  type NodeId,
+  type ScopeIndex,
+  type StepId,
+  type StepInput,
+} from "../pure/core";
+import { toProjectPath, type LiveDefinitions } from "../rc";
+import type { RcHook, RcStep } from "../rc/types";
+import type { TreeHookRegistration, TreeNodeMeta, TreeRegistry, TreeSourceRef, TreeStepRegistration } from "./types";
+
+/**
+ * Where the suite tree keeps what its nodes declared and registered. `@autometa/suite-tree` stores it on
+ * `globalThis` under this registered symbol, so reading it needs no import of that package.
+ */
+export const TREE_REGISTRY: symbol = Symbol.for("@autometa/suite-tree/registry");
+
+const isRecord = (value: unknown): value is Record<PropertyKey, unknown> => typeof value === "object" && value !== null;
+
+/** The registry the loaded files filled, or `undefined` when no suite-tree package ran in this process. */
+export const readTreeRegistry = (): TreeRegistry | undefined => {
+  const registry = (globalThis as unknown as Record<symbol, unknown>)[TREE_REGISTRY];
+  return isRecord(registry) && registry.nodes instanceof Map && Array.isArray(registry.registrations)
+    ? (registry as unknown as TreeRegistry)
+    : undefined;
+};
+
+/**
+ * Forgets the nodes and registrations a previous load left. The registry is process-wide, and a load that
+ * imports the files again must see only what they register this time. A no-op when no suite-tree package ran.
+ */
+export const resetTreeRegistry = (): void => {
+  const registry = (globalThis as unknown as Record<symbol, unknown>)[TREE_REGISTRY];
+  if (isRecord(registry) && registry.nodes instanceof Map) {
+    registry.nodes.clear();
+    registry.registrations = [];
+  }
+};
+
+let tail: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `work` when every earlier call has finished. The registry is process-wide, so a load that clears it,
+ * imports files and reads it back must not overlap another one: two loads in one process queue here.
+ */
+export const withTreeRegistry = <T>(work: () => Promise<T>): Promise<T> => {
+  const run = tail.then(work, work);
+  tail = run.catch(() => undefined);
+  return run;
+};
+
+/**
+ * True when the loaded files declared a suite tree: some node was created with `defineSuite`, `group` or
+ * `module`. This is how a project is told from one built with the builder; a project may use either, not both.
+ */
+export const isTreeProject = (registry: TreeRegistry | undefined): registry is TreeRegistry =>
+  registry !== undefined && registry.nodes.size > 0;
+
+/** A step definition as the plan and the hosts read it (the builder's `RcStep`), made from a tree registration. */
+export interface TreeStep extends RcStep {
+  readonly registration: TreeStepRegistration;
+  readonly node: NodeId;
+}
+
+export interface TreeHook extends RcHook {
+  readonly registration: TreeHookRegistration;
+  readonly node: NodeId;
+}
+
+/** The environment of one node, as `planProject` reads one: the parameter types its expressions compile against. */
+export interface TreeNodeEnvironment {
+  getPlan(): { readonly parameterRegistry: ParameterTypeRegistry; readonly stepsById: ReadonlyMap<string, TreeStep> };
+}
+
+/** What a loaded suite tree holds: the model's inputs, the live handlers, and the findings about the tree. */
+export interface TreeDefinitions {
+  readonly registry: TreeRegistry;
+  /** The nodes that exist in the tree and in the config, by id. */
+  readonly nodes: ReadonlyMap<NodeId, TreeNodeMeta>;
+  readonly steps: readonly StepInput[];
+  readonly hooks: readonly HookInput[];
+  readonly stepDefinitions: readonly TreeStep[];
+  readonly hookDefinitions: readonly TreeHook[];
+  readonly diagnostics: readonly ProjectDiagnostic[];
+  /** The parameter types a step on `node` sees: the built-ins, then the node's ancestors' and its own. */
+  readonly parameterRegistryOf: (node: NodeId) => ParameterTypeRegistry;
+  readonly environmentOf: (node: NodeId) => TreeNodeEnvironment | undefined;
+}
+
+/** What the collector hands the loader: the same shape the builder's collector does, plus the tree's own. */
+export interface TreeLive extends LiveDefinitions {
+  readonly tree: TreeDefinitions;
+  readonly environmentOf: (node: NodeId) => TreeNodeEnvironment | undefined;
+}
+
+const declaredNodeIds = (index: ScopeIndex): Set<NodeId> => {
+  const ids = new Set<NodeId>(["root"]);
+  for (const group of index.groups) {
+    ids.add(group.group);
+    for (const path of group.declaredModulePaths) {
+      ids.add(`${group.group}/${path.join("/")}`);
+    }
+  }
+  return ids;
+};
+
+const sourceRef = (source: TreeSourceRef | undefined, root: string) => ({
+  ...(source?.file ? { file: toProjectPath(root, source.file) } : {}),
+  ...(source?.line !== undefined ? { line: source.line } : {}),
+  ...(source?.column !== undefined ? { column: source.column } : {}),
+});
+
+const chainOf = (node: TreeNodeMeta): TreeNodeMeta[] => {
+  const chain: TreeNodeMeta[] = [];
+  for (let current: TreeNodeMeta | undefined = node; current !== undefined; current = current.parent) {
+    chain.unshift(current);
+  }
+  return chain;
+};
+
+/**
+ * Reads what a suite tree declared and registered, as the model's inputs. A node must be declared in the
+ * config as well (`modules.groups`): the config places features and finds a static load's nodes, and the tree
+ * names the nodes that own steps. A registration on a node the config does not declare is left out and found as
+ * AM2504, so the model never holds a step on a node it does not have.
+ *
+ * Steps and hooks keep the order they were registered in. Each takes the node it was registered on (not the
+ * node its file sits in), and the id the model derives for it.
+ */
+export const collectTreeDefinitions = (
+  registry: TreeRegistry,
+  options: { readonly root: string; readonly index: ScopeIndex }
+): TreeLive => {
+  const { root, index } = options;
+  const declared = declaredNodeIds(index);
+  const diagnostics: ProjectDiagnostic[] = [];
+  const nodes = new Map<NodeId, TreeNodeMeta>();
+  const missing = new Set<NodeId>();
+  for (const [id, meta] of registry.nodes) {
+    if (declared.has(id)) {
+      nodes.set(id, meta);
+    } else {
+      missing.add(id);
+      diagnostics.push({
+        code: AM2504,
+        severity: "error",
+        message:
+          `The suite tree declares ${meta.kind === "group" ? "group" : "module"} "${id}", which the config does not declare ` +
+          `under modules.groups. Declare it there, or remove it from the tree.`,
+        node: id,
+      });
+    }
+  }
+
+  const stepRegistrations: TreeStepRegistration[] = [];
+  const hookRegistrations: TreeHookRegistration[] = [];
+  for (const registration of registry.registrations) {
+    if (!nodes.has(registration.node)) {
+      continue;
+    }
+    if (registration.kind === "step") {
+      stepRegistrations.push(registration);
+    } else {
+      hookRegistrations.push(registration);
+    }
+  }
+
+  const stepInputs: StepInput[] = stepRegistrations.map((registration) => ({
+    keyword: registration.keyword,
+    expression: { kind: "cucumber", source: registration.expression },
+    node: registration.node,
+    source: sourceRef(registration.source, root),
+  }));
+  const hookInputs: HookInput[] = hookRegistrations.map((registration) => ({
+    kind: registration.hook,
+    node: registration.node,
+    tags: registration.options.tags ? [registration.options.tags] : [],
+    ...(registration.options.order !== undefined ? { order: registration.options.order } : {}),
+    source: sourceRef(registration.source, root),
+  }));
+
+  const derivedSteps = deriveStepIds(index, stepInputs);
+  const derivedHooks = deriveHookIds(index, hookInputs);
+
+  const stepDefinitions: TreeStep[] = stepRegistrations.map((registration, position) => {
+    const { id, node } = derivedSteps[position] as { id: StepId; node: NodeId };
+    return {
+      id,
+      keyword: registration.keyword,
+      expression: registration.expression,
+      source: stepInputs[position]?.source,
+      registration,
+      node,
+    };
+  });
+  const hookDefinitions: TreeHook[] = hookRegistrations.map((registration, position) => {
+    const { id, node } = derivedHooks[position] as { id: string; node: NodeId };
+    const tags = hookInputs[position]?.tags ?? [];
+    return {
+      id,
+      type: registration.hook,
+      options: {
+        tags,
+        ...(registration.options.order !== undefined ? { order: registration.options.order } : {}),
+      },
+      source: hookInputs[position]?.source,
+      registration,
+      node,
+    };
+  });
+
+  const registries = new Map<NodeId, ParameterTypeRegistry>();
+  const parameterRegistryOf = (node: NodeId): ParameterTypeRegistry => {
+    const known = registries.get(node);
+    if (known) {
+      return known;
+    }
+    const parameterRegistry = new ParameterTypeRegistry();
+    const meta = nodes.get(node);
+    for (const level of meta ? chainOf(meta) : []) {
+      for (const type of level.own.parameterTypes) {
+        parameterRegistry.defineParameterType(
+          new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false)
+        );
+      }
+    }
+    registries.set(node, parameterRegistry);
+    return parameterRegistry;
+  };
+
+  const environments = new Map<NodeId, TreeNodeEnvironment>();
+  const environmentOf = (node: NodeId): TreeNodeEnvironment | undefined => {
+    const meta = nodes.get(node);
+    if (!meta) {
+      return undefined;
+    }
+    const known = environments.get(node);
+    if (known) {
+      return known;
+    }
+    const chain = new Set(chainOf(meta).map((level) => level.path));
+    const environment: TreeNodeEnvironment = {
+      getPlan: () => ({
+        parameterRegistry: parameterRegistryOf(node),
+        stepsById: new Map(stepDefinitions.filter((step) => chain.has(step.node)).map((step) => [step.id, step] as const)),
+      }),
+    };
+    environments.set(node, environment);
+    return environment;
+  };
+
+  const tree: TreeDefinitions = {
+    registry,
+    nodes,
+    steps: stepInputs,
+    hooks: hookInputs,
+    stepDefinitions,
+    hookDefinitions,
+    diagnostics,
+    parameterRegistryOf,
+    environmentOf,
+  };
+
+  const idOf = new Map<RcStep, StepId>(stepDefinitions.map((step) => [step, step.id] as const));
+  const nodeOf = new Map<StepId, NodeId>(stepDefinitions.map((step) => [step.id, step.node] as const));
+  const hookIdOf = new Map<RcHook, string>(hookDefinitions.map((hook) => [hook, hook.id] as const));
+
+  return {
+    root,
+    index,
+    environments: [],
+    allEnvironments: [],
+    steps: stepInputs,
+    hooks: hookInputs,
+    definitions: stepDefinitions,
+    idOf,
+    nodeOf,
+    hookDefinitions,
+    hookIdOf,
+    tree,
+    environmentOf,
+  };
+};

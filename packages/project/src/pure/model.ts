@@ -31,7 +31,7 @@ export type StepDef = {
   readonly id: StepId;
   readonly keyword: StepKeyword;
   readonly expression: ExpressionSpec;
-  /** The node whose folder the step's file is in; `root` for a step with no file. */
+  /** The node the step was registered on: the one named by the registration (a suite-tree node), else the one whose folder the step's file is in; `root` for a step with no file. */
   readonly node: NodeId;
   readonly source: SourceRef;
 };
@@ -43,7 +43,7 @@ export type HookDef = {
   readonly kind: string;
   /** The name the author wrote when it differs from `kind` (the RC's `BeforeScenario` is `Before`). */
   readonly declaredAs?: string;
-  /** The node whose folder the hook's file is in; `root` for a hook with no file. */
+  /** The node the hook was registered on: the one named by the registration, else the one whose folder the hook's file is in; `root` for a hook with no file. */
   readonly node: NodeId;
   readonly description?: string;
   readonly tags: readonly string[];
@@ -303,6 +303,11 @@ export type FeatureInput = {
 export type StepInput = {
   readonly keyword: StepKeyword;
   readonly expression: ExpressionSpec;
+  /**
+   * The node the step was registered on, when the registration says so (a suite-tree node's `Given`).
+   * Without it the node is the one the step's file sits in, as for the builder.
+   */
+  readonly node?: NodeId | undefined;
   /** Where it was registered; `file` is relative to the project root. */
   readonly source?: SourceRef | undefined;
 };
@@ -310,6 +315,8 @@ export type StepInput = {
 /** What the caller knows about one registered hook. */
 export type HookInput = {
   readonly kind: string;
+  /** The node the hook was registered on, when the registration says so. Without it, the node its file sits in. */
+  readonly node?: NodeId | undefined;
   readonly declaredAs?: string | undefined;
   readonly description?: string | undefined;
   readonly tags?: readonly string[] | undefined;

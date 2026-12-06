@@ -22,6 +22,9 @@
       "rc": [
         "dist/rc/index.d.ts"
       ],
+      "tree": [
+        "dist/tree/index.d.ts"
+      ],
       "testing": [
         "dist/testing/index.d.ts"
       ],
@@ -93,6 +96,17 @@
         "default": "./dist/rc/index.cjs"
       },
       "default": "./dist/rc/index.js"
+    },
+    "./tree": {
+      "import": {
+        "types": "./dist/tree/index.d.ts",
+        "default": "./dist/tree/index.js"
+      },
+      "require": {
+        "types": "./dist/tree/index.d.cts",
+        "default": "./dist/tree/index.cjs"
+      },
+      "default": "./dist/tree/index.js"
     },
     "./testing": {
       "import": {
