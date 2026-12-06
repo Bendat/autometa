@@ -28,7 +28,7 @@
     "type-check": "tsc --noEmit -p tsconfig.dev.json",
     "type-check:watch": "tsc --noEmit --watch -p tsconfig.dev.json",
     "build": "tsup",
-    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
+    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json && node ../../scripts/emit-cjs-declarations.mjs",
     "build:watch": "tsup --watch",
     "dev": "tsup --watch",
     "test": "vitest run --passWithNoTests",
@@ -45,22 +45,37 @@
   ],
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "default": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": "./dist/index.js"
     },
     "./generate": {
-      "import": "./dist/generate/index.js",
-      "require": "./dist/generate/index.cjs",
-      "default": "./dist/generate/index.js",
-      "types": "./dist/generate/index.d.ts"
+      "import": {
+        "types": "./dist/generate/index.d.ts",
+        "default": "./dist/generate/index.js"
+      },
+      "require": {
+        "types": "./dist/generate/index.d.cts",
+        "default": "./dist/generate/index.cjs"
+      },
+      "default": "./dist/generate/index.js"
     },
     "./runner": {
-      "import": "./dist/runner/index.js",
-      "require": "./dist/runner/index.cjs",
-      "default": "./dist/runner/index.js",
-      "types": "./dist/runner/index.d.ts"
+      "import": {
+        "types": "./dist/runner/index.d.ts",
+        "default": "./dist/runner/index.js"
+      },
+      "require": {
+        "types": "./dist/runner/index.d.cts",
+        "default": "./dist/runner/index.cjs"
+      },
+      "default": "./dist/runner/index.js"
     }
   },
   "license": "MIT",

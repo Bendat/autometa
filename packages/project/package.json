@@ -34,7 +34,7 @@
     "type-check": "tsc --noEmit -p tsconfig.dev.json",
     "type-check:watch": "tsc --noEmit --watch -p tsconfig.dev.json",
     "build": "tsup",
-    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json",
+    "build:types": "rimraf tsconfig.types.tsbuildinfo && tsc --build tsconfig.types.json && node ../../scripts/emit-cjs-declarations.mjs",
     "build:watch": "tsup --watch",
     "dev": "tsup --watch",
     "test": "vitest run --passWithNoTests",
@@ -51,34 +51,59 @@
   ],
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "default": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
+      "default": "./dist/index.js"
     },
     "./pure": {
-      "import": "./dist/pure/index.js",
-      "require": "./dist/pure/index.cjs",
-      "default": "./dist/pure/index.js",
-      "types": "./dist/pure/index.d.ts"
+      "import": {
+        "types": "./dist/pure/index.d.ts",
+        "default": "./dist/pure/index.js"
+      },
+      "require": {
+        "types": "./dist/pure/index.d.cts",
+        "default": "./dist/pure/index.cjs"
+      },
+      "default": "./dist/pure/index.js"
     },
     "./runtime": {
-      "import": "./dist/runtime/index.js",
-      "require": "./dist/runtime/index.cjs",
-      "default": "./dist/runtime/index.js",
-      "types": "./dist/runtime/index.d.ts"
+      "import": {
+        "types": "./dist/runtime/index.d.ts",
+        "default": "./dist/runtime/index.js"
+      },
+      "require": {
+        "types": "./dist/runtime/index.d.cts",
+        "default": "./dist/runtime/index.cjs"
+      },
+      "default": "./dist/runtime/index.js"
     },
     "./rc": {
-      "import": "./dist/rc/index.js",
-      "require": "./dist/rc/index.cjs",
-      "default": "./dist/rc/index.js",
-      "types": "./dist/rc/index.d.ts"
+      "import": {
+        "types": "./dist/rc/index.d.ts",
+        "default": "./dist/rc/index.js"
+      },
+      "require": {
+        "types": "./dist/rc/index.d.cts",
+        "default": "./dist/rc/index.cjs"
+      },
+      "default": "./dist/rc/index.js"
     },
     "./testing": {
-      "import": "./dist/testing/index.js",
-      "require": "./dist/testing/index.cjs",
-      "default": "./dist/testing/index.js",
-      "types": "./dist/testing/index.d.ts"
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
+      },
+      "default": "./dist/testing/index.js"
     }
   },
   "license": "MIT",

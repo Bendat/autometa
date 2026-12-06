@@ -36,6 +36,7 @@
     "local:publish": "pnpm publish --registry http://localhost:4873/ --force",
     "update:references": "node scripts/update-ts-references.mjs",
     "verify:entrypoints": "node scripts/verify-package-entrypoints.mjs",
+    "verify:consumer-types": "node scripts/verify-consumer-types.mjs",
     "verify:packages": "turbo run verify:packages && pnpm run verify:entrypoints"
   },
   "devDependencies": {

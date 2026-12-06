@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build:types": {
+      "dependsOn": ["^build:types", "@autometa/gherkin#build:types", "@autometa/runner#build:types", "@autometa/vitest-executor#build:types"]
+    },
+    "type-check": {
+      "dependsOn": ["^type-check", "^build:types", "@autometa/gherkin#build:types", "@autometa/runner#build:types", "@autometa/vitest-executor#build:types"]
+    }
+  }
+}

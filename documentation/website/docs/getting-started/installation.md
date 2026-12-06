@@ -398,3 +398,98 @@ Things to know:
   `module is not defined in ES module scope` when requiring `@autometa/types` or `@autometa/overloaded`. If you see
   one of these, upgrade to a later release candidate with `@rc` and remove any inlining workaround you added for it.
 
+### TypeScript module settings
+
+Every package ships two sets of declarations next to its two builds, and each `exports` condition points at its own:
+
+| Condition | Runtime file | Declarations |
+| --- | --- | --- |
+| `import` | `dist/index.js` | `dist/index.d.ts` |
+| `require` | `dist/index.cjs` | `dist/index.d.cts` |
+
+The same holds for every subpath, for example `@autometa/executor/internal` resolves to `dist/internal.d.ts` from an ES module and `dist/internal.d.cts` from a CommonJS file. So TypeScript types a `require()` of a package as CommonJS, and an `import` as an ES module, under every `moduleResolution` setting below.
+
+**CommonJS project** (no `"type": "module"` in your `package.json`, or `.cts` files):
+
+```json title="tsconfig.json"
+{
+	"compilerOptions": {
+		"module": "node16",
+		"moduleResolution": "node16",
+		"target": "ES2022",
+		"strict": true,
+		"esModuleInterop": true
+	}
+}
+```
+
+```ts title="src/steps.cts"
+import { defineConfig } from "@autometa/core/config";
+import { toPosix } from "@autometa/project/pure";
+import { HTTP } from "@autometa/http";
+
+// Compiled to require("@autometa/core/config"), typed from dist/config.d.cts.
+export default defineConfig({ default: { runner: "vitest" } });
+
+// Subpath exports resolve the same way: @autometa/project/pure -> dist/pure/index.d.cts.
+export const shown = toPosix("features\\login.feature");
+
+// The require() form is typed from the same .d.cts files.
+import http = require("@autometa/http");
+export const client: http.HTTP = HTTP.create();
+```
+
+**ES module project** (`"type": "module"` in your `package.json`, or `.mts` files). Relative imports in your own code need their `.js` extension under `node16`/`nodenext`; imports of Autometa packages do not:
+
+```json title="tsconfig.json"
+{
+	"compilerOptions": {
+		"module": "node16",
+		"moduleResolution": "node16",
+		"target": "ES2022",
+		"strict": true
+	}
+}
+```
+
+```ts title="src/steps.ts"
+import { defineConfig } from "@autometa/core/config";
+import { HTTP } from "@autometa/http";
+import { world } from "./world.js"; // your own file: explicit extension
+```
+
+`"module": "nodenext"` with `"moduleResolution": "nodenext"` behaves the same as `node16` for these packages.
+
+**Bundler or test runner** (Vite, Vitest, esbuild, webpack, `tsx`):
+
+```json title="tsconfig.json"
+{
+	"compilerOptions": {
+		"module": "ESNext",
+		"moduleResolution": "Bundler"
+	}
+}
+```
+
+`"moduleResolution": "Bundler"` needs TypeScript 5.0 or newer.
+
+**Classic Node resolution** (`"moduleResolution": "node"`, also written `node10`) ignores `exports` and reads `types` and `typesVersions` from `package.json`. Both are set, so subpaths such as `@autometa/core/runner` and `@autometa/executor/internal` resolve here too:
+
+```json title="tsconfig.json"
+{
+	"compilerOptions": {
+		"module": "commonjs",
+		"moduleResolution": "node"
+	}
+}
+```
+
+These combinations are checked on every change: CI packs each published package, installs the tarballs into a scratch project and compiles a small consumer for each setting above against them (`pnpm run verify:consumer-types` in the repository).
+
+#### Troubleshooting types
+
+| Error | Cause and fix |
+| --- | --- |
+| `TS1479: The current file is a CommonJS module whose imports will produce 'require' calls; however, the referenced file is an ECMAScript module` on an `@autometa/*` import | You have a release candidate that predates the `.d.cts` declarations. Upgrade with `@rc`. If it names a third-party package such as `@cucumber/messages`, that package is ES-module-only; set `"skipLibCheck": true` or use TypeScript 5.8 or newer, which allows `require` of an ES module. Types still resolve. |
+| `TS2307: Cannot find module '@autometa/core/runner'` with `"moduleResolution": "node"` | The package version predates the `typesVersions` entries for its subpaths. Upgrade with `@rc`, or switch to `node16`, `nodenext` or `Bundler`. |
+| `TS2834` or `TS2835` inside `node_modules/@autometa/*/dist/*.d.ts`, or exports typed as `any` under `node16` from an ES module | Declarations from before explicit `.js` extensions in relative imports. Upgrade with `@rc`. |
