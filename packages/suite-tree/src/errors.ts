@@ -3,7 +3,6 @@ import { AutomationError } from "@autometa/errors";
 /**
  * Codes of the `AM25xx` family, "suite tree". See the error-code reference for each.
  *
- * - `AM2501`: the declaration uses a slot or a function that a later slice of the suite tree implements.
  * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind).
  * - `AM2503`, `AM2504`: the project collector's (`@autometa/project`): a tree mixed with the builder, a node the config lacks.
  * - `AM2507`: a state slot is read in a scenario before anything set it.
@@ -23,11 +22,13 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2522`: a node's `requires` is not valid: not a name or a list of keys of its env.
  * - `AM2523`: a `requires` names a requirement set the config does not define.
  * - `AM2525`: a `requires` is not met and the profile says `onMissing: "fail"`.
+ * - `AM2527`: two different step packs with one name on a node's chain.
+ * - `AM2528`: a step pack is attached to a node that lacks something it needs (the run-time form of the compile error).
  */
 export type SuiteTreeErrorCode =
-  | "AM2501" | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
+  | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -39,36 +40,17 @@ export class SuiteTreeError extends AutomationError {
   }
 }
 
-/** The slice of the suite-tree plan that implements each thing the types already describe. */
-const SLICE_OF = {
-  packs: 5,
-} as const;
-
-export type NotYet = keyof typeof SLICE_OF;
-
-/**
- * Every slot has its final type from day one, so a declaration can compile and still ask for behaviour
- * that is not built. It stops with this error at the line that asks, never later and never silently.
- */
-export function notYet(feature: NotYet, what: string): SuiteTreeError {
-  const slice = SLICE_OF[feature];
-  return new SuiteTreeError(
-    "AM2501",
-    `${what} is declared in the types but not implemented yet: it arrives in slice ${slice} of the suite tree. Remove it for now.`
-  );
-}
-
 export function invalid(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2502", message);
 }
 
 
 /** A state slot is read in a scenario before anything set it (D-24). `hint` names the steps that assign it, when they could be found. */
-export function stateUnset(slot: string, node: string, phrase: string | undefined, hint: string): SuiteTreeError {
+export function stateUnset(slot: string, owner: string, phrase: string | undefined, hint: string, ownerKind: "node" | "step pack" = "node"): SuiteTreeError {
   const named = phrase === undefined ? `"${slot}"` : `"${slot}" ("${phrase}")`;
   return new SuiteTreeError(
     "AM2507",
-    `State slot ${named} of "${node}" was read before anything set it in this scenario.${hint} ` +
+    `State slot ${named} of ${ownerKind === "node" ? "" : "the step pack "}"${owner}" was read before anything set it in this scenario.${hint} ` +
       `If it is legitimately absent, check state.has("${slot}") first.`
   );
 }
@@ -213,4 +195,24 @@ export function requirementSetUnknown(node: string, name: string, known: readonl
 /** A `requires` is not met in a profile that fails instead of skipping. */
 export function requirementUnmet(node: string, reason: string): SuiteTreeError {
   return new SuiteTreeError("AM2525", `"${node}" ${reason}. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.`);
+}
+
+// ---- step packs (slice 5)
+
+/** Two different packs with one name are on a node's chain: a plan, a report and the pack's state name a pack by its name. */
+export function packNameTaken(node: string, name: string, where: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2527",
+    `use on "${node}": a step pack named "${name}" is already ${where}, and this one is another pack with the same name. ` +
+      "A pack is known by its name in plans and reports, so two packs on one chain need two names. Rename one with defineStepPack(\"another-name\", ...)."
+  );
+}
+
+/** A pack is attached to a node that cannot give it what it needs. The compiler says the same with more detail. */
+export function packNeedsNotMet(node: string, pack: string, missing: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2528",
+    `use on "${node}": the step pack "${pack}" needs ${missing}, which this node does not provide. ` +
+      "Attach the pack to a node that does, or declare what it needs on this node or above it."
+  );
 }

@@ -399,7 +399,7 @@ export interface HookFn<W> {
   (options: HookOptions, handler: (this: W, world: W) => unknown): void;
 }
 
-// ---- step packs (E8)
+// ---- step packs (E8, D-75, D-83)
 /** What a distributed pack needs from the node it is attached to: a partial world, and parameter types by value. */
 export interface Requires {
   readonly world?: object;
@@ -408,18 +408,47 @@ export interface Requires {
 export declare const NEED: unique symbol;
 export interface Need<T> { readonly [NEED]: T }
 
-export interface StepPack<N extends string = string, W = unknown, PM = unknown> {
+/**
+ * A pack: steps plus what they need. `W` and `PM` are what the pack needs of a node (the check reads them); `H` is the
+ * pack's private state as handles (D-83). The state is not part of what a node is: attaching a pack adds nothing to a
+ * node's world, its fixtures or its parameter types.
+ */
+export interface StepPack<N extends string = string, W = unknown, PM = unknown, H = {}> {
   readonly kind: 'stepPack';
   readonly name: N;
   readonly '~needs': { readonly world: W; readonly params: PM };
+  /** The pack's slots, as handles: `orderSteps.state.order.get()`. Only a step or hook that has the pack on its chain can use them. */
+  readonly state: H;
 }
-export type AnyPack = StepPack<string, any, any>;
-export interface PackSteps<W, PM> { readonly Given: StepFn<PM, W>; readonly When: StepFn<PM, W>; readonly Then: StepFn<PM, W> }
+export type AnyPack = StepPack<string, any, any, any>;
+export interface PackSteps<W, PM, H = {}> {
+  readonly Given: StepFn<PM, W>;
+  readonly When: StepFn<PM, W>;
+  readonly Then: StepFn<PM, W>;
+  /** The pack's private slots: the same handles as on the pack, for its own steps. */
+  readonly state: H;
+}
 
-export type PackWorldOf<R extends Requires> = (R['world'] extends Need<infer T> ? T : {}) & PackBuiltIns;
-export type PackBuiltIns = { readonly log: Logger };
+/** The need as the pack's own type: `need<{ http: HttpClient }>()` is `{ http: HttpClient }`. */
+export type PackNeedOf<R extends Requires> = R['world'] extends Need<infer T> ? T : {};
+/** What a pack's handlers see: what it asked for, and the built-ins that every world has. `state` is not one of them. */
+export type PackWorldOf<R extends Requires> = PackNeedOf<R> & PackBuiltIns;
+export type PackBuiltIns = {
+  readonly log: Logger;
+  readonly signal: Signal;
+  readonly cleanup: Cleanup;
+  readonly ensure: Ensure<{}, {}>;
+  readonly is: Is<{}>;
+  readonly scenario: ScenarioInfo;
+  readonly attach: (name: string, data: unknown) => void;
+  readonly skip: (reason: string) => never;
+  readonly step: StepInfo;
+  readonly table: unknown;
+  readonly docString: unknown;
+};
 export type PackParamsOf<R extends Requires> = BuiltIns & (R['parameterTypes'] extends readonly ParameterType[] ? NamedMap<R['parameterTypes']> : {});
-
+/** `state: { order: slot<Order>() }` of a pack, as the handles a step reads and writes (E2's handles). */
+export type PackStateOf<S> = { readonly [K in keyof S]: StateHandle<S[K] extends SlotLike ? S[K]['~slot'] : never> };
 
 /** Which of the pack's needs the node cannot provide, as text. Empty when it can provide them all. */
 export type MissingKeys<Need, Have, Prefix extends string = ''> = {
@@ -429,13 +458,13 @@ export type MissingKeys<Need, Have, Prefix extends string = ''> = {
     : `${Prefix}${K}`;
 }[keyof Need & string];
 export type MissingParams<Need, Have> = { [K in keyof Need & string]: K extends keyof Have ? ([Have[K]] extends [Need[K]] ? never : K) : K }[keyof Need & string];
-export type PackNeeds<Pk> = Pk extends StepPack<any, infer W, infer PM> ? [W, PM] : never;
+export type PackNeeds<Pk> = Pk extends StepPack<any, infer W, infer PM, any> ? [W, PM] : never;
 export type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (k: infer I) => void ? I : never;
 export type LastOf<U> = UnionToIntersection<U extends unknown ? () => U : never> extends () => infer R ? R : never;
 /** A union of names as one string, 'a, b, c' (the order is the compiler's), so the message names every missing piece at once. */
 export type Join<U, L = LastOf<U>> = [U] extends [never] ? '' : [Exclude<U, L>] extends [never] ? `${L & string}` : `${Join<Exclude<U, L>>}, ${L & string}`;
 export type CheckPack<S extends Spec, Pk> =
-  Pk extends StepPack<infer N, infer W, infer PM>
+  Pk extends StepPack<infer N, infer W, infer PM, any>
     ? [MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>] extends [never]
       ? Pk
       : `step pack ${N} needs ${Join<MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>>}, which this node does not provide`

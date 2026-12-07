@@ -32,7 +32,30 @@ export interface NodeMeta {
     readonly env: readonly string[];
     /** What the node needs from the environment: a requirement set's name (from the config), or keys of its env that must all be set. */
     readonly requires: string | readonly string[] | undefined;
+    /** The step packs the node lists in `use`, each once, in the order written. */
+    readonly packs: readonly PackMeta[];
   };
+}
+
+/** One step a pack registers: the call is made once, when the pack is defined, and each attachment makes a registration from it. */
+export interface PackStep {
+  readonly keyword: StepKeyword;
+  readonly expression: string;
+  readonly options: StepOptions;
+  readonly handler: (...args: any[]) => unknown;
+  readonly source: SourceRef | undefined;
+}
+
+/** What a step pack holds at run time, beside the handle the author imports. Reached through `readPack`. */
+export interface PackMeta {
+  readonly name: string;
+  /** The node an anchored pack is typed by: it can be attached to that node's descendants only. */
+  readonly anchor: NodeMeta | undefined;
+  /** The parameter types the pack's expressions use, by name: a node must have them on its chain. */
+  readonly parameterTypes: readonly string[];
+  /** The private slots (D-83): used by the pack's own steps, reached elsewhere through the pack's handle only. */
+  readonly state: Readonly<Record<string, StateSlot>>;
+  readonly steps: readonly PackStep[];
 }
 
 /**
@@ -94,14 +117,21 @@ export interface StateSlot {
   readonly phrase?: string;
 }
 
-/** A slot as the store and its errors name it: its name, what it is, and the node that declares it. */
+/** A slot as the store and its errors name it: its name, what it is, and the node or pack that declares it. */
 export interface SlotRef {
   readonly name: string;
-  /** Identifies the slot in a scenario's store: the root-most node that declares the name, and the name. A redeclaration shares it; a sibling's slot of the same name does not. */
-  readonly key: string;
+  /**
+   * Identifies the slot in a scenario's store. A node's slot: the root-most node that declares the name, and the name (a
+   * redeclaration shares it; a sibling's slot of the same name does not). A pack's slot: a symbol of its own, so no node's
+   * slot and no other pack's can be it, and two attachments of the pack share it (D-83).
+   */
+  readonly key: string | symbol;
   readonly kind: "slot" | "response";
   readonly phrase: string | undefined;
-  readonly owner: NodeMeta;
+  /** The node that declares a node's slot; `undefined` for a pack's. */
+  readonly owner: NodeMeta | undefined;
+  /** The pack that declares a pack's slot. */
+  readonly pack?: PackMeta | undefined;
 }
 
 /** One scenario's slots. A slot is "set" once written, whatever the value (`undefined` too). */
@@ -130,6 +160,8 @@ export interface StepRegistration {
   readonly options: StepOptions;
   readonly handler: (...args: any[]) => unknown;
   readonly source: SourceRef | undefined;
+  /** The step pack that registered it, when one did (its steps are attached to a node, not written on it). */
+  readonly pack?: PackMeta | undefined;
 }
 
 export interface HookRegistration {

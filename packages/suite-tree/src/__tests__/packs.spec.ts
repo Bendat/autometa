@@ -1,0 +1,435 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  SuiteTreeError,
+  defineParameterType,
+  defineStepPack,
+  defineSuite,
+  getRegistry,
+  need,
+  readNode,
+  readPack,
+  resetRegistry,
+  response,
+  slot,
+} from "../index";
+import { createTreeEnvironment } from "../executor";
+import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
+
+/**
+ * Step packs (E8, D-75, D-83): steps defined once and attached to a node with `use`, with state of their own that only
+ * their steps and the pack's handle reach.
+ */
+
+const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
+
+interface Built {
+  readonly steps: readonly { readonly handler: (...args: unknown[]) => unknown }[];
+  readonly hooks: readonly { readonly handler: (context: { world: unknown }) => unknown }[];
+  readonly registrations: readonly StepRegistration[];
+}
+
+/** The environment of a feature on `node`: the steps its chain can see, as a run's collector hands them over. */
+const build = (node: unknown): Built => {
+  const meta = readNode(node) as NodeMeta;
+  const chain = chainOf(meta);
+  const paths = new Set(chain.map((entry) => entry.path));
+  const registry = getRegistry();
+  const steps = registry.registrations.filter(
+    (entry): entry is StepRegistration => entry.kind === "step" && paths.has(entry.node) && entry.owner === registry.nodes.get(entry.node)
+  );
+  const hooks = registry.registrations.filter((entry): entry is HookRegistration => entry.kind === "hook" && paths.has(entry.node));
+  const built = createTreeEnvironment({ node: meta.path, chain, steps, hooks }) as unknown as Omit<Built, "registrations">;
+  return { ...built, registrations: steps };
+};
+
+const failure = (run: () => unknown): SuiteTreeError => {
+  try {
+    run();
+  } catch (error) {
+    return error as SuiteTreeError;
+  }
+  throw new Error("expected a failure");
+};
+
+const failureOf = async (run: () => unknown): Promise<SuiteTreeError> => {
+  try {
+    await run();
+  } catch (error) {
+    return error as SuiteTreeError;
+  }
+  throw new Error("expected a failure");
+};
+
+const statusCode = defineParameterType({ name: "statusCode", regexp: /\d{3}/, transformer: (text) => Number(text) });
+
+beforeEach(() => {
+  resetRegistry();
+});
+
+describe("defineStepPack", () => {
+  it("makes a frozen pack with a name, and registers its steps once, when it is attached", () => {
+    const calls: string[] = [];
+    const pack = defineStepPack("greeting", {}, ({ Given, Then }) => {
+      calls.push("register");
+      Given("a hello", () => undefined);
+      Then("a goodbye", { timeout: 50 }, () => undefined);
+    });
+    expect(pack.name).toBe("greeting");
+    expect(pack.kind).toBe("stepPack");
+    expect(Object.isFrozen(pack)).toBe(true);
+    expect(calls).toEqual(["register"]);
+    expect(getRegistry().registrations).toEqual([]);
+    const meta = readPack(pack);
+    expect(meta?.steps.map((step) => [step.keyword, step.expression])).toEqual([
+      ["Given", "a hello"],
+      ["Then", "a goodbye"],
+    ]);
+    expect(meta?.steps[1]?.options).toEqual({ timeout: 50 });
+  });
+
+  it("is read by readPack and by nothing else", () => {
+    expect(readPack(defineStepPack("x", {}, () => undefined))).toBeDefined();
+    expect(readPack({ kind: "stepPack", name: "x" })).toBeUndefined();
+    expect(readPack(null)).toBeUndefined();
+  });
+
+  it("refuses what is not a pack declaration (AM2502)", () => {
+    expect(failure(() => defineStepPack("", {}, () => undefined)).code).toBe("AM2502");
+    expect(failure(() => defineStepPack(" x", {}, () => undefined)).code).toBe("AM2502");
+    expect(failure(() => defineStepPack(1 as never, {} as never, () => undefined)).message).toContain("the pack's name first");
+    expect(failure(() => defineStepPack("x", {} as never, undefined as never)).message).toContain("a function as its last argument");
+    expect(failure(() => defineStepPack("x", { other: 1 } as never, () => undefined)).message).toContain('unknown option "other"');
+    expect(failure(() => defineStepPack("x", { requires: { world: {} } } as never, () => undefined)).message).toContain("need<");
+    expect(failure(() => defineStepPack("x", { requires: { parameterTypes: [{}] } } as never, () => undefined)).message).toContain("defineParameterType");
+    expect(failure(() => defineStepPack("x", { requires: { other: 1 } } as never, () => undefined)).message).toContain('unknown key "other"');
+    expect(failure(() => defineStepPack("x", { state: { a: 1 } } as never, () => undefined)).message).toContain("state.a is not a slot");
+    expect(failure(() => defineStepPack("x", { state: [] } as never, () => undefined)).code).toBe("AM2502");
+  });
+
+  it("refuses a malformed step, and a step registered after the pack was defined (AM2502)", () => {
+    expect(failure(() => defineStepPack("x", {}, ({ Given }) => Given("", () => undefined))).message).toContain("step text");
+    expect(failure(() => defineStepPack("x", {}, ({ Given }) => Given("a step", {} as never))).message).toContain("handler function");
+    expect(failure(() => defineStepPack("x", {}, ({ Given }) => Given("a step", 1 as never, () => undefined))).message).toContain("options");
+    let late: ((text: string, handler: () => void) => void) | undefined;
+    defineStepPack("y", {}, ({ When }) => {
+      late = When;
+    });
+    expect(failure(() => late?.("a late step", () => undefined)).message).toContain("after its register function returned");
+  });
+
+  it("an anchored pack is told from a named one by its first argument", () => {
+    const root = defineSuite({});
+    const pack = defineStepPack(root, "anchored", ({ When }) => When("an anchored step", () => undefined));
+    expect(readPack(pack)?.anchor).toBe(readNode(root));
+    expect(failure(() => defineStepPack(root, "bad", { requires: {} } as never, () => undefined)).message).toContain("no requires");
+    expect(readPack(defineStepPack(root, "with-state", { state: { a: slot<number>() } }, () => undefined))?.state).toEqual({ a: { kind: "slot" } });
+  });
+
+  it("need() is a marker with no data", () => {
+    expect(Object.keys(need<{ http: object }>())).toEqual([]);
+    expect(Object.isFrozen(need<{ http: object }>())).toBe(true);
+  });
+});
+
+describe("use", () => {
+  it("attaches a pack's steps to the node, in the order the pack wrote them, and lists the pack in the decl", () => {
+    const pack = defineStepPack("greeting", {}, ({ Given, Then }) => {
+      Given("a hello", () => undefined);
+      Then("a goodbye", () => undefined);
+    });
+    const root = defineSuite({});
+    const shop = root.group("shop", { use: [pack] });
+    root.Given("a root step", () => undefined);
+    const registrations = getRegistry().registrations as StepRegistration[];
+    expect(registrations.map((entry) => [entry.node, entry.expression, entry.pack?.name])).toEqual([
+      ["shop", "a hello", "greeting"],
+      ["shop", "a goodbye", "greeting"],
+      ["root", "a root step", undefined],
+    ]);
+    expect(registrations[0]?.owner).toBe(readNode(shop));
+    expect(shop.decl.own.packs).toEqual(["greeting"]);
+    expect(root.decl.own.packs).toEqual([]);
+    expect(Object.isFrozen(readNode(shop)?.own.packs)).toBe(true);
+  });
+
+  it("is visible to the modules of a group, and to nothing beside it", () => {
+    const pack = defineStepPack("greeting", {}, ({ Given }) => Given("a hello", () => undefined));
+    const root = defineSuite({});
+    const shop = root.group("shop", { use: [pack] });
+    const till = shop.module("till");
+    const bar = root.group("bar");
+    expect(build(till).registrations.map((entry) => entry.expression)).toEqual(["a hello"]);
+    expect(build(shop).registrations).toHaveLength(1);
+    expect(build(bar).registrations).toHaveLength(0);
+  });
+
+  it("attached at the root, reaches every node below", () => {
+    const pack = defineStepPack("greeting", {}, ({ Given }) => Given("a hello", () => undefined));
+    const root = defineSuite({ use: [pack] });
+    const bar = root.group("bar").module("stool");
+    expect(build(bar).registrations.map((entry) => entry.node)).toEqual(["root"]);
+  });
+
+  it("registers a pack once when a node below already has it, and still lists it", () => {
+    const pack = defineStepPack("greeting", {}, ({ Given }) => Given("a hello", () => undefined));
+    const root = defineSuite({ use: [pack] });
+    const shop = root.group("shop", { use: [pack, pack] });
+    const till = shop.module("till", { use: [pack] });
+    expect(getRegistry().registrations).toHaveLength(1);
+    expect(shop.decl.own.packs).toEqual(["greeting"]);
+    expect(till.decl.own.packs).toEqual(["greeting"]);
+  });
+
+  it("takes the same pack on two siblings, once each", () => {
+    const pack = defineStepPack("greeting", {}, ({ Given }) => Given("a hello", () => undefined));
+    const root = defineSuite({});
+    root.group("one", { use: [pack] });
+    root.group("two", { use: [pack] });
+    expect((getRegistry().registrations as StepRegistration[]).map((entry) => entry.node)).toEqual(["one", "two"]);
+  });
+
+  it("refuses what is not a list of packs (AM2502)", () => {
+    expect(failure(() => defineSuite({ use: "greeting" } as never)).message).toContain("must be a list of step packs");
+    expect(failure(() => defineSuite({ use: [{}] } as never)).message).toContain("not a step pack");
+    expect(() => defineSuite({ use: [] })).not.toThrow();
+  });
+
+  it("refuses two different packs with one name on a chain (AM2527), and says where the first is", () => {
+    const first = defineStepPack("greeting", {}, () => undefined);
+    const second = defineStepPack("greeting", {}, () => undefined);
+    const root = defineSuite({ use: [first] });
+    const above = failure(() => root.group("shop", { use: [second] }));
+    expect(above.code).toBe("AM2527");
+    expect(above.message).toContain('a step pack named "greeting" is already in use on a node above');
+    const same = failure(() => defineSuite({ use: [first, second] }));
+    expect(same.code).toBe("AM2527");
+    expect(same.message).toContain("in this node's use");
+    expect(() => root.group("fine", { use: [first] })).not.toThrow();
+  });
+
+  it("refuses a pack that needs a parameter type the node lacks (AM2528), and takes one the node or its ancestors have", () => {
+    const pack = defineStepPack("status", { requires: { parameterTypes: [statusCode] } }, ({ Then }) => Then("the status is {statusCode}", () => undefined));
+    const bare = defineSuite({});
+    const error = failure(() => bare.group("shop", { use: [pack] }));
+    expect(error.code).toBe("AM2528");
+    expect(error.message).toContain('the step pack "status" needs the parameter type {statusCode}');
+    expect(() => defineSuite({ parameterTypes: [statusCode], use: [pack] })).not.toThrow();
+    expect(() => defineSuite({ parameterTypes: [statusCode] }).group("shop", { use: [pack] })).not.toThrow();
+    const several = defineStepPack("several", { requires: { parameterTypes: [statusCode, defineParameterType({ name: "size", regexp: /S|M/, transformer: (s) => s })] } }, () => undefined);
+    expect(failure(() => defineSuite({ use: [several] })).message).toContain("{statusCode}, {size}");
+  });
+
+  it("refuses an anchored pack attached outside its anchor's descendants (AM2528)", () => {
+    const root = defineSuite({});
+    const admin = root.group("admin");
+    const pack = defineStepPack(admin, "admin-extras", ({ When }) => When("an admin step", () => undefined));
+    expect(() => admin.module("users", { use: [pack] })).not.toThrow();
+    const sibling = failure(() => root.group("public", { use: [pack] }));
+    expect(sibling.code).toBe("AM2528");
+    expect(sibling.message).toContain('"admin", the node it is typed by');
+    expect(failure(() => defineSuite({ use: [pack] })).code).toBe("AM2528");
+  });
+});
+
+describe("a pack's steps in a run", () => {
+  it("run with the world of the node the pack is attached to, not the running one's", async () => {
+    const seen: string[] = [];
+    const pack = defineStepPack("greeting", {}, ({ When }) => {
+      When("a hello", (world) => {
+        seen.push(Object.getOwnPropertyNames(world.state).join(","));
+      });
+    });
+    const root = defineSuite({});
+    const shop = root.group("shop", { state: { customer: slot<string>() }, use: [pack] });
+    const till = shop.module("till", { state: { drawer: slot<number>() } });
+    const { steps } = build(till);
+    await steps[0]?.handler({});
+    // The group's slot is there and the module's is not: the step belongs to the group.
+    expect(seen).toEqual(["customer,has"]);
+  });
+
+  it("see the parameter types of the chain, and convert with them", async () => {
+    const seen: unknown[] = [];
+    const pack = defineStepPack("status", { requires: { parameterTypes: [statusCode] } }, ({ Then }) => {
+      Then("the status is {statusCode}", (code) => {
+        seen.push(code);
+      });
+    });
+    const root = defineSuite({ parameterTypes: [statusCode], use: [pack] });
+    const built = build(root);
+    // The runner converts the text and calls the step with the world first; the test hands over what it would.
+    await built.steps[0]?.handler({}, 404);
+    expect(seen).toEqual([404]);
+  });
+});
+
+describe("a pack's private state (D-83)", () => {
+  const makePack = () =>
+    defineStepPack("order-steps", { state: { order: slot<{ id: number }>(), placed: response<string>("Place Order") } }, ({ Given, Then, state }) => {
+      Given("an order {int}", (id: number) => {
+        state.order.set({ id });
+      });
+      Then("the order is {int}", (id: number) => {
+        expect(state.order.get()).toEqual({ id });
+      });
+      Then("an order is not kept", () => {
+        expect(state.order.has()).toBe(false);
+      });
+    });
+
+  it("is shared by the pack's own steps within a scenario, and starts empty in the next", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({ use: [orderSteps] });
+    const { steps } = build(root);
+    const scenario = {};
+    await steps[0]?.handler(scenario, 7);
+    await steps[1]?.handler(scenario, 7);
+    // "an order is not kept" holds in a scenario nothing was set in, and fails in the one that did.
+    await steps[2]?.handler({});
+    await expect(Promise.resolve(steps[2]?.handler(scenario))).rejects.toThrow();
+  });
+
+  it("is reached from outside only through the pack's handle, in a step of a node that has the pack", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({});
+    const shop = root.group("shop", { use: [orderSteps] });
+    const till = shop.module("till");
+    let read: unknown;
+    till.Then("the till sees the order", () => {
+      read = orderSteps.state.order.get();
+    });
+    const { steps } = build(till);
+    const scenario = {};
+    await steps[0]?.handler(scenario, 9);
+    await steps[steps.length - 1]?.handler(scenario);
+    expect(read).toEqual({ id: 9 });
+  });
+
+  it("is never on the world: a node's state has no pack slot, a pack's world has no state", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({ state: { note: slot<string>() }, use: [orderSteps] });
+    let keys: string[] = [];
+    let has = true;
+    root.Then("the world is checked", ({ state }: any) => {
+      keys = Object.getOwnPropertyNames(state);
+      has = "order" in state;
+      expect(() => state.has("order")).toThrow(/no state slot of that name/);
+    });
+    const { steps } = build(root);
+    await steps[steps.length - 1]?.handler({});
+    expect(keys).toEqual(["note", "has"]);
+    expect(has).toBe(false);
+  });
+
+  it("is one store for every attachment of the pack on a chain", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({ use: [orderSteps] });
+    const shop = root.group("shop", { use: [orderSteps] });
+    const till = shop.module("till", { use: [orderSteps] });
+    const reads: unknown[] = [];
+    root.Then("the root reads", () => reads.push(orderSteps.state.order.get()));
+    till.Then("the till reads", () => reads.push(orderSteps.state.order.get()));
+    const { steps } = build(till);
+    const scenario = {};
+    await steps[0]?.handler(scenario, 3);
+    await steps[steps.length - 2]?.handler(scenario);
+    await steps[steps.length - 1]?.handler(scenario);
+    expect(reads).toEqual([{ id: 3 }, { id: 3 }]);
+  });
+
+  it("is not shared with another pack, and not with a node's slot of the same name", async () => {
+    const one = defineStepPack("one", { state: { value: slot<string>() } }, ({ When, state }) => When("one sets", () => state.value.set("one")));
+    const two = defineStepPack("two", { state: { value: slot<string>() } }, ({ When, state }) => {
+      When("two reads", () => {
+        seen.push(`two:${state.value.has()}`);
+      });
+    });
+    const seen: string[] = [];
+    const root = defineSuite({ state: { value: slot<string>() }, use: [one, two] });
+    root.Then("the node reads", ({ state }: any) => {
+      seen.push(`node:${state.has("value")}`);
+    });
+    const scenario = {};
+    const { steps } = build(root);
+    await steps[0]?.handler(scenario);
+    await steps[1]?.handler(scenario);
+    await steps[2]?.handler(scenario);
+    expect(seen).toEqual(["two:false", "node:false"]);
+    expect(one.state.value).not.toBe(two.state.value);
+  });
+
+  it("keeps a handle out of a node that does not have the pack (AM2510)", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({});
+    const shop = root.group("shop", { use: [orderSteps] });
+    const bar = root.group("bar");
+    bar.Then("the bar reads the shop's order", () => orderSteps.state.order.get());
+    shop.Then("the shop reads", () => orderSteps.state.order.has());
+    const { steps } = build(bar);
+    const error = await failureOf(() => steps[0]?.handler({}));
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain('order-steps.state.order.get()');
+    expect(error.message).toContain('"bar", which has no step pack "order-steps" in use');
+  });
+
+  it("keeps a handle out of code that is not a step or hook (AM2510)", () => {
+    const orderSteps = makePack();
+    defineSuite({ use: [orderSteps] });
+    const error = failure(() => orderSteps.state.order.get());
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain("outside a running step or hook");
+  });
+
+  it("keeps a handle out of the hooks that run once per feature (AM2510)", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({ use: [orderSteps] });
+    root.BeforeFeature(() => orderSteps.state.order.has());
+    const { hooks } = build(root);
+    const error = await failureOf(() => hooks[0]?.handler({ world: {} }));
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain("BeforeFeature or AfterFeature");
+  });
+
+  it("works in a hook of a node that has the pack", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({ use: [orderSteps] });
+    root.Before(() => orderSteps.state.order.set({ id: 1 }));
+    let read: unknown;
+    root.Then("it is there", () => {
+      read = orderSteps.state.order.get();
+    });
+    const { steps, hooks } = build(root);
+    const scenario = {};
+    await hooks[0]?.handler({ world: scenario });
+    await steps[steps.length - 1]?.handler(scenario);
+    expect(read).toEqual({ id: 1 });
+  });
+
+  it("reads of an unset slot are AM2507 and name the pack, the phrase and the steps that assign it", async () => {
+    const orderSteps = makePack();
+    const root = defineSuite({ use: [orderSteps] });
+    root.Then("the placed slot is read", () => orderSteps.state.placed.get());
+    const { steps } = build(root);
+    const error = await failureOf(() => steps[steps.length - 1]?.handler({}));
+    expect(error.code).toBe("AM2507");
+    expect(error.message).toContain('State slot "placed" ("Place Order") of the step pack "order-steps" was read before anything set it');
+    const order = await failureOf(() => steps[1]?.handler({}, 5));
+    expect(order.message).toContain('State slot "order" of the step pack "order-steps"');
+    expect(order.message).toContain('Assigned by: "an order {int}"');
+  });
+
+  it("belongs to an anchored pack too", async () => {
+    const root = defineSuite({});
+    const shop = root.group("shop");
+    const pack = defineStepPack(shop, "till-steps", { state: { cash: slot<number>() } }, ({ Given, Then, state }) => {
+      Given("the till holds {int}", (cash: number) => state.cash.set(cash));
+      Then("the till holds {int} still", (cash: number) => expect(state.cash.get()).toBe(cash));
+    });
+    const till = shop.module("till", { use: [pack] });
+    const { steps } = build(till);
+    const scenario = {};
+    await steps[0]?.handler(scenario, 12);
+    await steps[1]?.handler(scenario, 12);
+  });
+});

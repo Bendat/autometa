@@ -6,11 +6,9 @@ import {
   SuiteTreeError,
   defineMatcher,
   defineParameterType,
-  defineStepPack,
   defineSuite,
   getRegistry,
   isSuiteNode,
-  need,
   readNode,
   resetRegistry,
 } from "../index";
@@ -85,25 +83,6 @@ describe("defineSuite, group and module", () => {
     expect(failure(() => defineSuite({ assertions: { matchers: { bad: {} } } } as never)).message).toContain("defineMatcher");
     expect(failure(() => defineSuite({ assertions: { mode: "loud" } } as never)).message).toContain('"hard" or "soft"');
     expect(failure(() => defineSuite({ assertions: { other: 1 } } as never)).message).toContain("Unknown key");
-  });
-});
-
-describe("the slots a later slice builds", () => {
-  const cases: [string, () => unknown, number][] = [
-    ["use", () => defineSuite({ use: [{}] } as never), 5],
-    ["need", () => need(), 5],
-    ["defineStepPack", () => defineStepPack("x", {}, () => undefined), 5],
-  ];
-
-  it.each(cases)("%s stops with AM2501 and names its slice", (_name, run, slice) => {
-    const error = failure(run);
-    expect(error.code).toBe("AM2501");
-    expect(error.message).toContain(`slice ${slice}`);
-    expect(error.message.startsWith("AM2501  ")).toBe(true);
-  });
-
-  it("let an empty use through: it says nothing", () => {
-    expect(() => defineSuite({ use: [] })).not.toThrow();
   });
 });
 

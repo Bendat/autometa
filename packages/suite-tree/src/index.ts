@@ -8,8 +8,8 @@ export { fixture, override, packageFixture } from "./fixtures";
 export { defineMatcher, defineParameterType, isTreeParameterTypeDefinition } from "./define";
 export type { MatcherRuntime, ParameterTypeDefinition } from "./define";
 export { defineEnv, e } from "@autometa/env";
-export { SuiteTreeError, notYet, invalid } from "./errors";
-export type { NotYet, SuiteTreeErrorCode } from "./errors";
+export { SuiteTreeError, invalid } from "./errors";
+export type { SuiteTreeErrorCode } from "./errors";
 export { getRegistry, resetRegistry } from "./registry";
 export type {
   EnvContext,
@@ -18,6 +18,8 @@ export type {
   HookRegistration,
   CurrentState,
   NodeMeta,
+  PackMeta,
+  PackStep,
   ScenarioState,
   SlotRef,
   StateSlot,
@@ -27,8 +29,7 @@ export type {
   SuiteTreeRegistry,
 } from "./registry";
 
-// Declared in the types and built in a later slice: each stops at the call with AM2501.
-export { defineStepPack, need } from "./unbuilt";
+export { defineStepPack, need, readPack } from "./packs";
 
 import "./executor";
 export { createTreeEnvironment } from "./executor";
