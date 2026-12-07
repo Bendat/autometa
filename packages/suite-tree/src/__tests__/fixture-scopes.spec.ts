@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearSecrets, registerSecrets } from "@autometa/env";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScopeStore, fixtureSurface, namedFixtures, prepare, readFixture, wordsIn } from "../fixture-scopes";
 import type { FixtureContext, Reader, Teardown } from "../fixture-scopes";
@@ -6,6 +7,7 @@ import { SuiteTreeError, defineSuite, readNode, resetRegistry } from "../index";
 import type { AnyNode, FixtureRecord, Scope } from "../index";
 
 beforeEach(() => resetRegistry());
+afterEach(() => clearSecrets());
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // These tests are about what runs, so the declarations are loosely typed here: the type claims are in type-tests/.
@@ -664,6 +666,38 @@ describe("asynchronous factories", () => {
       expect(warnings[0]?.code).toBe("AM2515");
       expect(warnings[0]?.message).toContain('fixture "conn" finished after its scope ended');
       expect(warnings[0]?.message).toContain("EPIPE");
+    } finally {
+      emit.mockRestore();
+    }
+  });
+
+  it("masks a registered secret in that warning", async () => {
+    registerSecrets({ API_TOKEN: "synthetic-private-token-123" });
+    const warnings: string[] = [];
+    const emit = vi.spyOn(process, "emitWarning").mockImplementation(((message: string) => {
+      warnings.push(message);
+    }) as never);
+    try {
+      let release: (() => void) | undefined;
+      const root = suite(({ fixture }) => ({
+        connection: fixture(
+          async ({ cleanup }: { cleanup: { add(l: string, f: () => unknown): void } }) => {
+            await new Promise<void>((resolve) => { release = resolve; });
+            cleanup.add("close connection", () => { throw new Error("failed synthetic-private-token-123"); });
+            return "connection";
+          },
+          { scope: "worker" }
+        ),
+      }));
+      const stores = { ...storesOf(), worker: new ScopeStore("worker", "the worker", [], 10) };
+      failure(() => stepWorld(root, stores).app["connection"]);
+      await expect(stores.worker.end()).rejects.toThrow(/abandoned/);
+      release?.();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('"connection" finished after its scope ended');
+      expect(warnings[0]).toContain("close connection");
+      expect(warnings[0]).not.toContain("synthetic-private-token-123");
     } finally {
       emit.mockRestore();
     }

@@ -4,6 +4,8 @@
 // A store is the scope: a scenario's, a feature file's, a worker's, the run's. The records a node declares are keys into
 // it. The executor decides which stores a world can reach (a worker hook reaches the worker's and the run's), and this
 // file enforces what that means: a fixture reads only fixtures of its own scope or a wider one.
+import { redact } from "@autometa/env";
+
 import {
   SuiteTreeError,
   cleanupAfterEnd,
@@ -282,8 +284,9 @@ function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): voi
     // reported as a process warning, the way the event dispatcher reports a listener that failed.
     unwind(group.teardowns).catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
+      // Nothing wraps this path in `redacting` (no step or hook is running), so a registered secret is masked here.
       process.emitWarning(
-        `The ${store.scope}-scoped fixture "${record.name}" finished after its scope ended, and closing what it opened failed: ${reason}`,
+        redact(`The ${store.scope}-scoped fixture "${record.name}" finished after its scope ended, and closing what it opened failed: ${reason}`),
         { code: "AM2515" }
       );
     });
