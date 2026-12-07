@@ -407,7 +407,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
-| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together |
+| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
 | `scenario`, `step` | the scenario's name and tags, the step's text |
 | `table`, `docString` | the step's data table and doc string |
 | `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature` and `AfterFeature` |
@@ -982,6 +982,24 @@ export const stampCard = defineStepPack(
 ```
 
 A pack's steps reach a slot through `state`, from the register function's argument: `get()`, `set(value)` and `has()`. That is the only place that can write it. A slot has no value at the start of a scenario, and a read before a write fails with [AM2507](../reference/error-codes.md#am2507) naming the pack. A step of another node does not see it: `world.state.card` does not exist, and the compiler says so.
+
+A cleanup a step registers sees the same state. `cleanup.add` runs its function at the end of the scenario, and gives it the node and the scenario of the step that registered it, so a handle (a pack's, or a node's) reads the value the scenario wrote:
+
+```ts title="src/packs/resource.ts"
+export const resources = defineStepPack(
+  "resource",
+  { state: { connection: slot<Connection>() } },
+  ({ Given, state }) => {
+    Given("a resource is open", async ({ cleanup }) => {
+      state.connection.set(await open());
+      // Runs after the scenario: state.connection is still this scenario's connection.
+      cleanup.add("close it", () => state.connection.get().close());
+    });
+  }
+);
+```
+
+Only the cleanup itself gets that context. A callback it leaves behind, or one a step leaves running after the step has ended, is refused with [AM2510](../reference/error-codes.md#am2510), as before; so is a cleanup that such a late callback registers.
 
 The state belongs to the pack for the scenario. If a pack is attached at the root and again at a module (or its group and its module both list it), there is still one store for the scenario, and the steps of every attachment read and write the same slots. Two scenarios never share a value.
 

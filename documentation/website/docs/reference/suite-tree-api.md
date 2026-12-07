@@ -106,7 +106,7 @@ A step handler and a hook handler receive the same world.
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
 | `signal` | `{ aborted: boolean }` | aborted when the step ends |
-| `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order. All run; failures are reported together |
+| `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
 | `scenario` | `{ name: string; tags: readonly string[] }` | |
 | `step` | `{ text: string }` | |
 | `table` | data table of the step | |

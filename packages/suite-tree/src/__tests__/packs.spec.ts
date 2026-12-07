@@ -30,6 +30,7 @@ import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 
 interface Built {
+  readonly environment: Record<string, unknown>;
   readonly steps: readonly { readonly handler: (...args: unknown[]) => unknown }[];
   readonly hooks: readonly { readonly handler: (context: { world: unknown }) => unknown }[];
   readonly registrations: readonly StepRegistration[];
@@ -47,6 +48,13 @@ const build = (node: unknown): Built => {
   const hooks = registry.registrations.filter((entry): entry is HookRegistration => entry.kind === "hook" && paths.has(entry.node));
   const built = createTreeEnvironment({ node: meta.path, chain, steps, hooks }) as unknown as Omit<Built, "registrations">;
   return { ...built, registrations: steps };
+};
+
+/** The end of a scenario, as the runner calls it: the cleanups the steps registered run in the hook the executor added. */
+const endScenario = async (built: Built, world: unknown): Promise<void> => {
+  const plan = (built.environment["getPlan"] as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (context: unknown) => unknown }> })();
+  const hook = [...plan.hooksById.values()].find((entry) => entry.type === "afterScenario" && entry.options.order === Number.MIN_SAFE_INTEGER);
+  await hook?.handler({ world });
 };
 
 const failure = (run: () => unknown): SuiteTreeError => {
@@ -482,6 +490,91 @@ describe("a pack's private state (D-83)", () => {
     await steps[0]?.handler(scenario, 1);
     await steps[steps.length - 1]?.handler(scenario);
     expect(read).toEqual({ id: 1 });
+  });
+
+  it("is reached by a cleanup a step registered, which runs at the end of the scenario", async () => {
+    const log: unknown[] = [];
+    const resources = defineStepPack("resource", { state: { connection: slot<string>() } }, ({ Given, state }) => {
+      Given("a resource is open", ({ cleanup }: any) => {
+        state.connection.set("opened");
+        cleanup.add("close it", () => {
+          log.push(state.connection.get());
+        });
+      });
+    });
+    const root = defineSuite({ use: [resources] });
+    const built = build(root);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    expect(log).toEqual([]);
+    await endScenario(built, scenario);
+    expect(log).toEqual(["opened"]);
+    // The next scenario starts empty, and its own cleanup reads its own value.
+    const next = {};
+    await built.steps[0]?.handler(next);
+    await endScenario(built, next);
+    expect(log).toEqual(["opened", "opened"]);
+  });
+
+  it("is reached by a cleanup that a hook of the node registered, through the pack's handle", async () => {
+    const log: unknown[] = [];
+    const resources = defineStepPack("resource", { state: { connection: slot<string>() } }, ({ Given, state }) => {
+      Given("a resource is open", () => {
+        state.connection.set("opened");
+      });
+    });
+    const root = defineSuite({ use: [resources] });
+    root.Before(({ cleanup }: any) => {
+      cleanup.add("check", () => {
+        log.push(resources.state.connection.has() ? resources.state.connection.get() : "nothing");
+      });
+    });
+    const built = build(root);
+    const scenario = {};
+    await built.hooks[0]?.handler({ world: scenario });
+    await built.steps[0]?.handler(scenario);
+    await endScenario(built, scenario);
+    expect(log).toEqual(["opened"]);
+  });
+
+  it("is refused to a callback that outlives the scenario, even one a cleanup started", async () => {
+    const resources = defineStepPack("resource", { state: { connection: slot<string>() } }, ({ Given, state }) => {
+      Given("a resource is open", ({ cleanup }: any) => {
+        state.connection.set("opened");
+        cleanup.add("close it", () => {
+          later = new Promise((resolve) => setTimeout(resolve, 5)).then(() => state.connection.get());
+          later.catch(() => undefined);
+        });
+        stepLater = new Promise((resolve) => setTimeout(resolve, 5)).then(() => state.connection.get());
+        stepLater.catch(() => undefined);
+      });
+    });
+    let later: Promise<unknown> | undefined;
+    let stepLater: Promise<unknown> | undefined;
+    const root = defineSuite({ use: [resources] });
+    const built = build(root);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    await endScenario(built, scenario);
+    expect((await failureOf(() => stepLater)).code).toBe("AM2510");
+    expect((await failureOf(() => later)).code).toBe("AM2510");
+  });
+
+  it("keeps a handle out of a cleanup that a callback left behind registered after its step ended", async () => {
+    const log: unknown[] = [];
+    const resources = defineStepPack("resource", { state: { connection: slot<string>() } }, ({ Given, state }) => {
+      Given("a resource is open", ({ cleanup }: any) => {
+        state.connection.set("opened");
+        setTimeout(() => cleanup.add("late", () => { try { log.push(state.connection.get()); } catch (error) { log.push((error as SuiteTreeError).code); } }), 5);
+      });
+    });
+    const root = defineSuite({ use: [resources] });
+    const built = build(root);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await endScenario(built, scenario);
+    expect(log).toEqual(["AM2510"]);
   });
 
   it("can be read from outside but not written: the pack's handle has get and has, and set is for its own steps", () => {

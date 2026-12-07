@@ -383,7 +383,20 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           }
           // A worker or run hook's cleanups end with that scope; a scenario's or feature's with its own frame. A cleanup
           // added after the scope ended is refused (AM2516): nothing would run it.
-          (level === "worker" || level === "run" ? epochOf()[level] : frame.store).addTeardown(label, fn);
+          if (level === "worker" || level === "run") {
+            epochOf()[level].addTeardown(label, fn);
+            return;
+          }
+          // The cleanup of a step runs at the end of the scenario, after the step: it gets the step's node and scenario
+          // back for the call (a fresh invocation, over the same world), so `state` and the handles of a node or a
+          // pack still read the scenario they were written in. A callback the cleanup leaves behind is rejected as
+          // any other once the cleanup is over, and a cleanup registered by a callback a step left behind gets no context.
+          const owner = invocation();
+          const restored = owner.ended || owner === frame.idle ? undefined : owner;
+          frame.store.addTeardown(
+            label,
+            restored === undefined ? fn : () => withStep(restored.raw, restored.world, { node: restored.node, scope: restored.scope }, () => fn())
+          );
         },
       }
     ),
