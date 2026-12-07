@@ -425,6 +425,10 @@ export const cart = shop.module("cart", {});
       expect(duplicate?.message).toContain("is defined 2 times on");
       expect(duplicate?.message).toContain("from the step pack order-steps");
       expect(plan.scenarios[0]?.steps[0]?.status).toBe("ambiguous");
+      // The ambiguity at the use names the pack too, beside the node's own step.
+      const ambiguous = plan.diagnostics.find((diagnostic) => diagnostic.code === "AM2102");
+      expect(ambiguous?.message).toContain("(from the step pack order-steps)");
+      expect(ambiguous?.message).toContain("groups/shop/steps.ts");
     });
 
     it("lets a node below take over a text the pack gives it, as it can any inherited step", async () => {
@@ -439,7 +443,7 @@ export const cart = shop.module("cart", {});
       expect(first?.status).toBe("bound");
     });
 
-    it("attaches a pack once to a chain: the same pack on the group and its module adds no step", async () => {
+    it("attaches a pack on every node that lists it: the group's copy and its module's, and the nearer one wins", async () => {
       const loaded = await load(
         withPack({
           "groups/shop/node.ts": `import { root } from "../../suite";
@@ -451,8 +455,12 @@ export const cart = shop.module("cart", { use: [orderSteps] });
         })
       );
       const model = resolveLoadedProject(loaded);
-      expect(Object.values(model.steps).filter((step) => step.pack === "order-steps")).toHaveLength(3);
+      const copies = Object.values(model.steps).filter((step) => step.pack === "order-steps");
+      expect(copies.map((step) => step.node).sort()).toEqual(["shop", "shop", "shop", "shop/cart", "shop/cart", "shop/cart"]);
       expect(model.diagnostics).toEqual([]);
+      const plan = planProject(model, { live: loaded.live });
+      expect(plan.scenarios[0]?.steps.map((step) => step.status)).toEqual(["bound", "bound"]);
+      expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity !== "info")).toEqual([]);
     });
   });
 
