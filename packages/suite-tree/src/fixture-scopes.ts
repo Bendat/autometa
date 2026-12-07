@@ -235,8 +235,14 @@ export function readFixture(context: FixtureContext, record: FixtureRecord, read
 
 /** Identifier-like words in a function's text, found once. A fixture is read by name, so the words are what to look for. */
 const wordsCache = new WeakMap<object, ReadonlySet<string>>();
+// Any character above ASCII counts as part of a word, so a fixture named `café` is found whole.
 const isWordCharacter = (character: string): boolean =>
-  (character >= "a" && character <= "z") || (character >= "A" && character <= "Z") || (character >= "0" && character <= "9") || character === "_" || character === "$";
+  (character >= "a" && character <= "z") ||
+  (character >= "A" && character <= "Z") ||
+  (character >= "0" && character <= "9") ||
+  character === "_" ||
+  character === "$" ||
+  character > "\u007f";
 
 export function wordsIn(fn: (...args: never[]) => unknown): ReadonlySet<string> {
   const known = wordsCache.get(fn);
@@ -316,15 +322,21 @@ async function ensure(context: FixtureContext, record: FixtureRecord, reader: Re
   for (const dependency of namedFixtures(record.factory, record.view, own)) {
     await ensure(context, dependency, own).catch(() => undefined);
   }
+  // The scope may have ended, or another caller may have started (or failed) this fixture, while the dependencies were awaited.
+  if (store.ended) {
+    throw scopeEnded(reader.label, record.name, record.scope);
+  }
   const again = store.get(record);
   if (again?.state === "ready") {
     return again.value;
   }
+  if (again?.state === "failed") {
+    throw again.error;
+  }
   if (again?.state === "pending") {
     return again.promise;
   }
-  const produced = produce(context, record, store);
-  return produced;
+  return produce(context, record, store);
 }
 
 /**

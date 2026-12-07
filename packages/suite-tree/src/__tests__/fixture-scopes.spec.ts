@@ -388,6 +388,42 @@ describe("asynchronous factories", () => {
     expect(error.message).toContain("no route to host");
   });
 
+  it("runs a throwing factory once when two callers waited for the same asynchronous dependency", async () => {
+    let calls = 0;
+    const root = suite(({ layers, fixture }) => {
+      return layers(
+        { db: fixture(async () => { await Promise.resolve(); return "db"; }, { scope: "worker" }) },
+        { repo: fixture(({ app }: { app: Record<string, string> }) => { calls += 1; throw new Error(`no repo on ${app["db"]}`); }, { scope: "worker" }) }
+      );
+    });
+    const stores = storesOf();
+    const context = contextOf(stores);
+    const view = viewOf(root);
+    const step = ({ app }: { app: { repo: string } }) => app.repo;
+    await Promise.all([prepare(context, step, view, stepReader("root")), prepare(context, step, view, stepReader("root"))]);
+    expect(calls).toBe(1);
+    const surface = fixtureSurface(context, view, stepReader("root"));
+    expect(failure(() => (surface.app as Record<string, unknown>)["repo"]).code).toBe("AM2515");
+    expect(calls).toBe(1);
+  });
+
+  it("does not start a fixture whose scope ended while its dependency was being awaited", async () => {
+    let started = false;
+    const root = suite(({ layers, fixture }) => {
+      return layers(
+        { db: fixture(async () => { await Promise.resolve(); return "db"; }, { scope: "worker" }) },
+        { repo: fixture(({ app }: { app: Record<string, string> }) => { started = true; return `repo on ${app["db"]}`; }, { scope: "worker" }) }
+      );
+    });
+    const stores = storesOf();
+    const context = contextOf(stores);
+    const view = viewOf(root);
+    const preparing = prepare(context, ({ app }: { app: { repo: string } }) => app.repo, view, stepReader("root"));
+    await stores.worker.end();
+    await preparing;
+    expect(started).toBe(false);
+  });
+
   it("waits for a scope to end only after what it started has finished", async () => {
     const log: string[] = [];
     const root = suite(({ fixture }) => {
@@ -408,6 +444,10 @@ describe("what a handler names", () => {
     expect(words.has("orders")).toBe(true);
     expect(words.has("state")).toBe(true);
     expect(wordsIn(handler)).toBe(words);
+  });
+
+  it("keeps a name with characters beyond ASCII whole", () => {
+    expect(wordsIn(({ app }: { app: { café: number } }) => app.café).has("café")).toBe(true);
   });
 
   it("names only fixtures the reader may read, so a worker hook is not asked for a scenario fixture it mentions", () => {
