@@ -10,12 +10,12 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
  * - `AM2509`: a node redeclares an inherited state slot as another kind of slot, or with another phrase.
  * - `AM2510`: state is used where there is no scenario to hold it, or from a node that does not see the slot.
- * - `AM2511`: a fixture's name is taken, reserved or missing: redeclared without `override(...)`, in two layers, or overridden where nothing is inherited.
+ * - `AM2511`: a fixture's name is taken, reserved, not a plain identifier or missing: redeclared without `override(...)`, in two layers, or overridden where nothing is inherited.
  * - `AM2512`: an `override(...)` names a narrower scope than the fixture it replaces.
  * - `AM2513`: a fixture (or a hook) reads a fixture of a narrower scope.
  * - `AM2514`: a fixture is read from a layer that cannot see it: its own, a later one, or itself.
- * - `AM2515`: a fixture's factory threw, or returned something that rejected, while it was being created.
- * - `AM2516`: a fixture is read after the scope that holds it ended.
+ * - `AM2515`: a fixture's factory threw, returned something that rejected, or never finished before its scope ended.
+ * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
  * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
  */
@@ -144,6 +144,24 @@ export function scopeEnded(reader: string, fixture: string, scope: string): Suit
   return new SuiteTreeError(
     "AM2516",
     `${reader} read the fixture "${fixture}" after its ${scope} scope ended. Read it while the ${scope} is running, not from a callback that outlives it.`
+  );
+}
+
+/** A cleanup was registered after the scope it belongs to ended, so nothing would ever run it. */
+export function cleanupAfterEnd(label: string, scope: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2516",
+    `cleanup.add("${label}", fn) was called after its ${scope} scope ended, so it can never run. ` +
+      "Register cleanups while the fixture or step runs, not from a callback that outlives its scope."
+  );
+}
+
+/** A fixture was still being created when its scope ended, and the scope stopped waiting for it. */
+export function fixtureAbandoned(name: string, scope: string, waitedMs: number): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2515",
+    `The ${scope}-scoped fixture "${name}" was still being created ${waitedMs} ms after its scope ended, so it was abandoned: ` +
+      "its cleanups run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts."
   );
 }
 

@@ -1755,7 +1755,7 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A name in a node's `fixtures` cannot be used. Four causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `scenario`, `step`). TypeScript reports the same four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
+**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `scenario`, `step`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureName` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1766,6 +1766,7 @@ AM2511  fixtures on "cafe": "till" is inherited from "root". Replace it with ove
 AM2511  fixtures on "cafe": "orders" is declared in layers 1 and 2 of this node: pick another name.
 AM2511  fixtures on "cafe": "clock" is marked override(...), but nothing is inherited under that name. Declare it without override(...).
 AM2511  fixtures on "cafe": "state" is a built-in name of the world: pick another name.
+AM2511  fixtures on "cafe": "order-service" is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'.
 ```
 
 **Triggered by.**
@@ -1864,14 +1865,15 @@ fixtures({ layers }) {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture's factory threw, or returned a promise that rejected, while the fixture was being created. The fixture is not created again in that scope: every later read in the scope fails with this same error, so a worker-scoped database that could not connect fails each scenario quickly instead of trying again for each. The error's `cause` is the original.
+**Meaning.** A fixture's factory threw, or returned a promise that rejected, while the fixture was being created. The fixture is not created again in that scope: every later read in the scope fails with this same error, so a worker-scoped database that could not connect fails each scenario quickly instead of trying again for each. The error's `cause` is the original. The same code reports a fixture that was still being created when its scope ended and did not finish in the short wait (two seconds) the scope allows: the scope's other teardowns run, and the end of the scope names the abandoned fixture.
 
-**Emitted by.** `@autometa/suite-tree` (`fixtureFailed` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code` and `cause`. An AM-coded error of the suite tree thrown inside a factory (a scope violation, say) is passed on as it is.
+**Emitted by.** `@autometa/suite-tree` (`fixtureFailed` and `fixtureAbandoned` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code` and `cause`. An AM-coded error of the suite tree thrown inside a factory (a scope violation, say) is passed on as it is.
 
 **Message.**
 
 ```text
 AM2515  The worker-scoped fixture "db" (declared on "root") could not be created: connect ECONNREFUSED 127.0.0.1:27017
+AM2515  The worker-scoped fixture "db" was still being created 2000 ms after its scope ended, so it was abandoned: its cleanups run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts.
 ```
 
 **Triggered by.**
@@ -1882,20 +1884,21 @@ fixtures: () => ({
 })
 ```
 
-**Fix.** Fix the cause the message gives. Read `error.cause` for the original error and its stack.
+**Fix.** Fix the cause the message gives. Read `error.cause` for the original error and its stack. For an abandoned fixture, give the factory a timeout, or pass its `signal` on (`connect(url, { signal })`): the signal aborts when the scope starts to end.
 
 ### `AM2516` {#am2516}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture was read, or a cleanup registered, after the scope that holds it ended: the scenario, feature file, worker or run was already torn down. This happens when a callback outlives its scope (a timer a step left running, a promise nobody awaited) and reaches for a fixture.
+**Meaning.** A fixture was read, or a cleanup registered, after the scope that holds it ended: the scenario, feature file, worker or run was already torn down. This happens when a callback outlives its scope (a timer a step left running, a promise nobody awaited) and reaches for a fixture, or calls `cleanup.add(...)` too late to be run. While the scope is unwinding, its teardowns can still read the fixtures that are ready; they cannot create one that was never read.
 
-**Emitted by.** `@autometa/suite-tree` (`scopeEnded` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+**Emitted by.** `@autometa/suite-tree` (`scopeEnded` and `cleanupAfterEnd` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
 **Message.**
 
 ```text
 AM2516  a step or hook of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
+AM2516  cleanup.add("close socket", fn) was called after its scenario scope ended, so it can never run. Register cleanups while the fixture or step runs, not from a callback that outlives its scope.
 ```
 
 **Triggered by.**
@@ -1906,13 +1909,13 @@ When("the till reports in", ({ app }) => {
 });
 ```
 
-**Fix.** Finish the work before the step ends (await it), or stop the callback in a `cleanup.add(...)`.
+**Fix.** Finish the work before the step ends (await it), or stop the callback in a `cleanup.add(...)`, registered while the step or fixture is running.
 
 ### `AM2517` {#am2517}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. A fixture is created on its first read, and a read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step or hook, and a fixture's factory, wait for the fixtures their own text names (`app.db`, or `{ db }` destructured from `app`). A read the text does not show, such as one made through a helper in another file that calls `current()`, cannot be waited for.
+**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. A fixture is created on its first read, and a read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step or hook, and a fixture's factory, wait for the fixtures their own text names (`app.db`, or `{ db }` destructured from `app`). A read the text does not show, such as one made through a helper in another file that calls `current()`, cannot be waited for. The error is not kept as the fixture's failure: the read started the fixture, and a later step that names it waits for it and reads it.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureNotReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
