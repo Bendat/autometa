@@ -14,7 +14,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 | --- | --- | --- |
 | 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); `current()` | built |
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
-| 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | AM2501, and [AM2505](./error-codes.md#am2505) for the hooks |
+| 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | declaration and resolution built (see [Fixtures](#fixtures)); a feature that runs under a node that declares fixtures stops with [AM2501](./error-codes.md#am2501), and the four hooks with [AM2505](./error-codes.md#am2505), until the runtime change |
 | 4 | `env`, `requires`, `defineEnv(...)` | AM2501 |
 | 5 | `use`, `defineStepPack(...)`, `need()` | AM2501 |
 
@@ -46,7 +46,8 @@ A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook fun
 | `assertions.mode` | yes | `"hard"` (the default) or `"soft"`. A soft node collects every failed assertion of a step and fails it at the end |
 | `tableTypes`, `docStringTypes` | declared | accepted; no host reads them yet |
 | `state` | yes (slice 2) | `{ name: slot<T>() \| response<T>(phrase) }`; see [State](#state) |
-| `fixtures`, `env`, `requires`, `use` | no | a non-empty value is [AM2501](./error-codes.md#am2501). An empty `use: []` is accepted |
+| `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](./error-codes.md#am2502) |
+| `env`, `requires`, `use` | no | a non-empty value is [AM2501](./error-codes.md#am2501). An empty `use: []` is accepted |
 
 ## Steps
 
@@ -202,6 +203,108 @@ A descendant may declare a slot its ancestor declared, as the same slot: both de
 ### What `response(...)` does today
 
 A `response<T>(phrase)` slot behaves as a `slot<T>()` that carries its phrase. The phrase is recorded in the declaration and names the slot in errors. Matching a `{response}` parameter in step text and stamping the phrase on the HTTP client's ledger entries need the parameter type and the client, which are later work; the phrase is what they will use.
+
+## Fixtures
+
+A fixture is a value a node builds for the steps and hooks beneath it: a client, a database handle, a clock. A node declares them with a `fixtures` method; its steps read them from `app`.
+
+```ts title="src/groups/cafe/node.ts"
+import { root } from "../../suite";
+
+export const cafe = root.group("cafe", {
+  fixtures({ fixture, override }) {
+    return {
+      till: () => new Till(),                                        // one per scenario
+      menu: fixture(() => loadMenu(), { scope: "worker" }),          // one per worker
+      http: override(({ http }) => withBaseUrl(http, "/cafe")),      // replaces the inherited http (see below)
+    };
+  },
+});
+```
+
+`fixtures` must be a method (an object is [AM2502](./error-codes.md#am2502)). It is called once, when the node is created, and gets the kit `{ fixture, override, layers }`.
+
+| Function | What it declares |
+| --- | --- |
+| a plain factory | a scenario-scoped fixture: built on first read in a scenario, torn down when the scenario ends |
+| `fixture(factory, { scope })` | the same, with a scope: `"run"`, `"worker"`, `"feature"` or `"scenario"` (the default) |
+| `override(factory)` | replaces an inherited fixture of the same name and keeps its scope |
+| `override(factory, { scope })` | replaces it and may widen the scope (`scenario` to `worker`). Narrowing is a compile error and [AM2512](./error-codes.md#am2512) at run time |
+| `packageFixture(factory, { scope })` | a fixture that is placed at the top of the world (`world.<name>`) next to `app`, so that a step pack's fixtures do not collide with a project's. No step pack builds on it yet |
+| `layers({...}, {...})` | up to four objects, in order. A fixture in a layer reads the node's inherited fixtures and those of the layers above it |
+
+### What a factory receives
+
+A factory receives the world a fixture can read, with `app` holding the fixtures visible where the factory is declared: the inherited ones and those of earlier layers. Not its own layer, a later layer, or itself.
+
+```ts
+fixtures({ layers }) {
+  return layers(
+    { orders: () => new OrdersRepo() },
+    { client: ({ app }) => new OrdersClient(app.orders) },   // reads "orders", from the layer above
+  );
+}
+```
+
+This is the same rule a function parameter has: a layer is a position in the node, and reading later is a compile error. The error names the layer:
+
+```text
+this is layer 1 of the node, and it reads only the fixtures its node inherits: a fixture declared in this layer or a later one cannot be read here
+```
+
+Because a fixture reads only what is declared before it, no cycle can be written. It also means an override and a fixture that depends on it must be in different layers: in one object, the dependent reads the inherited `http`, not the override beside it.
+
+```ts
+fixtures({ layers, override }) {
+  return layers(
+    { http: override(({ http }) => withBaseUrl(http, "/cafe")) },
+    { client: ({ app }) => new CafeClient(app.http) },        // reads the overridden http
+  );
+}
+```
+
+### Scopes
+
+| Scope | Lives for | Reads |
+| --- | --- | --- |
+| `run` | the whole run | `run` |
+| `worker` | one worker | `run`, `worker` |
+| `feature` | one feature file | `run`, `worker`, `feature` |
+| `scenario` | one scenario | all |
+
+A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](./error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario.
+
+### Creation and teardown
+
+A fixture is created on its first read, once per scope: every read in the same scope gets the same value. It is torn down when its scope ends, last created first, so a fixture is undone before the ones it read. A factory registers a teardown with `cleanup.add(label, fn)` on the world it receives:
+
+```ts
+db: fixture(async ({ cleanup }) => {
+  const db = await connect();
+  cleanup.add("close the db", () => db.close());
+  return db;
+}, { scope: "worker" }),
+```
+
+Every teardown runs; failures are reported together. A factory that throws fails every later read in its scope with [AM2515](./error-codes.md#am2515), and a read after the scope ended is [AM2516](./error-codes.md#am2516).
+
+### Asynchronous factories
+
+A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready.
+
+### Errors
+
+| Code | When |
+| --- | --- |
+| [AM2511](./error-codes.md#am2511) | a name is redeclared without `override(...)`, is in two layers, overrides nothing, or is a built-in name of the world |
+| [AM2512](./error-codes.md#am2512) | an override narrows a scope |
+| [AM2513](./error-codes.md#am2513) | a fixture or hook reads a fixture of a narrower scope |
+| [AM2514](./error-codes.md#am2514) | a fixture reads one that is in its own or a later layer, or itself |
+| [AM2515](./error-codes.md#am2515) | a factory threw; every read in that scope repeats the error |
+| [AM2516](./error-codes.md#am2516) | a read after the scope ended |
+| [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
+
+Not built yet: the fixtures do not reach the world a step receives (a feature that runs under a node that declares fixtures stops with [AM2501](./error-codes.md#am2501)), and the scope-filtered hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` stop with [AM2505](./error-codes.md#am2505). Both arrive with the runtime change of slice 3.
 
 ## Errors
 

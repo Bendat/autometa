@@ -135,6 +135,13 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2508`](#am2508) | error | `@autometa/suite-tree` | emitted |
 | [`AM2509`](#am2509) | error | `@autometa/suite-tree` | emitted |
 | [`AM2510`](#am2510) | error | `@autometa/suite-tree` | emitted |
+| [`AM2511`](#am2511) | error | `@autometa/suite-tree` | emitted |
+| [`AM2512`](#am2512) | error | `@autometa/suite-tree` | emitted |
+| [`AM2513`](#am2513) | error | `@autometa/suite-tree` | emitted |
+| [`AM2514`](#am2514) | error | `@autometa/suite-tree` | emitted |
+| [`AM2515`](#am2515) | error | `@autometa/suite-tree` | emitted |
+| [`AM2516`](#am2516) | error | `@autometa/suite-tree` | emitted |
+| [`AM2517`](#am2517) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1512,14 +1519,14 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
 
-**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `fixtures`, `fixture(...)`, `override(...)` and `packageFixture(...)` in slice 3, `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
+**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5. A node that declares `fixtures` is read and checked, and a feature that runs under it stops with this error until the fixtures reach steps and hooks (the second change of slice 3).
 
 **Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
 
 **Message.**
 
 ```text
-AM2501  The fixtures slot is declared in the types but not implemented yet: it arrives in slice 3 of the suite tree. Remove it for now.
+AM2501  The env slot is declared in the types but not implemented yet: it arrives in slice 4 of the suite tree. Remove it for now.
 ```
 
 **Triggered by.** A node that declares a slot a later slice builds:
@@ -1528,9 +1535,7 @@ AM2501  The fixtures slot is declared in the types but not implemented yet: it a
 import { defineSuite } from "@autometa/core";
 
 export const root = defineSuite({
-  fixtures() {
-    return {};
-  },
+  env: (parent) => ({}),
 });
 ```
 
@@ -1769,6 +1774,187 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 ```
 
 **Fix.** Read state inside a step or a `Before`/`After` hook, or in a helper that one of them calls. For set-up per feature file, keep the value in a module, not in state.
+
+### `AM2511` {#am2511}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A name in a node's `fixtures` cannot be used. Four causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `scenario`, `step`). TypeScript reports the same four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
+
+**Emitted by.** `@autometa/suite-tree` (`fixtureName` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2511  fixtures on "cafe": "till" is inherited from "root". Replace it with override(...), or pick another name.
+AM2511  fixtures on "cafe": "orders" is declared in layers 1 and 2 of this node: pick another name.
+AM2511  fixtures on "cafe": "clock" is marked override(...), but nothing is inherited under that name. Declare it without override(...).
+AM2511  fixtures on "cafe": "state" is a built-in name of the world: pick another name.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/node.ts"
+export const cafe = root.group("cafe", {
+  fixtures() {
+    return { till: () => new Till() };   // AM2511: the root already declares "till"
+  },
+});
+```
+
+**Fix.** Write `till: override(({ till }) => ...)` to replace the inherited fixture, or give the new one another name. In a node that uses `layers(...)`, declare each name once.
+
+### `AM2512` {#am2512}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** An `override(factory, { scope })` names a narrower scope than the fixture it replaces. A fixture's scope is a promise to everything that reads it: a worker-scoped `db` that becomes per-scenario would be built again for every scenario, and fixtures that read it as a worker-wide value would see a different one each time. An override may widen a scope (`scenario` to `worker`) and may leave it alone; it may not narrow it.
+
+**Emitted by.** `@autometa/suite-tree` (`overrideNarrows` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`. TypeScript reports the same mistake at the declaration.
+
+**Message.**
+
+```text
+AM2512  fixtures on "cafe": override of "db" names the scenario scope, but "db" is worker-scoped where it is inherited. An override may widen a scope, never narrow it: every other fixture that reads it counts on its scope. Drop the scope to keep it, or declare a new fixture under another name.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/node.ts"
+export const cafe = root.group("cafe", {
+  fixtures({ override }) {
+    return { db: override(({ env }) => connect(env.CAFE_DB), { scope: "scenario" }) };   // AM2512: "db" is a worker fixture
+  },
+});
+```
+
+**Fix.** Remove `{ scope }` to keep the inherited scope, or name `run` (wider than `worker`). If the group needs a per-scenario database, declare it under another name.
+
+### `AM2513` {#am2513}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture, or a hook, read a fixture of a narrower scope. A fixture may read only fixtures of its own scope or a wider one: a `run` fixture reads `run`; a `worker` fixture reads `run` and `worker`; a `feature` fixture adds `feature`; a `scenario` fixture reads anything. A worker or run fixture's world has no scenario in it, and the hooks that run once per worker or run have the same world. TypeScript turns the read into an error when it can see it; this is the run-time check that covers the rest, including a fixture that hands a narrower one on unchanged, which compiles. The message names both fixtures, with the scope of each and the node that declares the narrower one.
+
+**Emitted by.** `@autometa/suite-tree` (`scopeViolation` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the read.
+
+**Message.**
+
+```text
+AM2513  the fixture "report" is worker-scoped, and it read the fixture "order", which is scenario-scoped (declared on "cafe"). A worker-scoped fixture or hook can read only fixtures of its own scope or a wider one. Make "order" worker-scoped or wider, or read it from something scenario-scoped.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/node.ts"
+fixtures({ layers, fixture }) {
+  return layers(
+    { order: () => new Order() },                                        // per scenario
+    { report: fixture(({ app }) => app.order, { scope: "worker" }) },    // AM2513 on the first read
+  );
+}
+```
+
+**Fix.** Make the narrower fixture as wide as the one that reads it, or move the read to a fixture of the narrower scope.
+
+### `AM2514` {#am2514}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture was read from a place that cannot see it. A fixture's factory reads the fixtures its node inherits and those of the layers above its own (`fixtures({ layers }) { return layers({...}, {...}) }`): not a fixture of its own layer, a later layer, or itself. Because a fixture reads only what was declared before it, a cycle cannot be written. TypeScript reports the read as a message type when it can see it (and as an error when the fixture is handed on unchanged); this is the run-time check for the rest.
+
+**Emitted by.** `@autometa/suite-tree` (`fixtureNotVisible` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the read.
+
+**Message.**
+
+```text
+AM2514  the fixture "orders" read the fixture "audit", which this node declares in layer 2: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/node.ts"
+fixtures({ layers }) {
+  return layers(
+    { orders: ({ app }) => new Orders(app.audit) },   // AM2514: "audit" is in the layer below
+    { audit: () => new Audit() },
+  );
+}
+```
+
+**Fix.** Move the fixture that is read into an earlier layer, or into the node's parent.
+
+### `AM2515` {#am2515}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture's factory threw, or returned a promise that rejected, while the fixture was being created. The fixture is not created again in that scope: every later read in the scope fails with this same error, so a worker-scoped database that could not connect fails each scenario quickly instead of trying again for each. The error's `cause` is the original.
+
+**Emitted by.** `@autometa/suite-tree` (`fixtureFailed` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code` and `cause`. An AM-coded error of the suite tree thrown inside a factory (a scope violation, say) is passed on as it is.
+
+**Message.**
+
+```text
+AM2515  The worker-scoped fixture "db" (declared on "root") could not be created: connect ECONNREFUSED 127.0.0.1:27017
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/node.ts"
+fixtures: () => ({
+  db: fixture(async () => connect("mongodb://127.0.0.1:27017/cafe"), { scope: "worker" }),   // AM2515 when the connection is refused
+})
+```
+
+**Fix.** Fix the cause the message gives. Read `error.cause` for the original error and its stack.
+
+### `AM2516` {#am2516}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture was read, or a cleanup registered, after the scope that holds it ended: the scenario, feature file, worker or run was already torn down. This happens when a callback outlives its scope (a timer a step left running, a promise nobody awaited) and reaches for a fixture.
+
+**Emitted by.** `@autometa/suite-tree` (`scopeEnded` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2516  a step of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/steps.ts"
+When("the till reports in", ({ app }) => {
+  setTimeout(() => app.db.save({ report: true }), 5_000);   // AM2516 when the worker ended first
+});
+```
+
+**Fix.** Finish the work before the step ends (await it), or stop the callback in a `cleanup.add(...)`.
+
+### `AM2517` {#am2517}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. A fixture is created on its first read, and a read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step or hook, and a fixture's factory, wait for the fixtures their own text names (`app.db`, or `{ db }` destructured from `app`). A read the text does not show, such as one made through a helper in another file that calls `current()`, cannot be waited for.
+
+**Emitted by.** `@autometa/suite-tree` (`fixtureNotReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2517  a step of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step or hook waits for the fixtures its own text names, so read it by name in the handler (app.db), or make the factory synchronous and do the asynchronous work where you use the value.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/steps.ts"
+When("an order is saved", () => {
+  saveOrder();   // a helper that reads current().app.db inside: the handler text does not name "db"
+});
+```
+
+**Fix.** Name the fixture in the step or hook that needs it (`({ app }) => app.db.query(...)`), pass the value to the helper as an argument, or make the factory synchronous and return a client that connects when it is first used.
 
 ## AM31xx: events and listeners
 
