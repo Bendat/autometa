@@ -110,6 +110,8 @@ type _handle = Assert<Equal<ReturnType<typeof orderSteps.state.order.get>, Order
 type _slots = Assert<Equal<keyof typeof orderSteps.state, 'order' | 'placed'>>;
 // @ts-expect-error  no slot of that name
 orderSteps.state.missing;
+// @ts-expect-error  from outside a slot can be read, and only the pack's own steps write it
+orderSteps.state.order.set({ reference: 'R1', status: 'placed', total: 1 });
 
 // attaching adds nothing to the node: its world has no `order`, its state has none, its parameter types are its own
 const withState = root.group('with-state', { use: [orderSteps] });

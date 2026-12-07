@@ -99,9 +99,16 @@ function readRequires(pack: string, value: unknown): string[] {
   return (types as ParameterType[]).map((type) => type.name);
 }
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
+
 /** The slots, and the handles that reach them in the running scenario. */
-function handlesOf(meta: PackMeta, refs: ReadonlyMap<string, SlotRef>): Readonly<Record<string, unknown>> {
-  const handles: [string, unknown][] = [];
+function handlesOf(
+  meta: PackMeta,
+  refs: ReadonlyMap<string, SlotRef>
+): { readonly writable: Readonly<Record<string, unknown>>; readonly readable: Readonly<Record<string, unknown>> } {
+  const writable: [string, unknown][] = [];
+  const readable: [string, unknown][] = [];
   for (const [name, slot] of refs) {
     const reach = (call: string) => {
       const label = `${meta.name}.state.${name}.${call}()`;
@@ -120,16 +127,13 @@ function handlesOf(meta: PackMeta, refs: ReadonlyMap<string, SlotRef>): Readonly
       }
       return current.state;
     };
-    handles.push([
-      name,
-      Object.freeze({
-        get: () => reach("get").read(slot),
-        set: (value: unknown) => reach("set").write(slot, value),
-        has: () => reach("has").has(slot),
-      }),
-    ]);
+    const get = () => reach("get").read(slot);
+    const has = () => reach("has").has(slot);
+    writable.push([name, Object.freeze({ get, set: (value: unknown) => reach("set").write(slot, value), has })]);
+    // What anyone holding the pack gets: a slot only the pack's own steps write, so helpers and hooks cannot change it.
+    readable.push([name, Object.freeze({ get, has })]);
   }
-  return Object.freeze(Object.fromEntries(handles));
+  return Object.freeze({ writable: Object.freeze(Object.fromEntries(writable)), readable: Object.freeze(Object.fromEntries(readable)) });
 }
 
 /**
@@ -152,26 +156,26 @@ function handlesOf(meta: PackMeta, refs: ReadonlyMap<string, SlotRef>): Readonly
  * `defineStepPack(adminApi, "admin-extras", ({ When }) => { ... })`.
  *
  * A pack may keep **private state** (D-83), `state: { order: slot<Order>() }` in the options. Its own steps read and write
- * it through `state` in the `register` callback; other code reaches it only through the pack's handle,
- * `orderSteps.state.order.get()`. It is never on the world, one store serves every attachment of the pack on a chain, and
+ * it through `state` in the `register` callback; other code can only read it, through the pack's handle,
+ * `orderSteps.state.order.get()` (and `.has()`). It is never on the world, one store serves every attachment of the pack on a chain, and
  * every scenario starts with it empty.
  */
 export function defineStepPack<const N extends string, const R extends Requires = {}, S extends StateDecl = {}>(
   name: N,
   options: { requires?: R; state?: S },
-  register: (steps: PackSteps<PackWorldOf<R>, PackParamsOf<R>, PackStateOf<S>>) => void
+  register: (steps: PackSteps<PackWorldOf<R>, PackParamsOf<R>, PackStateOf<S>>) => void | undefined
 ): StepPack<N, PackNeedOf<R>, PackParamsOf<R>, PackStateOf<S>>;
 export function defineStepPack<const N extends string, A extends AnyNode>(
   anchor: A,
   name: N,
-  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>>) => void
+  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>>) => void | undefined
 ): StepPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>>;
 /** An anchored pack with private state of its own. */
 export function defineStepPack<const N extends string, A extends AnyNode, S extends StateDecl>(
   anchor: A,
   name: N,
   options: { state: S },
-  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>) => void
+  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>) => void | undefined
 ): StepPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>;
 export function defineStepPack(...args: unknown[]): unknown {
   const anchor = nodeMetaOf(args[0]);
@@ -238,22 +242,31 @@ export function defineStepPack(...args: unknown[]): unknown {
           expression,
           options: stepOptions as PackStep["options"],
           handler: handler as PackStep["handler"],
-          source: captureCallSite(),
+          source: captureCallSite({ registeredBy: "library" }),
         })
       );
     };
-  const registrars: Record<string, unknown> = { state: handles };
+  const registrars: Record<string, unknown> = { state: handles.writable };
   for (const keyword of KEYWORDS) {
     registrars[keyword] = stepFunction(keyword);
   }
+  let returned: unknown;
   try {
-    (register as (steps: unknown) => unknown)(Object.freeze(registrars));
+    returned = (register as (steps: unknown) => unknown)(Object.freeze(registrars));
   } finally {
     open = false;
   }
+  if (isThenable(returned)) {
+    // Whatever the function does after its first await would be refused (the pack is closed) inside a promise nobody
+    // reads. Say so here, where the pack is defined, and keep that rejection from surfacing on its own.
+    returned.then(undefined, () => undefined);
+    throw invalid(
+      `defineStepPack("${name}"): the register function returned a promise. It must be synchronous: register every step before it returns, and do any asynchronous work inside the steps.`
+    );
+  }
   Object.freeze(steps);
 
-  const pack: Record<string | symbol, unknown> = { kind: "stepPack", name, state: handles };
+  const pack: Record<string | symbol, unknown> = { kind: "stepPack", name, state: handles.readable };
   Object.defineProperty(pack, PACK, { value: meta, enumerable: false });
   return Object.freeze(pack);
 }

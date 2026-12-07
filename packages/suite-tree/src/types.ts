@@ -417,9 +417,15 @@ export interface StepPack<N extends string = string, W = unknown, PM = unknown, 
   readonly kind: 'stepPack';
   readonly name: N;
   readonly '~needs': { readonly world: W; readonly params: PM };
-  /** The pack's slots, as handles: `orderSteps.state.order.get()`. Only a step or hook that has the pack on its chain can use them. */
-  readonly state: H;
+  /**
+   * The pack's slots, read-only: `orderSteps.state.order.get()` and `.has()`. Only a step or hook that has the pack on
+   * its chain can use them. Writing is for the pack's own steps, through `state` in the register callback.
+   */
+  readonly state: ReadOnlyHandles<H>;
 }
+/** A pack's handles without `set`: what code outside the pack holds. */
+export type ReadOnlyHandles<H> = { readonly [K in keyof H]: H[K] extends StateHandle<infer T> ? ReadHandle<T> : never };
+export interface ReadHandle<T> { get(): T; has(): boolean }
 export type AnyPack = StepPack<string, any, any, any>;
 export interface PackSteps<W, PM, H = {}> {
   readonly Given: StepFn<PM, W>;

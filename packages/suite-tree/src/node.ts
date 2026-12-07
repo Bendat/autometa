@@ -5,7 +5,7 @@ import { invalid, requiresInvalid, stateConflict, stateNameReserved, stateUnavai
 import { readFixtures } from "./fixtures";
 import { record, getRegistry, type FixtureView, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
-import { packAttached, seesSlot, slotsSeenBy } from "./scenario-state";
+import { seesSlot, slotsSeenBy } from "./scenario-state";
 import type {
   AnyNode,
   DefineSuite,
@@ -413,13 +413,13 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
   const { view, schema, ...own } = readDeclaration(def, parent, path);
   const decl = makeDecl(kind, name, parent, own, schema);
   const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema });
-  // A pack's steps join the node's own, before any step file adds more. A pack an ancestor already has is not attached a
-  // second time: its steps are visible here, and a second copy would only make every one of them a duplicate.
+  // A pack's steps join the node's own, before any step file adds more. Every node that lists a pack gets its own copy,
+  // owned by that node: the steps run with the world of the node that attached them, so a group that overrides a fixture
+  // and attaches the pack again runs the pack's steps with its own. Copies on different nodes are not twins; the nearer
+  // node wins as for any inherited step. The pack's state is one store along the chain, whichever copy runs.
   for (const pack of own.packs) {
-    if (!packAttached(parent, pack)) {
-      for (const step of pack.steps) {
-        record({ kind: "step", node: path, owner: meta, ...step, pack });
-      }
+    for (const step of pack.steps) {
+      record({ kind: "step", node: path, owner: meta, ...step, pack });
     }
   }
 

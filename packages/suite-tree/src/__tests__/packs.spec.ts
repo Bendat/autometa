@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   SuiteTreeError,
@@ -63,6 +69,13 @@ const failureOf = async (run: () => unknown): Promise<SuiteTreeError> => {
 
 const statusCode = defineParameterType({ name: "statusCode", regexp: /\d{3}/, transformer: (text) => Number(text) });
 
+const scratch: string[] = [];
+afterAll(() => {
+  for (const dir of scratch) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 beforeEach(() => {
   resetRegistry();
 });
@@ -118,6 +131,47 @@ describe("defineStepPack", () => {
     expect(failure(() => late?.("a late step", () => undefined)).message).toContain("after its register function returned");
   });
 
+  it("refuses a register function that returns a promise (AM2502), and keeps its late steps from surfacing", async () => {
+    const rejections: unknown[] = [];
+    const seen = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", seen);
+    try {
+      const error = failure(() =>
+        defineStepPack("late", {}, (async ({ Given }: { Given: (text: string, run: () => void) => void }) => {
+          Given("one", () => undefined);
+          await Promise.resolve();
+          Given("two", () => undefined);
+        }) as never)
+      );
+      expect(error.code).toBe("AM2502");
+      expect(error.message).toContain('defineStepPack("late"): the register function returned a promise');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", seen);
+    }
+  });
+
+  it("gives a step of a pack that ships in an @autometa package that package's own file as its source", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "autometa-pack-source-")));
+    scratch.push(dir);
+    const packageDir = join(dir, "node_modules", "@autometa", "fake-steps");
+    mkdirSync(join(packageDir, "dist"), { recursive: true });
+    writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "@autometa/fake-steps", main: "dist/index.cjs" }));
+    const file = join(packageDir, "dist", "index.cjs");
+    writeFileSync(
+      file,
+      'exports.fakeSteps = (define) => define("fake-steps", {}, ({ Given }) => {\n  Given("a fake step", () => {});\n});\n'
+    );
+    const { fakeSteps } = createRequire(join(dir, "app.cjs"))("@autometa/fake-steps") as {
+      fakeSteps: (define: typeof defineStepPack) => ReturnType<typeof defineStepPack>;
+    };
+    const pack = fakeSteps(defineStepPack);
+    defineSuite({ use: [pack as never] });
+    // Not a frame inside suite-tree's own dist or source, which would be the same for every pack.
+    expect((getRegistry().registrations as StepRegistration[])[0]?.source).toMatchObject({ file, line: 2 });
+  });
+
   it("an anchored pack is told from a named one by its first argument", () => {
     const root = defineSuite({});
     const pack = defineStepPack(root, "anchored", ({ When }) => When("an anchored step", () => undefined));
@@ -171,12 +225,12 @@ describe("use", () => {
     expect(build(bar).registrations.map((entry) => entry.node)).toEqual(["root"]);
   });
 
-  it("registers a pack once when a node below already has it, and still lists it", () => {
+  it("registers the pack on every node that lists it, once each, and lists it in each decl", () => {
     const pack = defineStepPack("greeting", {}, ({ Given }) => Given("a hello", () => undefined));
     const root = defineSuite({ use: [pack] });
     const shop = root.group("shop", { use: [pack, pack] });
     const till = shop.module("till", { use: [pack] });
-    expect(getRegistry().registrations).toHaveLength(1);
+    expect((getRegistry().registrations as StepRegistration[]).map((entry) => entry.node)).toEqual(["root", "shop", "shop/till"]);
     expect(shop.decl.own.packs).toEqual(["greeting"]);
     expect(till.decl.own.packs).toEqual(["greeting"]);
   });
@@ -247,6 +301,25 @@ describe("a pack's steps in a run", () => {
     await steps[0]?.handler({});
     // The group's slot is there and the module's is not: the step belongs to the group.
     expect(seen).toEqual(["customer,has"]);
+  });
+
+  it("a group that overrides a fixture and attaches the pack again runs the pack's steps with its own world", async () => {
+    const seen: unknown[] = [];
+    const pack = defineStepPack("greeting", {}, ({ When }) => {
+      When("a hello", ({ app }: any) => {
+        seen.push(app.http);
+      });
+    });
+    const root = defineSuite({ use: [pack], fixtures: () => ({ http: () => "root http" }) } as never);
+    const shop = root.group("shop", { use: [pack], fixtures: ({ override }: any) => ({ http: override(() => "shop http") }) } as never);
+    const quiet = root.group("quiet", {});
+    const { registrations } = build(shop);
+    expect(registrations.map((entry) => entry.node)).toEqual(["root", "shop"]);
+    expect(build(quiet).registrations.map((entry) => entry.node)).toEqual(["root"]);
+    // The nearer copy is the group's, and it reads the group's http; the root's copy still reads the root's.
+    await build(shop).steps[1]?.handler({});
+    await build(quiet).steps[0]?.handler({});
+    expect(seen).toEqual(["shop http", "root http"]);
   });
 
   it("see the parameter types of the chain, and convert with them", async () => {
@@ -394,7 +467,10 @@ describe("a pack's private state (D-83)", () => {
   it("works in a hook of a node that has the pack", async () => {
     const orderSteps = makePack();
     const root = defineSuite({ use: [orderSteps] });
-    root.Before(() => orderSteps.state.order.set({ id: 1 }));
+    let before: unknown;
+    root.Before(() => {
+      before = orderSteps.state.order.has();
+    });
     let read: unknown;
     root.Then("it is there", () => {
       read = orderSteps.state.order.get();
@@ -402,8 +478,18 @@ describe("a pack's private state (D-83)", () => {
     const { steps, hooks } = build(root);
     const scenario = {};
     await hooks[0]?.handler({ world: scenario });
+    expect(before).toBe(false);
+    await steps[0]?.handler(scenario, 1);
     await steps[steps.length - 1]?.handler(scenario);
     expect(read).toEqual({ id: 1 });
+  });
+
+  it("can be read from outside but not written: the pack's handle has get and has, and set is for its own steps", () => {
+    const orderSteps = makePack();
+    expect(Object.keys(orderSteps.state.order).sort()).toEqual(["get", "has"]);
+    expect(Object.isFrozen(orderSteps.state)).toBe(true);
+    expect("set" in orderSteps.state.order).toBe(false);
+    expect(() => (orderSteps.state.order as unknown as { set(value: unknown): void }).set({ id: 1 })).toThrow(TypeError);
   });
 
   it("reads of an unset slot are AM2507 and name the pack, the phrase and the steps that assign it", async () => {
