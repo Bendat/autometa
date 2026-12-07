@@ -574,7 +574,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     request.steps.some((step) => chainTo(step.owner).some((node) => node.own.fixtures.length > 0)) ||
     request.hooks.some((hook) => chainTo(hook.owner).some((node) => node.own.fixtures.length > 0));
   if (usesProcessScopes) {
-    onHostEnd(endCurrentEpoch);
+    onHostEnd(() => redacting(endCurrentEpoch));
   }
 
   const definitionOf = (type: ParameterType, name: string) => ({
@@ -671,7 +671,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   };
 
   // Cleanups run when the scenario ends, after the author's own After hooks (the lowest order runs last).
-  environment.afterScenario(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
+  environment.afterScenario(async ({ world }) => redacting(() => runCleanups(world as object)), { order: Number.MIN_SAFE_INTEGER });
   // A host may run the feature again in the same module (a runner that repeats a file): the feature-scoped fixtures of
   // the run before ended with it, so the next run starts with a store of its own, before anything reads it.
   environment.beforeFeature(
@@ -685,7 +685,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   // The feature's world lives from BeforeFeature to AfterFeature: what it collected runs after the feature's last
   // scenario and the author's AfterFeature hooks, the same way.
   environment.afterFeature(
-    async ({ world }) => {
+    async ({ world }) =>
+      redacting(async () => {
       // What the feature's hooks registered first, then the feature-scoped fixtures they could have read.
       const failures: unknown[] = [];
       for (const end of [() => runCleanups(world as object), () => host.featureStore.end()]) {
@@ -701,7 +702,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       if (failures.length > 1) {
         throw new Error(`${failures.length} cleanups failed:\n${failures.map((error) => `  - ${(error as Error).message}`).join("\n")}`);
       }
-    },
+    }),
     { order: Number.MIN_SAFE_INTEGER }
   );
 
@@ -800,9 +801,15 @@ const registerProcessHook = (
     );
   };
   const options = { ...optionsOf(registration.options), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
+  // A hook of a node whose `requires` the profile does not meet is not run, and neither is its end: the node's features
+  // are skipped before anything it sets up could start. A hook of a node above it, whose own `requires` are met, still runs.
+  const gated = (): boolean => redacting(() => skipReason(nodeChain)) !== undefined;
   if (when === "before") {
     // Once per process: a later feature waits for the same outcome, so a failed set-up fails every feature that needs it.
     return (surface["beforeFeature"] as unknown as (h: () => unknown, o: object) => object)(() => {
+      if (gated()) {
+        return undefined;
+      }
       const epoch = epochOf();
       let started = epoch.before.get(registration);
       if (started === undefined) {
@@ -815,6 +822,9 @@ const registerProcessHook = (
   }
   // The hook ends with the process's scope, after the last feature: the feature only reports that it is owed.
   return (surface["afterFeature"] as unknown as (h: () => unknown, o: object) => object)(() => {
+    if (gated()) {
+      return;
+    }
     const epoch = epochOf();
     if (!epoch.after.has(registration)) {
       epoch.after.set(registration, { level, run });
