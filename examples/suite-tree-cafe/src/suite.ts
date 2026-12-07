@@ -1,6 +1,4 @@
-import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/core";
-import { scenarioExchanges, type HTTPResponse } from "@autometa/http";
-import { httpClient } from "@autometa/http/runner";
+import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, httpClient, scenarioExchanges, slot, type HTTPResponse } from "@autometa/core";
 import { openDatabase } from "./db";
 import { journal } from "./journal";
 import { startStub } from "./stub";

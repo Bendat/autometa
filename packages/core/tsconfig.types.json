@@ -53,6 +53,9 @@
       "path": "../suite-tree/tsconfig.types.json"
     },
     {
+      "path": "../env/tsconfig.types.json"
+    },
+    {
       "path": "../injection/tsconfig.types.json"
     },
     {

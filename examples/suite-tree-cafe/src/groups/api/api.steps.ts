@@ -1,5 +1,5 @@
 import { journal } from "../../journal";
-import { scenarioExchanges } from "@autometa/http";
+import { scenarioExchanges } from "@autometa/core";
 import { Before, Given, Then, When } from "#groups/api";
 
 // Same hook kind as the root's, and one level down: it runs after the root's.

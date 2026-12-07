@@ -17,15 +17,12 @@
   "dependencies": {
     "@autometa/config": "workspace:*",
     "@autometa/core": "workspace:*",
-    "@autometa/env": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
-    "@autometa/http": "workspace:*",
     "@autometa/jest-executor": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/scopes": "workspace:*",
-    "@autometa/suite-tree": "workspace:*",
     "@autometa/vitest-executor": "workspace:*"
   },
   "devDependencies": {

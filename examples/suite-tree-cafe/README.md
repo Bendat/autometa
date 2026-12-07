@@ -71,7 +71,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | `state.has(name)` for a value that may be absent, and state that starts empty in every scenario | `nothing has been ordered yet` |
 | A helper that is not handed the world, through the node's `state` handles (`state.placed.get()`) | `groups/api/orders/receipt.ts` |
 | Reading a slot nobody set is AM2507, and a step can catch it | `the customer asks for the order before ordering` |
-| `httpClient` (from `@autometa/http/runner`): a package fixture at the top of the world (`({ http }) => ...`), one per scenario, with base URL and an `api-key` header from `env` | `suite.ts`, `I ask the cafe for the price of a {drink}` |
+| `httpClient` (from `@autometa/core`, the same function as `@autometa/http/runner`'s): a package fixture at the top of the world (`({ http }) => ...`), one per scenario, with base URL and an `api-key` header from `env` | `suite.ts`, `I ask the cafe for the price of a {drink}` |
 | The ledger: every call through `http` and the clients derived from it is recorded in order, per scenario; the record holds header names, never values | `the ledger lists the cafe call and then the loyalty call`, `groups/api/api.steps.ts` |
 | A second service as a named fixture derived from `http` with `with({ baseUrl, headers })` and `withoutHeader(...)`: it shares the ledger and the masking | `loyaltyApi` in `groups/api/node.ts` |
 | A secret header masked in the `capture` attachment of every call (header, URL and body), and absent from the Messages stream | `suite.ts` (`capture: true`); the masks are checked in the Messages stream by `packages/http/integration/http-client-fixture.integration.test.ts` |
