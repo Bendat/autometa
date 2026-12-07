@@ -25,3 +25,6 @@ Feature: Orders share what a scenario created
   Scenario: Reading a slot nobody set fails loudly
     When the customer asks for the order before ordering
     Then the failure names the "Place Order" slot
+
+  Scenario: The orders module keeps the root's http client
+    Then the orders service is called at "https://cafe.example/total"

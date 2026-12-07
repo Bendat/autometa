@@ -11,7 +11,9 @@ It needs no API or network access.
 
 ```
 src/
-  suite.ts                    root: parameter type {drink}, matcher toBeOnTheMenu, a Before hook, root steps
+  suite.ts                    root: parameter type {drink}, matcher toBeOnTheMenu, a Before hook, root steps,
+                              fixtures: a package fixture `http` and a worker fixture `db`
+  http.ts, db.ts              the stand-ins for the HTTP client and the database the fixtures build
   journal.ts                  what the scenario did so far, for the ordering examples
   till.ts                     a stand-in for the service the orders module calls
   features/
@@ -24,6 +26,8 @@ src/
     example/{node.ts, example.steps.ts, ordering.feature}     module api/example
     other/{node.ts, other.steps.ts, ordering.feature}         module api/other
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
+    bills/{node.ts, bills.steps.ts, bills.feature}            module api/bills: an override of `http`, in layers
+    tabs/{node.ts, tabs.steps.ts, tabs.feature}               module api/tabs: the worker's `db`, a scenario fixture
 ```
 
 `autometa.config.ts` lists the node files as step files and says where the groups are:
@@ -36,7 +40,7 @@ roots: {
 modules: {
   stepScoping: "scoped",
   hoistedFeatures: { scope: "tag", strict: true },
-  groups: { api: { root: "src/groups/api", modules: ["example", "other", "orders"] } },
+  groups: { api: { root: "src/groups/api", modules: ["example", "other", "orders", "bills", "tabs"] } },
 },
 ```
 
@@ -58,6 +62,10 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | `state.has(name)` for a value that may be absent, and state that starts empty in every scenario | `nothing has been ordered yet` |
 | A helper that is not handed the world, through the node's `state` handles (`state.placed.get()`) | `groups/api/orders/receipt.ts` |
 | Reading a slot nobody set is AM2507, and a step can catch it | `the customer asks for the order before ordering` |
+| A package fixture at the top of the world (`({ http }) => ...`), one per scenario | `suite.ts`, `the orders service is called at {string}` |
+| A worker fixture shared by two scenarios of one worker, closed when the worker ends | `db` in `suite.ts`, `groups/api/tabs` |
+| A scenario fixture with a teardown that runs after the scenario | `tab` in `groups/api/tabs/node.ts` |
+| An override of `http` for one module (the module next door keeps the root's), and a client built from the overridden one with `layers` | `groups/api/bills/node.ts` |
 | A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |
 
 ## Running it
@@ -83,8 +91,7 @@ links the `autometa` bin only when the CLI was already built at install time; in
   `@autometa/executor`, `@autometa/gherkin` and `@autometa/scopes`.
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
-- Fixtures, `defineEnv` and step packs are not built yet. `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` stop the
-  run with AM2505 until they are.
+- `defineEnv` and step packs are not built yet.
 - `journal.ts` records which hook ran first, for the ordering scenarios. What the orders scenarios share lives in slots.
 - `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
   Playwright applies `paths`, so without the override it would load every package from `src` instead of the built
