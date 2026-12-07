@@ -242,6 +242,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       expression: step.expression,
       node,
       source: step.source ?? {},
+      ...(step.pack !== undefined ? { pack: step.pack } : {}),
     };
   });
 

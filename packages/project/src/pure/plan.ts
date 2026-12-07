@@ -614,7 +614,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
           severity: "warning",
           message:
             `${first.keyword} ${expressionText(first)} is defined ${twins.length} times on ${nodeName(first.node)}: ` +
-            `${twins.map((step) => `${step.source.file ?? "an unknown file"}${step.source.line !== undefined ? `:${step.source.line}` : ""}`).join(", ")}. ` +
+            `${twins.map((step) => `${step.source.file ?? "an unknown file"}${step.source.line !== undefined ? `:${step.source.line}` : ""}${step.pack !== undefined ? ` (from the step pack ${step.pack})` : ""}`).join(", ")}. ` +
             `A step that matches is ambiguous, and a run takes the first.`,
           node: first.node,
           ...(first.source.file ? { file: first.source.file } : {}),
@@ -658,7 +658,8 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
   if (definitions && scenarios.length > 0 && !missingText) {
     const selectedNodes = new Set(model.nodes.filter((node) => node.selected).map((node) => node.id));
     for (const step of allSteps) {
-      if (selectedNodes.has(step.node) && !referenced.has(step.id)) {
+      // A pack ships its whole vocabulary and a project uses part of it, so its steps are never reported unused.
+      if (selectedNodes.has(step.node) && !referenced.has(step.id) && step.pack === undefined) {
         unused.push(step.id);
         diagnostics.push({
           code: AM2109,

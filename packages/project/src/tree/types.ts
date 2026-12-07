@@ -56,6 +56,8 @@ export interface TreeStepRegistration {
   readonly options: { readonly timeout?: number | undefined; readonly tags?: string | undefined };
   readonly handler: (...args: never[]) => unknown;
   readonly source: TreeSourceRef | undefined;
+  /** The step pack that registered it, when one did: a pack's steps are attached to a node with `use`, not written on it. Absent in an older suite-tree. */
+  readonly pack?: { readonly name: string } | undefined;
 }
 
 export interface TreeHookRegistration {

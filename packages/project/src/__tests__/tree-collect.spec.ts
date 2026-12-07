@@ -325,6 +325,112 @@ export const exchanges = shop.module("exchanges", {
     expect(warnings[0]?.message).toContain("Move");
   });
 
+  describe("step packs", () => {
+    const PACK = `import { defineStepPack, slot } from "@autometa/suite-tree";
+
+export const orderSteps = defineStepPack("order-steps", { state: { order: slot<string>() } }, ({ Given, Then, state }) => {
+  Given("an order for {word}", (drink) => state.order.set(drink));
+  Then("the order is kept", () => state.order.get());
+  Then("a step no feature uses", () => {});
+});
+`;
+    const withPack = (extra: Record<string, string> = {}): string =>
+      project({
+        "autometa.config.ts": CONFIG,
+        "suite.ts": SUITE,
+        "packs/order-steps.ts": PACK,
+        "groups/shop/node.ts": `import { root } from "../../suite";
+import { orderSteps } from "../../packs/order-steps";
+
+export const shop = root.group("shop", { use: [orderSteps] });
+export const cart = shop.module("cart", {});
+`,
+        "groups/shop/cart/order.feature": `Feature: Orders
+  Scenario: A pack's steps
+    Given an order for latte
+    Then the order is kept
+`,
+        ...extra,
+      });
+
+    it("reads a pack's steps as steps of the node it is attached to, named for the pack, with the pack's own source", async () => {
+      const loaded = await load(withPack());
+      const model = resolveLoadedProject(loaded);
+      expect(Object.values(model.steps).map((step) => [step.node, step.keyword, step.expression.source, step.pack, step.source.file])).toEqual([
+        ["shop", "Given", "an order for {word}", "order-steps", "packs/order-steps.ts"],
+        ["shop", "Then", "the order is kept", "order-steps", "packs/order-steps.ts"],
+        ["shop", "Then", "a step no feature uses", "order-steps", "packs/order-steps.ts"],
+      ]);
+      expect(model.diagnostics).toEqual([]);
+    });
+
+    it("binds a feature of the node's module to the pack's steps, and does not report the unused ones", async () => {
+      const loaded = await load(withPack());
+      const model = resolveLoadedProject(loaded);
+      const plan = planProject(model, { live: loaded.live });
+      expect(plan.scenarios[0]?.steps.map((step) => step.status)).toEqual(["bound", "bound"]);
+      expect(plan.unused).toEqual([]);
+      expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity !== "info")).toEqual([]);
+    });
+
+    it("does not show a pack's steps to a node outside it", async () => {
+      const loaded = await load(
+        withPack({
+          "groups/bar/node.ts": `import { root } from "../../suite";\nexport const bar = root.group("bar", {});\nexport const stool = bar.module("stool", {});\n`,
+          "groups/bar/bar.feature": `Feature: Bar\n  Scenario: Not here\n    Given an order for latte\n`,
+          "autometa.config.ts": CONFIG.replace(
+            'groups: { shop: { root: "groups/shop", modules: ["cart"] } }',
+            'groups: { shop: { root: "groups/shop", modules: ["cart"] }, bar: { root: "groups/bar", modules: ["stool"] } }'
+          ),
+        })
+      );
+      const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+      const bar = plan.scenarios.find((scenario) => scenario.uri === "groups/bar/bar.feature");
+      expect(bar?.steps.map((step) => step.status)).toEqual(["out-of-scope"]);
+    });
+
+    it("reports a pack step and a node step with one text on one node as a duplicate (AM2107), naming the pack", async () => {
+      const loaded = await load(
+        withPack({
+          "groups/shop/steps.ts": `import { shop } from "./node";\nshop.Given("an order for {word}", () => {});\n`,
+        })
+      );
+      const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+      const duplicate = plan.diagnostics.find((diagnostic) => diagnostic.code === "AM2107");
+      expect(duplicate?.message).toContain("is defined 2 times on");
+      expect(duplicate?.message).toContain("from the step pack order-steps");
+      expect(plan.scenarios[0]?.steps[0]?.status).toBe("ambiguous");
+    });
+
+    it("lets a node below take over a text the pack gives it, as it can any inherited step", async () => {
+      const loaded = await load(
+        withPack({
+          "groups/shop/cart/steps.ts": `import { cart } from "../node";\ncart.Given("an order for {word}", () => {});\n`,
+        })
+      );
+      const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+      expect(plan.diagnostics.filter((diagnostic) => diagnostic.code === "AM2107")).toEqual([]);
+      const first = plan.scenarios[0]?.steps[0];
+      expect(first?.status).toBe("bound");
+    });
+
+    it("attaches a pack once to a chain: the same pack on the group and its module adds no step", async () => {
+      const loaded = await load(
+        withPack({
+          "groups/shop/node.ts": `import { root } from "../../suite";
+import { orderSteps } from "../../packs/order-steps";
+
+export const shop = root.group("shop", { use: [orderSteps] });
+export const cart = shop.module("cart", { use: [orderSteps] });
+`,
+        })
+      );
+      const model = resolveLoadedProject(loaded);
+      expect(Object.values(model.steps).filter((step) => step.pack === "order-steps")).toHaveLength(3);
+      expect(model.diagnostics).toEqual([]);
+    });
+  });
+
   it("loads the same project again in one process without doubling its steps", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG,

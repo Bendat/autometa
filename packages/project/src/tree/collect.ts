@@ -237,6 +237,7 @@ export const collectTreeDefinitions = (
     expression: { kind: "cucumber", source: registration.expression },
     node: registration.node,
     source: sourceRef(registration.source, root),
+    ...(registration.pack !== undefined ? { pack: registration.pack.name } : {}),
   }));
   const hookInputs: HookInput[] = hookRegistrations.map((registration) => ({
     kind: registration.hook,

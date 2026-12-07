@@ -96,7 +96,7 @@ const stepLine = (step: StepDef): string => {
   const where = step.source.file
     ? `  (${step.source.file}${step.source.line !== undefined ? `:${step.source.line}` : ""})`
     : "";
-  return `${step.keyword} ${expressionText(step)}  [${step.node}]${where}`;
+  return `${step.keyword} ${expressionText(step)}  [${step.node}${step.pack !== undefined ? `, pack ${step.pack}` : ""}]${where}`;
 };
 
 /** Plain text for an {@link Explanation}, the form `autometa steps --explain` prints. */
