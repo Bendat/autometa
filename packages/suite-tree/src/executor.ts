@@ -95,9 +95,22 @@ const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, W
     seen.set(expected, partners);
   }
   if (Array.isArray(expected)) {
-    return (
-      Array.isArray(actual) && actual.length === expected.length && expected.every((entry, index) => equals(actual[index], entry, seen))
-    );
+    if (!Array.isArray(actual) || actual.length !== expected.length) {
+      return false;
+    }
+    // By index, hole or not: `every` skips holes, which let a sparse array equal a dense one. A hole and a present
+    // entry differ (an explicit `undefined` is present), unless the expected entry is an `is.<matcher>(...)`, which
+    // judges whatever stands at that index.
+    for (let index = 0; index < expected.length; index++) {
+      const entry: unknown = expected[index];
+      if (!isAsymmetric(entry) && index in expected !== index in actual) {
+        return false;
+      }
+      if (!equals(actual[index], entry, seen)) {
+        return false;
+      }
+    }
+    return true;
   }
   if (typeof expected === "object" && expected !== null && Object.getPrototypeOf(expected) === Object.prototype) {
     if (typeof actual !== "object" || actual === null || Array.isArray(actual)) {

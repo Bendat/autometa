@@ -194,8 +194,8 @@ describe("the rest of the world", () => {
     const built = build(root);
     const cleanupHook = (
       Array.from(
-        (built.environment.getPlan as () => { hooksById: Map<string, { options: { order?: number }; handler: (c: unknown) => unknown }> })().hooksById.values()
-      ).find((hook) => hook.options.order === Number.MIN_SAFE_INTEGER)
+        (built.environment.getPlan as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (c: unknown) => unknown }> })().hooksById.values()
+      ).find((hook) => hook.type === "afterScenario" && hook.options.order === Number.MIN_SAFE_INTEGER)
     ) as { handler: (c: unknown) => unknown };
     const world = {};
     await built.steps[0]?.handler(world);
@@ -491,6 +491,27 @@ describe("equality", () => {
     const { steps } = build(root);
     await steps[0]?.handler({});
     expect((await failure(() => steps[1]?.handler({}))).message).toContain("to equal");
+  });
+
+  it("compares sparse arrays by index: a hole differs from a present entry, `undefined` included", async () => {
+    /* eslint-disable no-sparse-arrays -- the holes are the subject */
+    const root = defineSuite({ assertions: { matchers: { toBeEven } } });
+    root.Given("a hole on the expected side", ({ ensure }: any) => ensure([42]).toEqual(new Array(1)));
+    root.Given("a hole on the actual side", ({ ensure }: any) => ensure(new Array(1)).toEqual([42]));
+    root.Given("a hole against undefined", ({ ensure }: any) => ensure([undefined]).toEqual(new Array(1)));
+    root.Given("undefined against a hole", ({ ensure }: any) => ensure(new Array(1)).toEqual([undefined]));
+    root.Given("a hole in the middle", ({ ensure }: any) => ensure([1, , 3]).toEqual([1, 2, 3]));
+    root.Given("holes in both", ({ ensure }: any) => ensure([1, , 3]).toEqual([1, , 3]));
+    root.Given("a nested hole", ({ ensure }: any) => ensure({ rows: [[1, , 3]] }).toEqual({ rows: [[1, 2, 3]] }));
+    root.Given("a matcher at a hole", ({ ensure, is }: any) => ensure(new Array(1)).toEqual([is.toBeEven()]));
+    /* eslint-enable no-sparse-arrays */
+    const { steps } = build(root);
+    for (const position of [0, 1, 2, 3, 4, 6]) {
+      expect((await failure(() => steps[position]?.handler({}))).message).toContain("to equal");
+    }
+    await expect(steps[5]?.handler({})).resolves.toBeUndefined();
+    // `is.<matcher>` judges whatever stands at the index: a hole is `undefined` to it.
+    expect((await failure(() => steps[7]?.handler({}))).message).toContain("to equal");
   });
 
   it("compares circular structures", async () => {
