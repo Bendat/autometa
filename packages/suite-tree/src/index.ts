@@ -3,6 +3,7 @@
 export type * from "./types";
 
 export { defineSuite, isSuiteNode, readNode } from "./node";
+export { response, slot } from "./slots";
 export { defineMatcher, defineParameterType, isTreeParameterTypeDefinition } from "./define";
 export type { MatcherRuntime, ParameterTypeDefinition } from "./define";
 export { SuiteTreeError, notYet, invalid } from "./errors";
@@ -10,7 +11,11 @@ export type { NotYet, SuiteTreeErrorCode } from "./errors";
 export { getRegistry, resetRegistry } from "./registry";
 export type {
   HookRegistration,
+  CurrentState,
   NodeMeta,
+  ScenarioState,
+  SlotRef,
+  StateSlot,
   Registration,
   StepKeyword,
   StepRegistration,
@@ -18,7 +23,7 @@ export type {
 } from "./registry";
 
 // Declared in the types and built in a later slice: each stops at the call with AM2501.
-export { defineEnv, defineStepPack, fixture, need, override, packageFixture, response, slot } from "./unbuilt";
+export { defineEnv, defineStepPack, fixture, need, override, packageFixture } from "./unbuilt";
 
 import "./executor";
 export { createTreeEnvironment } from "./executor";

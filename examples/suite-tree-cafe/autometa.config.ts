@@ -14,7 +14,7 @@ export default defineConfig({
       stepScoping: "scoped",
       hoistedFeatures: { scope: "tag", strict: true },
       groups: {
-        api: { root: "src/groups/api", modules: ["example", "other"] },
+        api: { root: "src/groups/api", modules: ["example", "other", "orders"] },
       },
     },
   },

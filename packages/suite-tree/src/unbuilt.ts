@@ -13,9 +13,7 @@ import type {
   PackParamsOf,
   PackWorldOf,
   Requires,
-  ResponseSlot,
   Scope,
-  Slot,
   Spec,
   StepPack,
   StepWorld,
@@ -26,16 +24,6 @@ import type {
 export function defineEnv<S extends EnvShape>(shape: S): EnvSchema<S>;
 export function defineEnv(): never {
   throw notYet("env", "defineEnv(...)");
-}
-
-// ---- slice 2: state
-export function slot<T>(): Slot<T>;
-export function slot(): never {
-  throw notYet("state", "slot<T>()");
-}
-export function response<T>(phrase: string): ResponseSlot<T>;
-export function response(): never {
-  throw notYet("state", "response<T>(phrase)");
 }
 
 // ---- slice 3: fixtures

@@ -131,6 +131,10 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
 | [`AM2505`](#am2505) | error | `@autometa/suite-tree` | emitted |
 | [`AM2506`](#am2506) | error | `@autometa/project` | emitted |
+| [`AM2507`](#am2507) | error | `@autometa/suite-tree` | emitted |
+| [`AM2508`](#am2508) | error | `@autometa/suite-tree` | emitted |
+| [`AM2509`](#am2509) | error | `@autometa/suite-tree` | emitted |
+| [`AM2510`](#am2510) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1508,7 +1512,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
 
-**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `state` and `response(...)` in slice 2, `fixtures`, `fixture(...)`, `override(...)` and `packageFixture(...)` in slice 3, `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
+**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `fixtures`, `fixture(...)`, `override(...)` and `packageFixture(...)` in slice 3, `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
 
 **Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
 
@@ -1530,13 +1534,13 @@ export const root = defineSuite({
 });
 ```
 
-**Fix.** Remove the slot until its slice is released. An empty `state: {}` and an empty `use: []` are accepted, because they say nothing.
+**Fix.** Remove the slot until its slice is released. An empty `use: []` is accepted, because it says nothing.
 
 ### `AM2502` {#am2502}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs. The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs. The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1666,6 +1670,105 @@ AM2506 error: Feature "features/orders.feature" is on a suite tree, but the tree
 **Triggered by.** Two copies of `@autometa/suite-tree` in one process, for example a project that imports the package from a path the host's bundler resolves to a different file than Node's.
 
 **Fix.** Import the package by its name from the project's own files, and keep one copy in `node_modules` (`pnpm why @autometa/suite-tree`).
+
+### `AM2507` {#am2507}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step (the step that read the slot fails the scenario).
+
+**Meaning.** A state slot was read in a scenario before anything set it. State is per scenario and starts empty, so a read that comes before the write is a missing step or a wrong order, and it stops there instead of handing the step `undefined`. The message names the slot, the phrase of a `response(...)` slot, the node that declares it, and the steps and hooks of the project whose handler text assigns it (`state.name = ...` or `.name.set(...)`; a hint read from the code, so a slot assigned through a variable or a helper is not listed).
+
+**Emitted by.** `@autometa/suite-tree` (`stateUnset` in `packages/suite-tree/src/errors.ts`, called when a slot is read through `world.state` or through the node's `state` handles), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2507  State slot "placed" ("Place Order") of "api/orders" was read before anything set it in this scenario. Assigned by: "the customer orders {int} {drink}" (src/groups/api/orders/orders.steps.ts:9). If it is legitimately absent, check state.has("placed") first.
+```
+
+**Triggered by.** A scenario whose steps run in the wrong order:
+
+```gherkin
+Scenario: The total is checked before the order is placed
+  Then the order total is 8        # reads state.placed, which "the customer orders ..." sets
+```
+
+**Fix.** Add the step that sets the slot before the step that reads it, or, when a value is legitimately absent, ask first: `state.has("placed")` on the world, or `state.placed.has()` on the node's handle. A slot set to `undefined` counts as set.
+
+### `AM2508` {#am2508}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A node declares a state slot named `has`. `state.has(name)` asks whether a slot was set, so the name is reserved. The types report it first (`state slot name "has" is reserved: state.has(...) uses it`); this error is for code that is not type-checked.
+
+**Emitted by.** `@autometa/suite-tree` (`stateNameReserved` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2508  state: "has" is reserved on "api/orders": state.has(name) uses it to ask whether a slot was set. Pick another name for the slot.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/api/orders/node.ts"
+export const orders = api.module("orders", {
+  state: { has: slot<boolean>() },   // AM2508
+});
+```
+
+**Fix.** Rename the slot (`hasReceipt`, `receiptIssued`).
+
+### `AM2509` {#am2509}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A node declares again a state slot it inherits, as another kind of slot: a `slot()` where an ancestor has a `response(...)`, a `response(...)` where an ancestor has a `slot()`, or a `response(...)` with another phrase. A descendant may declare an inherited slot again only as the same slot, and then both names share one value. The types compare the slot's value type (`state slot targetEnvironment is inherited with another type`); the types are gone at run time, so this error covers the kind and the phrase, which are what a node holds.
+
+**Emitted by.** `@autometa/suite-tree` (`stateConflict` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2509  state: "placed" on "api/orders" is inherited from "api" as response("Place Order"), and redeclared as response("Order a Drink"). A slot may be redeclared only as the same kind of slot (and, for a response, with the same phrase). Use the inherited slot, or pick another name.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/api/node.ts"
+export const api = root.group("api", { state: { placed: response<PlacedOrder>("Place Order") } });
+```
+
+```ts title="src/groups/api/orders/node.ts"
+export const orders = api.module("orders", {
+  state: { placed: response<PlacedOrder>("Order a Drink") },   // AM2509
+});
+```
+
+**Fix.** Leave the slot to the group and use it from the module, or give the module's slot another name. A sibling group or module may use the name for a slot of its own.
+
+### `AM2510` {#am2510}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
+
+**Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2510  cafe.state.order.get() was called outside a running step or hook. Call it from a step or a hook of "cafe" or a node below it.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/cafe/support.ts"
+import { state } from "#groups/cafe";
+
+export const lastOrder = state.order.get();   // evaluated when the file loads: no scenario is running
+```
+
+**Fix.** Read state inside a step or a `Before`/`After` hook, or in a helper that one of them calls. For set-up per feature file, keep the value in a module, not in state.
 
 ## AM31xx: events and listeners
 

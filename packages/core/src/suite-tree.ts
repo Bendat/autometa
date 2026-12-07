@@ -4,7 +4,7 @@ import {
   isTreeParameterTypeDefinition,
 } from "@autometa/suite-tree";
 
-export { defineMatcher, defineSuite, SuiteTreeError } from "@autometa/suite-tree";
+export { defineMatcher, defineSuite, response, slot, SuiteTreeError } from "@autometa/suite-tree";
 export type { AnyNode, GroupNode, ModuleNode, NodeDecl, RootNode, StepWorld, WorldOf } from "@autometa/suite-tree";
 /** Every type of the suite tree, under one name: `SuiteTree.ParameterType`, `SuiteTree.NodeKind`, ... */
 export type * as SuiteTree from "@autometa/suite-tree";

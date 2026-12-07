@@ -81,7 +81,7 @@ describe("steps", () => {
       names = Object.keys(this);
     });
     await build(root).steps[0]?.handler({});
-    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "is", "log", "scenario", "signal", "skip", "step", "table"]);
+    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "is", "log", "scenario", "signal", "skip", "state", "step", "table"]);
   });
 });
 

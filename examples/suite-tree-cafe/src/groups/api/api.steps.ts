@@ -6,6 +6,11 @@ Before(() => {
   journal.record("api:before");
 });
 
+// A default for the group's state slot: every scenario below the group starts with a customer, and a step may change it.
+Before(({ state }) => {
+  state.customer = "a walk-in customer";
+});
+
 Given("the api group steps are loaded", () => {
   journal.record("api:seen");
 });

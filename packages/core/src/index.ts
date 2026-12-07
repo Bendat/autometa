@@ -164,6 +164,8 @@ export {
   defineParameterType,
   defineSuite,
   defineMatcher,
+  response,
+  slot,
   SuiteTreeError,
 } from "./suite-tree";
 export type {

@@ -1,0 +1,60 @@
+import { till } from "../../../till";
+import { When, Then, Given } from "#groups/api/orders";
+import { receiptLine } from "./receipt";
+
+Given("the customer is {word}", (name: string, { state }) => {
+  state.customer = name;
+});
+
+When("the customer orders {int} {drink}", (quantity: number, drink: string, { state }) => {
+  state.placed = till.place(drink, quantity);
+});
+
+When("the customer adds a tip of {int}", (tip: number, { state }) => {
+  state.tip = tip;
+});
+
+// A step that expects to fail: it keeps what it caught in a slot, and a later step looks at it.
+When("the customer asks for the order before ordering", ({ state }) => {
+  try {
+    void state.placed;
+  } catch (error) {
+    state.failure = error as never;
+  }
+});
+
+Then("the order was accepted", ({ state, ensure }) => {
+  ensure(state.placed.status).toBe(201);
+});
+
+Then("the order was refused because {string}", (reason: string, { state, ensure }) => {
+  ensure(state.placed.status).toBe(422);
+  ensure(state.placed.body.error).toBe(reason);
+});
+
+Then("the order total is {int}", (total: number, { state, ensure }) => {
+  ensure(state.placed.body.total).toBe(total);
+});
+
+Then("the bill is {int}", (bill: number, { state, ensure }) => {
+  const tip = state.has("tip") ? state.tip : 0; // an optional value: ask before reading
+  ensure((state.placed.body.total ?? 0) + tip).toBe(bill);
+});
+
+Then("the customer is still {string}", (name: string, { state, ensure }) => {
+  ensure(state.customer).toBe(name);
+});
+
+Then("nothing has been ordered yet", ({ state, ensure }) => {
+  ensure(state.has("placed")).toBe(false);
+  ensure(state.has("tip")).toBe(false);
+});
+
+Then("the receipt reads {string}", (line: string, { ensure }) => {
+  ensure(receiptLine()).toBe(line);
+});
+
+Then("the failure names the {string} slot", (phrase: string, { state, ensure }) => {
+  ensure(state.failure.code).toBe("AM2507");
+  ensure(state.failure.message.includes(`"placed" ("${phrase}")`)).toBe(true);
+});

@@ -4,7 +4,7 @@ The suite tree: the nodes of a project (the root, its groups and their modules),
 functions that register steps and hooks on them.
 
 This package is internal. Use it through `@autometa/core`, which re-exports what a project needs
-(`defineSuite`, `defineParameterType`, `defineMatcher`). Its API can change in any release until the suite tree
+(`defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`). Its API can change in any release until the suite tree
 is announced.
 
 ```ts
@@ -38,18 +38,19 @@ export const { Given, When, Then } = cafe;
 
 ## What runs today
 
-Slice 1 of the plan: nodes, steps and hooks on them, parameter types, table and doc-string types, matchers and
-facets, and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
+Slices 1 and 2 of the plan: nodes, steps and hooks on them, parameter types, table and doc-string types, matchers and
+facets, **state** (`slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)` and the handles
+`node.state.x.get()` and `.set(value)`), and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
 Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
 `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); the hooks are `Before`,
 `After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature`.
 
-The other slots of a declaration (`env`, `requires`, `state`, `fixtures`, `use`) have their final types already, so a
+The other slots of a declaration (`env`, `requires`, `fixtures`, `use`) have their final types already, so a
 declaration compiles, and each stops with `AM2501` until its slice arrives. `BeforeRun`, `AfterRun`, `BeforeAll` and
 `AfterAll` stop a feature with `AM2505` until the scoped world exists.
 
 A project written as a tree is a worked example in `examples/suite-tree-cafe`. The user guide is "Write a project as a
-suite tree" and the reference "Suite tree: reference (first slice)", both in the documentation website.
+suite tree" and the reference "Suite tree: reference", both in the documentation website.
 
 Projects import these functions from `@autometa/core` on every runner, Playwright included; `@autometa/core`
 re-exports this package.
