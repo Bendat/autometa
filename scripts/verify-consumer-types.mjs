@@ -73,6 +73,7 @@ const NAMED_EXPORTS = {
   "@autometa/project/rc": "createFeatureScopePlan",
   "@autometa/project/tree": "collectTreeDefinitions",
   "@autometa/project/testing": "materializeProject",
+  "@autometa/env": "defineEnv",
   "@autometa/errors": "AutomationError",
   "@autometa/suite-tree": "defineSuite",
   "@autometa/cli": "createCliProgram",
