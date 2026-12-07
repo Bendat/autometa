@@ -117,7 +117,12 @@ describe("featureEntry", () => {
     expect(refill?.source?.file).toBe(toPosix(join(dir, "groups", "orders", "orders.steps.ts")));
     expect(refill?.source?.line).toBe(4);
     const hooks = [...entry.plan.hooksById.values()].filter((hook) => hook.source?.file === toPosix(join(dir, "suite.ts")));
-    expect(hooks.map((hook) => hook.type).sort()).toEqual(["afterFeature", "afterScenario", "beforeFeature", "beforeScenario"]);
+    // The process hooks (BeforeRun, BeforeAll, AfterAll, AfterRun) register as feature hooks, so each of those joins the
+    // BeforeFeature and AfterFeature of the file.
+    expect(hooks.map((hook) => hook.type).sort()).toEqual([
+      "afterFeature", "afterFeature", "afterFeature", "afterScenario",
+      "beforeFeature", "beforeFeature", "beforeFeature", "beforeScenario",
+    ]);
     for (const step of entry.visibleSteps) {
       expect(step.source?.file?.startsWith(toPosix(dir))).toBe(true);
     }
