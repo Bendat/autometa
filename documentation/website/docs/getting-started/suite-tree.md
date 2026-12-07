@@ -688,6 +688,14 @@ Given("the cafe seats {int}", (seats: number, { env, ensure }) => {
 
 Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). A default is checked when the schema is declared, against the builder and the `.narrow(guard)`: a default the key would refuse is [AM2521](../reference/error-codes.md#am2521), naming the node and the key, not a failure on the first run. A value is deeply frozen, and a default that is an object is copied for each node, so one scenario cannot change what another reads. The types say so: a list is a `readonly` array and a `e.json(...)` value has `readonly` fields all the way down, so `env.TAGS.push("x")` is a compile error rather than a `TypeError` at run time. Copy first (`[...env.TAGS, "x"]`) to change one. The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
 
+The item of a list takes `.narrow(guard)` too, and each item is checked against it: a value with one item that fails is not accepted, and the problem names the item by its index.
+
+```ts title="src/suite.ts"
+const mode = e.string().narrow((value): value is "safe" | "fast" => value === "safe" || value === "fast");
+env: defineEnv({ MODES: e.list(mode) }),   // MODES=safe,fast gives readonly ("safe" | "fast")[]
+// MODES=safe,unsafe: MODES: expected every item to satisfy its narrowing check, but the item at index 1 does not, got "safe,unsafe" (from .env)
+```
+
 An empty value counts as not set (decision D-87): `CAFE_URL=` in a file, or a value of only spaces, asks for the default, or reports the key as missing.
 
 ### Where the values come from

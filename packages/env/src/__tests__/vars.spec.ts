@@ -73,6 +73,32 @@ describe("the builders of e", () => {
     expect(invalid[0]?.message).toContain("narrowing check");
   });
 
+  it("lists check each item against the narrowing guards of its item, and name the index of the one that fails", () => {
+    const safe = e.string().narrow((value): value is "safe" => value === "safe");
+    const ok = resolve({ MODES: e.list(safe) }, { MODES: "safe, safe" });
+    expect(ok.invalid).toEqual([]);
+    expect(ok.values).toEqual({ MODES: ["safe", "safe"] });
+    const { values, invalid } = resolve({ MODES: e.list(safe) }, { MODES: "safe,unsafe" });
+    expect(values).toEqual({});
+    expect(invalid.map((problem) => problem.message)).toEqual([
+      'MODES: expected every item to satisfy its narrowing check, but the item at index 1 does not, got "safe,unsafe" (from process)',
+    ]);
+    expect(resolve({ MODES: e.list(safe) }, { MODES: "unsafe" }).invalid[0]?.key).toBe("MODES");
+  });
+
+  it("lists apply every guard of the item, with the separator the list chose, and say nothing of the value of a secret", () => {
+    const small = e.int().narrow((n): n is number => n > 0).narrow((n): n is number => n < 10);
+    expect(resolve({ SIZES: e.list(small, { sep: ";" }) }, { SIZES: "1;9" }).values).toEqual({ SIZES: [1, 9] });
+    expect(resolve({ SIZES: e.list(small, { sep: ";" }) }, { SIZES: "1;10" }).invalid[0]?.message).toContain("the item at index 1 does not");
+    const secret = resolve({ KEYS: e.list(e.string().narrow((v): v is "abcdefgh" => v === "abcdefgh")).secret() }, { KEYS: "abcdefgh,private-key-9" });
+    expect(secret.invalid[0]?.message).toBe("KEYS: expected every item to satisfy its narrowing check, but the item at index 1 does not, got a value of 22 characters (from process)");
+  });
+
+  it("lists refuse a default that is text with an item that fails its guard, where it is written", () => {
+    const safe = e.string().narrow((value): value is "safe" => value === "safe");
+    expect(() => defineEnv({ MODES: e.list(safe).default("safe,unsafe" as never) })).toThrow(/item at index 1 does not/);
+  });
+
   it("required() drops a default and optional()+secret flags show in the shape", () => {
     const schema = defineEnv({ A: e.string().default("a"), B: e.string().secret().optional() });
     const child = schema.extend((parent) => ({ A: parent.A.required() }));
