@@ -113,7 +113,7 @@ describe("defineStepPack", () => {
     expect(failure(() => defineStepPack("x", {}, ({ Given }) => Given("a step", 1 as never, () => undefined))).message).toContain("options");
     let late: ((text: string, handler: () => void) => void) | undefined;
     defineStepPack("y", {}, ({ When }) => {
-      late = When;
+      late = When as never;
     });
     expect(failure(() => late?.("a late step", () => undefined)).message).toContain("after its register function returned");
   });
@@ -211,13 +211,13 @@ describe("use", () => {
   it("refuses a pack that needs a parameter type the node lacks (AM2528), and takes one the node or its ancestors have", () => {
     const pack = defineStepPack("status", { requires: { parameterTypes: [statusCode] } }, ({ Then }) => Then("the status is {statusCode}", () => undefined));
     const bare = defineSuite({});
-    const error = failure(() => bare.group("shop", { use: [pack] }));
+    const error = failure(() => bare.group("shop", { use: [pack] as never }));
     expect(error.code).toBe("AM2528");
     expect(error.message).toContain('the step pack "status" needs the parameter type {statusCode}');
     expect(() => defineSuite({ parameterTypes: [statusCode], use: [pack] })).not.toThrow();
     expect(() => defineSuite({ parameterTypes: [statusCode] }).group("shop", { use: [pack] })).not.toThrow();
     const several = defineStepPack("several", { requires: { parameterTypes: [statusCode, defineParameterType({ name: "size", regexp: /S|M/, transformer: (s) => s })] } }, () => undefined);
-    expect(failure(() => defineSuite({ use: [several] })).message).toContain("{statusCode}, {size}");
+    expect(failure(() => defineSuite({ use: [several] as never })).message).toContain("{statusCode}, {size}");
   });
 
   it("refuses an anchored pack attached outside its anchor's descendants (AM2528)", () => {
@@ -237,7 +237,7 @@ describe("a pack's steps in a run", () => {
     const seen: string[] = [];
     const pack = defineStepPack("greeting", {}, ({ When }) => {
       When("a hello", (world) => {
-        seen.push(Object.getOwnPropertyNames(world.state).join(","));
+        seen.push(Object.getOwnPropertyNames((world as unknown as { state: object }).state).join(","));
       });
     });
     const root = defineSuite({});
