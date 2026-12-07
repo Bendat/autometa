@@ -493,6 +493,9 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   // Cleanups run when the scenario ends, after the author's own After hooks (the lowest order runs last).
   environment.afterScenario(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
+  // The feature's world lives from BeforeFeature to AfterFeature: what it collected runs after the feature's last
+  // scenario and the author's AfterFeature hooks, the same way.
+  environment.afterFeature(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
 
   const steps = request.steps.map((registration: StepRegistration) => {
     const own = chain.find((node) => node.path === registration.node);

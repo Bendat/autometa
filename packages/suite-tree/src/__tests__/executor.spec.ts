@@ -211,6 +211,52 @@ describe("the rest of the world", () => {
     await expect(cleanupHook.handler({ world: {} })).resolves.toBeUndefined();
   });
 
+  it("`cleanup` in a feature hook runs after the feature's AfterFeature hooks, last in, first out, and reports what failed", async () => {
+    const root = defineSuite({});
+    const order: string[] = [];
+    root.BeforeFeature(({ cleanup }: any) => {
+      cleanup.add("first", () => order.push("first"));
+      cleanup.add("second", () => order.push("second"));
+    });
+    root.AfterFeature(({ cleanup }: any) => {
+      order.push("after feature");
+      cleanup.add("late", () => order.push("late"));
+    });
+    const built = build(root);
+    const plan = (built.environment.getPlan as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (c: unknown) => unknown }> })();
+    const hooks = Array.from(plan.hooksById.values());
+    const cleanupHook = hooks.find((hook) => hook.type === "afterFeature" && hook.options.order === Number.MIN_SAFE_INTEGER);
+    expect(cleanupHook).toBeDefined();
+    const world = {};
+    await built.hooks[0]?.handler({ world });
+    await built.hooks[1]?.handler({ world });
+    expect(order).toEqual(["after feature"]);
+    await cleanupHook?.handler({ world });
+    expect(order).toEqual(["after feature", "late", "second", "first"]);
+    // The scenarios' own cleanup is not run by it, and a feature with nothing to clean up has nothing to report.
+    await expect(cleanupHook?.handler({ world: {} })).resolves.toBeUndefined();
+
+    resetRegistry();
+    const again = defineSuite({});
+    again.BeforeFeature(({ cleanup }: any) => {
+      cleanup.add("bad", () => {
+        throw new Error("jammed");
+      });
+      cleanup.add("worse", () => {
+        throw new Error("stuck");
+      });
+    });
+    const second = build(again);
+    const secondHook = Array.from(
+      (second.environment.getPlan as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (c: unknown) => unknown }> })().hooksById.values()
+    ).find((hook) => hook.type === "afterFeature" && hook.options.order === Number.MIN_SAFE_INTEGER) as { handler: (c: unknown) => unknown };
+    const other = {};
+    await second.hooks[0]?.handler({ world: other });
+    const error = await failure(() => secondHook.handler({ world: other }));
+    expect(error.message).toContain('cleanup "worse" failed: stuck');
+    expect(error.message).toContain('cleanup "bad" failed: jammed');
+  });
+
   it("`cleanup.add` needs a function", async () => {
     const root = defineSuite({});
     root.Given("a mess", ({ cleanup }: any) => cleanup.add("nothing", "not a function"));
