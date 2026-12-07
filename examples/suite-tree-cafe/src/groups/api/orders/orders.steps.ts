@@ -58,3 +58,7 @@ Then("the failure names the {string} slot", (phrase: string, { state, ensure }) 
   ensure(state.failure.code).toBe("AM2507");
   ensure(state.failure.message.includes(`"placed" ("${phrase}")`)).toBe(true);
 });
+
+Then("the orders service is called at {string}", (url: string, { http, ensure }) => {
+  ensure(http.get("/total").body.url).toBe(url);
+});

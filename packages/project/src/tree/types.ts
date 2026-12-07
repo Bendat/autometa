@@ -29,7 +29,17 @@ export interface TreeNodeMeta {
     readonly matchers: Readonly<Record<string, unknown>>;
     readonly facets: Readonly<Record<string, unknown>>;
     readonly assertionMode: "hard" | "soft";
+    /** The fixtures the node declares: all the plan reads of them. Absent in an older suite-tree. */
+    readonly fixtures?: readonly TreeFixture[] | undefined;
   };
+}
+
+/** A fixture a node declares, as far as the plan reads it. */
+export interface TreeFixture {
+  readonly name: string;
+  readonly layer: number;
+  /** Names its own layer overrides that its factory's text mentions (D-85). */
+  readonly readsShadowed: readonly string[];
 }
 
 export interface TreeStepRegistration {

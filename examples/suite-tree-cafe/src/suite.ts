@@ -1,4 +1,6 @@
 import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
+import { openDatabase } from "./db";
+import { makeHttp } from "./http";
 import { journal } from "./journal";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
@@ -22,6 +24,24 @@ const toBeOnTheMenu = defineMatcher({
 export const root = defineSuite({
   parameterTypes: [drink],
   assertions: { matchers: { toBeOnTheMenu } },
+  fixtures({ fixture, packageFixture }) {
+    return {
+      // A package fixture sits at the top of the world: `({ http }) => ...`, not `app.http`. One client per scenario.
+      http: packageFixture(() => makeHttp("https://cafe.example")),
+      // Opening a database is slow, so each worker opens one and every scenario of the worker shares it. It is closed
+      // when the worker ends.
+      db: fixture(
+        ({ cleanup }) => {
+          const database = openDatabase();
+          cleanup.add("close the database", () => {
+            database.closed = true;
+          });
+          return database;
+        },
+        { scope: "worker" }
+      ),
+    };
+  },
 });
 
 export const { Given, When, Then, Before } = root;

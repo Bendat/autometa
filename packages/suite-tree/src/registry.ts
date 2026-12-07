@@ -57,6 +57,10 @@ export interface FixtureRecord {
   readonly view: FixtureView;
   /** Names this node declares in the factory's own layer or a later one, which the factory is told it cannot read. */
   readonly later: ReadonlyMap<string, LaterFixture>;
+  /** Names this node overrides in the factory's own layer (other than its own name): reading one is AM2518 (D-85). */
+  readonly shadowed: ReadonlySet<string>;
+  /** The names in `shadowed` that the factory's text mentions: what the plan warns about (D-85). */
+  readonly readsShadowed: readonly string[];
 }
 
 /** A fixture its node declares that a factory cannot read yet: the layer it is in, and where it will sit on the world. */

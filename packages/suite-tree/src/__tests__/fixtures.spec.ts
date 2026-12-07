@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { layers } from "../fixtures";
-import { SuiteTreeError, createTreeEnvironment, defineSuite, fixture, override, packageFixture, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineSuite, fixture, override, packageFixture, readNode, resetRegistry } from "../index";
 import type { FixtureRecord } from "../index";
 
 beforeEach(() => resetRegistry());
@@ -219,20 +219,5 @@ describe("layers", () => {
     const root = defineSuite({ fixtures({ layers: stacked }) { return stacked(first); } });
     first["b"] = () => 2;
     expect(Object.keys(root.decl.own.fixtures)).toEqual(["a"]);
-  });
-});
-
-describe("until steps receive them", () => {
-  it("stops a feature whose nodes declare fixtures with AM2501, naming the node (the runtime follows in slice 3)", () => {
-    const root = defineSuite({ fixtures() { return { till: () => 1 }; } });
-    const shop = root.group("shop");
-    const meta = readNode(shop);
-    const rootMeta = readNode(root);
-    if (meta === undefined || rootMeta === undefined) {
-      throw new Error("not nodes");
-    }
-    const error = failure(() => createTreeEnvironment({ node: "shop", chain: [rootMeta, meta], steps: [], hooks: [] }));
-    expect(error.code).toBe("AM2501");
-    expect(error.message).toContain('"root" declares fixtures');
   });
 });

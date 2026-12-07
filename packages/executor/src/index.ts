@@ -18,6 +18,7 @@ export type { HookCollection, ResolvedHook } from "./hooks";
 export { runScenarioExecution } from "./scenario-runner";
 export type { ScenarioRunContext } from "./scenario-runner";
 export { registerFeaturePlan } from "./execute-plan";
+export { onHostEnd } from "./host-end";
 export {
 	DRY_RUN_ENV_VAR,
 	DryRunStepResolutionError,

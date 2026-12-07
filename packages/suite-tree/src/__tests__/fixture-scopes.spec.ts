@@ -145,12 +145,41 @@ describe("what a factory reads: the fixtures visible where it is declared", () =
     expect(stepWorld(root, storesOf()).top["http"]).toEqual({ base: "/" });
   });
 
-  it("reads the inherited fixture from a sibling in the same layer: the layer's rule, not the override", () => {
+  it("refuses a sibling that reads a name its own layer overrides, and names both and the fix (AM2518, D-85)", () => {
     const root = suite(({ packageFixture }) => { return { http: packageFixture(() => "root http") }; });
     const shop = child(root, "shop", ({ override }) => {
         return { http: override(() => "shop http"), orders: ({ http }: { http: string }) => http };
       });
-    expect(stepWorld(shop, storesOf()).app["orders"]).toBe("root http");
+    const error = failure(() => stepWorld(shop, storesOf()).app["orders"]);
+    expect(error.code).toBe("AM2518");
+    expect(error.message).toContain('the fixture "orders" reads the inherited fixture "http"');
+    expect(error.message).toContain('overrides "http" beside it');
+    expect(error.message).toContain("Move the fixture \"orders\" to a later layer");
+    // Cached like any failure: every later read says the same.
+    expect(failure(() => stepWorld(shop, storesOf()).app["orders"]).code).toBe("AM2518");
+  });
+
+  it("lets the override read the inherited fixture under its own name, which is what an override is for", () => {
+    const root = suite(({ fixture }) => { return { http: fixture(() => "root http") }; });
+    const shop = child(root, "shop", ({ override }) => {
+        return { http: override(({ app }: { app: { http: string } }) => `${app.http} on /shop`) };
+      });
+    expect(stepWorld(shop, storesOf()).app["http"]).toBe("root http on /shop");
+  });
+
+  it("lets a later layer read the override, and a name its own layer does not override", () => {
+    const root = suite(({ layers }) => {
+        return layers({ http: () => "root http", token: () => "root token" }, { audit: ({ app }: { app: Record<string, string> }) => `${app["http"]} ${app["token"]}` });
+      });
+    const shop = child(root, "shop", ({ layers, override }) => {
+        return layers(
+          { http: override(({ app }: { app: { http: string } }) => `${app.http} on /shop`), note: ({ app }: { app: { token: string } }) => app.token },
+          { orders: ({ app }: { app: Record<string, string> }) => `orders via ${app["http"]}` }
+        );
+      });
+    const world = stepWorld(shop, storesOf());
+    expect(world.app["orders"]).toBe("orders via root http on /shop");
+    expect(world.app["note"]).toBe("root token");
   });
 
   it("keeps a parent's dependent on the parent's fixture: an override below does not change it", () => {

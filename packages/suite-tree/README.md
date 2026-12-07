@@ -38,16 +38,19 @@ export const { Given, When, Then } = cafe;
 
 ## What runs today
 
-Slices 1 and 2 of the plan: nodes, steps and hooks on them, parameter types, table and doc-string types, matchers and
+Slices 1 to 3 of the plan: nodes, steps and hooks on them, parameter types, table and doc-string types, matchers and
 facets, **state** (`slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)` and the handles
-`node.state.x.get()` and `.set(value)`), and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
+`node.state.x.get()` and `.set(value)`), **fixtures** (`fixtures({ fixture, override, packageFixture, layers })`, read
+as `app.name`, with the scopes `run`, `worker`, `feature` and `scenario`, created on first read and torn down with
+their scope), and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
 Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
 `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); the hooks are `Before`,
-`After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature`.
+`After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature`, and, per process, `BeforeRun`, `BeforeAll`,
+`AfterAll` and `AfterRun`. The worker and run scopes end through `onHostEnd` of `@autometa/executor`, which a feature
+registers when it can use them.
 
-The other slots of a declaration (`env`, `requires`, `fixtures`, `use`) have their final types already, so a
-declaration compiles, and each stops with `AM2501` until its slice arrives. `BeforeRun`, `AfterRun`, `BeforeAll` and
-`AfterAll` stop a feature with `AM2505` until the scoped world exists.
+The other slots of a declaration (`env`, `requires`, `use`) have their final types already, so a declaration compiles,
+and each stops with `AM2501` until its slice arrives.
 
 A project written as a tree is a worked example in `examples/suite-tree-cafe`. The user guide is "Write a project as a
 suite tree" and the reference "Suite tree: reference", both in the documentation website.

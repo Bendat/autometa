@@ -3,7 +3,9 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { ProjectError } from "../diagnostics";
+import { AM2519, ProjectError } from "../diagnostics";
+import * as publicApi from "../index";
+import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
 import { planProject } from "../pure";
 import {
@@ -251,6 +253,36 @@ kiosk.Given("a kiosk is idle", () => {});
     ]);
     expect(model.diagnostics[0]?.message).toContain("modules.groups");
     expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual(["the shop is open"]);
+  });
+
+  it("warns when a fixture's text reads a name its own layer overrides (AM2519), and not for a later layer or the override itself", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG.replace('modules: ["cart"]', 'modules: ["returns", "exchanges"]'),
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {
+  fixtures: ({ fixture }) => ({ http: fixture(() => "http") }),
+});
+export const returns = shop.module("returns", {
+  fixtures: ({ override }) => ({
+    http: override(({ http }) => http + "/returns"),
+    repair: ({ http }) => http,
+  }),
+});
+export const exchanges = shop.module("exchanges", {
+  fixtures: ({ layers, override }) =>
+    layers({ http: override(({ http }) => http + "/exchanges") }, { repair: ({ http }) => http }),
+});
+`,
+    });
+    const loaded = await load(dir);
+    const model = resolveLoadedProject(loaded);
+    expect([AM2519, publicApi.AM2519, pureApi.AM2519]).toEqual(["AM2519", "AM2519", "AM2519"]);
+    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2519);
+    expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([["warning", "shop/returns"]]);
+    expect(warnings[0]?.message).toContain('The fixture "repair" of "shop/returns" seems to read "http"');
+    expect(warnings[0]?.message).toContain("Move");
   });
 
   it("loads the same project again in one process without doubling its steps", async () => {

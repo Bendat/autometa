@@ -344,20 +344,6 @@ describe("hooks", () => {
     await build(root).hooks[0]?.handler({ world: {} });
     expect(seen[0]).toBe(seen[1]);
   });
-
-  it.each(["BeforeRun", "AfterRun", "BeforeAll", "AfterAll"] as const)("stop a feature that has a %s hook (AM2505)", (kind) => {
-    const root = defineSuite({});
-    root[kind](() => undefined);
-    let error: unknown;
-    try {
-      build(root);
-    } catch (caught) {
-      error = caught;
-    }
-    expect(error).toBeInstanceOf(SuiteTreeError);
-    expect((error as SuiteTreeError).code).toBe("AM2505");
-    expect((error as SuiteTreeError).message).toContain(kind);
-  });
 });
 
 describe("the registry", () => {

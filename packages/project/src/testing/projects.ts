@@ -804,7 +804,7 @@ const treeWorld: ConformanceProject = {
   name: "behaviour/tree-world",
   group: "behaviour",
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, and a step of another group converting with that group's parameter types under global scoping.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's and a run's when the host ends) with the BeforeRun, BeforeAll, AfterAll and AfterRun hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, and a step of another group converting with that group's parameter types under global scoping.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -827,8 +827,40 @@ export const root = defineSuite({
   parameterTypes: [size],
   assertions: { matchers: { toBeEven } },
   state: { counted: slot<number>() },
+  fixtures({ fixture }) {
+    return {
+      // One per scenario, built on first read and torn down with the scenario.
+      till: ({ cleanup }) => {
+        trace("fixture:till");
+        cleanup.add("close the till", () => trace("fixture-down:till"));
+        return "till";
+      },
+      // One per feature file, torn down after its AfterFeature hooks.
+      menu: fixture(({ cleanup }) => {
+        trace("fixture:menu");
+        cleanup.add("close the menu", () => trace("fixture-down:menu"));
+        return "menu";
+      }, { scope: "feature" }),
+      // One per worker and one per run: a host ends them after its last test.
+      db: fixture(({ cleanup }) => {
+        trace("fixture:db");
+        cleanup.add("close the db", () => trace("fixture-down:db"));
+        return "db";
+      }, { scope: "worker" }),
+      licence: fixture(({ cleanup }) => {
+        trace("fixture:licence");
+        cleanup.add("return the licence", () => trace("fixture-down:licence"));
+        return "licence";
+      }, { scope: "run" }),
+    };
+  },
 });
-export const { Given, When, Then, Before, After, BeforeFeature, AfterFeature, current } = root;
+export const { Given, When, Then, Before, After, BeforeFeature, AfterFeature, BeforeRun, AfterRun, BeforeAll, AfterAll, current } = root;
+
+BeforeRun(({ app }) => trace(\`before-run:\${app.licence}\`));
+BeforeAll(({ app }) => trace(\`before-all:\${app.db}\`));
+AfterAll(({ app }) => trace(\`after-all:\${app.db}\`));
+AfterRun(({ app }) => trace(\`after-run:\${app.licence}\`));
 
 Before(() => trace("before"));
 After(() => trace("after"));
@@ -858,6 +890,18 @@ Then("the world is the one the helper sees", (world) => {
 
 Then("the cup holds an odd number of shots", ({ ensure }) => {
   ensure(3).toBeEven();
+});
+
+Given("the till is ready", ({ app }) => {
+  trace(\`till:\${app.till}\`);
+});
+
+Given("the menu is ready", ({ app }) => {
+  trace(\`menu:\${app.menu}\`);
+});
+
+Then("the worker's database is the one the hooks opened", ({ app }) => {
+  trace(\`db:\${app.db}\`);
 });
 
 Given("the barista counts {int} cups", (cups: number, { state }) => {
@@ -895,6 +939,9 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       ["a slot keeps what a step stored in its scenario", ["Given the barista counts 3 cups", "Then the count is kept"]],
       ["a slot starts empty in the next scenario", ["Then no count is kept"]],
       ["a step of another group converts with that group's types", ["Given a dark refill"]],
+      ["a scenario fixture is built when first read", ["Given the till is ready"]],
+      ["a feature fixture is built once for the feature", ["Given the menu is ready"]],
+      ["a worker fixture is the one the hooks opened", ["Then the worker's database is the one the hooks opened"]],
       // Last: Playwright starts a new worker after a failure, and a feature's hooks run once per worker.
       ["a failing assertion fails the scenario", ["Given a large cup", "Then the cup holds an odd number of shots"]],
     ]),
@@ -903,12 +950,20 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
     model: { features: { "features/world.feature": { node: "root", origin: "root" } } },
     scenarios: [
       { file: "features/world.feature", title: "a failing assertion fails the scenario", status: "failed" },
+      { file: "features/world.feature", title: "a feature fixture is built once for the feature", status: "passed" },
+      { file: "features/world.feature", title: "a scenario fixture is built when first read", status: "passed" },
       { file: "features/world.feature", title: "a slot keeps what a step stored in its scenario", status: "passed" },
       { file: "features/world.feature", title: "a slot starts empty in the next scenario", status: "passed" },
       { file: "features/world.feature", title: "a step of another group converts with that group's types", status: "passed" },
       { file: "features/world.feature", title: "a step reads its world", status: "passed" },
+      { file: "features/world.feature", title: "a worker fixture is the one the hooks opened", status: "passed" },
     ],
     trace: [
+      // The run's and the worker's set-up come first, with the fixtures they read.
+      "fixture:licence",
+      "before-run:licence",
+      "fixture:db",
+      "before-all:db",
       "before-feature",
       "before",
       "size:SMALL",
@@ -926,6 +981,20 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       "before",
       "roast:DARK",
       "after",
+      // A scenario's fixture is built on first read and torn down after the After hooks.
+      "before",
+      "fixture:till",
+      "till:till",
+      "after",
+      "fixture-down:till",
+      // A feature's fixture is built once, and torn down after the feature's own cleanups.
+      "before",
+      "fixture:menu",
+      "menu:menu",
+      "after",
+      "before",
+      "db:db",
+      "after",
       "before",
       "size:LARGE",
       "after",
@@ -933,6 +1002,12 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       "after-feature",
       "feature-cleanup:till",
       "feature-cleanup:shop",
+      "fixture-down:menu",
+      // The host ends the worker, then the run, after its last test.
+      "after-all:db",
+      "fixture-down:db",
+      "after-run:licence",
+      "fixture-down:licence",
     ],
     ordered: true,
   },

@@ -6,7 +6,6 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2501`: the declaration uses a slot or a function that a later slice of the suite tree implements.
  * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind).
  * - `AM2503`, `AM2504`: the project collector's (`@autometa/project`): a tree mixed with the builder, a node the config lacks.
- * - `AM2505`: a hook of a kind that runs once per run or per worker is registered, and nothing runs those yet.
  * - `AM2507`: a state slot is read in a scenario before anything set it.
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
  * - `AM2509`: a node redeclares an inherited state slot as another kind of slot, or with another phrase.
@@ -18,10 +17,12 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2515`: a fixture's factory threw, returned something that rejected, or never finished before its scope ended.
  * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
+ * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
+ * - `AM2520`: a step or hook ended (its timeout) while the fixtures it names were being prepared, so its handler was not run.
  */
 export type SuiteTreeErrorCode =
-  | "AM2501" | "AM2502" | "AM2505" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
-  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517";
+  | "AM2501" | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
+  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -58,14 +59,6 @@ export function invalid(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2502", message);
 }
 
-/** A `BeforeRun`, `AfterRun`, `BeforeAll` or `AfterAll` hook is registered: they need the fixture scopes of slice 3. */
-export function hookScopeNotYet(hook: string, node: string): SuiteTreeError {
-  return new SuiteTreeError(
-    "AM2505",
-    `${hook} on "${node}" runs once per ${hook.endsWith("Run") ? "run" : "worker"}, which needs the scoped world that arrives in slice 3 of the suite tree. ` +
-      "Remove it for now, or use BeforeFeature/AfterFeature for set-up per feature file."
-  );
-}
 
 /** A state slot is read in a scenario before anything set it (D-24). `hint` names the steps that assign it, when they could be found. */
 export function stateUnset(slot: string, node: string, phrase: string | undefined, hint: string): SuiteTreeError {
@@ -125,6 +118,28 @@ export function scopeViolation(reader: string, readerScope: string, fixture: str
   );
 }
 
+/** A factory reads a name its own layer overrides: it would get the inherited value, and the override sits beside it (D-85). */
+export function readsShadowedFixture(reader: string, fixture: string, node: string, layer: number): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2518",
+    `${reader} reads the inherited fixture "${fixture}", but its own layer (layer ${layer + 1} of "${node}") overrides "${fixture}" ` +
+      `beside it, so it would not see the override. Move ${reader} to a later layer: layers({ ${fixture}: override(...) }, { ... }).`
+  );
+}
+
+/**
+ * A step or hook ended while its fixtures were being prepared (its timeout came first), so its handler did not run. It
+ * is a failure, not a quiet success: a process hook's outcome is kept for every later feature, which must not go on
+ * as if the set-up had been done.
+ */
+export function endedBeforeReady(reader: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2520",
+    `${reader} ended before the fixtures it names were ready, so its handler was not run. ` +
+      "A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory."
+  );
+}
+
 /** A fixture is read from a layer that cannot see it. */
 export function fixtureNotVisible(reader: string, fixture: string, why: string): SuiteTreeError {
   return new SuiteTreeError("AM2514", `${reader} read the fixture "${fixture}", ${why}`);
@@ -174,10 +189,3 @@ export function fixtureNotReady(reader: string, name: string): SuiteTreeError {
   );
 }
 
-/** The fixtures a node declares are read and checked, and a step does not receive them yet (the runtime follows in the next change of slice 3). */
-export function fixturesNotRunYet(node: string): SuiteTreeError {
-  return new SuiteTreeError(
-    "AM2501",
-    `"${node}" declares fixtures, which are declared in the types and checked, but not yet given to steps and hooks: that arrives in the next change of slice 3 of the suite tree. Remove them for now.`
-  );
-}

@@ -129,7 +129,6 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | emitted |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
-| [`AM2505`](#am2505) | error | `@autometa/suite-tree` | emitted |
 | [`AM2506`](#am2506) | error | `@autometa/project` | emitted |
 | [`AM2507`](#am2507) | error | `@autometa/suite-tree` | emitted |
 | [`AM2508`](#am2508) | error | `@autometa/suite-tree` | emitted |
@@ -142,6 +141,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2515`](#am2515) | error | `@autometa/suite-tree` | emitted |
 | [`AM2516`](#am2516) | error | `@autometa/suite-tree` | emitted |
 | [`AM2517`](#am2517) | error | `@autometa/suite-tree` | emitted |
+| [`AM2518`](#am2518) | error | `@autometa/suite-tree` | emitted |
+| [`AM2519`](#am2519) | warning | `@autometa/project` | emitted |
+| [`AM2520`](#am2520) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1519,7 +1521,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
 
-**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5. A node that declares `fixtures` is read and checked, and a feature that runs under it stops with this error until the fixtures reach steps and hooks (the second change of slice 3).
+**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
 
 **Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
 
@@ -1633,31 +1635,6 @@ modules: {
 
 or remove it from the tree.
 
-### `AM2505` {#am2505}
-
-**Status:** emitted. **Severity:** error. **Exit code:** `1` when a feature stops with it (it is thrown when the feature's environment is built, before any scenario runs).
-
-**Meaning.** A node registers a hook that runs once per run (`BeforeRun`, `AfterRun`) or once per worker (`BeforeAll`, `AfterAll`). These hooks need the scoped world that holds fixtures, which a later slice of the suite tree builds, so nothing runs them yet. Accepting the hook and never calling it would hide a missing set-up or tear-down, so the feature stops instead.
-
-**Emitted by.** `@autometa/suite-tree` (`hookScopeNotYet`, `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment`), as a `SuiteTreeError` with `code`.
-
-**Message.**
-
-```text
-AM2505  BeforeAll on "root" runs once per worker, which needs the scoped world that arrives in slice 3 of the suite tree. Remove it for now, or use BeforeFeature/AfterFeature for set-up per feature file.
-```
-
-**Triggered by.**
-
-```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
-
-export const root = defineSuite({});
-root.BeforeAll(() => {});   // AM2505 when the first feature runs
-```
-
-**Fix.** `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature` work today. Use `BeforeFeature` and `AfterFeature` for set-up and tear-down per feature file, or keep the hook out of the tree until the fixtures slice is released.
-
 ### `AM2506` {#am2506}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the feature cannot be loaded for a run).
@@ -1755,7 +1732,7 @@ export const orders = api.module("orders", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
+**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1921,7 +1898,7 @@ fixtures: () => ({
 **Message.**
 
 ```text
-AM2516  a step of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
+AM2516  a step or hook of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
 AM2516  cleanup.add("close socket", fn) was called after its scenario scope ended, so it can never run. Register cleanups while the fixture or step runs, not from a callback that outlives its scope.
 ```
 
@@ -1946,7 +1923,7 @@ When("the till reports in", ({ app }) => {
 **Message.**
 
 ```text
-AM2517  a step of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step or hook waits for the fixtures its own text names, so read it by name in the handler (app.db), or make the factory synchronous and do the asynchronous work where you use the value.
+AM2517  a step or hook of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step or hook waits for the fixtures its own text names, so read it by name in the handler (app.db), or make the factory synchronous and do the asynchronous work where you use the value.
 ```
 
 **Triggered by.**
@@ -1958,6 +1935,86 @@ When("an order is saved", () => {
 ```
 
 **Fix.** Name the fixture in the step or hook that needs it (`({ app }) => app.db.query(...)`), pass the value to the helper as an argument, or make the factory synchronous and return a client that connects when it is first used.
+
+### `AM2518` {#am2518}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture reads a name that the layer it is declared in overrides. A fixture reads what is visible where it is declared: what the node inherits, and the layers above its own. An `override(...)` replaces an inherited fixture for the layers below it, so a fixture in the same layer still sees the inherited value. That is almost never what its author means, so the read stops instead of returning the inherited value. The override's own factory reading the inherited fixture under its own name is what an override is for, and is not an error.
+
+**Emitted by.** `@autometa/suite-tree` (`readsShadowedFixture` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the first read of the fixture. A warning that says the same is given when the project is planned (see the reference).
+
+**Message.**
+
+```text
+AM2518  the fixture "contractRepair" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+```
+
+**Triggered by.**
+
+```ts title="src/groups/shop/node.ts"
+fixtures({ override }) {
+  return {
+    http: override(({ http }) => http.with({ baseUrl: "/shop" })),
+    contractRepair: ({ http }) => new ContractRepair(http),   // AM2518: "http" is overridden in this layer
+  };
+}
+```
+
+**Fix.** Put the fixture in a later layer, where it reads the override:
+
+```ts title="src/groups/shop/node.ts"
+fixtures({ layers, override }) {
+  return layers(
+    { http: override(({ http }) => http.with({ baseUrl: "/shop" })) },
+    { contractRepair: ({ http }) => new ContractRepair(http) },
+  );
+}
+```
+
+### `AM2519` {#am2519}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** When the project is planned, a fixture's factory text mentions a name that the layer it is declared in overrides. It is the early form of [AM2518](#am2518), which stops the first read of the fixture at run time. The plan reads the text of the factory, so it can warn about a variable, or a word inside a string, that merely has the fixture's name (`const note = "the http client"`); the run-time error is exact. A read the text does not show (through a helper) is not warned about, and is found when it runs.
+
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a `ProjectDiagnostic`.
+
+**Message.**
+
+```text
+The fixture "contractRepair" of "shop/returns" seems to read "http", but its own layer (layer 1) overrides "http", so it would read the inherited one and fail with AM2518. Move "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+```
+
+**Triggered by.** A node whose `fixtures` returns one object with `http: override(...)` and a fixture that reads `http`; see [AM2518](#am2518).
+
+**Fix.** Move the fixture to a later layer, as [AM2518](#am2518) shows. A false alarm (a variable that is not the fixture) can be avoided by renaming the variable.
+
+### `AM2520` {#am2520}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A step or hook ended while the fixtures its text names were still being prepared: its timeout came first. Its handler is not started afterwards, because it would run after the report, against a scenario that has moved on, and the call fails with this code instead of returning as if it had run. It matters most for `BeforeAll` and `BeforeRun`, which run once per process: the outcome is kept, so every later feature fails with the same error instead of going on without the set-up. An `AfterAll` or `AfterRun` that ended this way is reported as a failure of the end of the run.
+
+**Emitted by.** `@autometa/suite-tree` (`endedBeforeReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`. For an ordinary step or hook the timeout error is what the report shows; this one is the abandoned handler's own outcome.
+
+**Message.**
+
+```text
+AM2520  the worker-scoped hook of "root" ended before the fixtures it names were ready, so its handler was not run. A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory.
+```
+
+**Triggered by.**
+
+```ts title="src/suite.ts"
+fixtures: ({ fixture }) => ({
+  db: fixture(async () => connect(), { scope: "worker" }),   // takes 40 s to connect
+}),
+// ...
+BeforeAll(({ app }) => app.db.seed());   // with a 10 s hook timeout, the hook ends before db is ready: AM2520 for every feature
+```
+
+**Fix.** Make the factory faster, or raise the timeout the host gives hooks so that it covers the fixtures a hook names (the hook timeout of your test runner or of the project's timeouts), or move the slow set-up out of the fixtures that the hook names.
 
 ## AM31xx: events and listeners
 

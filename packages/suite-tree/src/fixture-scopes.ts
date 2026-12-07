@@ -12,10 +12,12 @@ import {
   fixtureNotReady,
   fixtureNotVisible,
   invalid,
+  readsShadowedFixture,
   scopeEnded,
   scopeViolation,
 } from "./errors";
 import { wideEnough } from "./fixtures";
+import { wordsIn } from "./words";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
 import type { Scope } from "./types";
 
@@ -336,7 +338,7 @@ const failed = (record: FixtureRecord, cause: unknown): unknown =>
 
 /** Calls the factory with its world. A throw is the fixture's failure, kept so every later read says the same thing. */
 function produce(context: FixtureContext, record: FixtureRecord, store: ScopeStore): unknown {
-  const surface = fixtureSurface(context, record.view, { label: describeRecord(record), scope: record.scope }, record.later);
+  const surface = fixtureSurface(context, record.view, { label: describeRecord(record), scope: record.scope }, record.later, record);
   const group: Group = { teardowns: [], closed: false };
   const cleanup = {
     add: (label: string, fn: () => unknown): void => {
@@ -396,37 +398,7 @@ export function readFixture(context: FixtureContext, record: FixtureRecord, read
   }
 }
 
-/** Identifier-like words in a function's text, found once. A fixture is read by name, so the words are what to look for. */
-const wordsCache = new WeakMap<object, ReadonlySet<string>>();
-// Any character above ASCII counts as part of a word, so a fixture named `café` is found whole.
-const isWordCharacter = (character: string): boolean =>
-  (character >= "a" && character <= "z") ||
-  (character >= "A" && character <= "Z") ||
-  (character >= "0" && character <= "9") ||
-  character === "_" ||
-  character === "$" ||
-  character > "\u007f";
-
-export function wordsIn(fn: (...args: never[]) => unknown): ReadonlySet<string> {
-  const known = wordsCache.get(fn);
-  if (known) {
-    return known;
-  }
-  const text = Function.prototype.toString.call(fn);
-  const words = new Set<string>();
-  let start = -1;
-  for (let at = 0; at <= text.length; at += 1) {
-    const inside = at < text.length && isWordCharacter(text.charAt(at));
-    if (inside && start === -1) {
-      start = at;
-    } else if (!inside && start !== -1) {
-      words.add(text.slice(start, at));
-      start = -1;
-    }
-  }
-  wordsCache.set(fn, words);
-  return words;
-}
+export { wordsIn };
 
 /**
  * The fixtures of `view` that `source` names, at a scope its reader may read: what to wait for before the code runs.
@@ -511,7 +483,8 @@ export function fixtureSurface(
   context: FixtureContext,
   view: FixtureView,
   reader: Reader,
-  later: ReadonlyMap<string, LaterFixture> = new Map()
+  later: ReadonlyMap<string, LaterFixture> = new Map(),
+  owner?: FixtureRecord
 ): FixtureSurface {
   const app = {};
   const top = {};
@@ -519,11 +492,18 @@ export function fixtureSurface(
     // Not enumerable: spreading or printing a world must not build every fixture it can reach.
     Object.defineProperty(target, name, { enumerable: false, configurable: false, get });
   };
+  // D-85: the inherited value of a name the factory's own layer overrides is not what its author means to read.
+  const read = (name: string, record: FixtureRecord): unknown => {
+    if (owner?.shadowed.has(name)) {
+      throw readsShadowedFixture(reader.label, name, owner.node, owner.layer);
+    }
+    return readFixture(context, record, reader);
+  };
   for (const [name, record] of view.app) {
-    define(app, name, () => readFixture(context, record, reader));
+    define(app, name, () => read(name, record));
   }
   for (const [name, record] of view.top) {
-    define(top, name, () => readFixture(context, record, reader));
+    define(top, name, () => read(name, record));
   }
   for (const [name, { layer, space }] of later) {
     const why = `which this node declares in layer ${layer + 1}: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.`;
