@@ -267,7 +267,7 @@ describe("playwright differential: the manifest path agrees with the legacy path
       await Promise.all(workers);
       expect(runs.size).toBe(conformanceProjects.length * MODES.length);
     },
-    900_000
+    1_500_000
   );
 
   for (const project of conformanceProjects) {

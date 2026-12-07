@@ -407,10 +407,35 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends |
-| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. Every cleanup runs; failures are reported together |
+| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together |
 | `scenario`, `step` | the scenario's name and tags, the step's text |
 | `table`, `docString` | the step's data table and doc string |
 | `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature` and `AfterFeature` |
+
+### Clean up what a feature opened
+
+A resource that every scenario of a feature file shares is opened in `BeforeFeature` and closed with a cleanup registered next to it, so the two stay together:
+
+```ts
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const root = defineSuite({});
+export const { BeforeFeature, AfterFeature } = root;
+
+BeforeFeature(async ({ cleanup, log }) => {
+  const kitchen = await mkdtemp(join(tmpdir(), "kitchen-"));
+  cleanup.add("clear the kitchen", () => rm(kitchen, { recursive: true }));
+  log(`prepared ${kitchen}`);
+});
+
+AfterFeature(() => {
+  // Runs before the cleanup above: the kitchen is still there.
+});
+```
+
+The cleanup runs once, after the feature's last scenario and every `AfterFeature` hook. As with a scenario's, cleanups run last added first, all of them run, and the ones that failed are reported together (as a failure of the feature's `AfterFeature` hooks). A cleanup that a scenario adds (`cleanup.add` in a step or in `Before`) belongs to that scenario and runs after it.
 
 `current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws.
 
@@ -422,6 +447,19 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `env`, `requires`, `defineEnv(...)` | AM2501 | env slice |
 | `use`, `defineStepPack(...)`, `need()` | AM2501 | step-pack slice |
 | `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | [AM2505](../reference/error-codes.md#am2505) | fixtures slice (they need the scoped world) |
+
+Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters with the types its own chain declares, even when the feature's chain declares a type of the same name:
+
+```ts
+const roast = defineParameterType({ name: "roast", regexp: /dark|light/, transformer: (text) => text.toUpperCase() });
+export const orders = root.group("orders", { parameterTypes: [roast] });
+
+orders.Given("a {roast} refill", (roast: string) => {
+  // a root feature that says "Given a dark refill" gets "DARK"
+});
+```
+
+In a plan or a report such a step's expression shows the type under a name of its own (`a {roast@1} refill`): the runner holds one registry per feature, and that name keeps two groups' `{roast}` apart.
 
 The fixtures a node declares are checked when it loads, and are not yet on the world a step receives. `autometa verify` does not check a tree's parameter conversions (see step 4).
 

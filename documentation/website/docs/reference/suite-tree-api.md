@@ -68,6 +68,8 @@ The handler gets **the expression's parameters in order, then the world**; `this
 
 A step is visible to a feature when the step's node is the feature's node or an ancestor of it (`stepScoping: "scoped"`), or to every feature in the project (`"global"`, where a node's own step is still tried before an inherited one). The step on the nearest node wins.
 
+A step of a node outside the feature's chain (only under `"global"`) runs with its own node's world and converts with its own chain's parameter types, even when the feature's chain declares a type of the same name. The runner holds one parameter registry per feature, so the executor registers such a type under a name of its own and writes the step's expression with it: the plan shows `a {size@1} coffee` where the author wrote `a {size} coffee`. A definition's reported source (ambiguity reports, undefined-step hints, stack frames) is the line where the author called `Given`, `When`, `Then` or the hook.
+
 ## Hooks
 
 | Hook | Runs | Slice 1 |
@@ -86,7 +88,7 @@ Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
 After(function () { this.log("done"); });
 ```
 
-A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, as the builder's hook option: After hooks run from the highest `order` to the lowest). Among hooks of one kind, the root's run before a group's, and a group's before a module's. `cleanup` functions run after every After hook.
+A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, as the builder's hook option: After hooks run from the highest `order` to the lowest). Among hooks of one kind, the root's run before a group's, and a group's before a module's. `cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks.
 
 A hook registered on a node runs for the features of that node and the nodes below it.
 
@@ -96,13 +98,13 @@ A step handler and a hook handler receive the same world.
 
 | Member | Type | Notes |
 | --- | --- | --- |
-| `ensure` | `(value) => chain` | `.toBe(expected)` (`Object.is`), `.toEqual(expected)` (deep equality; `is.<matcher>(...)` values on the expected side match anything that passes), then one function per matcher on the node and above. `ensure.<facet>` for each declared facet |
+| `ensure` | `(value) => chain` | `.toBe(expected)` (`Object.is`), `.toEqual(expected)` (deep equality; arrays compare by index, so a hole in a sparse array differs from a present entry, `undefined` included; `is.<matcher>(...)` values on the expected side match anything that passes), then one function per matcher on the node and above. `ensure.<facet>` for each declared facet |
 | `is` | `{ <matcher>: (...args) => value }` | for the expected side of `toEqual` only. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `log(text)` | `(string) => void` | a line in the step's report |
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
 | `signal` | `{ aborted: boolean }` | aborted when the step ends |
-| `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. All run; failures are reported together |
+| `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order. All run; failures are reported together |
 | `scenario` | `{ name: string; tags: readonly string[] }` | |
 | `step` | `{ text: string }` | |
 | `table` | data table of the step | |
