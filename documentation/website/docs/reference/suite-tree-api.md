@@ -304,7 +304,7 @@ repo: ({ app, cleanup }) => {
 
 Nothing is created while a scope unwinds: a teardown that reads a fixture that was never read in that scope gets [AM2516](./error-codes.md#am2516). Once the unwinding is over the scope is closed, and a read, or a `cleanup.add` from a callback that outlives the scope, is [AM2516](./error-codes.md#am2516) too, so a cleanup is never dropped silently.
 
-A factory's `signal` belongs to the scope the fixture lives in: it aborts when that scope starts to end, not when the step that happened to read the fixture ends. A factory that opens something slow can pass it on (`fetch(url, { signal })`). A fixture that is still being created when its scope ends is waited for a short while (two seconds); after that it is abandoned, the other teardowns run, and the end of the scope reports `AM2515` naming the fixture. What an abandoned factory opened is closed when it does finish.
+A factory's `signal` belongs to the scope the fixture lives in: it aborts when that scope starts to end, not when the step that happened to read the fixture ends. A factory that opens something slow can pass it on (`fetch(url, { signal })`). A fixture that is still being created when its scope ends is waited for a short while (two seconds); after that it is abandoned, the other teardowns run, and the end of the scope reports `AM2515` naming the fixture. What the factory had registered with `cleanup.add` by then is undone at once, before the scope's other teardowns; what it registers after that is undone if it ever finishes, and a failure of that late cleanup is reported as a process warning with code `AM2515`, because the scope has already reported. Nothing runs twice.
 
 A step's own `cleanup.add` and a fixture's teardown run in one order, last added first, and a step's cleanup reads the fixtures the step read the same way: `cleanup.add("void the order", () => app.till.void())` finds `till` while the scenario unwinds, because it is ready. A name the step never read is not created then (AM2516).
 
@@ -346,7 +346,9 @@ onHostEnd(async () => {
 });
 ```
 
-A handler is called once for each feature that registered it, possibly at the same moment (Vitest 1.x runs the hooks of one suite in parallel), and again for a later file of the same worker. Make it safe to call twice: do nothing when there is nothing to end, and share the work that is already running. The suite tree does this, so `AfterAll` and `AfterRun` run once however many features a file has.
+A handler is called once for each feature that registered it, possibly at the same moment (Vitest 1.x runs the hooks of one suite in parallel), and again for a later file of the same worker. Make it safe to call twice: do nothing when there is nothing to end, and share the work that is already running. The suite tree does this, so `AfterAll` and `AfterRun` run once however many features a file has, and a failure of the end is reported by the first caller only: the other root `afterAll` hooks of the file resolve once the ending is over, so a failing `AfterAll` is one failure, not one per feature.
+
+A `BeforeAll` or `BeforeRun` whose timeout comes while its fixtures are still being prepared does not run its handler, and fails with [AM2520](./error-codes.md#am2520). The outcome of those hooks is kept for the process, so every later feature fails with the same error.
 
 ### Asynchronous factories
 
@@ -364,6 +366,7 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2516](./error-codes.md#am2516) | a read, or a `cleanup.add`, after the scope ended |
 | [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
 | [AM2518](./error-codes.md#am2518) | a fixture reads a name that its own layer overrides |
+| [AM2520](./error-codes.md#am2520) | a step or hook ended (timed out) while its fixtures were being prepared, so its handler did not run |
 
 
 ## Env and requires

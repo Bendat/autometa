@@ -18,6 +18,7 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
  * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
+ * - `AM2520`: a step or hook ended (its timeout) while the fixtures it names were being prepared, so its handler was not run.
  * - `AM2521`, `AM2524`: `@autometa/env`'s: an env declaration is not valid, or a node's env could not be resolved.
  * - `AM2522`: a node's `requires` is not valid: not a name or a list of keys of its env.
  * - `AM2523`: a `requires` names a requirement set the config does not define.
@@ -25,7 +26,7 @@ import { AutomationError } from "@autometa/errors";
  */
 export type SuiteTreeErrorCode =
   | "AM2501" | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
-  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518"
+  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
   | "AM2522" | "AM2523" | "AM2525";
 
 export class SuiteTreeError extends AutomationError {
@@ -129,6 +130,19 @@ export function readsShadowedFixture(reader: string, fixture: string, node: stri
   );
 }
 
+/**
+ * A step or hook ended while its fixtures were being prepared (its timeout came first), so its handler did not run. It
+ * is a failure, not a quiet success: a process hook's outcome is kept for every later feature, which must not go on
+ * as if the set-up had been done.
+ */
+export function endedBeforeReady(reader: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2520",
+    `${reader} ended before the fixtures it names were ready, so its handler was not run. ` +
+      "A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory."
+  );
+}
+
 /** A fixture is read from a layer that cannot see it. */
 export function fixtureNotVisible(reader: string, fixture: string, why: string): SuiteTreeError {
   return new SuiteTreeError("AM2514", `${reader} read the fixture "${fixture}", ${why}`);
@@ -164,7 +178,7 @@ export function fixtureAbandoned(name: string, scope: string, waitedMs: number):
   return new SuiteTreeError(
     "AM2515",
     `The ${scope}-scoped fixture "${name}" was still being created ${waitedMs} ms after its scope ended, so it was abandoned: ` +
-      "its cleanups run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts."
+      "the cleanups it registered so far were run, and the ones it registers later run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts."
   );
 }
 

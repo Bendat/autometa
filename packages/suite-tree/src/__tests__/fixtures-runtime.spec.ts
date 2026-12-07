@@ -360,6 +360,57 @@ describe("a step that ends while its fixtures are prepared", () => {
   });
 });
 
+describe("a process hook that ended while its fixtures were prepared (AM2520)", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const timeout = { milliseconds: 20, createError: () => new Error("timed out") };
+  const slowWorker = () =>
+    defineSuite({ fixtures: ({ fixture }: any) => ({ slow: fixture(async () => { await sleep(120); return "slow"; }, { scope: "worker" }) }) } as never);
+
+  it("fails every later feature, instead of remembering the BeforeAll as done", async () => {
+    const root = slowWorker();
+    let ran = 0;
+    root.BeforeAll(({ app }: any) => { void app.slow; ran += 1; });
+    const first = build(root);
+    const second = build(root);
+    const beforeOf = (feature: Built) => planHooks(feature).filter((hook) => hook.type === "beforeFeature").pop() as Hook;
+    await expect(runInStepScope(() => beforeOf(first).handler({ world: {} }), timeout)).rejects.toThrow("timed out");
+    await sleep(200);
+    const later = await failure(() => beforeOf(second).handler({ world: {} }));
+    expect(later.code).toBe("AM2520");
+    expect(later.message).toContain('the worker-scoped hook of "root" ended before the fixtures it names were ready');
+    expect(ran).toBe(0);
+    // and a third feature sees the same error, not a success
+    expect((await failure(() => beforeOf(first).handler({ world: {} }))).code).toBe("AM2520");
+  });
+
+  it("does the same for BeforeRun", async () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ slow: fixture(async () => { await sleep(120); return "slow"; }, { scope: "run" }) }) } as never);
+    let ran = 0;
+    root.BeforeRun(({ app }: any) => { void app.slow; ran += 1; });
+    const feature = build(root);
+    const before = planHooks(feature).filter((hook) => hook.type === "beforeFeature").pop() as Hook;
+    await expect(runInStepScope(() => before.handler({ world: {} }), timeout)).rejects.toThrow("timed out");
+    await sleep(200);
+    expect((await failure(() => before.handler({ world: {} }))).code).toBe("AM2520");
+    expect(ran).toBe(0);
+  });
+
+  it("reports an AfterAll that ended the same way as a failure of the end of the scopes", async () => {
+    const root = slowWorker();
+    let ran = 0;
+    root.AfterAll(({ app }: any) => { void app.slow; ran += 1; });
+    const feature = build(root);
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    const [entry] = [...epochOf().after.values()];
+    let inner: Promise<void> | undefined;
+    await expect(runInStepScope(() => (inner = entry?.run()) as Promise<void>, timeout)).rejects.toThrow("timed out");
+    await expect(inner).rejects.toMatchObject({ code: "AM2520" });
+    expect(ran).toBe(0);
+  });
+});
+
 describe("a fixture's signal", () => {
   it("belongs to the fixture's scope: it does not abort when the step that read the fixture ends", async () => {
     let captured: AbortSignal | undefined;
@@ -401,6 +452,13 @@ describe("a feature that runs again in the same module", () => {
 });
 
 describe("the end of the scopes", () => {
+  it("reports a failure once when parallel root afterAll hooks all ask for the end: the first caller rejects, the rest resolve", async () => {
+    epochOf().worker.addTeardown("drop", () => { throw new Error("drop failed"); });
+    const outcomes = await Promise.allSettled([endCurrentEpoch(), endCurrentEpoch(), endCurrentEpoch()]);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
+    expect(String((outcomes[0] as PromiseRejectedResult).reason)).toContain("drop failed");
+  });
+
   it("shares one ending between callers that ask at the same time, so AfterAll and AfterRun run once", async () => {
     const log: string[] = [];
     const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);

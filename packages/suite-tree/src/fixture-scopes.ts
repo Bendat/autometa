@@ -52,6 +52,8 @@ export class ScopeStore {
   readonly signal: AbortSignal;
   private readonly instances = new Map<FixtureRecord, Instance>();
   private readonly abandoned = new Set<FixtureRecord>();
+  /** For each fixture still being created: what its factory registered with `cleanup.add` so far, to close if it is abandoned. */
+  private readonly opened = new Map<FixtureRecord, () => Promise<void>>();
   private readonly controller = new AbortController();
   private readonly graceMs: number;
   private phase: "open" | "ending" | "ended" = "open";
@@ -87,6 +89,15 @@ export class ScopeStore {
   /** True when `end()` gave up on this fixture while it was still being created. */
   abandonedRecord(record: FixtureRecord): boolean {
     return this.abandoned.has(record);
+  }
+
+  /** Remembers how to close what a factory that is still running has opened. */
+  trackOpened(record: FixtureRecord, close: () => Promise<void>): void {
+    this.opened.set(record, close);
+  }
+
+  untrackOpened(record: FixtureRecord): void {
+    this.opened.delete(record);
   }
 
   get(record: FixtureRecord): Instance | undefined {
@@ -141,13 +152,23 @@ export class ScopeStore {
     for (const { record } of stuck) {
       this.abandoned.add(record);
     }
+    // What an abandoned factory opened before it hung is undone first: it is the newest thing the scope holds.
+    const abandonedErrors: Error[] = [];
+    for (const { record } of [...stuck].reverse()) {
+      const close = this.opened.get(record);
+      this.opened.delete(record);
+      try {
+        await close?.();
+      } catch (error) {
+        abandonedErrors.push(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
     const errors = await unwindAll(this.teardowns, () => {
       // Sealed in the same turn as the last teardown ran: a later `cleanup.add` is refused, never dropped.
       this.phase = "ended";
       this.instances.clear();
     });
-    const abandonedErrors = stuck.map(({ record }) => fixtureAbandoned(record.name, this.scope, this.graceMs));
-    raise([...errors, ...abandonedErrors]);
+    raise([...abandonedErrors, ...errors, ...stuck.map(({ record }) => fixtureAbandoned(record.name, this.scope, this.graceMs))]);
   }
 }
 
@@ -251,12 +272,21 @@ interface Group {
 
 function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): void {
   group.closed = true;
+  store.untrackOpened(record);
   if (group.teardowns.length === 0) {
     return;
   }
   if (store.ended || store.abandonedRecord(record)) {
-    // The scope stopped waiting for this fixture before it finished: what it opened is closed now, as best it can be.
-    unwind(group.teardowns).catch(() => undefined);
+    // The scope stopped waiting for this fixture before it finished, and has already closed what the factory had
+    // registered by then: what it registered since is closed now. Nobody is waiting for the result, so a failure is
+    // reported as a process warning, the way the event dispatcher reports a listener that failed.
+    unwind(group.teardowns).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      process.emitWarning(
+        `The ${store.scope}-scoped fixture "${record.name}" finished after its scope ended, and closing what it opened failed: ${reason}`,
+        { code: "AM2515" }
+      );
+    });
     return;
   }
   store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns));
@@ -294,6 +324,7 @@ function settle(store: ScopeStore, record: FixtureRecord, group: Group, produced
     // Observed here: a read that never comes back to it must not become an unhandled rejection.
     promise.catch(() => undefined);
     store.set(record, { state: "pending", promise });
+    store.trackOpened(record, () => unwind(group.teardowns));
     return promise;
   }
   closeGroup(store, record, group);

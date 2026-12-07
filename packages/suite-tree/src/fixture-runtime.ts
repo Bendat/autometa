@@ -47,8 +47,12 @@ export const epochOf = (): Epoch => {
  * each in the reverse of the order they were set up. Everything runs; what failed is reported together.
  */
 export function endEpoch(epoch: Epoch): Promise<void> {
-  // One ending per epoch: a second caller, while the first is still running the hooks, waits for the same one.
-  epoch.ending ??= (async () => {
+  // One ending per epoch: a second caller, while the first is still running the hooks, waits for the same one. Only the
+  // first caller gets its failure: the others (the parallel root afterAll hooks of a file) resolve, so it is reported once.
+  if (epoch.ending !== undefined) {
+    return epoch.ending.then(() => undefined, () => undefined);
+  }
+  epoch.ending = (async () => {
     try {
       await endScopes(epoch);
     } finally {
