@@ -637,11 +637,160 @@ AfterAll(({ app }) => { /* app.db closes right after this */ });
 
 A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.
 
+## Environment
+
+A node says which environment variables it reads, and a step gets them parsed and typed as `env` on its world. Nothing reads `process.env` by hand.
+
+### Declare the variables
+
+`defineEnv` takes the variables of the root. Each comes from a builder of `e`, and is **required until you say otherwise**:
+
+```ts title="src/suite.ts"
+import { defineEnv, defineSuite, e } from "@autometa/core";
+
+const cafeEnv = defineEnv({
+  CAFE_URL: e.url().default("https://cafe.example"),   // a string, with a default
+  CAFE_SEATS: e.int().default(12),                      // a number
+  CAFE_TOKEN: e.string().secret(),                      // required, and redacted wherever Autometa prints
+  CAFE_OWNER: e.string().optional(),                    // string | undefined
+});
+
+export const root = defineSuite({ env: cafeEnv });
+export const { Given } = root;
+
+Given("the cafe seats {int}", (seats: number, { env, ensure }) => {
+  ensure(env.CAFE_SEATS).toBe(seats);                   // env.CAFE_SEATS is a number
+});
+```
+
+| Builder | Reads | Type |
+| --- | --- | --- |
+| `e.string()` | any text | `string` |
+| `e.url()` | a URL with a scheme and `//` | `string` |
+| `e.int()`, `e.number()`, `e.port()` | a whole number, a number, a port from 1 to 65535 | `number` |
+| `e.bool()` | `true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off` | `boolean` |
+| `e.enum(["a", "b"] as const)` | one of a list | `"a" \| "b"` |
+| `e.duration()` | `500ms`, `30s`, `2m`, `1h`, `1d` | milliseconds, as a `number` |
+| `e.list(e.int())` | `1,2,3` (`{ sep: ";" }` for another separator) | `number[]` |
+| `e.json(schema?)`, `e.from(schema)` | JSON text, or any text through a [Standard Schema](https://standardschema.dev) (zod, valibot, ArkType) | what the schema outputs |
+
+Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
+
+An empty value counts as not set: `CAFE_URL=` in a file asks for the default, or reports the key as missing.
+
+### Where the values come from
+
+Autometa reads these layers, and a later one wins:
+
+| Layer | Notes |
+| --- | --- |
+| `.env` | at the project root, committed with harmless values |
+| `.env.<profile>` | only when you run a profile (`-e staging` reads `.env.staging`) |
+| `.env.local` | yours alone: git-ignore it. Skipped when `CI` is `true` or `1` |
+| `.env.<profile>.local` | likewise |
+| the process environment | `CAFE_URL=... pnpm exec autometa run` |
+
+```bash title=".env"
+CAFE_URL=https://cafe.example
+CAFE_SEATS=12
+```
+
+```bash title=".env.staging"
+CAFE_URL=https://staging.cafe.example
+```
+
+```bash
+pnpm exec autometa run --standalone                # CAFE_URL is https://cafe.example
+pnpm exec autometa run --standalone -e staging     # CAFE_URL is https://staging.cafe.example
+CAFE_SEATS=4 pnpm exec autometa run --standalone   # CAFE_SEATS is 4, whatever the files say
+```
+
+A profile is the one the config already has under `environments`; `-e staging` (or `AUTOMETA_ENVIRONMENT=staging`) picks it for the runner too, so a host started by `autometa run` reads the same files. A file may use `export KEY=value`, quotes, `#` comments, a quoted value over several lines, and `${OTHER}` or `${OTHER:-fallback}` to refer to another key.
+
+The files are read once per process, the first time a node's `env` is needed. A key that is missing or does not parse stops the scenario with [AM2523](../reference/error-codes.md#am2523), one message for every key of the node at once, with where each value came from.
+
+### Refine a key in a group
+
+A group or a module can see its parent's keys and refine them. It receives a `parent` handle, and every key it names that the parent has must come from that handle: you can make a key required, give it a default, narrow its type or make it secret, but you cannot widen it or turn a secret back into plain text.
+
+```ts title="src/groups/loyalty/node.ts"
+import { e } from "@autometa/core";
+import { root } from "../../suite";
+
+// The root leaves CAFE_LOYALTY_KEY optional. In this group it is required, so `env.CAFE_LOYALTY_KEY` is a `string`.
+export const loyalty = root.group("loyalty", {
+  env: (parent) => ({
+    CAFE_LOYALTY_KEY: parent.CAFE_LOYALTY_KEY.required(),
+    CAFE_TIER: e.enum(["silver", "gold"] as const).default("silver"),   // a new key of this group
+  }),
+});
+```
+
+Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2520](../reference/error-codes.md#am2520): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
+
+### Skip a scenario that cannot run: `requires`
+
+`requires` says which keys a node needs the profile to set. A scenario of a node that does not meet them, or of a node below it, is **skipped** and reports why, instead of failing in the middle:
+
+```ts title="src/groups/loyalty/gold/node.ts"
+export const gold = loyalty.module("gold", {
+  env: (parent) => ({ CAFE_GOLD_CARD: parent.CAFE_GOLD_CARD.required() }),
+  requires: ["CAFE_GOLD_CARD"],     // a list of keys of this node's env
+});
+```
+
+```text
+Scenario pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
+```
+
+`requires` is checked before the node's `env` is validated, so a key that is both required and listed skips the scenario rather than failing it. A key that is not part of the node's env is [AM2521](../reference/error-codes.md#am2521).
+
+A requirement can also be named in the config, to share it between nodes and to say it once per profile:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    env: {
+      requirements: {
+        payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] },
+        anyGateway: { anyOf: ["STRIPE_KEY", "ADYEN_KEY"] },     // either is enough
+        loyalty: "CAFE_LOYALTY_KEY",                            // one key
+      },
+    },
+  },
+  environments: {
+    ci: { env: { onMissing: "fail" } },     // in CI an unmet requirement fails instead of skipping
+  },
+});
+```
+
+```ts title="src/groups/payments/node.ts"
+export const payments = root.group("payments", { requires: "payments" });   // a name from the config
+```
+
+A name the config does not define is [AM2522](../reference/error-codes.md#am2522), reported when the project is loaded. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2524](../reference/error-codes.md#am2524). The default is `"skip"`.
+
+### Secrets
+
+A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. Text a step prints itself with `console.log` is not intercepted.
+
+```ts
+Given("the till is unlocked", ({ env, log }) => {
+  log(`unlocking with ${env.CAFE_TOKEN}`);       // the report says: unlocking with ‹CAFE_TOKEN›
+  throw new Error(`rejected ${env.CAFE_TOKEN}`);  // the failure says: rejected ‹CAFE_TOKEN›
+});
+```
+
+A value shorter than six characters is not masked, because it would match ordinary text. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
+
+A fixture factory and a hook get `env` as well: a node's fixtures see the env of the node that declares them.
+
+The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs all of this on the standalone runtime, Vitest, Jest and Playwright: `.env`, a group that requires a key the root leaves optional (`groups/loyalty`), a secret that never lists, and a module that is skipped until `CAFE_GOLD_CARD` is set.
+
 ## What does not work yet
 
 | You write | You get | When |
 | --- | --- | --- |
-| `env`, `requires`, `defineEnv(...)` | AM2501 | env slice |
 | `use`, `defineStepPack(...)`, `need()` | AM2501 | step-pack slice |
 
 Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters with the types its own chain declares, even when the feature's chain declares a type of the same name:
