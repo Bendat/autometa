@@ -46,7 +46,8 @@ type Level = "scenario" | "feature" | "worker" | "run";
 
 /** What the worlds of one feature's environment share: where its feature-scoped fixtures live. */
 interface Host {
-  readonly featureStore: ScopeStore;
+  /** Replaced when the feature runs again in the same module (a test runner that repeats a file), because an ended store is closed for good. */
+  featureStore: ScopeStore;
   readonly featureRaw: object;
 }
 
@@ -230,15 +231,29 @@ interface FactoryParts {
   readonly cleanup?: { add(label: string, fn: () => unknown): void };
   /** A factory's world belongs to no step: its `log` and `attach` go to the step that is running when it is built. */
   readonly shared?: true;
+  /** A factory's `signal` is its scope's: it aborts when the scope ends, not when the step that read the fixture ends. */
+  readonly signal?: AbortSignal;
 }
 
 /** What `prepare` needs to wait for the fixtures a handler names. */
 const fixtureInfo = new WeakMap<object, { readonly context: FixtureContext; readonly view: NodeMeta["fixtures"]; readonly reader: Reader }>();
 
-/** Waits for the asynchronous fixtures a handler's text names, so its synchronous reads find them ready. `undefined` when there is nothing to wait for. */
-const prepareFor = (world: object, handler: (...args: never[]) => unknown): Promise<void> | undefined => {
+/**
+ * Runs a handler after the asynchronous fixtures its text names are ready, so its synchronous reads find them. When
+ * the step ended while it waited (its timeout came first), the handler is not started: it would run after the report,
+ * against a scenario that moved on.
+ */
+const runHandler = (
+  world: object,
+  invocation: Invocation,
+  handler: (...args: never[]) => unknown,
+  call: () => unknown
+): unknown => {
   const info = fixtureInfo.get(world);
-  return info === undefined || (info.view.app.size === 0 && info.view.top.size === 0) ? undefined : prepare(info.context, handler, info.view, info.reader);
+  if (info === undefined || (info.view.app.size === 0 && info.view.top.size === 0)) {
+    return call();
+  }
+  return prepare(info.context, handler, info.view, info.reader).then(() => (invocation.ended ? undefined : call()));
 };
 
 const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, parts: FactoryParts): object => {
@@ -348,7 +363,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   define("skip", {
     value: (reason: string): never => markScenarioPending(reason),
   });
-  define("signal", { get: () => invocation().controller.signal });
+  define("signal", { get: () => parts.signal ?? invocation().controller.signal });
   define("cleanup", {
     value: Object.freeze(
       parts.cleanup ?? {
@@ -356,12 +371,9 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           if (typeof fn !== "function") {
             throw invalid(`cleanup.add("${label}", fn) needs a function as its second argument.`);
           }
-          // A worker or run hook's cleanups end with that scope; a scenario's or feature's with its own frame.
-          if (level === "worker" || level === "run") {
-            epochOf()[level].addTeardown(label, fn);
-            return;
-          }
-          frame.cleanups.push({ label, fn });
+          // A worker or run hook's cleanups end with that scope; a scenario's or feature's with its own frame. A cleanup
+          // added after the scope ended is refused (AM2516): nothing would run it.
+          (level === "worker" || level === "run" ? epochOf()[level] : frame.store).addTeardown(label, fn);
         },
       }
     ),
@@ -389,11 +401,11 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       }
       return scope === "feature" ? host.featureStore : epochOf()[scope];
     },
-    world: (record, surface, cleanup) => {
+    world: (record, surface, cleanup, signal) => {
       const epoch = epochOf();
       const home = record.scope === "scenario" ? raw : record.scope === "feature" ? host.featureRaw : record.scope === "worker" ? epoch.workerRaw : epoch.runRaw;
       const at = chain.findIndex((node) => node.path === record.node);
-      return buildWorld(home, at === -1 ? chain : chain.slice(0, at + 1), record.scope, host, { surface, cleanup, shared: true });
+      return buildWorld(home, at === -1 ? chain : chain.slice(0, at + 1), record.scope, host, { surface, cleanup, shared: true, signal });
     },
   };
   const reader: Reader = { label: `a step or hook of "${nodePath}"`, scope: level };
@@ -492,7 +504,7 @@ const withStep = async <T>(
   raw: object,
   world: object,
   where: { readonly node: string; readonly scope: Level },
-  run: () => Promise<T> | T
+  run: (invocation: Invocation) => Promise<T> | T
 ): Promise<T> => {
   const invocation: Invocation = { raw, world, node: where.node, scope: where.scope, soft: [], attachments: [], controller: new AbortController(), ended: false };
   // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
@@ -512,7 +524,7 @@ const withStep = async <T>(
     end();
   });
   try {
-    const value = await invocations.run(invocation, async () => run());
+    const value = await invocations.run(invocation, async () => run(invocation));
     // A handler the executor abandoned after its timeout may settle much later: the step is over, and so is its state.
     if (!invocation.ended) {
       await settle(invocation);
@@ -628,6 +640,16 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   // Cleanups run when the scenario ends, after the author's own After hooks (the lowest order runs last).
   environment.afterScenario(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
+  // A host may run the feature again in the same module (a runner that repeats a file): the feature-scoped fixtures of
+  // the run before ended with it, so the next run starts with a store of its own, before anything reads it.
+  environment.beforeFeature(
+    () => {
+      if (host.featureStore.ended) {
+        host.featureStore = new ScopeStore("feature", "this feature file");
+      }
+    },
+    { order: Number.MIN_SAFE_INTEGER }
+  );
   // The feature's world lives from BeforeFeature to AfterFeature: what it collected runs after the feature's last
   // scenario and the author's AfterFeature hooks, the same way.
   environment.afterFeature(
@@ -658,10 +680,9 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       const raw = received[received.length - 1] as object;
       const parameters = received.slice(0, -1);
       const world = treeWorld(raw, nodeChain, "scenario", host);
-      return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, () => {
-        const ready = prepareFor(world, registration.handler);
-        return ready ? ready.then(() => registration.handler.apply(world, [...parameters, world])) : registration.handler.apply(world, [...parameters, world]);
-      });
+      return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, (invocation) =>
+        runHandler(world, invocation, registration.handler, () => registration.handler.apply(world, [...parameters, world]))
+      );
     };
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
@@ -687,10 +708,9 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       ({ world }) => {
         const raw = world as object;
         const tree = treeWorld(raw, nodeChain, scope, host);
-        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, () => {
-          const ready = prepareFor(tree, registration.handler);
-          return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
-        });
+        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, (invocation) =>
+          runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+        );
       },
       {
         ...optionsOf(registration.options),
@@ -729,10 +749,9 @@ const registerProcessHook = (
     const epoch = epochOf();
     const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;
     const tree = treeWorld(raw, nodeChain, level, host);
-    await withStep(raw, tree, { node, scope: level }, () => {
-      const ready = prepareFor(tree, registration.handler);
-      return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
-    });
+    await withStep(raw, tree, { node, scope: level }, (invocation) =>
+      runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+    );
   };
   const options = { ...optionsOf(registration.options), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
   if (when === "before") {

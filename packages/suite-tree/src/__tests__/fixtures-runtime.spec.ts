@@ -1,3 +1,4 @@
+import { runInStepScope } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -279,7 +280,143 @@ describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
   });
 });
 
+describe("cleanups that read fixtures", () => {
+  it("lets a fixture's cleanup read a fixture of its own scope while the scenario ends", async () => {
+    const log: string[] = [];
+    const root = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers(
+          { db: () => ({ drop: () => log.push("db dropped") }) },
+          { repo: ({ app, cleanup }: any) => { void app.db; cleanup.add("drop", () => app.db.drop()); return 1; } }
+        ),
+    } as never);
+    root.Given("a repo", ({ app }: any) => void app.repo);
+    const feature = build(root);
+    const world = {};
+    await feature.steps[0]?.handler(world);
+    await endScenario(feature).handler({ world });
+    expect(log).toEqual(["db dropped"]);
+  });
+
+  it("lets a step's cleanup read a scenario fixture the step read, while the scenario ends", async () => {
+    const log: string[] = [];
+    const root = defineSuite({ fixtures: () => ({ till: () => ({ void: () => log.push("order voided") }) }) } as never);
+    root.Given("an order", ({ app, cleanup }: any) => {
+      void app.till;
+      cleanup.add("void the order", () => app.till.void());
+    });
+    const feature = build(root);
+    const world = {};
+    await feature.steps[0]?.handler(world);
+    await endScenario(feature).handler({ world });
+    expect(log).toEqual(["order voided"]);
+  });
+
+  it("refuses a step's cleanup.add made after the scenario ended, instead of dropping it (AM2516)", async () => {
+    const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
+    let late: ((label: string, fn: () => unknown) => void) | undefined;
+    root.Given("an order", ({ app, cleanup }: any) => { void app.till; late = cleanup.add; });
+    const feature = build(root);
+    const world = {};
+    await feature.steps[0]?.handler(world);
+    await endScenario(feature).handler({ world });
+    expect(() => late?.("too late", () => undefined)).toThrow(/AM2516|after its scenario scope ended/);
+  });
+});
+
+describe("a step that ends while its fixtures are prepared", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const timeout = { milliseconds: 20, createError: () => new Error("timed out") };
+
+  it("does not run the handler afterwards (the step's timeout came first)", async () => {
+    const root = defineSuite({ fixtures: () => ({ slow: async () => { await sleep(120); return "slow"; } }) } as never);
+    let ran = false;
+    root.Given("a slow thing", ({ app }: any) => { void app.slow; ran = true; });
+    const feature = build(root);
+    await expect(runInStepScope(() => feature.steps[0]?.handler({}), timeout)).rejects.toThrow("timed out");
+    await sleep(300);
+    expect(ran).toBe(false);
+  });
+
+  it("does not run a hook's handler afterwards either", async () => {
+    const root = defineSuite({ fixtures: () => ({ slow: async () => { await sleep(120); return "slow"; } }) } as never);
+    let ran = false;
+    root.Before(({ app }: any) => { void app.slow; ran = true; });
+    const feature = build(root);
+    await expect(runInStepScope(() => feature.hooks[0]?.handler({ world: {} }), timeout)).rejects.toThrow("timed out");
+    await sleep(300);
+    expect(ran).toBe(false);
+  });
+
+  it("does not run a BeforeAll handler afterwards either", async () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ slow: fixture(async () => { await sleep(120); return "slow"; }, { scope: "worker" }) }) } as never);
+    let ran = false;
+    root.BeforeAll(({ app }: any) => { void app.slow; ran = true; });
+    const feature = build(root);
+    const beforeFeature = planHooks(feature).filter((hook) => hook.type === "beforeFeature").pop() as Hook;
+    await expect(runInStepScope(() => beforeFeature.handler({ world: {} }), timeout)).rejects.toThrow("timed out");
+    await sleep(300);
+    expect(ran).toBe(false);
+  });
+});
+
+describe("a fixture's signal", () => {
+  it("belongs to the fixture's scope: it does not abort when the step that read the fixture ends", async () => {
+    let captured: AbortSignal | undefined;
+    const root = defineSuite({
+      fixtures: ({ fixture }: any) => ({ pool: fixture(({ signal }: any) => { captured = signal; return "pool"; }, { scope: "worker" }) }),
+    } as never);
+    root.Given("a pool", ({ app }: any) => void app.pool);
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    expect(captured?.aborted).toBe(false);
+    await endCurrentEpoch();
+    expect(captured?.aborted).toBe(true);
+  });
+
+  it("is still a step's own signal in a step", async () => {
+    let seen: AbortSignal | undefined;
+    const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
+    root.Given("a step", ({ signal }: any) => { seen = signal; });
+    await build(root).steps[0]?.handler({});
+    expect(seen?.aborted).toBe(true);
+  });
+});
+
+describe("a feature that runs again in the same module", () => {
+  it("gets feature fixtures of its own each time (a runner that repeats a file)", async () => {
+    let built = 0;
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ menu: fixture(() => (built += 1), { scope: "feature" }) }) } as never);
+    const seen: unknown[] = [];
+    root.Given("a menu", ({ app }: any) => { seen.push(app.menu); });
+    const feature = build(root);
+    const beforeFeature = planHooks(feature).find((hook) => hook.type === "beforeFeature") as Hook;
+    for (let run = 0; run < 2; run += 1) {
+      await beforeFeature.handler({ world: {} });
+      await feature.steps[0]?.handler({});
+      await endFeature(feature).handler({ world: {} });
+    }
+    expect(seen).toEqual([1, 2]);
+  });
+});
+
 describe("the end of the scopes", () => {
+  it("shares one ending between callers that ask at the same time, so AfterAll and AfterRun run once", async () => {
+    const log: string[] = [];
+    const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
+    root.AfterAll(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); log.push("after all"); });
+    root.AfterRun(() => { log.push("after run"); });
+    root.Given("a till", ({ app }: any) => void app.till);
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    epochOf().worker.addTeardown("w", () => log.push("worker ended"));
+    await Promise.all([endCurrentEpoch(), endCurrentEpoch(), endCurrentEpoch()]);
+    expect(log).toEqual(["after all", "worker ended", "after run"]);
+  });
+
   it("is what the host asks for after its last test, and doing it twice does nothing more", async () => {
     const log: string[] = [];
     epochOf().worker.addTeardown("w", () => log.push("worker ended"));
