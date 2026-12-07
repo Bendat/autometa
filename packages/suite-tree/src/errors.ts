@@ -161,7 +161,7 @@ export function fixtureAbandoned(name: string, scope: string, waitedMs: number):
   return new SuiteTreeError(
     "AM2515",
     `The ${scope}-scoped fixture "${name}" was still being created ${waitedMs} ms after its scope ended, so it was abandoned: ` +
-      "its cleanups run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts."
+      "the cleanups it registered so far were run, and the ones it registers later run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts."
   );
 }
 
