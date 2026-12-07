@@ -24,6 +24,31 @@ const RESERVED = new Set([
   "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "scenario", "step",
 ]);
 
+/**
+ * True for a name a handler can read as `app.name`: letters, digits, `_` and `$`, not starting with a digit. Characters
+ * above ASCII count as letters, as they do when the text of a handler is scanned for the names it reads.
+ */
+export function isIdentifierName(name: string): boolean {
+  const first = name.charAt(0);
+  if (name.length === 0 || (first >= "0" && first <= "9")) {
+    return false;
+  }
+  for (let at = 0; at < name.length; at += 1) {
+    const character = name.charAt(at);
+    const ok =
+      (character >= "a" && character <= "z") ||
+      (character >= "A" && character <= "Z") ||
+      (character >= "0" && character <= "9") ||
+      character === "_" ||
+      character === "$" ||
+      character > "\u007f";
+    if (!ok) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** The most layers one node takes: the overloads of `layers` (D-81). */
 export const MAX_LAYERS = 4;
 
@@ -241,6 +266,13 @@ export function readFixtures(
   const layerOf = new Map<string, number>();
   const spaceOf = new Map<string, "app" | "top">();
   for (const { name, layer, value } of entries) {
+    if (!isIdentifierName(name)) {
+      throw fixtureName(
+        node,
+        name,
+        "is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'."
+      );
+    }
     const first = layerOf.get(name);
     if (first !== undefined) {
       if (isRecord(value) && value["kind"] === "override" && lookup(inherited, name) === undefined) {

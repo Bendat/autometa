@@ -4,7 +4,17 @@
 // A store is the scope: a scenario's, a feature file's, a worker's, the run's. The records a node declares are keys into
 // it. The executor decides which stores a world can reach (a worker hook reaches the worker's and the run's), and this
 // file enforces what that means: a fixture reads only fixtures of its own scope or a wider one.
-import { SuiteTreeError, fixtureFailed, fixtureNotReady, fixtureNotVisible, scopeEnded, scopeViolation, invalid } from "./errors";
+import {
+  SuiteTreeError,
+  cleanupAfterEnd,
+  fixtureAbandoned,
+  fixtureFailed,
+  fixtureNotReady,
+  fixtureNotVisible,
+  invalid,
+  scopeEnded,
+  scopeViolation,
+} from "./errors";
 import { wideEnough } from "./fixtures";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
 import type { Scope } from "./types";
@@ -21,26 +31,60 @@ type Instance =
   | { readonly state: "ready"; readonly value: unknown }
   | { readonly state: "failed"; readonly error: unknown };
 
+/** How long `end()` waits for a fixture that is still being created before it gives up on it, unless the store says otherwise. */
+export const DEFAULT_SETTLE_GRACE_MS = 2_000;
+
 /**
  * The fixtures of one scope instance, and what to undo when it ends. `teardowns` may be shared with something that
  * already owns a list of cleanups (a scenario's `cleanup.add`), so both run last in first out, in one order.
+ *
+ * A scope is open, then ending (its teardowns run: they can still read the fixtures that are ready, which is how a
+ * cleanup uses the client it cleans up with), then ended (nothing is read, nothing is registered).
  */
 export class ScopeStore {
   readonly scope: Scope;
   /** In words, for messages: `scenario "Add milk"`, `the worker`. */
   readonly label: string;
   readonly teardowns: Teardown[];
+  /** Aborts when the scope starts to end: what a factory is given as its `signal`, so it belongs to the scope, not to the step that read it. */
+  readonly signal: AbortSignal;
   private readonly instances = new Map<FixtureRecord, Instance>();
-  private over = false;
+  private readonly abandoned = new Set<FixtureRecord>();
+  private readonly controller = new AbortController();
+  private readonly graceMs: number;
+  private phase: "open" | "ending" | "ended" = "open";
+  private finishing: Promise<void> | undefined;
 
-  constructor(scope: Scope, label: string = scope, teardowns: Teardown[] = []) {
+  constructor(scope: Scope, label: string = scope, teardowns: Teardown[] = [], graceMs: number = DEFAULT_SETTLE_GRACE_MS) {
     this.scope = scope;
     this.label = label;
     this.teardowns = teardowns;
+    this.graceMs = graceMs;
+    this.signal = this.controller.signal;
   }
 
+  /** True once the teardowns have run: nothing can be read or registered any more. */
   get ended(): boolean {
-    return this.over;
+    return this.phase === "ended";
+  }
+
+  /** True while the teardowns run: a fixture that is ready can be read, nothing new is created. */
+  get ending(): boolean {
+    return this.phase === "ending";
+  }
+
+  /** True when `record` cannot be created or read here any more: the scope ended, or is ending and the record is not ready. */
+  closedTo(record: FixtureRecord): boolean {
+    if (this.phase === "open") {
+      return false;
+    }
+    const known = this.instances.get(record);
+    return this.phase === "ended" || (known?.state !== "ready" && known?.state !== "failed");
+  }
+
+  /** True when `end()` gave up on this fixture while it was still being created. */
+  abandonedRecord(record: FixtureRecord): boolean {
+    return this.abandoned.has(record);
   }
 
   get(record: FixtureRecord): Instance | undefined {
@@ -51,33 +95,81 @@ export class ScopeStore {
     this.instances.set(record, instance);
   }
 
-  /** What the fixtures created so far registered, to run when the scope ends. */
+  /** Forgets an instance, so the next read creates it again. With `instance`, only when it is still that one. */
+  forget(record: FixtureRecord, instance?: Instance): void {
+    if (instance === undefined || this.instances.get(record) === instance) {
+      this.instances.delete(record);
+    }
+  }
+
+  /**
+   * What the fixtures created so far registered, to run when the scope ends. A cleanup registered once the scope
+   * ended cannot run, so it is refused (AM2516) instead of being lost: the resource it would close is still open.
+   */
   addTeardown(label: string, fn: () => unknown): void {
     if (typeof fn !== "function") {
       throw invalid(`cleanup.add("${label}", fn) needs a function as its second argument.`);
+    }
+    if (this.phase === "ended") {
+      throw cleanupAfterEnd(label, this.scope);
     }
     this.teardowns.push({ label, fn });
   }
 
   /**
-   * Waits for fixtures still being created, then undoes what the scope holds, last in first out, and ends the scope.
-   * Every teardown runs; the ones that failed are reported together afterwards. Ending twice does nothing.
+   * Ends the scope: aborts its `signal`, waits a bounded time for fixtures still being created, then undoes what the
+   * scope holds, last in first out. Every teardown runs; the ones that failed are reported together afterwards, with the
+   * fixtures that never finished and were abandoned. Ending twice shares the one ending.
    */
-  async end(): Promise<void> {
-    if (this.over) {
-      return;
+  end(): Promise<void> {
+    if (this.phase === "ended") {
+      return Promise.resolve();
     }
-    this.over = true;
-    await Promise.allSettled(
-      [...this.instances.values()].flatMap((instance) => (instance.state === "pending" ? [instance.promise] : []))
+    this.finishing ??= this.finish();
+    return this.finishing;
+  }
+
+  private async finish(): Promise<void> {
+    this.phase = "ending";
+    this.controller.abort();
+    const pending = [...this.instances].flatMap(([record, instance]) =>
+      instance.state === "pending" ? [{ record, promise: instance.promise }] : []
     );
-    this.instances.clear();
-    await unwind(this.teardowns);
+    const stuck = await waitFor(pending, this.graceMs);
+    for (const { record } of stuck) {
+      this.abandoned.add(record);
+    }
+    const errors = await unwindAll(this.teardowns, () => {
+      // Sealed in the same turn as the last teardown ran: a later `cleanup.add` is refused, never dropped.
+      this.phase = "ended";
+      this.instances.clear();
+    });
+    const abandonedErrors = stuck.map(({ record }) => fixtureAbandoned(record.name, this.scope, this.graceMs));
+    raise([...errors, ...abandonedErrors]);
   }
 }
 
-/** Runs the teardowns last in first out, all of them, and reports the ones that failed together. */
-async function unwind(teardowns: Teardown[]): Promise<void> {
+/** Waits for the promises to settle, for at most `ms`; the ones still pending after that are returned. */
+async function waitFor<T extends { promise: Promise<unknown> }>(pending: readonly T[], ms: number): Promise<T[]> {
+  if (pending.length === 0) {
+    return [];
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = new Set<T>();
+  const all = Promise.allSettled(pending.map((entry) => entry.promise.then(() => settled.add(entry), () => settled.add(entry))));
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  try {
+    await Promise.race([all, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return pending.filter((entry) => !settled.has(entry));
+}
+
+/** Runs the teardowns last in first out, all of them, and returns the failures. `drained` is called when none is left. */
+async function unwindAll(teardowns: Teardown[], drained?: () => void): Promise<Error[]> {
   const errors: Error[] = [];
   for (let entry = teardowns.pop(); entry; entry = teardowns.pop()) {
     try {
@@ -86,6 +178,17 @@ async function unwind(teardowns: Teardown[]): Promise<void> {
       errors.push(new Error(`cleanup "${entry.label}" failed: ${error instanceof Error ? error.message : String(error)}`));
     }
   }
+  drained?.();
+  return errors;
+}
+
+/** Runs the teardowns, and throws the failures together. */
+async function unwind(teardowns: Teardown[]): Promise<void> {
+  raise(await unwindAll(teardowns));
+}
+
+/** Throws the failures as one error: the message of a single failure, or a list of them. */
+function raise(errors: readonly Error[]): void {
   if (errors.length > 0) {
     throw errors.length === 1
       ? errors[0]
@@ -108,7 +211,13 @@ export interface FixtureContext {
    * fixtures it reads (`surface`, which carries the scope rule) and the `cleanup` to give it, which registers a
    * teardown for the fixture on its own scope.
    */
-  world(record: FixtureRecord, surface: FixtureSurface, cleanup: { add(label: string, fn: () => unknown): void }): object;
+  world(
+    record: FixtureRecord,
+    surface: FixtureSurface,
+    cleanup: { add(label: string, fn: () => unknown): void },
+    /** The signal of the fixture's own scope: it aborts when that scope ends, not when the step that read the fixture ends. */
+    signal: AbortSignal
+  ): object;
 }
 
 /** The part of a factory's world that is fixtures: `app`, and the package fixtures that sit at the top. */
@@ -140,10 +249,22 @@ interface Group {
 
 function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): void {
   group.closed = true;
-  if (group.teardowns.length > 0) {
-    store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns));
+  if (group.teardowns.length === 0) {
+    return;
   }
+  if (store.ended || store.abandonedRecord(record)) {
+    // The scope stopped waiting for this fixture before it finished: what it opened is closed now, as best it can be.
+    unwind(group.teardowns).catch(() => undefined);
+    return;
+  }
+  store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns));
 }
+
+/**
+ * An AM2517 a factory threw says a dependency was not ready yet, which is a fact about the moment of the read, not about
+ * the fixture: it is not kept, so the next read (once the dependency is ready) creates the fixture again.
+ */
+const isNotReady = (cause: unknown): boolean => cause instanceof SuiteTreeError && cause.code === "AM2517";
 
 /** Settles a fixture's instance from what its factory returned. */
 function settle(store: ScopeStore, record: FixtureRecord, group: Group, produced: unknown): unknown {
@@ -157,7 +278,14 @@ function settle(store: ScopeStore, record: FixtureRecord, group: Group, produced
       (cause: unknown) => {
         closeGroup(store, record, group);
         const error = failed(record, cause);
-        store.set(record, { state: "failed", error });
+        const current = store.get(record);
+        if (isNotReady(cause)) {
+          if (current?.state === "pending" && current.promise === promise) {
+            store.forget(record, current);
+          }
+        } else {
+          store.set(record, { state: "failed", error });
+        }
         throw error;
       }
     );
@@ -193,11 +321,15 @@ function produce(context: FixtureContext, record: FixtureRecord, store: ScopeSto
   };
   try {
     store.set(record, { state: "creating" });
-    return settle(store, record, group, record.factory(context.world(record, surface, cleanup)));
+    return settle(store, record, group, record.factory(context.world(record, surface, cleanup, store.signal)));
   } catch (cause) {
     closeGroup(store, record, group);
     const error = failed(record, cause);
-    store.set(record, { state: "failed", error });
+    if (isNotReady(cause)) {
+      store.forget(record);
+    } else {
+      store.set(record, { state: "failed", error });
+    }
     throw error;
   }
 }
@@ -209,7 +341,7 @@ function produce(context: FixtureContext, record: FixtureRecord, store: ScopeSto
 export function readFixture(context: FixtureContext, record: FixtureRecord, reader: Reader): unknown {
   check(record, reader);
   const store = context.store(record.scope);
-  if (store.ended) {
+  if (store.closedTo(record)) {
     throw scopeEnded(reader.label, record.name, record.scope);
   }
   const known = store.get(record);
@@ -301,7 +433,7 @@ export async function prepare(
 async function ensure(context: FixtureContext, record: FixtureRecord, reader: Reader): Promise<unknown> {
   check(record, reader);
   const store = context.store(record.scope);
-  if (store.ended) {
+  if (store.closedTo(record)) {
     throw scopeEnded(reader.label, record.name, record.scope);
   }
   const known = store.get(record);
@@ -323,7 +455,7 @@ async function ensure(context: FixtureContext, record: FixtureRecord, reader: Re
     await ensure(context, dependency, own).catch(() => undefined);
   }
   // The scope may have ended, or another caller may have started (or failed) this fixture, while the dependencies were awaited.
-  if (store.ended) {
+  if (store.closedTo(record)) {
     throw scopeEnded(reader.label, record.name, record.scope);
   }
   const again = store.get(record);

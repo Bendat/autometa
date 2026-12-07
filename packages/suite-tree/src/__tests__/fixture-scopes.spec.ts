@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ScopeStore, fixtureSurface, namedFixtures, prepare, readFixture, wordsIn } from "../fixture-scopes";
-import type { FixtureContext, Reader } from "../fixture-scopes";
+import type { FixtureContext, Reader, Teardown } from "../fixture-scopes";
 import { SuiteTreeError, defineSuite, readNode, resetRegistry } from "../index";
 import type { AnyNode, FixtureRecord, Scope } from "../index";
 
@@ -25,8 +25,8 @@ const storesOf = (names: Partial<Record<Scope, string>> = {}): Stores => ({
 /** A context over `stores`, and the world a factory gets: its fixtures, and a `cleanup` of its own scope. */
 const contextOf = (stores: Stores): FixtureContext => ({
   store: (scope) => stores[scope],
-  world: (_record, surface, cleanup) => {
-    const world: Record<string, unknown> = { app: surface.app, cleanup };
+  world: (_record, surface, cleanup, signal) => {
+    const world: Record<string, unknown> = { app: surface.app, cleanup, signal };
     for (const name of Object.getOwnPropertyNames(surface.top)) {
       Object.defineProperty(world, name, { get: () => (surface.top as Record<string, unknown>)[name] });
     }
@@ -328,6 +328,91 @@ describe("teardown", () => {
     expect(error.message).toContain('read the fixture "db" after its worker scope ended');
   });
 
+  it("lets a fixture's cleanup read a fixture of its own scope, and undoes it before the one it read", async () => {
+    const log: string[] = [];
+    type Cleanup = { add(l: string, f: () => unknown): void };
+    const root = suite(({ layers }) =>
+      layers(
+        { db: ({ cleanup }: { cleanup: Cleanup }) => { cleanup.add("close db", () => log.push("db closed")); return { drop: () => log.push("db dropped") }; } },
+        {
+          repo: ({ app, cleanup }: { app: { db: { drop(): void } }; cleanup: Cleanup }) => {
+            app.db;
+            cleanup.add("drop", () => app.db.drop());
+            return 1;
+          },
+        }
+      )
+    );
+    const stores = storesOf();
+    expect(stepWorld(root, stores).app["repo"]).toBe(1);
+    await stores.scenario.end();
+    expect(log).toEqual(["db dropped", "db closed"]);
+  });
+
+  it("lets a cleanup a step kept on the scope's list read a fixture, as the executor's step cleanups do", async () => {
+    const log: string[] = [];
+    const root = suite(() => ({ till: () => ({ void: () => log.push("voided") }) }));
+    const shared: Teardown[] = [];
+    const stores = { ...storesOf(), scenario: new ScopeStore("scenario", "the scenario", shared) };
+    const world = stepWorld(root, stores);
+    expect(world.app["till"]).toBeDefined();
+    shared.push({ label: "void the order", fn: () => world.app["till"].void() });
+    await stores.scenario.end();
+    expect(log).toEqual(["voided"]);
+  });
+
+  it("does not create anything while it unwinds: a teardown reading a fixture that was never read gets AM2516", async () => {
+    const root = suite(() => ({ till: () => "till", other: () => "other" }));
+    const stores = storesOf();
+    const world = stepWorld(root, stores);
+    expect(world.app["till"]).toBe("till");
+    let seen: unknown;
+    stores.scenario.addTeardown("reads other", () => {
+      try {
+        world.app["other"];
+      } catch (error) {
+        seen = error;
+      }
+    });
+    await stores.scenario.end();
+    expect((seen as SuiteTreeError).code).toBe("AM2516");
+  });
+
+  it("refuses a cleanup registered after the scope ended (AM2516) instead of dropping it", async () => {
+    let late: ((label: string, fn: () => unknown) => void) | undefined;
+    const root = suite(({ fixture }) => ({
+      db: fixture(({ cleanup }: { cleanup: { add(l: string, f: () => unknown): void } }) => { late = cleanup.add; return "db"; }, { scope: "worker" }),
+    }));
+    const stores = storesOf();
+    expect(stepWorld(root, stores).app["db"]).toBe("db");
+    await stores.worker.end();
+    const error = failure(() => late?.("close late", () => undefined));
+    expect(error.code).toBe("AM2516");
+    expect(error.message).toContain('cleanup.add("close late", fn) was called after its worker scope ended');
+    expect(failure(() => stores.worker.addTeardown("x", () => undefined)).code).toBe("AM2516");
+  });
+
+  it("accepts a cleanup registered by a teardown while the scope unwinds, and runs it", async () => {
+    const log: string[] = [];
+    const store = new ScopeStore("scenario", "the scenario");
+    store.addTeardown("outer", () => { log.push("outer"); store.addTeardown("inner", () => log.push("inner")); });
+    await store.end();
+    expect(log).toEqual(["outer", "inner"]);
+  });
+
+  it("aborts the signal of a fixture when its scope ends, not when the step that read it ends", async () => {
+    let captured: AbortSignal | undefined;
+    const root = suite(({ fixture }) => ({
+      pool: fixture(({ signal }: { signal: AbortSignal }) => { captured = signal; return "pool"; }, { scope: "worker" }),
+    }));
+    const stores = storesOf();
+    expect(stepWorld(root, stores).app["pool"]).toBe("pool");
+    await stores.scenario.end();
+    expect(captured?.aborted).toBe(false);
+    await stores.worker.end();
+    expect(captured?.aborted).toBe(true);
+  });
+
   it("needs a function to run", () => {
     expect(failure(() => new ScopeStore("run").addTeardown("x", 5 as never)).code).toBe("AM2502");
   });
@@ -424,6 +509,97 @@ describe("asynchronous factories", () => {
     expect(started).toBe(false);
   });
 
+  it("does not keep a not-ready read as the fixture's failure: a later read, once its dependency is ready, succeeds (AM2517)", async () => {
+    let calls = 0;
+    const root = suite(({ layers, fixture }) =>
+      layers(
+        { db: fixture(async () => { await Promise.resolve(); return "db"; }, { scope: "worker" }) },
+        { repo: fixture(({ app }: { app: Record<string, string> }) => { calls += 1; return `repo on ${app["db"]}`; }, { scope: "worker" }) }
+      )
+    );
+    const stores = storesOf();
+    const context = contextOf(stores);
+    const view = viewOf(root);
+    const surface = fixtureSurface(context, view, stepReader("root")).app as Record<string, string>;
+    // the first read comes from somewhere the text scan cannot see: the dependency starts, and the factory finds it not ready
+    expect(failure(() => surface["repo"]).code).toBe("AM2517");
+    // a step that names the fixture prepares it, and reads it
+    await prepare(context, ({ app }: { app: { repo: string } }) => app.repo, view, stepReader("root"));
+    expect(surface["repo"]).toBe("repo on db");
+    expect(calls).toBe(2);
+  });
+
+  it("does not keep a not-ready read of an asynchronous dependent either", async () => {
+    const root = suite(({ layers, fixture }) =>
+      layers(
+        { db: fixture(async () => { await Promise.resolve(); await Promise.resolve(); return "db"; }, { scope: "worker" }) },
+        { repo: fixture(async ({ app }: { app: Record<string, string> }) => `repo on ${app["db"]}`, { scope: "worker" }) }
+      )
+    );
+    const stores = storesOf();
+    const context = contextOf(stores);
+    const view = viewOf(root);
+    const surface = fixtureSurface(context, view, stepReader("root")).app as Record<string, string>;
+    expect(failure(() => surface["repo"]).code).toBe("AM2517");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await prepare(context, ({ app }: { app: { repo: string } }) => app.repo, view, stepReader("root"));
+    expect(surface["repo"]).toBe("repo on db");
+  });
+
+  it("does not wait forever for a factory that never settles: the other teardowns run, and it is named", async () => {
+    const log: string[] = [];
+    type Cleanup = { add(l: string, f: () => unknown): void };
+    const root = suite(({ layers }) =>
+      layers(
+        { till: ({ cleanup }: { cleanup: Cleanup }) => { cleanup.add("till down", () => log.push("till down")); return "till"; } },
+        { hang: () => new Promise(() => undefined) }
+      )
+    );
+    const stores = { ...storesOf(), scenario: new ScopeStore("scenario", "the scenario", [], 20) };
+    const world = stepWorld(root, stores);
+    expect(world.app["till"]).toBe("till");
+    expect(failure(() => world.app["hang"]).code).toBe("AM2517");
+    const started = Date.now();
+    const error = await stores.scenario.end().then(() => undefined, (cause: unknown) => cause as Error);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(log).toEqual(["till down"]);
+    expect(error?.message).toContain('fixture "hang" was still being created');
+    expect(error?.message).toContain("abandoned");
+  });
+
+  it("closes what an abandoned factory opened if it finishes after all", async () => {
+    const log: string[] = [];
+    let release: (() => void) | undefined;
+    const root = suite(({ fixture }) => ({
+      slow: fixture(
+        async ({ cleanup }: { cleanup: { add(l: string, f: () => unknown): void } }) => {
+          cleanup.add("close slow", () => log.push("slow closed"));
+          await new Promise<void>((resolve) => { release = resolve; });
+          return "slow";
+        },
+        { scope: "worker" }
+      ),
+    }));
+    const stores = { ...storesOf(), worker: new ScopeStore("worker", "the worker", [], 10) };
+    failure(() => stepWorld(root, stores).app["slow"]);
+    await expect(stores.worker.end()).rejects.toThrow(/abandoned/);
+    expect(log).toEqual([]);
+    release?.();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(log).toEqual(["slow closed"]);
+  });
+
+  it("aborts the scope's signal as it starts to end, so a factory that honours it stops", async () => {
+    let seen: AbortSignal | undefined;
+    const root = suite(({ fixture }) => ({
+      conn: fixture(({ signal }: { signal: AbortSignal }) => new Promise((_, reject) => { seen = signal; signal.addEventListener("abort", () => reject(new Error("stopped"))); }), { scope: "worker" }),
+    }));
+    const stores = storesOf();
+    failure(() => stepWorld(root, stores).app["conn"]);
+    await stores.worker.end();
+    expect(seen?.aborted).toBe(true);
+  });
+
   it("waits for a scope to end only after what it started has finished", async () => {
     const log: string[] = [];
     const root = suite(({ fixture }) => {
@@ -434,6 +610,20 @@ describe("asynchronous factories", () => {
     failure(() => (surface.app as Record<string, unknown>)["db"]);
     await stores.worker.end();
     expect(log).toEqual(["closed"]);
+  });
+});
+
+describe("names", () => {
+  it("rejects a fixture name that is not an identifier (AM2511), because a step finds fixtures by the names in its text", () => {
+    for (const name of ["order-service", "my fixture", "1st", "a.b", ""]) {
+      const error = failure(() => suite(() => ({ [name]: () => 1 })));
+      expect(error.code).toBe("AM2511");
+      expect(error.message).toContain("is not a plain identifier");
+    }
+  });
+
+  it("accepts $, _ and non-ASCII names", () => {
+    expect(() => suite(() => ({ $till: () => 1, _db: () => 2, café: () => 3 }))).not.toThrow();
   });
 });
 
