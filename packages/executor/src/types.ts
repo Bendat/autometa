@@ -36,6 +36,13 @@ export interface ExecutorRuntime {
   beforeEach(handler: HookHandler, timeout?: number): void;
   afterEach(handler: HookHandler, timeout?: number): void;
   currentTestName(): string | undefined;
+  /**
+   * Report the running test as skipped, with `reason`, once its body has finished. Optional: the executor calls it at the
+   * end of a scenario that ended pending (a `requires` the environment does not meet, or a step that is pending), so
+   * the host's report shows a skipped test where a passed one would hide it. A host with no way to skip a running
+   * test (Jest) leaves it out and shows the scenario as passed. It may throw: the host's own skip signal.
+   */
+  skipCurrentTest?(reason?: string): void;
   retry?(count: number): void;
   /**
    * Call `callback` once every feature has been registered and before any test runs, and
