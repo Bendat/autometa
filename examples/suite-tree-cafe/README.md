@@ -12,7 +12,9 @@ It needs no API or network access.
 ```
 src/
   suite.ts                    root: parameter type {drink}, matcher toBeOnTheMenu, a Before hook, root steps,
-                              fixtures: a package fixture `http` and a worker fixture `db`
+                              fixtures: a package fixture `http` and a worker fixture `db`,
+                              env: CAFE_NAME, CAFE_URL, and two keys the root leaves optional
+  ../.env                     the values the committed project runs with (demo values only; `.env.local` is git-ignored)
   http.ts, db.ts              the stand-ins for the HTTP client and the database the fixtures build
   journal.ts                  what the scenario did so far, for the ordering examples
   till.ts                     a stand-in for the service the orders module calls
@@ -28,6 +30,9 @@ src/
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
     bills/{node.ts, bills.steps.ts, bills.feature}            module api/bills: an override of `http`, in layers
     tabs/{node.ts, tabs.steps.ts, tabs.feature}               module api/tabs: the worker's `db`, a scenario fixture
+  groups/loyalty/
+    node.ts, loyalty.steps.ts, loyalty.feature                group "loyalty": requires CAFE_LOYALTY_KEY, a secret
+    gold/{node.ts, gold.steps.ts, gold.feature}               module loyalty/gold: requires CAFE_GOLD_CARD, which nothing sets: skipped
 ```
 
 `autometa.config.ts` lists the node files as step files and says where the groups are:
@@ -40,7 +45,10 @@ roots: {
 modules: {
   stepScoping: "scoped",
   hoistedFeatures: { scope: "tag", strict: true },
-  groups: { api: { root: "src/groups/api", modules: ["example", "other", "orders", "bills", "tabs"] } },
+  groups: {
+    api: { root: "src/groups/api", modules: ["example", "other", "orders", "bills", "tabs"] },
+    loyalty: { root: "src/groups/loyalty", modules: ["gold"] },
+  },
 },
 ```
 
@@ -66,6 +74,10 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A worker fixture shared by two scenarios of one worker, closed when the worker ends | `db` in `suite.ts`, `groups/api/tabs` |
 | A scenario fixture with a teardown that runs after the scenario | `tab` in `groups/api/tabs/node.ts` |
 | An override of `http` for one module (the module next door keeps the root's), and a client built from the overridden one with `layers` | `groups/api/bills/node.ts` |
+| A typed `env` from `defineEnv`, with a default (`CAFE_NAME`) and a value from `.env`; a fixture reads it too (`http` is built from `CAFE_URL`) | `suite.ts`, `.env`, `the cafe is called {string}` |
+| A key the root leaves optional, made required in a group with `parent.KEY.required()`, so the group's `env.KEY` is a `string` | `groups/loyalty/node.ts` |
+| A secret: read by name, never in `Object.keys`, a spread or JSON, and masked in a failure | `groups/loyalty/loyalty.steps.ts` |
+| `requires`: a scenario whose node needs a key the profile does not set is skipped, with the reason, instead of failing | `groups/loyalty/gold/node.ts` (set `CAFE_GOLD_CARD=gold-0001` to run it) |
 | A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |
 
 ## Running it
@@ -91,7 +103,8 @@ links the `autometa` bin only when the CLI was already built at install time; in
   `@autometa/executor`, `@autometa/gherkin` and `@autometa/scopes`.
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
-- `defineEnv` and step packs are not built yet.
+- Step packs are not built yet.
+- Try it: `CAFE_GOLD_CARD=gold-0001 pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone` runs the gold scenario instead of skipping it.
 - `journal.ts` records which hook ran first, for the ordering scenarios. What the orders scenarios share lives in slots.
 - `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
   Playwright applies `paths`, so without the override it would load every package from `src` instead of the built
