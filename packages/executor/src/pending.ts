@@ -1,6 +1,8 @@
 import type { StepHandler } from "@autometa/scopes";
 
-const PENDING_SCENARIO_SYMBOL: unique symbol = Symbol("autometa:scenario:pending");
+// Registered, not private: a project can hold two copies of this package (an ES module build and a CommonJS one, as
+// under Playwright's loader), and a pending error made by one must still be recognised by the other.
+const PENDING_SCENARIO_SYMBOL: unique symbol = Symbol.for("autometa:scenario:pending") as never;
 
 export class ScenarioPendingError extends Error {
   readonly reason?: string;
