@@ -27,4 +27,4 @@ Feature: Orders share what a scenario created
     Then the failure names the "Place Order" slot
 
   Scenario: The orders module keeps the root's http client
-    Then the orders service is called at "https://cafe.example/total"
+    Then the orders module calls the cafe at the root's base URL

@@ -1,12 +1,13 @@
 import { Then } from "#groups/api/bills";
 import { stampLine } from "./stamp-line";
 
-Then("the bills service is called at {string}", (url: string, { http, ensure }) => {
-  ensure(http.get("/total").body.url).toBe(url);
+Then("the bills service answers with a total of {int} at {string}", async (total: number, path: string, { http, ensure }) => {
+  const response = await http.route("total").get<{ total: number; path: string }>();
+  ensure(response.data).toEqual({ total, path });
 });
 
-Then("the bills client asks for {string}", (url: string, { app, ensure }) => {
-  ensure(app.billsClient.totalUrl()).toBe(url);
+Then("the bills client reads a total of {int} at {string}", async (total: number, path: string, { app, ensure }) => {
+  ensure(await app.billsClient.total()).toEqual({ total, path });
 });
 
 // A step that is not the pack's reads the pack's slot through the pack's handle (see stamp-line.ts).

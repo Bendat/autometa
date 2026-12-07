@@ -1,7 +1,9 @@
-import { defineEnv, defineMatcher, defineParameterType, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/core";
+import { scenarioExchanges, type HTTPResponse } from "@autometa/http";
+import { httpClient } from "@autometa/http/runner";
 import { openDatabase } from "./db";
-import { makeHttp } from "./http";
 import { journal } from "./journal";
+import { startStub } from "./stub";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
 
@@ -24,7 +26,11 @@ const toBeOnTheMenu = defineMatcher({
  */
 const cafeEnv = defineEnv({
   CAFE_NAME: e.string().default("The Corner Cafe"),
-  CAFE_URL: e.url().default("https://cafe.example"),
+  // The cafe's API and the loyalty service. Unset, the scenarios call the stubs a worker starts (`stub.ts`).
+  CAFE_URL: e.url().optional(),
+  LOYALTY_URL: e.url().optional(),
+  // Sent with every call as the `api-key` header. A secret: it is masked wherever the client writes text.
+  CAFE_API_KEY: e.string().secret().default("demo-cafe-key-0001"),
   // Optional at the root: only the loyalty group needs the key, and only the gold module needs the card.
   CAFE_LOYALTY_KEY: e.string().secret().optional(),
   CAFE_GOLD_CARD: e.string().optional(),
@@ -38,25 +44,55 @@ export const root = defineSuite({
   env: cafeEnv,
   parameterTypes: [drink],
   assertions: { matchers: { toBeOnTheMenu } },
-  fixtures({ fixture, packageFixture }) {
-    return {
-      // A package fixture sits at the top of the world: `({ http }) => ...`, not `app.http`. One client per scenario.
-      http: packageFixture(({ env }) => makeHttp(env.CAFE_URL)),
-      // Opening a database is slow, so each worker opens one and every scenario of the worker shares it. It is closed
-      // when the worker ends.
-      db: fixture(
-        ({ cleanup }) => {
-          const database = openDatabase();
-          cleanup.add("close the database", () => {
-            database.closed = true;
-          });
-          return database;
-        },
-        { scope: "worker" }
-      ),
-    };
+  // What a scenario remembers: the answer to the last menu call.
+  state: { reply: slot<HTTPResponse<MenuReply>>() },
+  fixtures({ fixture, layers }) {
+    return layers(
+      {
+        // The stand-in services, started once per worker and stopped when it ends.
+        stub: fixture(
+          async ({ env, cleanup }) => {
+            const stub = await startStub({ apiKey: env.CAFE_API_KEY });
+            cleanup.add("stop the stub services", () => stub.close());
+            return stub;
+          },
+          { scope: "worker" }
+        ),
+        // Opening a database is slow, so each worker opens one and every scenario of the worker shares it. It is closed
+        // when the worker ends.
+        db: fixture(
+          ({ cleanup }) => {
+            const database = openDatabase();
+            cleanup.add("close the database", () => {
+              database.closed = true;
+            });
+            return database;
+          },
+          { scope: "worker" }
+        ),
+      },
+      {
+        // The HTTP client, a package fixture: it sits at the top of the world (`({ http }) => ...`, not `app.http`), one
+        // client per scenario. Base URL and header come from `env`; the ledger records every call through it, and
+        // through every client derived from it; `capture` also attaches a rendering of each call, with secrets masked.
+        http: httpClient(({ env, app }) => ({
+          baseUrl: env.CAFE_URL ?? app.stub.url,
+          headers: { "api-key": env.CAFE_API_KEY },
+          capture: true,
+        })),
+      }
+    );
   },
 });
+
+/** What the cafe answers to `GET /menu/<drink>`. */
+export interface MenuReply {
+  readonly drink: string;
+  readonly price: number;
+  readonly path: string;
+  /** The `api-key` header the stub saw: a secret, echoed on purpose so a report has one to mask. */
+  readonly key: string;
+}
 
 export const { Given, When, Then, Before } = root;
 
@@ -85,4 +121,26 @@ Then("the root setup ran first", ({ ensure }) => {
 
 Then("{drink} is on the menu", (name: string, { ensure }) => {
   ensure(name).toBeOnTheMenu();
+});
+
+// A call through the root's `http`: its base URL and its `api-key` header came from `env`.
+When("I ask the cafe for the price of a {drink}", async (name: string, { http, state }) => {
+  state.reply = await http.route("menu", name).get<MenuReply>();
+});
+
+Then("the cafe answers {int}", (price: number, { state, ensure }) => {
+  ensure(state.reply.status).toBe(200);
+  ensure(state.reply.data.price).toBe(price);
+});
+
+Then("the cafe saw the key from the env", ({ state, env, ensure }) => {
+  ensure(state.reply.data.key).toBe(env.CAFE_API_KEY);
+});
+
+// The ledger holds one record for the call. A record names headers and never holds a value.
+Then("the ledger holds one exchange and the key is not in it", ({ env, ensure }) => {
+  const exchanges = scenarioExchanges();
+  ensure(exchanges.length).toBe(1);
+  ensure(exchanges[0]?.params.header).toEqual(["api-key"]);
+  ensure(JSON.stringify(exchanges).includes(env.CAFE_API_KEY)).toBe(false);
 });

@@ -569,12 +569,18 @@ importers:
       '@autometa/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../../packages/env
       '@autometa/executor':
         specifier: workspace:*
         version: link:../../packages/executor
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../../packages/gherkin
+      '@autometa/http':
+        specifier: workspace:*
+        version: link:../../packages/http
       '@autometa/jest-executor':
         specifier: workspace:*
         version: link:../../packages/jest-executor
@@ -587,6 +593,9 @@ importers:
       '@autometa/scopes':
         specifier: workspace:*
         version: link:../../packages/scopes
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../../packages/suite-tree
       '@autometa/vitest-executor':
         specifier: workspace:*
         version: link:../../packages/vitest-executor

@@ -11,3 +11,9 @@ Feature: The root of the tree
 
   Scenario: The environment comes from the .env file
     Given the cafe is called "Cafe From The Env File"
+
+  Scenario: The root's http client takes its base URL and its header from the env
+    When I ask the cafe for the price of a latte
+    Then the cafe answers 4
+    And the cafe saw the key from the env
+    And the ledger holds one exchange and the key is not in it
