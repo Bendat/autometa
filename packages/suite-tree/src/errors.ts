@@ -18,10 +18,11 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2515`: a fixture's factory threw, or returned something that rejected, while it was being created.
  * - `AM2516`: a fixture is read after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
+ * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
  */
 export type SuiteTreeErrorCode =
   | "AM2501" | "AM2502" | "AM2505" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
-  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517";
+  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -122,6 +123,15 @@ export function scopeViolation(reader: string, readerScope: string, fixture: str
     `${reader} is ${readerScope}-scoped, and it read the fixture "${fixture}", which is ${fixtureScope}-scoped (declared on "${owner}"). ` +
       `A ${readerScope}-scoped fixture or hook can read only fixtures of its own scope or a wider one. ` +
       `Make "${fixture}" ${readerScope}-scoped or wider, or read it from something ${fixtureScope}-scoped.`
+  );
+}
+
+/** A factory reads a name its own layer overrides: it would get the inherited value, and the override sits beside it (D-85). */
+export function readsShadowedFixture(reader: string, fixture: string, node: string, layer: number): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2518",
+    `${reader} reads the inherited fixture "${fixture}", but its own layer (layer ${layer + 1} of "${node}") overrides "${fixture}" ` +
+      `beside it, so it would not see the override. Move ${reader} to a later layer: layers({ ${fixture}: override(...) }, { ... }).`
   );
 }
 

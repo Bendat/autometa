@@ -1,6 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import { AM2504, type ProjectDiagnostic } from "../pure/diagnostics";
+import { AM2504, AM2519, type ProjectDiagnostic } from "../pure/diagnostics";
 import {
   deriveHookIds,
   deriveStepIds,
@@ -144,6 +144,18 @@ export const collectTreeDefinitions = (
   for (const [id, meta] of registry.nodes) {
     if (declared.has(id)) {
       nodes.set(id, meta);
+      for (const fixture of meta.own.fixtures ?? []) {
+        for (const shadowed of fixture.readsShadowed) {
+          diagnostics.push({
+            code: AM2519,
+            severity: "warning",
+            message:
+              `The fixture "${fixture.name}" of "${id}" seems to read "${shadowed}", but its own layer (layer ${fixture.layer + 1}) overrides "${shadowed}", ` +
+              `so it would read the inherited one and fail with AM2518. Move "${fixture.name}" to a later layer: layers({ ${shadowed}: override(...) }, { ... }).`,
+            node: id,
+          });
+        }
+      }
     } else {
       missing.add(id);
       diagnostics.push({

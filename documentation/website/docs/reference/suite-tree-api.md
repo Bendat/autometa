@@ -254,7 +254,7 @@ This is the same rule a function parameter has: a layer is a position in the nod
 this is layer 1 of the node, and it reads only the fixtures its node inherits: a fixture declared in this layer or a later one cannot be read here
 ```
 
-Because a fixture reads only what is declared before it, no cycle can be written. It also means an override and a fixture that depends on it must be in different layers: in one object, the dependent reads the inherited `http`, not the override beside it.
+Because a fixture reads only what is declared before it, no cycle can be written. It also means an override and a fixture that depends on it must be in different layers. A fixture that reads a name its own layer overrides is [AM2518](./error-codes.md#am2518) on its first read, because it would get the inherited value, not the override beside it.
 
 ```ts
 fixtures({ layers, override }) {
@@ -305,6 +305,7 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2515](./error-codes.md#am2515) | a factory threw; every read in that scope repeats the error |
 | [AM2516](./error-codes.md#am2516) | a read after the scope ended |
 | [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
+| [AM2518](./error-codes.md#am2518) | a fixture reads a name that its own layer overrides |
 
 Not built yet: the fixtures do not reach the world a step receives (a feature that runs under a node that declares fixtures stops with [AM2501](./error-codes.md#am2501)), and the scope-filtered hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` stop with [AM2505](./error-codes.md#am2505). Both arrive with the runtime change of slice 3.
 

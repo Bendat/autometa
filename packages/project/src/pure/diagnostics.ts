@@ -42,6 +42,7 @@
  * - `AM2112`: a feature's node has no steps environment (thrown as `NoStepsEnvironmentError`; the feature fails, the run goes on).
  * - `AM2503`: the project's files register through the builder and through the suite tree (`ProjectError`, a load error).
  * - `AM2504`: the suite tree declares a node the config does not (the node's steps cannot be placed).
+ * - `AM2519`: a fixture's text reads a name its own layer overrides (a warning; the read is `AM2518` when it runs).
  * - `AM2506`: a feature cannot run because the loaded suite tree has no executor (`ProjectError`, a load error).
  */
 export const AM1001 = "AM1001";
@@ -77,6 +78,7 @@ export const AM2112 = "AM2112";
 export const AM2503 = "AM2503";
 export const AM2504 = "AM2504";
 export const AM2506 = "AM2506";
+export const AM2519 = "AM2519";
 
 export type ProjectDiagnosticCode =
   | typeof AM1001
@@ -111,7 +113,8 @@ export type ProjectDiagnosticCode =
   | typeof AM2112
   | typeof AM2503
   | typeof AM2504
-  | typeof AM2506;
+  | typeof AM2506
+  | typeof AM2519;
 
 /** `info` is a finding that never fails a command (AM2109). */
 export type DiagnosticSeverity = "error" | "warning" | "info";

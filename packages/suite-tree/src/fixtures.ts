@@ -2,6 +2,7 @@
 // `layers`, and the reading of a node's `fixtures` slot into records. Nothing here builds a fixture: that is fixture-scopes.ts.
 import { fixtureName, invalid, overrideNarrows } from "./errors";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
+import { wordsIn } from "./words";
 import type {
   FactoryWorld,
   FixtureDef,
@@ -209,6 +210,15 @@ const OVERRIDE_OF_NOTHING = "is marked override(...), but nothing is inherited u
 const OVERRIDE_OF_OWN =
   "is marked override(...), but nothing is inherited under that name: an override replaces a fixture the node inherits, not one of its own layers.";
 
+/** The names of `shadowed` that a factory's text mentions (a plan-time guess: text can name a variable, not a fixture). */
+const mentioned = (factory: unknown, shadowed: ReadonlySet<string>): readonly string[] => {
+  if (shadowed.size === 0) {
+    return [];
+  }
+  const words = wordsIn(factory as (...args: never[]) => unknown);
+  return [...shadowed].filter((name) => words.has(name));
+};
+
 /** What `fixtures(kit)` is given. */
 const KIT = Object.freeze({ fixture, packageFixture, override, layers });
 
@@ -262,8 +272,11 @@ export function readFixtures(
         later.set(name, { layer, space: spaceOf.get(name) ?? "app" });
       }
     }
-    for (const entry of entries.filter((candidate) => candidate.layer === index)) {
+    const inLayer = entries.filter((candidate) => candidate.layer === index);
+    const overridden = inLayer.filter(({ value }) => isRecord(value) && value["kind"] === "override").map(({ name }) => name);
+    for (const entry of inLayer) {
       const { name } = entry;
+      const shadowed: ReadonlySet<string> = new Set(overridden.filter((other) => other !== name));
       if (RESERVED.has(name)) {
         throw fixtureName(node, name, "is a built-in name of the world: pick another name.");
       }
@@ -279,7 +292,7 @@ export function readFixtures(
         layerRecords.push(
           Object.freeze({
             name, space: replaced.space, scope: value.scope === "inherit" ? replaced.scope : value.scope, override: true,
-            replaces: replaced, node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later,
+            replaces: replaced, node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later, shadowed, readsShadowed: mentioned(value.factory, shadowed),
           })
         );
         continue;
@@ -290,7 +303,7 @@ export function readFixtures(
       layerRecords.push(
         Object.freeze({
           name, space: value.space, scope: value.scope, override: false, replaces: undefined,
-          node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later,
+          node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later, shadowed, readsShadowed: mentioned(value.factory, shadowed),
         })
       );
     }

@@ -142,6 +142,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2515`](#am2515) | error | `@autometa/suite-tree` | emitted |
 | [`AM2516`](#am2516) | error | `@autometa/suite-tree` | emitted |
 | [`AM2517`](#am2517) | error | `@autometa/suite-tree` | emitted |
+| [`AM2518`](#am2518) | error | `@autometa/suite-tree` | emitted |
+| [`AM2519`](#am2519) | warning | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1955,6 +1957,60 @@ When("an order is saved", () => {
 ```
 
 **Fix.** Name the fixture in the step or hook that needs it (`({ app }) => app.db.query(...)`), pass the value to the helper as an argument, or make the factory synchronous and return a client that connects when it is first used.
+
+### `AM2518` {#am2518}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A fixture reads a name that the layer it is declared in overrides. A fixture reads what is visible where it is declared: what the node inherits, and the layers above its own. An `override(...)` replaces an inherited fixture for the layers below it, so a fixture in the same layer still sees the inherited value. That is almost never what its author means, so the read stops instead of returning the inherited value. The override's own factory reading the inherited fixture under its own name is what an override is for, and is not an error.
+
+**Emitted by.** `@autometa/suite-tree` (`readsShadowedFixture` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the first read of the fixture. A warning that says the same is given when the project is planned (see the reference).
+
+**Message.**
+
+```text
+AM2518  the fixture "contractRepair" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+```
+
+**Triggered by.**
+
+```ts title="src/groups/shop/node.ts"
+fixtures({ override }) {
+  return {
+    http: override(({ http }) => http.with({ baseUrl: "/shop" })),
+    contractRepair: ({ http }) => new ContractRepair(http),   // AM2518: "http" is overridden in this layer
+  };
+}
+```
+
+**Fix.** Put the fixture in a later layer, where it reads the override:
+
+```ts title="src/groups/shop/node.ts"
+fixtures({ layers, override }) {
+  return layers(
+    { http: override(({ http }) => http.with({ baseUrl: "/shop" })) },
+    { contractRepair: ({ http }) => new ContractRepair(http) },
+  );
+}
+```
+
+### `AM2519` {#am2519}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** When the project is planned, a fixture's factory text mentions a name that the layer it is declared in overrides. It is the early form of [AM2518](#am2518), which stops the first read of the fixture at run time. The plan reads the text of the factory, so it can warn about a variable that merely has the fixture's name; the run-time error is exact.
+
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a `ProjectDiagnostic`.
+
+**Message.**
+
+```text
+The fixture "contractRepair" of "shop/returns" seems to read "http", but its own layer (layer 1) overrides "http", so it would read the inherited one and fail with AM2518. Move "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+```
+
+**Triggered by.** A node whose `fixtures` returns one object with `http: override(...)` and a fixture that reads `http`; see [AM2518](#am2518).
+
+**Fix.** Move the fixture to a later layer, as [AM2518](#am2518) shows. A false alarm (a variable that is not the fixture) can be avoided by renaming the variable.
 
 ## AM31xx: events and listeners
 
