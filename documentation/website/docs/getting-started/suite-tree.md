@@ -406,7 +406,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |
-| `signal` | an `AbortSignal`-like that is aborted when the step ends |
+| `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together |
 | `scenario`, `step` | the scenario's name and tags, the step's text |
 | `table`, `docString` | the step's data table and doc string |
@@ -581,9 +581,48 @@ Then("the orders service is called at {string}", (url: string, { http, ensure })
 
 A factory registers what to undo with `cleanup.add(label, fn)`, on the world it is given. The teardown runs when the fixture's scope ends, **last created first**, so a fixture is undone before the ones it read. Every teardown runs; failures are reported together. A step's own `cleanup.add` and a scenario fixture's teardown run in one order, last added first.
 
+A teardown can use the fixtures it was built with. While a scope unwinds, the fixtures of that scope that are ready can still be read, so a cleanup can use the client it cleans up with:
+
+```ts
+repo: ({ app, cleanup }) => {
+  const db = app.db;                                   // read here, so it is ready when the cleanup runs
+  cleanup.add("empty the repo", () => app.db.truncate("repo"));   // runs before db itself is closed
+  return new Repo(db);
+},
+```
+
+```ts
+Given("an order is rung up", ({ app, cleanup }) => {
+  const order = app.till.ring("latte");
+  cleanup.add("void the order", () => app.till.void(order));      // app.till is still there after the scenario
+});
+```
+
+A teardown cannot create a fixture that nobody read in that scope ([AM2516](../reference/error-codes.md#am2516)), and a `cleanup.add` made once the scope has ended, from a timer or a promise nobody awaited, is refused with the same code: it could never run, and a cleanup is not dropped silently.
+
+A factory's `signal` aborts when its scope starts to end, so a factory that opens something slow can pass it on (`connect(url, { signal })`). A fixture that is still being created when its scope ends is waited for two seconds. After that it is abandoned: the other teardowns run, the scope reports [AM2515](../reference/error-codes.md#am2515) naming the fixture, and what the factory opened is closed if it ever finishes.
+
+A fixture's name is a plain identifier: `orderService`, not `'order-service'` ([AM2511](../reference/error-codes.md#am2511)). A step finds its fixtures by the names in its text, as the next sections explain.
+
 ### Asynchronous fixtures
 
 A factory may be `async`, and a step still reads it as `app.db`, without `await`. The step waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before it starts. A read the text does not show, such as a helper in another file that calls `current().app.db`, gets [AM2517](../reference/error-codes.md#am2517) if the fixture was not ready: name the fixture in the step (`({ app }) => helper(app.db)`) or pass it as an argument.
+
+### How a step finds its fixtures, and where that goes wrong
+
+A step is not parsed. Autometa reads the text of its function (`Function.prototype.toString`), takes every word in it, and prepares the fixtures that have such a name before the step starts. That is cheap and needs no annotation, and it has known limits, all of them about a word that is not a read:
+
+| What you write | What happens |
+| --- | --- |
+| `const label = "the page title"` where `page` is a fixture | `page` is created early, though the step never reads it. A fixture that fails to build is not reported here, so the cost shows up as slow or flaky set-up with nothing to blame. The same goes for a template string, a local variable or a property called `page` (`order.page`) |
+| `const name = "pa" + "ge"; app[name]` | the word is never spelled in the step, so the fixture is not prepared: if its factory is `async` the read is [AM2517](../reference/error-codes.md#am2517), and a synchronous one is created when it is read |
+| `helper(app)` where `helper` reads `app.db` in another file | the same: `db` is not named here. Pass the value (`helper(app.db)`), or name it in the step |
+| a handler wrapped by `.bind(...)` or a native function | its text is `[native code]`, so nothing is prepared. Write the handler as a function |
+| the plan-time warning [AM2519](../reference/error-codes.md#am2519) | it reads the text of a factory the same way, so a word in a string can warn about a fixture the factory never reads |
+
+The rule of thumb: a fixture a step reads should be written in the step as `app.name`, or destructured from `app` (`({ app: { till } }) => ...`). When a word that is not a read makes a fixture build early, rename the variable.
+
+An AM2517 is not kept as the fixture's failure. The read that failed started the fixture, so a later step that names it waits for it and gets the value.
 
 ### Hooks per worker and per run
 

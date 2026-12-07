@@ -304,6 +304,8 @@ Nothing is created while a scope unwinds: a teardown that reads a fixture that w
 
 A factory's `signal` belongs to the scope the fixture lives in: it aborts when that scope starts to end, not when the step that happened to read the fixture ends. A factory that opens something slow can pass it on (`fetch(url, { signal })`). A fixture that is still being created when its scope ends is waited for a short while (two seconds); after that it is abandoned, the other teardowns run, and the end of the scope reports `AM2515` naming the fixture. What an abandoned factory opened is closed when it does finish.
 
+A step's own `cleanup.add` and a fixture's teardown run in one order, last added first, and a step's cleanup reads the fixtures the step read the same way: `cleanup.add("void the order", () => app.till.void())` finds `till` while the scenario unwinds, because it is ready. A name the step never read is not created then (AM2516).
+
 A fixture name is a plain identifier (letters, digits, `_`, `$`, not starting with a digit), because a step finds its fixtures by the names in its text: `orderService`, not `'order-service'` ([AM2511](./error-codes.md#am2511)).
 
 ### Scopes on each host
@@ -325,7 +327,24 @@ A run is never shared between processes, so on a host with several processes a `
 | Jest | the module registry of one test file | that test file |
 | Playwright | the worker process, which runs the spec files given to it one after another | the worker: a root-level `afterAll` of each spec file ends the stores, and the next file starts new ones. A failed test makes Playwright start a new worker, which builds its own |
 
-`BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+`BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+
+A feature that a host runs again in the same module (Playwright's `--repeat-each`) gets feature-scoped fixtures of its own each time: the store of the run before ended with it, and a new one is made before the next `BeforeFeature` hooks.
+
+#### `onHostEnd` of `@autometa/executor`
+
+The worker and run scopes end through `onHostEnd(handler)`, which a library can use for work of its own that has to wait for the end of what the host runs. A feature that can use those scopes calls it with the function that ends them; the executor adds one root-level `afterAll` for each feature, which runs every registered handler after the host's last test (60 second timeout, handlers in the order they were added, failures reported together).
+
+```ts
+import { onHostEnd } from "@autometa/executor";
+
+onHostEnd(async () => {
+  await pool?.close();     // runs after the last test of the file or worker
+  pool = undefined;
+});
+```
+
+A handler is called once for each feature that registered it, possibly at the same moment (Vitest 1.x runs the hooks of one suite in parallel), and again for a later file of the same worker. Make it safe to call twice: do nothing when there is nothing to end, and share the work that is already running. The suite tree does this, so `AfterAll` and `AfterRun` run once however many features a file has.
 
 ### Asynchronous factories
 

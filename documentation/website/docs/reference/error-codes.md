@@ -1975,7 +1975,7 @@ fixtures({ layers, override }) {
 
 **Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
 
-**Meaning.** When the project is planned, a fixture's factory text mentions a name that the layer it is declared in overrides. It is the early form of [AM2518](#am2518), which stops the first read of the fixture at run time. The plan reads the text of the factory, so it can warn about a variable that merely has the fixture's name; the run-time error is exact.
+**Meaning.** When the project is planned, a fixture's factory text mentions a name that the layer it is declared in overrides. It is the early form of [AM2518](#am2518), which stops the first read of the fixture at run time. The plan reads the text of the factory, so it can warn about a variable, or a word inside a string, that merely has the fixture's name (`const note = "the http client"`); the run-time error is exact. A read the text does not show (through a helper) is not warned about, and is found when it runs.
 
 **Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a `ProjectDiagnostic`.
 
