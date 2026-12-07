@@ -189,6 +189,84 @@ describe("what the compiler says about fixtures (slice 3)", () => {
   });
 });
 
+describe("what the compiler says about step packs (slice 5)", () => {
+  const header = [
+    "import { defineStepPack, defineSuite, need, slot } from '@autometa/suite-tree';",
+    "import { root, statusCode } from './suite';",
+    "import { adminApi } from './groups/admin-api/node';",
+    "import { publicApi } from './groups/public-api/node';",
+    "import type { Clock, HttpClient } from './support';",
+    "const status = defineStepPack('http-status', { requires: { parameterTypes: [statusCode], world: need<{ http: HttpClient }>() } }, () => {});",
+  ];
+
+  it("names everything a node lacks, in one readable line", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "const big = defineStepPack('big', { requires: { parameterTypes: [statusCode], world: need<{ http: HttpClient; app: { clock: Clock } }>() } }, () => {});",
+        "defineSuite({}).group('bare', { use: [status] });",
+        "defineSuite({}).group('missing-all', { use: [big] });",
+      ].join("\n")
+    );
+    expect(messages.join("\n")).toContain('"step pack http-status needs http, statusCode, which this node does not provide"');
+    // The names of the missing pieces come in the compiler's order: all of them, in one message.
+    expect(messages.join("\n")).toMatch(/step pack big needs (?=.*app\.clock)(?=.*http)(?=.*statusCode)[a-zA-Z., ]+, which this node does not provide/);
+  });
+
+  it("is silent where the node provides what the pack needs, at the root, a group and a module", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "root.group('ok', { use: [status] }).module('ok', { use: [status] });",
+        "adminApi.module('ok', { use: [status] });",
+        "publicApi.module('ok', { use: [status] });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  });
+
+  it("names what an anchored pack needs from the node it is attached to", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "const extras = defineStepPack(adminApi, 'admin-extras', ({ When }) => When('an admin step', () => {}));",
+        "adminApi.module('below', { use: [extras] });",
+        "publicApi.module('beside', { use: [extras] });",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("step pack admin-extras needs");
+    expect(messages[0]).toContain("which this node does not provide");
+  });
+
+  it("keeps a pack's state off the world: the pack's handlers and the node's steps cannot read it", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "const withState = defineStepPack('with-state', { state: { order: slot<number>() } }, ({ When, state }) => {",
+        "  When('in the pack', ({ state: onWorld }) => { state.order.set(1); void onWorld; });",
+        "});",
+        "root.group('g', { use: [withState] }).When('in the node', ({ state }) => { void state.order; });",
+      ].join("\n")
+    );
+    expect(messages.some((message) => message.includes("Property 'state' does not exist on type"))).toBe(true);
+    expect(messages.some((message) => message.includes("Property 'order' does not exist on type"))).toBe(true);
+  });
+
+  it("types a slot of the pack's state by what it was declared with", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "const withState = defineStepPack('with-state', { state: { order: slot<number>() } }, () => {});",
+        "const n: number = withState.state.order.get();",
+        "withState.state.order.set('text');",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Argument of type 'string' is not assignable to parameter of type 'number'");
+  });
+});
+
 describe("the cost of type-checking a large suite", () => {
   const generated: string[] = [];
   afterAll(() => {
@@ -197,11 +275,11 @@ describe("the cost of type-checking a large suite", () => {
     }
   });
 
-  function measure(stepsPerModule: number, siblings = "0"): { diagnostics: string[]; instantiations: number } {
-    const out = join(typeTests, "stress", `suite.gen.${stepsPerModule}.${siblings}.ts`);
+  function measure(stepsPerModule: number, siblings = "0", packs = "0"): { diagnostics: string[]; instantiations: number } {
+    const out = join(typeTests, "stress", `suite.gen.${stepsPerModule}.${siblings}.${packs}.ts`);
     generated.push(out);
     execFileSync(process.execPath, [join(typeTests, "stress", "gen.mjs")], {
-      env: { ...process.env, STEPS_PER_MODULE: String(stepsPerModule), SIBLINGS: siblings, OUT: out },
+      env: { ...process.env, STEPS_PER_MODULE: String(stepsPerModule), SIBLINGS: siblings, PACKS: packs, OUT: out },
       stdio: "pipe",
     });
     expect(existsSync(out)).toBe(true);
@@ -235,5 +313,19 @@ describe("the cost of type-checking a large suite", () => {
     // core. Another compiler version counts differently, so this leaves room.
     expect(large.instantiations - small.instantiations).toBeLessThan(200_000);
     expect(large.instantiations / control.instantiations).toBeLessThan(2.5);
+  }, 240_000);
+
+  it("stays linear and under a budget when a pack is attached to every group and another to every module (slice 5)", () => {
+    const small = measure(5, "0", "1");
+    const large = measure(10, "0", "1");
+    const control = measure(10);
+    expect(small.diagnostics).toEqual([]);
+    expect(large.diagnostics).toEqual([]);
+    // Measured on TypeScript 5.9.3 when this was written: 625,949 instantiations with the packs against 508,056 without
+    // (40 attachments: 10 groups with a pack that states its needs, 30 modules with a pack anchored on the root, which
+    // is the dearer check because it compares the root's whole world). 5.4.5 counts 2,402,622 against 1,304,882. The
+    // steps still cost the same each: the cost of a pack is in attaching it, not in the steps it holds.
+    expect(large.instantiations - small.instantiations).toBeLessThan(200_000);
+    expect(large.instantiations - control.instantiations).toBeLessThan(400_000);
   }, 240_000);
 });
