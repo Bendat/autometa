@@ -627,7 +627,7 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
             },
           ]);
         }
-        const collected = collectTreeDefinitions(tree, { root, index });
+        const collected = collectTreeDefinitions(tree, { root, index, requirements: prepared.resolved.env?.requirements ?? {} });
         prepared.diagnostics.push(...collected.tree.diagnostics);
         live = collected;
       }

@@ -1,6 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import { AM2504, AM2519, type ProjectDiagnostic } from "../pure/diagnostics";
+import { AM2504, AM2519, AM2523, AM2526, type ProjectDiagnostic } from "../pure/diagnostics";
 import {
   deriveHookIds,
   deriveStepIds,
@@ -123,6 +123,19 @@ const chainOf = (node: TreeNodeMeta): TreeNodeMeta[] => {
   return chain;
 };
 
+/** The keys a requirement names: a key, or `{ allOf }` / `{ anyOf }` of requirements, to any depth (the config's shapes). */
+const keysOfRequirement = (requirement: unknown, depth = 0): string[] => {
+  if (typeof requirement === "string") {
+    return [requirement];
+  }
+  if (depth > 16 || typeof requirement !== "object" || requirement === null) {
+    return [];
+  }
+  const { allOf, anyOf } = requirement as { allOf?: unknown; anyOf?: unknown };
+  const parts = [...(Array.isArray(allOf) ? allOf : []), ...(Array.isArray(anyOf) ? anyOf : [])];
+  return parts.flatMap((part) => keysOfRequirement(part, depth + 1));
+};
+
 /**
  * Reads what a suite tree declared and registered, as the model's inputs. A node must be declared in the
  * config as well (`modules.groups`): the config places features and finds a static load's nodes, and the tree
@@ -134,7 +147,12 @@ const chainOf = (node: TreeNodeMeta): TreeNodeMeta[] => {
  */
 export const collectTreeDefinitions = (
   registry: TreeRegistry,
-  options: { readonly root: string; readonly index: ScopeIndex }
+  options: {
+    readonly root: string;
+    readonly index: ScopeIndex;
+    /** The requirement sets of the config, by name, as the config wrote them. */
+    readonly requirements?: Readonly<Record<string, unknown>> | undefined;
+  }
 ): TreeLive => {
   const { root, index } = options;
   const declared = declaredNodeIds(index);
@@ -144,6 +162,35 @@ export const collectTreeDefinitions = (
   for (const [id, meta] of registry.nodes) {
     if (declared.has(id)) {
       nodes.set(id, meta);
+      const requires = meta.own.requires;
+      if (typeof requires === "string" && options.requirements !== undefined) {
+        if (!Object.prototype.hasOwnProperty.call(options.requirements, requires)) {
+          diagnostics.push({
+            code: AM2523,
+            severity: "error",
+            message:
+              `requires on "${id}" names the requirement set "${requires}", which the config does not define under env.requirements. ` +
+              `Define it there, or write a list of keys: requires: ["${requires}"].`,
+            node: id,
+          });
+        } else if (meta.env !== undefined) {
+          // A set is written once and used by nodes that declare different keys. A key the node's env lacks is looked up in
+          // the files and the process only, which is rarely what a typo in the set means.
+          const declaredKeys = meta.env.shape;
+          for (const key of keysOfRequirement(options.requirements[requires])) {
+            if (!Object.prototype.hasOwnProperty.call(declaredKeys, key)) {
+              diagnostics.push({
+                code: AM2526,
+                severity: "warning",
+                message:
+                  `The requirement set "${requires}", which "${id}" requires, lists ${key}, but no env of "${id}" or above declares ${key}. ` +
+                  `It is looked up in the .env files and the process environment only. Declare it, or check the spelling.`,
+                node: id,
+              });
+            }
+          }
+        }
+      }
       for (const fixture of meta.own.fixtures ?? []) {
         for (const shadowed of fixture.readsShadowed) {
           diagnostics.push({

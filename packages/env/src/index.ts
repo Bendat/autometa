@@ -1,0 +1,15 @@
+// @autometa/env: typed, module-aware environment variables. Pure: nothing here imports the runner.
+export type * from "./types";
+
+export { e } from "./vars";
+export { defineEnv, deriveEnv, describeShape, EMPTY_ENV, isEnvSchema } from "./schema";
+export type { DerivedEnv, EnvKeyMeta, SchemaValue } from "./schema";
+export { EnvError, invalidEnv } from "./errors";
+export type { EnvErrorCode } from "./errors";
+export { parseDotenv } from "./dotenv";
+export type { DotenvEntry } from "./dotenv";
+export { DEFAULT_ENV_FILES, envProblem, loadEnvPool, resolveNodeEnv } from "./resolve";
+export type { EnvPool, EnvSource, EnvSourceOptions, ResolvedNodeEnv } from "./resolve";
+export { describeRequirement, evaluateRequirement, isRequirement, requirementKeys } from "./requirements";
+export type { Requirement } from "./requirements";
+export { clearSecrets, maskOf, MIN_SECRET_LENGTH, redact, redactError, registerSecrets } from "./redact";

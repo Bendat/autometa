@@ -67,6 +67,8 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
+| `env.requirements.<name>` | A requirement a suite tree's node can name with `requires: "<name>"`: a key (`"CAFE_KEY"`), `{ allOf: [keys] }` or `{ anyOf: [keys] }`. See [Env and requires](./suite-tree-api.md#env-and-requires). |
+| `env.onMissing` | `"skip"` (the default) or `"fail"`: what a scenario does when its node's `requires` is not met. Set it per profile, for example `environments.ci.env.onMissing`. |
 
 ## Root load order (CLI)
 
@@ -148,6 +150,29 @@ export default defineConfig({
 **Environments merge by spec name.** A profile can change one spec's `source` or `validate` and leave everything else as it is. `staging` above points `admin-api` at another file; `vendor-api` is untouched, and so is any `validate` the default set for `admin-api`. A profile that adds a spec the default does not have must give its `source`, or resolving the config fails with [AM4416](./error-codes.md#am4416) (`openapi.specs.<name> has no "source"`, with the config file named). Spec names that differ only by case are refused ([AM4417](./error-codes.md#am4417)).
 
 A misspelt key (`openapi.specs.cafe.sourc`) is reported like any [unknown key](#unknown-keys).
+
+## Env
+
+`env` holds what a suite tree needs to know about the environment variables of a profile, and nothing of their values:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    env: {
+      requirements: {
+        payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] },
+        gateway: { anyOf: ["STRIPE_KEY", "ADYEN_KEY"] },
+        loyalty: "CAFE_LOYALTY_KEY",
+      },
+    },
+  },
+  environments: {
+    ci: { env: { onMissing: "fail" } },
+  },
+});
+```
+
+A profile's `requirements` are merged by name into the default's, and its `onMissing` replaces it. A node refers to a set by name (`requires: "payments"`) in a [suite tree](../getting-started/suite-tree.md#environment); a name that is not here is [AM2523](./error-codes.md#am2523). A set that lists a key the node's env does not declare is the warning [AM2526](./error-codes.md#am2526).
 
 ## Multiple runner targets
 

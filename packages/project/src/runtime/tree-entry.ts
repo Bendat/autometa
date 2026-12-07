@@ -14,7 +14,7 @@ import {
 } from "../pure/core";
 import { createFeatureScopePlan, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcSourceRef, type RcStep } from "../rc";
 import { collectTreeDefinitions, type TreeHook, type TreeLive, type TreeStep } from "../tree/collect";
-import type { TreeRegistry } from "../tree/types";
+import type { TreeEnvContext, TreeRegistry } from "../tree/types";
 import { bind, type LiveStep } from "./bind";
 import type { FeatureEntry } from "./feature-entry";
 import type { ProjectHandle } from "./get-project";
@@ -63,11 +63,41 @@ const ownFirst = (steps: readonly TreeStep[], chainPaths: readonly string[]): Tr
   return steps.map((step, position) => ({ step, position })).sort((a, b) => rank(a.step) - rank(b.step) || a.position - b.position).map((entry) => entry.step);
 };
 
+/** The env block of the resolved config, as far as the tree reads it. */
+interface EnvBlock {
+  readonly requirements?: Readonly<Record<string, unknown>>;
+  readonly onMissing?: "skip" | "fail";
+}
+
+/** One context per project, so the tree resolves env once per process and not once per feature. */
+const envContexts = new WeakMap<object, TreeEnvContext>();
+
+const envContextOf = (project: ProjectHandle): TreeEnvContext => {
+  let context = envContexts.get(project.model);
+  if (context === undefined) {
+    const block = (project.model.config.data as { env?: EnvBlock } | undefined)?.env;
+    context = {
+      root: project.root,
+      environment: project.model.profile?.name ?? "default",
+      requirements: block?.requirements ?? {},
+      onMissing: block?.onMissing ?? "skip",
+    };
+    envContexts.set(project.model, context);
+  }
+  return context;
+};
+
 export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const { project, uri, feature, scope, registry, loadedFiles } = input;
   const { model, index, root } = project;
 
-  const live: TreeLive = collectTreeDefinitions(registry, { root, index });
+  // The tree resolves env from the project's files, the profile this run chose and the config's `env` block.
+  registry.envContext = envContextOf(project);
+  const live: TreeLive = collectTreeDefinitions(registry, {
+    root,
+    index,
+    requirements: registry.envContext.requirements,
+  });
   const errors = live.tree.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
   if (errors.length > 0) {
     throw new ProjectError(errors);

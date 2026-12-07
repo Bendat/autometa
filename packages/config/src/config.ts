@@ -182,6 +182,17 @@ const mergeExecutorConfig = (
     result.openapi = mergeOpenApi(result.openapi, override.openapi);
   }
 
+  if (override.env !== undefined) {
+    // By key: a profile adds or replaces a requirement set and may change `onMissing`, and keeps the rest.
+    result.env = {
+      ...(result.env ?? {}),
+      ...(override.env.onMissing !== undefined ? { onMissing: override.env.onMissing } : {}),
+      ...(override.env.requirements !== undefined
+        ? { requirements: { ...(result.env?.requirements ?? {}), ...structuredClone(override.env.requirements) } }
+        : {}),
+    };
+  }
+
   return result;
 };
 /**
@@ -838,6 +849,7 @@ const cloneConfig = (config: ExecutorConfig): ExecutorConfig => ({
   logging: config.logging ? cloneLogging(config.logging) : undefined,
   reporting: config.reporting ? cloneReporting(config.reporting) : undefined,
   openapi: config.openapi ? cloneOpenApi(config.openapi) : undefined,
+  env: config.env ? structuredClone(config.env) : undefined,
 });
 
 const cloneOpenApi = (config: OpenApiConfig): OpenApiConfig => {

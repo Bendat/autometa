@@ -803,8 +803,9 @@ Given("a step from the support root", () => trace("support:extra"));
 const treeWorld: ConformanceProject = {
   name: "behaviour/tree-world",
   group: "behaviour",
+  env: { AUTOMETA_ENVIRONMENT: "alt", CAFE_ROAST: "light" },
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's and a run's when the host ends) with the BeforeRun, BeforeAll, AfterAll and AfterRun hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, and a step of another group converting with that group's parameter types under global scoping.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's and a run's when the host ends) with the BeforeRun, BeforeAll, AfterAll and AfterRun hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, a step of another group converting with that group's parameter types under global scoping, and a typed env resolved once from the layered .env files, the profile and the process, with a secret that reads by name and never lists, under a requirement set named in the config.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -815,15 +816,30 @@ const treeWorld: ConformanceProject = {
       stepScoping: "global",
       groups: { orders: { root: "groups/orders", modules: ["stock"] } },
     },
+    env: { requirements: { cafe: { allOf: ["CAFE_BEAN", "CAFE_ROAST"] } } },
   },
+  environments: { alt: {} },
 }`),
-    "suite.ts": `import { defineMatcher, defineParameterType, defineSuite, slot } from "@autometa/suite-tree";
+    ".env": "CAFE_BEAN=arabica\nCAFE_ROAST=dark\nCAFE_TOKEN=bean-token-4711\n",
+    ".env.alt": "CAFE_BEAN=geisha\n",
+    "suite.ts": `import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/suite-tree";
 import { trace } from "./support/trace";
 
 const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() });
 const toBeEven = defineMatcher({ check: (actual: number) => ({ pass: actual % 2 === 0 }) });
 
+// The files set the bean (.env.alt, the profile's, wins), the process sets the roast over .env, and the cups are a default.
+const cafeEnv = defineEnv({
+  CAFE_BEAN: e.string(),
+  CAFE_ROAST: e.enum(["light", "dark"] as const),
+  CAFE_CUPS: e.int().default(12),
+  CAFE_TOKEN: e.string().secret(),
+  CAFE_VOUCHER: e.string().optional(),
+});
+
 export const root = defineSuite({
+  env: cafeEnv,
+  requires: "cafe",
   parameterTypes: [size],
   assertions: { matchers: { toBeEven } },
   state: { counted: slot<number>() },
@@ -916,6 +932,19 @@ Then("no count is kept", ({ state, ensure }) => {
   trace(\`has:\${state.has("counted")}\`);
   ensure(state.has("counted")).toBe(false);
 });
+
+Then("the env comes from the files, the profile and the process", ({ env }) => {
+  trace(\`env-bean:\${env.CAFE_BEAN}\`);
+  trace(\`env-roast:\${env.CAFE_ROAST}\`);
+  trace(\`env-cups:\${env.CAFE_CUPS}\`);
+  trace(\`env-voucher:\${env.CAFE_VOUCHER}\`);
+});
+
+Then("the token reads by name and is hidden when the env is listed", ({ env }) => {
+  trace(\`token-length:\${env.CAFE_TOKEN.length}\`);
+  trace(\`listed:\${Object.keys(env).sort().join(",")}\`);
+  trace(\`serialized-has-token:\${JSON.stringify(env).includes(env.CAFE_TOKEN)}\`);
+});
 `,
     "groups/orders/node.ts": `import { defineParameterType } from "@autometa/suite-tree";
 import { root } from "../../suite";
@@ -942,16 +971,20 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       ["a scenario fixture is built when first read", ["Given the till is ready"]],
       ["a feature fixture is built once for the feature", ["Given the menu is ready"]],
       ["a worker fixture is the one the hooks opened", ["Then the worker's database is the one the hooks opened"]],
+      ["a layered env gives each key its winning layer", ["Then the env comes from the files, the profile and the process"]],
+      ["a secret key reads by name and never lists", ["Then the token reads by name and is hidden when the env is listed"]],
       // Last: Playwright starts a new worker after a failure, and a feature's hooks run once per worker.
       ["a failing assertion fails the scenario", ["Given a large cup", "Then the cup holds an odd number of shots"]],
     ]),
   },
   expect: {
-    model: { features: { "features/world.feature": { node: "root", origin: "root" } } },
+    model: { features: { "features/world.feature": { node: "root", origin: "root" } }, profile: "alt" },
     scenarios: [
       { file: "features/world.feature", title: "a failing assertion fails the scenario", status: "failed" },
       { file: "features/world.feature", title: "a feature fixture is built once for the feature", status: "passed" },
+      { file: "features/world.feature", title: "a layered env gives each key its winning layer", status: "passed" },
       { file: "features/world.feature", title: "a scenario fixture is built when first read", status: "passed" },
+      { file: "features/world.feature", title: "a secret key reads by name and never lists", status: "passed" },
       { file: "features/world.feature", title: "a slot keeps what a step stored in its scenario", status: "passed" },
       { file: "features/world.feature", title: "a slot starts empty in the next scenario", status: "passed" },
       { file: "features/world.feature", title: "a step of another group converts with that group's types", status: "passed" },
@@ -994,6 +1027,18 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       "after",
       "before",
       "db:db",
+      "after",
+      // The env is resolved once: the profile's file beats .env, the process beats .env, and the secret is never listed.
+      "before",
+      "env-bean:geisha",
+      "env-roast:light",
+      "env-cups:12",
+      "env-voucher:undefined",
+      "after",
+      "before",
+      "token-length:15",
+      "listed:CAFE_BEAN,CAFE_CUPS,CAFE_ROAST",
+      "serialized-has-token:false",
       "after",
       "before",
       "size:LARGE",

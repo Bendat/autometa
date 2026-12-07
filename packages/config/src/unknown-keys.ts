@@ -74,11 +74,18 @@ const walk = (
       }
       return;
     case "ZodUnion":
-      // A union can hold at most one object option here (a value or an object form); only look
-      // inside it when the value is itself an object.
+      // Only look inside an object option when the value is itself an object. A union may hold several object
+      // forms (an env requirement is `{ allOf }` or `{ anyOf }`): the form that fits is the one that leaves the
+      // fewest keys unknown, so a key of the other form is not reported.
       if (isPlainObject(value)) {
-        const objectOption = def.options?.find((option) => defOf(option).typeName === "ZodObject");
-        if (objectOption) walk(objectOption, value, path, found);
+        let best: UnknownConfigKey[] | undefined;
+        for (const option of def.options ?? []) {
+          if (defOf(option).typeName !== "ZodObject") continue;
+          const attempt: UnknownConfigKey[] = [];
+          walk(option, value, path, attempt);
+          if (best === undefined || attempt.length < best.length) best = attempt;
+        }
+        if (best) found.push(...best);
       }
       return;
     case "ZodObject": {

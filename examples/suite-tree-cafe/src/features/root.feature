@@ -8,3 +8,6 @@ Feature: The root of the tree
   Scenario: A parameter type and a matcher declared on the root
     Then latte is on the menu
     And espresso is on the menu
+
+  Scenario: The environment comes from the .env file
+    Given the cafe is called "Cafe From The Env File"

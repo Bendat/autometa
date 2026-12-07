@@ -144,6 +144,12 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2518`](#am2518) | error | `@autometa/suite-tree` | emitted |
 | [`AM2519`](#am2519) | warning | `@autometa/project` | emitted |
 | [`AM2520`](#am2520) | error | `@autometa/suite-tree` | emitted |
+| [`AM2521`](#am2521) | error | `@autometa/env` | emitted |
+| [`AM2522`](#am2522) | error | `@autometa/suite-tree` | emitted |
+| [`AM2523`](#am2523) | error | `@autometa/suite-tree`, `@autometa/project` | emitted |
+| [`AM2524`](#am2524) | error | `@autometa/env` | emitted |
+| [`AM2525`](#am2525) | error | `@autometa/suite-tree` | emitted |
+| [`AM2526`](#am2526) | warning | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1521,14 +1527,14 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
 
-**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
+**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `use`, `defineStepPack(...)` and `need()` in slice 5.
 
 **Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
 
 **Message.**
 
 ```text
-AM2501  The env slot is declared in the types but not implemented yet: it arrives in slice 4 of the suite tree. Remove it for now.
+AM2501  use is declared in the types but not implemented yet: it arrives in slice 5 of the suite tree. Remove it for now.
 ```
 
 **Triggered by.** A node that declares a slot a later slice builds:
@@ -1537,7 +1543,7 @@ AM2501  The env slot is declared in the types but not implemented yet: it arrive
 import { defineSuite } from "@autometa/core";
 
 export const root = defineSuite({
-  env: (parent) => ({}),
+  use: [somePack],
 });
 ```
 
@@ -2015,6 +2021,181 @@ BeforeAll(({ app }) => app.db.seed());   // with a 10 s hook timeout, the hook e
 ```
 
 **Fix.** Make the factory faster, or raise the timeout the host gives hooks so that it covers the fixtures a hook names (the hook timeout of your test runner or of the project's timeouts), or move the slow set-up out of the fixtures that the hook names.
+
+### `AM2521` {#am2521}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (a node's `env` is evaluated at the top of a file).
+
+**Meaning.** An env declaration is not valid. A node sees the keys of every node above it, so a key it names that a parent already has can only be **refined** (`parent.KEY.required()`, `.default()`, `.narrow()`, `.secret()`): writing a new variable under an inherited key would widen or change its type, and is refused. The same code covers a refinement used under another key, a schema built for another node, and a default that the variable would refuse: text that does not parse, or a value (of any type) that fails the key's `narrow` guard. Defaults are checked where the schema is declared, so a bad one stops the project load rather than the first scenario. When the declaration is a node's `env`, the message begins `on "<node>":`, so the node is named. A secret's default is never printed.
+
+**Emitted by.** `@autometa/env` (`invalidEnv` in `packages/env/src/errors.ts`), as an `EnvError` with `code`, thrown by `defineEnv`, `schema.extend`, the builders and the declaration of a node.
+
+**Message.**
+
+```text
+AM2521  env key CAFE_URL is inherited: refine it with parent.CAFE_URL.required(), .default(), .narrow() or .secret(). A new variable cannot replace it.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/loyalty/node.ts"
+import { e } from "@autometa/core";
+import { root } from "../../suite";
+
+export const loyalty = root.group("loyalty", {
+  env: () => ({ CAFE_URL: e.string() }),   // AM2521: CAFE_URL is the root's
+});
+```
+
+**Fix.** Refine the key through the handle, or pick another name:
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  env: (parent) => ({ CAFE_URL: parent.CAFE_URL.required() }),
+});
+```
+
+### `AM2522` {#am2522}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A node's `requires` is neither the name of a requirement set nor a list of keys of the node's own env. A key that the node's env does not have could never be read by a step of the node, so it is refused where it is written.
+
+**Emitted by.** `@autometa/suite-tree` (`requiresInvalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group` and `group.module`.
+
+**Message.**
+
+```text
+AM2522  requires on "loyalty": "CAFE_LOYALTY_KEY" is not a key of this node's env. Its keys are CAFE_NAME, CAFE_URL. To use a requirement set from the config, write its name as a string.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  requires: ["CAFE_LOYALTY_KEY"],   // AM2522 when neither the root nor this node declares the key
+});
+```
+
+**Fix.** Declare the key in the node's `env` (or an ancestor's), or write the name of a set from the config's `env.requirements` as a string.
+
+### `AM2523` {#am2523}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2` when the project is loaded (a finding about the project); `1` when it is first thrown at run time by a node that a load did not check.
+
+**Meaning.** A node's `requires` names a requirement set that the config does not define under `env.requirements`. A name from the config is a string; a list of keys is an array.
+
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a diagnostic on the loaded project, and `@autometa/suite-tree` (`requirementSetUnknown`), as a `SuiteTreeError` when a scenario of the node starts.
+
+**Message.**
+
+```text
+AM2523 error: requires on "payments" names the requirement set "paymnets", which the config does not define under env.requirements. Define it there, or write a list of keys: requires: ["paymnets"].
+```
+
+The run-time error has the same text with the sets the config does define added after the first sentence (`The config defines "payments".`).
+
+**Triggered by.**
+
+```ts title="src/groups/payments/node.ts"
+export const payments = root.group("payments", { requires: "paymnets" });   // a typo of "payments"
+```
+
+**Fix.** Correct the name, or define the set:
+
+```ts title="autometa.config.ts"
+env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
+```
+
+### `AM2524` {#am2524}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step, a hook or a fixture.
+
+**Meaning.** The env of a node could not be resolved for the profile that is running: a required key has no value in any layer (the `.env` files, the process environment) and no default, or a value does not parse (`CAFE_SEATS=many` for an `e.int()`), or fails its `narrow` guard. One report names every such key of the node at once, with the layer each bad value came from, and a `note:` line for anything that changed what was read (a `.local` file skipped because `CI` is set, a profile name that cannot be part of a file name). A blank value counts as not set (D-87). A `.env` file that cannot be read gives the same code: a quoted value that is never closed is reported with the file and the line it starts on. A secret's value is never printed, in the report or in the text of a schema issue: the report says where the schema objected.
+
+**Emitted by.** `@autometa/env` (`envProblem` in `packages/env/src/resolve.ts`), as an `EnvError` with `code`, thrown by the first step, hook or fixture of the node that reads `env`.
+
+**Message.**
+
+```text
+AM2524  The env of "loyalty" could not be resolved for the profile "default":
+  missing: CAFE_LOYALTY_KEY (no value in .env, the process environment, and no default)
+  invalid: CAFE_SEATS: expected a whole number, got "many" (from file:.env:2)
+```
+
+**Triggered by.** A node whose env has a key nothing sets, or a value that does not parse:
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  env: (parent) => ({ CAFE_LOYALTY_KEY: parent.CAFE_LOYALTY_KEY.required() }),
+});
+```
+
+```bash title=".env"
+CAFE_SEATS=many
+```
+
+A quote that is never closed:
+
+```bash title=".env"
+CAFE_NOTE="hello
+```
+
+```text
+AM2524  .env:1: the double-quoted value of CAFE_NOTE is never closed (put the closing " on the line, or remove the quote).
+```
+
+**Fix.** Set the key in `.env`, `.env.<profile>`, `.env.local` or the process environment, correct the value, or give the key a default. To skip the scenarios of a node when a key is not set, rather than fail them, add `requires: ["CAFE_LOYALTY_KEY"]` to it.
+
+### `AM2525` {#am2525}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails the scenario.
+
+**Meaning.** A node's `requires` is not met, and the profile's `env.onMissing` is `"fail"`. Without it the scenario is skipped; with it, a profile such as CI that must run everything fails when a key is missing, instead of reporting a green run that skipped half of it.
+
+**Emitted by.** `@autometa/suite-tree` (`requirementUnmet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the scenario's first step.
+
+**Message.**
+
+```text
+AM2525  "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "ci" does not set. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+environments: { ci: { env: { onMissing: "fail" } } },
+```
+
+with `requires: ["CAFE_GOLD_CARD"]` on a node and no value for it in the `ci` profile.
+
+**Fix.** Set the key for the profile, or remove `onMissing: "fail"` from it to skip instead.
+
+### `AM2526` {#am2526}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** A node's `requires` names a requirement set from the config (`env.requirements`), and the set lists a key that no env of the node or of a node above it declares, at any depth of its nested `allOf` and `anyOf`. A set is written once and used by nodes that declare different keys. A key the node's env lacks is still looked up in the `.env` files and the process environment, but it is not typed and not checked, which is rarely what a misspelled key means. The scenario is not affected: the plan only warns.
+
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a diagnostic of the model with `code`, `severity` and the node.
+
+**Message.**
+
+```text
+AM2526  The requirement set "payments", which "payments" requires, lists CAFE_TOKN, but no env of "payments" or above declares CAFE_TOKN. It is looked up in the .env files and the process environment only. Declare it, or check the spelling.
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+env: { requirements: { payments: { allOf: ["CAFE_TOKN", "CAFE_URL"] } } },   // CAFE_TOKN is a typo
+```
+
+```ts title="src/groups/payments/node.ts"
+export const payments = root.group("payments", { requires: "payments" });   // the root declares CAFE_TOKEN and CAFE_URL
+```
+
+**Fix.** Correct the key in the set, or declare it in the env of the node or of one above it.
 
 ## AM31xx: events and listeners
 

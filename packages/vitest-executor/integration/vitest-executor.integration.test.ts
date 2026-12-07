@@ -7,6 +7,7 @@ import {
   type ScopeExecutionAdapter,
 } from "@autometa/scopes";
 import { buildTestPlan, type TestPlan } from "@autometa/test-builder";
+import { ScenarioPendingError } from "@autometa/executor";
 import { execute } from "../src";
 
 interface CalculatorWorld {
@@ -149,7 +150,31 @@ execute({
   config: createExecutorConfig({ test: { tagFilter: "@run" } }),
 });
 
-afterAll(() => {
+// A scenario that ends pending (a `requires` the environment does not meet) returns from its body normally. The host must
+// still report it as skipped, with the scenario's tags and steps left unrun, not as passed.
+const pendingScopes = createScopes<CalculatorWorld>({ worldFactory: () => ({ numbers: [] }) });
+pendingScopes.feature({ title: "Gated calculator" }, () => {
+  pendingScopes.scenario("is gated", undefined, () => {
+    pendingScopes.given("a gate that is closed", () => {
+      throw new ScenarioPendingError("SHOP_OPEN is not set");
+    });
+  });
+});
+const pendingAdapter = createExecutionAdapter(pendingScopes.plan());
+const pendingPlan = buildTestPlan({
+  feature: parseGherkin(["Feature: Gated calculator", "  Scenario: is gated", "    Given a gate that is closed", ""].join("\n")),
+  adapter: pendingAdapter,
+});
+execute({ plan: pendingPlan, adapter: pendingAdapter, config: createExecutorConfig() });
+
+type Reported = { readonly name?: string; readonly result?: { readonly state?: string }; readonly tasks?: readonly Reported[] };
+const findTask = (task: Reported, name: string): Reported | undefined =>
+  task.name === name ? task : task.tasks?.map((child) => findTask(child, name)).find((found) => found !== undefined);
+
+afterAll((suite) => {
+  const gated = findTask(suite as Reported, "is gated");
+  expect(gated?.result?.state).toBe("skip");
+
   const executed = passingPlan.plan
     .listExecutables()
     .find((candidate) => candidate.name === passingPlan.scenarioName);

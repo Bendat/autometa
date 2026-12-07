@@ -22,6 +22,8 @@ export interface TreeNodeMeta {
   /** `root`, `admin-api` or `admin-api/contract-repair`: the same id the project model uses. */
   readonly path: string;
   readonly parent: TreeNodeMeta | undefined;
+  /** Every env variable the node sees, as far as the plan reads it: the names. Absent in an older suite-tree. */
+  readonly env?: { readonly shape: Readonly<Record<string, unknown>> } | undefined;
   readonly own: {
     readonly parameterTypes: readonly TreeParameterType[];
     readonly tableTypes: readonly { readonly name: string }[];
@@ -31,6 +33,8 @@ export interface TreeNodeMeta {
     readonly assertionMode: "hard" | "soft";
     /** The fixtures the node declares: all the plan reads of them. Absent in an older suite-tree. */
     readonly fixtures?: readonly TreeFixture[] | undefined;
+    /** A requirement set's name, or keys of the node's env (D-31). Absent in an older suite-tree. */
+    readonly requires?: string | readonly string[] | undefined;
   };
 }
 
@@ -88,4 +92,14 @@ export interface TreeRegistry {
   readonly registrations: readonly (TreeStepRegistration | TreeHookRegistration)[];
   /** Installed by `@autometa/suite-tree`: builds the executable environment of a feature. */
   readonly executor?: TreeExecutorLike | undefined;
+  /** Where the tree resolves env from: the project's root, the profile and the config's `env` block. Set when a feature's entry is built. */
+  envContext?: TreeEnvContext | undefined;
+}
+
+/** What `@autometa/suite-tree` needs to resolve env (its `EnvContext`). */
+export interface TreeEnvContext {
+  readonly root: string;
+  readonly environment: string;
+  readonly requirements: Readonly<Record<string, unknown>>;
+  readonly onMissing: "skip" | "fail";
 }

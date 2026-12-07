@@ -763,6 +763,11 @@ function scheduleScenario<World>(
     if (followingError) {
       throw followingError.error;
     }
+
+    // A pending scenario returned normally above, which a host reports as passed. Say it was skipped, where the host can.
+    if (execution.result.status === "pending") {
+      runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
+    }
   }, scenarioTimeout.milliseconds);
 }
 

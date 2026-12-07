@@ -4,7 +4,9 @@ import {
   SuiteTreeError,
   defineMatcher,
   defineParameterType,
+  defineEnv,
   defineSuite,
+  e,
   fixture,
   override,
   packageFixture,
@@ -13,6 +15,17 @@ import {
 } from "../index";
 
 describe("the suite tree through @autometa/core", () => {
+  it("defineEnv and e declare a node's env, which a group refines through the parent", () => {
+    const rootEnv = defineEnv({ CAFE_URL: e.url().default("https://cafe.example"), TILL_TOKEN: e.string().secret().optional() });
+    const root = defineSuite({ env: rootEnv });
+    const till = root.group("till", { env: (parent) => ({ TILL_TOKEN: parent.TILL_TOKEN.required() }) });
+    expect(till.decl.env).toEqual({
+      CAFE_URL: { required: false, secret: false, hasDefault: true },
+      TILL_TOKEN: { required: true, secret: true, hasDefault: false },
+    });
+    expect(till.decl.own.env).toEqual(["TILL_TOKEN"]);
+  });
+
   it("defineSuite makes a root node that hangs groups and modules off it", () => {
     const root = defineSuite();
     const module = root.group("cafe").module("orders");

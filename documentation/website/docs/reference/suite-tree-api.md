@@ -15,7 +15,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 | 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); `current()` | built |
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
 | 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
-| 4 | `env`, `requires`, `defineEnv(...)` | AM2501 |
+| 4 | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config | built (see [Env and requires](#env-and-requires)) |
 | 5 | `use`, `defineStepPack(...)`, `need()` | AM2501 |
 
 ## Nodes
@@ -47,7 +47,9 @@ A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook fun
 | `tableTypes`, `docStringTypes` | declared | accepted; no host reads them yet |
 | `state` | yes (slice 2) | `{ name: slot<T>() \| response<T>(phrase) }`; see [State](#state) |
 | `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](./error-codes.md#am2502) |
-| `env`, `requires`, `use` | no | a non-empty value is [AM2501](./error-codes.md#am2501). An empty `use: []` is accepted |
+| `env` | yes (slice 4) | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
+| `requires` | yes (slice 4) | a name from `env.requirements` of the config, or a list of keys of this node's env |
+| `use` | no | a non-empty value is [AM2501](./error-codes.md#am2501). An empty `use: []` is accepted |
 
 ## Steps
 
@@ -367,6 +369,72 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2520](./error-codes.md#am2520) | a step or hook ended (timed out) while its fixtures were being prepared, so its handler did not run |
 
 
+## Env and requires
+
+```ts
+import { defineEnv, e, type EnvOf } from "@autometa/core";
+```
+
+`defineEnv(shape)` returns a schema; `schema.extend((parent) => shape)` returns one that adds keys and refines inherited ones. `env` on a node takes either a schema or a function of the parent's handle, and `world.env` is typed per node: the keys of the node and of every node above it, each as the builder says. `EnvOf<typeof schema>` is that type for a schema.
+
+### Builders
+
+| Builder | Parses | Type |
+| --- | --- | --- |
+| `e.string()` | any text | `string` |
+| `e.url()` | a URL with a scheme and `//` | `string` |
+| `e.int()` / `e.number()` / `e.port()` | a whole number / a finite number / 1 to 65535 | `number` |
+| `e.bool()` | `true`, `false`, `1`, `0`, `yes`, `no`, `on`, `off`, in any case | `boolean` |
+| `e.enum(values)` | one of a non-empty list of strings | the union of the values (`as const`) |
+| `e.duration()` | `500ms`, `30s`, `2m`, `1h`, `1d` | milliseconds |
+| `e.list(item, { sep })` | text split on `sep` (`,`), each part by `item` | `Item[]` |
+| `e.json(schema?)` | JSON text, checked by a Standard Schema when given | the schema's output, or `unknown` |
+| `e.from(schema)` | the raw text through a Standard Schema | the schema's output |
+
+A variable is required until `.optional()` (type `T \| undefined`) or `.default(value)`. `.required()` removes a default, including one inherited from the parent (D-86). `.secret()` marks it for redaction. `.narrow(guard)` checks the parsed value and takes the guard's type. A default is checked when the schema is declared, by the builder and then the guard: one the key would refuse is [AM2521](./error-codes.md#am2521) naming the node and the key. A default that is text is parsed like a value from a file. Values are deeply frozen and an object default is copied per node. `e.list(item)` is typed `readonly O[]` and `e.json(schema)` / `e.from(schema)` give a deep-readonly value (`DeepReadonly<O>`, exported from `@autometa/env`), so a mutation is a compile error.
+
+An optional key with no value is **absent** from `env` (`"KEY" in env` is `false`), and reads as `undefined`.
+
+### Refining an inherited key
+
+A node's `env` function receives the parent's keys as refinement handles. `parent.KEY` has `required()`, `default()`, `narrow()` and `secret()`, and no way to widen a type or lift a secret. A key the parent has must be written through its handle (otherwise [AM2521](./error-codes.md#am2521)), a handle only fits the key it came from, and a schema made for another node does not fit (the type error names the key).
+
+### Where the values come from
+
+`.env`, `.env.<profile>`, `.env.local`, `.env.<profile>.local` (the `.local` files are skipped when `CI` is `true` or `1`), then the process environment. A later layer wins; a blank value (empty or only spaces) counts as not set (D-87). Files are UTF-8 or UTF-16, with or without a byte-order mark. On win32 the process environment is matched case-insensitively. `${NAME}` in a file takes the process environment first, then an earlier line of the file, then an earlier file. A quote left open is [AM2524](./error-codes.md#am2524) with the file and line. `<profile>` is the profile in use (`-e`, or `AUTOMETA_ENVIRONMENT`); under `default` no profile file is read. The files are in the project root, which is where the config is. A profile whose name could not be part of a file name reads no profile file, and a warning (`AutometaEnvWarning`) says so once.
+
+The values of one process are read once and parsed the first time a node's `env` is asked for. Resolution is lazy and in-process: each worker process reads the files itself.
+
+A key that is missing, or does not parse, throws [AM2524](./error-codes.md#am2524) when the node's first step, hook or fixture asks, naming every such key of the node and where each other value came from, with a `note:` line for anything that changed what was read (a `.local` file skipped in CI). A secret's value is never in the report, nor in the text of a schema issue: it says where the schema objected.
+
+### `requires`
+
+| Value | Meaning |
+| --- | --- |
+| `["A", "B"]` | every key is set in the profile; each must be a key of the node's env ([AM2522](./error-codes.md#am2522) otherwise) |
+| `"name"` | the set `env.requirements.name` of the config: a key, `{ allOf: [...] }` or `{ anyOf: [...] }`. A name the config lacks is [AM2523](./error-codes.md#am2523) |
+
+A scenario whose node, or any node above it, does not meet its `requires` is **skipped**: its hooks do nothing and its first step marks the scenario pending with `"<node>" requires env <keys>, which the profile "<profile>" does not set`. With `env.onMissing: "fail"` in the config (or in a profile) the scenario fails with [AM2525](./error-codes.md#am2525) instead. `requires` is checked before the node's env is validated, so a key that is both required and listed skips.
+
+A node's process hooks (`BeforeRun`, `BeforeAll`, `AfterAll`, `AfterRun`) are gated by its own `requires` and those of the nodes above it: they do not run, and neither does the `After` half of one that did not start. A hook declared on an ancestor that is not gated still runs. A key of a requirement set (at any depth of nested `allOf` and `anyOf`) that no env of the node declares is looked up in the files and the process, and the plan warns with [AM2526](./error-codes.md#am2526).
+
+On Vitest and Playwright a skipped scenario is reported as skipped. Jest cannot skip a test that is running, so it shows a pass; the scenario events say skipped.
+
+### Secrets
+
+A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process, which replaces each value (of six characters or more) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text, so what a report holds from a step is masked. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value. The redactor reaches `message`, `stack`, `cause` (recursively), `actual`, `expected`, the failures of an aggregate and the reason of a pending scenario, whichever realm the error came from, and errors from cleanup and teardown. It masks the value as written, trimmed, JSON-escaped, URL-encoded and base64. A secret whose default is not text is hidden too. A secret list or JSON document is also masked piece by piece (each string item or leaf, at the six-character minimum), and an aggregate's `failures[i].error` is followed. Not masked: class instances, plain objects of another realm, values nested deeper than five levels, and a `cause` object without a string `message`; log strings, not whole objects.
+
+### Config
+
+```ts
+env: {
+  requirements: { payments: { allOf: ["TOKEN", "URL"] }, gateway: { anyOf: ["STRIPE_KEY", "ADYEN_KEY"] }, one: "KEY" },
+  onMissing: "skip",   // or "fail"
+}
+```
+
+`env` is part of a profile, so `environments.ci.env.onMissing` overrides the default's; `requirements` merge by name across profiles.
+
 ## Errors
 
 | Code | When |
@@ -380,6 +448,12 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2508](./error-codes.md#am2508) | a state slot named `has` |
 | [AM2509](./error-codes.md#am2509) | a state slot redeclared as another kind, or with another phrase |
 | [AM2510](./error-codes.md#am2510) | state used outside a scenario, or through a handle of a node that does not see the slot |
+| [AM2521](./error-codes.md#am2521) | an env declaration that is not valid: an inherited key redefined, a refinement under another key, a bad default |
+| [AM2522](./error-codes.md#am2522) | a `requires` that is neither a name nor a list of keys of the node's env |
+| [AM2523](./error-codes.md#am2523) | a `requires` that names a requirement set the config does not define |
+| [AM2524](./error-codes.md#am2524) | a node's env that cannot be resolved: missing keys, or values that do not parse |
+| [AM2525](./error-codes.md#am2525) | a `requires` that is not met, under `onMissing: "fail"` |
+| [AM2526](./error-codes.md#am2526) | a warning: a requirement set lists a key no env of the node declares |
 
 ## Running a tree
 

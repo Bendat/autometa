@@ -28,53 +28,11 @@ export type AtLeastAsWide = {
 export type Msg<Text extends string> = Text;
 
 // ============================================================== 2. env
-export declare const REFINED: unique symbol;
-
-/** A declared variable (env-module-aware 4). `~env` is the phantom that carries its type; `meta` is what the
- *  collector reads at run time (D-31: names and flags, never values). */
-export interface EnvVar<Out, Opt extends boolean = false, Sec extends boolean = false> {
-  readonly '~env': { readonly out: Out; readonly optional: Opt; readonly secret: Sec };
-  readonly meta: { readonly optional: boolean; readonly secret: boolean; readonly hasDefault: boolean };
-  optional(): EnvVar<Out, true, Sec>;
-  default(value: Out | string): EnvVar<Out, false, Sec>;
-  required(): EnvVar<Out, false, Sec>;
-  secret(): EnvVar<Out, Opt, true>;
-  narrow<O2 extends Out>(check: (v: Out) => v is O2): EnvVar<O2, Opt, Sec>;
-}
-/** What the parent handle returns: a refinement. Nothing here can widen the type or undo `secret()`. */
-export interface Refined<Out, Opt extends boolean, Sec extends boolean> {
-  readonly [REFINED]: true;
-  readonly '~env': { readonly out: Out; readonly optional: Opt; readonly secret: Sec };
-  default(value: Out | string): Refined<Out, false, Sec>;
-  required(): Refined<Out, false, Sec>;
-  secret(): Refined<Out, Opt, true>;
-  narrow<O2 extends Out>(check: (v: Out) => v is O2): Refined<O2, Opt, Sec>;
-}
-export type EnvLike = { readonly '~env': { readonly out: any; readonly optional: boolean; readonly secret: boolean } };
-export type EnvShape = Record<string, EnvLike>;
-
-export type EnvValue<V extends EnvLike> = V['~env']['optional'] extends true ? V['~env']['out'] | undefined : V['~env']['out'];
-export type InferEnv<S> = { readonly [K in keyof S]: S[K] extends EnvLike ? EnvValue<S[K]> : never };
-
-export type ParentHandle<P> = {
-  readonly [K in keyof P]: P[K] extends EnvLike
-    ? Refined<P[K]['~env']['out'], P[K]['~env']['optional'], P[K]['~env']['secret']> : never;
-};
-export type EnvConflict<K extends string> =
-  `env key ${K} is inherited: refine it with parent.${K}.required(), .default(), .narrow() or .secret()`;
-export type NoEnvConflicts<P, C> = {
-  [K in keyof C]: K extends keyof P ? (C[K] extends { readonly [REFINED]: true } ? C[K] : EnvConflict<K & string>) : C[K];
-};
-export type EnvDef<P, C> = (parent: ParentHandle<P>) => C & NoEnvConflicts<P, C>;
-export type MergeEnv<P, C> = Flat<Omit<P, keyof C> & C>;
-
-export declare const PARENT: unique symbol;
-/** A schema value: the root's, a code-first file's, or a generated module (D-31). */
-export interface EnvSchema<S extends EnvShape, Parent = unknown> {
-  readonly [PARENT]?: Parent;
-  readonly shape: S;
-  extend<C extends EnvShape = {}>(def: EnvDef<S, C>): EnvSchema<MergeEnv<S, C>, S>;
-}
+// The types of a variable, a refinement and a schema live in `@autometa/env`, with the builders that make them (D-31, D-78).
+import type { EnvDef, EnvSchema, EnvShape, InferEnv, MergeEnv } from "@autometa/env";
+export type {
+  EnvConflict, EnvDef, EnvLike, EnvOf, EnvSchema, EnvShape, EnvValue, EnvVar, InferEnv, MergeEnv, NoEnvConflicts, ParentHandle, Refined,
+} from "@autometa/env";
 
 // ============================================================== 3. slots of a declaration
 // ---- state (E2, D-24)

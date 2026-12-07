@@ -15,6 +15,7 @@ export default defineConfig({
       hoistedFeatures: { scope: "tag", strict: true },
       groups: {
         api: { root: "src/groups/api", modules: ["example", "other", "orders", "bills", "tabs"] },
+        loyalty: { root: "src/groups/loyalty", modules: ["gold"] },
       },
     },
   },

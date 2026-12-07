@@ -161,9 +161,11 @@ export type {
 // Suite tree (internal: @autometa/suite-tree). `defineParameterType` takes both shapes: the suite tree's
 // `defineParameterType({ name, regexp, transformer })` and the builder's `defineParameterType(registry, definition)`.
 export {
+  defineEnv,
   defineParameterType,
   defineSuite,
   defineMatcher,
+  e,
   fixture,
   override,
   packageFixture,
@@ -173,6 +175,9 @@ export {
 } from "./suite-tree";
 export type {
   AnyNode,
+  EnvOf,
+  EnvSchema,
+  EnvVar,
   GroupNode,
   ModuleNode,
   NodeDecl,

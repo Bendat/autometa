@@ -1,3 +1,4 @@
+import type { SchemaValue } from "@autometa/env";
 import type { SourceRef } from "@autometa/scopes";
 import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, MatcherDef, TableTypeLike, DocStringTypeLike } from "./types";
 
@@ -13,6 +14,8 @@ export interface NodeMeta {
   readonly decl: NodeDecl<NodeKind, any>;
   /** The fixtures a step of this node reads: what it inherits, with its own layers in place. */
   readonly fixtures: FixtureView;
+  /** Every env variable this node sees: its parent's, and its own added or refined. Declarations only, never values. */
+  readonly env: SchemaValue;
   /** Only what this node registers itself; the parent's are reached through `parent`. */
   readonly own: {
     readonly parameterTypes: readonly ParameterType[];
@@ -25,7 +28,23 @@ export interface NodeMeta {
     readonly state: Readonly<Record<string, StateSlot>>;
     /** The fixtures this node declares, in layer order and then in the order written. */
     readonly fixtures: readonly FixtureRecord[];
+    /** The env keys this node adds or refines. */
+    readonly env: readonly string[];
+    /** What the node needs from the environment: a requirement set's name (from the config), or keys of its env that must all be set. */
+    readonly requires: string | readonly string[] | undefined;
   };
+}
+
+/**
+ * What resolves env at run time, set by whoever knows the project: where the files are, which profile is running, and
+ * the config's named requirement sets. With none, a tree resolves from the working folder and `AUTOMETA_ENVIRONMENT`.
+ */
+export interface EnvContext {
+  readonly root: string;
+  readonly environment: string;
+  readonly requirements: Readonly<Record<string, unknown>>;
+  /** What a scenario does when its node's `requires` is not met: `skip` (the default) or `fail`. */
+  readonly onMissing: "skip" | "fail";
 }
 
 /** The fixtures visible from one place, by name: your own under `app`, package fixtures at the top of the world (D-23). */
@@ -138,6 +157,8 @@ export interface SuiteTreeRegistry {
   executor?: TreeExecutor;
   /** The tree world of the step or hook that is running now, or `undefined` outside one. `node.current()` reads it. */
   currentWorld?: () => unknown;
+  /** Where env is resolved from (see {@link EnvContext}). `@autometa/project` sets it when it builds a feature's entry. */
+  envContext?: EnvContext;
   /** The state of the step or hook that is running now, or `undefined` outside one. `node.state.x.get()` reads it. */
   currentState?: () => CurrentState | undefined;
   /** Latest wins: a node file imported twice replaces the node declared at the same path. */

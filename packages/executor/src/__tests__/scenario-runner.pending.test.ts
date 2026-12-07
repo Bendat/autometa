@@ -5,7 +5,7 @@ import type { ScopeNode, ScenarioSummary, StepDefinition } from "@autometa/scope
 import { GherkinStepError, getGherkinErrorContext } from "@autometa/errors";
 import { describe, expect, it, vi } from "vitest";
 
-import { Pending } from "../pending";
+import { Pending, isScenarioPendingError } from "../pending";
 import { runScenarioExecution } from "../scenario-runner";
 import type { ScenarioRunContext } from "../scope-lifecycle";
 
@@ -369,5 +369,13 @@ describe("runScenarioExecution status transitions", () => {
     expect(contextPath).toBeDefined();
     const stepSegment = contextPath ? contextPath[contextPath.length - 1] : undefined;
     expect(stepSegment?.location.start.line).toBe(12);
+  });
+});
+
+describe("recognising a pending error", () => {
+  it("accepts one made by another copy of the package, which marks it with the registered symbol", () => {
+    const foreign = Object.assign(new Error("Scenario pending: from another copy"), { [Symbol.for("autometa:scenario:pending")]: true });
+    expect(isScenarioPendingError(foreign)).toBe(true);
+    expect(isScenarioPendingError(new Error("not pending"))).toBe(false);
   });
 });
