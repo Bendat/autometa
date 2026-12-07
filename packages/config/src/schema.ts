@@ -197,6 +197,25 @@ export const PartialOpenApiSchema = z
   })
   .superRefine((value, ctx) => rejectSharedFolders(value.specs, ctx));
 
+/** A requirement on env keys (D-31): a key, or `allOf` / `anyOf` a list of requirements, nested as deep as needed. */
+export type EnvRequirementConfig = string | { allOf: EnvRequirementConfig[] } | { anyOf: EnvRequirementConfig[] };
+const EnvRequirementSchema: z.ZodType<EnvRequirementConfig> = z.lazy(() =>
+  z.union([
+    z.string().min(1),
+    z.object({ allOf: z.array(EnvRequirementSchema).min(1) }).strict(),
+    z.object({ anyOf: z.array(EnvRequirementSchema).min(1) }).strict(),
+  ])
+);
+
+/**
+ * The `env` block: named requirement sets that a node's `requires: "name"` refers to, and what a scenario does when
+ * its node's requirement is not met (`skip` shows it as skipped with the reason; `fail` fails it, for CI profiles).
+ */
+export const EnvConfigSchema = z.object({
+  requirements: z.record(z.string().min(1), EnvRequirementSchema).optional(),
+  onMissing: z.enum(["skip", "fail"]).optional(),
+});
+
 export const ExecutorConfigSchema = z.object({
   runner: RunnerSchema,
   test: TestSchema.optional(),
@@ -208,6 +227,7 @@ export const ExecutorConfigSchema = z.object({
   logging: LoggingSchema.optional(),
   reporting: ReporterSchema.optional(),
   openapi: OpenApiSchema.optional(),
+  env: EnvConfigSchema.optional(),
 }).superRefine((value, ctx) => {
   if (value.roots) {
     return;
@@ -271,4 +291,5 @@ export const PartialExecutorConfigSchema = z.object({
   logging: LoggingSchema.optional(),
   reporting: ReporterSchema.optional(),
   openapi: PartialOpenApiSchema.optional(),
+  env: EnvConfigSchema.optional(),
 });

@@ -33,6 +33,7 @@ export type ShimConfig = NonNullable<ExecutorConfig["shim"]>;
 export type RootsConfig = ExecutorConfig["roots"];
 export type LoggingConfig = ExecutorConfig["logging"];
 export type ReporterConfig = ExecutorConfig["reporting"];
+export type EnvConfig = NonNullable<ExecutorConfig["env"]>;
 export type OpenApiConfig = NonNullable<ExecutorConfig["openapi"]>;
 export type OpenApiSpecConfig = NonNullable<OpenApiConfig["specs"]>[string];
 

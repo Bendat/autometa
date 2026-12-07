@@ -50,6 +50,7 @@ export type {
   SourceMapSetting,
   LoggingConfig,
   ReporterConfig,
+  EnvConfig,
   OpenApiConfig,
   OpenApiSpecConfig,
 } from "./types";
