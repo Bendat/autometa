@@ -854,7 +854,20 @@ A pack's steps follow the rule of every other step, set by `stepScoping` in the 
 
 Under `stepScoping: "global"` a feature outside the node can use them as well, as with any step. The step runs with the world of the node the pack is attached to, with that node's fixtures, matchers and parameter types. A pack does not run with the world of the module that happens to be below it.
 
-A pack that arrives twice on one chain is attached once: `use: [greeting]` on a group when the root has it already changes nothing, and the pack's steps and state are the same ones. Two different packs that share a name on one chain are [AM2527](../reference/error-codes.md#am2527).
+### Attach it again where the world differs
+
+A pack attached at the root runs with the root's world. A group that overrides a fixture the pack reads (an `http` client that points at another host, say) attaches the pack again, and its copy of the steps runs with the group's world:
+
+```ts title="src/suite.ts and src/groups/bills/node.ts"
+export const root = defineSuite({ use: [httpStatus], fixtures: () => ({ http: () => makeHttp("https://cafe.example") }) });
+
+export const bills = root.group("bills", {
+  use: [httpStatus],                                                           // again: its steps now run with this group's http
+  fixtures: ({ override }) => ({ http: override(({ http }) => http.with("/bills")) }),
+});
+```
+
+Each node that lists a pack gets its own copy of the pack's steps, owned by that node. A feature of `bills` finds the group's copy first, and a feature anywhere else finds the root's, as with any step written on two nodes: the nearer node wins, and the two copies are not duplicates of each other. The pack's [state](#keep-state-private-to-a-pack) stays one store along the chain, whichever copy runs. Listing the pack twice on one node, or twice in one list, is one attachment. Two different packs that share a name on one chain are [AM2527](../reference/error-codes.md#am2527).
 
 ### Say what a pack needs
 
@@ -917,7 +930,7 @@ The pack has the world and the parameter types of `admin`, and it can be attache
 
 ### Keep state private to a pack
 
-A pack declares slots in `state`. They are the same `slot<T>()` and `response<T>(phrase)` that a node declares (see [Sharing state between steps](#sharing-state-between-steps)), with one difference: **they are never on the world**. Only the pack's own steps, and code that holds the pack, reach them:
+A pack declares slots in `state`. They are the same `slot<T>()` and `response<T>(phrase)` that a node declares (see [Sharing state between steps](#sharing-state-between-steps)), with one difference: **they are never on the world**. Only the pack's own steps write them, and code that holds the pack can read them:
 
 ```ts title="src/packs/stamp-card.ts"
 import { defineStepPack, need, slot } from "@autometa/core";
@@ -948,13 +961,13 @@ export const stampCard = defineStepPack(
 );
 ```
 
-A step reaches a slot through `state`, from the register function's argument: `get()`, `set(value)` and `has()`. A slot has no value at the start of a scenario, and a read before a write fails with [AM2507](../reference/error-codes.md#am2507) naming the pack. A step of another node does not see it: `world.state.card` does not exist, and the compiler says so.
+A pack's steps reach a slot through `state`, from the register function's argument: `get()`, `set(value)` and `has()`. That is the only place that can write it. A slot has no value at the start of a scenario, and a read before a write fails with [AM2507](../reference/error-codes.md#am2507) naming the pack. A step of another node does not see it: `world.state.card` does not exist, and the compiler says so.
 
 The state belongs to the pack for the scenario. If a pack is attached at the root and again at a module (or its group and its module both list it), there is still one store for the scenario, and the steps of every attachment read and write the same slots. Two scenarios never share a value.
 
-### The handle: reach a pack's state from outside
+### The handle: read a pack's state from outside
 
-The pack carries its slots as `state`, so a helper that was not handed the world can read them:
+The pack carries its slots as `state`, read-only (`get()` and `has()`), so a helper that was not handed the world can read them:
 
 ```ts title="src/groups/api/bills/stamp-line.ts"
 import { stampCard } from "../../../packs/stamp-card";
@@ -965,7 +978,7 @@ export function stampLine(): string {
 }
 ```
 
-It works from a step or hook of a node that has the pack in `use`, or of a node below one, during a scenario. Anywhere else (a `BeforeAll`, a node whose chain does not have the pack) it fails with [AM2510](../reference/error-codes.md#am2510), and the message says which of the two it was. A pack that a project exposes this way is the pack's public surface: keep what a pack should hide in a variable inside the register function, or leave the slot out of the exports.
+It works from a step or hook of a node that has the pack in `use`, or of a node below one, during a scenario. Anywhere else (a `BeforeAll`, a node whose chain does not have the pack) it fails with [AM2510](../reference/error-codes.md#am2510), and the message says which of the two it was. There is no `set` on the pack's handle, and the compiler says so: a slot that only the pack's own steps write (a response a verb step keeps, say) cannot be changed by a helper or a hook, so what the pack's steps leave there is what a reader sees.
 
 ### Two steps with one text
 
@@ -981,7 +994,7 @@ A node **below** the pack's node may write a step with the pack's text: the near
 
 ### Where to put the files
 
-Put a pack in a file **outside the step roots** of your config (`src/packs/` while the roots are `src/groups`), and import it from the node file. A pack file inside a step root is loaded as a step file as well, and a worker that loads it without the node that attaches it reports its steps as stale ([AM1010](../reference/error-codes.md#am1010)).
+Put a pack in a file **outside the step roots** of your config (`src/packs/` while the roots are `src/groups`), and import it from the node file. This is a recommendation: a pack file that sits under a step root is loaded as a step file as well, which is harmless, and a pack's steps are left out of the stale-manifest check ([AM1010](../reference/error-codes.md#am1010)) because they are registered by the nodes that attach the pack, not by the pack's file. Keeping the file out of the roots keeps the list of step files to the files that hold steps.
 
 The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) attaches `stampCard` to its `bills` module, with scenarios for the shared card, the handle, and the empty start of each scenario, on the standalone runtime, Vitest, Jest and Playwright.
 
