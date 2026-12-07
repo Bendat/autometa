@@ -215,4 +215,52 @@ describe("http.with(...)", () => {
     expect(await pending).toBe("HTTPTransportError");
     expect(sends).toBe(1);
   });
+
+  it("removes an inherited Authorization header whatever the casing of withoutHeader's name, and leaves the parent as it was", async () => {
+    const { sent, transport } = recorder();
+    const base = HTTP.create({ transport, baseUrl: "https://first.example", headers: { Authorization: "Bearer synthetic-private-token" } });
+    const other = base.with({ baseUrl: "https://second.example" }).withoutHeader("authorization");
+    await other.get();
+    await base.get();
+    expect(sent[0]?.headers).toEqual({});
+    expect(sent[1]?.headers).toEqual({ Authorization: "Bearer synthetic-private-token" });
+  });
+
+  it("ends a backoff whose delay callback never settles when the client's lifetime aborts, and sends no further attempt", async () => {
+    const controller = new AbortController();
+    let sends = 0;
+    const failing: HTTPTransport = {
+      send: () => {
+        sends += 1;
+        return Promise.reject(new Error("connection reset"));
+      },
+    };
+    const http = HTTP.create({
+      transport: failing,
+      baseUrl: "https://one.example",
+      signal: controller.signal,
+      retry: { attempts: 3, delay: () => new Promise<number>(() => undefined) },
+    });
+    const pending = http.get().then(() => "answered", (error: Error) => error.name);
+    const state = await Promise.race([pending, new Promise((resolve) => setTimeout(() => resolve("waiting"), 50))]);
+    expect(state).toBe("waiting");
+    controller.abort();
+    expect(await pending).toBe("HTTPTransportError");
+    expect(sends).toBe(1);
+  });
+
+  it("ends the wait for a retryOn callback that never settles when the lifetime aborts", async () => {
+    const controller = new AbortController();
+    const failing: HTTPTransport = { send: () => Promise.reject(new Error("connection reset")) };
+    const http = HTTP.create({
+      transport: failing,
+      baseUrl: "https://one.example",
+      signal: controller.signal,
+      retry: { attempts: 3, delay: 1, retryOn: () => new Promise<boolean>(() => undefined) },
+    });
+    const pending = http.get().then(() => "answered", (error: Error) => error.name);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    controller.abort();
+    expect(await pending).toBe("HTTPTransportError");
+  });
 });

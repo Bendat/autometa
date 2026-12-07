@@ -587,4 +587,19 @@ describe("what the capture rendering shows of a secret in awkward places", () =>
     expect(text).not.toContain("api-key");
     expect(orders.requests[0]?.headers["api-key"]).toBeUndefined();
   });
+
+  it("masks a body that is itself the secret when the limit is shorter than it, for a request and for a response", async () => {
+    const token = "synthetic-private-token-123";
+    useEnv(`PASSWORD=${token}`);
+    const echoing = await startLocalServer(({ request }, res) => sendJson(res, 200, request.body));
+    servers.push(echoing);
+    const root = defineSuite({
+      env: secretsEnv(),
+      fixtures: () => ({ http: httpClient(({ env: values }: any) => ({ baseUrl: echoing.url, capture: { bodyLimit: 10 }, headers: { "x-n": values.PASSWORD.length.toString() } })) }),
+    } as never);
+    const [text] = await run(root, "echo", ({ http, env: values }) => (http as HTTP).data(values.PASSWORD).post());
+    // The request body is the raw token, the response a JSON string of it: both are masked before the cut.
+    expect(text).not.toContain("synthetic");
+    expect(text.match(/‹PASSWORD›/g)?.length).toBeGreaterThanOrEqual(2);
+  });
 });

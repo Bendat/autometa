@@ -1034,16 +1034,20 @@ export class HTTP {
         const normalized = thrown instanceof HTTPError ? thrown : (thrown as unknown);
         const retryAttempt = retriesUsed + 1;
         const policy = retryPolicy;
-        const canRetry =
-          policy !== undefined &&
-          !callerSignals.some((signal) => signal.aborted) &&
-          retryAttempt <= maxRetries &&
-          (await this.shouldRetryRequest(
-            normalized,
-            policy,
-            retryAttempt,
-            request
-          ));
+        let canRetry = false;
+        if (policy !== undefined && !callerSignals.some((signal) => signal.aborted) && retryAttempt <= maxRetries) {
+          // A `retryOn` callback that never settles must not hold a call whose client or caller has given up.
+          const watch = watchAbort(callerSignals);
+          try {
+            const verdict = await Promise.race([
+              this.shouldRetryRequest(normalized, policy, retryAttempt, request),
+              watch.aborted.then(() => false),
+            ]);
+            canRetry = verdict === true;
+          } finally {
+            watch.stop();
+          }
+        }
 
         if (!canRetry) {
           await this.runErrorPlugins({
@@ -1217,63 +1221,63 @@ export class HTTP {
     return false;
   }
 
-  /** Waits out the backoff. Returns the signal that was aborted meanwhile, ending the wait at once, or undefined. */
+  /**
+   * Waits out the backoff, ending the wait at once when one of `signals` aborts (the policy's own `delay` callback is
+   * abandoned too, so one that never settles cannot hold the call). Returns the signal that aborted, or undefined.
+   */
   private async delayRetry(
     attempt: number,
     policy: HTTPRetryOptions,
     signals: readonly AbortSignal[] = []
   ): Promise<AbortSignal | undefined> {
     const { delay } = policy;
-
-    let duration: number | undefined;
-    if (typeof delay === "function") {
-      duration = await delay(attempt);
-    } else {
-      const base = typeof delay === "number" ? delay : 100;
-      switch (policy.backoff ?? "linear") {
-        case "fixed":
-          duration = base;
-          break;
-        case "exponential":
-          duration = base * 2 ** (attempt - 1);
-          break;
-        default:
-          duration = base * attempt;
-      }
-    }
-
-    const already = signals.find((signal) => signal.aborted);
-    if (already) {
-      return already;
-    }
-    if (!duration || duration <= 0) {
-      return undefined;
-    }
-
-    return new Promise<AbortSignal | undefined>((resolve) => {
-      const listeners: Array<() => void> = [];
-      const wait: { timer?: ReturnType<typeof setTimeout> } = {};
-      let done = false;
-      const finish = (aborted: AbortSignal | undefined) => {
-        if (done) {
-          return;
+    const watch = watchAbort(signals);
+    try {
+      let duration: number | undefined;
+      if (typeof delay === "function") {
+        const outcome = await Promise.race([Promise.resolve(delay(attempt)).then((value) => ({ value })), watch.aborted.then((signal) => ({ signal }))]);
+        if ("signal" in outcome) {
+          return outcome.signal;
         }
-        done = true;
+        duration = outcome.value;
+      } else {
+        const base = typeof delay === "number" ? delay : 100;
+        switch (policy.backoff ?? "linear") {
+          case "fixed":
+            duration = base;
+            break;
+          case "exponential":
+            duration = base * 2 ** (attempt - 1);
+            break;
+          default:
+            duration = base * attempt;
+        }
+      }
+
+      const already = signals.find((signal) => signal.aborted);
+      if (already) {
+        return already;
+      }
+      if (!duration || duration <= 0) {
+        return undefined;
+      }
+
+      const wait: { timer?: ReturnType<typeof setTimeout> } = {};
+      try {
+        return await Promise.race([
+          new Promise<undefined>((resolve) => {
+            wait.timer = setTimeout(() => resolve(undefined), duration);
+          }),
+          watch.aborted,
+        ]);
+      } finally {
         if (wait.timer !== undefined) {
           clearTimeout(wait.timer);
         }
-        for (const remove of listeners) {
-          remove();
-        }
-        resolve(aborted);
-      };
-      for (const signal of signals) {
-        const onAbort = () => finish(signal);
-        signal.addEventListener("abort", onAbort, { once: true });
-        listeners.push(() => signal.removeEventListener("abort", onAbort));
       }
-      wait.timer = setTimeout(() => finish(undefined), duration);
-    });
+    } finally {
+      watch.stop();
+    }
   }
 
   private derive(
@@ -1306,6 +1310,26 @@ export class HTTP {
       overrides?.lifetimes ?? this.lifetimes
     );
   }
+}
+
+/**
+ * A promise of the first of `signals` to abort, and `stop()` to remove the listeners. It never rejects, and stays pending
+ * when nothing aborts, so it can be raced against work that may not finish.
+ */
+function watchAbort(signals: readonly AbortSignal[]): { aborted: Promise<AbortSignal>; stop(): void } {
+  const removers: Array<() => void> = [];
+  const aborted = new Promise<AbortSignal>((resolve) => {
+    for (const signal of signals) {
+      if (signal.aborted) {
+        resolve(signal);
+        continue;
+      }
+      const onAbort = () => resolve(signal);
+      signal.addEventListener("abort", onAbort, { once: true });
+      removers.push(() => signal.removeEventListener("abort", onAbort));
+    }
+  });
+  return { aborted, stop: () => removers.forEach((remove) => remove()) };
 }
 
 class HTTPTransformClient<TResponse, TResult> {
