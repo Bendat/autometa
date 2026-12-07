@@ -40,6 +40,15 @@ describe("http.with(...)", () => {
     expect(sent[1]?.headers).toEqual({ "x-team": "cafe", "x-admin": "yes" });
   });
 
+  it("withoutHeader(name) drops a header the client inherited, and only on the client it returns", async () => {
+    const { sent, transport } = recorder();
+    const http = HTTP.create({ transport, baseUrl: "https://one.example", headers: { "api-key": "k", "x-team": "cafe" } });
+    await http.with({ baseUrl: "https://two.example", headers: { "x-other": "1" } }).withoutHeader("api-key").get();
+    await http.get();
+    expect(sent[0]?.headers).toEqual({ "x-team": "cafe", "x-other": "1" });
+    expect(sent[1]?.headers).toEqual({ "api-key": "k", "x-team": "cafe" });
+  });
+
   it("keeps a route written before it, and joins it to the new base URL", async () => {
     const { sent, transport } = recorder();
     const prefix = HTTP.create({ transport, baseUrl: "https://one.example" }).route("v1", "menu");

@@ -58,8 +58,7 @@ export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">
   options: HttpClientOptions | ((world: FactoryWorld<Sp, S>) => HttpClientOptions | Promise<HttpClientOptions>) = {},
   settings?: { scope: S }
 ): FixtureDef<HTTP, S, Sp, "top"> {
-  return packageFixture<Sp, S, Promise<HTTP>>(async (world) => {
-    const resolved = typeof options === "function" ? await options(world) : options;
+  const build = (resolved: HttpClientOptions, world: FactoryWorld<Sp, S>): HTTP => {
     const { plugins, capture, signal, ...config } = resolved;
     const capturing = capture === undefined || capture === false ? [] : [capturePlugin(capture === true ? {} : capture)];
     // The world's `signal` is the signal of the scope this fixture lives in (typed as a flag; at run time an AbortSignal).
@@ -69,5 +68,18 @@ export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">
       signal: world.signal as unknown as AbortSignal,
     });
     return signal === undefined ? client : client.with({ signal });
-  }, settings);
+  };
+  // Synchronous unless the options function is asynchronous: a step then reads `http` without a wait.
+  const factory = (world: FactoryWorld<Sp, S>): HTTP | Promise<HTTP> => {
+    const resolved = typeof options === "function" ? options(world) : options;
+    return isPromise(resolved) ? resolved.then((value) => build(value, world)) : build(resolved, world);
+  };
+  // The suite tree finds the fixtures a factory reads by the names in its text: the options function is where they are named.
+  if (typeof options === "function") {
+    Object.defineProperty(factory, Symbol.for("@autometa/suite-tree/wraps"), { value: [options] });
+  }
+  return packageFixture<Sp, S, HTTP | Promise<HTTP>>(factory, settings);
 }
+
+const isPromise = <T>(value: T | Promise<T>): value is Promise<T> =>
+  typeof (value as { then?: unknown } | null)?.then === "function";

@@ -652,6 +652,16 @@ export class HTTP {
   }
 
   /**
+   * Returns a client that does not send `name`, though the client it derives from does: what a second service must not
+   * receive (the first one's key), or a negative test that leaves a header out on purpose.
+   */
+  withoutHeader(name: string) {
+    return this.derive(({ builder }) => {
+      builder.header(name, null);
+    });
+  }
+
+  /**
    * Registers multiple shared headers for every downstream request.
    */
   sharedHeaders(dict: Record<string, HeaderPrimitive | HeaderPrimitive[]>) {
