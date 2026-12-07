@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs arrive in a later slice.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501). The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -795,11 +795,188 @@ A fixture factory and a hook get `env` as well: a node's fixtures see the env of
 
 The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs all of this on the standalone runtime, Vitest, Jest and Playwright: `.env`, a group that requires a key the root leaves optional (`groups/loyalty`), a secret that never lists, and a module that is skipped until `CAFE_GOLD_CARD` is set.
 
-## What does not work yet
+## Step packs
 
-| You write | You get | When |
-| --- | --- | --- |
-| `use`, `defineStepPack(...)`, `need()` | AM2501 | step-pack slice |
+A step pack is a set of steps you write once and attach to any node that can run them: the same pack in a project, or from a package. A pack **says what it needs** of the node it lands on, it can keep **state of its own** that no other step sees, and it is attached with `use`.
+
+### Write a pack
+
+`defineStepPack` takes the pack's name and a function that registers its steps. The function gets `Given`, `When` and `Then`, and runs once, when the pack is defined:
+
+```ts title="src/packs/greeting.ts"
+import { defineStepPack } from "@autometa/core";
+
+export const greeting = defineStepPack("greeting", {}, ({ Given, Then }) => {
+  Given("the barista greets {string}", (name: string, { log }) => {
+    log(`Hello, ${name}!`);
+  });
+
+  Then("{string} is a polite greeting", (text: string, { ensure }) => {
+    ensure(text.startsWith("Hello")).toBe(true);
+  });
+});
+```
+
+The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, `table`, `docString`), and nothing else.
+
+A pack holds steps only. Hooks and fixtures belong to nodes.
+
+### Attach it: root, group or module
+
+A node lists the packs it uses in `use`. The pack's steps then behave as if that node had written them:
+
+```ts title="src/suite.ts: at the root"
+export const root = defineSuite({ use: [greeting] });
+```
+
+```ts title="src/groups/orders/node.ts: at a group"
+export const orders = root.group("orders", { use: [refills] });
+```
+
+```ts title="src/groups/api/bills/node.ts: at a module"
+export const bills = api.module("bills", { use: [stampCard] });
+```
+
+A pack's steps follow the rule of every other step, set by `stepScoping` in the config:
+
+- At the **root**, every feature sees them.
+- At a **group**, the group's features see them, and so do the group's modules. A pack attached to a group is visible to every module below it.
+- At a **module**, only that module's features see them.
+
+Under `stepScoping: "global"` a feature outside the node can use them as well, as with any step. The step runs with the world of the node the pack is attached to, with that node's fixtures, matchers and parameter types. A pack does not run with the world of the module that happens to be below it.
+
+A pack that arrives twice on one chain is attached once: `use: [greeting]` on a group when the root has it already changes nothing, and the pack's steps and state are the same ones. Two different packs that share a name on one chain are [AM2527](../reference/error-codes.md#am2527).
+
+### Say what a pack needs
+
+A pack that uses a client from the world, or a parameter type, says so in `requires`:
+
+```ts title="src/packs/http-status.ts"
+import { defineParameterType, defineStepPack, need, slot } from "@autometa/core";
+import type { Http } from "../http";
+
+export const statusCode = defineParameterType({
+  name: "statusCode",
+  regexp: /\d{3}/,
+  transformer: (text) => Number(text),
+});
+
+export const httpStatus = defineStepPack(
+  "http-status",
+  { requires: { world: need<{ http: Http }>(), parameterTypes: [statusCode] }, state: { status: slot<number>() } },
+  ({ When, Then, state }) => {
+    When("the client asks for {string}", (path: string, { http }) => {
+      state.status.set(http.get(path).status);
+    });
+
+    Then("the answer is {statusCode}", (code: number, { ensure }) => {
+      ensure(state.status.get()).toBe(code);
+    });
+  }
+);
+```
+
+- `need<T>()` lists what the pack's steps read from the world. A fixture named `http` of that type is what satisfies it.
+- `parameterTypes` lists the types its expressions use (`{statusCode}`). The node, or a node above it, must register them.
+
+The check is made where the pack is attached. A node that lacks something fails to compile, and the message names every missing piece:
+
+```text
+step pack http-status needs http, statusCode, which this node does not provide
+```
+
+An editor shows it on the `use` line. Code that is not type-checked (JavaScript, or a cast) gets the part of the check that is still possible at run time: [AM2528](../reference/error-codes.md#am2528) for a parameter type the node does not provide. A `need<T>()` is a type, and a type does not exist at run time.
+
+A pack's `need` is checked against the node it is attached to, not the module that runs it. The example project attaches `stampCard` to its `bills` module because `bills` overrides `http`: the pack's `http` is the module's, and the pack's card lives under `/bills`.
+
+### Anchor a pack to a node
+
+A pack written for one project can take its needs from a node instead of listing them. Give the node first:
+
+```ts title="src/packs/admin-extras.ts"
+import { defineStepPack } from "@autometa/core";
+import { admin } from "../groups/admin/node";
+
+export const adminExtras = defineStepPack(admin, "admin-extras", ({ Given }) => {
+  Given("an admin session", ({ session }) => {
+    // `session` is a fixture of `admin`, and the type knows it
+  });
+});
+```
+
+The pack has the world and the parameter types of `admin`, and it can be attached to `admin` and to every node below it. Anywhere else is a compile error, and [AM2528](../reference/error-codes.md#am2528) at run time.
+
+### Keep state private to a pack
+
+A pack declares slots in `state`. They are the same `slot<T>()` and `response<T>(phrase)` that a node declares (see [Sharing state between steps](#sharing-state-between-steps)), with one difference: **they are never on the world**. Only the pack's own steps, and code that holds the pack, reach them:
+
+```ts title="src/packs/stamp-card.ts"
+import { defineStepPack, need, slot } from "@autometa/core";
+import type { Http } from "../http";
+
+export interface StampCard {
+  readonly url: string;
+  readonly stamps: number;
+}
+
+export const stampCard = defineStepPack(
+  "stamp-card",
+  { requires: { world: need<{ http: Http }>() }, state: { card: slot<StampCard>() } },
+  ({ Given, When, Then, state }) => {
+    Given("a new stamp card", ({ http }) => {
+      state.card.set({ url: http.get("/stamps").body.url, stamps: 0 });
+    });
+
+    When("the barista stamps the card {int} times", (times: number) => {
+      const card = state.card.get();
+      state.card.set({ ...card, stamps: card.stamps + times });
+    });
+
+    Then("the card has {int} stamps", (stamps: number, { ensure }) => {
+      ensure(state.card.get().stamps).toBe(stamps);
+    });
+  }
+);
+```
+
+A step reaches a slot through `state`, from the register function's argument: `get()`, `set(value)` and `has()`. A slot has no value at the start of a scenario, and a read before a write fails with [AM2507](../reference/error-codes.md#am2507) naming the pack. A step of another node does not see it: `world.state.card` does not exist, and the compiler says so.
+
+The state belongs to the pack for the scenario. If a pack is attached at the root and again at a module (or its group and its module both list it), there is still one store for the scenario, and the steps of every attachment read and write the same slots. Two scenarios never share a value.
+
+### The handle: reach a pack's state from outside
+
+The pack carries its slots as `state`, so a helper that was not handed the world can read them:
+
+```ts title="src/groups/api/bills/stamp-line.ts"
+import { stampCard } from "../../../packs/stamp-card";
+
+export function stampLine(): string {
+  const { stamps, url } = stampCard.state.card.get();
+  return `${stamps} stamps at ${url}`;
+}
+```
+
+It works from a step or hook of a node that has the pack in `use`, or of a node below one, during a scenario. Anywhere else (a `BeforeAll`, a node whose chain does not have the pack) it fails with [AM2510](../reference/error-codes.md#am2510), and the message says which of the two it was. A pack that a project exposes this way is the pack's public surface: keep what a pack should hide in a variable inside the register function, or leave the slot out of the exports.
+
+### Two steps with one text
+
+A pack's step is a step of the node it is attached to. If the node writes a step with the same text, or two packs on the node do, the plan reports the duplicate as it does for any twins ([AM2107](../reference/error-codes.md#am2107) for a node, [AM2102](../reference/error-codes.md#am2102) at a match), and the message says which came from a pack:
+
+```text
+AM2107 warning: Given "a new stamp card" is defined 2 times on api/bills: src/groups/api/bills/bills.steps.ts:6, src/packs/stamp-card.ts:14 (from the step pack stamp-card). ...
+```
+
+A node **below** the pack's node may write a step with the pack's text: the nearer node wins, as with any inherited step. That is how a group changes one step of a pack it attaches higher up.
+
+`autometa steps` and `autometa explain` list a pack's steps with the pack's name, `[orders, pack refills]`, and the unused-step report never lists a pack's steps: a pack ships its whole vocabulary, and a project uses part of it.
+
+### Where to put the files
+
+Put a pack in a file **outside the step roots** of your config (`src/packs/` while the roots are `src/groups`), and import it from the node file. A pack file inside a step root is loaded as a step file as well, and a worker that loads it without the node that attaches it reports its steps as stale ([AM1010](../reference/error-codes.md#am1010)).
+
+The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) attaches `stampCard` to its `bills` module, with scenarios for the shared card, the handle, and the empty start of each scenario, on the standalone runtime, Vitest, Jest and Playwright.
+
+## Limits to know about
 
 Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters with the types its own chain declares, even when the feature's chain declares a type of the same name:
 

@@ -125,7 +125,6 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2310`](#am2310) | error | `@autometa/gherkin` | emitted |
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
-| [`AM2501`](#am2501) | error | `@autometa/suite-tree` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | emitted |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
@@ -150,6 +149,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2524`](#am2524) | error | `@autometa/env` | emitted |
 | [`AM2525`](#am2525) | error | `@autometa/suite-tree` | emitted |
 | [`AM2526`](#am2526) | warning | `@autometa/project` | emitted |
+| [`AM2527`](#am2527) | error | `@autometa/suite-tree` | emitted |
+| [`AM2528`](#am2528) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1043,7 +1044,7 @@ Given("the {drnk} is hot", () => {});   // meant {drink}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** Two step definitions on one node have the same keyword and expression. A step that matches is ambiguous ([AM2102](#am2102)); a run takes the one registered first.
+**Meaning.** Two step definitions on one node have the same keyword and expression. A step that matches is ambiguous ([AM2102](#am2102)); a run takes the one registered first. A step of a step pack counts as a step of the node the pack is attached to, so a pack's step and a step the node wrote itself (or one of another pack on the same node) are twins, and the message says which one came from the pack.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`, once for each set of twins, whether or not a scenario uses them.
 
@@ -1053,9 +1054,9 @@ Given("the {drnk} is hot", () => {});   // meant {drink}
 AM2107 warning: Given "a tied step" is defined 2 times on the root: steps/a.steps.ts:3, steps/b.steps.ts:3. A step that matches is ambiguous, and a run takes the first.
 ```
 
-**Triggered by.** The same `Given("a tied step", ...)` in two files under the same node, or twice in one file.
+**Triggered by.** The same `Given("a tied step", ...)` in two files under the same node, or twice in one file; or a node that has a pack in `use` and writes a step with the pack's text (`AM2107 warning: Given "an order for {word}" is defined 2 times on shop: groups/shop/steps.ts:3, packs/order-steps.ts:4 (from the step pack order-steps). ...`).
 
-**Fix.** Delete one, or give one a more specific node.
+**Fix.** Delete one, or give one a more specific node. A node below the pack's node may write a step with the pack's text: the nearer one wins, as with any inherited step.
 
 ### `AM2108` {#am2108}
 
@@ -1118,7 +1119,7 @@ AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api
 
 **Triggered by.** A `Given("the audit log is empty", ...)` that no feature step matches.
 
-**Fix.** Delete the definition, or use it. A shared library of steps may keep unused definitions on purpose; there is no per-definition opt-out yet.
+**Fix.** Delete the definition, or use it. A shared library of steps may keep unused definitions on purpose; there is no per-definition opt-out yet. The steps of a step pack are never reported: a pack ships its whole vocabulary, and a project uses part of it.
 
 ### `AM2110` {#am2110}
 
@@ -1523,37 +1524,11 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 ## AM25xx: suite tree
 
-### `AM2501` {#am2501}
-
-**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
-
-**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `use`, `defineStepPack(...)` and `need()` in slice 5.
-
-**Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
-
-**Message.**
-
-```text
-AM2501  use is declared in the types but not implemented yet: it arrives in slice 5 of the suite tree. Remove it for now.
-```
-
-**Triggered by.** A node that declares a slot a later slice builds:
-
-```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
-
-export const root = defineSuite({
-  use: [somePack],
-});
-```
-
-**Fix.** Remove the slot until its slice is released. An empty `use: []` is accepted, because it says nothing.
-
 ### `AM2502` {#am2502}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs. The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1663,7 +1638,7 @@ AM2506 error: Feature "features/orders.feature" is on a suite tree, but the tree
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step (the step that read the slot fails the scenario).
 
-**Meaning.** A state slot was read in a scenario before anything set it. State is per scenario and starts empty, so a read that comes before the write is a missing step or a wrong order, and it stops there instead of handing the step `undefined`. The message names the slot, the phrase of a `response(...)` slot, the node that declares it, and the steps and hooks of the project whose handler text assigns it (`state.name = ...` or `.name.set(...)`; a hint read from the code, so a slot assigned through a variable or a helper is not listed).
+**Meaning.** A state slot was read in a scenario before anything set it. A step pack's private slots (`state` in `defineStepPack`) are the same: the message then names the pack, "of the step pack \"order-steps\"", and the hint lists the pack's steps and the steps of the nodes the pack is attached to. State is per scenario and starts empty, so a read that comes before the write is a missing step or a wrong order, and it stops there instead of handing the step `undefined`. The message names the slot, the phrase of a `response(...)` slot, the node that declares it, and the steps and hooks of the project whose handler text assigns it (`state.name = ...` or `.name.set(...)`; a hint read from the code, so a slot assigned through a variable or a helper is not listed).
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnset` in `packages/suite-tree/src/errors.ts`, called when a slot is read through `world.state` or through the node's `state` handles), as a `SuiteTreeError` with `code`.
 
@@ -1738,7 +1713,7 @@ export const orders = api.module("orders", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
+**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -2196,6 +2171,58 @@ export const payments = root.group("payments", { requires: "payments" });   // t
 ```
 
 **Fix.** Correct the key in the set, or declare it in the env of the node or of one above it.
+
+### `AM2527` {#am2527}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** Two different step packs with one name are in use on one chain of nodes: a node lists a pack whose name another pack, on a node above it or in the same `use`, already has. A pack is known by its name in plans, reports and the model (a step of a pack names it), so two packs on one chain need two names. The same pack listed again, on a node below or twice in one list, is not an error: it is one pack, attached once.
+
+**Emitted by.** `@autometa/suite-tree` (`packNameTaken` in `packages/suite-tree/src/errors.ts`, called by `use`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2527  use on "shop": a step pack named "greeting" is already in use on a node above, and this one is another pack with the same name. A pack is known by its name in plans and reports, so two packs on one chain need two names. Rename one with defineStepPack("another-name", ...).
+```
+
+**Triggered by.**
+
+```ts title="src/groups/shop/node.ts"
+import { greeting as fromAPackage } from "some-steps";
+import { greeting } from "../../packs/greeting";      // another pack, also named "greeting"
+
+export const root = defineSuite({ use: [fromAPackage] });
+export const shop = root.group("shop", { use: [greeting] });   // AM2527
+```
+
+**Fix.** Give your own pack another name, or attach only one of them on the chain.
+
+### `AM2528` {#am2528}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A step pack is attached to a node that lacks something the pack needs, and the compiler did not say so: the declaration is not type-checked (JavaScript, or a cast). The types report the same mistake first, with every missing piece named (`step pack http-status needs http, statusCode, which this node does not provide`). At run time only what is data can be checked: the **parameter types** the pack lists in `requires.parameterTypes`, which the node or a node above it must register, and the **anchor** of a pack written as `defineStepPack(adminApi, ...)`, which the node must be below. What a `need<T>()` asks of the world is a type, and a type is gone at run time.
+
+**Emitted by.** `@autometa/suite-tree` (`packNeedsNotMet` in `packages/suite-tree/src/errors.ts`, called by `use`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2528  use on "shop": the step pack "http-status" needs the parameter type {statusCode}, which this node does not provide. Attach the pack to a node that provides what it needs, or declare that on this node or above it.
+AM2528  use on "public": the step pack "admin-extras" is typed by "admin", and this node is not below it: an anchored pack attaches to its anchor's descendants. Attach the pack to a node that provides what it needs, or declare that on this node or above it.
+```
+
+**Triggered by.**
+
+```ts title="src/groups/shop/node.ts"
+import { httpStatus } from "some-steps";   // requires the parameter type {statusCode}
+
+export const root = defineSuite({});           // registers no {statusCode}
+export const shop = root.group("shop", { use: [httpStatus] });   // AM2528 (a compile error as well)
+```
+
+**Fix.** Register the parameter type on the node or above it (`parameterTypes: [statusCode]`), or attach the pack to a node that has it. For an anchored pack, attach it to the anchor or a node below it.
 
 ## AM31xx: events and listeners
 
