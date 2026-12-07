@@ -11,7 +11,7 @@ import {
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
-import { invalid, stateUnavailable } from "./errors";
+import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
@@ -240,8 +240,9 @@ const fixtureInfo = new WeakMap<object, { readonly context: FixtureContext; read
 
 /**
  * Runs a handler after the asynchronous fixtures its text names are ready, so its synchronous reads find them. When
- * the step ended while it waited (its timeout came first), the handler is not started: it would run after the report,
- * against a scenario that moved on.
+ * the step ended while it waited (its timeout came first), the handler is not started, because it would run after the
+ * report, against a scenario that moved on, and the call fails with AM2520: for a process hook that failure is what every
+ * later feature sees, instead of a set-up that quietly never ran.
  */
 const runHandler = (
   world: object,
@@ -253,7 +254,12 @@ const runHandler = (
   if (info === undefined || (info.view.app.size === 0 && info.view.top.size === 0)) {
     return call();
   }
-  return prepare(info.context, handler, info.view, info.reader).then(() => (invocation.ended ? undefined : call()));
+  return prepare(info.context, handler, info.view, info.reader).then(() => {
+    if (invocation.ended) {
+      throw endedBeforeReady(`the ${invocation.scope === "scenario" ? "step or hook" : `${invocation.scope}-scoped hook`} of "${invocation.node}"`);
+    }
+    return call();
+  });
 };
 
 const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, parts: FactoryParts): object => {

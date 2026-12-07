@@ -143,6 +143,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2517`](#am2517) | error | `@autometa/suite-tree` | emitted |
 | [`AM2518`](#am2518) | error | `@autometa/suite-tree` | emitted |
 | [`AM2519`](#am2519) | warning | `@autometa/project` | emitted |
+| [`AM2520`](#am2520) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1988,6 +1989,32 @@ The fixture "contractRepair" of "shop/returns" seems to read "http", but its own
 **Triggered by.** A node whose `fixtures` returns one object with `http: override(...)` and a fixture that reads `http`; see [AM2518](#am2518).
 
 **Fix.** Move the fixture to a later layer, as [AM2518](#am2518) shows. A false alarm (a variable that is not the fixture) can be avoided by renaming the variable.
+
+### `AM2520` {#am2520}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
+
+**Meaning.** A step or hook ended while the fixtures its text names were still being prepared: its timeout came first. Its handler is not started afterwards, because it would run after the report, against a scenario that has moved on, and the call fails with this code instead of returning as if it had run. It matters most for `BeforeAll` and `BeforeRun`, which run once per process: the outcome is kept, so every later feature fails with the same error instead of going on without the set-up. An `AfterAll` or `AfterRun` that ended this way is reported as a failure of the end of the run.
+
+**Emitted by.** `@autometa/suite-tree` (`endedBeforeReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`. For an ordinary step or hook the timeout error is what the report shows; this one is the abandoned handler's own outcome.
+
+**Message.**
+
+```text
+AM2520  the worker-scoped hook of "root" ended before the fixtures it names were ready, so its handler was not run. A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory.
+```
+
+**Triggered by.**
+
+```ts title="src/suite.ts"
+fixtures: ({ fixture }) => ({
+  db: fixture(async () => connect(), { scope: "worker" }),   // takes 40 s to connect
+}),
+// ...
+BeforeAll(({ app }) => app.db.seed());   // with a 10 s hook timeout, the hook ends before db is ready: AM2520 for every feature
+```
+
+**Fix.** Make the factory faster, or raise the timeout the host gives hooks so that it covers the fixtures a hook names (the hook timeout of your test runner or of the project's timeouts), or move the slow set-up out of the fixtures that the hook names.
 
 ## AM31xx: events and listeners
 

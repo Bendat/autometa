@@ -18,10 +18,11 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
  * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
+ * - `AM2520`: a step or hook ended (its timeout) while the fixtures it names were being prepared, so its handler was not run.
  */
 export type SuiteTreeErrorCode =
   | "AM2501" | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
-  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518";
+  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -123,6 +124,19 @@ export function readsShadowedFixture(reader: string, fixture: string, node: stri
     "AM2518",
     `${reader} reads the inherited fixture "${fixture}", but its own layer (layer ${layer + 1} of "${node}") overrides "${fixture}" ` +
       `beside it, so it would not see the override. Move ${reader} to a later layer: layers({ ${fixture}: override(...) }, { ... }).`
+  );
+}
+
+/**
+ * A step or hook ended while its fixtures were being prepared (its timeout came first), so its handler did not run. It
+ * is a failure, not a quiet success: a process hook's outcome is kept for every later feature, which must not go on
+ * as if the set-up had been done.
+ */
+export function endedBeforeReady(reader: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2520",
+    `${reader} ended before the fixtures it names were ready, so its handler was not run. ` +
+      "A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory."
   );
 }
 

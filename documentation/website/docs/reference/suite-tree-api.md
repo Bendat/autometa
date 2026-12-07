@@ -344,7 +344,9 @@ onHostEnd(async () => {
 });
 ```
 
-A handler is called once for each feature that registered it, possibly at the same moment (Vitest 1.x runs the hooks of one suite in parallel), and again for a later file of the same worker. Make it safe to call twice: do nothing when there is nothing to end, and share the work that is already running. The suite tree does this, so `AfterAll` and `AfterRun` run once however many features a file has.
+A handler is called once for each feature that registered it, possibly at the same moment (Vitest 1.x runs the hooks of one suite in parallel), and again for a later file of the same worker. Make it safe to call twice: do nothing when there is nothing to end, and share the work that is already running. The suite tree does this, so `AfterAll` and `AfterRun` run once however many features a file has, and a failure of the end is reported by the first caller only: the other root `afterAll` hooks of the file resolve once the ending is over, so a failing `AfterAll` is one failure, not one per feature.
+
+A `BeforeAll` or `BeforeRun` whose timeout comes while its fixtures are still being prepared does not run its handler, and fails with [AM2520](./error-codes.md#am2520). The outcome of those hooks is kept for the process, so every later feature fails with the same error.
 
 ### Asynchronous factories
 
@@ -362,6 +364,7 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2516](./error-codes.md#am2516) | a read, or a `cleanup.add`, after the scope ended |
 | [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
 | [AM2518](./error-codes.md#am2518) | a fixture reads a name that its own layer overrides |
+| [AM2520](./error-codes.md#am2520) | a step or hook ended (timed out) while its fixtures were being prepared, so its handler did not run |
 
 
 ## Errors
