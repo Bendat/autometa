@@ -276,6 +276,25 @@ export const returns = shop.module("returns", { requires: "closed" });
     expect(model.diagnostics[0]?.message).toContain("env.requirements");
   });
 
+  it("warns when a requirement set lists a key the node's env does not declare (AM2526), and not for a key it does", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG.replace('    modules: {', '    env: { requirements: { open: { allOf: ["SHOP_OPEN", "SHOP_OPNE"] } } },\n    modules: {'),
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { e } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+export const shop = root.group("shop", { env: () => ({ SHOP_OPEN: e.string().optional() }), requires: "open" });
+`,
+    });
+    const loaded = await load(dir);
+    const model = resolveLoadedProject(loaded);
+    expect(model.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.node])).toEqual([
+      ["AM2526", "warning", "shop"],
+    ]);
+    expect(model.diagnostics[0]?.message).toContain("SHOP_OPNE");
+    expect(model.diagnostics[0]?.message).not.toContain("lists SHOP_OPEN,");
+  });
+
   it("warns when a fixture's text reads a name its own layer overrides (AM2519), and not for a later layer or the override itself", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG.replace('modules: ["cart"]', 'modules: ["returns", "exchanges"]'),

@@ -47,6 +47,10 @@ const resolutionOf = (context: EnvContext): Resolution => {
       objects: new WeakMap(),
     };
     resolutions.set(context, resolution);
+    // A profile name that cannot name a file reads no `.env.<profile>`: say so once, since nothing else will.
+    for (const notice of resolution.pool.notices.filter((text) => text.startsWith("The profile name"))) {
+      process.emitWarning(notice, { type: "AutometaEnvWarning" });
+    }
   }
   return resolution;
 };
@@ -77,7 +81,7 @@ export const envOf = (meta: NodeMeta): Readonly<Record<string, unknown>> => {
   if (object === undefined) {
     const made: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(resolved.values)) {
-      Object.defineProperty(made, key, { value, enumerable: !(key in resolved.secrets), configurable: false, writable: false });
+      Object.defineProperty(made, key, { value, enumerable: !resolved.secretKeys.includes(key), configurable: false, writable: false });
     }
     object = Object.freeze(made);
     resolution.objects.set(meta, object);
@@ -115,7 +119,9 @@ export const skipReason = (chain: readonly NodeMeta[]): string | undefined => {
       continue;
     }
     const { resolved } = resolvedOf(meta);
-    const has = (key: string): boolean => key in resolved.values || resolved.invalid.some((problem) => problem.key === key);
+    // A key the node's env does not declare (a named set may list one) is looked up in the files and the process.
+    const { pool } = resolutionOf(context);
+    const has = (key: string): boolean => key in resolved.values || resolved.invalid.some((problem) => problem.key === key) || pool.get(key) !== undefined;
     const outcome = evaluateRequirement(requirement, has);
     if (!outcome.met) {
       const reason = `requires env ${outcome.description}, which the profile "${context.environment}" does not set`;

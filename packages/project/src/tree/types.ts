@@ -22,6 +22,8 @@ export interface TreeNodeMeta {
   /** `root`, `admin-api` or `admin-api/contract-repair`: the same id the project model uses. */
   readonly path: string;
   readonly parent: TreeNodeMeta | undefined;
+  /** Every env variable the node sees, as far as the plan reads it: the names. Absent in an older suite-tree. */
+  readonly env?: { readonly shape: Readonly<Record<string, unknown>> } | undefined;
   readonly own: {
     readonly parameterTypes: readonly TreeParameterType[];
     readonly tableTypes: readonly { readonly name: string }[];

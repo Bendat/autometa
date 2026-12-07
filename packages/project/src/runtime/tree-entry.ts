@@ -96,7 +96,7 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const live: TreeLive = collectTreeDefinitions(registry, {
     root,
     index,
-    requirements: Object.keys(registry.envContext.requirements),
+    requirements: registry.envContext.requirements,
   });
   const errors = live.tree.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
   if (errors.length > 0) {
