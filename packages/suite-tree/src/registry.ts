@@ -1,5 +1,5 @@
 import type { SourceRef } from "@autometa/scopes";
-import type { HookKind, HookOptions, NodeDecl, NodeKind, StepOptions, ParameterType, MatcherDef, TableTypeLike, DocStringTypeLike } from "./types";
+import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, MatcherDef, TableTypeLike, DocStringTypeLike } from "./types";
 
 /**
  * What a node holds at run time, beside its `decl`: the values a collector and the executor need, which the
@@ -11,6 +11,8 @@ export interface NodeMeta {
   readonly path: string;
   readonly parent: NodeMeta | undefined;
   readonly decl: NodeDecl<NodeKind, any>;
+  /** The fixtures a step of this node reads: what it inherits, with its own layers in place. */
+  readonly fixtures: FixtureView;
   /** Only what this node registers itself; the parent's are reached through `parent`. */
   readonly own: {
     readonly parameterTypes: readonly ParameterType[];
@@ -21,7 +23,46 @@ export interface NodeMeta {
     readonly assertionMode: "hard" | "soft";
     /** The state slots this node declares (`slot<T>()`, `response<T>(phrase)`), by name. */
     readonly state: Readonly<Record<string, StateSlot>>;
+    /** The fixtures this node declares, in layer order and then in the order written. */
+    readonly fixtures: readonly FixtureRecord[];
   };
+}
+
+/** The fixtures visible from one place, by name: your own under `app`, package fixtures at the top of the world (D-23). */
+export interface FixtureView {
+  readonly app: ReadonlyMap<string, FixtureRecord>;
+  readonly top: ReadonlyMap<string, FixtureRecord>;
+}
+
+/**
+ * One fixture as a node declares it. A record is created once, when its node is, and an instance of it lives in a scope's
+ * store keyed by the record itself: two nodes that override the same name hold two records and two instances.
+ */
+export interface FixtureRecord {
+  readonly name: string;
+  readonly space: "app" | "top";
+  /** Where the fixture lives: an override that names no scope has the scope it replaces. */
+  readonly scope: Scope;
+  readonly override: boolean;
+  /** The fixture an override replaces, which its own factory reads under the same name. */
+  readonly replaces: FixtureRecord | undefined;
+  /** The node that declares it, and the layer of that node (from 0). */
+  readonly node: string;
+  readonly layer: number;
+  readonly factory: (world: any) => unknown;
+  /**
+   * What the factory reads: the fixtures its node inherits and those of the layers before its own. A fixture declared
+   * lower down, or in the same layer, is not in it (D-81), so a fixture can never read itself or a cycle.
+   */
+  readonly view: FixtureView;
+  /** Names this node declares in the factory's own layer or a later one, which the factory is told it cannot read. */
+  readonly later: ReadonlyMap<string, LaterFixture>;
+}
+
+/** A fixture its node declares that a factory cannot read yet: the layer it is in, and where it will sit on the world. */
+export interface LaterFixture {
+  readonly layer: number;
+  readonly space: "app" | "top";
 }
 
 /** The run-time half of a `slot<T>()` or `response<T>(phrase)`: all the node holds of it (the type is erased). */

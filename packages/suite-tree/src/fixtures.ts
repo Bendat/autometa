@@ -1,0 +1,334 @@
+// Fixtures, as a node declares them (E3, D-30, D-69, D-71, D-73, D-74, D-81): `fixture`, `packageFixture`, `override` and
+// `layers`, and the reading of a node's `fixtures` slot into records. Nothing here builds a fixture: that is fixture-scopes.ts.
+import { fixtureName, invalid, overrideNarrows } from "./errors";
+import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
+import type {
+  FactoryWorld,
+  FixtureDef,
+  Layered,
+  OverrideDef,
+  Scope,
+  Spec,
+} from "./types";
+
+export const SCOPES: readonly Scope[] = ["run", "worker", "feature", "scenario"];
+
+/** Widest first: a fixture may read the ones at or above its own rank. */
+const RANK: Readonly<Record<Scope, number>> = { run: 0, worker: 1, feature: 2, scenario: 3 };
+
+/** True when a fixture of scope `fixture` may be read by something of scope `reader`: the same scope or a wider one (D-69). */
+export const wideEnough = (fixture: Scope, reader: Scope): boolean => RANK[fixture] <= RANK[reader];
+
+/** Names the world already uses (E1). Kept in step with `Reserved` in the types. */
+const RESERVED = new Set([
+  "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "scenario", "step",
+]);
+
+/**
+ * True for a name a handler can read as `app.name`: letters, digits, `_` and `$`, not starting with a digit. Characters
+ * above ASCII count as letters, as they do when the text of a handler is scanned for the names it reads.
+ */
+export function isIdentifierName(name: string): boolean {
+  const first = name.charAt(0);
+  if (name.length === 0 || (first >= "0" && first <= "9")) {
+    return false;
+  }
+  for (let at = 0; at < name.length; at += 1) {
+    const character = name.charAt(at);
+    const ok =
+      (character >= "a" && character <= "z") ||
+      (character >= "A" && character <= "Z") ||
+      (character >= "0" && character <= "9") ||
+      character === "_" ||
+      character === "$" ||
+      character > "\u007f";
+    if (!ok) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The most layers one node takes: the overloads of `layers` (D-81). */
+export const MAX_LAYERS = 4;
+
+const LAYERS = Symbol.for("@autometa/suite-tree/layers");
+
+interface FixtureValue {
+  readonly kind: "fixture";
+  readonly scope: Scope;
+  readonly space: "app" | "top";
+  readonly factory: (world: never) => unknown;
+}
+interface OverrideValue {
+  readonly kind: "override";
+  readonly scope: Scope | "inherit";
+  readonly factory: (world: never) => unknown;
+}
+interface LayersValue {
+  readonly [LAYERS]: true;
+  readonly layers: readonly Record<string, unknown>[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function scopeOf(call: string, options: unknown): Scope | undefined {
+  if (options === undefined) {
+    return undefined;
+  }
+  const scope = isRecord(options) ? options["scope"] : undefined;
+  if (!SCOPES.includes(scope as Scope)) {
+    throw invalid(`${call}: the options are { scope }, and scope is one of ${SCOPES.join(", ")}${scope === undefined ? "" : `, not ${JSON.stringify(scope)}`}.`);
+  }
+  return scope as Scope;
+}
+
+function factoryOf(call: string, factory: unknown): (world: never) => unknown {
+  if (typeof factory !== "function") {
+    throw invalid(`${call} needs a factory function as its first argument: (world) => the value.`);
+  }
+  return factory as (world: never) => unknown;
+}
+
+/**
+ * A fixture with a scope: `run` (once per run), `worker` (once per worker), `feature` (once per feature file) or
+ * `scenario`, the default for a plain factory (D-69). The factory receives the world of that scope, and returns the
+ * value, or a promise of it. It is called on first read, and its value is shared by everything in the scope.
+ *
+ * ```ts
+ * fixtures({ fixture }) {
+ *   return { till: fixture(({ env }) => connectTill(env.TILL_URL), { scope: "worker" }) };
+ * }
+ * ```
+ */
+export function fixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
+  factory: (world: FactoryWorld<Sp, S>) => T,
+  options?: { scope: S }
+): FixtureDef<Awaited<T>, S, Sp> {
+  const value: FixtureValue = Object.freeze({
+    kind: "fixture" as const,
+    scope: scopeOf("fixture(factory, options)", options) ?? "scenario",
+    space: "app" as const,
+    factory: factoryOf("fixture(factory, options)", factory),
+  });
+  return value as unknown as FixtureDef<Awaited<T>, S, Sp>;
+}
+
+/**
+ * For package authors: a fixture that sits at the top of the world, beside `env` (`http`, `page`), not under `app` (D-74).
+ * An `override` of one stays at the top.
+ *
+ * ```ts
+ * export const till = () => packageFixture(({ env }) => new Till(env.TILL_URL), { scope: "worker" });
+ * ```
+ */
+export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
+  factory: (world: FactoryWorld<Sp, S>) => T,
+  options?: { scope: S }
+): FixtureDef<Awaited<T>, S, Sp, "top"> {
+  const value: FixtureValue = Object.freeze({
+    kind: "fixture" as const,
+    scope: scopeOf("packageFixture(factory, options)", options) ?? "scenario",
+    space: "top" as const,
+    factory: factoryOf("packageFixture(factory, options)", factory),
+  });
+  return value as unknown as FixtureDef<Awaited<T>, S, Sp, "top">;
+}
+
+/**
+ * Replaces an inherited fixture (D-30). The factory reads the inherited one under the same name. It keeps the inherited
+ * scope, unless `{ scope }` names a wider one: an override may widen a scope, never narrow it (D-73).
+ *
+ * ```ts
+ * fixtures({ override }) {
+ *   return { http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL })) };
+ * }
+ * ```
+ */
+export function override<Sp extends Spec, T = unknown>(
+  factory: (world: FactoryWorld<Sp, "scenario">) => T
+): OverrideDef<Awaited<T>, Sp, "inherit">;
+export function override<Sp extends Spec, S extends Scope, T = unknown>(
+  factory: (world: FactoryWorld<Sp, S>) => T,
+  options: { scope: S }
+): OverrideDef<Awaited<T>, Sp, S>;
+export function override(factory: unknown, options?: unknown): unknown {
+  const value: OverrideValue = Object.freeze({
+    kind: "override" as const,
+    scope: scopeOf("override(factory, options)", options) ?? "inherit",
+    factory: factoryOf("override(factory, options)", factory),
+  });
+  return value;
+}
+
+/**
+ * `layers({...}, {...})`: fixtures that read the fixtures declared in this node, in the layers above theirs (D-81). Up to
+ * four layers. A node that reads nothing of its own returns one plain object instead.
+ *
+ * ```ts
+ * fixtures({ layers, override }) {
+ *   return layers(
+ *     { http: override(({ http, env }) => http.with({ baseUrl: env.SHOP_URL })) },
+ *     { orders: ({ http }) => new OrdersClient(http) },       // reads the overridden http
+ *   );
+ * }
+ * ```
+ */
+export function layers<A extends object>(a: A): Layered<[A]>;
+export function layers<A extends object, B extends object>(a: A, b: B): Layered<[A, B]>;
+export function layers<A extends object, B extends object, C extends object>(a: A, b: B, c: C): Layered<[A, B, C]>;
+export function layers<A extends object, B extends object, C extends object, D extends object>(a: A, b: B, c: C, d: D): Layered<[A, B, C, D]>;
+export function layers(...all: unknown[]): unknown {
+  if (all.length === 0 || all.length > MAX_LAYERS) {
+    throw invalid(`layers(...) takes one to ${MAX_LAYERS} objects of fixtures, one per layer, not ${all.length}. A node that needs more has outgrown one node: move the rest to a module.`);
+  }
+  all.forEach((layer, index) => {
+    if (!isRecord(layer)) {
+      throw invalid(`layers(...): layer ${index + 1} must be an object of fixtures.`);
+    }
+  });
+  const value: LayersValue = Object.freeze({ [LAYERS]: true as const, layers: Object.freeze(all.map((layer) => ({ ...(layer as Record<string, unknown>) }))) });
+  return value;
+}
+
+const isLayers = (value: unknown): value is LayersValue => isRecord(value) && (value as Partial<LayersValue>)[LAYERS] === true;
+
+/** What a node starts with when it has no parent: no fixtures. */
+export const EMPTY_VIEW: FixtureView = Object.freeze({ app: new Map(), top: new Map() });
+
+const lookup = (view: FixtureView, name: string): FixtureRecord | undefined => view.app.get(name) ?? view.top.get(name);
+
+const extend = (view: FixtureView, records: readonly FixtureRecord[]): FixtureView => {
+  const app = new Map(view.app);
+  const top = new Map(view.top);
+  for (const record of records) {
+    (record.space === "app" ? app : top).set(record.name, record);
+  }
+  return Object.freeze({ app, top });
+};
+
+interface Entry {
+  readonly name: string;
+  readonly layer: number;
+  readonly value: unknown;
+}
+
+/** One layer's entries, in the order written, as a node declares them. */
+function entriesOf(layer: Record<string, unknown>, index: number): Entry[] {
+  return Object.entries(layer).map(([name, value]) => ({ name, layer: index, value }));
+}
+
+function normalise(node: string, entry: Entry): FixtureValue | OverrideValue {
+  const { name, value } = entry;
+  if (typeof value === "function") {
+    return { kind: "fixture", scope: "scenario", space: "app", factory: value as FixtureValue["factory"] };
+  }
+  if (isRecord(value) && (value["kind"] === "fixture" || value["kind"] === "override") && typeof value["factory"] === "function") {
+    return value as unknown as FixtureValue | OverrideValue;
+  }
+  throw invalid(`fixtures on "${node}": "${name}" is not a fixture. Write a factory function, or build it with fixture(...), packageFixture(...) or override(...).`);
+}
+
+const OVERRIDE_OF_NOTHING = "is marked override(...), but nothing is inherited under that name. Declare it without override(...).";
+const OVERRIDE_OF_OWN =
+  "is marked override(...), but nothing is inherited under that name: an override replaces a fixture the node inherits, not one of its own layers.";
+
+/** What `fixtures(kit)` is given. */
+const KIT = Object.freeze({ fixture, packageFixture, override, layers });
+
+/**
+ * Reads a node's `fixtures` slot: calls the method with the kit (it only builds closures, nothing is created), checks
+ * every entry against what the node inherits, and returns the node's records and the view a step of the node reads.
+ */
+export function readFixtures(
+  slot: unknown,
+  parent: { readonly fixtures: FixtureView } | undefined,
+  node: string
+): { readonly records: readonly FixtureRecord[]; readonly view: FixtureView } {
+  const inherited = parent?.fixtures ?? EMPTY_VIEW;
+  if (slot === undefined) {
+    return { records: [], view: inherited };
+  }
+  if (typeof slot !== "function") {
+    throw invalid(
+      `The fixtures slot of "${node}" is a method, not an object: fixtures({ fixture, override }) { return { ... }; }. ` +
+        "The method form lets TypeScript type the factories."
+    );
+  }
+  const declared = (slot as (kit: typeof KIT) => unknown).call(undefined, KIT);
+  const groups: Record<string, unknown>[] = isLayers(declared) ? [...declared.layers] : [declared as Record<string, unknown>];
+  if (!groups.every(isRecord)) {
+    throw invalid(`The fixtures method of "${node}" must return an object of fixtures, or layers(...).`);
+  }
+
+  const entries = groups.flatMap((layer, index) => entriesOf(layer, index));
+  const layerOf = new Map<string, number>();
+  const spaceOf = new Map<string, "app" | "top">();
+  for (const { name, layer, value } of entries) {
+    if (!isIdentifierName(name)) {
+      throw fixtureName(
+        node,
+        name,
+        "is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'."
+      );
+    }
+    const first = layerOf.get(name);
+    if (first !== undefined) {
+      if (isRecord(value) && value["kind"] === "override" && lookup(inherited, name) === undefined) {
+        throw fixtureName(node, name, OVERRIDE_OF_OWN);
+      }
+      throw fixtureName(node, name, `is declared in layers ${first + 1} and ${layer + 1} of this node: pick another name.`);
+    }
+    layerOf.set(name, layer);
+    spaceOf.set(name, isRecord(value) && value["kind"] === "fixture" && value["space"] === "top" ? "top" : "app");
+  }
+
+  const records: FixtureRecord[] = [];
+  let seen = inherited;
+  for (let index = 0; index < groups.length; index += 1) {
+    const layerRecords: FixtureRecord[] = [];
+    const later = new Map<string, LaterFixture>();
+    for (const [name, layer] of layerOf) {
+      if (layer >= index && lookup(seen, name) === undefined) {
+        later.set(name, { layer, space: spaceOf.get(name) ?? "app" });
+      }
+    }
+    for (const entry of entries.filter((candidate) => candidate.layer === index)) {
+      const { name } = entry;
+      if (RESERVED.has(name)) {
+        throw fixtureName(node, name, "is a built-in name of the world: pick another name.");
+      }
+      const value = normalise(node, entry);
+      const replaced = lookup(inherited, name);
+      if (value.kind === "override") {
+        if (replaced === undefined) {
+          throw fixtureName(node, name, OVERRIDE_OF_NOTHING);
+        }
+        if (value.scope !== "inherit" && !wideEnough(value.scope, replaced.scope)) {
+          throw overrideNarrows(node, name, replaced.scope, value.scope);
+        }
+        layerRecords.push(
+          Object.freeze({
+            name, space: replaced.space, scope: value.scope === "inherit" ? replaced.scope : value.scope, override: true,
+            replaces: replaced, node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later,
+          })
+        );
+        continue;
+      }
+      if (replaced !== undefined) {
+        throw fixtureName(node, name, `is inherited from "${replaced.node}". Replace it with override(...), or pick another name.`);
+      }
+      layerRecords.push(
+        Object.freeze({
+          name, space: value.space, scope: value.scope, override: false, replaces: undefined,
+          node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later,
+        })
+      );
+    }
+    records.push(...layerRecords);
+    seen = extend(seen, layerRecords);
+  }
+  return { records: Object.freeze(records), view: seen };
+}
+

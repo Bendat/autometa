@@ -1,7 +1,8 @@
 import { captureCallSite } from "@autometa/scopes";
 
 import { invalid, notYet, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
-import { record, getRegistry, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
+import { readFixtures } from "./fixtures";
+import { record, getRegistry, type FixtureView, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import type {
   AnyNode,
@@ -163,7 +164,7 @@ function readState(value: unknown, parent: NodeMeta | undefined, path: string): 
 }
 
 /** Checks a declaration and reads out what is implemented. Slots a later slice builds stop here (AM2501). */
-function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly requires: undefined } {
+function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly requires: undefined; readonly view: FixtureView } {
   if (def !== undefined && !isRecord(def)) {
     throw invalid("A node's declaration must be an object.");
   }
@@ -179,14 +180,12 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   if (declaration["requires"] !== undefined) {
     throw notYet("requires", "The requires slot");
   }
-  if (declaration["fixtures"] !== undefined) {
-    throw notYet("fixtures", "The fixtures slot");
-  }
   if (declaration["use"] !== undefined && (!Array.isArray(declaration["use"]) || declaration["use"].length > 0)) {
     throw notYet("packs", "The use slot");
   }
 
   const state = readState(declaration["state"], parent, path);
+  const fixtures = readFixtures(declaration["fixtures"], parent, path);
   const parameterTypes = listOf<ParameterType>("parameterTypes", declaration["parameterTypes"], "parameterType");
   const tableTypes = listOf<TableTypeLike>("tableTypes", declaration["tableTypes"], "tableType");
   const docStringTypes = listOf<DocStringTypeLike>("docStringTypes", declaration["docStringTypes"], "docStringType");
@@ -233,6 +232,8 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     facets: Object.freeze({ ...facets }) as Record<string, object>,
     assertionMode: mode ?? parent?.own.assertionMode ?? "hard",
     state,
+    fixtures: fixtures.records,
+    view: fixtures.view,
     requires: undefined,
   };
 }
@@ -245,7 +246,11 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
     env: Object.freeze({}),
     own: Object.freeze({
       env: Object.freeze([]),
-      fixtures: Object.freeze({}),
+      fixtures: Object.freeze(
+        Object.fromEntries(
+          own.fixtures.map((entry) => [entry.name, Object.freeze({ space: entry.space, scope: entry.scope, override: entry.override, layer: entry.layer })])
+        )
+      ),
       state: Object.freeze(
         Object.fromEntries(
           Object.entries(own.state).map(([name, slot]) => [name, Object.freeze(slot.kind === "response" ? { kind: slot.kind, phrase: slot.phrase } : { kind: slot.kind })])
@@ -366,9 +371,9 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
 
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
   const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;
-  const own = readDeclaration(def, parent, path);
+  const { view, ...own } = readDeclaration(def, parent, path);
   const decl = makeDecl(kind, name, parent, own);
-  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own });
+  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view });
 
   const node: Record<string | symbol, unknown> = { kind, name, path, decl };
   for (const keyword of ["Given", "When", "Then"] as const) {

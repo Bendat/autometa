@@ -4,7 +4,7 @@ The suite tree: the nodes of a project (the root, its groups and their modules),
 functions that register steps and hooks on them.
 
 This package is internal. Use it through `@autometa/core`, which re-exports what a project needs
-(`defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`). Its API can change in any release until the suite tree
+(`defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `fixture`, `override`, `packageFixture`). Its API can change in any release until the suite tree
 is announced.
 
 ```ts

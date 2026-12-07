@@ -9,12 +9,9 @@ import {
   defineParameterType,
   defineStepPack,
   defineSuite,
-  fixture,
   getRegistry,
   isSuiteNode,
   need,
-  override,
-  packageFixture,
   readNode,
   resetRegistry,
 } from "../index";
@@ -96,12 +93,8 @@ describe("the slots a later slice builds", () => {
   const cases: [string, () => unknown, number][] = [
     ["env", () => defineSuite({ env: {} } as never), 4],
     ["requires", () => defineSuite({ requires: "ready" } as never), 4],
-    ["fixtures", () => defineSuite({ fixtures() { return {}; } } as never), 3],
     ["use", () => defineSuite({ use: [{}] } as never), 5],
     ["defineEnv", () => defineEnv({}), 4],
-    ["fixture", () => fixture(() => 1), 3],
-    ["packageFixture", () => packageFixture(() => 1), 3],
-    ["override", () => override(() => 1), 3],
     ["need", () => need(), 5],
     ["defineStepPack", () => defineStepPack("x", {}, () => undefined), 5],
   ];

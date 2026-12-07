@@ -11,8 +11,17 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
  * - `AM2509`: a node redeclares an inherited state slot as another kind of slot, or with another phrase.
  * - `AM2510`: state is used where there is no scenario to hold it, or from a node that does not see the slot.
+ * - `AM2511`: a fixture's name is taken, reserved, not a plain identifier or missing: redeclared without `override(...)`, in two layers, or overridden where nothing is inherited.
+ * - `AM2512`: an `override(...)` names a narrower scope than the fixture it replaces.
+ * - `AM2513`: a fixture (or a hook) reads a fixture of a narrower scope.
+ * - `AM2514`: a fixture is read from a layer that cannot see it: its own, a later one, or itself.
+ * - `AM2515`: a fixture's factory threw, returned something that rejected, or never finished before its scope ended.
+ * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
+ * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
  */
-export type SuiteTreeErrorCode = "AM2501" | "AM2502" | "AM2505" | "AM2507" | "AM2508" | "AM2509" | "AM2510";
+export type SuiteTreeErrorCode =
+  | "AM2501" | "AM2502" | "AM2505" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
+  | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -26,7 +35,6 @@ export class SuiteTreeError extends AutomationError {
 
 /** The slice of the suite-tree plan that implements each thing the types already describe. */
 const SLICE_OF = {
-  fixtures: 3,
   env: 4,
   requires: 4,
   packs: 5,
@@ -89,4 +97,87 @@ export function stateConflict(slot: string, node: string, owner: string, was: st
 /** State was reached where no scenario holds it. */
 export function stateUnavailable(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2510", message);
+}
+
+// ---- fixtures (slice 3)
+
+/** A fixture's name is a built-in of the world, or is taken (inherited, or declared in two layers), or an override has nothing to replace. */
+export function fixtureName(node: string, name: string, problem: string): SuiteTreeError {
+  return new SuiteTreeError("AM2511", `fixtures on "${node}": "${name}" ${problem}`);
+}
+
+/** An `override(factory, { scope })` that names a narrower scope than the fixture it replaces. */
+export function overrideNarrows(node: string, name: string, inherited: string, named: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2512",
+    `fixtures on "${node}": override of "${name}" names the ${named} scope, but "${name}" is ${inherited}-scoped where it is inherited. ` +
+      "An override may widen a scope, never narrow it: every other fixture that reads it counts on its scope. Drop the scope to keep it, or declare a new fixture under another name."
+  );
+}
+
+/** A fixture, or a hook, read a fixture of a narrower scope. `reader` says who, in words. */
+export function scopeViolation(reader: string, readerScope: string, fixture: string, fixtureScope: string, owner: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2513",
+    `${reader} is ${readerScope}-scoped, and it read the fixture "${fixture}", which is ${fixtureScope}-scoped (declared on "${owner}"). ` +
+      `A ${readerScope}-scoped fixture or hook can read only fixtures of its own scope or a wider one. ` +
+      `Make "${fixture}" ${readerScope}-scoped or wider, or read it from something ${fixtureScope}-scoped.`
+  );
+}
+
+/** A fixture is read from a layer that cannot see it. */
+export function fixtureNotVisible(reader: string, fixture: string, why: string): SuiteTreeError {
+  return new SuiteTreeError("AM2514", `${reader} read the fixture "${fixture}", ${why}`);
+}
+
+/** A factory threw, or returned a promise that rejected. The original error is the `cause`. */
+export function fixtureFailed(name: string, scope: string, owner: string, cause: unknown): SuiteTreeError {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  const error = new SuiteTreeError("AM2515", `The ${scope}-scoped fixture "${name}" (declared on "${owner}") could not be created: ${reason}`);
+  (error as { cause?: unknown }).cause = cause;
+  return error;
+}
+
+/** A fixture is read after the scope that held it was torn down. */
+export function scopeEnded(reader: string, fixture: string, scope: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2516",
+    `${reader} read the fixture "${fixture}" after its ${scope} scope ended. Read it while the ${scope} is running, not from a callback that outlives it.`
+  );
+}
+
+/** A cleanup was registered after the scope it belongs to ended, so nothing would ever run it. */
+export function cleanupAfterEnd(label: string, scope: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2516",
+    `cleanup.add("${label}", fn) was called after its ${scope} scope ended, so it can never run. ` +
+      "Register cleanups while the fixture or step runs, not from a callback that outlives its scope."
+  );
+}
+
+/** A fixture was still being created when its scope ended, and the scope stopped waiting for it. */
+export function fixtureAbandoned(name: string, scope: string, waitedMs: number): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2515",
+    `The ${scope}-scoped fixture "${name}" was still being created ${waitedMs} ms after its scope ended, so it was abandoned: ` +
+      "the cleanups it registered so far were run, and the ones it registers later run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts."
+  );
+}
+
+/** A fixture whose factory is asynchronous was read where nothing could wait for it. */
+export function fixtureNotReady(reader: string, name: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2517",
+    `${reader} read the fixture "${name}", whose factory is asynchronous, before it was ready. ` +
+      "A step or hook waits for the fixtures its own text names, so read it by name in the handler (app." + name + "), " +
+      "or make the factory synchronous and do the asynchronous work where you use the value."
+  );
+}
+
+/** The fixtures a node declares are read and checked, and a step does not receive them yet (the runtime follows in the next change of slice 3). */
+export function fixturesNotRunYet(node: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2501",
+    `"${node}" declares fixtures, which are declared in the types and checked, but not yet given to steps and hooks: that arrives in the next change of slice 3 of the suite tree. Remove them for now.`
+  );
 }

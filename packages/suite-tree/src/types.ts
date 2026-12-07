@@ -148,12 +148,23 @@ export type FactoryOf<Sp extends Spec, Out = unknown> = (world: FactoryWorld<Sp,
  * The same `fixture` and `override`, already bound to one node's world. `fixtures({ fixture, override }) {...}` takes them
  * from its parameter. A parameter with no annotation makes the method wait until the node's env is known, which a call to
  * the module-level `fixture(...)` cannot (section 4 of the doc).
+ *
+ * `layers(a, b, ...)` (D-81) is how a fixture reads a sibling declared in the same node: each layer's factories see what
+ * the node inherits and every layer before theirs, typed. The helpers take the world from where they are used (a later
+ * layer's) and fall back to this node's, through the `Sp2` default; nobody writes it.
  */
 export interface FixtureKit<Sp extends Spec> {
-  fixture<S extends Scope = 'scenario', T = unknown>(factory: (world: FactoryWorld<Sp, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp>;
-  packageFixture<S extends Scope = 'scenario', T = unknown>(factory: (world: FactoryWorld<Sp, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp, 'top'>;
-  override<T = unknown>(factory: (world: FactoryWorld<Sp, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp, 'inherit'>;
-  override<S extends Scope, T = unknown>(factory: (world: FactoryWorld<Sp, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp, S>;
+  fixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
+  packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
+  override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp2, 'inherit'>;
+  override<S extends Scope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;
+  layers<A extends FixtureDecl<InLayer<Sp, 1>>>(a: A): Layered<[A]>;
+  layers<A extends FixtureDecl<InLayer<Sp, 1>>, B extends FixtureDecl<InLayer<SpecWith<Sp, A>, 2>>>(a: A, b: B): Layered<[A, B]>;
+  layers<A extends FixtureDecl<InLayer<Sp, 1>>, B extends FixtureDecl<InLayer<SpecWith<Sp, A>, 2>>,
+    C extends FixtureDecl<InLayer<SpecWith<SpecWith<Sp, A>, B>, 3>>>(a: A, b: B, c: C): Layered<[A, B, C]>;
+  layers<A extends FixtureDecl<InLayer<Sp, 1>>, B extends FixtureDecl<InLayer<SpecWith<Sp, A>, 2>>,
+    C extends FixtureDecl<InLayer<SpecWith<SpecWith<Sp, A>, B>, 3>>,
+    D extends FixtureDecl<InLayer<SpecWith<SpecWith<SpecWith<Sp, A>, B>, C>, 4>>>(a: A, b: B, c: C, d: D): Layered<[A, B, C, D]>;
 }
 
 export type FixtureEntry<Sp extends Spec> =
@@ -161,6 +172,52 @@ export type FixtureEntry<Sp extends Spec> =
   | FixtureDef<unknown, Scope, Sp, Space>
   | OverrideDef<unknown, Sp, Scope | 'inherit'>;
 export type FixtureDecl<Sp extends Spec> = Record<string, FixtureEntry<Sp>>;
+
+// ---- layers (D-81)
+declare const LAYERED: unique symbol;
+/** What `layers(...)` returns: the layers, in order. At run time an array of objects. */
+export interface Layered<T extends readonly object[]> { readonly [LAYERED]: T }
+/** The spec a later layer sees: the earlier spec with the earlier layers' fixtures merged in (overrides in place). */
+export type SpecWith<Sp extends Spec, F> =
+  Flat<Omit<Sp, 'app' | 'top'> & { readonly app: MergeFx<Sp, F, 'app'>; readonly top: MergeFx<Sp, F, 'top'> }> & Spec;
+type MergeLayers<T extends readonly unknown[]> = T extends readonly [infer H, ...infer R] ? H & MergeLayers<R> : {};
+type DupKeys<T, Seen = never> = T extends readonly [infer H, ...infer R] ? (keyof H & Seen) | DupKeys<R, Seen | keyof H> : never;
+type IsAny<T> = 0 extends 1 & T ? true : false;
+/** The fixtures of the layers that return a message instead of a value: they read what their layer cannot see. */
+type HiddenReads<T> = T extends readonly [infer H, ...infer R]
+  ? { [K in keyof H]: IsAny<EntryOut<H[K]>> extends true ? never : [Exclude<EntryOut<H[K]>, undefined>] extends [never] ? never : [Exclude<EntryOut<H[K]>, undefined>] extends [NotVisible<any>] ? K : never }[keyof H] | HiddenReads<R>
+  : never;
+/**
+ * What is wrong across a node's layers, reported the way FixtureChecks reports, as a property named for the advice: a
+ * name in two layers (the merge would silently keep one), and a fixture handed on unchanged that its layer could not
+ * read (using the value is an error in the factory itself; returning it unchanged is not, and this catches that).
+ */
+export type LayerChecks<F> = F extends Layered<infer T>
+  ? ([DupKeys<T>] extends [never] ? {} : { readonly [Text in `fixture ${DupKeys<T> & string} is declared in two layers of this node: pick another name`]: true })
+    & ([HiddenReads<T>] extends [never] ? {} : { readonly [Text in `fixture ${HiddenReads<T> & string} reads a fixture that its layer cannot see: a layer reads the fixtures the node inherits and those of the layers above it`]: true })
+  : {};
+/** One object, or the layers merged: what the checks and the spec read. */
+export type Unlayered<F> = F extends Layered<infer T> ? Flat<MergeLayers<T>> : F;
+
+/** Which layer a factory is written in, as a phantom on the spec its world is typed from. */
+export type LayerNumber = 1 | 2 | 3 | 4;
+export type InLayer<Sp extends Spec, N extends LayerNumber> = Sp & { readonly '~layer': N };
+export type LayerSees = {
+  1: 'the fixtures the node inherits';
+  2: 'the fixtures the node inherits and those of layer 1';
+  3: 'the fixtures the node inherits and those of layers 1 and 2';
+  4: 'the fixtures the node inherits and those of layers 1 to 3';
+};
+export declare const NOT_VISIBLE: unique symbol;
+/**
+ * What a fixture that a layer cannot read looks like: not a value, a message (the same technique as `ScopeError`). A
+ * name read in a layer that the inherited fixtures and the earlier layers do not have is declared in this layer or a
+ * later one, or is a typo; either way the layer's own text names what it sees.
+ */
+export interface NotVisible<Message extends string> { readonly [NOT_VISIBLE]: Message }
+export type LayerGuard<S> = S extends { readonly '~layer': infer N extends LayerNumber }
+  ? { readonly app: { readonly [name: string]: NotVisible<`this is layer ${N} of the node, and it reads only ${LayerSees[N]}: a fixture declared in this layer or a later one cannot be read here`> } }
+  : {};
 
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
@@ -202,15 +259,21 @@ export type Violation<P extends Spec, F, K extends keyof F> =
  * mentions every key (`F & Checks<F>`) stops TypeScript typing `override(...)` and `fixture(...)` calls inside.
  */
 export type CompatOK<P extends Spec, E, K> = [EntryOut<E>] extends [InheritedOut<P, K>] ? true : false;
+/** True when `S` is a scope narrower than `Inherited`: an override may widen a scope, never narrow it (D-73). */
+export type Narrows<Inherited, S> = [Inherited] extends [Scope] ? ([S] extends [AtLeastAsWide[Inherited]] ? false : true) : false;
+export type NarrowsInherited<P extends Spec, F, K extends keyof F> =
+  F[K] extends OverrideDef<any, any, infer S> ? (S extends 'inherit' ? false : Narrows<InheritedScope<P, K>, S>) : false;
 export type Violates<P extends Spec, F, K extends keyof F> =
   K extends Reserved ? true
   : IsOverride<F[K]> extends true
-    ? (K extends keyof InheritedFx<P> ? (CompatOK<P, F[K], K> extends true ? false : true) : true)
+    ? (K extends keyof InheritedFx<P> ? (NarrowsInherited<P, F, K> extends true ? true : CompatOK<P, F[K], K> extends true ? false : true) : true)
     : K extends keyof InheritedFx<P> ? true : false;
-export type FxMessage<P extends Spec, K> =
+export type FxMessage<P extends Spec, F, K extends keyof F> =
   K extends Reserved ? `fixture ${K & string} is a built-in name of the world: pick another name`
   : K extends keyof InheritedFx<P>
-    ? `fixture ${K & string} is inherited: replace it with override(...), returning a value assignable to the inherited one`
+    ? (NarrowsInherited<P, F, K> extends true
+        ? `fixture ${K & string} is ${InheritedScope<P, K> & string}-scoped: override(...) may widen the scope, never narrow it`
+        : `fixture ${K & string} is inherited: replace it with override(...), returning a value assignable to the inherited one`)
     : `fixture ${K & string} marks override(...) but nothing is inherited under that name`;
 export type ViolatingKeys<P extends Spec, F> = { [K in keyof F]: Violates<P, F, K> extends true ? K : never }[keyof F];
 /**
@@ -220,7 +283,7 @@ export type ViolatingKeys<P extends Spec, F> = { [K in keyof F]: Violates<P, F, 
  * `override(...)` inside it (section 4 of the doc); a check beside the slot does not.
  */
 export type FixtureChecks<P extends Spec, F> =
-  [ViolatingKeys<P, F>] extends [never] ? {} : { readonly [Text in FxMessage<P, ViolatingKeys<P, F>>]: true };
+  [ViolatingKeys<P, F>] extends [never] ? {} : { readonly [Text in FxMessage<P, F, ViolatingKeys<P, F> & keyof F>]: true };
 
 /** The merged fixtures of a node: its parent's, with its own added and its overrides in place. */
 export type OverriddenSpace<P extends Spec, K> = K extends keyof P['top'] ? 'top' : 'app';
@@ -265,7 +328,7 @@ export interface EmptySpec extends Spec {
 
 /** The node's own declaration, one generic per slot (a function-valued slot cannot share one with another). */
 /** F defaults to its own constraint (an index signature) so TypeScript types the factories from it; no fixtures means that default. */
-export type Declared<F> = string extends keyof F ? {} : F;
+export type Declared<F> = F extends Layered<any> ? Unlayered<F> : string extends keyof F ? {} : F;
 export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F0, U extends readonly AnyPack[], F = Declared<F0>> = {
   readonly env: MergeEnv<P['env'], CE>;
   readonly state: Flat<Omit<P['state'], keyof CS> & StateOut<CS>>;
@@ -333,7 +396,7 @@ export type StepMembers = { readonly step: StepInfo; readonly table: unknown; re
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
 export type FactoryWorld<S extends Spec, Sc extends Scope> =
-  Flat<BaseWorld<S, Sc> & (Sc extends 'scenario' ? ScenarioMembers<S> : {})>;
+  Flat<BaseWorld<S, Sc> & (Sc extends 'scenario' ? ScenarioMembers<S> : {}) & LayerGuard<S>>;
 /** The world a step handler receives, and `this` in a `function` handler (E1, D-23). */
 export type WorldOf<N extends AnyNode> = StepWorld<N['~spec']>;
 export type StepWorld<S extends Spec> = Flat<BaseWorld<S, 'scenario'> & ScenarioMembers<S> & StepMembers>;
@@ -492,17 +555,17 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
   /** A node with its own env. */
   <const N extends string, CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<P, CE>> = FixtureDecl<Ctx<P, CE>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<P, CE>> | Layered<any> = FixtureDecl<Ctx<P, CE>>, const U extends readonly AnyPack[] = []>(
     name: N,
     /** `env`: inline `(parent) => ({...})`, or a schema value extended from the parent's (env-module-aware 3.2, 3.3). */
-    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, F> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
+    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
   ): NodeOf<Kd, ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   /** A node that adds no env keys: it keeps every inherited one. */
   <const N extends string, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<P, {}>> = FixtureDecl<Ctx<P, {}>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<P, {}>> | Layered<any> = FixtureDecl<Ctx<P, {}>>, const U extends readonly AnyPack[] = []>(
     name: N,
-    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, F>
+    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F>
   ): NodeOf<Kd, ExtendSpec<P, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
 
@@ -510,13 +573,13 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
 export interface DefineSuite {
   <CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<EmptySpec, CE>> = FixtureDecl<Ctx<EmptySpec, CE>>, const U extends readonly AnyPack[] = []>(
-    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, F> & { readonly env: EnvSchema<CE> }
+    F extends FixtureDecl<Ctx<EmptySpec, CE>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, CE>>, const U extends readonly AnyPack[] = []>(
+    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvSchema<CE> }
   ): RootNode<ExtendSpec<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   <CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<EmptySpec, {}>> = FixtureDecl<Ctx<EmptySpec, {}>>, const U extends readonly AnyPack[] = []>(
-    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, F>
+    F extends FixtureDecl<Ctx<EmptySpec, {}>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, {}>>, const U extends readonly AnyPack[] = []>(
+    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F>
   ): RootNode<ExtendSpec<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
 
@@ -540,6 +603,8 @@ export interface NodeDecl<K extends NodeKind, S extends Spec> {
       readonly space: Key extends keyof S['top'] ? 'top' : 'app';
       readonly scope: Key extends keyof S['top'] ? ScopeOfFx<S['top'][Key]> : Key extends keyof S['app'] ? ScopeOfFx<S['app'][Key]> : never;
       readonly override: Key extends S['own']['overrides'] ? true : false;
+      /** Which layer of the node's `layers(...)` declares it, from 0; a node with one plain object has only layer 0 (D-81). */
+      readonly layer: number;
     } };
     readonly state: { readonly [Key in S['own']['state']]: { readonly kind: 'slot' | 'response'; readonly phrase?: string } };
     readonly parameterTypes: readonly S['own']['parameterTypes'][];

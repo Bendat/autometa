@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures, env and step packs arrive in later slices.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501), and `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` stop a feature with [AM2505](../reference/error-codes.md#am2505). The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** are declared and checked (see the [reference](../reference/suite-tree-api.md#fixtures)), and run in the next change. **Env and step packs arrive in later slices.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501), and `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` stop a feature with [AM2505](../reference/error-codes.md#am2505). The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -443,7 +443,7 @@ The cleanup runs once, after the feature's last scenario and every `AfterFeature
 
 | You write | You get | When |
 | --- | --- | --- |
-| `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)` | AM2501 | fixtures slice |
+| a feature that runs under a node that declares `fixtures` | AM2501 | fixtures runtime change |
 | `env`, `requires`, `defineEnv(...)` | AM2501 | env slice |
 | `use`, `defineStepPack(...)`, `need()` | AM2501 | step-pack slice |
 | `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | [AM2505](../reference/error-codes.md#am2505) | fixtures slice (they need the scoped world) |
@@ -461,7 +461,7 @@ orders.Given("a {roast} refill", (roast: string) => {
 
 In a plan or a report such a step's expression shows the type under a name of its own (`a {roast@1} refill`): the runner holds one registry per feature, and that name keeps two groups' `{roast}` apart.
 
-The `fixtures` members that appear on the world's types are not yet on the world a step receives. `autometa verify` does not check a tree's parameter conversions (see step 4).
+The fixtures a node declares are checked when it loads, and are not yet on the world a step receives. `autometa verify` does not check a tree's parameter conversions (see step 4).
 
 ## Next
 

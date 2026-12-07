@@ -1,5 +1,7 @@
 // Generates stress/suite.gen.ts: one root, 10 groups, 30 modules, 300 step registrations, in three neutral domains
 // (a cafe, a library, a shop). Run: node type-tests/stress/gen.mjs. The type-tests spec runs it and measures the result; the output is not committed.
+// SIBLINGS=1 writes the fixtures as layers that read each other (three in every group, two in every module); SIBLINGS=control
+// writes the same fixtures with no layering and no sibling reads, to compare against.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +14,46 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const camel = (...p) => p[0] + p.slice(1).map(cap).join('');
 const STEPS_PER_MODULE = Number(process.env.STEPS_PER_MODULE ?? 10);
 const OUT = process.env.OUT ?? fileURLToPath(new URL('./suite.gen.ts', import.meta.url));
+
+const SIBLINGS = process.env.SIBLINGS === '1';
+const CONTROL = process.env.SIBLINGS === 'control';
+
+// ---- the fixtures of a group and of a module, as plain objects, or as layers that read each other (D-81)
+function groupFixtures(G, url, useOverride) {
+  const httpOverride = `http: override(({ http, env }) => http.with({ baseUrl: env.${url} })),`;
+  if (CONTROL) {
+    return `  fixtures({ fixture, override }) {
+    return {
+      ${G}Client: ({ http, env }) => new Client(http, env.${url}),
+      ${G}Session: fixture(({ app }) => ({ opened: app.clock.now() }), { scope: 'feature' }),
+      ${G}Pool: ({ app, http, env }) => ({ client: new Client(http, env.${url}), opened: app.clock.now() }),${useOverride ? `
+      ${httpOverride}` : ''}
+    };
+  },`;
+  }
+  if (!SIBLINGS) {
+    return `  fixtures({ fixture, override }) {
+    return {
+      ${G}Client: ({ http, env }) => new Client(http, env.${url}),
+      ${G}Session: fixture(({ app }) => ({ opened: app.clock.now() }), { scope: 'feature' }),${useOverride ? `
+      ${httpOverride}` : ''}
+    };
+  },`;
+  }
+  return `  fixtures({ layers, fixture, override }) {
+    return layers(
+      { ${G}Session: fixture(({ app }) => ({ opened: app.clock.now() }), { scope: 'feature' }),${useOverride ? ` ${httpOverride}` : ''} },
+      { ${G}Client: ({ http, env }) => new Client(http, env.${url}) },
+      { ${G}Pool: ({ app }) => ({ client: app.${G}Client, opened: app.${G}Session.opened }) },
+    );
+  },`;
+}
+function moduleFixtures(G, M, limit) {
+  const helper = `${M}Helper: ({ app, env }) => ({ client: app.${G}Client, limit: env.${limit} })`;
+  if (CONTROL) return `  fixtures() { return { ${helper}, ${M}Cache: ({ env }) => env.${limit} }; },`;
+  if (!SIBLINGS) return `  fixtures() { return { ${helper} }; },`;
+  return `  fixtures({ layers }) { return layers({ ${helper} }, { ${M}Cache: ({ app }) => app.${M}Helper.limit }); },`;
+}
 
 const out = [];
 const w = (s = '') => out.push(s);
@@ -70,13 +112,7 @@ for (const [domain, gs] of Object.entries(domains)) {
   }),
   state: { ${G}Last: slot<string>(), ${G}Count: slot<number>() },
   parameterTypes: [${G}Kind],
-  fixtures({ fixture, override }) {
-    return {
-      ${G}Client: ({ http, env }) => new Client(http, env.${url}),
-      ${G}Session: fixture(({ app }) => ({ opened: app.clock.now() }), { scope: 'feature' }),${useOverride ? `
-      http: override(({ http, env }) => http.with({ baseUrl: env.${url} })),` : ''}
-    };
-  },
+${groupFixtures(G, url, useOverride)}
 });`);
     for (const m of mods) {
       modules++;
@@ -86,7 +122,7 @@ for (const [domain, gs] of Object.entries(domains)) {
   state: { ${M}Total: slot<number>(), ${M}Reply: response<{ status: 200 | 404; data: string }>('Call ${m}') },
   parameterTypes: [defineParameterType({ name: '${M}Unit', regexp: /pcs|kg/, transformer: (s) => s as 'pcs' | 'kg' })],
   assertions: { matchers: { ${M}Matcher } },
-  fixtures() { return { ${M}Helper: ({ app, env }) => ({ client: app.${G}Client, limit: env.${limit} }) }; },
+${moduleFixtures(G, M, limit)}
 });`);
       w(`const { Given: G${M}, When: W${M}, Then: T${M} } = ${M}Mod;`);
       for (let i = 0; i < STEPS_PER_MODULE; i++) {
@@ -98,7 +134,7 @@ for (const [domain, gs] of Object.entries(domains)) {
           case 1: w(`${kw}('${M} is in {${G}Kind} mode n${i}', (kind, { state }) => { state.${G}Last = kind; });`); break;
           case 2: w(`${kw}('${M} has weight {float} {${M}Unit} n${i}', (amount, unit, { state }) => { state.${M}Total = unit === 'kg' ? amount : amount * 2; });`); break;
           case 3: w(`${kw}('${M} knows the price {money} n${i}', (price, { state, ensure }) => { state.lastStatus = price; ensure(price).toBePositive(); });`); break;
-          case 4: w(`${kw}('${M} calls {string} n${i}', async (path, { app, state }) => { state.${G}Last = await app.${G}Client.fetch(path); state.runs = app.${M}Helper.limit; });`); break;
+          case 4: w(`${kw}('${M} calls {string} n${i}', async (path, { app, state }) => { state.${G}Last = await app.${G}Client.fetch(path); state.runs = app.${M}${SIBLINGS || CONTROL ? 'Cache' : 'Helper.limit'}; });`); break;
           case 5: w(`${kw}('${M} calls the helper n${i}', async function () { this.state.${M}Reply = { status: 200, data: await this.app.${M}Helper.client.fetch('/x') }; this.state.lastBody = this.state.${M}Reply.data; });`); break;
           case 6: w(`${kw}('${M} reads the env n${i}', ({ env, log, state }) => { log(env.${url} + env.${limit}); state.${G}Count = env.${limit}; });`); break;
           case 7: w(`${kw}('${M} replied {statusCode} n${i}', (code, { state, ensure }) => { ensure(state.${M}Reply.status).toEqual(code as 200 | 404); });`); break;

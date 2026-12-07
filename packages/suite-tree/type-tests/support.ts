@@ -35,3 +35,20 @@ export interface AiJudge { judge(question: string): Promise<boolean> }
 export interface SearchFacet { results(text: string): Promise<string[]> }
 export declare const aiFacet: AiJudge;
 export declare const searchFacet: SearchFacet;
+
+// a shop's clients and repositories (fixture-siblings.md): what the layered fixtures build
+export interface Order { readonly reference: string; readonly status: 'placed' | 'shipped' | 'cancelled'; readonly total: number }
+export declare class OrdersClient {
+  constructor(http: HttpClient);
+  place(input: { sku: string; quantity: number }): Promise<Order>;
+  find(reference: string): Promise<Order | undefined>;
+}
+export declare class OrdersRepo {
+  constructor(db: Db);
+  findByReference(reference: string): Promise<Order | undefined>;
+  clear(): Promise<void>;
+}
+export declare class AuditClient {
+  constructor(http: HttpClient);
+  entries(reference: string): Promise<string[]>;
+}

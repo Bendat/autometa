@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite, response, slot } from "../index";
+import {
+  SuiteTreeError,
+  defineMatcher,
+  defineParameterType,
+  defineSuite,
+  fixture,
+  override,
+  packageFixture,
+  response,
+  slot,
+} from "../index";
 
 describe("the suite tree through @autometa/core", () => {
   it("defineSuite makes a root node that hangs groups and modules off it", () => {
@@ -31,5 +41,13 @@ describe("the suite tree through @autometa/core", () => {
     const root = defineSuite({ state: { note: slot<string>(), order: response<number>("Place Order") } });
     expect(root.decl.own.state).toEqual({ note: { kind: "slot" }, order: { kind: "response", phrase: "Place Order" } });
     expect(() => defineSuite({ state: { count: {} } } as never)).toThrow(SuiteTreeError);
+  });
+
+  it("fixture, override and packageFixture declare a node's fixtures, with a scope", () => {
+    const root = defineSuite({ fixtures: () => ({ clock: () => new Date(0), db: fixture(() => ({ open: true }), { scope: "worker" }) }) });
+    const cafe = root.group("cafe", { fixtures: () => ({ db: override(() => ({ open: false })), pack: packageFixture(() => 1, { scope: "run" }) }) });
+    expect(root.decl.own.fixtures.db).toMatchObject({ scope: "worker", override: false });
+    expect(cafe.decl.own.fixtures.db).toMatchObject({ scope: "worker", override: true });
+    expect(cafe.decl.own.fixtures.pack).toMatchObject({ scope: "run", space: "top" });
   });
 });

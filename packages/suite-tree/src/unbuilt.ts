@@ -5,16 +5,11 @@ import type {
   AnyNode,
   EnvShape,
   EnvSchema,
-  FactoryWorld,
-  FixtureDef,
   Need,
-  OverrideDef,
   PackSteps,
   PackParamsOf,
   PackWorldOf,
   Requires,
-  Scope,
-  Spec,
   StepPack,
   StepWorld,
   ParamMap,
@@ -24,35 +19,6 @@ import type {
 export function defineEnv<S extends EnvShape>(shape: S): EnvSchema<S>;
 export function defineEnv(): never {
   throw notYet("env", "defineEnv(...)");
-}
-
-// ---- slice 3: fixtures
-/** `fixture(factory, { scope })`. `Sp` is the spec its factory's world was typed from (a phantom). */
-export function fixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
-  factory: (world: FactoryWorld<Sp, S>) => T,
-  options?: { scope: S }
-): FixtureDef<Awaited<T>, S, Sp>;
-export function fixture(): never {
-  throw notYet("fixtures", "fixture(...)");
-}
-/** For package authors: the same, but the value sits at the top of the world (`http`, `page`). */
-export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
-  factory: (world: FactoryWorld<Sp, S>) => T,
-  options?: { scope: S }
-): FixtureDef<Awaited<T>, S, Sp, "top">;
-export function packageFixture(): never {
-  throw notYet("fixtures", "packageFixture(...)");
-}
-/** Replaces an inherited fixture (D-30). It keeps the inherited scope unless it names a wider one. */
-export function override<Sp extends Spec, T = unknown>(
-  factory: (world: FactoryWorld<Sp, "scenario">) => T
-): OverrideDef<Awaited<T>, Sp, "inherit">;
-export function override<Sp extends Spec, S extends Scope, T = unknown>(
-  factory: (world: FactoryWorld<Sp, S>) => T,
-  options: { scope: S }
-): OverrideDef<Awaited<T>, Sp, S>;
-export function override(): never {
-  throw notYet("fixtures", "override(...)");
 }
 
 // ---- slice 5: step packs
