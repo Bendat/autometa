@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env and step packs arrive in later slices.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501). The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs arrive in a later slice.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501). The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -674,9 +674,9 @@ Given("the cafe seats {int}", (seats: number, { env, ensure }) => {
 | `e.list(e.int())` | `1,2,3` (`{ sep: ";" }` for another separator) | `number[]` |
 | `e.json(schema?)`, `e.from(schema)` | JSON text, or any text through a [Standard Schema](https://standardschema.dev) (zod, valibot, ArkType) | what the schema outputs |
 
-Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
+Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). A default is checked when the schema is declared, against the builder and the `.narrow(guard)`: a default the key would refuse is [AM2521](../reference/error-codes.md#am2521), naming the node and the key, not a failure on the first run. A value is deeply frozen, and a default that is an object is copied for each node, so one scenario cannot change what another reads. The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
 
-An empty value counts as not set: `CAFE_URL=` in a file asks for the default, or reports the key as missing.
+An empty value counts as not set (decision D-87): `CAFE_URL=` in a file, or a value of only spaces, asks for the default, or reports the key as missing.
 
 ### Where the values come from
 
@@ -705,9 +705,9 @@ pnpm exec autometa run --standalone -e staging     # CAFE_URL is https://staging
 CAFE_SEATS=4 pnpm exec autometa run --standalone   # CAFE_SEATS is 4, whatever the files say
 ```
 
-A profile is the one the config already has under `environments`; `-e staging` (or `AUTOMETA_ENVIRONMENT=staging`) picks it for the runner too, so a host started by `autometa run` reads the same files. A file may use `export KEY=value`, quotes, `#` comments, a quoted value over several lines, and `${OTHER}` or `${OTHER:-fallback}` to refer to another key.
+A profile is the one the config already has under `environments`; `-e staging` (or `AUTOMETA_ENVIRONMENT=staging`) picks it for the runner too, so a host started by `autometa run` reads the same files. A file may use `export KEY=value`, quotes, `#` comments, a quoted value over several lines, and `${OTHER}` or `${OTHER:-fallback}` to refer to another key. `${OTHER}` takes the process environment first (it wins over every file, so it wins here too), then an earlier line of the same file, then an earlier file. A file may be UTF-8 or UTF-16, with or without a byte-order mark. A quote that is never closed is [AM2524](../reference/error-codes.md#am2524) with the file and the line, rather than a value that swallows the rest of the file. On Windows the process environment is matched without regard to case, as the system does, so `cafe_url` in the shell sets `CAFE_URL`.
 
-The files are read once per process, the first time a node's `env` is needed. A key that is missing or does not parse stops the scenario with [AM2524](../reference/error-codes.md#am2524), one message for every key of the node at once, with where each value came from.
+The files are read once per process, the first time a node's `env` is needed. A key that is missing or does not parse stops the scenario with [AM2524](../reference/error-codes.md#am2524), one message for every key of the node at once, with where each value came from. A note under it says when something changed what was read, such as a `.env.local` that was skipped because `CI` is set. A profile name that cannot be part of a file name (it holds a path separator, say) reads no file for the profile and prints a warning once.
 
 ### Refine a key in a group
 
@@ -726,7 +726,7 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
-Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2521](../reference/error-codes.md#am2521): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
+`.required()` also drops a default the parent gave (decision D-86): a key made required in a group is missing, and reported, wherever the profile does not set it, even if the root had a fallback. Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2521](../reference/error-codes.md#am2521): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
 
 ### Skip a scenario that cannot run: `requires`
 
@@ -744,6 +744,8 @@ Scenario pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile 
 ```
 
 `requires` is checked before the node's `env` is validated, so a key that is both required and listed skips the scenario rather than failing it. A key that is not part of the node's env is [AM2522](../reference/error-codes.md#am2522).
+
+The process hooks follow the same rule. `BeforeAll`, `AfterAll`, `BeforeRun` and `AfterRun` declared on a node whose `requires` are not met do not run, and a hook of an ancestor that is not gated still does.
 
 A requirement can also be named in the config, to share it between nodes and to say it once per profile:
 
@@ -768,7 +770,11 @@ export default defineConfig({
 export const payments = root.group("payments", { requires: "payments" });   // a name from the config
 ```
 
-A name the config does not define is [AM2523](../reference/error-codes.md#am2523), reported when the project is loaded. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/error-codes.md#am2525). The default is `"skip"`.
+A name the config does not define is [AM2523](../reference/error-codes.md#am2523), reported when the project is loaded. A set is written once and used by nodes with different env, so a set that lists a key the node (or an ancestor) does not declare gets the warning [AM2526](../reference/error-codes.md#am2526): the key is still looked up in the files and the process, which is rarely what a misspelled name means. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/error-codes.md#am2525). The default is `"skip"`.
+
+:::note How a skipped scenario shows on each host
+Vitest and Playwright show a gated scenario as **skipped**, with the reason. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
+:::
 
 ### Secrets
 
@@ -780,6 +786,8 @@ Given("the till is unlocked", ({ env, log }) => {
   throw new Error(`rejected ${env.CAFE_TOKEN}`);  // the failure says: rejected ‹CAFE_TOKEN›
 });
 ```
+
+The mask covers every text an error carries: `message`, `stack`, `cause` (and its own causes), the `actual` and `expected` of a failed assertion, each failure of an aggregate, and the reason of a pending scenario. It also covers errors thrown while a scenario cleans up and while a feature tears down, and an error from another copy of the package or a worker. The value is masked as written, trimmed, JSON-escaped, URL-encoded and base64-encoded. A schema issue never repeats the value: a `.secret()` key that fails its schema reports where the schema objected, not the text it read. A secret whose default is not text (a JSON object, a list) is hidden and masked as well.
 
 A value shorter than six characters is not masked, because it would match ordinary text. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
 

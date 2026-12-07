@@ -391,7 +391,7 @@ import { defineEnv, e, type EnvOf } from "@autometa/core";
 | `e.json(schema?)` | JSON text, checked by a Standard Schema when given | the schema's output, or `unknown` |
 | `e.from(schema)` | the raw text through a Standard Schema | the schema's output |
 
-A variable is required until `.optional()` (type `T \| undefined`) or `.default(value)`. `.required()` removes a default. `.secret()` marks it for redaction. `.narrow(guard)` checks the parsed value and takes the guard's type. A default that is text is parsed like a value from a file, once, when the node's env is resolved.
+A variable is required until `.optional()` (type `T \| undefined`) or `.default(value)`. `.required()` removes a default, including one inherited from the parent (D-86). `.secret()` marks it for redaction. `.narrow(guard)` checks the parsed value and takes the guard's type. A default is checked when the schema is declared, by the builder and then the guard: one the key would refuse is [AM2521](./error-codes.md#am2521) naming the node and the key. A default that is text is parsed like a value from a file. Values are deeply frozen and an object default is copied per node.
 
 An optional key with no value is **absent** from `env` (`"KEY" in env` is `false`), and reads as `undefined`.
 
@@ -401,11 +401,11 @@ A node's `env` function receives the parent's keys as refinement handles. `paren
 
 ### Where the values come from
 
-`.env`, `.env.<profile>`, `.env.local`, `.env.<profile>.local` (the `.local` files are skipped when `CI` is `true` or `1`), then the process environment. A later layer wins; a blank value counts as not set. `<profile>` is the profile in use (`-e`, or `AUTOMETA_ENVIRONMENT`); under `default` no profile file is read. The files are in the project root, which is where the config is. A profile whose name could not be part of a file name reads no profile file.
+`.env`, `.env.<profile>`, `.env.local`, `.env.<profile>.local` (the `.local` files are skipped when `CI` is `true` or `1`), then the process environment. A later layer wins; a blank value (empty or only spaces) counts as not set (D-87). Files are UTF-8 or UTF-16, with or without a byte-order mark. On win32 the process environment is matched case-insensitively. `${NAME}` in a file takes the process environment first, then an earlier line of the file, then an earlier file. A quote left open is [AM2524](./error-codes.md#am2524) with the file and line. `<profile>` is the profile in use (`-e`, or `AUTOMETA_ENVIRONMENT`); under `default` no profile file is read. The files are in the project root, which is where the config is. A profile whose name could not be part of a file name reads no profile file, and a warning (`AutometaEnvWarning`) says so once.
 
 The values of one process are read once and parsed the first time a node's `env` is asked for. Resolution is lazy and in-process: each worker process reads the files itself.
 
-A key that is missing, or does not parse, throws [AM2524](./error-codes.md#am2524) when the node's first step, hook or fixture asks, naming every such key of the node and where each other value came from. A secret's value is never in the report.
+A key that is missing, or does not parse, throws [AM2524](./error-codes.md#am2524) when the node's first step, hook or fixture asks, naming every such key of the node and where each other value came from, with a `note:` line for anything that changed what was read (a `.local` file skipped in CI). A secret's value is never in the report, nor in the text of a schema issue: it says where the schema objected.
 
 ### `requires`
 
@@ -416,11 +416,13 @@ A key that is missing, or does not parse, throws [AM2524](./error-codes.md#am252
 
 A scenario whose node, or any node above it, does not meet its `requires` is **skipped**: its hooks do nothing and its first step marks the scenario pending with `"<node>" requires env <keys>, which the profile "<profile>" does not set`. With `env.onMissing: "fail"` in the config (or in a profile) the scenario fails with [AM2525](./error-codes.md#am2525) instead. `requires` is checked before the node's env is validated, so a key that is both required and listed skips.
 
-`requires` is a node's own: its feature hooks and process hooks (`BeforeRun`, `BeforeAll`, `AfterAll`, `AfterRun`) are not gated by it, because they run for a process and not for a scenario.
+A node's process hooks (`BeforeRun`, `BeforeAll`, `AfterAll`, `AfterRun`) are gated by its own `requires` and those of the nodes above it: they do not run, and neither does the `After` half of one that did not start. A hook declared on an ancestor that is not gated still runs. A key of a requirement set that no env of the node declares is looked up in the files and the process, and the plan warns with [AM2526](./error-codes.md#am2526).
+
+On Vitest and Playwright a skipped scenario is reported as skipped. Jest cannot skip a test that is running, so it shows a pass; the scenario events say skipped.
 
 ### Secrets
 
-A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process, which replaces each value (of six characters or more) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text, so what a report holds from a step is masked. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value.
+A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process, which replaces each value (of six characters or more) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text, so what a report holds from a step is masked. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value. The redactor reaches `message`, `stack`, `cause` (recursively), `actual`, `expected`, the failures of an aggregate and the reason of a pending scenario, whichever realm the error came from, and errors from cleanup and teardown. It masks the value as written, trimmed, JSON-escaped, URL-encoded and base64. A secret whose default is not text is hidden too.
 
 ### Config
 
@@ -451,6 +453,7 @@ env: {
 | [AM2523](./error-codes.md#am2523) | a `requires` that names a requirement set the config does not define |
 | [AM2524](./error-codes.md#am2524) | a node's env that cannot be resolved: missing keys, or values that do not parse |
 | [AM2525](./error-codes.md#am2525) | a `requires` that is not met, under `onMissing: "fail"` |
+| [AM2526](./error-codes.md#am2526) | a warning: a requirement set lists a key no env of the node declares |
 
 ## Running a tree
 
