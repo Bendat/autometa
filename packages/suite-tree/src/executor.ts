@@ -10,7 +10,7 @@ import {
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
-import { hookScopeNotYet, invalid, stateUnavailable } from "./errors";
+import { fixturesNotRunYet, hookScopeNotYet, invalid, stateUnavailable } from "./errors";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import {
   getRegistry,
@@ -456,6 +456,11 @@ const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
+  for (const node of chain) {
+    if (node.own.fixtures.length > 0) {
+      throw fixturesNotRunYet(node.path);
+    }
+  }
   for (const hook of request.hooks) {
     if (UNSCOPED.has(hook.hook)) {
       throw hookScopeNotYet(hook.hook, hook.node);

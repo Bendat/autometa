@@ -4,12 +4,15 @@ export type * from "./types";
 
 export { defineSuite, isSuiteNode, readNode } from "./node";
 export { response, slot } from "./slots";
+export { fixture, override, packageFixture } from "./fixtures";
 export { defineMatcher, defineParameterType, isTreeParameterTypeDefinition } from "./define";
 export type { MatcherRuntime, ParameterTypeDefinition } from "./define";
 export { SuiteTreeError, notYet, invalid } from "./errors";
 export type { NotYet, SuiteTreeErrorCode } from "./errors";
 export { getRegistry, resetRegistry } from "./registry";
 export type {
+  FixtureRecord,
+  FixtureView,
   HookRegistration,
   CurrentState,
   NodeMeta,
@@ -23,7 +26,7 @@ export type {
 } from "./registry";
 
 // Declared in the types and built in a later slice: each stops at the call with AM2501.
-export { defineEnv, defineStepPack, fixture, need, override, packageFixture } from "./unbuilt";
+export { defineEnv, defineStepPack, need } from "./unbuilt";
 
 import "./executor";
 export { createTreeEnvironment } from "./executor";
