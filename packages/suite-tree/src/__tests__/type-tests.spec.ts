@@ -239,6 +239,14 @@ describe("what the compiler says about step packs (slice 5)", () => {
     expect(messages[0]).toContain("which this node does not provide");
   });
 
+  it("refuses a register function that is asynchronous, which would leave the pack half-written", () => {
+    const messages = diagnosticsOf(
+      [...header, "defineStepPack('late', {}, async ({ Given }) => { Given('one', () => {}); });"].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Promise<void>");
+  });
+
   it("keeps a pack's state off the world: the pack's handlers and the node's steps cannot read it", () => {
     const messages = diagnosticsOf(
       [
@@ -253,17 +261,20 @@ describe("what the compiler says about step packs (slice 5)", () => {
     expect(messages.some((message) => message.includes("Property 'order' does not exist on type"))).toBe(true);
   });
 
-  it("types a slot of the pack's state by what it was declared with", () => {
+  it("types a slot of the pack's state by what it was declared with, and leaves writing to the pack's own steps", () => {
     const messages = diagnosticsOf(
       [
         ...header,
-        "const withState = defineStepPack('with-state', { state: { order: slot<number>() } }, () => {});",
+        "const withState = defineStepPack('with-state', { state: { order: slot<number>() } }, ({ When, state }) => {",
+        "  When('in the pack', () => { state.order.set(1); state.order.set('text'); });",
+        "});",
         "const n: number = withState.state.order.get();",
-        "withState.state.order.set('text');",
+        "withState.state.order.set(2);",
       ].join("\n")
     );
-    expect(messages).toHaveLength(1);
+    expect(messages).toHaveLength(2);
     expect(messages[0]).toContain("Argument of type 'string' is not assignable to parameter of type 'number'");
+    expect(messages[1]).toContain("Property 'set' does not exist on type 'ReadHandle<number>'");
   });
 });
 
@@ -321,11 +332,17 @@ describe("the cost of type-checking a large suite", () => {
     const control = measure(10);
     expect(small.diagnostics).toEqual([]);
     expect(large.diagnostics).toEqual([]);
-    // Measured on TypeScript 5.9.3 when this was written: 625,949 instantiations with the packs against 508,056 without
-    // (40 attachments: 10 groups with a pack that states its needs, 30 modules with a pack anchored on the root, which
-    // is the dearer check because it compares the root's whole world). 5.4.5 counts 2,402,622 against 1,304,882. The
-    // steps still cost the same each: the cost of a pack is in attaching it, not in the steps it holds.
-    expect(large.instantiations - small.instantiations).toBeLessThan(200_000);
-    expect(large.instantiations - control.instantiations).toBeLessThan(400_000);
+    // Measured on TypeScript 5.9.3 when this was written: small about 594,500 and large 626,146 instantiations with the packs
+    // against 508,265 without (40 attachments: 10 groups with a pack that states its needs, 30 modules with a pack
+    // anchored on the root, which is the dearer check because it compares the root's whole world). So the steps cost
+    // about 31,600 for 150 more steps, the attachments about 117,900, and the whole is 1.23 times the suite without.
+    // TypeScript 5.4.5 is not asserted here (this repo type-checks the tests with one compiler): by hand it counts
+    // 2,402,830 against 1,305,102, 1.84 times, about 26,000 per anchored attachment. The bounds are about 1.5 to 2 times
+    // the measured numbers, so an attachment check that grew by half would fail.
+    expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
+    expect(large.instantiations - control.instantiations).toBeLessThan(180_000);
+    // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.
+    expect(large.instantiations / small.instantiations).toBeLessThan(1.15);
+    expect(large.instantiations / control.instantiations).toBeLessThan(1.4);
   }, 240_000);
 });
