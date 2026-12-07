@@ -14,7 +14,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 | --- | --- | --- |
 | 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); `current()` | built |
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
-| 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | declaration and resolution built (see [Fixtures](#fixtures)); a feature that runs under a node that declares fixtures stops with [AM2501](./error-codes.md#am2501), and the four hooks with [AM2505](./error-codes.md#am2505), until the runtime change |
+| 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
 | 4 | `env`, `requires`, `defineEnv(...)` | AM2501 |
 | 5 | `use`, `defineStepPack(...)`, `need()` | AM2501 |
 
@@ -80,8 +80,8 @@ A step of a node outside the feature's chain (only under `"global"`) runs with i
 | `AfterStep` | after each step | yes |
 | `BeforeFeature` | before a feature file's first scenario | yes |
 | `AfterFeature` | after its last | yes |
-| `BeforeRun`, `AfterRun` | once per run | [AM2505](./error-codes.md#am2505) |
-| `BeforeAll`, `AfterAll` | once per worker | AM2505 |
+| `BeforeRun`, `AfterRun` | once per run (per process; see [Scopes on each host](#scopes-on-each-host)) | built |
+| `BeforeAll`, `AfterAll` | once per worker (per process; see [Scopes on each host](#scopes-on-each-host)) | built |
 
 ```ts
 Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
@@ -290,6 +290,27 @@ db: fixture(async ({ cleanup }) => {
 
 Every teardown runs; failures are reported together. A factory that throws fails every later read in its scope with [AM2515](./error-codes.md#am2515), and a read after the scope ended is [AM2516](./error-codes.md#am2516).
 
+### Scopes on each host
+
+A scope's fixtures live in a store that the executor keeps for it. The stores and what ends them:
+
+| Scope | Store | Ends |
+| --- | --- | --- |
+| `scenario` | the scenario's world | after the scenario's `After` hooks, in one order with the scenario's `cleanup.add` |
+| `feature` | the feature's environment | after the feature's `AfterFeature` hooks and the cleanups they registered |
+| `worker`, `run` | the process (kept on `globalThis` under a registered symbol, so two copies of the package agree) | when the host runs its last root-level `afterAll`: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures |
+
+A run is never shared between processes, so on a host with several processes a `run` fixture is built once per process: it behaves like a worker fixture there. What each host makes of a worker:
+
+| Host | A worker is | `worker` and `run` fixtures last for |
+| --- | --- | --- |
+| Standalone (`autometa run --standalone`) | the one process | the whole run, across all feature files |
+| Vitest | the module context of one test file (default isolation) | that test file |
+| Jest | the module registry of one test file | that test file |
+| Playwright | the worker process, which runs the spec files given to it one after another | the worker: a root-level `afterAll` of each spec file ends the stores, and the next file starts new ones. A failed test makes Playwright start a new worker, which builds its own |
+
+`BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+
 ### Asynchronous factories
 
 A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready.
@@ -307,7 +328,6 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
 | [AM2518](./error-codes.md#am2518) | a fixture reads a name that its own layer overrides |
 
-Not built yet: the fixtures do not reach the world a step receives (a feature that runs under a node that declares fixtures stops with [AM2501](./error-codes.md#am2501)), and the scope-filtered hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` stop with [AM2505](./error-codes.md#am2505). Both arrive with the runtime change of slice 3.
 
 ## Errors
 
@@ -317,7 +337,6 @@ Not built yet: the fixtures do not reach the world a step receives (a feature th
 | [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
 | [AM2503](./error-codes.md#am2503) | a project that mixes a builder and a tree |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
-| [AM2505](./error-codes.md#am2505) | `BeforeRun`, `AfterRun`, `BeforeAll` or `AfterAll` |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
 | [AM2507](./error-codes.md#am2507) | a state slot read before anything set it |
 | [AM2508](./error-codes.md#am2508) | a state slot named `has` |

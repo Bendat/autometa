@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** are declared and checked (see the [reference](../reference/suite-tree-api.md#fixtures)), and run in the next change. **Env and step packs arrive in later slices.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501), and `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` stop a feature with [AM2505](../reference/error-codes.md#am2505). The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env and step packs arrive in later slices.** Declaring one stops the load with [AM2501](../reference/error-codes.md#am2501). The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -439,14 +439,171 @@ The cleanup runs once, after the feature's last scenario and every `AfterFeature
 
 `current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws.
 
+## Fixtures
+
+A fixture is something a step needs and a scenario should not have to build: a client, a database, a clock. A node declares fixtures with a `fixtures` method, and the steps and hooks below it read them from `app`. A fixture is built when a step first reads it, and undone when its scope ends. The code on this page is from [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), which runs it on the standalone runtime, Vitest, Jest and Playwright.
+
+### A plain fixture
+
+A factory is a function that returns the value. Written bare, it is built once per scenario.
+
+```ts title="src/groups/api/tabs/node.ts"
+export const tabs = api.module("tabs", {
+  fixtures() {
+    return {
+      tab: ({ scenario, cleanup }) => {
+        cleanup.add("close the tab", () => { sightings.closedTabs.push(scenario.name); });
+        return { name: scenario.name };
+      },
+    };
+  },
+});
+```
+
+```ts title="src/groups/api/tabs/tabs.steps.ts"
+Given("a tab is open", ({ app, ensure }) => {
+  ensure(app.tab.name.length > 0).toBe(true);   // built here, on the first read
+});
+```
+
+`fixtures` is a method (an object is [AM2502](../reference/error-codes.md#am2502)). The factory receives a world like a step's (`scenario`, `log`, `cleanup`, `ensure`), and the fixtures it can read. Every read of `app.tab` in one scenario returns the same value, and the next scenario gets a new one.
+
+### Scopes
+
+`fixture(factory, { scope })` names how long the value lives.
+
+| Scope | One per | Torn down |
+| --- | --- | --- |
+| `"scenario"` (the default) | scenario | after the scenario's `After` hooks |
+| `"feature"` | feature file | after the feature's `AfterFeature` hooks |
+| `"worker"` | worker (see [the hosts](#which-scope-on-which-host)) | when the host ends the worker |
+| `"run"` | run | when the host ends the run |
+
+```ts title="src/suite.ts"
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // Opening a database is slow, so each worker opens one and every scenario of the worker shares it.
+      db: fixture(
+        ({ cleanup }) => {
+          const database = openDatabase();
+          cleanup.add("close the database", () => { database.closed = true; });
+          return database;
+        },
+        { scope: "worker" }
+      ),
+    };
+  },
+});
+```
+
+```ts title="src/groups/api/tabs/tabs.steps.ts"
+When("{string} uses the database", (tab: string, { app }) => {
+  sightings.used.set(tab, app.db.id);
+});
+
+Then("{string} used the same database as {string}", (later: string, earlier: string, { ensure }) => {
+  ensure(sightings.used.get(later)).toBe(sightings.used.get(earlier));
+});
+```
+
+```gherkin title="src/groups/api/tabs/tabs.feature"
+Scenario: The evening tab gets the database the morning tab used
+  Given a tab is open
+  When "evening" uses the database
+  Then "evening" used the same database as "morning"
+```
+
+A fixture reads only fixtures of its own scope or a wider one: a worker fixture cannot read a scenario fixture, because there is no scenario when it is built. The compiler says so where it can see it, and [AM2513](../reference/error-codes.md#am2513) says so when the fixture is read:
+
+```ts
+fixtures({ layers, fixture }) {
+  return layers(
+    { till: () => new Till() },                                          // one per scenario
+    { report: fixture(({ app }) => app.till, { scope: "worker" }) },     // does not compile: a worker fixture cannot read a scenario one
+  );
+}
+```
+
+### Override a fixture for one group
+
+`override(factory)` replaces an inherited fixture for a node and everything below it. It keeps the inherited scope, and it reads the inherited value under its own name, so an override can wrap what it replaces.
+
+```ts title="src/groups/api/bills/node.ts"
+export const bills = api.module("bills", {
+  fixtures({ layers, override }) {
+    return layers(
+      { http: override(({ http }) => http.with("/bills")) },
+      { billsClient: ({ http }) => new BillsClient(http) }
+    );
+  },
+});
+```
+
+```ts title="src/groups/api/bills/bills.steps.ts"
+Then("the bills client asks for {string}", (url: string, { app, ensure }) => {
+  ensure(app.billsClient.totalUrl()).toBe(url);   // "https://cafe.example/bills/total"
+});
+```
+
+The `orders` module next door still sees the root's `http` (`https://cafe.example/total`): an override reaches only its own node and below.
+
+`override(factory, { scope })` may **widen** the scope (a scenario fixture replaced by a worker one) and never narrows it: a fixture that other fixtures read as a worker value cannot turn into a per-scenario one. Narrowing is a compile error, and [AM2512](../reference/error-codes.md#am2512) when it is not type-checked.
+
+### Layers: a fixture built from another
+
+A fixture reads what is declared **above** it: the fixtures its node inherits, and the layers of the node before its own. `layers({...}, {...})` takes up to four objects, in order. In the example, the second layer reads the overridden `http` of the first.
+
+Two things follow, and each has a message:
+
+- A fixture that reads a name its own layer overrides would get the inherited value, not the override beside it. That is [AM2518](../reference/error-codes.md#am2518) on its first read, and a plan warning ([AM2519](../reference/error-codes.md#am2519)) where the factory's text names it. Move the fixture to a later layer, as above.
+- A fixture that reads a fixture of its own layer, or a later one, does not compile, and the message names the layer: *this is layer 1 of the node, and it reads only the fixtures its node inherits: a fixture declared in this layer or a later one cannot be read here*.
+
+Because a fixture can only read what is above it, a cycle cannot be written.
+
+### A package fixture
+
+`packageFixture(factory, { scope })` puts a fixture at the top of the world next to `app`, the place a package (an HTTP client, say) puts its own, so a package's fixtures do not collide with your own. A step reads it as `({ http }) => ...`, not `app.http`.
+
+```ts title="src/suite.ts"
+fixtures({ packageFixture }) {
+  return { http: packageFixture(() => makeHttp("https://cafe.example")) };
+}
+```
+
+```ts title="src/groups/api/orders/orders.steps.ts"
+Then("the orders service is called at {string}", (url: string, { http, ensure }) => {
+  ensure(http.get("/total").body.url).toBe(url);
+});
+```
+
+### Tearing down
+
+A factory registers what to undo with `cleanup.add(label, fn)`, on the world it is given. The teardown runs when the fixture's scope ends, **last created first**, so a fixture is undone before the ones it read. Every teardown runs; failures are reported together. A step's own `cleanup.add` and a scenario fixture's teardown run in one order, last added first.
+
+### Asynchronous fixtures
+
+A factory may be `async`, and a step still reads it as `app.db`, without `await`. The step waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before it starts. A read the text does not show, such as a helper in another file that calls `current().app.db`, gets [AM2517](../reference/error-codes.md#am2517) if the fixture was not ready: name the fixture in the step (`({ app }) => helper(app.db)`) or pass it as an argument.
+
+### Hooks per worker and per run
+
+`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running.
+
+```ts title="src/suite.ts"
+BeforeAll(({ app }) => { /* app.db is open */ });
+AfterAll(({ app }) => { /* app.db closes right after this */ });
+```
+
+### Which scope on which host
+
+A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.
+
 ## What does not work yet
 
 | You write | You get | When |
 | --- | --- | --- |
-| a feature that runs under a node that declares `fixtures` | AM2501 | fixtures runtime change |
 | `env`, `requires`, `defineEnv(...)` | AM2501 | env slice |
 | `use`, `defineStepPack(...)`, `need()` | AM2501 | step-pack slice |
-| `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | [AM2505](../reference/error-codes.md#am2505) | fixtures slice (they need the scoped world) |
 
 Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters with the types its own chain declares, even when the feature's chain declares a type of the same name:
 
@@ -461,7 +618,7 @@ orders.Given("a {roast} refill", (roast: string) => {
 
 In a plan or a report such a step's expression shows the type under a name of its own (`a {roast@1} refill`): the runner holds one registry per feature, and that name keeps two groups' `{roast}` apart.
 
-The fixtures a node declares are checked when it loads, and are not yet on the world a step receives. `autometa verify` does not check a tree's parameter conversions (see step 4).
+`autometa verify` does not check a tree's parameter conversions (see step 4).
 
 ## Next
 

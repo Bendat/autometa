@@ -129,7 +129,6 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | emitted |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
-| [`AM2505`](#am2505) | error | `@autometa/suite-tree` | emitted |
 | [`AM2506`](#am2506) | error | `@autometa/project` | emitted |
 | [`AM2507`](#am2507) | error | `@autometa/suite-tree` | emitted |
 | [`AM2508`](#am2508) | error | `@autometa/suite-tree` | emitted |
@@ -1521,7 +1520,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (the usual case: a node's declaration is evaluated at the top of a file).
 
-**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5. A node that declares `fixtures` is read and checked, and a feature that runs under it stops with this error until the fixtures reach steps and hooks (the second change of slice 3).
+**Meaning.** A node's declaration, or a function of the suite tree, uses something the types already describe and a later slice of the suite tree has not built yet. Every slot of a declaration has its final type from the first slice, so the code compiles; the error stops it at the line that asks, instead of accepting it and doing nothing. The message names the slice that builds it: `env`, `requires` and `defineEnv(...)` in slice 4, and `use`, `defineStepPack(...)` and `need()` in slice 5.
 
 **Emitted by.** `@autometa/suite-tree` (`notYet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by `defineSuite`, `root.group`, `group.module` and by the functions of the later slices.
 
@@ -1635,31 +1634,6 @@ modules: {
 
 or remove it from the tree.
 
-### `AM2505` {#am2505}
-
-**Status:** emitted. **Severity:** error. **Exit code:** `1` when a feature stops with it (it is thrown when the feature's environment is built, before any scenario runs).
-
-**Meaning.** A node registers a hook that runs once per run (`BeforeRun`, `AfterRun`) or once per worker (`BeforeAll`, `AfterAll`). These hooks need the scoped world that holds fixtures, which a later slice of the suite tree builds, so nothing runs them yet. Accepting the hook and never calling it would hide a missing set-up or tear-down, so the feature stops instead.
-
-**Emitted by.** `@autometa/suite-tree` (`hookScopeNotYet`, `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment`), as a `SuiteTreeError` with `code`.
-
-**Message.**
-
-```text
-AM2505  BeforeAll on "root" runs once per worker, which needs the scoped world that arrives in slice 3 of the suite tree. Remove it for now, or use BeforeFeature/AfterFeature for set-up per feature file.
-```
-
-**Triggered by.**
-
-```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
-
-export const root = defineSuite({});
-root.BeforeAll(() => {});   // AM2505 when the first feature runs
-```
-
-**Fix.** `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature` work today. Use `BeforeFeature` and `AfterFeature` for set-up and tear-down per feature file, or keep the hook out of the tree until the fixtures slice is released.
-
 ### `AM2506` {#am2506}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the feature cannot be loaded for a run).
@@ -1757,7 +1731,7 @@ export const orders = api.module("orders", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
+**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1921,7 +1895,7 @@ fixtures: () => ({
 **Message.**
 
 ```text
-AM2516  a step of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
+AM2516  a step or hook of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
 ```
 
 **Triggered by.**
@@ -1945,7 +1919,7 @@ When("the till reports in", ({ app }) => {
 **Message.**
 
 ```text
-AM2517  a step of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step or hook waits for the fixtures its own text names, so read it by name in the handler (app.db), or make the factory synchronous and do the asynchronous work where you use the value.
+AM2517  a step or hook of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step or hook waits for the fixtures its own text names, so read it by name in the handler (app.db), or make the factory synchronous and do the asynchronous work where you use the value.
 ```
 
 **Triggered by.**
