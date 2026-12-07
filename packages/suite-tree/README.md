@@ -54,8 +54,10 @@ and secrets, and a step gets them as `world.env`, typed per node. Values come fr
 `.env.local` and the process environment; secrets are masked in errors, `log` and `attach`. A scenario whose node
 `requires` a key the profile does not set is skipped, or failed with `onMissing: "fail"`. See `@autometa/env`.
 
-The remaining slot of a declaration, `use` (step packs), has its final type already, so a declaration compiles, and it
-stops with `AM2501` until its slice arrives.
+**Step packs** (`defineStepPack`, `need`, `use`): a set of steps written once and attached to any node that can run them.
+A pack says what it needs of the node (`need<{ http: Http }>()`, parameter types) and the compiler names what is
+missing where it is attached. A pack can keep state of its own that is never on the world, reachable from its steps and
+through `pack.state`. Attached at the root, a group or a module, its steps follow the node's scoping rule.
 
 A project written as a tree is a worked example in `examples/suite-tree-cafe`. The user guide is "Write a project as a
 suite tree" and the reference "Suite tree: reference", both in the documentation website.

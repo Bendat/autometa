@@ -1,12 +1,12 @@
 // Claim 7: step packs (E8). `use: [pack]` on a node. A pack declares what it needs; attaching it to a node that cannot
 // provide that is a compile error whose text names the missing piece.
 import type { Assert, Equal } from './schema';
-import { defineStepPack, need } from '@autometa/suite-tree';
+import { defineStepPack, need, response, slot } from '@autometa/suite-tree';
 import { root, statusCode } from './suite';
 import { adminApi } from './groups/admin-api/node';
 import { publicApi } from './groups/public-api/node';
 import { contractRepairModule } from './groups/admin-api/contract-repair/node';
-import type { Clock, HttpClient } from './support';
+import type { Clock, CreateJobResponse, HttpClient, Order } from './support';
 
 // ---- a distributed pack: it needs an `http` fixture and the `statusCode` parameter type
 export const httpStatusPack = defineStepPack(
@@ -69,3 +69,75 @@ root.group('ancestor-of-anchor', { use: [adminPack] });
 // ---- packs are data on the node: the node's declaration lists them (claim 10)
 const withPack = root.group('listed', { use: [httpStatusPack] });
 type _listed = Assert<Equal<typeof withPack.decl.own.packs[number], 'http-status'>>;
+
+// ---- a pack's handlers see what it asked for and the built-ins, and never `state` (D-83): the world has no pack state, and no state at all
+export const worldPack = defineStepPack('world-pack', { requires: { world: need<{ http: HttpClient }>() } }, ({ When }) => {
+  When('the built-ins are there', ({ ensure, is, log, scenario, attach, skip, signal, cleanup, step, table, docString }) => {
+    ensure(1).toBe(1);
+    void [is, log, scenario, attach, skip, signal, cleanup, step, table, docString];
+  });
+  // @ts-expect-error  `state` is not on a pack's world: a pack's slots are reached through `state` of its register callback
+  When('it reads the world state', ({ state }) => void state);
+  // @ts-expect-error  `env` is a need like any other, and this pack did not ask for it
+  When('it reads the env', ({ env }) => void env);
+});
+
+// ---- private state: the pack's own steps use `state`, other code uses the pack's handle (D-83)
+export const orderSteps = defineStepPack(
+  'order-steps',
+  {
+    requires: { parameterTypes: [statusCode], world: need<{ http: HttpClient }>() },
+    state: { order: slot<Order>(), placed: response<CreateJobResponse>('Place Order') },
+  },
+  ({ Given, Then, state }) => {
+    Given('an order of {statusCode}', (code, { http }) => {
+      type _get = Assert<Equal<ReturnType<typeof state.order.get>, Order>>;
+      type _placed = Assert<Equal<ReturnType<typeof state.placed.get>, CreateJobResponse>>;
+      void http;
+      state.order.set({ reference: `R${code}`, status: 'placed', total: 1 });
+      // @ts-expect-error  a slot takes the type it was declared with
+      state.order.set('not an order');
+    });
+    Then('the order was kept', ({ ensure }) => {
+      ensure(state.order.has()).toBe(true);
+      // @ts-expect-error  there is no slot of that name
+      state.missing.get();
+    });
+  },
+);
+// the handle from outside, typed like a node's: this is how other code reaches the slot
+type _handle = Assert<Equal<ReturnType<typeof orderSteps.state.order.get>, Order>>;
+type _slots = Assert<Equal<keyof typeof orderSteps.state, 'order' | 'placed'>>;
+// @ts-expect-error  no slot of that name
+orderSteps.state.missing;
+// @ts-expect-error  from outside a slot can be read, and only the pack's own steps write it
+orderSteps.state.order.set({ reference: 'R1', status: 'placed', total: 1 });
+
+// attaching adds nothing to the node: its world has no `order`, its state has none, its parameter types are its own
+const withState = root.group('with-state', { use: [orderSteps] });
+withState.When('a step of the node reads the world', ({ state, app }) => {
+  // @ts-expect-error  the pack's slot is not on the node's state
+  state.order;
+  // @ts-expect-error  nor on the fixtures
+  app.order;
+});
+withState.When('a step of the node uses the pack handle', () => {
+  const order: Order = orderSteps.state.order.get();
+  void order;
+});
+// @ts-expect-error  the node's own handles do not list the pack's slots either
+withState.state.order;
+type _noOwnState = Assert<Equal<keyof typeof withState.state, keyof typeof root.state>>;
+
+// an anchored pack may keep private state too
+export const adminState = defineStepPack(adminApi, 'admin-state', { state: { checked: slot<boolean>() } }, ({ When, state }) => {
+  When('the admin check ran', ({ state: nodeState }) => {
+    state.checked.set(true);
+    // the node's own state is on the world, as for any step of the node
+    type _t = Assert<Equal<typeof nodeState.targetEnvironment, string>>;
+  });
+});
+type _adminChecked = Assert<Equal<ReturnType<typeof adminState.state.checked.get>, boolean>>;
+adminApi.module('has-admin-state', { use: [adminState] });
+// @ts-expect-error  an anchored pack with state is still anchored: its sibling lacks what the anchor provides
+publicApi.module('sibling-of-admin-state', { use: [adminState] });

@@ -1,7 +1,7 @@
 import { relative } from "node:path";
 
 import { stateUnset } from "./errors";
-import { getRegistry, type NodeMeta, type ScenarioState, type SlotRef, type StepRegistration, type HookRegistration } from "./registry";
+import { getRegistry, type NodeMeta, type PackMeta, type ScenarioState, type SlotRef, type StepRegistration, type HookRegistration } from "./registry";
 
 /**
  * The state of scenarios (E2): one store per scenario, found by the runner's own world of that scenario. A scenario's
@@ -13,9 +13,19 @@ const stores = new WeakMap<object, ScenarioState>();
 export const seesSlot = (running: string, owner: NodeMeta): boolean =>
   owner.kind === "root" || running === owner.path || running.startsWith(`${owner.path}/`);
 
+/** True when `node` or an ancestor lists `pack` in its `use`: a step or hook there can use the pack's slots (D-83). */
+export const packAttached = (node: NodeMeta | undefined, pack: PackMeta): boolean => {
+  for (let at = node; at !== undefined; at = at.parent) {
+    if (at.own.packs.includes(pack)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** The slots a node sees, by name: its ancestors', then its own (a redeclaration is the same slot). */
-export const slotsSeenBy = (chain: readonly NodeMeta[]): Map<string, SlotRef> => {
-  const seen = new Map<string, SlotRef>();
+export const slotsSeenBy = (chain: readonly NodeMeta[]): Map<string, SlotRef & { readonly owner: NodeMeta }> => {
+  const seen = new Map<string, SlotRef & { readonly owner: NodeMeta }>();
   for (const node of chain) {
     for (const [name, declared] of Object.entries(node.own.state)) {
       const key = seen.get(name)?.key ?? `${node.path}\u0000${name}`;
@@ -63,7 +73,11 @@ const settersOf = (slot: SlotRef): string => {
   const registry = getRegistry();
   const found: string[] = [];
   for (const registration of registry.registrations as readonly (StepRegistration | HookRegistration)[]) {
-    if (registration.owner !== registry.nodes.get(registration.node) || !seesSlot(registration.node, slot.owner)) {
+    if (registration.owner !== registry.nodes.get(registration.node)) {
+      continue;
+    }
+    // A node's slot is seen below its node; a pack's, by the pack's own steps and wherever the pack is attached.
+    if (slot.owner !== undefined ? !seesSlot(registration.node, slot.owner) : (registration.kind === "step" ? registration.pack : undefined) !== slot.pack && !packAttached(registration.owner, slot.pack as PackMeta)) {
       continue;
     }
     if (!assignsSlot(registration.handler.toString(), slot.name)) {
@@ -83,11 +97,11 @@ const settersOf = (slot: SlotRef): string => {
 export const scenarioStateOf = (raw: object): ScenarioState => {
   let state = stores.get(raw);
   if (state === undefined) {
-    const values = new Map<string, unknown>();
+    const values = new Map<string | symbol, unknown>();
     state = {
       read: (slot) => {
         if (!values.has(slot.key)) {
-          throw stateUnset(slot.name, slot.owner.path, slot.phrase, settersOf(slot));
+          throw stateUnset(slot.name, slot.owner?.path ?? slot.pack?.name ?? "", slot.phrase, settersOf(slot), slot.owner === undefined ? "step pack" : "node");
         }
         return values.get(slot.key);
       },

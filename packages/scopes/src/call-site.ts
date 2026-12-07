@@ -21,7 +21,7 @@ import type { SourceRef } from "./types";
  * included). The file is read at most once. When the map cannot be read the bundle frame is kept, then (only if
  * the stack holds nothing else) an Autometa frame, so a definition always has some location.
  */
-export function captureCallSite(): SourceRef | undefined {
+export function captureCallSite(options: CaptureOptions = {}): SourceRef | undefined {
   const prepare = Error.prepareStackTrace;
   try {
     Error.prepareStackTrace = (_error, stack) => stack;
@@ -36,7 +36,7 @@ export function captureCallSite(): SourceRef | undefined {
       return undefined;
     }
 
-    const selected = selectRelevantFrame(frames);
+    const selected = selectRelevantFrame(frames, options.registeredBy === "library");
     if (!selected) {
       return undefined;
     }
@@ -53,13 +53,22 @@ export function captureCallSite(): SourceRef | undefined {
   }
 }
 
+/**
+ * `registeredBy: "library"` is for a registration that may be written inside an `@autometa/*` package, such as a step pack
+ * that ships in one. Only the packages that register on the user's behalf (and `@autometa/core`, which re-exports them) are
+ * skipped, so the first frame of the pack's own code is the location, and not a frame inside the registering package.
+ */
+export interface CaptureOptions {
+  readonly registeredBy?: "user" | "library";
+}
+
 interface StackFrameInfo {
   readonly file: string;
   readonly line?: number;
   readonly column?: number;
 }
 
-function selectRelevantFrame(frames: readonly NodeJS.CallSite[]): StackFrameInfo | undefined {
+function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boolean): StackFrameInfo | undefined {
   const library: StackFrameInfo[] = [];
 
   for (const frame of frames) {
@@ -86,7 +95,7 @@ function selectRelevantFrame(frames: readonly NodeJS.CallSite[]): StackFrameInfo
       ...(column !== undefined ? { column } : {}),
     };
 
-    if (isAutometaPackageFrame(comparable)) {
+    if (forLibrary ? isRegisteringPackageFrame(comparable) : isAutometaPackageFrame(comparable)) {
       library.push(info);
       continue;
     }
@@ -139,6 +148,12 @@ const FRAME_SKIP_PATTERNS = ["/node_modules/@autometa/"];
  * happens to be called `packages/runner` is the user's code.
  */
 const REGISTERING_PACKAGES = new Set(["@autometa/scopes", "@autometa/runner", "@autometa/suite-tree"]);
+
+/** A frame in the packages that register steps for a library: their own files, whichever folder they sit in. */
+function isRegisteringPackageFrame(file: string): boolean {
+  const owner = owningPackageOf(path.dirname(file));
+  return owner !== undefined && (REGISTERING_PACKAGES.has(owner.name) || owner.name === "@autometa/core");
+}
 
 function isAutometaPackageFrame(candidate: string): boolean {
   for (const pattern of FRAME_SKIP_PATTERNS) {

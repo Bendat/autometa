@@ -95,15 +95,19 @@ export const bind = <Definition>(
     const inScope = (file: string | undefined): file is string =>
       file !== undefined && (loaded === undefined || loaded.has(file));
 
+    // A step a pack brought is registered where the pack is attached, not where its file is: a worker that loads the
+    // pack's file (it can sit under the step roots) does not import every node that attaches it. Its id carries the
+    // node, the keyword and the expression like any other, but the file says nothing about whether it should be there.
+    const isPackStep = (id: StepId): boolean => model.steps[id]?.pack !== undefined;
     const expected = new Map<StepId, string>();
     for (const [id, step] of Object.entries(model.steps)) {
-      if (inScope(step.source.file)) {
+      if (!isPackStep(id) && inScope(step.source.file)) {
         expected.set(id, step.source.file);
       }
     }
     const registered = new Map<StepId, string>();
     for (const step of live) {
-      if (inScope(step.file)) {
+      if (!isPackStep(step.id) && inScope(step.file)) {
         registered.set(step.id, step.file);
       }
     }

@@ -554,4 +554,36 @@ describe("bind", () => {
       )
     ).toThrowError(/steps\/a\.ts, steps\/c\.ts/u);
   });
+
+  describe("the steps of a step pack", () => {
+    // A pack file under the step roots, attached to two groups. A worker for a `shop` feature imports shop's node file
+    // and loads the pack's file as a step file, but never imports bar's node, so bar's copy is not registered.
+    const twoGroups = {
+      definitions: true,
+      steps: {
+        "shop:order": { id: "shop:order", node: "shop", pack: "order-steps", source: { file: "packs/order.ts" } },
+        "bar:order": { id: "bar:order", node: "bar", pack: "order-steps", source: { file: "packs/order.ts" } },
+        own: { id: "own", node: "shop", source: { file: "groups/shop/shop.steps.ts" } },
+      },
+    } as unknown as ProjectModel;
+    const loadedFiles = new Set(["packs/order.ts", "groups/shop/shop.steps.ts"]);
+
+    it("does not call a manifest stale because a group that attaches the pack was not imported", () => {
+      const bound = bind(
+        twoGroups,
+        [
+          { id: "shop:order", node: "shop", file: "packs/order.ts", definition: 1 },
+          { id: "own", node: "shop", file: "groups/shop/shop.steps.ts", definition: 2 },
+        ],
+        { loadedFiles }
+      );
+      expect(bound.get("shop:order")).toBe(1);
+    });
+
+    it("still compares the steps a node wrote itself", () => {
+      expect(() =>
+        bind(twoGroups, [{ id: "shop:order", node: "shop", file: "packs/order.ts", definition: 1 }], { loadedFiles })
+      ).toThrowError(/groups\/shop\/shop\.steps\.ts/u);
+    });
+  });
 });

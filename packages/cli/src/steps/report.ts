@@ -17,6 +17,8 @@ export interface DefinitionRef {
   readonly keyword: StepDef["keyword"];
   readonly expression: ExpressionSpec;
   readonly node: string;
+  /** The step pack that registered it, when one did. */
+  readonly pack?: string;
   readonly file?: string;
   readonly line?: number;
 }
@@ -90,6 +92,7 @@ const definitionRef = (step: StepDef): DefinitionRef => ({
   keyword: step.keyword,
   expression: step.expression,
   node: step.node,
+  ...(step.pack !== undefined ? { pack: step.pack } : {}),
   ...(step.source.file !== undefined ? { file: step.source.file } : {}),
   ...(step.source.line !== undefined ? { line: step.source.line } : {}),
 });
@@ -192,7 +195,7 @@ const expressionText = (expression: ExpressionSpec): string =>
 
 const definitionText = (definition: DefinitionRef): string => {
   const where = definition.file ? `  ${definition.file}${definition.line !== undefined ? `:${definition.line}` : ""}` : "";
-  return `${definition.keyword} ${expressionText(definition.expression)}  [${definition.node}]${where}`;
+  return `${definition.keyword} ${expressionText(definition.expression)}  [${definition.node}${definition.pack !== undefined ? `, pack ${definition.pack}` : ""}]${where}`;
 };
 
 const groupByFeature = (findings: readonly StepFinding[]): [string, StepFinding[]][] => {
