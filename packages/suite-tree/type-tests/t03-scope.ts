@@ -108,6 +108,15 @@ type _kept = Assert<Equal<typeof kept['~spec']['app']['perWorker']['scope'], 'wo
 const widened = g.module('widened', { fixtures() { return { perWorker: override(() => 30, { scope: 'run' }) }; } });
 type _wide = Assert<Equal<typeof widened['~spec']['app']['perWorker']['scope'], 'run'>>;
 
+// ---- D-73: an override may widen a scope, never narrow it
+// @ts-expect-error  fixture perWorker is worker-scoped: override(...) may widen the scope, never narrow it
+g.module('narrowed-to-scenario', { fixtures() { return { perWorker: override(() => 30, { scope: 'scenario' }) }; } });
+// @ts-expect-error  fixture perRun is run-scoped: override(...) may widen the scope, never narrow it
+g.module('narrowed-to-worker', { fixtures({ override }) { return { perRun: override(() => 30, { scope: 'worker' }) }; } });
+// the same scope, and a wider one, are fine
+const sameScope = g.module('same-scope', { fixtures({ override }) { return { perWorker: override(() => 30, { scope: 'worker' }) }; } });
+type _same = Assert<Equal<typeof sameScope['~spec']['app']['perWorker']['scope'], 'worker'>>;
+
 // ---- not proven by the types: see suite-tree.md ("what is runtime-only")
 // A fixture that depends on another fixture declared in the SAME node: the factory's world is the parent's, so the
 // sibling is not on it. (The same limit applies to a node's own state, matchers and parameter types.)

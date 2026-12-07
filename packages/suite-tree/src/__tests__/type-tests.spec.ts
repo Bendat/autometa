@@ -110,6 +110,85 @@ describe("what the compiler says about state (slice 2)", () => {
   });
 });
 
+describe("what the compiler says about fixtures (slice 3)", () => {
+  const header = [
+    "import { root } from './suite';",
+    "import { adminApi } from './groups/admin-api/node';",
+    "import { OrdersClient } from './support';",
+  ];
+
+  it("names the layer rule when a factory uses a fixture its layer cannot see", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "root.group('forward', {",
+        "  fixtures({ layers }) {",
+        "    return layers(",
+        "      { early: ({ app }) => new OrdersClient(app.later) },",
+        "      { later: ({ http }) => http },",
+        "    );",
+        "  },",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain(
+      "this is layer 1 of the node, and it reads only the fixtures the node inherits: a fixture declared in this layer or a later one cannot be read here"
+    );
+  });
+
+  it("says which layer a later factory is in, and what that layer reads", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "root.group('second', {",
+        "  fixtures({ layers }) {",
+        "    return layers({ one: () => 1 }, { two: ({ app }) => app.one + app.three }, { three: () => 3 });",
+        "  },",
+        "});",
+      ].join("\n")
+    );
+    expect(messages.join("\n")).toContain("this is layer 2 of the node, and it reads only the fixtures the node inherits and those of layer 1");
+  });
+
+  it("catches a fixture handed on unchanged that its layer could not read", () => {
+    const messages = diagnosticsOf(
+      [...header, "root.group('forward', { fixtures({ layers }) { return layers({ early: ({ app }) => app.later }, { later: () => 1 }); } });"].join("\n")
+    );
+    expect(messages.join("\n")).toContain(
+      "fixture early reads a fixture that its layer cannot see: a layer reads the fixtures the node inherits and those of the layers above it"
+    );
+  });
+
+  it("names a name used in two layers", () => {
+    const messages = diagnosticsOf([...header, "root.group('twice', { fixtures({ layers }) { return layers({ one: () => 1 }, { one: () => 2 }); } });"].join("\n"));
+    expect(messages.join("\n")).toContain("fixture one is declared in two layers of this node: pick another name");
+  });
+
+  it("names an override that narrows a scope, and says what the scope is", () => {
+    const messages = diagnosticsOf(
+      [...header, "root.group('narrow', { fixtures({ override }) { return { db: override(() => 1, { scope: 'scenario' }) }; } });"].join("\n")
+    );
+    expect(messages.join("\n")).toContain("fixture db is worker-scoped: override(...) may widen the scope, never narrow it");
+  });
+
+  it("is silent about layers that read upwards, an override widened, and a plain object", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "adminApi.module('fine', {",
+        "  fixtures({ layers, override }) {",
+        "    return layers({ db: override(() => connect('x'), { scope: 'run' }) }, { repo: ({ app }) => app.db });",
+        "  },",
+        "});",
+        "root.group('plain', { fixtures() { return { only: () => 1 }; } });",
+        "import { connect } from './support';",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  });
+});
+
 describe("the cost of type-checking a large suite", () => {
   const generated: string[] = [];
   afterAll(() => {
@@ -118,11 +197,11 @@ describe("the cost of type-checking a large suite", () => {
     }
   });
 
-  function measure(stepsPerModule: number): { diagnostics: string[]; instantiations: number } {
-    const out = join(typeTests, "stress", `suite.gen.${stepsPerModule}.ts`);
+  function measure(stepsPerModule: number, siblings = "0"): { diagnostics: string[]; instantiations: number } {
+    const out = join(typeTests, "stress", `suite.gen.${stepsPerModule}.${siblings}.ts`);
     generated.push(out);
     execFileSync(process.execPath, [join(typeTests, "stress", "gen.mjs")], {
-      env: { ...process.env, STEPS_PER_MODULE: String(stepsPerModule), OUT: out },
+      env: { ...process.env, STEPS_PER_MODULE: String(stepsPerModule), SIBLINGS: siblings, OUT: out },
       stdio: "pipe",
     });
     expect(existsSync(out)).toBe(true);
@@ -142,5 +221,19 @@ describe("the cost of type-checking a large suite", () => {
     expect(large.instantiations - small.instantiations).toBeLessThan(200_000);
     // Doubling the steps must roughly double the work (the fixed cost of loading the libraries is in both).
     expect(large.instantiations / small.instantiations).toBeLessThan(2.2);
+  }, 240_000);
+
+  it("stays linear and under a budget when every group and module reads its siblings through layers (D-81)", () => {
+    const small = measure(5, "1");
+    const large = measure(10, "1");
+    const control = measure(10, "control");
+    expect(small.diagnostics).toEqual([]);
+    expect(large.diagnostics).toEqual([]);
+    expect(control.diagnostics).toEqual([]);
+    // Measured on TypeScript 5.9.3 when this was written: 581,906 instantiations for the layered suite against 507,034
+    // for the same fixtures with no layering (1.15 times). The design's prototype measured 1.5 times on its stand-in
+    // core. Another compiler version counts differently, so this leaves room.
+    expect(large.instantiations - small.instantiations).toBeLessThan(200_000);
+    expect(large.instantiations / control.instantiations).toBeLessThan(2.5);
   }, 240_000);
 });
