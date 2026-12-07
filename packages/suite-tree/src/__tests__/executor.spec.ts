@@ -659,4 +659,14 @@ describe("a step on a node outside the feature's chain (global scoping): paramet
     const built = createTreeEnvironment(request(root)) as unknown as Built;
     expect(convert(built, 0, "a small {size} coffee")).toEqual(["SMALL"]);
   });
+
+  it("gives an alias a name no declared type has", () => {
+    const root = defineSuite({ parameterTypes: [defineParameterType({ name: "size@1", regexp: /\d+/, transformer: (text) => Number(text) })] });
+    const orders = root.group("orders", { parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    orders.Given("a {size} coffee", () => undefined);
+    root.Given("a shelf of {size@1}", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a large coffee")).toEqual(["LARGE"]);
+    expect(convert(built, 1, "a shelf of 12")).toEqual([12]);
+  });
 });

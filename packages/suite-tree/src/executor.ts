@@ -489,6 +489,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   // step's expression is written with that name: a sibling's `{size}` and the feature's own stay apart.
   const chainPaths = new Set(chain.map((node) => node.path));
   const aliasNames = new Map<ParameterType, string>();
+  const taken = new Set<string>(parameterTypes.map((type) => type.name));
   const aliasedExpression = (expression: string, owner: readonly NodeMeta[]): string => {
     const declared = new Map<string, ParameterType>();
     for (const level of owner) {
@@ -515,7 +516,13 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         if (type !== undefined) {
           let alias = aliasNames.get(type);
           if (alias === undefined) {
-            alias = `${type.name}@${aliasNames.size + 1}`;
+            // A name the author gave a type (`@` is allowed in one) or an alias already made is not free.
+            let counter = aliasNames.size + 1;
+            while (taken.has(`${type.name}@${counter}`)) {
+              counter++;
+            }
+            alias = `${type.name}@${counter}`;
+            taken.add(alias);
             aliasNames.set(type, alias);
             parameterTypes.push(definitionOf(type, alias));
           }
