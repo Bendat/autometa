@@ -1049,7 +1049,7 @@ export class HTTP {
           }
         }
 
-        if (!canRetry) {
+        if (!canRetry || policy === undefined) {
           await this.runErrorPlugins({
             request,
             options: attemptOptions,
