@@ -1,6 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import { AM2504, AM2519, type ProjectDiagnostic } from "../pure/diagnostics";
+import { AM2504, AM2519, AM2522, type ProjectDiagnostic } from "../pure/diagnostics";
 import {
   deriveHookIds,
   deriveStepIds,
@@ -134,7 +134,7 @@ const chainOf = (node: TreeNodeMeta): TreeNodeMeta[] => {
  */
 export const collectTreeDefinitions = (
   registry: TreeRegistry,
-  options: { readonly root: string; readonly index: ScopeIndex }
+  options: { readonly root: string; readonly index: ScopeIndex; readonly requirements?: readonly string[] | undefined }
 ): TreeLive => {
   const { root, index } = options;
   const declared = declaredNodeIds(index);
@@ -144,6 +144,17 @@ export const collectTreeDefinitions = (
   for (const [id, meta] of registry.nodes) {
     if (declared.has(id)) {
       nodes.set(id, meta);
+      const requires = meta.own.requires;
+      if (typeof requires === "string" && options.requirements !== undefined && !options.requirements.includes(requires)) {
+        diagnostics.push({
+          code: AM2522,
+          severity: "error",
+          message:
+            `requires on "${id}" names the requirement set "${requires}", which the config does not define under env.requirements. ` +
+            `Define it there, or write a list of keys: requires: ["${requires}"].`,
+          node: id,
+        });
+      }
       for (const fixture of meta.own.fixtures ?? []) {
         for (const shadowed of fixture.readsShadowed) {
           diagnostics.push({

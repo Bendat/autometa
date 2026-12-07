@@ -31,6 +31,8 @@ export interface TreeNodeMeta {
     readonly assertionMode: "hard" | "soft";
     /** The fixtures the node declares: all the plan reads of them. Absent in an older suite-tree. */
     readonly fixtures?: readonly TreeFixture[] | undefined;
+    /** A requirement set's name, or keys of the node's env (D-31). Absent in an older suite-tree. */
+    readonly requires?: string | readonly string[] | undefined;
   };
 }
 
@@ -88,4 +90,14 @@ export interface TreeRegistry {
   readonly registrations: readonly (TreeStepRegistration | TreeHookRegistration)[];
   /** Installed by `@autometa/suite-tree`: builds the executable environment of a feature. */
   readonly executor?: TreeExecutorLike | undefined;
+  /** Where the tree resolves env from: the project's root, the profile and the config's `env` block. Set when a feature's entry is built. */
+  envContext?: TreeEnvContext | undefined;
+}
+
+/** What `@autometa/suite-tree` needs to resolve env (its `EnvContext`). */
+export interface TreeEnvContext {
+  readonly root: string;
+  readonly environment: string;
+  readonly requirements: Readonly<Record<string, unknown>>;
+  readonly onMissing: "skip" | "fail";
 }
