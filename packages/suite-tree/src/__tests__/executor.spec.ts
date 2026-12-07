@@ -1,6 +1,7 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
 import { isScenarioPendingError, runInStepScope } from "@autometa/executor";
+import { createStepArgumentMatcher } from "@autometa/executor/internal";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -611,5 +612,51 @@ describe("current() in a hook", () => {
     });
     await build(root).hooks[0]?.handler({ world: {} });
     expect(seen).toBe(hookWorld);
+  });
+});
+
+describe("a step on a node outside the feature's chain (global scoping): parameter types", () => {
+  const request = (feature: unknown) => {
+    const meta = metaOf(feature);
+    return {
+      node: meta.path,
+      chain: chainOf(meta),
+      steps: getRegistry().registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
+      hooks: [],
+    };
+  };
+  const convert = (built: Built, index: number, text: string): unknown[] => {
+    const plan = (built.environment.getPlan as () => { parameterRegistry: never; stepsById: Map<string, { expression: string }> })();
+    const definition = Array.from(plan.stepsById.values())[index] as { expression: string };
+    return createStepArgumentMatcher(definition.expression, plan.parameterRegistry)(text, {});
+  };
+
+  it("converts with the types of the step's own chain", () => {
+    const root = defineSuite({});
+    const orders = root.group("orders", { parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    orders.Given("a {size} coffee", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a large coffee")).toEqual(["LARGE"]);
+  });
+
+  it("keeps a sibling's type of the same name apart from the feature's own, and from other siblings'", () => {
+    const root = defineSuite({});
+    const shop = root.group("shop", { parameterTypes: [defineParameterType({ name: "size", regexp: /\d+/, transformer: (text) => Number(text) })] });
+    const orders = root.group("orders", { parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    shop.Given("a shelf of {size} and {int}", () => undefined);
+    orders.Given("a {size} coffee", () => undefined);
+    root.Given("a plain {int}", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a shelf of 12 and 3")).toEqual([12, 3]);
+    expect(convert(built, 1, "a small coffee")).toEqual(["SMALL"]);
+    expect(convert(built, 2, "a plain 7")).toEqual([7]);
+  });
+
+  it("leaves a type of the feature's own chain alone, and an escaped brace", () => {
+    const root = defineSuite({ parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    const orders = root.group("orders", {});
+    orders.Given("a {size} \\{size} coffee", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a small {size} coffee")).toEqual(["SMALL"]);
   });
 });

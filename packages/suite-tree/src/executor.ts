@@ -21,6 +21,7 @@ import {
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
+import type { ParameterType } from "./types";
 
 /**
  * Runs a tree. The collector hands over, for one feature, the steps it can see and the hooks of its nodes; this
@@ -475,14 +476,62 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     }
   }
 
-  const parameterTypes = chain.flatMap((node) =>
-    node.own.parameterTypes.map((type) => ({
-      name: type.name,
-      pattern: [...type.regexp],
-      transform: (value: unknown) => type.transformer(...(Array.isArray(value) ? (value as string[]) : [value as string])),
-      useForSnippets: false,
-      preferForRegexpMatch: false,
-    }))
+  const definitionOf = (type: ParameterType, name: string) => ({
+    name,
+    pattern: [...type.regexp],
+    transform: (value: unknown) => type.transformer(...(Array.isArray(value) ? (value as string[]) : [value as string])),
+    useForSnippets: false,
+    preferForRegexpMatch: false,
+  });
+  const parameterTypes = chain.flatMap((node) => node.own.parameterTypes.map((type) => definitionOf(type, type.name)));
+  // A step of a node outside the feature's chain (global scoping) converts with the types its own chain declares. The
+  // runner holds one registry for the feature, so each such type is registered under a name of its own, and the
+  // step's expression is written with that name: a sibling's `{size}` and the feature's own stay apart.
+  const chainPaths = new Set(chain.map((node) => node.path));
+  const aliasNames = new Map<ParameterType, string>();
+  const aliasedExpression = (expression: string, owner: readonly NodeMeta[]): string => {
+    const declared = new Map<string, ParameterType>();
+    for (const level of owner) {
+      if (!chainPaths.has(level.path)) {
+        for (const type of level.own.parameterTypes) {
+          declared.set(type.name, type);
+        }
+      }
+    }
+    if (declared.size === 0) {
+      return expression;
+    }
+    let out = "";
+    for (let at = 0; at < expression.length; at++) {
+      const char = expression[at] as string;
+      if (char === "\\") {
+        out += char + (expression[at + 1] ?? "");
+        at++;
+        continue;
+      }
+      if (char === "{") {
+        const end = expression.indexOf("}", at + 1);
+        const type = end === -1 ? undefined : declared.get(expression.slice(at + 1, end));
+        if (type !== undefined) {
+          let alias = aliasNames.get(type);
+          if (alias === undefined) {
+            alias = `${type.name}@${aliasNames.size + 1}`;
+            aliasNames.set(type, alias);
+            parameterTypes.push(definitionOf(type, alias));
+          }
+          out += `{${alias}}`;
+          at = end;
+          continue;
+        }
+      }
+      out += char;
+    }
+    return out;
+  };
+  const expressions = request.steps.map((registration) =>
+    chain.some((node) => node.path === registration.node)
+      ? registration.expression
+      : aliasedExpression(registration.expression, chainTo(registration.owner))
   );
   const environment = createRunner<object>({
     worldFactory: async () => ({}),
@@ -497,7 +546,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   // scenario and the author's AfterFeature hooks, the same way.
   environment.afterFeature(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
 
-  const steps = request.steps.map((registration: StepRegistration) => {
+  const steps = request.steps.map((registration: StepRegistration, position) => {
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
     const handler = (...received: unknown[]): unknown => {
@@ -508,7 +557,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     };
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
-      registration.expression,
+      expressions[position] as string,
       handler,
       { ...optionsOf(registration.options), ...(timeout !== undefined ? { timeout } : {}) }
     );
