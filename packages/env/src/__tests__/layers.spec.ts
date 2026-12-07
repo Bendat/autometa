@@ -5,7 +5,7 @@ import {
   registerSecrets, requirementKeys, resolveNodeEnv, type EnvSourceOptions,
 } from "../index";
 
-const files = (table: Record<string, string>): ((path: string) => string | undefined) => (path) => table[path.slice(path.lastIndexOf("/") + 1)];
+const files = (table: Record<string, string>): ((path: string) => string | undefined) => (path) => table[path.split("\\").join("/").split("/").pop() ?? ""];
 
 describe("parseDotenv", () => {
   it("reads KEY=value, export, comments, quotes, escapes and ${...} expansion", () => {
