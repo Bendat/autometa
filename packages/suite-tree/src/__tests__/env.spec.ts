@@ -78,6 +78,36 @@ describe("a node's env declaration", () => {
     expect(JSON.stringify(till.decl)).not.toContain("cafe.example");
   });
 
+  it("snapshots a node's env as keys and flags, whatever the values are", () => {
+    use({ ".env": "TILL_TOKEN=do-not-show-this-token\nCAFE_URL=https://from-file.example" });
+    const root = defineSuite({
+      env: defineEnv({ CAFE_URL: e.url().default("https://cafe.example"), TILL_TOKEN: e.string().secret().optional(), SEATS: e.int().default(12) }),
+    } as never);
+    const text = JSON.stringify((root as any).decl.env, null, 2);
+    expect(text).toMatchInlineSnapshot(`
+      "{
+        "CAFE_URL": {
+          "required": false,
+          "secret": false,
+          "hasDefault": true
+        },
+        "TILL_TOKEN": {
+          "required": false,
+          "secret": true,
+          "hasDefault": false
+        },
+        "SEATS": {
+          "required": false,
+          "secret": false,
+          "hasDefault": true
+        }
+      }"
+    `);
+    for (const value of ["do-not-show-this-token", "from-file.example", "cafe.example"]) {
+      expect(JSON.stringify((root as any).decl)).not.toContain(value);
+    }
+  });
+
   it("takes a schema extended from the parent's, and refuses one extended from another node's", () => {
     const rootEnv = defineEnv({ A: e.string().optional() });
     const root = defineSuite({ env: rootEnv } as never);

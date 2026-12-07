@@ -255,6 +255,27 @@ kiosk.Given("a kiosk is idle", () => {});
     expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual(["the shop is open"]);
   });
 
+  it("reports a requires that names a requirement set the config lacks (AM2522), and accepts a list of keys and a defined set", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG.replace('    modules: {', '    env: { requirements: { open: "SHOP_OPEN" } },\n    modules: {').replace('modules: ["cart"]', 'modules: ["cart", "returns"]'),
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { e } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+export const shop = root.group("shop", { env: () => ({ SHOP_OPEN: e.string().optional() }), requires: "open" });
+export const cart = shop.module("cart", { requires: ["SHOP_OPEN"] });
+export const returns = shop.module("returns", { requires: "closed" });
+`,
+    });
+    const loaded = await load(dir);
+    const model = resolveLoadedProject(loaded);
+    expect(model.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.node])).toEqual([
+      ["AM2522", "error", "shop/returns"],
+    ]);
+    expect(model.diagnostics[0]?.message).toContain('"closed"');
+    expect(model.diagnostics[0]?.message).toContain("env.requirements");
+  });
+
   it("warns when a fixture's text reads a name its own layer overrides (AM2519), and not for a later layer or the override itself", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG.replace('modules: ["cart"]', 'modules: ["returns", "exchanges"]'),
