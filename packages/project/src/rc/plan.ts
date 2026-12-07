@@ -1,6 +1,6 @@
 import type { SimpleFeature, SimpleRule } from "@autometa/gherkin";
 
-import type { RcHook, RcPlan, RcScope, RcStep, RecordedBindings } from "./types";
+import type { RcHook, RcPlan, RcScope, RcSourceRef, RcStep, RecordedBindings } from "./types";
 
 /** `hooks` ordered by `rank`, lowest first; equal ranks keep their place. */
 export const orderHooksByRank = <Hook>(hooks: readonly Hook[], rank: (hook: Hook) => number): Hook[] =>
@@ -139,10 +139,16 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
   return scopePlan as Plan;
 };
 
-/** The ids a plan's definitions are given by {@link withStableIds}; `undefined` keeps the id the definition has. */
+/**
+ * The ids a plan's definitions are given by {@link withStableIds}; `undefined` keeps the id the definition has.
+ * `stepSource` and `hookSource` replace the call site a definition reports: a definition an executor registered on the
+ * author's behalf carries the executor's own, and the author's is the one to report.
+ */
 export interface StableIds {
   readonly step: (step: RcStep) => string | undefined;
   readonly hook: (hook: RcHook) => string | undefined;
+  readonly stepSource?: ((step: RcStep) => RcSourceRef | undefined) | undefined;
+  readonly hookSource?: ((hook: RcHook) => RcSourceRef | undefined) | undefined;
 }
 
 /**
@@ -165,6 +171,10 @@ export const withStableIds = <Plan extends RcPlan>(plan: Plan, ids: StableIds): 
     if (!copy) {
       const id = ids.step(step);
       copy = id === undefined || id === step.id ? step : { ...step, id };
+      const source = ids.stepSource?.(step);
+      if (source !== undefined) {
+        copy = { ...copy, source };
+      }
       steps.set(step, copy);
     }
     return copy;
@@ -174,6 +184,10 @@ export const withStableIds = <Plan extends RcPlan>(plan: Plan, ids: StableIds): 
     if (!copy) {
       const id = ids.hook(hook);
       copy = id === undefined || id === hook.id ? hook : { ...hook, id };
+      const source = ids.hookSource?.(hook);
+      if (source !== undefined) {
+        copy = { ...copy, source };
+      }
       hooks.set(hook, copy);
     }
     return copy;

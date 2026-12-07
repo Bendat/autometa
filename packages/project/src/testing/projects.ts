@@ -804,13 +804,17 @@ const treeWorld: ConformanceProject = {
   name: "behaviour/tree-world",
   group: "behaviour",
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks, scenario and step info, a failing assertion failing the scenario, and state slots that hold a value within a scenario and start empty in the next.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, and a step of another group converting with that group's parameter types under global scoping.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
   default: {
     runner: "vitest",
-    roots: { features: ["features"], steps: ["suite.ts"] },
+    roots: { features: ["features"], steps: ["suite.ts", "groups/orders/node.ts", "groups/orders/orders.steps.ts"] },
+    modules: {
+      stepScoping: "global",
+      groups: { orders: { root: "groups/orders", modules: ["stock"] } },
+    },
   },
 }`),
     "suite.ts": `import { defineMatcher, defineParameterType, defineSuite, slot } from "@autometa/suite-tree";
@@ -824,10 +828,17 @@ export const root = defineSuite({
   assertions: { matchers: { toBeEven } },
   state: { counted: slot<number>() },
 });
-export const { Given, When, Then, Before, After, current } = root;
+export const { Given, When, Then, Before, After, BeforeFeature, AfterFeature, current } = root;
 
 Before(() => trace("before"));
 After(() => trace("after"));
+
+BeforeFeature(({ cleanup }) => {
+  trace("before-feature");
+  cleanup.add("close the shop", () => trace("feature-cleanup:shop"));
+  cleanup.add("shut the till", () => trace("feature-cleanup:till"));
+});
+AfterFeature(() => trace("after-feature"));
 
 Given("a {size} cup", (size: string, { cleanup }) => {
   trace(\`size:\${size}\`);
@@ -862,14 +873,30 @@ Then("no count is kept", ({ state, ensure }) => {
   ensure(state.has("counted")).toBe(false);
 });
 `,
+    "groups/orders/node.ts": `import { defineParameterType } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+const roast = defineParameterType({ name: "roast", regexp: /dark|light/, transformer: (text) => text.toUpperCase() });
+
+export const orders = root.group("orders", { parameterTypes: [roast] });
+export const stock = orders.module("stock", {});
+export const { Given } = orders;
+`,
+    "groups/orders/orders.steps.ts": `import { trace } from "../../support/trace";
+import { Given } from "./node";
+
+Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
+`,
     "features/world.feature": feature("Feature: World", [
       [
         "a step reads its world",
         ["Given a small cup", "When the cup holds 4 shots", "Then the world is the one the helper sees"],
       ],
-      ["a failing assertion fails the scenario", ["Given a large cup", "Then the cup holds an odd number of shots"]],
       ["a slot keeps what a step stored in its scenario", ["Given the barista counts 3 cups", "Then the count is kept"]],
       ["a slot starts empty in the next scenario", ["Then no count is kept"]],
+      ["a step of another group converts with that group's types", ["Given a dark refill"]],
+      // Last: Playwright starts a new worker after a failure, and a feature's hooks run once per worker.
+      ["a failing assertion fails the scenario", ["Given a large cup", "Then the cup holds an odd number of shots"]],
     ]),
   },
   expect: {
@@ -878,9 +905,11 @@ Then("no count is kept", ({ state, ensure }) => {
       { file: "features/world.feature", title: "a failing assertion fails the scenario", status: "failed" },
       { file: "features/world.feature", title: "a slot keeps what a step stored in its scenario", status: "passed" },
       { file: "features/world.feature", title: "a slot starts empty in the next scenario", status: "passed" },
+      { file: "features/world.feature", title: "a step of another group converts with that group's types", status: "passed" },
       { file: "features/world.feature", title: "a step reads its world", status: "passed" },
     ],
     trace: [
+      "before-feature",
       "before",
       "size:SMALL",
       "scenario:a step reads its world",
@@ -889,15 +918,21 @@ Then("no count is kept", ({ state, ensure }) => {
       "after",
       "cleanup",
       "before",
-      "size:LARGE",
-      "after",
-      "cleanup",
-      "before",
       "counted:3",
       "after",
       "before",
       "has:false",
       "after",
+      "before",
+      "roast:DARK",
+      "after",
+      "before",
+      "size:LARGE",
+      "after",
+      "cleanup",
+      "after-feature",
+      "feature-cleanup:till",
+      "feature-cleanup:shop",
     ],
     ordered: true,
   },

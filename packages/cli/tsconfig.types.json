@@ -65,6 +65,9 @@
     },
     {
       "path": "../openapi/tsconfig.types.json"
+    },
+    {
+      "path": "../suite-tree/tsconfig.types.json"
     }
   ]
 }

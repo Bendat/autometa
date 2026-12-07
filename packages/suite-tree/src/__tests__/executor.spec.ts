@@ -1,6 +1,7 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
 import { isScenarioPendingError, runInStepScope } from "@autometa/executor";
+import { createStepArgumentMatcher } from "@autometa/executor/internal";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -194,8 +195,8 @@ describe("the rest of the world", () => {
     const built = build(root);
     const cleanupHook = (
       Array.from(
-        (built.environment.getPlan as () => { hooksById: Map<string, { options: { order?: number }; handler: (c: unknown) => unknown }> })().hooksById.values()
-      ).find((hook) => hook.options.order === Number.MIN_SAFE_INTEGER)
+        (built.environment.getPlan as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (c: unknown) => unknown }> })().hooksById.values()
+      ).find((hook) => hook.type === "afterScenario" && hook.options.order === Number.MIN_SAFE_INTEGER)
     ) as { handler: (c: unknown) => unknown };
     const world = {};
     await built.steps[0]?.handler(world);
@@ -209,6 +210,52 @@ describe("the rest of the world", () => {
     expect(error.message).toContain('cleanup "bad" failed: jammed');
     // A scenario with nothing to clean up has nothing to report.
     await expect(cleanupHook.handler({ world: {} })).resolves.toBeUndefined();
+  });
+
+  it("`cleanup` in a feature hook runs after the feature's AfterFeature hooks, last in, first out, and reports what failed", async () => {
+    const root = defineSuite({});
+    const order: string[] = [];
+    root.BeforeFeature(({ cleanup }: any) => {
+      cleanup.add("first", () => order.push("first"));
+      cleanup.add("second", () => order.push("second"));
+    });
+    root.AfterFeature(({ cleanup }: any) => {
+      order.push("after feature");
+      cleanup.add("late", () => order.push("late"));
+    });
+    const built = build(root);
+    const plan = (built.environment.getPlan as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (c: unknown) => unknown }> })();
+    const hooks = Array.from(plan.hooksById.values());
+    const cleanupHook = hooks.find((hook) => hook.type === "afterFeature" && hook.options.order === Number.MIN_SAFE_INTEGER);
+    expect(cleanupHook).toBeDefined();
+    const world = {};
+    await built.hooks[0]?.handler({ world });
+    await built.hooks[1]?.handler({ world });
+    expect(order).toEqual(["after feature"]);
+    await cleanupHook?.handler({ world });
+    expect(order).toEqual(["after feature", "late", "second", "first"]);
+    // The scenarios' own cleanup is not run by it, and a feature with nothing to clean up has nothing to report.
+    await expect(cleanupHook?.handler({ world: {} })).resolves.toBeUndefined();
+
+    resetRegistry();
+    const again = defineSuite({});
+    again.BeforeFeature(({ cleanup }: any) => {
+      cleanup.add("bad", () => {
+        throw new Error("jammed");
+      });
+      cleanup.add("worse", () => {
+        throw new Error("stuck");
+      });
+    });
+    const second = build(again);
+    const secondHook = Array.from(
+      (second.environment.getPlan as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (c: unknown) => unknown }> })().hooksById.values()
+    ).find((hook) => hook.type === "afterFeature" && hook.options.order === Number.MIN_SAFE_INTEGER) as { handler: (c: unknown) => unknown };
+    const other = {};
+    await second.hooks[0]?.handler({ world: other });
+    const error = await failure(() => secondHook.handler({ world: other }));
+    expect(error.message).toContain('cleanup "worse" failed: stuck');
+    expect(error.message).toContain('cleanup "bad" failed: jammed');
   });
 
   it("`cleanup.add` needs a function", async () => {
@@ -493,6 +540,27 @@ describe("equality", () => {
     expect((await failure(() => steps[1]?.handler({}))).message).toContain("to equal");
   });
 
+  it("compares sparse arrays by index: a hole differs from a present entry, `undefined` included", async () => {
+    /* eslint-disable no-sparse-arrays -- the holes are the subject */
+    const root = defineSuite({ assertions: { matchers: { toBeEven } } });
+    root.Given("a hole on the expected side", ({ ensure }: any) => ensure([42]).toEqual(new Array(1)));
+    root.Given("a hole on the actual side", ({ ensure }: any) => ensure(new Array(1)).toEqual([42]));
+    root.Given("a hole against undefined", ({ ensure }: any) => ensure([undefined]).toEqual(new Array(1)));
+    root.Given("undefined against a hole", ({ ensure }: any) => ensure(new Array(1)).toEqual([undefined]));
+    root.Given("a hole in the middle", ({ ensure }: any) => ensure([1, , 3]).toEqual([1, 2, 3]));
+    root.Given("holes in both", ({ ensure }: any) => ensure([1, , 3]).toEqual([1, , 3]));
+    root.Given("a nested hole", ({ ensure }: any) => ensure({ rows: [[1, , 3]] }).toEqual({ rows: [[1, 2, 3]] }));
+    root.Given("a matcher at a hole", ({ ensure, is }: any) => ensure(new Array(1)).toEqual([is.toBeEven()]));
+    /* eslint-enable no-sparse-arrays */
+    const { steps } = build(root);
+    for (const position of [0, 1, 2, 3, 4, 6]) {
+      expect((await failure(() => steps[position]?.handler({}))).message).toContain("to equal");
+    }
+    await expect(steps[5]?.handler({})).resolves.toBeUndefined();
+    // `is.<matcher>` judges whatever stands at the index: a hole is `undefined` to it.
+    expect((await failure(() => steps[7]?.handler({}))).message).toContain("to equal");
+  });
+
   it("compares circular structures", async () => {
     const root = defineSuite({});
     root.Given("a cycle", ({ ensure }: any) => {
@@ -544,5 +612,61 @@ describe("current() in a hook", () => {
     });
     await build(root).hooks[0]?.handler({ world: {} });
     expect(seen).toBe(hookWorld);
+  });
+});
+
+describe("a step on a node outside the feature's chain (global scoping): parameter types", () => {
+  const request = (feature: unknown) => {
+    const meta = metaOf(feature);
+    return {
+      node: meta.path,
+      chain: chainOf(meta),
+      steps: getRegistry().registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
+      hooks: [],
+    };
+  };
+  const convert = (built: Built, index: number, text: string): unknown[] => {
+    const plan = (built.environment.getPlan as () => { parameterRegistry: never; stepsById: Map<string, { expression: string }> })();
+    const definition = Array.from(plan.stepsById.values())[index] as { expression: string };
+    return createStepArgumentMatcher(definition.expression, plan.parameterRegistry)(text, {});
+  };
+
+  it("converts with the types of the step's own chain", () => {
+    const root = defineSuite({});
+    const orders = root.group("orders", { parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    orders.Given("a {size} coffee", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a large coffee")).toEqual(["LARGE"]);
+  });
+
+  it("keeps a sibling's type of the same name apart from the feature's own, and from other siblings'", () => {
+    const root = defineSuite({});
+    const shop = root.group("shop", { parameterTypes: [defineParameterType({ name: "size", regexp: /\d+/, transformer: (text) => Number(text) })] });
+    const orders = root.group("orders", { parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    shop.Given("a shelf of {size} and {int}", () => undefined);
+    orders.Given("a {size} coffee", () => undefined);
+    root.Given("a plain {int}", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a shelf of 12 and 3")).toEqual([12, 3]);
+    expect(convert(built, 1, "a small coffee")).toEqual(["SMALL"]);
+    expect(convert(built, 2, "a plain 7")).toEqual([7]);
+  });
+
+  it("leaves a type of the feature's own chain alone, and an escaped brace", () => {
+    const root = defineSuite({ parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    const orders = root.group("orders", {});
+    orders.Given("a {size} \\{size} coffee", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a small {size} coffee")).toEqual(["SMALL"]);
+  });
+
+  it("gives an alias a name no declared type has", () => {
+    const root = defineSuite({ parameterTypes: [defineParameterType({ name: "size@1", regexp: /\d+/, transformer: (text) => Number(text) })] });
+    const orders = root.group("orders", { parameterTypes: [defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() })] });
+    orders.Given("a {size} coffee", () => undefined);
+    root.Given("a shelf of {size@1}", () => undefined);
+    const built = createTreeEnvironment(request(root)) as unknown as Built;
+    expect(convert(built, 0, "a large coffee")).toEqual(["LARGE"]);
+    expect(convert(built, 1, "a shelf of 12")).toEqual([12]);
   });
 });
