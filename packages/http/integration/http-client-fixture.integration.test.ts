@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { inspect } from "node:util";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ import {
 } from "@autometa/suite-tree";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { HTTP, scenarioExchanges, type HttpExchangeRecord } from "../src/index";
+import { HTTP, HTTPError, scenarioExchanges, type HttpExchangeRecord } from "../src/index";
 import { httpClient } from "../src/runner";
 import { sendJson, startLocalServer, type LocalServer } from "./support/local-server";
 
@@ -388,5 +389,202 @@ describe("cancellation", () => {
     expect(await Promise.race([outcomes["1"], new Promise((resolve) => setTimeout(() => resolve("still waiting"), 50))])).toBe("still waiting");
     await endScenario(built, alive.world);
     expect(await outcomes["1"]).toBe("HTTPTransportError");
+  });
+});
+
+describe("a cleanup that uses the client", () => {
+  it("runs while the client still works, a step's cleanup and a fixture's teardown alike, and only then are the calls cancelled", async () => {
+    useEnv();
+    const root = defineSuite({
+      env: env(),
+      fixtures: ({ layers }: any) =>
+        layers(
+          { http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL })) },
+          {
+            order: async ({ http, cleanup }: any) => {
+              await (http as HTTP).route("orders").post();
+              cleanup.add("delete the order", () => (http as HTTP).route("orders", "1").delete());
+              return 1;
+            },
+          }
+        ),
+    } as never);
+    let client: HTTP | undefined;
+    root.When("I make another order", async ({ app, http, cleanup }: any) => {
+      client = http;
+      void app.order;
+      await (http as HTTP).route("extra").post();
+      cleanup.add("delete the extra order", () => (http as HTTP).route("extra", "1").delete());
+    });
+    const built = build(root);
+    const s = scenario("cleanups");
+    await s.step("I make another order", () => built.steps[0]?.handler(s.world) as Promise<void>);
+    // Cleaning up must not throw: a failed cleanup fails the scenario.
+    await endScenario(built, s.world);
+
+    expect(orders.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      "POST /orders",
+      "POST /extra",
+      "DELETE /extra/1",
+      "DELETE /orders/1",
+    ]);
+    // The scenario is over now, and so is the client.
+    await expect((client as HTTP).route("late").get()).rejects.toMatchObject({ name: "HTTPTransportError" });
+    expect(orders.requests).toHaveLength(4);
+  });
+});
+
+describe("a call that fails", () => {
+  const secretRoot = (extra: Record<string, unknown> = {}) =>
+    defineSuite({
+      env: env(),
+      fixtures: () => ({
+        http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY }, ...extra })),
+      }),
+    } as never);
+
+  it("holds no secret in the error it throws: not in the request's headers or URL, as Vitest and util.inspect print it", async () => {
+    useEnv();
+    const root = secretRoot();
+    let caught: unknown;
+    root.When("I call a service that is down", async ({ http, env: values }: any) => {
+      // Nothing listens on port 1.
+      caught = await (http as HTTP)
+        .with({ baseUrl: "http://127.0.0.1:1" })
+        .route("v1", "pay")
+        .param("token", values.API_KEY)
+        .get()
+        .catch((error: unknown) => error);
+    });
+    const built = build(root);
+    const s = scenario("down");
+    await s.step("I call a service that is down", () => built.steps[0]?.handler(s.world) as Promise<void>);
+    await endScenario(built, s.world);
+
+    expect(caught).toBeInstanceOf(HTTPError);
+    const error = caught as HTTPError;
+    expect(error.request.headers["api-key"]).toBe("‹API_KEY›");
+    for (const text of [inspect(error, { depth: 10 }), JSON.stringify(error), error.request.fullUrl, String(error.stack)]) {
+      expect(text).not.toContain(SECRET);
+    }
+    expect(inspect(error, { depth: 10 })).toContain("‹API_KEY›");
+  });
+
+  it("holds no secret in a server error's response either: its headers, its body and the request it answers", async () => {
+    useEnv();
+    const echoing = await startLocalServer((_context, res, req) => {
+      res.setHeader("x-seen-key", String(req.headers["api-key"]));
+      sendJson(res, 503, { echo: req.headers["api-key"], detail: `bad key ${req.headers["api-key"]}` });
+    });
+    servers.push(echoing);
+    const root = secretRoot();
+    let caught: unknown;
+    root.When("I call a broken service", async ({ http }: any) => {
+      caught = await (http as HTTP)
+        .with({ baseUrl: echoing.url })
+        .throwOnServerError(true)
+        .get()
+        .catch((error: unknown) => error);
+    });
+    const built = build(root);
+    const s = scenario("broken");
+    await s.step("I call a broken service", () => built.steps[0]?.handler(s.world) as Promise<void>);
+    await endScenario(built, s.world);
+
+    const error = caught as HTTPError;
+    expect(error).toBeInstanceOf(HTTPError);
+    expect(error.response?.status).toBe(503);
+    expect(error.response?.headers["x-seen-key"]).toBe("‹API_KEY›");
+    expect(JSON.stringify(error.response?.data)).not.toContain(SECRET);
+    expect(inspect(error, { depth: 10 })).not.toContain(SECRET);
+  });
+});
+
+describe("the order of the ledger", () => {
+  it("is the order the calls were made in, though a later call finishes first", async () => {
+    useEnv();
+    const staggered = await startLocalServer(async ({ request }, res) => {
+      if (request.path === "/slow") {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      sendJson(res, 200, { path: request.path });
+    });
+    servers.push(staggered);
+    const root = defineSuite({ env: env(), fixtures: () => ({ http: httpClient({ baseUrl: staggered.url, capture: true }) }) } as never);
+    let listed: readonly HttpExchangeRecord[] = [];
+    root.When("I ask two things at once", async ({ http }: any) => {
+      await Promise.all([(http as HTTP).route("slow").header("x-first", "1").get(), (http as HTTP).route("fast").get()]);
+      listed = scenarioExchanges();
+    });
+    const built = build(root);
+    const s = scenario("parallel");
+    await s.step("I ask two things at once", () => built.steps[0]?.handler(s.world) as Promise<void>);
+    await endScenario(built, s.world);
+
+    expect(listed.map((record) => record.params.header)).toEqual([["x-first"], []]);
+    // The attachments are made as the calls finish.
+    expect(attached.filter((entry) => entry.mediaType === "text/plain").map((entry) => entry.name)).toEqual(["GET /fast 200", "GET /slow 200"]);
+  });
+});
+
+describe("what the capture rendering shows of a secret in awkward places", () => {
+  const rootWith = (capture: unknown, envDecl = env()) =>
+    defineSuite({
+      env: envDecl,
+      fixtures: () => ({ http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY }, capture })) }),
+    } as never);
+  const secretsEnv = () =>
+    defineEnv({ API_URL: e.url(), ADMIN_API_URL: e.url(), API_KEY: e.string().secret(), PASSWORD: e.string().secret() });
+
+  const run = async (root: any, text: string, body: (world: any) => Promise<unknown>) => {
+    root.When(text, body);
+    const built = build(root);
+    const s = scenario(text);
+    await s.step(text, () => built.steps[0]?.handler(s.world) as Promise<void>);
+    await endScenario(built, s.world);
+    return attached.filter((entry) => entry.mediaType === "text/plain").map((entry) => entry.body);
+  };
+
+  it("masks a query value with characters that URLSearchParams writes differently (a space, and ! ~ ( ) ')", async () => {
+    const password = "pa!ss~word(1)'x y";
+    useEnv(`PASSWORD=${password}`);
+    const [text] = await run(rootWith(true, secretsEnv()), "a query", ({ http, env: values }) =>
+      (http as HTTP).route("login").param("password", values.PASSWORD).get()
+    );
+    expect(text).toContain("password=‹PASSWORD›");
+    expect(text).not.toContain("pa%21ss");
+    expect(text).not.toContain("x+y");
+  });
+
+  it("masks the password of a Basic credential, whatever the user name's length does to the base64", async () => {
+    const password = "hunter2-hunter2";
+    useEnv(`PASSWORD=${password}`);
+    const [text] = await run(rootWith(true, secretsEnv()), "basic auth", ({ http, env: values }) =>
+      (http as HTTP).header("Authorization", `Basic ${Buffer.from(`bob:${values.PASSWORD}`).toString("base64")}`).get()
+    );
+    expect(text).toContain("> authorization: Basic bob:‹PASSWORD›");
+    expect(text).not.toContain(Buffer.from(`bob:${password}`).toString("base64"));
+    expect(orders.requests[0]?.headers["authorization"]).toBe(`Basic ${Buffer.from(`bob:${password}`).toString("base64")}`);
+  });
+
+  it("masks a secret that the cut of a long body would have split, and one inside a binary body", async () => {
+    useEnv();
+    const long = `${"x".repeat(30)}${SECRET}${"y".repeat(30)}`;
+    const [cut, binary] = await run(rootWith({ bodyLimit: 40 }), "bodies", async ({ http }) => {
+      await (http as HTTP).data(long).post();
+      await (http as HTTP).data(Buffer.from(`token=${SECRET}`)).post();
+    });
+    // The cut is made after the masking, so no part of the secret is left in the excerpt.
+    expect(cut).not.toContain(SECRET.slice(0, 8));
+    expect(cut).toContain("more characters");
+    expect(binary).toContain("token=‹API_KEY›");
+    expect(binary).not.toContain("[116,111");
+  });
+
+  it("does not list a header that this call removed with `headers: { name: null }`", async () => {
+    useEnv();
+    const [text] = await run(rootWith(true), "no key", ({ http }) => (http as HTTP).get({ headers: { "API-KEY": null } } as never));
+    expect(text).not.toContain("api-key");
+    expect(orders.requests[0]?.headers["api-key"]).toBeUndefined();
   });
 });

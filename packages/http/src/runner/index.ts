@@ -12,6 +12,7 @@ import { ledgerPlugin } from "../ledger/ledger";
 import type { HTTPPlugin } from "../plugins";
 import type { HTTPTransport } from "../transport";
 import { capturePlugin, type CaptureOptions } from "./capture";
+import { maskRequest, maskResponse } from "./redaction";
 
 export { capturePlugin, type CaptureOptions } from "./capture";
 
@@ -32,6 +33,17 @@ export interface HttpClientOptions extends HTTPClientConfig {
 }
 
 /**
+ * An error a call throws holds the request (headers, URL, body) and the response it was made from, and a failed step
+ * prints them. From the first `httpClient(...)` on, every `HTTPError` holds them with the env's secrets masked.
+ */
+const installErrorView = (): void => {
+  (globalThis as Record<symbol, unknown>)[Symbol.for("@autometa/http/error-view")] = {
+    request: maskRequest,
+    response: maskResponse,
+  };
+};
+
+/**
  * The HTTP client as a package fixture: it puts `http` at the top of the world (D-74), one client per scenario unless
  * `{ scope }` says another.
  *
@@ -44,13 +56,13 @@ export interface HttpClientOptions extends HTTPClientConfig {
  * What every call through the client, and through any client derived from it with `.with(...)`, `.route(...)` or
  * `.header(...)`, gets without being asked:
  * - **The ledger.** One record per call is attached to the running step (`application/vnd.autometa.http-exchange+json`),
- *   in the order the calls were made, and `scenarioExchanges()` reads the scenario's records back. Nothing leaks between
+ *   as the call finishes, and `scenarioExchanges()` reads the scenario's records back in the order the calls were made. Nothing leaks between
  *   scenarios: the ledger is the running scenario's.
  * - **Redaction.** A value declared `.secret()` in an env the run read is masked wherever the fixture writes text
- *   (`capture`), and in any error a step throws.
+ *   (`capture`), and in the request and response an `HTTPError` holds.
  * - **Cancellation.** Calls in flight are aborted when the fixture's scope ends, and calls made after that fail at once.
- *   The signal is the fixture's own scope's (a scenario's, by default), so a client built in a step that timed out does
- *   not outlive its scenario.
+ *   This happens after the scope's cleanups and teardowns have run (the last of them), so a cleanup can still call the
+ *   client, for example to delete what a step created. A client of a scenario does not outlive its scenario.
  *
  * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL }))`.
  */
@@ -59,13 +71,19 @@ export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">
   settings?: { scope: S }
 ): FixtureDef<HTTP, S, Sp, "top"> {
   const build = (resolved: HttpClientOptions, world: FactoryWorld<Sp, S>): HTTP => {
+    installErrorView();
     const { plugins, capture, signal, ...config } = resolved;
     const capturing = capture === undefined || capture === false ? [] : [capturePlugin(capture === true ? {} : capture)];
-    // The world's `signal` is the signal of the scope this fixture lives in (typed as a flag; at run time an AbortSignal).
+    // The client has a lifetime of its own, ended by a cleanup registered now. The scope's own signal aborts as the scope
+    // starts to end, before the teardowns run, so it would fail a teardown that deletes with the client what a test
+    // created. Cleanups run last in, first out: everything registered after the client was built (a step's cleanup, the
+    // teardown of a fixture that read it) runs first, and the client's calls are cancelled after them.
+    const lifetime = new AbortController();
+    world.cleanup.add("cancel the HTTP client's calls in flight", () => lifetime.abort());
     const client = HTTP.create({
       ...config,
       plugins: [ledgerPlugin(), ...capturing, ...(plugins ?? [])],
-      signal: world.signal as unknown as AbortSignal,
+      signal: lifetime.signal,
     });
     return signal === undefined ? client : client.with({ signal });
   };

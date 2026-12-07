@@ -1,4 +1,5 @@
 import { redact } from "@autometa/env";
+import { bytesAsText, maskHeaderValue } from "./redaction";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import type { HTTPPlugin, HTTPSettledContext } from "../plugins";
 
@@ -41,20 +42,20 @@ export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
       }
       const method = (request.method ?? "GET").toUpperCase();
       const url = request.fullUrl;
-      const headers = { ...request.headers, ...stringHeaders((sent as { headers?: unknown }).headers) };
+      const headers = sentHeaders(request.headers, (sent as { headers?: unknown }).headers);
       const lines: string[] = [`${method} ${url}`, ...headerLines("> ", headers)];
-      const body = render(request.data, limit);
+      const body = render(request.data);
       if (body !== undefined) {
-        lines.push("", body);
+        lines.push("", excerpt(body, limit));
       }
       lines.push("");
       const took = `${Math.max(0, Math.round(performance.now() - begun))} ms`;
       const attempts = exchange.attempt > 1 ? `, ${exchange.attempt} attempts` : "";
       if (response) {
         lines.push(`${response.status} ${response.statusText}`.trimEnd() + ` (${took}${attempts})`, ...headerLines("< ", response.headers));
-        const answer = render(response.data, limit);
+        const answer = render(response.data);
         if (answer !== undefined) {
-          lines.push("", answer);
+          lines.push("", excerpt(answer, limit));
         }
       } else {
         lines.push(`no response (${took}${attempts}): ${error instanceof Error ? error.message : String(error)}`);
@@ -65,12 +66,21 @@ export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
   };
 }
 
-const stringHeaders = (value: unknown): Record<string, string> => {
-  const out: Record<string, string> = {};
-  if (value !== null && typeof value === "object") {
-    for (const [name, header] of Object.entries(value as Record<string, unknown>)) {
-      if (header !== undefined && header !== null) {
-        out[name] = String(header);
+/**
+ * The headers that were sent: the request's own, then the per-call `headers` option laid over them, as the transports do
+ * (a `null` or `undefined` value removes a header, whatever its casing).
+ */
+const sentHeaders = (own: Readonly<Record<string, string>>, override: unknown): Record<string, string> => {
+  const out: Record<string, string> = { ...own };
+  if (override !== null && typeof override === "object") {
+    for (const [name, value] of Object.entries(override as Record<string, unknown>)) {
+      for (const existing of Object.keys(out)) {
+        if (existing.toLowerCase() === name.toLowerCase()) {
+          delete out[existing];
+        }
+      }
+      if (value !== undefined && value !== null) {
+        out[name] = String(value);
       }
     }
   }
@@ -80,22 +90,32 @@ const stringHeaders = (value: unknown): Record<string, string> => {
 const headerLines = (prefix: string, headers: Readonly<Record<string, string>>): string[] =>
   Object.entries(headers)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${value}`);
+    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(value)}`);
 
-/** A body as text, cut at `limit`: JSON for an object, the text itself otherwise, nothing for no body. */
-const render = (value: unknown, limit: number): string | undefined => {
+/** A body as text, whole: JSON for an object, the text itself otherwise, bytes decoded as UTF-8, nothing for no body. */
+const render = (value: unknown): string | undefined => {
   if (value === undefined || value === null || value === "") {
     return undefined;
   }
-  let text: string;
   if (typeof value === "string") {
-    text = value;
-  } else {
-    try {
-      text = JSON.stringify(value) ?? String(value);
-    } catch {
-      text = String(value);
-    }
+    return value;
   }
-  return text.length > limit ? `${text.slice(0, limit)}… (${text.length - limit} more characters)` : text;
+  const bytes = bytesAsText(value);
+  if (bytes !== undefined) {
+    return bytes;
+  }
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    return `(${(value as ArrayBufferView).byteLength} bytes that are not text)`;
+  }
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+};
+
+/** The first `limit` characters of a body, cut after its secrets were masked so none can straddle the cut. */
+const excerpt = (text: string, limit: number): string => {
+  const masked = redact(text);
+  return masked.length > limit ? `${masked.slice(0, limit)}… (${masked.length - limit} more characters)` : masked;
 };
