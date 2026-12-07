@@ -210,7 +210,18 @@ const copyOf = (value: unknown): unknown => {
   }
 };
 
-/** The texts a secret can appear as: what was written, what parsed to, and a non-text value as JSON. */
+/** Every string inside a list or an object (to a depth no env value reaches): a step prints one item or field, not the whole. */
+const leavesOf = (value: unknown, into: Set<string>, depth = 0): void => {
+  if (typeof value === "string") {
+    into.add(value);
+  } else if (depth < 12 && typeof value === "object" && value !== null) {
+    for (const inner of Object.values(value)) {
+      leavesOf(inner, into, depth + 1);
+    }
+  }
+};
+
+/** The texts a secret can appear as: what was written, what parsed to, a non-text value as JSON, and each string inside it. */
 const textsOf = (raw: string | undefined, value: unknown): string[] => {
   const texts = new Set<string>();
   if (raw !== undefined) {
@@ -229,6 +240,8 @@ const textsOf = (raw: string | undefined, value: unknown): string[] => {
     }
     if (typeof value !== "object") {
       texts.add(String(value));
+    } else {
+      leavesOf(value, texts);
     }
   }
   return [...texts];
