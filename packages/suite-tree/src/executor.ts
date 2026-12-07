@@ -11,6 +11,7 @@ import {
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
+import { envOf, redact, redacting, skipReason } from "./env-runtime";
 import { invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
@@ -330,16 +331,19 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       );
     },
   });
+  // Not enumerable, and read when a step asks: a node whose env is wrong fails with the report of every key at once.
+  define("env", { enumerable: false, get: () => envOf(chain[chain.length - 1] as NodeMeta) });
   define("ensure", { value: ensure });
   define("is", { value: Object.freeze(is) });
   define("log", {
     value: (message: string) => {
-      invocation().attachments.push(attachToStep(String(message), "text/x.cucumber.log+plain").catch(() => undefined));
+      invocation().attachments.push(attachToStep(redact(String(message)), "text/x.cucumber.log+plain").catch(() => undefined));
     },
   });
   define("attach", {
     value: (name: string, data: unknown) => {
-      const text = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
+      const plain = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
+      const text = typeof plain === "string" ? redact(plain) : plain;
       const mediaType =
         data instanceof Uint8Array ? "application/octet-stream" : typeof data === "string" ? "text/plain" : "application/json";
       invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name }).catch(() => undefined));
@@ -626,6 +630,28 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   const surface = environment as unknown as Record<string, (...args: never[]) => unknown>;
 
+  // Whether this feature may run (D-31): decided once, when its first scenario starts. A scenario that does not meet
+  // its node's `requires` is skipped before any hook or fixture runs: its hooks do nothing and its first step is pending.
+  // A node whose env is wrong fails the same way every time, with the one report.
+  let gate: { readonly reason: string | undefined } | { readonly error: unknown } | undefined;
+  const mayRun = (): string | undefined => {
+    if (gate === undefined) {
+      try {
+        const reason = skipReason(chain);
+        if (reason === undefined) {
+          envOf(chain[chain.length - 1] as NodeMeta);
+        }
+        gate = { reason };
+      } catch (error) {
+        gate = { error };
+      }
+    }
+    if ("error" in gate) {
+      throw gate.error;
+    }
+    return gate.reason;
+  };
+
   // Cleanups run when the scenario ends, after the author's own After hooks (the lowest order runs last).
   environment.afterScenario(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
   // The feature's world lives from BeforeFeature to AfterFeature: what it collected runs after the feature's last
@@ -655,13 +681,19 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
     const handler = (...received: unknown[]): unknown => {
+      const reason = redacting(mayRun);
+      if (reason !== undefined) {
+        markScenarioPending(reason);
+      }
       const raw = received[received.length - 1] as object;
       const parameters = received.slice(0, -1);
       const world = treeWorld(raw, nodeChain, "scenario", host);
-      return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, () => {
-        const ready = prepareFor(world, registration.handler);
-        return ready ? ready.then(() => registration.handler.apply(world, [...parameters, world])) : registration.handler.apply(world, [...parameters, world]);
-      });
+      return redacting(() =>
+        withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, () => {
+          const ready = prepareFor(world, registration.handler);
+          return ready ? ready.then(() => registration.handler.apply(world, [...parameters, world])) : registration.handler.apply(world, [...parameters, world]);
+        })
+      );
     };
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
@@ -685,12 +717,18 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     ) => object;
     return register(
       ({ world }) => {
+        // A feature that does not meet its `requires` runs none of its hooks.
+        if (redacting(mayRun) !== undefined) {
+          return undefined;
+        }
         const raw = world as object;
         const tree = treeWorld(raw, nodeChain, scope, host);
-        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, () => {
-          const ready = prepareFor(tree, registration.handler);
-          return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
-        });
+        return redacting(() =>
+          withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, () => {
+            const ready = prepareFor(tree, registration.handler);
+            return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
+          })
+        );
       },
       {
         ...optionsOf(registration.options),
@@ -729,10 +767,12 @@ const registerProcessHook = (
     const epoch = epochOf();
     const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;
     const tree = treeWorld(raw, nodeChain, level, host);
-    await withStep(raw, tree, { node, scope: level }, () => {
-      const ready = prepareFor(tree, registration.handler);
-      return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
-    });
+    await redacting(() =>
+      withStep(raw, tree, { node, scope: level }, () => {
+        const ready = prepareFor(tree, registration.handler);
+        return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
+      })
+    );
   };
   const options = { ...optionsOf(registration.options), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
   if (when === "before") {

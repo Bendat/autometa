@@ -1,6 +1,7 @@
+import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, notYet, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
+import { invalid, notYet, requiresInvalid, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
 import { readFixtures } from "./fixtures";
 import { record, getRegistry, type FixtureView, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
@@ -163,8 +164,39 @@ function readState(value: unknown, parent: NodeMeta | undefined, path: string): 
   return Object.freeze(Object.fromEntries(slots));
 }
 
+/**
+ * `requires`: a requirement set's name (the config defines it, and the plan checks that it does), or a list of keys of
+ * this node's env that must all have a value (D-31).
+ */
+function readRequires(value: unknown, env: SchemaValue, path: string): string | readonly string[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value === "string") {
+    if (value.trim() === "") {
+      throw requiresInvalid(path, "a requirement set's name cannot be empty.");
+    }
+    return value;
+  }
+  if (!Array.isArray(value) || value.some((key) => typeof key !== "string")) {
+    throw requiresInvalid(path, 'write a requirement set\'s name ("importAuth") or a list of keys of this node\'s env (["GATEWAY_API_KEY"]).');
+  }
+  const keys = Object.keys(env.shape);
+  for (const key of value as string[]) {
+    if (!Object.prototype.hasOwnProperty.call(env.shape, key)) {
+      throw requiresInvalid(
+        path,
+        `"${key}" is not a key of this node's env. ` +
+          `${keys.length === 0 ? "The node sees no env keys: declare one with env: (parent) => ({ ... })." : `Its keys are ${keys.join(", ")}.`} ` +
+          "To use a requirement set from the config, write its name as a string."
+      );
+    }
+  }
+  return Object.freeze([...(value as string[])]);
+}
+
 /** Checks a declaration and reads out what is implemented. Slots a later slice builds stop here (AM2501). */
-function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly requires: undefined; readonly view: FixtureView } {
+function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly view: FixtureView; readonly schema: SchemaValue } {
   if (def !== undefined && !isRecord(def)) {
     throw invalid("A node's declaration must be an object.");
   }
@@ -174,12 +206,8 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
       throw invalid(`Unknown slot "${key}" in a node's declaration. The slots are ${SLOTS.join(", ")}. Hooks are registered with the node's Before, After, BeforeAll ... functions.`);
     }
   }
-  if (declaration["env"] !== undefined) {
-    throw notYet("env", "The env slot");
-  }
-  if (declaration["requires"] !== undefined) {
-    throw notYet("requires", "The requires slot");
-  }
+  const derived = deriveEnv(declaration["env"], parent?.env ?? EMPTY_ENV, path);
+  const requires = readRequires(declaration["requires"], derived.schema, path);
   if (declaration["use"] !== undefined && (!Array.isArray(declaration["use"]) || declaration["use"].length > 0)) {
     throw notYet("packs", "The use slot");
   }
@@ -234,18 +262,21 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     state,
     fixtures: fixtures.records,
     view: fixtures.view,
-    requires: undefined,
+    env: derived.own,
+    schema: derived.schema,
+    requires,
   };
 }
 
-function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, own: NodeMeta["own"]): NodeDecl<NodeKind, Spec> {
+function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, own: NodeMeta["own"], env: SchemaValue): NodeDecl<NodeKind, Spec> {
   const decl = {
     kind,
     name,
     ...(parent !== undefined ? { parent: parent.path } : {}),
-    env: Object.freeze({}),
+    // Names and flags of every key the node sees: never a value (T7).
+    env: describeShape(env),
     own: Object.freeze({
-      env: Object.freeze([]),
+      env: Object.freeze([...own.env]),
       fixtures: Object.freeze(
         Object.fromEntries(
           own.fixtures.map((entry) => [entry.name, Object.freeze({ space: entry.space, scope: entry.scope, override: entry.override, layer: entry.layer })])
@@ -262,6 +293,7 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
       matchers: Object.freeze(Object.keys(own.matchers)),
       facets: Object.freeze(Object.keys(own.facets)),
       packs: Object.freeze([]),
+      ...(own.requires !== undefined ? { requires: own.requires } : {}),
       assertionMode: own.assertionMode,
     }),
   };
@@ -371,9 +403,9 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
 
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
   const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;
-  const { view, ...own } = readDeclaration(def, parent, path);
-  const decl = makeDecl(kind, name, parent, own);
-  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view });
+  const { view, schema, ...own } = readDeclaration(def, parent, path);
+  const decl = makeDecl(kind, name, parent, own, schema);
+  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema });
 
   const node: Record<string | symbol, unknown> = { kind, name, path, decl };
   for (const keyword of ["Given", "When", "Then"] as const) {

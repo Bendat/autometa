@@ -3,8 +3,6 @@
 import { notYet } from "./errors";
 import type {
   AnyNode,
-  EnvShape,
-  EnvSchema,
   Need,
   PackSteps,
   PackParamsOf,
@@ -14,12 +12,6 @@ import type {
   StepWorld,
   ParamMap,
 } from "./types";
-
-// ---- slice 4: env
-export function defineEnv<S extends EnvShape>(shape: S): EnvSchema<S>;
-export function defineEnv(): never {
-  throw notYet("env", "defineEnv(...)");
-}
 
 // ---- slice 5: step packs
 export function need<T extends object>(): Need<T>;

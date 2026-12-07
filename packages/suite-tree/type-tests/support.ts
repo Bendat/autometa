@@ -1,14 +1,8 @@
 // Stand-ins for things that live in other packages or in the user's own code. Declarations only.
-import type { EnvVar, FixtureDef } from '@autometa/suite-tree';
+import type { FixtureDef } from '@autometa/suite-tree';
 
-// @autometa/env: the e.* builders (env-module-aware 3.1)
-export declare const e: {
-  string(): EnvVar<string>;
-  url(): EnvVar<string>;
-  int(): EnvVar<number>;
-  bool(): EnvVar<boolean>;
-  enum<const T extends string>(values: readonly T[]): EnvVar<T>;
-};
+// @autometa/env: the real e.* builders, so the claims below run against their types (env-module-aware 3.1)
+export { e } from '@autometa/env';
 
 // @autometa/http: a client and the package fixture that provides it at the top of the world
 export interface HttpClient {

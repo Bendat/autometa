@@ -4,7 +4,6 @@ import type { MatcherDef, ParameterType } from "../types";
 import {
   isTreeParameterTypeDefinition,
   SuiteTreeError,
-  defineEnv,
   defineMatcher,
   defineParameterType,
   defineStepPack,
@@ -91,10 +90,7 @@ describe("defineSuite, group and module", () => {
 
 describe("the slots a later slice builds", () => {
   const cases: [string, () => unknown, number][] = [
-    ["env", () => defineSuite({ env: {} } as never), 4],
-    ["requires", () => defineSuite({ requires: "ready" } as never), 4],
     ["use", () => defineSuite({ use: [{}] } as never), 5],
-    ["defineEnv", () => defineEnv({}), 4],
     ["need", () => need(), 5],
     ["defineStepPack", () => defineStepPack("x", {}, () => undefined), 5],
   ];

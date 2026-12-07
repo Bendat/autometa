@@ -48,6 +48,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@autometa/env": "workspace:*",
     "@autometa/errors": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/runner": "workspace:*",
