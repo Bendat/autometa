@@ -123,16 +123,17 @@ const chainOf = (node: TreeNodeMeta): TreeNodeMeta[] => {
   return chain;
 };
 
-/** The keys a requirement names: a key, `{ allOf }` or `{ anyOf }` (the config's shapes). */
-const keysOfRequirement = (requirement: unknown): string[] => {
+/** The keys a requirement names: a key, or `{ allOf }` / `{ anyOf }` of requirements, to any depth (the config's shapes). */
+const keysOfRequirement = (requirement: unknown, depth = 0): string[] => {
   if (typeof requirement === "string") {
     return [requirement];
   }
-  if (typeof requirement === "object" && requirement !== null) {
-    const { allOf, anyOf } = requirement as { allOf?: unknown; anyOf?: unknown };
-    return [...(Array.isArray(allOf) ? allOf : []), ...(Array.isArray(anyOf) ? anyOf : [])].filter((key): key is string => typeof key === "string");
+  if (depth > 16 || typeof requirement !== "object" || requirement === null) {
+    return [];
   }
-  return [];
+  const { allOf, anyOf } = requirement as { allOf?: unknown; anyOf?: unknown };
+  const parts = [...(Array.isArray(allOf) ? allOf : []), ...(Array.isArray(anyOf) ? anyOf : [])];
+  return parts.flatMap((part) => keysOfRequirement(part, depth + 1));
 };
 
 /**

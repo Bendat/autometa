@@ -97,6 +97,20 @@ describe("findUnknownConfigKeys", () => {
   });
 });
 
+describe("env requirements", () => {
+  it("knows both object forms, nested, and still finds a misspelt key in either", () => {
+    const requirements = {
+      one: "KEY",
+      all: { allOf: ["A", "B"] },
+      any: { anyOf: ["A", { allOf: ["B", { anyOf: ["C", "D"] }] }] },
+    };
+    expect(keysOf({ default: { ...base, env: { requirements, onMissing: "skip" } } })).toEqual([]);
+    expect(keysOf({ default: { ...base, env: { requirements: { bad: { anyOff: ["A"] } } } } })).toEqual([
+      "default.env.requirements.bad.anyOff",
+    ]);
+  });
+});
+
 describe("Config.source", () => {
   it("keeps the raw input, including keys the schema strips", () => {
     const input = { default: { ...base, reportting: {} } };

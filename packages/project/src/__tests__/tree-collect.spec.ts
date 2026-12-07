@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AM2519, ProjectError } from "../diagnostics";
+import { AM2519, AM2523, AM2526, ProjectError } from "../diagnostics";
 import * as publicApi from "../index";
 import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -293,6 +293,31 @@ export const shop = root.group("shop", { env: () => ({ SHOP_OPEN: e.string().opt
     ]);
     expect(model.diagnostics[0]?.message).toContain("SHOP_OPNE");
     expect(model.diagnostics[0]?.message).not.toContain("lists SHOP_OPEN,");
+  });
+
+  it("walks a nested allOf and anyOf for the keys it names (AM2526)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG.replace(
+        "    modules: {",
+        '    env: { requirements: { payments: { anyOf: ["CAFE_TOKEN", { allOf: ["CAFE_ISSUR", { anyOf: ["CAFE_SUBJECT", "CAFE_SUBJCT"] }] }] } } },\n    modules: {'
+      ),
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { e } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+export const shop = root.group("shop", {
+  env: () => ({ CAFE_TOKEN: e.string().optional(), CAFE_ISSUER: e.string().optional(), CAFE_SUBJECT: e.string().optional() }),
+  requires: "payments",
+});
+`,
+    });
+    const loaded = await load(dir);
+    const model = resolveLoadedProject(loaded);
+    expect(model.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM2526", "AM2526"]);
+    expect([AM2526, publicApi.AM2526, pureApi.AM2526]).toEqual(["AM2526", "AM2526", "AM2526"]);
+    expect([AM2523, publicApi.AM2523, pureApi.AM2523]).toEqual(["AM2523", "AM2523", "AM2523"]);
+    expect(model.diagnostics[0]?.message).toContain("CAFE_ISSUR");
+    expect(model.diagnostics[1]?.message).toContain("CAFE_SUBJCT");
   });
 
   it("warns when a fixture's text reads a name its own layer overrides (AM2519), and not for a later layer or the override itself", async () => {
