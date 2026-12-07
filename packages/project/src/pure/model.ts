@@ -34,6 +34,12 @@ export type StepDef = {
   /** The node the step was registered on: the one named by the registration (a suite-tree node), else the one whose folder the step's file is in; `root` for a step with no file. */
   readonly node: NodeId;
   readonly source: SourceRef;
+  /**
+   * The step pack that registered the step, by name, when one did (a suite-tree node's `use`). `source` is where the
+   * pack defines it, and `node` is where the pack is attached. A pack's steps are not reported as unused: a pack
+   * ships its whole vocabulary, and a project uses part of it.
+   */
+  readonly pack?: string;
 };
 
 /** A hook as the model records it (descriptive: the function itself stays in the live table). */
@@ -310,6 +316,8 @@ export type StepInput = {
   readonly node?: NodeId | undefined;
   /** Where it was registered; `file` is relative to the project root. */
   readonly source?: SourceRef | undefined;
+  /** The step pack that registered it, when one did (a suite-tree node's `use`). */
+  readonly pack?: string | undefined;
 };
 
 /** What the caller knows about one registered hook. */

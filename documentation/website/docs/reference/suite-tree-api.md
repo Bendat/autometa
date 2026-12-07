@@ -16,7 +16,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
 | 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
 | 4 | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config | built (see [Env and requires](#env-and-requires)) |
-| 5 | `use`, `defineStepPack(...)`, `need()` | AM2501 |
+| 5 | `use`, `defineStepPack(...)`, `need()`, a pack's private `state` | built (see [Step packs](#step-packs)) |
 
 ## Nodes
 
@@ -49,7 +49,7 @@ A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook fun
 | `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](./error-codes.md#am2502) |
 | `env` | yes (slice 4) | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
 | `requires` | yes (slice 4) | a name from `env.requirements` of the config, or a list of keys of this node's env |
-| `use` | no | a non-empty value is [AM2501](./error-codes.md#am2501). An empty `use: []` is accepted |
+| `use` | yes (slice 5) | a list of step packs from `defineStepPack(...)`; see [Step packs](#step-packs). Anything else is [AM2502](./error-codes.md#am2502) |
 
 ## Steps
 
@@ -207,6 +207,40 @@ A descendant may declare a slot its ancestor declared, as the same slot: both de
 ### What `response(...)` does today
 
 A `response<T>(phrase)` slot behaves as a `slot<T>()` that carries its phrase. The phrase is recorded in the declaration and names the slot in errors. Matching a `{response}` parameter in step text and stamping the phrase on the HTTP client's ledger entries need the parameter type and the client, which are later work; the phrase is what they will use.
+
+## Step packs
+
+```ts
+import { defineStepPack, need, slot } from "@autometa/core";
+
+const orderSteps = defineStepPack(
+  "order-steps",
+  { requires: { world: need<{ http: Http }>(), parameterTypes: [drink] }, state: { order: slot<Order>() } },
+  ({ Given, When, Then, state }) => { /* steps */ }
+);
+
+export const bills = api.module("bills", { use: [orderSteps] });
+```
+
+| Call | Returns | Notes |
+| --- | --- | --- |
+| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately |
+| `defineStepPack(node, name, register)` | an anchored pack | takes the world and the parameter types of `node` as they are, and attaches to `node` and the nodes below it |
+| `defineStepPack(node, name, { state }, register)` | an anchored pack with state | as above, with private state |
+| `need<T>()` | a marker | `requires.world`: what a pack's steps read from the world. Checked at the node the pack is attached to |
+| `pack.state.<slot>` | `get()`, `has()` | the pack's read-only handles; see below. `set` is on `state` in the `register` callback only |
+
+**`requires`** has two keys. `world: need<T>()` is a type: a node whose world is not assignable to `T` does not compile with the pack in `use`, and the message names the missing members (`step pack http-status needs http, statusCode, which this node does not provide`). `parameterTypes` is a list of `defineParameterType` values the expressions of the pack use: the node or a node above it must register them. Run time checks this part only ([AM2528](./error-codes.md#am2528)); a type is gone at run time. An anchored pack has no `requires`: its needs are the anchor's.
+
+**`register` is synchronous.** A function that returns a promise is [AM2502](./error-codes.md#am2502) (and a type error): register every step before it returns, and do asynchronous work inside the steps.
+
+**What `register` receives.** `Given`, `When` and `Then`, and `state` (the same handles as `pack.state`). Nothing else: a pack holds steps, so no hooks and no fixtures. A step's world holds `ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, `table` and `docString`, and what `requires.world` names. It has no `state` and no `env`: a pack that reads an environment variable declares it with `need`, or reads a fixture the node builds from it.
+
+**`use`.** `use: [pack, ...]` on any node. Each pack registers its steps on that node, as if the node had written them: they follow the node's `stepScoping` rule (the root's to every feature, a group's to its features and modules, a module's to its own features), run with the world of that node, and convert with the parameter types of that node's chain. Every node that lists a pack registers its own copy of the steps, owned by that node, so a group that overrides a fixture and lists the pack again runs the steps with its own world; the nearer copy wins as for any inherited step, and copies on different nodes are not twins. A pack is identified by its object: the same pack twice on one node is one attachment, and two different packs with one name on a chain are [AM2527](./error-codes.md#am2527).
+
+**Private state.** A `state` entry is a `slot<T>()` or a `response<T>(phrase)`. The store belongs to the pack and the scenario: every attachment of the pack on a chain reads and writes the same one, and the next scenario starts empty. Pack slots are never on `world.state`, and the node's `state` does not list them. `pack.state.<slot>` has `get()` and `has()` and no `set`: the pack's own steps write, through `state` in `register`, and everything else reads. `get()` works from a step or hook that runs on a node with the pack attached on its chain; anywhere else it is [AM2510](./error-codes.md#am2510). An unset read is [AM2507](./error-codes.md#am2507), and the message names the pack.
+
+**In the model and the plan.** A pack's step is a step of the node the pack is attached to, with `pack: "<name>"` in its definition. A duplicate or an ambiguity ([AM2107](./error-codes.md#am2107), [AM2102](./error-codes.md#am2102) and the other plan messages that describe a step) is reported as for any step, and the message names the pack. A pack's steps are not in the unused report ([AM2109](./error-codes.md#am2109)). `autometa steps` shows `[node, pack name]`.
 
 ## Fixtures
 
@@ -439,21 +473,22 @@ env: {
 
 | Code | When |
 | --- | --- |
-| [AM2501](./error-codes.md#am2501) | a slot or function of a later slice |
-| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
+| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, and a `use` or a pack that is not valid, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
 | [AM2503](./error-codes.md#am2503) | a project that mixes a builder and a tree |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
-| [AM2507](./error-codes.md#am2507) | a state slot read before anything set it |
+| [AM2507](./error-codes.md#am2507) | a state slot, or a pack's slot, read before anything set it |
 | [AM2508](./error-codes.md#am2508) | a state slot named `has` |
 | [AM2509](./error-codes.md#am2509) | a state slot redeclared as another kind, or with another phrase |
-| [AM2510](./error-codes.md#am2510) | state used outside a scenario, or through a handle of a node that does not see the slot |
+| [AM2510](./error-codes.md#am2510) | state used outside a scenario, or through a handle of a node or a pack that does not see the slot |
 | [AM2521](./error-codes.md#am2521) | an env declaration that is not valid: an inherited key redefined, a refinement under another key, a bad default |
 | [AM2522](./error-codes.md#am2522) | a `requires` that is neither a name nor a list of keys of the node's env |
 | [AM2523](./error-codes.md#am2523) | a `requires` that names a requirement set the config does not define |
 | [AM2524](./error-codes.md#am2524) | a node's env that cannot be resolved: missing keys, or values that do not parse |
 | [AM2525](./error-codes.md#am2525) | a `requires` that is not met, under `onMissing: "fail"` |
 | [AM2526](./error-codes.md#am2526) | a warning: a requirement set lists a key no env of the node declares |
+| [AM2527](./error-codes.md#am2527) | two different step packs with one name on one chain |
+| [AM2528](./error-codes.md#am2528) | a step pack attached to a node that lacks a parameter type it needs, or that is outside its anchor |
 
 ## Running a tree
 

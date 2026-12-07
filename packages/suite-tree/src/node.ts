@@ -1,9 +1,10 @@
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, notYet, requiresInvalid, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
+import { invalid, requiresInvalid, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
 import { readFixtures } from "./fixtures";
 import { record, getRegistry, type FixtureView, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
+import { readPacks } from "./packs";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import type {
   AnyNode,
@@ -195,7 +196,7 @@ function readRequires(value: unknown, env: SchemaValue, path: string): string | 
   return Object.freeze([...(value as string[])]);
 }
 
-/** Checks a declaration and reads out what is implemented. Slots a later slice builds stop here (AM2501). */
+/** Checks a declaration and reads out what it says. */
 function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly view: FixtureView; readonly schema: SchemaValue } {
   if (def !== undefined && !isRecord(def)) {
     throw invalid("A node's declaration must be an object.");
@@ -208,9 +209,6 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   }
   const derived = deriveEnv(declaration["env"], parent?.env ?? EMPTY_ENV, path);
   const requires = readRequires(declaration["requires"], derived.schema, path);
-  if (declaration["use"] !== undefined && (!Array.isArray(declaration["use"]) || declaration["use"].length > 0)) {
-    throw notYet("packs", "The use slot");
-  }
 
   const state = readState(declaration["state"], parent, path);
   const fixtures = readFixtures(declaration["fixtures"], parent, path);
@@ -220,6 +218,14 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   uniqueNames("parameterTypes", parameterTypes, inheritedBy(parent, (n) => n.own.parameterTypes));
   uniqueNames("tableTypes", tableTypes, inheritedBy(parent, (n) => n.own.tableTypes));
   uniqueNames("docStringTypes", docStringTypes, inheritedBy(parent, (n) => n.own.docStringTypes));
+
+  const inheritedTypes = new Set<string>();
+  for (let node = parent; node !== undefined; node = node.parent) {
+    for (const type of node.own.parameterTypes) {
+      inheritedTypes.add(type.name);
+    }
+  }
+  const packs = readPacks(declaration["use"], parent, path, inheritedTypes, parameterTypes.map((type) => type.name));
 
   const assertions = recordOf("assertions", declaration["assertions"]);
   for (const key of Object.keys(assertions)) {
@@ -265,6 +271,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     env: derived.own,
     schema: derived.schema,
     requires,
+    packs,
   };
 }
 
@@ -292,7 +299,7 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
       docStringTypes: Object.freeze(own.docStringTypes.map((entry) => entry.name)),
       matchers: Object.freeze(Object.keys(own.matchers)),
       facets: Object.freeze(Object.keys(own.facets)),
-      packs: Object.freeze([]),
+      packs: Object.freeze(own.packs.map((pack) => pack.name)),
       ...(own.requires !== undefined ? { requires: own.requires } : {}),
       assertionMode: own.assertionMode,
     }),
@@ -406,6 +413,15 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
   const { view, schema, ...own } = readDeclaration(def, parent, path);
   const decl = makeDecl(kind, name, parent, own, schema);
   const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema });
+  // A pack's steps join the node's own, before any step file adds more. Every node that lists a pack gets its own copy,
+  // owned by that node: the steps run with the world of the node that attached them, so a group that overrides a fixture
+  // and attaches the pack again runs the pack's steps with its own. Copies on different nodes are not twins; the nearer
+  // node wins as for any inherited step. The pack's state is one store along the chain, whichever copy runs.
+  for (const pack of own.packs) {
+    for (const step of pack.steps) {
+      record({ kind: "step", node: path, owner: meta, ...step, pack });
+    }
+  }
 
   const node: Record<string | symbol, unknown> = { kind, name, path, decl };
   for (const keyword of ["Given", "When", "Then"] as const) {

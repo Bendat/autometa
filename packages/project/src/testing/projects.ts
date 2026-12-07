@@ -805,7 +805,7 @@ const treeWorld: ConformanceProject = {
   group: "behaviour",
   env: { AUTOMETA_ENVIRONMENT: "alt", CAFE_ROAST: "light" },
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's and a run's when the host ends) with the BeforeRun, BeforeAll, AfterAll and AfterRun hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, a step of another group converting with that group's parameter types under global scoping, and a typed env resolved once from the layered .env files, the profile and the process, with a secret that reads by name and never lists, under a requirement set named in the config.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's and a run's when the host ends) with the BeforeRun, BeforeAll, AfterAll and AfterRun hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, step packs (one attached at the root with private state that its own steps share and a hand-written step reads through the pack's handle, never on the world; one attached at a group, whose steps convert with that group's types), a step of another group converting with that group's parameter types under global scoping, and a typed env resolved once from the layered .env files, the profile and the process, with a secret that reads by name and never lists, under a requirement set named in the config.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -823,6 +823,7 @@ const treeWorld: ConformanceProject = {
     ".env": "CAFE_BEAN=arabica\nCAFE_ROAST=dark\nCAFE_TOKEN=bean-token-4711\n",
     ".env.alt": "CAFE_BEAN=geisha\n",
     "suite.ts": `import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/suite-tree";
+import { tally } from "./packs/tally";
 import { trace } from "./support/trace";
 
 const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text.toUpperCase() });
@@ -843,6 +844,7 @@ export const root = defineSuite({
   parameterTypes: [size],
   assertions: { matchers: { toBeEven } },
   state: { counted: slot<number>() },
+  use: [tally],
   fixtures({ fixture }) {
     return {
       // One per scenario, built on first read and torn down with the scenario.
@@ -933,6 +935,15 @@ Then("no count is kept", ({ state, ensure }) => {
   ensure(state.has("counted")).toBe(false);
 });
 
+// Hand-written code reaches a pack's slot through the pack's handle, never through the world.
+Then("the root reads the tally through the pack's handle", () => {
+  trace(\`handle:\${tally.state.cups.get()}\`);
+});
+
+Then("the world has no tally", ({ state }) => {
+  trace(\`world-has-tally:\${"cups" in state}\`);
+});
+
 Then("the env comes from the files, the profile and the process", ({ env }) => {
   trace(\`env-bean:\${env.CAFE_BEAN}\`);
   trace(\`env-roast:\${env.CAFE_ROAST}\`);
@@ -946,12 +957,49 @@ Then("the token reads by name and is hidden when the env is listed", ({ env }) =
   trace(\`serialized-has-token:\${JSON.stringify(env).includes(env.CAFE_TOKEN)}\`);
 });
 `,
-    "groups/orders/node.ts": `import { defineParameterType } from "@autometa/suite-tree";
-import { root } from "../../suite";
+    // A pack lives outside the step roots: the node file that uses it imports it.
+    "packs/tally.ts": `import { defineStepPack, need, slot } from "@autometa/suite-tree";
+import { trace } from "../support/trace";
 
-const roast = defineParameterType({ name: "roast", regexp: /dark|light/, transformer: (text) => text.toUpperCase() });
+// Keeps a count of its own: the pack's steps share it within a scenario, and nothing else can see it but the pack's handle.
+export const tally = defineStepPack(
+  "tally",
+  { requires: { world: need<{ env: { CAFE_BEAN: string } }>() }, state: { cups: slot<number>() } },
+  ({ Given, Then, state }) => {
+    Given("the tally starts at {int}", (cups: number) => {
+      state.cups.set(cups);
+    });
+    Then("the tally is {int}", (cups: number, { env, ensure }) => {
+      ensure(state.cups.get()).toBe(cups);
+      trace(\`tally:\${state.cups.get()}:\${env.CAFE_BEAN}\`);
+    });
+    Then("the tally is empty", () => {
+      trace(\`tally-has:\${state.cups.has()}\`);
+    });
+  }
+);
+`,
+    "groups/orders/roast.ts": `import { defineParameterType } from "@autometa/suite-tree";
 
-export const orders = root.group("orders", { parameterTypes: [roast] });
+export const roast = defineParameterType({ name: "roast", regexp: /dark|light/, transformer: (text) => text.toUpperCase() });
+`,
+    "groups/orders/refills.ts": `import { defineStepPack } from "@autometa/suite-tree";
+import { trace } from "../../support/trace";
+import { roast } from "./roast";
+
+// Attached to a group: its steps are the group's, so they convert with the group's types.
+export const refills = defineStepPack("refills", { requires: { parameterTypes: [roast] } }, ({ Given }) => {
+  Given("a {roast} top-up from the pack", (roast: string, { log }) => {
+    log("the pack tops up");
+    trace(\`pack-roast:\${roast}\`);
+  });
+});
+`,
+    "groups/orders/node.ts": `import { root } from "../../suite";
+import { refills } from "./refills";
+import { roast } from "./roast";
+
+export const orders = root.group("orders", { parameterTypes: [roast], use: [refills] });
 export const stock = orders.module("stock", {});
 export const { Given } = orders;
 `,
@@ -968,6 +1016,12 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       ["a slot keeps what a step stored in its scenario", ["Given the barista counts 3 cups", "Then the count is kept"]],
       ["a slot starts empty in the next scenario", ["Then no count is kept"]],
       ["a step of another group converts with that group's types", ["Given a dark refill"]],
+      [
+        "a pack's steps share the state it keeps within a scenario",
+        ["Given the tally starts at 3", "Then the tally is 3", "And the root reads the tally through the pack's handle"],
+      ],
+      ["a pack's state starts empty in the next scenario and is not on the world", ["Then the tally is empty", "And the world has no tally"]],
+      ["a pack attached to a group converts with that group's types", ["Given a light top-up from the pack"]],
       ["a scenario fixture is built when first read", ["Given the till is ready"]],
       ["a feature fixture is built once for the feature", ["Given the menu is ready"]],
       ["a worker fixture is the one the hooks opened", ["Then the worker's database is the one the hooks opened"]],
@@ -983,6 +1037,9 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       { file: "features/world.feature", title: "a failing assertion fails the scenario", status: "failed" },
       { file: "features/world.feature", title: "a feature fixture is built once for the feature", status: "passed" },
       { file: "features/world.feature", title: "a layered env gives each key its winning layer", status: "passed" },
+      { file: "features/world.feature", title: "a pack attached to a group converts with that group's types", status: "passed" },
+      { file: "features/world.feature", title: "a pack's state starts empty in the next scenario and is not on the world", status: "passed" },
+      { file: "features/world.feature", title: "a pack's steps share the state it keeps within a scenario", status: "passed" },
       { file: "features/world.feature", title: "a scenario fixture is built when first read", status: "passed" },
       { file: "features/world.feature", title: "a secret key reads by name and never lists", status: "passed" },
       { file: "features/world.feature", title: "a slot keeps what a step stored in its scenario", status: "passed" },
@@ -1013,6 +1070,19 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       "after",
       "before",
       "roast:DARK",
+      "after",
+      // A pack's steps share the slots it keeps within a scenario, a hand-written step reaches them through the handle, and
+      // the next scenario starts empty. A pack attached to a group converts with that group's types.
+      "before",
+      "tally:3:geisha",
+      "handle:3",
+      "after",
+      "before",
+      "tally-has:false",
+      "world-has-tally:false",
+      "after",
+      "before",
+      "pack-roast:LIGHT",
       "after",
       // A scenario's fixture is built on first read and torn down after the After hooks.
       "before",

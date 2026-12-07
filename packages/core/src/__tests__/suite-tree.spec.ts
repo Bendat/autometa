@@ -5,9 +5,11 @@ import {
   defineMatcher,
   defineParameterType,
   defineEnv,
+  defineStepPack,
   defineSuite,
   e,
   fixture,
+  need,
   override,
   packageFixture,
   response,
@@ -24,6 +26,15 @@ describe("the suite tree through @autometa/core", () => {
       TILL_TOKEN: { required: true, secret: true, hasDefault: false },
     });
     expect(till.decl.own.env).toEqual(["TILL_TOKEN"]);
+  });
+
+  it("defineStepPack and need make a pack a node takes with use, and its slots are reached through the pack", () => {
+    const stamps = defineStepPack("stamps", { requires: { world: need<{ log: (message: string) => void }>() }, state: { card: slot<number>() } }, ({ Given, state }) => {
+      Given("a card", () => state.card.set(1));
+    });
+    const root = defineSuite({ use: [stamps] });
+    expect(root.decl.own.packs).toEqual(["stamps"]);
+    expect(Object.keys(stamps.state)).toEqual(["card"]);
   });
 
   it("defineSuite makes a root node that hangs groups and modules off it", () => {

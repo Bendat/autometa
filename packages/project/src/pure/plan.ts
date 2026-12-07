@@ -156,8 +156,11 @@ const where = (file: string | undefined, line: number | undefined): string =>
 const expressionText = (step: StepDef): string =>
   step.expression.kind === "regexp" ? `/${step.expression.source}/${step.expression.flags}` : `"${step.expression.source}"`;
 
+/** Where a step came from when a step pack brought it: the pack is not in the step's file or node, so say it. */
+const fromPack = (step: StepDef): string => (step.pack !== undefined ? ` (from the step pack ${step.pack})` : "");
+
 const describeStep = (step: StepDef): string =>
-  `${step.keyword} ${expressionText(step)} on ${step.node === "root" ? "the root" : `"${step.node}"`}${where(step.source.file, step.source.line)}`;
+  `${step.keyword} ${expressionText(step)} on ${step.node === "root" ? "the root" : `"${step.node}"`}${where(step.source.file, step.source.line)}${fromPack(step)}`;
 
 const nodeName = (id: NodeId): string => (id === "root" ? "the root" : `"${id}"`);
 
@@ -614,7 +617,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
           severity: "warning",
           message:
             `${first.keyword} ${expressionText(first)} is defined ${twins.length} times on ${nodeName(first.node)}: ` +
-            `${twins.map((step) => `${step.source.file ?? "an unknown file"}${step.source.line !== undefined ? `:${step.source.line}` : ""}`).join(", ")}. ` +
+            `${twins.map((step) => `${step.source.file ?? "an unknown file"}${step.source.line !== undefined ? `:${step.source.line}` : ""}${fromPack(step)}`).join(", ")}. ` +
             `A step that matches is ambiguous, and a run takes the first.`,
           node: first.node,
           ...(first.source.file ? { file: first.source.file } : {}),
@@ -658,7 +661,8 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
   if (definitions && scenarios.length > 0 && !missingText) {
     const selectedNodes = new Set(model.nodes.filter((node) => node.selected).map((node) => node.id));
     for (const step of allSteps) {
-      if (selectedNodes.has(step.node) && !referenced.has(step.id)) {
+      // A pack ships its whole vocabulary and a project uses part of it, so its steps are never reported unused.
+      if (selectedNodes.has(step.node) && !referenced.has(step.id) && step.pack === undefined) {
         unused.push(step.id);
         diagnostics.push({
           code: AM2109,
