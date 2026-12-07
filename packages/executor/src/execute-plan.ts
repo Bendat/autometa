@@ -22,6 +22,7 @@ import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
 import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
 import { isDryRunEnabled, runScenarioDryRun } from "./dry-run";
+import { hasHostEnd, runHostEnd } from "./host-end";
 
 export interface ExecuteFeatureOptions<World> {
   readonly plan: TestPlan<World>;
@@ -318,6 +319,9 @@ function buildSkipPlan<World>(
   return plan;
 }
 
+/** What a host gives the end-of-run work: closing a pool of connections can take a while. */
+const HOST_END_TIMEOUT_MS = 60_000;
+
 export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>): void {
   const { plan, runtime, adapter, config, hookLogger } = options;
   const dryRun = options.dryRun ?? isDryRunEnabled();
@@ -372,6 +376,11 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     },
     featureTimeout.milliseconds
   );
+
+  // Work that outlives a feature (see `onHostEnd`) waits for the host's own end: a root-level afterAll.
+  if (!dryRun && hasHostEnd()) {
+    runtime.afterAll(runHostEnd, HOST_END_TIMEOUT_MS);
+  }
 
   // When no scenario runs, the host runner never runs the feature's beforeAll and afterAll, so
   // nothing registered above can report the feature or its skipped scenarios. Do it here.
