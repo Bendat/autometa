@@ -4,8 +4,8 @@ import {
   isTreeParameterTypeDefinition,
 } from "@autometa/suite-tree";
 
-export { defineEnv, defineMatcher, defineSuite, e, fixture, override, packageFixture, response, slot, SuiteTreeError } from "@autometa/suite-tree";
-export type { AnyNode, EnvOf, EnvSchema, EnvVar, GroupNode, ModuleNode, NodeDecl, RootNode, StepWorld, WorldOf } from "@autometa/suite-tree";
+export { defineEnv, defineMatcher, defineStepPack, defineSuite, e, fixture, need, override, packageFixture, response, slot, SuiteTreeError } from "@autometa/suite-tree";
+export type { AnyNode, EnvOf, EnvSchema, EnvVar, GroupNode, ModuleNode, NodeDecl, RootNode, StepPack, StepWorld, WorldOf } from "@autometa/suite-tree";
 /** Every type of the suite tree, under one name: `SuiteTree.ParameterType`, `SuiteTree.NodeKind`, ... */
 export type * as SuiteTree from "@autometa/suite-tree";
 
