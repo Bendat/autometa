@@ -112,14 +112,14 @@ describe("featureEntry", () => {
 
     const steps = new Map(entry.visibleSteps.map((step) => [String(step.expression), step] as const));
     const [small, refill] = [steps.get("a {size} cup"), [...steps.values()].find((step) => String(step.expression).includes("refill"))];
-    expect(small?.source?.file).toBe(join(dir, "suite.ts"));
+    expect(small?.source?.file).toBe(toPosix(join(dir, "suite.ts")));
     expect(small?.source?.line).toBeGreaterThan(0);
-    expect(refill?.source?.file).toBe(join(dir, "groups", "orders", "orders.steps.ts"));
+    expect(refill?.source?.file).toBe(toPosix(join(dir, "groups", "orders", "orders.steps.ts")));
     expect(refill?.source?.line).toBe(4);
-    const hooks = [...entry.plan.hooksById.values()].filter((hook) => hook.source?.file === join(dir, "suite.ts"));
+    const hooks = [...entry.plan.hooksById.values()].filter((hook) => hook.source?.file === toPosix(join(dir, "suite.ts")));
     expect(hooks.map((hook) => hook.type).sort()).toEqual(["afterFeature", "afterScenario", "beforeFeature", "beforeScenario"]);
     for (const step of entry.visibleSteps) {
-      expect(step.source?.file?.startsWith(dir)).toBe(true);
+      expect(step.source?.file?.startsWith(toPosix(dir))).toBe(true);
     }
     // The tree registry is process-wide: leave nothing of this project for the tests after.
     resetTreeRegistry();

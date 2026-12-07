@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import { AM2506, ProjectError } from "../diagnostics";
+import { toPosix } from "../pure/paths";
 import {
   isVisible,
   nodeIdOf,
@@ -124,8 +125,11 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const hookIds = new Map<object, string>(hooks.map((hook, position) => [built.hooks[position] as object, hook.id] as const));
   // The runner recorded the executor's own call site for each definition; what a definition reports (an ambiguity, an
   // undefined-step hint, a stack frame) is where the author called `Given` or a hook.
-  const stepSources = new Map<object, RcSourceRef | undefined>(steps.map((step, position) => [built.steps[position] as object, step.registration.source] as const));
-  const hookSources = new Map<object, RcSourceRef | undefined>(hooks.map((hook, position) => [built.hooks[position] as object, hook.registration.source] as const));
+  // The call site has the platform's separators; a path that is shown to people has forward slashes.
+  const shown = (source: RcSourceRef | undefined): RcSourceRef | undefined =>
+    source?.file ? { ...source, file: toPosix(source.file) } : source;
+  const stepSources = new Map<object, RcSourceRef | undefined>(steps.map((step, position) => [built.steps[position] as object, shown(step.registration.source)] as const));
+  const hookSources = new Map<object, RcSourceRef | undefined>(hooks.map((hook, position) => [built.hooks[position] as object, shown(hook.registration.source)] as const));
   const basePlan = withStableIds(environment.getPlan(), {
     step: (step) => stepIds.get(step),
     hook: (hook) => hookIds.get(hook),
