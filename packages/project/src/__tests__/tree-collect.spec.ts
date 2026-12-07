@@ -3,7 +3,9 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { ProjectError } from "../diagnostics";
+import { AM2519, ProjectError } from "../diagnostics";
+import * as publicApi from "../index";
+import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
 import { planProject } from "../pure";
 import {
@@ -276,7 +278,8 @@ export const exchanges = shop.module("exchanges", {
     });
     const loaded = await load(dir);
     const model = resolveLoadedProject(loaded);
-    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === "AM2519");
+    expect([AM2519, publicApi.AM2519, pureApi.AM2519]).toEqual(["AM2519", "AM2519", "AM2519"]);
+    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2519);
     expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([["warning", "shop/returns"]]);
     expect(warnings[0]?.message).toContain('The fixture "repair" of "shop/returns" seems to read "http"');
     expect(warnings[0]?.message).toContain("Move");
