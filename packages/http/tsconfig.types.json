@@ -38,7 +38,16 @@
       "path": "../status-codes/tsconfig.types.json"
     },
     {
+      "path": "../env/tsconfig.types.json"
+    },
+    {
+      "path": "../executor/tsconfig.types.json"
+    },
+    {
       "path": "../messages/tsconfig.types.json"
+    },
+    {
+      "path": "../suite-tree/tsconfig.types.json"
     }
   ]
 }

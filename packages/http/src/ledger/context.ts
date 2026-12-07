@@ -13,7 +13,7 @@ export interface LedgerContext {
 
 interface AttachApi {
   tryGetAttachmentContext(): LedgerContext | undefined;
-  attach(data: string, mediaType: string): Promise<void>;
+  attach(data: string, mediaType: string, options?: { name?: string }): Promise<void>;
 }
 
 const ATTACH_API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
@@ -32,7 +32,7 @@ export function currentLedgerContext(): LedgerContext | undefined {
   return context?.pickle ? context : undefined;
 }
 
-/** Attaches `body` to the running step or hook. Does nothing when there is no run. */
-export async function attachToCurrent(body: string, mediaType: string): Promise<void> {
-  await attachApi()?.attach(body, mediaType);
+/** Attaches `body` to the running step or hook, under `name` when one is given. Does nothing when there is no run. */
+export async function attachToCurrent(body: string, mediaType: string, name?: string): Promise<void> {
+  await attachApi()?.attach(body, mediaType, name === undefined ? {} : { name });
 }

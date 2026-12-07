@@ -1,0 +1,73 @@
+/**
+ * `@autometa/http/runner`: the HTTP client as a package fixture of the suite tree (design HC6, D-84).
+ *
+ * This entry point is the only part of `@autometa/http` that knows about the suite tree. The client itself
+ * (`@autometa/http`) imports nothing from it and works in a plain script (D-18); this one needs `@autometa/suite-tree`
+ * and `@autometa/env`, which are optional peer dependencies of the package.
+ */
+import { packageFixture } from "@autometa/suite-tree";
+import type { FactoryWorld, FixtureDef, Scope, Spec } from "@autometa/suite-tree";
+import { HTTP, type HTTPClientConfig } from "../http";
+import { ledgerPlugin } from "../ledger/ledger";
+import type { HTTPPlugin } from "../plugins";
+import type { HTTPTransport } from "../transport";
+import { capturePlugin, type CaptureOptions } from "./capture";
+
+export { capturePlugin, type CaptureOptions } from "./capture";
+
+/** The client a `httpClient(...)` fixture gives a step: `world.http`, and what `http.with({ ... })` returns. */
+export type HttpClient = HTTP;
+
+/** What `httpClient(...)` takes. The settings are those of `HTTP.create`; `signal` is the scope's, added to yours. */
+export interface HttpClientOptions extends HTTPClientConfig {
+  transport?: HTTPTransport;
+  /** Plugins that run after the ledger, on every call of the client and of every client derived from it. */
+  plugins?: HTTPPlugin[];
+  /**
+   * `true` attaches a redacted text rendering of every exchange to its step (method, URL, headers and a body excerpt of
+   * the request and the response); an object sets `bodyLimit`. Off by default: the ledger's record is always written and
+   * holds names, never values.
+   */
+  capture?: boolean | CaptureOptions;
+}
+
+/**
+ * The HTTP client as a package fixture: it puts `http` at the top of the world (D-74), one client per scenario unless
+ * `{ scope }` says another.
+ *
+ * ```ts
+ * fixtures({ fixture }) {
+ *   return { http: httpClient(({ env }) => ({ baseUrl: env.API_URL, headers: { "api-key": env.API_KEY } })) };
+ * }
+ * ```
+ *
+ * What every call through the client, and through any client derived from it with `.with(...)`, `.route(...)` or
+ * `.header(...)`, gets without being asked:
+ * - **The ledger.** One record per call is attached to the running step (`application/vnd.autometa.http-exchange+json`),
+ *   in the order the calls were made, and `scenarioExchanges()` reads the scenario's records back. Nothing leaks between
+ *   scenarios: the ledger is the running scenario's.
+ * - **Redaction.** A value declared `.secret()` in an env the run read is masked wherever the fixture writes text
+ *   (`capture`), and in any error a step throws.
+ * - **Cancellation.** Calls in flight are aborted when the fixture's scope ends, and calls made after that fail at once.
+ *   The signal is the fixture's own scope's (a scenario's, by default), so a client built in a step that timed out does
+ *   not outlive its scenario.
+ *
+ * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL }))`.
+ */
+export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">(
+  options: HttpClientOptions | ((world: FactoryWorld<Sp, S>) => HttpClientOptions | Promise<HttpClientOptions>) = {},
+  settings?: { scope: S }
+): FixtureDef<HTTP, S, Sp, "top"> {
+  return packageFixture<Sp, S, Promise<HTTP>>(async (world) => {
+    const resolved = typeof options === "function" ? await options(world) : options;
+    const { plugins, capture, signal, ...config } = resolved;
+    const capturing = capture === undefined || capture === false ? [] : [capturePlugin(capture === true ? {} : capture)];
+    // The world's `signal` is the signal of the scope this fixture lives in (typed as a flag; at run time an AbortSignal).
+    const client = HTTP.create({
+      ...config,
+      plugins: [ledgerPlugin(), ...capturing, ...(plugins ?? [])],
+      signal: world.signal as unknown as AbortSignal,
+    });
+    return signal === undefined ? client : client.with({ signal });
+  }, settings);
+}
