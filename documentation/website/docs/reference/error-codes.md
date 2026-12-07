@@ -2150,7 +2150,7 @@ with `requires: ["CAFE_GOLD_CARD"]` on a node and no value for it in the `ci` pr
 
 **Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
 
-**Meaning.** A node's `requires` names a requirement set from the config (`env.requirements`), and the set lists a key that no env of the node or of a node above it declares. A set is written once and used by nodes that declare different keys. A key the node's env lacks is still looked up in the `.env` files and the process environment, but it is not typed and not checked, which is rarely what a misspelled key means. The scenario is not affected: the plan only warns.
+**Meaning.** A node's `requires` names a requirement set from the config (`env.requirements`), and the set lists a key that no env of the node or of a node above it declares, at any depth of its nested `allOf` and `anyOf`. A set is written once and used by nodes that declare different keys. A key the node's env lacks is still looked up in the `.env` files and the process environment, but it is not typed and not checked, which is rarely what a misspelled key means. The scenario is not affected: the plan only warns.
 
 **Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a diagnostic of the model with `code`, `severity` and the node.
 

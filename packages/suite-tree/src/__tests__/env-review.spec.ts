@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { clearSecrets, defineEnv, e } from "@autometa/env";
+import { ensure as softEnsure } from "@autometa/assertions";
+import { clearSecrets, defineEnv, e, redact } from "@autometa/env";
 import { ScenarioPendingError } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -172,5 +173,52 @@ describe("a named requirement set", () => {
     group.Given("a step", () => { ran = true; });
     await build(group).steps[0]?.handler({});
     expect(ran).toBe(true);
+  });
+});
+
+describe("a secret that is a list or a JSON document", () => {
+  it("is masked when a step prints one item or one field of it, not only the whole", async () => {
+    use({ ".env": 'TOKENS=tokenone-abc,tokentwo-def\nCFG={"apiKey":"sk_live_abcdef123","region":"eu","nested":{"pin":" 99887766 "}}' });
+    const root = defineSuite({ env: defineEnv({ TOKENS: e.list(e.string()).secret(), CFG: e.json().secret() }) } as never);
+    root.Given("an item", ({ env }: any) => { throw new Error(`bad ${env.TOKENS[1]}`); });
+    root.Given("a field", ({ env }: any) => { throw new Error(`bad key ${env.CFG.apiKey}, region ${env.CFG.region}, pin ${env.CFG.nested.pin}`); });
+    const built = build(root);
+    expect((await failure(() => built.steps[0]?.handler({}))).message).toBe("bad ‹TOKENS›");
+    // "eu" is shorter than six characters and stays readable; the padded pin is masked trimmed
+    expect((await failure(() => built.steps[1]?.handler({}))).message).toBe("bad key ‹CFG›, region eu, pin ‹CFG›");
+  });
+
+  it("is masked in log text, which goes through the same redactor", async () => {
+    use({ ".env": "TOKENS=tokenone-abc,tokentwo-def" });
+    const root = defineSuite({ env: defineEnv({ TOKENS: e.list(e.string()).secret() }) } as never);
+    root.Given("a look", ({ env }: any) => { void env.TOKENS; });
+    await build(root).steps[0]?.handler({});
+    expect(redact("logged tokenone-abc")).toBe("logged ‹TOKENS›");
+  });
+});
+
+describe("a soft assertion aggregate", () => {
+  it("is masked all the way into the failures it keeps, whose original errors hold the value", async () => {
+    use({ ".env": "TOKEN=hunter2hunter2" });
+    const root = defineSuite({ env: defineEnv({ TOKEN: e.string().secret() }) } as never);
+    // The world's `ensure` has no `soft` or `all`: a step imports the real one for a collected block.
+    root.Given("a check", async ({ env }: any) => {
+      await softEnsure.all(() => {
+        softEnsure.soft(env.TOKEN).toBe("something else");
+        softEnsure.soft(env.TOKEN).toEqual("another thing");
+      });
+    });
+    const error = await failure(() => build(root).steps[0]?.handler({}));
+    expect(error.failures).toHaveLength(2);
+    const seen: string[] = [];
+    const collect = (value: unknown, depth = 0): void => {
+      if (typeof value === "string") seen.push(value);
+      else if (Array.isArray(value)) value.forEach((entry) => collect(entry, depth + 1));
+      else if (depth < 6 && typeof value === "object" && value !== null) for (const key of ["message", "stack", "actual", "expected", "error", "failures", "cause"]) collect((value as any)[key], depth + 1);
+    };
+    collect(error);
+    expect(seen.length).toBeGreaterThan(6);
+    expect(seen.filter((text) => text.includes("hunter2hunter2"))).toEqual([]);
+    expect(error.failures[0].error.actual).toBe("‹TOKEN›");
   });
 });

@@ -1,5 +1,5 @@
 import { invalidEnv, ParseFailure } from "./errors";
-import type { EnvVar, Refined, StandardSchemaLike } from "./types";
+import type { DeepReadonly, EnvVar, Refined, StandardSchemaLike } from "./types";
 
 /** Where a variable keeps its state: a registered symbol, so another copy of this package reads the same field. */
 export const VAR = Symbol.for("@autometa/env/var");
@@ -183,7 +183,7 @@ export const e = {
   /** A length of time, as milliseconds: `30s`, `500ms`, `2m`, `1h`, `1d`. */
   duration: (): EnvVar<number> => variable("duration", asDuration),
   /** A list: `a,b,c` with the separator you choose, each item parsed by `item`. */
-  list: <O>(item: EnvVar<O, boolean, boolean>, options: { readonly sep?: string } = {}): EnvVar<O[]> => {
+  list: <O>(item: EnvVar<O, boolean, boolean>, options: { readonly sep?: string } = {}): EnvVar<readonly DeepReadonly<O>[]> => {
     const parseItem = readVar(item)?.parse;
     if (parseItem === undefined) {
       throw invalidEnv("e.list(item) needs a variable from e: e.list(e.int()).");
@@ -198,7 +198,7 @@ export const e = {
     );
   },
   /** JSON text. With a Standard Schema, the parsed value is checked and typed by it. */
-  json: <O = unknown>(schema?: StandardSchemaLike<O>): EnvVar<O> => {
+  json: <O = unknown>(schema?: StandardSchemaLike<O>): EnvVar<DeepReadonly<O>> => {
     const checked = schema === undefined ? undefined : needSchema("json", schema);
     return variable("json", (raw) => {
       let parsed: unknown;
@@ -211,7 +211,7 @@ export const e = {
     });
   },
   /** Any Standard Schema: it receives the raw text, so use a coercing one (`z.coerce.number()`). */
-  from: <O>(schema: StandardSchemaLike<O>): EnvVar<O> => {
+  from: <O>(schema: StandardSchemaLike<O>): EnvVar<DeepReadonly<O>> => {
     const checked = needSchema("from", schema);
     return variable("from", (raw) => through(checked, raw));
   },

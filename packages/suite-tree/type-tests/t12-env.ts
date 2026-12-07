@@ -24,9 +24,24 @@ type _a2 = Assert<Equal<R['DRAWER'], number>>;
 type _a3 = Assert<Equal<R['OPEN'], boolean>>;
 type _a4 = Assert<Equal<R['MODE'], 'local' | 'ci' | 'deployed'>>;
 type _a5 = Assert<Equal<R['OPENING'], number>>;
-type _a6 = Assert<Equal<R['TAGS'], string[]>>;
+type _a6 = Assert<Equal<R['TAGS'], readonly string[]>>;
 type _a7 = Assert<Equal<R['TILL_TOKEN'], string | undefined>>;
 type _a8 = Assert<Equal<R['SETTINGS'], { readonly tip: number }>>;
+
+// ---- a resolved value is frozen, so a list is readonly and a json object has readonly fields, deep (a push or an assignment is a compile error)
+const shape = defineEnv({
+  LST: e.list(e.string()).default([]),
+  CFG: e.json<{ name: string; items: string[]; nested: { ids: number[] } }>(),
+});
+type S = EnvOf<typeof shape>;
+type _a9 = Assert<Equal<S['CFG'], { readonly name: string; readonly items: readonly string[]; readonly nested: { readonly ids: readonly number[] } }>>;
+declare const frozen: S;
+// @ts-expect-error  a list value is readonly: push does not exist
+frozen.LST.push('x');
+// @ts-expect-error  a json value is readonly all the way down
+frozen.CFG.items.push('x');
+// @ts-expect-error  a json field is readonly
+frozen.CFG.name = 'other';
 
 const root = defineSuite({ env: rootEnv });
 

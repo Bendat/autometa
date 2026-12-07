@@ -81,6 +81,7 @@ export const redact = (text: string): string => {
 
 const ERROR_TEXT = ["message", "stack", "reason"] as const;
 const ERROR_LISTS = ["errors", "failures"] as const;
+const ERROR_NESTED = ["cause", "error"] as const;
 const ERROR_VALUES = ["actual", "expected"] as const;
 
 /** A value shaped like an error, from any realm: `instanceof Error` is false for an error made outside a Jest or `vm` sandbox. */
@@ -154,11 +155,15 @@ const maskError = (error: Record<string, unknown>, seen: Set<object>): void => {
       }
     }
   }
-  const cause = error["cause"];
-  if (typeof cause === "string") {
-    setField(error, "cause", redact(cause));
-  } else if (isErrorLike(cause)) {
-    maskError(cause, seen);
+  // `cause` is the error that led to this one; `error` is the original a collected failure keeps (an `ensure.soft` or
+  // `ensure.all` aggregate holds each `EnsureError` there, with its own `actual` and `expected`).
+  for (const field of ERROR_NESTED) {
+    const nested = error[field];
+    if (typeof nested === "string") {
+      setField(error, field, redact(nested));
+    } else if (isErrorLike(nested)) {
+      maskError(nested, seen);
+    }
   }
 };
 

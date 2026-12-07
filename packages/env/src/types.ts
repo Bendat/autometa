@@ -10,6 +10,18 @@ export declare const PARENT: unique symbol;
 
 export type Flat<T> = { [K in keyof T]: T[K] } & {};
 
+/**
+ * A value as a step sees it: resolved env values are frozen all the way down, so the type says so. A list is a
+ * `readonly` array, an object has `readonly` fields, and `env.LIST.push(x)` is a compile error, not a `TypeError` at run time.
+ */
+export type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly DeepReadonly<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
+
 /** A declared variable. `~env` is the phantom that carries its type; `meta` is what the collector reads (names and flags, never values). */
 export interface EnvVar<Out, Opt extends boolean = false, Sec extends boolean = false> {
   readonly '~env': { readonly out: Out; readonly optional: Opt; readonly secret: Sec };

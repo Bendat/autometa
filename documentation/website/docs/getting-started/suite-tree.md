@@ -674,7 +674,7 @@ Given("the cafe seats {int}", (seats: number, { env, ensure }) => {
 | `e.list(e.int())` | `1,2,3` (`{ sep: ";" }` for another separator) | `number[]` |
 | `e.json(schema?)`, `e.from(schema)` | JSON text, or any text through a [Standard Schema](https://standardschema.dev) (zod, valibot, ArkType) | what the schema outputs |
 
-Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). A default is checked when the schema is declared, against the builder and the `.narrow(guard)`: a default the key would refuse is [AM2521](../reference/error-codes.md#am2521), naming the node and the key, not a failure on the first run. A value is deeply frozen, and a default that is an object is copied for each node, so one scenario cannot change what another reads. The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
+Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). A default is checked when the schema is declared, against the builder and the `.narrow(guard)`: a default the key would refuse is [AM2521](../reference/error-codes.md#am2521), naming the node and the key, not a failure on the first run. A value is deeply frozen, and a default that is an object is copied for each node, so one scenario cannot change what another reads. The types say so: a list is a `readonly` array and a `e.json(...)` value has `readonly` fields all the way down, so `env.TAGS.push("x")` is a compile error rather than a `TypeError` at run time. Copy first (`[...env.TAGS, "x"]`) to change one. The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
 
 An empty value counts as not set (decision D-87): `CAFE_URL=` in a file, or a value of only spaces, asks for the default, or reports the key as missing.
 
@@ -770,7 +770,7 @@ export default defineConfig({
 export const payments = root.group("payments", { requires: "payments" });   // a name from the config
 ```
 
-A name the config does not define is [AM2523](../reference/error-codes.md#am2523), reported when the project is loaded. A set is written once and used by nodes with different env, so a set that lists a key the node (or an ancestor) does not declare gets the warning [AM2526](../reference/error-codes.md#am2526): the key is still looked up in the files and the process, which is rarely what a misspelled name means. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/error-codes.md#am2525). The default is `"skip"`.
+A name the config does not define is [AM2523](../reference/error-codes.md#am2523), reported when the project is loaded. A set is written once and used by nodes with different env, so a set that lists a key the node (or an ancestor) does not declare, at any depth of a nested `allOf` or `anyOf`, gets the warning [AM2526](../reference/error-codes.md#am2526): the key is still looked up in the files and the process, which is rarely what a misspelled name means. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/error-codes.md#am2525). The default is `"skip"`.
 
 :::note How a skipped scenario shows on each host
 Vitest and Playwright show a gated scenario as **skipped**, with the reason. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
@@ -787,7 +787,16 @@ Given("the till is unlocked", ({ env, log }) => {
 });
 ```
 
-The mask covers every text an error carries: `message`, `stack`, `cause` (and its own causes), the `actual` and `expected` of a failed assertion, each failure of an aggregate, and the reason of a pending scenario. It also covers errors thrown while a scenario cleans up and while a feature tears down, and an error from another copy of the package or a worker. The value is masked as written, trimmed, JSON-escaped, URL-encoded and base64-encoded. A schema issue never repeats the value: a `.secret()` key that fails its schema reports where the schema objected, not the text it read. A secret whose default is not text (a JSON object, a list) is hidden and masked as well.
+The mask covers every text an error carries: `message`, `stack`, `cause` (and its own causes), the `actual` and `expected` of a failed assertion, each failure of an aggregate together with the original error it keeps (an `ensure.all` or `ensure.soft` block), and the reason of a pending scenario. It also covers errors thrown while a scenario cleans up and while a feature tears down, and an error from another copy of the package or a worker. The value is masked as written, trimmed, JSON-escaped, URL-encoded and base64-encoded. A schema issue never repeats the value: a `.secret()` key that fails its schema reports where the schema objected, not the text it read. A secret whose default is not text (a JSON object, a list) is hidden and masked as well. A secret that is a list (`e.list(e.string()).secret()`) or a JSON document (`e.json().secret()`) is masked as a whole and **piece by piece**: each string item of the list, and each string inside the document, is masked on its own, so `log(env.TOKENS[0])` or `` `bad key ${env.CFG.apiKey}` `` shows `‹TOKENS›` and `‹CFG›`. A piece shorter than six characters stays readable.
+
+**What the mask does not reach.** It walks errors and a few well-known fields, and it stays that shallow on purpose. These are **not** masked:
+
+- a class instance (a `Map`, a `Set`, a `URL`, your own class) held in `actual`, `expected` or a field of an error;
+- a plain object that was made in another realm (a `vm` context, a worker), whose prototype is not this one's;
+- a value nested deeper than five levels in `actual` or `expected`;
+- a `cause` that is a plain object without a string `message`.
+
+Log strings, not whole objects: `log(`status ${res.status}`)` and `ensure(res.status).toBe(200)` rather than passing `env`, a request or a client to `log`, to `attach` or into an assertion's `actual`. A string is always masked; an object is only masked where the list above says so.
 
 A value shorter than six characters is not masked, because it would match ordinary text. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
 

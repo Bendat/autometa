@@ -48,6 +48,8 @@ export {
   AM2504,
   AM2506,
   AM2519,
+  AM2523,
+  AM2526,
   INTROSPECTION_CODES,
   INTROSPECTION_RULES,
   formatDiagnostic,
