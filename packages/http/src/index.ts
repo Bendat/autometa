@@ -1,6 +1,8 @@
 export {
 	HTTP,
 	type HTTPCreateOptions,
+	type HTTPClientConfig,
+	type HTTPWithOptions,
 	HTTPError,
 	HTTPTransportError,
 	HTTPSchemaValidationError,

@@ -130,9 +130,43 @@ export class HTTPPollTimeoutError extends HTTPError {
 }
 
 /**
+ * What {@link HTTP.create} and {@link HTTP.with} take for a client's own settings. Each is optional; `with` changes
+ * only the ones it is given.
+ */
+export interface HTTPClientConfig {
+  /**
+   * The base URL (protocol, host and optional base path) requests are built on.
+   */
+  baseUrl?: string;
+  /**
+   * Headers sent with every request. A value of `undefined` is skipped, so an optional value needs no `if`.
+   */
+  headers?: Record<string, HeaderPrimitive | HeaderPrimitive[]>;
+  /**
+   * Per-request timeout in milliseconds. `null` removes a timeout the client inherited.
+   */
+  timeout?: number | null;
+  /**
+   * Retry policy. `null` removes a policy the client inherited.
+   */
+  retry?: HTTPRetryOptions | null;
+  /**
+   * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
+   * belongs to, and coverage counts it. Clients derived from this one inherit it; `null` removes an inherited one.
+   */
+  spec?: HttpSpec | null;
+  /**
+   * A lifetime for the client: when it aborts, every call this client or one derived from it has in flight is
+   * aborted, and later calls fail at once. It is added to `abortSignal(...)` and the timeout, never replaced by
+   * them, and a derived client keeps the signals it inherited.
+   */
+  signal?: AbortSignal;
+}
+
+/**
  * Optional configuration applied during {@link HTTP.create}.
  */
-export interface HTTPCreateOptions {
+export interface HTTPCreateOptions extends HTTPClientConfig {
   /**
    * Custom transport implementation overriding the default Fetch based transport.
    */
@@ -141,11 +175,13 @@ export interface HTTPCreateOptions {
    * Plugins that will be registered on every derived client instance.
    */
   plugins?: HTTPPlugin[];
-  /**
-   * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
-   * belongs to, and coverage counts it. Clients derived from this one inherit it.
-   */
-  spec?: HttpSpec;
+}
+
+/**
+ * What {@link HTTP.with} takes: the settings of {@link HTTPClientConfig}, and a transport.
+ */
+export interface HTTPWithOptions extends HTTPClientConfig {
+  transport?: HTTPTransport;
 }
 
 /**
@@ -159,6 +195,7 @@ export class HTTP {
   private sharedPlugins: HTTPPlugin[];
   private scopedPlugins: HTTPPlugin[];
   private spec: HttpSpec | undefined;
+  private lifetimes: readonly AbortSignal[];
 
   private constructor(
     transport: HTTPTransport,
@@ -166,7 +203,8 @@ export class HTTP {
     meta: MetaConfigBuilder,
     sharedPlugins: HTTPPlugin[],
     scopedPlugins: HTTPPlugin[],
-    spec?: HttpSpec
+    spec?: HttpSpec,
+    lifetimes: readonly AbortSignal[] = []
   ) {
     this.transport = transport;
     this.builder = builder;
@@ -174,21 +212,59 @@ export class HTTP {
     this.sharedPlugins = sharedPlugins;
     this.scopedPlugins = scopedPlugins;
     this.spec = spec;
+    this.lifetimes = lifetimes;
   }
 
   /**
    * Factory helper that prepares an {@link HTTP} instance with shared state.
    */
   static create(options: HTTPCreateOptions = {}) {
-    const transport = options.transport ?? createFetchTransport();
-    const plugins = [...HTTP.sharedPlugins, ...(options.plugins ?? [])];
-    return new HTTP(
-      transport,
+    const { transport, plugins, ...config } = options;
+    const client = new HTTP(
+      transport ?? createFetchTransport(),
       HTTPRequestBuilder.create(),
       new MetaConfigBuilder(),
-      plugins,
-      [],
-      options.spec
+      [...HTTP.sharedPlugins, ...(plugins ?? [])],
+      []
+    );
+    return client.with(config);
+  }
+
+  /**
+   * A new client with the given settings changed and everything else as it is here: the original is not touched, and
+   * the plugins (the ledger among them) are shared, so a call through the new client is recorded like one through this
+   * one. Header values of `undefined` are skipped. `baseUrl` replaces the base URL, so a route written before it is
+   * still joined to the new one.
+   *
+   * ```ts
+   * const admin = http.with({ baseUrl: "https://admin.example/api", headers: { "x-admin": token } });
+   * ```
+   */
+  with(options: HTTPWithOptions = {}) {
+    const { baseUrl, headers, timeout, retry, spec, signal, transport } = options;
+    const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
+    return this.derive(
+      ({ builder, meta }) => {
+        if (baseUrl !== undefined) {
+          builder.url(baseUrl);
+        }
+        for (const [name, value] of Object.entries(headers ?? {})) {
+          if (value !== undefined) {
+            builder.header(name, value as never);
+          }
+        }
+        if (timeout !== undefined) {
+          meta.timeout(timeout);
+        }
+        if (retry !== undefined) {
+          meta.retry(retry);
+        }
+      },
+      {
+        ...(transport ? { transport } : {}),
+        ...(spec !== undefined ? { spec: spec ?? undefined } : {}),
+        lifetimes,
+      }
     );
   }
 
@@ -845,6 +921,7 @@ export class HTTP {
       if (existingSignal) {
         signals.push(existingSignal);
       }
+      signals.push(...this.lifetimes);
       if (timeoutController) {
         signals.push(timeoutController.signal);
       }
@@ -1137,7 +1214,11 @@ export class HTTP {
       meta: MetaConfigBuilder;
       plugins: HTTPPlugin[];
     }) => void,
-    overrides?: { transport?: HTTPTransport; spec?: HttpSpec | undefined }
+    overrides?: {
+      transport?: HTTPTransport;
+      spec?: HttpSpec | undefined;
+      lifetimes?: readonly AbortSignal[];
+    }
   ) {
     const builder = this.builder.clone();
     const meta = this.meta.derive();
@@ -1153,7 +1234,8 @@ export class HTTP {
       meta,
       this.sharedPlugins,
       plugins,
-      overrides && "spec" in overrides ? overrides.spec : this.spec
+      overrides && "spec" in overrides ? overrides.spec : this.spec,
+      overrides?.lifetimes ?? this.lifetimes
     );
   }
 }
