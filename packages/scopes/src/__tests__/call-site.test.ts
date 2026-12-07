@@ -245,6 +245,37 @@ describe("folders named like Autometa's own", () => {
     expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file: user, line: 3 });
   });
 
+  it("keeps the first frame of a step pack that ships in an @autometa package when the registration is for a library", async () => {
+    const { captureCallSite } = await import("../index");
+    const workspace = join(base, "library-workspace");
+    const registrarDir = join(workspace, "packages", "suite-tree", "src");
+    const packDir = join(workspace, "app", "node_modules", "@autometa", "fake-steps", "dist");
+    mkdirSync(registrarDir, { recursive: true });
+    mkdirSync(packDir, { recursive: true });
+    writeFileSync(join(workspace, "packages", "suite-tree", "package.json"), JSON.stringify({ name: "@autometa/suite-tree" }));
+    writeFileSync(join(workspace, "app", "node_modules", "@autometa", "fake-steps", "package.json"), JSON.stringify({ name: "@autometa/fake-steps" }));
+    const registrar = join(registrarDir, "packs.ts");
+    const packFile = join(packDir, "index.js");
+    const user = join(workspace, "app", "node.ts");
+    type Capture = typeof captureCallSite;
+    const register = runInThisContext(`(function (capture, options) {\n  return capture(options);\n})`, { filename: registrar }) as (
+      capture: Capture,
+      options: Parameters<Capture>[0]
+    ) => ReturnType<Capture>;
+    const pack = runInThisContext(`(function (register, capture, options) {\n  return register(capture, options);\n})`, { filename: packFile }) as (
+      register: typeof register,
+      capture: Capture,
+      options: Parameters<Capture>[0]
+    ) => ReturnType<Capture>;
+    const attach = runInThisContext(`(function (pack, register, capture, options) {\n\n  return pack(register, capture, options);\n})`, {
+      filename: user,
+    }) as (pack: unknown, register: unknown, capture: Capture, options: Parameters<Capture>[0]) => ReturnType<Capture>;
+    // For a user's own registration, an @autometa frame is never the answer: the pack's file is skipped, and the user's is found.
+    expect(attach(pack, register, captureCallSite, undefined)).toMatchObject({ file: user, line: 3 });
+    // For a library's registration, the pack's own file is the location, not a frame inside the registering package.
+    expect(attach(pack, register, captureCallSite, { registeredBy: "library" })).toMatchObject({ file: packFile, line: 2 });
+  });
+
   it("exports captureCallSite for the packages that register on a user's behalf", async () => {
     const { captureCallSite } = await import("../index");
     expect(captureCallSite()).toMatchObject({ file: expect.any(String) });
