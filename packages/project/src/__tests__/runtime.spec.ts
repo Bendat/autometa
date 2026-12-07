@@ -9,6 +9,7 @@ import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import { toPosix, type ProjectModel } from "../pure";
+import { resetTreeRegistry } from "../tree/collect";
 import { NoStepsEnvironmentError, bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
@@ -19,7 +20,7 @@ let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
-  linkWorkspacePackages(scratch);
+  linkWorkspacePackages(scratch, ["runner", "suite-tree"]);
   base = mkdtempSync(join(scratch, "runtime-"));
 });
 
@@ -103,6 +104,25 @@ describe("featureEntry", () => {
       "the service is up",
       "a user is signed in",
     ]);
+  });
+
+  it("reports a suite tree's definitions where the author called them, not where the executor registered them", async () => {
+    const dir = materialize("behaviour/tree-world");
+    const entry = await featureEntry("features/world.feature", loaderFor(dir), { cwd: dir, env: {} });
+
+    const steps = new Map(entry.visibleSteps.map((step) => [String(step.expression), step] as const));
+    const [small, refill] = [steps.get("a {size} cup"), [...steps.values()].find((step) => String(step.expression).includes("refill"))];
+    expect(small?.source?.file).toBe(join(dir, "suite.ts"));
+    expect(small?.source?.line).toBeGreaterThan(0);
+    expect(refill?.source?.file).toBe(join(dir, "groups", "orders", "orders.steps.ts"));
+    expect(refill?.source?.line).toBe(4);
+    const hooks = [...entry.plan.hooksById.values()].filter((hook) => hook.source?.file === join(dir, "suite.ts"));
+    expect(hooks.map((hook) => hook.type).sort()).toEqual(["afterFeature", "afterScenario", "beforeFeature", "beforeScenario"]);
+    for (const step of entry.visibleSteps) {
+      expect(step.source?.file?.startsWith(dir)).toBe(true);
+    }
+    // The tree registry is process-wide: leave nothing of this project for the tests after.
+    resetTreeRegistry();
   });
 
   it("places a root feature in a module by its @scope tag", async () => {

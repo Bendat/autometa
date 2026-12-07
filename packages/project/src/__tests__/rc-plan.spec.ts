@@ -135,6 +135,35 @@ describe("withStableIds", () => {
     expect(stable.hooksById.get("hook-2")).toBe(kept);
   });
 
+  it("replaces the call site a definition reports with the one it is given, and copies it only then", () => {
+    const registered = step("step-1");
+    const untouched = step("step-2");
+    const before = hook("hook-1");
+    const plan: RcPlan = {
+      root: scope("root", [registered, untouched], [before]),
+      stepsById: new Map([
+        [registered.id, registered],
+        [untouched.id, untouched],
+      ]),
+      hooksById: new Map([[before.id, before]]),
+      scopesById: new Map(),
+    };
+
+    const stable = withStableIds(plan, {
+      step: () => undefined,
+      hook: () => undefined,
+      stepSource: (entry) => (entry === registered ? { file: "steps.ts", line: 7 } : undefined),
+      hookSource: () => ({ file: "hooks.ts", line: 3 }),
+    });
+
+    expect(stable.stepsById.get("step-1")).toMatchObject({ source: { file: "steps.ts", line: 7 } });
+    expect(stable.root.steps[0]).toBe(stable.stepsById.get("step-1"));
+    expect(stable.stepsById.get("step-2")).toBe(untouched);
+    expect(stable.hooksById.get("hook-1")?.source).toEqual({ file: "hooks.ts", line: 3 });
+    // The builder's own plan is not changed.
+    expect(registered.source).not.toEqual({ file: "steps.ts", line: 7 });
+  });
+
   it("copies a scope the tree does not reach as it was, and tolerates a scope with no lists", () => {
     const orphan = scope("orphan", [], []);
     const bare = { id: "root", kind: "root", name: "root", mode: "default", tags: [], pending: false } as unknown as RcScope;

@@ -11,7 +11,7 @@ import {
   type ProjectDiagnostic,
   type StepId,
 } from "../pure/core";
-import { createFeatureScopePlan, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcStep } from "../rc";
+import { createFeatureScopePlan, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcSourceRef, type RcStep } from "../rc";
 import { collectTreeDefinitions, type TreeHook, type TreeLive, type TreeStep } from "../tree/collect";
 import type { TreeRegistry } from "../tree/types";
 import { bind, type LiveStep } from "./bind";
@@ -122,9 +122,15 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
 
   const stepIds = new Map<object, StepId>(steps.map((step, position) => [built.steps[position] as object, step.id] as const));
   const hookIds = new Map<object, string>(hooks.map((hook, position) => [built.hooks[position] as object, hook.id] as const));
+  // The runner recorded the executor's own call site for each definition; what a definition reports (an ambiguity, an
+  // undefined-step hint, a stack frame) is where the author called `Given` or a hook.
+  const stepSources = new Map<object, RcSourceRef | undefined>(steps.map((step, position) => [built.steps[position] as object, step.registration.source] as const));
+  const hookSources = new Map<object, RcSourceRef | undefined>(hooks.map((hook, position) => [built.hooks[position] as object, hook.registration.source] as const));
   const basePlan = withStableIds(environment.getPlan(), {
     step: (step) => stepIds.get(step),
     hook: (hook) => hookIds.get(hook),
+    stepSource: (step) => stepSources.get(step),
+    hookSource: (hook) => hookSources.get(hook),
   });
   const visible = steps.map((step) => basePlan.stepsById.get(step.id) as RcStep);
   const hookNodes = new Map<string, NodeId>(hooks.map((hook) => [hook.id, hook.node] as const));
