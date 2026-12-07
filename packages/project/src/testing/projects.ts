@@ -804,7 +804,7 @@ const treeWorld: ConformanceProject = {
   name: "behaviour/tree-world",
   group: "behaviour",
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks, scenario and step info, a failing assertion failing the scenario, and state slots that hold a value within a scenario and start empty in the next.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -824,10 +824,17 @@ export const root = defineSuite({
   assertions: { matchers: { toBeEven } },
   state: { counted: slot<number>() },
 });
-export const { Given, When, Then, Before, After, current } = root;
+export const { Given, When, Then, Before, After, BeforeFeature, AfterFeature, current } = root;
 
 Before(() => trace("before"));
 After(() => trace("after"));
+
+BeforeFeature(({ cleanup }) => {
+  trace("before-feature");
+  cleanup.add("close the shop", () => trace("feature-cleanup:shop"));
+  cleanup.add("shut the till", () => trace("feature-cleanup:till"));
+});
+AfterFeature(() => trace("after-feature"));
 
 Given("a {size} cup", (size: string, { cleanup }) => {
   trace(\`size:\${size}\`);
@@ -881,6 +888,7 @@ Then("no count is kept", ({ state, ensure }) => {
       { file: "features/world.feature", title: "a step reads its world", status: "passed" },
     ],
     trace: [
+      "before-feature",
       "before",
       "size:SMALL",
       "scenario:a step reads its world",
@@ -898,6 +906,9 @@ Then("no count is kept", ({ state, ensure }) => {
       "before",
       "has:false",
       "after",
+      "after-feature",
+      "feature-cleanup:till",
+      "feature-cleanup:shop",
     ],
     ordered: true,
   },
