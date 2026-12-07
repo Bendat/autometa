@@ -1,0 +1,294 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
+import { createTreeEnvironment } from "../executor";
+import { endCurrentEpoch, endEpoch, epochOf } from "../fixture-runtime";
+
+/**
+ * What a fixture is to a running step: the executor's worlds, called the way a host calls them. Each case builds the
+ * environment of a feature, runs steps and hooks over runner worlds (`{}`), and ends the scopes the way a host does.
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Hook = { type: string; options: { order?: number }; handler: (context: unknown) => unknown };
+interface Built {
+  readonly steps: readonly { readonly handler: (world: unknown, ...args: unknown[]) => unknown }[];
+  readonly hooks: readonly { readonly handler: (context: { world: unknown }) => unknown }[];
+  readonly environment: Record<string, any>;
+}
+
+const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
+
+const build = (node: unknown): Built => {
+  const meta = readNode(node) as NodeMeta;
+  const registrations = getRegistry().registrations;
+  return createTreeEnvironment({
+    node: meta.path,
+    chain: chainOf(meta),
+    steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
+    hooks: registrations.filter((entry) => entry.kind === "hook") as HookRegistration[],
+  }) as unknown as Built;
+};
+
+const planHooks = (built: Built): Hook[] => Array.from((built.environment["getPlan"]() as { hooksById: Map<string, Hook> }).hooksById.values());
+const endScenario = (built: Built) => planHooks(built).find((hook) => hook.type === "afterScenario" && hook.options.order === Number.MIN_SAFE_INTEGER) as Hook;
+const endFeature = (built: Built) => planHooks(built).find((hook) => hook.type === "afterFeature" && hook.options.order === Number.MIN_SAFE_INTEGER) as Hook;
+
+const failure = async (run: () => unknown): Promise<SuiteTreeError> => {
+  try {
+    await run();
+  } catch (error) {
+    return error as SuiteTreeError;
+  }
+  throw new Error("expected a failure");
+};
+
+beforeEach(() => resetRegistry());
+afterEach(async () => {
+  await endEpoch(epochOf()).catch(() => undefined);
+});
+
+describe("scenario fixtures", () => {
+  it("are built on first read, shared inside a scenario, and torn down with it, last created first", async () => {
+    const log: string[] = [];
+    const root = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers(
+          { till: ({ cleanup }: any) => { log.push("till up"); cleanup.add("till", () => log.push("till down")); return { id: 1 }; } },
+          { orders: ({ app, cleanup }: any) => { log.push(`orders up on ${app.till.id}`); cleanup.add("orders", () => log.push("orders down")); return "orders"; } }
+        ),
+    } as never);
+    const seen: unknown[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push(app.orders, app.orders, app.till); });
+    const built = build(root);
+    expect(log).toEqual([]);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    expect(seen).toEqual(["orders", "orders", { id: 1 }]);
+    expect(log).toEqual(["till up", "orders up on 1"]);
+    await endScenario(built).handler({ world: scenario });
+    expect(log).toEqual(["till up", "orders up on 1", "orders down", "till down"]);
+  });
+
+  it("are built again for the next scenario", async () => {
+    let built = 0;
+    const root = defineSuite({ fixtures: () => ({ till: () => ({ n: (built += 1) }) }) } as never);
+    const seen: unknown[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push(app.till); });
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    await feature.steps[0]?.handler({});
+    expect(seen).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  it("run a step's cleanup.add and a fixture's teardown in one order", async () => {
+    const log: string[] = [];
+    const root = defineSuite({ fixtures: () => ({ till: ({ cleanup }: any) => { cleanup.add("till", () => log.push("till")); return 1; } }) } as never);
+    root.Given("an order", ({ app, cleanup }: any) => {
+      cleanup.add("before", () => log.push("before"));
+      void app.till;
+      cleanup.add("after", () => log.push("after"));
+    });
+    const feature = build(root);
+    const world = {};
+    await feature.steps[0]?.handler(world);
+    await endScenario(feature).handler({ world });
+    // The fixture the step names is built before the step starts, so it is the first thing to undo last.
+    expect(log).toEqual(["after", "before", "till"]);
+  });
+
+  it("can read state, and the node's other world members, in a scenario-scoped factory", async () => {
+    const { slot } = await import("../index");
+    const root = defineSuite({
+      state: { note: slot<string>() },
+      fixtures: () => ({ shout: ({ state }: any) => String(state.note).toUpperCase() }),
+    } as never);
+    let read: unknown;
+    root.Given("a note", ({ state }: any) => { state.note = "hello"; });
+    root.When("it is shouted", ({ app }: any) => { read = app.shout; });
+    const feature = build(root);
+    const world = {};
+    await feature.steps[0]?.handler(world);
+    await feature.steps[1]?.handler(world);
+    expect(read).toBe("HELLO");
+  });
+
+  it("are waited for when their factory is asynchronous, if the step names them", async () => {
+    const root = defineSuite({ fixtures: () => ({ db: async () => { await Promise.resolve(); return "connected"; } }) } as never);
+    let read: unknown;
+    root.Given("a query", async ({ app }: any) => { read = app.db; });
+    await build(root).steps[0]?.handler({});
+    expect(read).toBe("connected");
+  });
+});
+
+describe("worker and run fixtures", () => {
+  const rootWith = (log: string[]) =>
+    defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        db: fixture(({ cleanup }: any) => { log.push("db up"); cleanup.add("db", () => log.push("db down")); return { name: "db" }; }, { scope: "worker" }),
+        license: fixture(({ cleanup }: any) => { log.push("license up"); cleanup.add("license", () => log.push("license down")); return "licence"; }, { scope: "run" }),
+      }),
+    } as never);
+
+  it("are shared by the scenarios of a worker, and end with it: worker first, then run", async () => {
+    const log: string[] = [];
+    const root = rootWith(log);
+    const seen: unknown[] = [];
+    root.Given("a query", ({ app }: any) => { seen.push(app.db, app.license); });
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    await feature.steps[0]?.handler({});
+    expect(seen[0]).toBe(seen[2]);
+    expect(log).toEqual(["db up", "license up"]);
+    await endEpoch(epochOf());
+    expect(log).toEqual(["db up", "license up", "db down", "license down"]);
+  });
+
+  it("are shared across features of one process, which build one environment each", async () => {
+    const log: string[] = [];
+    const root = rootWith(log);
+    root.Given("a query", ({ app }: any) => void app.db);
+    await build(root).steps[0]?.handler({});
+    await build(root).steps[0]?.handler({});
+    expect(log).toEqual(["db up"]);
+  });
+
+  it("start again after the scopes ended (a worker that runs another file)", async () => {
+    const log: string[] = [];
+    const root = rootWith(log);
+    root.Given("a query", ({ app }: any) => void app.db);
+    await build(root).steps[0]?.handler({});
+    await endEpoch(epochOf());
+    await build(root).steps[0]?.handler({});
+    expect(log).toEqual(["db up", "db down", "db up"]);
+  });
+
+  it("are a scope violation (AM2513) for a worker fixture that reads a scenario one, whoever reads it", async () => {
+    const root = defineSuite({
+      fixtures: ({ layers, fixture }: any) =>
+        layers({ till: () => 1 }, { report: fixture(({ app }: any) => app.till, { scope: "worker" }) }),
+    } as never);
+    root.Given("a report", ({ app }: any) => void app.report);
+    const error = await failure(() => build(root).steps[0]?.handler({}));
+    expect(error.code).toBe("AM2513");
+    expect(error.message).toContain('"report" is worker-scoped');
+  });
+});
+
+describe("feature fixtures", () => {
+  it("are shared by the scenarios of one feature and end after its AfterFeature hooks and cleanups", async () => {
+    const log: string[] = [];
+    const root = defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        menu: fixture(({ cleanup }: any) => { log.push("menu up"); cleanup.add("menu", () => log.push("menu down")); return "menu"; }, { scope: "feature" }),
+      }),
+    } as never);
+    root.Given("a menu", ({ app }: any) => void app.menu);
+    root.BeforeFeature(({ cleanup, app }: any) => { void app.menu; cleanup.add("hook", () => log.push("hook")); });
+    const feature = build(root);
+    const featureWorld = {};
+    await feature.hooks[0]?.handler({ world: featureWorld });
+    await feature.steps[0]?.handler({});
+    await feature.steps[0]?.handler({});
+    expect(log).toEqual(["menu up"]);
+    await endFeature(feature).handler({ world: featureWorld });
+    expect(log).toEqual(["menu up", "hook", "menu down"]);
+  });
+
+  it("are not shared between features", async () => {
+    let built = 0;
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ menu: fixture(() => (built += 1), { scope: "feature" }) }) } as never);
+    root.Given("a menu", ({ app }: any) => void app.menu);
+    await build(root).steps[0]?.handler({});
+    await build(root).steps[0]?.handler({});
+    expect(built).toBe(2);
+  });
+
+  it("are refused in a scenario-scoped world's reverse: a BeforeFeature hook cannot read a scenario fixture (AM2513)", async () => {
+    const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
+    root.BeforeFeature(({ app }: any) => void app.till);
+    const error = await failure(() => build(root).hooks[0]?.handler({ world: {} }));
+    expect(error.code).toBe("AM2513");
+  });
+});
+
+describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
+  it("run once per process, in order, with the worker's and the run's fixtures, and end with the process's scopes", async () => {
+    const log: string[] = [];
+    const root = defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        db: fixture(({ cleanup }: any) => { cleanup.add("db", () => log.push("db down")); return "db"; }, { scope: "worker" }),
+        license: fixture(() => "licence", { scope: "run" }),
+      }),
+    } as never);
+    root.BeforeRun(({ app }: any) => { log.push(`before run ${app.license}`); });
+    root.BeforeAll(({ app }: any) => { log.push(`before all ${app.db}`); });
+    root.AfterAll(({ app }: any) => { log.push(`after all ${app.db}`); });
+    root.AfterRun(({ app }: any) => { log.push(`after run ${app.license}`); });
+    const first = build(root);
+    const second = build(root);
+    expect(planHooks(first).map((hook) => `${hook.type}:${hook.options.order}`)).toContain(`beforeFeature:${Number.MIN_SAFE_INTEGER}`);
+    // Two features, one process: each feature's beforeFeature hooks fire, the set-up runs once.
+    for (const feature of [first, second]) {
+      await feature.hooks[0]?.handler({ world: {} });
+      await feature.hooks[1]?.handler({ world: {} });
+      await feature.hooks[2]?.handler({ world: {} });
+      await feature.hooks[3]?.handler({ world: {} });
+    }
+    expect(log).toEqual(["before run licence", "before all db"]);
+    await endEpoch(epochOf());
+    expect(log).toEqual(["before run licence", "before all db", "after all db", "db down", "after run licence"]);
+  });
+
+  it("fail every feature that needs a set-up that failed, with the same error", async () => {
+    const root = defineSuite({});
+    let calls = 0;
+    root.BeforeAll(() => { calls += 1; throw new Error("no database"); });
+    const first = build(root);
+    const second = build(root);
+    const one = await failure(() => first.hooks[0]?.handler({ world: {} }));
+    const two = await failure(() => second.hooks[0]?.handler({ world: {} }));
+    expect(one.message).toBe("no database");
+    expect(two).toBe(one);
+    expect(calls).toBe(1);
+  });
+
+  it("have no scenario state (AM2510), and a scenario fixture is out of reach (AM2513)", async () => {
+    const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
+    root.BeforeAll((world: any) => void world.state);
+    const state = await failure(() => build(root).hooks[0]?.handler({ world: {} }));
+    expect(state.code).toBe("AM2510");
+    expect(state.message).toContain("worker-scoped");
+    resetRegistry();
+    epochOf().before.clear();
+    const other = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
+    other.BeforeAll(({ app }: any) => void app.till);
+    const scope = await failure(() => build(other).hooks[0]?.handler({ world: {} }));
+    expect(scope.code).toBe("AM2513");
+  });
+
+  it("run their cleanups with the worker, and name the failures together with the fixtures' own", async () => {
+    const root = defineSuite({});
+    root.BeforeAll(({ cleanup }: any) => { cleanup.add("close the pool", () => { throw new Error("stuck"); }); });
+    const feature = build(root);
+    await feature.hooks[0]?.handler({ world: {} });
+    const error = await failure(() => endEpoch(epochOf()));
+    expect(error.message).toContain('cleanup "close the pool" failed: stuck');
+  });
+});
+
+describe("the end of the scopes", () => {
+  it("is what the host asks for after its last test, and doing it twice does nothing more", async () => {
+    const log: string[] = [];
+    epochOf().worker.addTeardown("w", () => log.push("worker ended"));
+    await endCurrentEpoch();
+    await endCurrentEpoch();
+    expect(log).toEqual(["worker ended"]);
+  });
+
+  it("is a no-op when nothing started", async () => {
+    await expect(endCurrentEpoch()).resolves.toBeUndefined();
+  });
+});

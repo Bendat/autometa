@@ -6,7 +6,6 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2501`: the declaration uses a slot or a function that a later slice of the suite tree implements.
  * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind).
  * - `AM2503`, `AM2504`: the project collector's (`@autometa/project`): a tree mixed with the builder, a node the config lacks.
- * - `AM2505`: a hook of a kind that runs once per run or per worker is registered, and nothing runs those yet.
  * - `AM2507`: a state slot is read in a scenario before anything set it.
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
  * - `AM2509`: a node redeclares an inherited state slot as another kind of slot, or with another phrase.
@@ -21,7 +20,7 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
  */
 export type SuiteTreeErrorCode =
-  | "AM2501" | "AM2502" | "AM2505" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
+  | "AM2501" | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518";
 
 export class SuiteTreeError extends AutomationError {
@@ -59,14 +58,6 @@ export function invalid(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2502", message);
 }
 
-/** A `BeforeRun`, `AfterRun`, `BeforeAll` or `AfterAll` hook is registered: they need the fixture scopes of slice 3. */
-export function hookScopeNotYet(hook: string, node: string): SuiteTreeError {
-  return new SuiteTreeError(
-    "AM2505",
-    `${hook} on "${node}" runs once per ${hook.endsWith("Run") ? "run" : "worker"}, which needs the scoped world that arrives in slice 3 of the suite tree. ` +
-      "Remove it for now, or use BeforeFeature/AfterFeature for set-up per feature file."
-  );
-}
 
 /** A state slot is read in a scenario before anything set it (D-24). `hint` names the steps that assign it, when they could be found. */
 export function stateUnset(slot: string, node: string, phrase: string | undefined, hint: string): SuiteTreeError {
@@ -166,10 +157,3 @@ export function fixtureNotReady(reader: string, name: string): SuiteTreeError {
   );
 }
 
-/** The fixtures a node declares are read and checked, and a step does not receive them yet (the runtime follows in the next change of slice 3). */
-export function fixturesNotRunYet(node: string): SuiteTreeError {
-  return new SuiteTreeError(
-    "AM2501",
-    `"${node}" declares fixtures, which are declared in the types and checked, but not yet given to steps and hooks: that arrives in the next change of slice 3 of the suite tree. Remove them for now.`
-  );
-}

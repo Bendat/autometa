@@ -4,13 +4,16 @@ import { isDeepStrictEqual } from "node:util";
 import {
   attach as attachToStep,
   createStepRuntime,
+  onHostEnd,
   markScenarioPending,
   tryGetAttachmentContext,
   tryGetStepScope,
 } from "@autometa/executor";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
-import { fixturesNotRunYet, hookScopeNotYet, invalid, stateUnavailable } from "./errors";
+import { invalid, stateUnavailable } from "./errors";
+import { endCurrentEpoch, epochOf } from "./fixture-runtime";
+import { ScopeStore, fixtureSurface, prepare, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import {
   getRegistry,
@@ -30,14 +33,30 @@ import type { ParameterType } from "./types";
  * handler receives: it is built here from the node's declaration, not by a world factory the author wrote.
  */
 
-/** The hooks that run once per run or per worker. They need the scoped world of the fixtures slice. */
-const UNSCOPED = new Set(["BeforeRun", "AfterRun", "BeforeAll", "AfterAll"]);
+/** The hooks that run once per run or per worker (process-level), and where each runs. */
+const PROCESS_HOOKS: Readonly<Record<string, { readonly level: "run" | "worker"; readonly when: "before" | "after" }>> = {
+  BeforeRun: { level: "run", when: "before" },
+  BeforeAll: { level: "worker", when: "before" },
+  AfterAll: { level: "worker", when: "after" },
+  AfterRun: { level: "run", when: "after" },
+};
+
+/** What a world is for: the scope of the code that holds it. A worker or run world has no scenario in it. */
+type Level = "scenario" | "feature" | "worker" | "run";
+
+/** What the worlds of one feature's environment share: where its feature-scoped fixtures live. */
+interface Host {
+  readonly featureStore: ScopeStore;
+  readonly featureRaw: object;
+}
 
 type Failure = { readonly message: string };
 
 /** What the steps and hooks over one runner world share: the cleanups of the scenario and the current step's signal. */
 interface Frame {
   readonly cleanups: { readonly label: string; readonly fn: () => unknown }[];
+  /** The scenario's fixtures. It shares `cleanups`, so a fixture's teardown and a step's `cleanup.add` run in one order. */
+  readonly store: ScopeStore;
   /** Where a call that arrives outside any running step or hook lands (a late callback, a helper run at load). */
   readonly idle: Invocation;
 }
@@ -52,8 +71,8 @@ interface Invocation {
   readonly world: object;
   /** The path of the node whose world this is. */
   readonly node: string;
-  /** `feature` for the hooks that run once per feature file: no scenario holds state there. */
-  readonly scope: "scenario" | "feature";
+  /** `feature` for the hooks that run once per feature file, `worker` and `run` for the process-level ones: no scenario holds state there. */
+  readonly scope: Level;
   readonly soft: Failure[];
   readonly attachments: Promise<unknown>[];
   /** Aborts when the step or hook ends. A read of `signal` after that, even a late one, sees this one. */
@@ -133,8 +152,10 @@ const worlds = new WeakMap<object, Map<string, object>>();
 const frameOf = (raw: object): Frame => {
   let frame = frames.get(raw);
   if (!frame) {
+    const cleanups: Frame["cleanups"] = [];
     frame = {
-      cleanups: [],
+      cleanups,
+      store: new ScopeStore("scenario", "this scenario", cleanups),
       idle: { raw, world: {}, node: "root", scope: "scenario", soft: [], attachments: [], controller: new AbortController(), ended: false },
     };
     frames.set(raw, frame);
@@ -187,7 +208,7 @@ const verdict = async (result: unknown): Promise<boolean> => {
 };
 
 /** The world a step or a hook receives, for one node's chain, over the runner's own world `raw`. */
-const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | "feature"): object => {
+const treeWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host): object => {
   const nodePath = chain[chain.length - 1]?.path ?? "root";
   let byNode = worlds.get(raw);
   if (!byNode) {
@@ -198,9 +219,36 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | 
   if (known) {
     return known;
   }
+  const world = buildWorld(raw, chain, level, host, {});
+  byNode.set(nodePath, world);
+  return world;
+};
+
+/** What a fixture's factory is given on top of a hook's world: the fixtures it may read, and a teardown of its own. */
+interface FactoryParts {
+  readonly surface?: FixtureSurface;
+  readonly cleanup?: { add(label: string, fn: () => unknown): void };
+  /** A factory's world belongs to no step: its `log` and `attach` go to the step that is running when it is built. */
+  readonly shared?: true;
+}
+
+/** What `prepare` needs to wait for the fixtures a handler names. */
+const fixtureInfo = new WeakMap<object, { readonly context: FixtureContext; readonly view: NodeMeta["fixtures"]; readonly reader: Reader }>();
+
+/** Waits for the asynchronous fixtures a handler's text names, so its synchronous reads find them ready. `undefined` when there is nothing to wait for. */
+const prepareFor = (world: object, handler: (...args: never[]) => unknown): Promise<void> | undefined => {
+  const info = fixtureInfo.get(world);
+  return info === undefined || (info.view.app.size === 0 && info.view.top.size === 0) ? undefined : prepare(info.context, handler, info.view, info.reader);
+};
+
+const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, parts: FactoryParts): object => {
+  const nodePath = chain[chain.length - 1]?.path ?? "root";
   const frame = frameOf(raw);
   const invocation = (): Invocation => {
     const running = invocations.getStore();
+    if (parts.shared === true) {
+      return running ?? frame.idle;
+    }
     return running !== undefined && running.raw === raw ? running : frame.idle;
   };
   const matchers = matchersOf(chain);
@@ -273,10 +321,12 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | 
   const define = (name: string, descriptor: PropertyDescriptor): void => {
     Object.defineProperty(world, name, { enumerable: true, configurable: false, ...descriptor });
   };
-  define("state", scope === "scenario" ? { value: stateObject(raw, chain) } : {
+  define("state", level === "scenario" ? { value: stateObject(raw, chain) } : {
     get: (): never => {
       throw stateUnavailable(
-        `state was read in a BeforeFeature or AfterFeature hook of "${nodePath}". State belongs to one scenario: use Before and After.`
+        level === "feature"
+          ? `state was read in a BeforeFeature or AfterFeature hook of "${nodePath}". State belongs to one scenario: use Before and After.`
+          : `state was read where no scenario runs, in a ${level}-scoped hook or fixture of "${nodePath}". State belongs to one scenario: read it from a step, or from a Before and After hook.`
       );
     },
   });
@@ -300,14 +350,21 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | 
   });
   define("signal", { get: () => invocation().controller.signal });
   define("cleanup", {
-    value: Object.freeze({
-      add: (label: string, fn: () => unknown) => {
-        if (typeof fn !== "function") {
-          throw invalid(`cleanup.add("${label}", fn) needs a function as its second argument.`);
-        }
-        frame.cleanups.push({ label, fn });
-      },
-    }),
+    value: Object.freeze(
+      parts.cleanup ?? {
+        add: (label: string, fn: () => unknown) => {
+          if (typeof fn !== "function") {
+            throw invalid(`cleanup.add("${label}", fn) needs a function as its second argument.`);
+          }
+          // A worker or run hook's cleanups end with that scope; a scenario's or feature's with its own frame.
+          if (level === "worker" || level === "run") {
+            epochOf()[level].addTeardown(label, fn);
+            return;
+          }
+          frame.cleanups.push({ label, fn });
+        },
+      }
+    ),
   });
   define("scenario", {
     get: () => {
@@ -320,7 +377,34 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], scope: "scenario" | 
   });
   define("table", { get: () => runtime.getDataTable() });
   define("docString", { get: () => runtime.getDocstring() });
-  byNode.set(nodePath, world);
+
+  // The fixtures: `app` for the node's own, and the package fixtures at the top of the world. None is built until it is read.
+  const context: FixtureContext = {
+    store: (scope) => {
+      if (scope === "scenario") {
+        if (level !== "scenario") {
+          throw invalid(`a ${level}-scoped world asked for a scenario fixture: a fixture reads only its own scope or a wider one.`);
+        }
+        return frame.store;
+      }
+      return scope === "feature" ? host.featureStore : epochOf()[scope];
+    },
+    world: (record, surface, cleanup) => {
+      const epoch = epochOf();
+      const home = record.scope === "scenario" ? raw : record.scope === "feature" ? host.featureRaw : record.scope === "worker" ? epoch.workerRaw : epoch.runRaw;
+      const at = chain.findIndex((node) => node.path === record.node);
+      return buildWorld(home, at === -1 ? chain : chain.slice(0, at + 1), record.scope, host, { surface, cleanup, shared: true });
+    },
+  };
+  const reader: Reader = { label: `a step or hook of "${nodePath}"`, scope: level };
+  const view = chain[chain.length - 1]?.fixtures ?? { app: new Map(), top: new Map() };
+  const surface = parts.surface ?? fixtureSurface(context, view, reader);
+  // Not enumerable: spreading or printing a world must not build every fixture it can reach.
+  Object.defineProperty(world, "app", { enumerable: false, configurable: false, value: surface.app });
+  for (const name of Object.getOwnPropertyNames(surface.top)) {
+    Object.defineProperty(world, name, { enumerable: false, configurable: false, get: () => (surface.top as Record<string, unknown>)[name] });
+  }
+  fixtureInfo.set(world, { context, view, reader });
   return world;
 };
 
@@ -395,30 +479,19 @@ const discard = (invocation: Invocation): void => {
   invocation.soft.splice(0);
 };
 
+/** Ends the fixtures of a scenario (or of a feature world) and runs what it registered, last first: every one runs, failures are reported together. */
 const runCleanups = async (raw: object): Promise<void> => {
   const frame = frames.get(raw);
   if (!frame) {
     return;
   }
-  const errors: unknown[] = [];
-  for (let entry = frame.cleanups.pop(); entry; entry = frame.cleanups.pop()) {
-    try {
-      await entry.fn();
-    } catch (error) {
-      errors.push(new Error(`cleanup "${entry.label}" failed: ${error instanceof Error ? error.message : String(error)}`));
-    }
-  }
-  if (errors.length > 0) {
-    throw errors.length === 1
-      ? errors[0]
-      : new Error(`${errors.length} cleanups failed:\n${errors.map((error) => `  - ${(error as Error).message}`).join("\n")}`);
-  }
+  await frame.store.end();
 };
 
 const withStep = async <T>(
   raw: object,
   world: object,
-  where: { readonly node: string; readonly scope: "scenario" | "feature" },
+  where: { readonly node: string; readonly scope: Level },
   run: () => Promise<T> | T
 ): Promise<T> => {
   const invocation: Invocation = { raw, world, node: where.node, scope: where.scope, soft: [], attachments: [], controller: new AbortController(), ended: false };
@@ -470,15 +543,16 @@ const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
-  for (const node of chain) {
-    if (node.own.fixtures.length > 0) {
-      throw fixturesNotRunYet(node.path);
-    }
-  }
-  for (const hook of request.hooks) {
-    if (UNSCOPED.has(hook.hook)) {
-      throw hookScopeNotYet(hook.hook, hook.node);
-    }
+  // The feature's own fixtures live from its first scenario to its AfterFeature hooks.
+  const host: Host = { featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {} };
+  // The run and worker scopes belong to the process: a feature that can use them asks the host to end them after its last test.
+  const usesProcessScopes =
+    chain.some((node) => node.own.fixtures.length > 0) ||
+    request.hooks.some((hook) => PROCESS_HOOKS[hook.hook] !== undefined) ||
+    request.steps.some((step) => chainTo(step.owner).some((node) => node.own.fixtures.length > 0)) ||
+    request.hooks.some((hook) => chainTo(hook.owner).some((node) => node.own.fixtures.length > 0));
+  if (usesProcessScopes) {
+    onHostEnd(endCurrentEpoch);
   }
 
   const definitionOf = (type: ParameterType, name: string) => ({
@@ -556,7 +630,26 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   environment.afterScenario(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
   // The feature's world lives from BeforeFeature to AfterFeature: what it collected runs after the feature's last
   // scenario and the author's AfterFeature hooks, the same way.
-  environment.afterFeature(async ({ world }) => runCleanups(world as object), { order: Number.MIN_SAFE_INTEGER });
+  environment.afterFeature(
+    async ({ world }) => {
+      // What the feature's hooks registered first, then the feature-scoped fixtures they could have read.
+      const failures: unknown[] = [];
+      for (const end of [() => runCleanups(world as object), () => host.featureStore.end()]) {
+        try {
+          await end();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length === 1) {
+        throw failures[0];
+      }
+      if (failures.length > 1) {
+        throw new Error(`${failures.length} cleanups failed:\n${failures.map((error) => `  - ${(error as Error).message}`).join("\n")}`);
+      }
+    },
+    { order: Number.MIN_SAFE_INTEGER }
+  );
 
   const steps = request.steps.map((registration: StepRegistration, position) => {
     const own = chain.find((node) => node.path === registration.node);
@@ -564,8 +657,11 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     const handler = (...received: unknown[]): unknown => {
       const raw = received[received.length - 1] as object;
       const parameters = received.slice(0, -1);
-      const world = treeWorld(raw, nodeChain, "scenario");
-      return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, () => registration.handler.apply(world, [...parameters, world]));
+      const world = treeWorld(raw, nodeChain, "scenario", host);
+      return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, () => {
+        const ready = prepareFor(world, registration.handler);
+        return ready ? ready.then(() => registration.handler.apply(world, [...parameters, world])) : registration.handler.apply(world, [...parameters, world]);
+      });
     };
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
@@ -578,6 +674,10 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const hooks = request.hooks.map((registration: HookRegistration) => {
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
+    const processHook = PROCESS_HOOKS[registration.hook];
+    if (processHook !== undefined) {
+      return registerProcessHook(surface, host, registration, nodeChain, processHook);
+    }
     const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (
       h: (context: { world: unknown }) => unknown,
@@ -586,10 +686,11 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     return register(
       ({ world }) => {
         const raw = world as object;
-        const tree = treeWorld(raw, nodeChain, scope);
-        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, () =>
-          registration.handler.apply(tree, [tree])
-        );
+        const tree = treeWorld(raw, nodeChain, scope, host);
+        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, () => {
+          const ready = prepareFor(tree, registration.handler);
+          return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
+        });
       },
       {
         ...optionsOf(registration.options),
@@ -613,6 +714,47 @@ const chainTo = (node: NodeMeta): NodeMeta[] => {
     nodes.unshift(current);
   }
   return nodes;
+};
+
+/** `BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun`: the runner has no such hook, so a feature hook stands for each. */
+const registerProcessHook = (
+  surface: Record<string, (...args: never[]) => unknown>,
+  host: Host,
+  registration: HookRegistration,
+  nodeChain: readonly NodeMeta[],
+  { level, when }: { readonly level: "run" | "worker"; readonly when: "before" | "after" }
+): object => {
+  const node = nodeChain[nodeChain.length - 1]?.path ?? "root";
+  const run = async (): Promise<void> => {
+    const epoch = epochOf();
+    const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;
+    const tree = treeWorld(raw, nodeChain, level, host);
+    await withStep(raw, tree, { node, scope: level }, () => {
+      const ready = prepareFor(tree, registration.handler);
+      return ready ? ready.then(() => registration.handler.apply(tree, [tree])) : registration.handler.apply(tree, [tree]);
+    });
+  };
+  const options = { ...optionsOf(registration.options), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
+  if (when === "before") {
+    // Once per process: a later feature waits for the same outcome, so a failed set-up fails every feature that needs it.
+    return (surface["beforeFeature"] as unknown as (h: () => unknown, o: object) => object)(() => {
+      const epoch = epochOf();
+      let started = epoch.before.get(registration);
+      if (started === undefined) {
+        started = run();
+        started.catch(() => undefined);
+        epoch.before.set(registration, started);
+      }
+      return started;
+    }, options);
+  }
+  // The hook ends with the process's scope, after the last feature: the feature only reports that it is owed.
+  return (surface["afterFeature"] as unknown as (h: () => unknown, o: object) => object)(() => {
+    const epoch = epochOf();
+    if (!epoch.after.has(registration)) {
+      epoch.after.set(registration, { level, run });
+    }
+  }, options);
 };
 
 const coordinate = (environment: object, options: Record<string, unknown>): unknown =>
