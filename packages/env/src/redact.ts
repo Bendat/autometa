@@ -19,7 +19,14 @@ const redactor = (): Redactor => {
 /** The mask for a key: `‹CAFE_TOKEN›`. It names the key, never the value. */
 export const maskOf = (key: string): string => `‹${key}›`;
 
-/** The texts a secret shows up as in output: as written and trimmed, JSON-escaped (inside a JSON string), URL-encoded and base64. */
+/** The form of a value in a query string that `URLSearchParams` writes: a space as `+`, and `!'()~` and `*` escaped or not as it does. */
+const formEncoded = (value: string): string => new URLSearchParams({ v: value }).toString().slice(2);
+
+/** `encodeURIComponent` that also escapes the characters it leaves alone (`!'()*~`), as a strict encoder writes them. */
+const strictlyEncoded = (value: string): string =>
+  encodeURIComponent(value).replace(/[!'()*~]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/** The texts a secret shows up as in output: as written and trimmed, JSON-escaped (inside a JSON string), URL-encoded (as a component, as a form and strictly) and base64. */
 const variantsOf = (value: string): string[] => {
   const variants = new Set<string>();
   for (const base of new Set([value, value.trim()])) {
@@ -29,6 +36,8 @@ const variantsOf = (value: string): string[] => {
     variants.add(base);
     variants.add(JSON.stringify(base).slice(1, -1));
     variants.add(encodeURIComponent(base));
+    variants.add(formEncoded(base));
+    variants.add(strictlyEncoded(base));
     variants.add(Buffer.from(base, "utf8").toString("base64"));
   }
   return [...variants];

@@ -99,6 +99,15 @@ describe("registerSecrets", () => {
     expect(redact("short")).toBe("short");
   });
 
+  it("masks the form a query string holds: a space as +, and the characters encodeURIComponent leaves alone", () => {
+    const secret = "pa!ss~word(1)'x y*z";
+    registerSecrets({ QUERY_KEY: secret });
+    // What URLSearchParams writes, what encodeURIComponent writes, and a strict encoder's.
+    expect(redact(`?token=${new URLSearchParams({ token: secret }).toString().slice(6)}`)).toBe("?token=‹QUERY_KEY›");
+    expect(redact(`?token=${encodeURIComponent(secret)}`)).toBe("?token=‹QUERY_KEY›");
+    expect(redact("?token=pa%21ss%7Eword%281%29%27x%20y%2Az")).toBe("?token=‹QUERY_KEY›");
+  });
+
   it("masks a value that holds JSON-escaped characters", () => {
     registerSecrets({ KEY: 'pa"ss\nword-1' });
     expect(redact(JSON.stringify({ v: 'pa"ss\nword-1' }))).toBe(`{"v":"‹KEY›"}`);
