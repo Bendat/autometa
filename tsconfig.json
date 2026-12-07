@@ -17,28 +17,28 @@
       "path": "packages/test-builder/tsconfig.types.json"
     },
     {
-      "path": "packages/status-codes/tsconfig.types.json"
-    },
-    {
-      "path": "packages/scopes/tsconfig.types.json"
-    },
-    {
       "path": "packages/suite-tree/tsconfig.types.json"
+    },
+    {
+      "path": "packages/status-codes/tsconfig.types.json"
     },
     {
       "path": "packages/runner/tsconfig.types.json"
     },
     {
-      "path": "packages/project/tsconfig.types.json"
+      "path": "packages/scopes/tsconfig.types.json"
     },
     {
-      "path": "packages/playwright-loader/tsconfig.types.json"
+      "path": "packages/project/tsconfig.types.json"
     },
     {
       "path": "packages/playwright-executor/tsconfig.types.json"
     },
     {
       "path": "packages/phrases/tsconfig.types.json"
+    },
+    {
+      "path": "packages/playwright-loader/tsconfig.types.json"
     },
     {
       "path": "packages/overloaded/tsconfig.types.json"
@@ -59,9 +59,6 @@
       "path": "packages/injection/tsconfig.types.json"
     },
     {
-      "path": "packages/http/tsconfig.types.json"
-    },
-    {
       "path": "packages/gherkin/tsconfig.types.json"
     },
     {
@@ -71,6 +68,9 @@
       "path": "packages/file-proxies/tsconfig.types.json"
     },
     {
+      "path": "packages/http/tsconfig.types.json"
+    },
+    {
       "path": "packages/executor/tsconfig.types.json"
     },
     {
@@ -78,6 +78,9 @@
     },
     {
       "path": "packages/errors/tsconfig.types.json"
+    },
+    {
+      "path": "packages/env/tsconfig.types.json"
     },
     {
       "path": "packages/dto-builder/tsconfig.types.json"
