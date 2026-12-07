@@ -12,14 +12,25 @@ const SCENARIOS_KEY = Symbol.for("@autometa/http/ledger/scenarios");
  * records are freed with the scenario and the ledger never grows over a long run. Kept on
  * `globalThis` so two copies of this package (an ESM and a CJS load) read the same ledger.
  */
-function scenarioStore(): WeakMap<object, HttpExchangeRecord[]> {
-  const store = globalThis as unknown as Record<symbol, WeakMap<object, HttpExchangeRecord[]> | undefined>;
+function scenarioStore(): WeakMap<object, LedgerSlot[]> {
+  const store = globalThis as unknown as Record<symbol, WeakMap<object, LedgerSlot[]> | undefined>;
   return (store[SCENARIOS_KEY] ??= new WeakMap());
 }
 
 /**
- * Every HTTP exchange the ledger recorded in the scenario running now, oldest first: those of
- * earlier steps and hooks as well as the current one. Empty outside a run, and for a client
+ * A call's place in its scenario's list. It is taken when the call starts and filled when the call settles, so the list
+ * is in the order the calls were made even when a later call finishes first. A slot that is never filled (the scenario
+ * ended while the call was in flight) is not listed.
+ */
+interface LedgerSlot {
+  record?: HttpExchangeRecord;
+}
+
+/**
+ * Every HTTP exchange the ledger recorded in the scenario running now, in the order the calls were made (a call that
+ * is still in flight is not listed yet, and its place is kept): those of earlier steps and hooks as well as the
+ * current one. The attachments in the report are made as each call finishes, so two calls started together can be
+ * attached in the other order. Empty outside a run, and for a client
  * without the {@link ledgerPlugin}.
  *
  * It returns the same records that went into the Messages stream, so what a step reads here is
@@ -28,7 +39,16 @@ function scenarioStore(): WeakMap<object, HttpExchangeRecord[]> {
  */
 export function scenarioExchanges(): readonly HttpExchangeRecord[] {
   const pickle = currentLedgerContext()?.pickle;
-  return pickle ? [...(scenarioStore().get(pickle) ?? [])] : [];
+  if (!pickle) {
+    return [];
+  }
+  const filled: HttpExchangeRecord[] = [];
+  for (const slot of scenarioStore().get(pickle) ?? []) {
+    if (slot.record) {
+      filled.push(slot.record);
+    }
+  }
+  return filled;
 }
 
 /**
@@ -42,7 +62,7 @@ export function scenarioExchanges(): readonly HttpExchangeRecord[] {
  * - **No value** from a header, parameter or body is read into the record: only names.
  */
 export function ledgerPlugin(): HTTPPlugin {
-  const started = new WeakMap<object, number>();
+  const started = new WeakMap<object, { at: number; slot: LedgerSlot; pickle: object }>();
   // The shape of the latest attempt's body, taken when it arrived and kept until the call settles.
   const shapes = new WeakMap<object, FieldShape>();
 
@@ -60,10 +80,16 @@ export function ledgerPlugin(): HTTPPlugin {
         return;
       }
       // Outside a run there is nothing to record into: do nothing, as if the plugin were absent.
-      if (!currentLedgerContext()) {
+      const pickle = currentLedgerContext()?.pickle;
+      if (!pickle) {
         return;
       }
-      started.set(exchange.key, performance.now());
+      const slot: LedgerSlot = {};
+      const store = scenarioStore();
+      const slots = store.get(pickle) ?? [];
+      slots.push(slot);
+      store.set(pickle, slots);
+      started.set(exchange.key, { at: performance.now(), slot, pickle });
     },
 
     // Before any `onReceive` hook or validator can read, change or strip the body.
@@ -81,17 +107,19 @@ export function ledgerPlugin(): HTTPPlugin {
     // did) and the number of attempts. `onResponse` and `onError` also fire for attempts that are
     // then retried, or before a later plugin throws, so they cannot say when the call is over.
     async onSettled({ request, options, exchange, response, error }: HTTPSettledContext) {
-      const startedAt = started.get(exchange.key);
-      if (startedAt === undefined) {
+      const begun = started.get(exchange.key);
+      if (begun === undefined) {
         return;
       }
+      const startedAt = begun.at;
       started.delete(exchange.key);
       const shape = response ? shapes.get(exchange.key) : undefined;
       shapes.delete(exchange.key);
       // The step may have ended while the call was in flight (a promise nobody awaited). Its
       // context is closed then, and a record would belong to a step that is already reported.
       const context = currentLedgerContext();
-      if (!context?.pickle) {
+      // A call that outlived its scenario and settles in the next one belongs to neither report.
+      if (!context?.pickle || context.pickle !== begun.pickle) {
         return;
       }
       const method = (request.method ?? "GET").toUpperCase();
@@ -122,10 +150,7 @@ export function ledgerPlugin(): HTTPPlugin {
           ? { fields: shape.fields, ...(shape.truncated > 0 ? { fieldsTruncated: shape.truncated } : {}) }
           : {}),
       };
-      const store = scenarioStore();
-      const records = store.get(context.pickle) ?? [];
-      records.push(record);
-      store.set(context.pickle, records);
+      begun.slot.record = record;
       const { body, mediaType } = httpExchangeAttachment(record);
       await attachToCurrent(body, mediaType);
     },
@@ -166,17 +191,17 @@ function matchOperation(
  * and are not listed.
  */
 function headerNames(headers: Record<string, string>, override: unknown): string[] {
-  const names = new Set(Object.keys(headers));
+  const names = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
   if (override !== null && typeof override === "object") {
     for (const [name, value] of Object.entries(override as Record<string, unknown>)) {
       if (value === undefined || value === null) {
-        names.delete(name);
+        names.delete(name.toLowerCase());
       } else {
-        names.add(name);
+        names.add(name.toLowerCase());
       }
     }
   }
-  return namesOf([...names].map((name) => name.toLowerCase()));
+  return namesOf([...names]);
 }
 
 /** Sorted and without repeats, so a record does not depend on the order things were added. */

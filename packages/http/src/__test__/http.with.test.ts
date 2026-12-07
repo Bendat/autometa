@@ -135,4 +135,84 @@ describe("http.with(...)", () => {
     await expect(base.withTransport(slow).with({ retry: null }).get()).rejects.toBeDefined();
     await expect(base.withTransport(slow).with({ timeout: null, retry: null }).get()).resolves.toMatchObject({ status: 200 });
   });
+
+  it("treats header names as case-insensitive: a differently cased name replaces the inherited one, and withoutHeader removes it", async () => {
+    const { sent, transport } = recorder();
+    const base = HTTP.create({ transport, baseUrl: "https://one.example", headers: { "api-key": "root-key", "X-Team": "cafe" } });
+    await base.with({ headers: { "Api-Key": "group-key" } }).get();
+    await base.withoutHeader("API-KEY").get();
+    await base.header("x-TEAM", "bar").get();
+    await base.headers({ "API-KEY": "other" }).get();
+    // One header per name, the last casing written, and nothing of the inherited value left behind.
+    expect(sent[0]?.headers).toEqual({ "Api-Key": "group-key", "X-Team": "cafe" });
+    expect(sent[1]?.headers).toEqual({ "X-Team": "cafe" });
+    expect(sent[2]?.headers).toEqual({ "api-key": "root-key", "x-TEAM": "bar" });
+    expect(sent[3]?.headers).toEqual({ "API-KEY": "other", "X-Team": "cafe" });
+  });
+
+  it("a lazy header and a static one of the same name in another casing replace each other", async () => {
+    const { sent, transport } = recorder();
+    const base = HTTP.create({ transport, baseUrl: "https://one.example", headers: { "x-token": "static" } });
+    await base.header("X-Token", () => "lazy").get();
+    await base.header("X-Token", () => "lazy").header("x-token", "static again").get();
+    await base.header("X-Token", () => "lazy").withoutHeader("X-TOKEN").get();
+    expect(sent.map((entry) => entry.headers)).toEqual([{ "X-Token": "lazy" }, { "x-token": "static again" }, {}]);
+  });
+
+  it("use() on a derived client does not reach the client it was derived from, or its siblings", async () => {
+    const { transport } = recorder();
+    const seen: string[] = [];
+    const parent = HTTP.create({ transport, baseUrl: "https://one.example" });
+    const child = parent.with({ baseUrl: "https://two.example" });
+    const sibling = parent.with({ baseUrl: "https://three.example" });
+    child.use({ onRequest: ({ request }) => void seen.push(request.fullUrl) });
+    await parent.get();
+    await sibling.get();
+    expect(seen).toEqual([]);
+    await child.get();
+    await child.route("again").get();
+    expect(seen).toEqual(["https://two.example/", "https://two.example/again"]);
+  });
+
+  it("an abort during the backoff between attempts rejects at once, without another attempt", async () => {
+    const failing: HTTPTransport = {
+      send: () => Promise.reject(new Error("connection reset")),
+    };
+    const controller = new AbortController();
+    const attempts: number[] = [];
+    const plugin: HTTPPlugin = { onRequest: ({ exchange }) => void attempts.push(exchange?.attempt ?? 0) };
+    const http = HTTP.create({
+      transport: failing,
+      baseUrl: "https://one.example",
+      signal: controller.signal,
+      retry: { attempts: 3, delay: 5_000, backoff: "fixed" },
+      plugins: [plugin],
+    });
+    const started = performance.now();
+    const pending = http.get().then(() => "answered", (error: Error) => error.name);
+    // The first attempt fails at once and the call is now waiting out five seconds.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    controller.abort();
+    expect(await pending).toBe("HTTPTransportError");
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(attempts).toEqual([1]);
+  });
+
+  it("does not retry a call whose lifetime was aborted while the attempt was in flight", async () => {
+    const controller = new AbortController();
+    let sends = 0;
+    const hung: HTTPTransport = {
+      send: (_request, options) =>
+        new Promise((_resolve, reject) => {
+          sends += 1;
+          (options as { signal?: AbortSignal }).signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    };
+    const http = HTTP.create({ transport: hung, baseUrl: "https://one.example", signal: controller.signal, retry: { attempts: 3, delay: 1 } });
+    const pending = http.get().then(() => "answered", (error: Error) => error.name);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort();
+    expect(await pending).toBe("HTTPTransportError");
+    expect(sends).toBe(1);
+  });
 });

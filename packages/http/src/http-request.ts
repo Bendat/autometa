@@ -124,8 +124,13 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
       }
       try {
         const result = await factory();
+        const lower = name.toLowerCase();
+        for (const key of Object.keys(request.headers)) {
+          if (key.toLowerCase() === lower) {
+            delete request.headers[key];
+          }
+        }
         if (result === undefined || result === null) {
-          delete request.headers[name];
           continue;
         }
         request.headers[name] = String(result);
@@ -259,16 +264,16 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
       | HeaderPrimitive[]
       | (() => HeaderPrimitive | Promise<HeaderPrimitive>)
   ) {
+    // Header names are case-insensitive: setting `Api-Key` replaces an inherited `api-key`, and `null` removes it
+    // whatever its casing. The name as last written is the one that is kept.
+    this.forgetHeader(name);
+
     if (typeof value === "function") {
       this.dynamicHeaders.set(name, value);
-      delete this.requestInstance.headers[name];
       return this;
     }
 
-    this.dynamicHeaders.delete(name);
-
     if (value === undefined || value === null) {
-      delete this.requestInstance.headers[name];
       return this;
     }
 
@@ -282,6 +287,21 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
 
     this.requestInstance.headers[name] = String(value);
     return this;
+  }
+
+  /** Drops every header, static or lazy, whose name is `name` in any casing. */
+  private forgetHeader(name: string) {
+    const lower = name.toLowerCase();
+    for (const key of Object.keys(this.requestInstance.headers)) {
+      if (key.toLowerCase() === lower) {
+        delete this.requestInstance.headers[key];
+      }
+    }
+    for (const key of [...this.dynamicHeaders.keys()]) {
+      if (key.toLowerCase() === lower) {
+        this.dynamicHeaders.delete(key);
+      }
+    }
   }
 
   /**

@@ -46,6 +46,20 @@ interface CallState {
   settled: boolean;
 }
 
+/**
+ * Where a package that knows about secrets (the suite tree's `httpClient`) installs how an error holds its request and
+ * response: on `globalThis` under a registered symbol, so it applies to every copy of this package. Without one, an
+ * error holds the request and the response as they were.
+ */
+const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
+
+interface ErrorView {
+  request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
+  response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
+}
+
+const errorView = () => (globalThis as unknown as Record<symbol, ErrorView | undefined>)[ERROR_VIEW];
+
 export class HTTPError extends AutomationError {
   readonly request: HTTPRequest<unknown>;
   readonly response: HTTPResponse<unknown> | undefined;
@@ -60,8 +74,9 @@ export class HTTPError extends AutomationError {
     super(message, {
       cause: cause instanceof Error ? cause : undefined,
     });
-    this.request = request;
-    this.response = response;
+    const view = errorView();
+    this.request = view ? view.request(request) : request;
+    this.response = response && view ? view.response(response) : response;
     this.originalError = cause;
     this.name = this.constructor.name;
     Object.setPrototypeOf(this, new.target.prototype);
@@ -290,10 +305,12 @@ export class HTTP {
   }
 
   /**
-   * Registers a plugin that runs for every request executed by this instance and its clones.
+   * Registers a plugin that runs for every request executed by this instance and the clones derived from it after this
+   * call. A client this one was derived from, and the clients derived from that one earlier, do not get it: the list is
+   * replaced, not added to, so a derived client's `use` cannot reach its parent.
    */
   use(plugin: HTTPPlugin) {
-    this.sharedPlugins.push(plugin);
+    this.sharedPlugins = [...this.sharedPlugins, plugin];
     return this;
   }
 
@@ -932,6 +949,9 @@ export class HTTP {
         signals.push(existingSignal);
       }
       signals.push(...this.lifetimes);
+      // What the caller (or the client's lifetime) can cancel: unlike the timeout, an abort of these is final, so it is
+      // neither retried nor waited out during a backoff.
+      const callerSignals = [...signals];
       if (timeoutController) {
         signals.push(timeoutController.signal);
       }
@@ -1016,6 +1036,7 @@ export class HTTP {
         const policy = retryPolicy;
         const canRetry =
           policy !== undefined &&
+          !callerSignals.some((signal) => signal.aborted) &&
           retryAttempt <= maxRetries &&
           (await this.shouldRetryRequest(
             normalized,
@@ -1035,7 +1056,12 @@ export class HTTP {
         }
 
         retriesUsed += 1;
-        await this.delayRetry(retryAttempt, policy);
+        const cancelled = await this.delayRetry(retryAttempt, policy, callerSignals);
+        if (cancelled) {
+          const stopped = new HTTPTransportError(request, cancelled.reason ?? createAbortError());
+          await this.runErrorPlugins({ request, options: attemptOptions, error: stopped, exchange });
+          throw stopped;
+        }
         continue;
       } finally {
         if (timeoutHandle !== undefined) {
@@ -1191,7 +1217,12 @@ export class HTTP {
     return false;
   }
 
-  private async delayRetry(attempt: number, policy: HTTPRetryOptions) {
+  /** Waits out the backoff. Returns the signal that was aborted meanwhile, ending the wait at once, or undefined. */
+  private async delayRetry(
+    attempt: number,
+    policy: HTTPRetryOptions,
+    signals: readonly AbortSignal[] = []
+  ): Promise<AbortSignal | undefined> {
     const { delay } = policy;
 
     let duration: number | undefined;
@@ -1211,11 +1242,38 @@ export class HTTP {
       }
     }
 
+    const already = signals.find((signal) => signal.aborted);
+    if (already) {
+      return already;
+    }
     if (!duration || duration <= 0) {
-      return;
+      return undefined;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, duration));
+    return new Promise<AbortSignal | undefined>((resolve) => {
+      const listeners: Array<() => void> = [];
+      const wait: { timer?: ReturnType<typeof setTimeout> } = {};
+      let done = false;
+      const finish = (aborted: AbortSignal | undefined) => {
+        if (done) {
+          return;
+        }
+        done = true;
+        if (wait.timer !== undefined) {
+          clearTimeout(wait.timer);
+        }
+        for (const remove of listeners) {
+          remove();
+        }
+        resolve(aborted);
+      };
+      for (const signal of signals) {
+        const onAbort = () => finish(signal);
+        signal.addEventListener("abort", onAbort, { once: true });
+        listeners.push(() => signal.removeEventListener("abort", onAbort));
+      }
+      wait.timer = setTimeout(() => finish(undefined), duration);
+    });
   }
 
   private derive(
