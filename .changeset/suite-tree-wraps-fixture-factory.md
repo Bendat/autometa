@@ -2,4 +2,4 @@
 "@autometa/suite-tree": patch
 ---
 
-A package that wraps the factory a user wrote can list the user's function under `Symbol.for("@autometa/suite-tree/wraps")`, so the fixtures it reads are found when a step's dependencies are worked out instead of hidden behind the wrapper's own text.
+Fixture dependencies are found from the words in a factory's text; an internal seam now lets `@autometa/http/runner`, which wraps the factory a user wrote, name that function too, so the fixtures it reads are ready before a step starts instead of failing with AM2517. Nothing changes for a project's own fixtures.

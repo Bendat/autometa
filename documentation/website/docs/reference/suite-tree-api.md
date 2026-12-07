@@ -386,7 +386,7 @@ A `BeforeAll` or `BeforeRun` whose timeout comes while its fixtures are still be
 
 ### Asynchronous factories
 
-A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready. A package that wraps the factory a user wrote (as `httpClient` wraps its options function) lists the user's function under the `Symbol.for("@autometa/suite-tree/wraps")` property of the wrapper, so the names in it are found; without it the wrapper's own text hides them. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
+A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
 
 ### Errors
 

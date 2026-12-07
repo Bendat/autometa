@@ -806,15 +806,14 @@ The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-t
 
 ## HTTP
 
-`httpClient` from `@autometa/http/runner` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. It is a separate entry point so that `@autometa/http` itself still works in a plain script; `@autometa/suite-tree` and `@autometa/env` (which `@autometa/core` brings) are its optional peer dependencies.
+`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. In a project that uses `@autometa/core`, import it from there (`import { httpClient } from "@autometa/core"`): core depends on the HTTP package, the suite tree and the environment package, so nothing else needs installing. It is also the `@autometa/http/runner` entry point, a separate one so that `@autometa/http` itself still works in a plain script; a project that uses `@autometa/http` without core installs `@autometa/suite-tree` and `@autometa/env` next to it (they are its optional peer dependencies, needed only by this entry point). Both imports give the same function, and the same `HTTP` and `HTTPError` classes as `import { HTTP } from "@autometa/http"`, so `instanceof` and `HTTP.registerSharedPlugin` agree.
 
 ### A client from the environment
 
 The options are those of `HTTP.create` (`baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins`). Give them as an object, or as a function of the world to read `env` and the fixtures of an earlier layer:
 
 ```ts title="src/suite.ts"
-import { defineEnv, defineSuite, e } from "@autometa/core";
-import { httpClient } from "@autometa/http/runner";
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/core";
 
 const cafeEnv = defineEnv({
   CAFE_URL: e.url(),
@@ -849,9 +848,16 @@ The fixture is per scenario unless you give another scope, the same rule as any 
 
 A call made through `http`, or through a client derived from it with `.with(...)`, `.route(...)`, `.header(...)` and the rest, gets three things without being asked:
 
-- **The ledger.** One record per call is attached to the running step, in the order the calls were made, and `scenarioExchanges()` reads the scenario's records back. Another scenario's calls are never in it. See [the exchange ledger](../reference/http-client.md#the-exchange-ledger).
-- **Redaction.** A value declared `.secret()` in the env is masked wherever the fixture writes text (see [Secrets](#secrets-in-a-report) below).
-- **Cancellation.** The fixture's scope signal is added to every call. When the scenario ends, a call still in flight is aborted, and a call made afterwards (from a timer nobody awaited) fails at once instead of running unobserved.
+- **The ledger.** One record per call is attached to the running step as the call finishes, and `scenarioExchanges()` reads the scenario's records back in the order the calls were **made** (two calls started together are listed as they were started, even if the second finishes first). Another scenario's calls are never in it. See [the exchange ledger](../reference/http-client.md#the-exchange-ledger).
+- **Redaction.** A value declared `.secret()` in the env is masked wherever the fixture writes text, and in the request and response an error holds, so a failed call does not print the key (see [Secrets](#secrets-in-a-report) below).
+- **Cancellation.** When the scenario ends, a call still in flight is aborted, and a call made afterwards (from a timer nobody awaited) fails at once instead of running unobserved. The abort comes **after** the scenario's cleanups, so a cleanup can still use the client, to delete what a step created, for example:
+
+  ```ts
+  Given("an order is placed", async ({ http, cleanup }) => {
+    const order = (await http.route("orders").post<{ id: string }>()).data;
+    cleanup.add("delete the order", () => http.route("orders", order.id).delete());
+  });
+  ```
 
 ### A group with another base URL
 
@@ -923,13 +929,13 @@ GET http://127.0.0.1:41873/menu/latte
 {"drink":"latte","price":3.8,"path":"/menu/latte","key":"‹CAFE_API_KEY›"}
 ```
 
-A value is masked in a header, in the URL (written, URL-encoded or in base64) and in a request or response body, as the stub above echoes the key back on purpose. The mask names the env key, so a reader can tell two secrets apart. A secret that was never read from an env the run loaded cannot be masked, because the redactor learns a secret when its env is first read: declare it in `defineEnv` with `.secret()` rather than as a literal in a step.
+A value is masked in a header, in the URL (written, URL-encoded as a component or as a form, or in base64) and in a request or response body, as the stub above echoes the key back on purpose. A Basic credential built from a secret (`Authorization: Basic base64(user:secret)`) is decoded and shown as `Basic user:‹KEY›`. A body is masked before it is cut to the limit, so no part of a secret is left at the cut, and a body of bytes is shown as text (UTF-8) so the secret in it can be found. A header the call removed (`headers: { name: null }`) is not listed. The mask names the env key, so a reader can tell two secrets apart. A secret that was never read from an env the run loaded cannot be masked, because the redactor learns a secret when its env is first read: declare it in `defineEnv` with `.secret()` rather than as a literal in a step.
 
 `capture` is off by default, and a body is cut at 4000 characters unless `bodyLimit` says otherwise. Outside a run, in a plain script, it does nothing.
 
 ### Read the ledger
 
-A step reads the records of its scenario, oldest first, including those of earlier steps:
+A step reads the records of its scenario, in the order its calls were made, including those of earlier steps:
 
 ```ts
 import { scenarioExchanges } from "@autometa/http";
