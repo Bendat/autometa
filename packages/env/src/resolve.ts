@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseDotenv } from "./dotenv";
+import { DotenvSyntaxError, parseDotenv } from "./dotenv";
 import { EnvError, ParseFailure } from "./errors";
 import type { SchemaValue } from "./schema";
 import { readVar } from "./vars";
@@ -27,17 +27,43 @@ export interface EnvSourceOptions {
   readonly ci?: boolean;
   /** Reads a file's text, or `undefined` when there is none. Defaults to the file system. */
   readonly readFile?: (path: string) => string | undefined;
+  /** Look the process environment up without regard to case, as Windows does. Defaults to running on win32. */
+  readonly caseInsensitive?: boolean;
 }
 
 /** What every layer gave, by key, with where each value came from. Built once, then each node picks its keys. */
 export interface EnvPool {
   readonly values: ReadonlyMap<string, { readonly value: string; readonly source: EnvSource }>;
+  /** The value of a key: its entry in `values`, or, where the process environment ignores case, the process variable that differs only by case. */
+  get(key: string): { readonly value: string; readonly source: EnvSource } | undefined;
   /** The files that were read, in order. */
   readonly files: readonly string[];
   /** One-line notices for the person running (a `.local` file skipped in CI, a profile name that cannot name a file). */
   readonly notices: readonly string[];
   readonly environment: string;
 }
+
+/**
+ * The text of a `.env` file: UTF-8 (a byte order mark is dropped), or UTF-16 with a byte order mark, which is what
+ * `echo KEY=value > .env` writes in Windows PowerShell 5. UTF-16 without a mark cannot be told from a binary file, so
+ * it is refused with a message instead of being read as nothing.
+ */
+export const decodeEnvFile = (buffer: Buffer, name: string): string => {
+  if (buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.toString("utf16le", 2);
+  }
+  if (buffer[0] === 0xfe && buffer[1] === 0xff) {
+    let text = "";
+    for (let at = 2; at + 1 < buffer.length; at += 2) {
+      text += String.fromCharCode(buffer.readUInt16BE(at));
+    }
+    return text;
+  }
+  if (buffer.includes(0)) {
+    throw new EnvError("AM2524", `${name} cannot be read: it holds NUL bytes, so it is not UTF-8 text. Save it as UTF-8.`);
+  }
+  return buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf ? buffer.toString("utf8", 3) : buffer.toString("utf8");
+};
 
 const isSafeName = (name: string): boolean =>
   name !== "" && [...name].every((char) => (char >= "A" && char <= "Z") || (char >= "a" && char <= "z") || (char >= "0" && char <= "9") || char === "_" || char === "-" || char === ".") && !name.includes("..");
@@ -48,7 +74,10 @@ const isSafeName = (name: string): boolean =>
  */
 export const loadEnvPool = (options: EnvSourceOptions): EnvPool => {
   const processEnv = options.processEnv ?? process.env;
-  const read = options.readFile ?? ((path: string) => (existsSync(path) ? readFileSync(path, "utf8") : undefined));
+  const insensitive = options.caseInsensitive ?? process.platform === "win32";
+  const read =
+    options.readFile ??
+    ((path: string) => (existsSync(path) ? decodeEnvFile(readFileSync(path), path.slice(options.root.length + 1)) : undefined));
   const ci = options.ci ?? ["true", "1"].includes((processEnv["CI"] ?? "").trim().toLowerCase());
   const values = new Map<string, { value: string; source: EnvSource }>();
   const notices: string[] = [];
@@ -57,6 +86,10 @@ export const loadEnvPool = (options: EnvSourceOptions): EnvPool => {
   if (options.environment !== "default" && !usable) {
     notices.push(`The profile name "${options.environment}" cannot be part of a file name, so its .env files were not read.`);
   }
+  const fromProcess = (name: string): string | undefined => {
+    const value = processEnv[name];
+    return value !== undefined && value.trim() !== "" ? value : undefined;
+  };
   const lookup = (name: string): string | undefined => values.get(name)?.value ?? processEnv[name];
   for (const template of options.files ?? DEFAULT_ENV_FILES) {
     const named = template.includes("{environment}");
@@ -73,15 +106,28 @@ export const loadEnvPool = (options: EnvSourceOptions): EnvPool => {
       continue;
     }
     files.push(name);
-    for (const entry of parseDotenv(text, lookup)) {
+    let entries;
+    try {
+      entries = parseDotenv(text, lookup, fromProcess);
+    } catch (error) {
+      if (error instanceof DotenvSyntaxError) {
+        throw new EnvError("AM2524", `${name}:${error.line}: ${error.message}.`);
+      }
+      throw error;
+    }
+    for (const entry of entries) {
       if (entry.value.trim() !== "") {
         values.set(entry.key, { value: entry.value, source: `file:${name}:${entry.line}` });
       }
     }
   }
+  const folded = new Map<string, { value: string; source: EnvSource }>();
   for (const [key, value] of Object.entries(processEnv)) {
     if (value !== undefined && value.trim() !== "") {
       values.set(key, { value, source: "process" });
+      if (insensitive) {
+        folded.set(key.toUpperCase(), { value, source: "process" });
+      }
     }
   }
   for (const [key, value] of Object.entries(options.overrides ?? {})) {
@@ -89,7 +135,14 @@ export const loadEnvPool = (options: EnvSourceOptions): EnvPool => {
       values.set(key, { value, source: "cli" });
     }
   }
-  return { values, files, notices, environment: options.environment };
+  const get = (key: string): { readonly value: string; readonly source: EnvSource } | undefined => {
+    const exact = values.get(key);
+    if (exact !== undefined && (exact.source === "process" || exact.source === "cli")) {
+      return exact;
+    }
+    return folded.get(key.toUpperCase()) ?? exact;
+  };
+  return { values, get, files, notices, environment: options.environment };
 };
 
 /** One node's env: the parsed values (only the keys that have one), where each came from, and what is wrong. */
@@ -100,11 +153,15 @@ export interface ResolvedNodeEnv {
   readonly missing: readonly string[];
   /** Values that do not parse, or fail a `narrow` check: the key and what was wrong, never a secret's value. */
   readonly invalid: readonly { readonly key: string; readonly message: string }[];
-  /** The text of each secret key that has a value, for the redactor. */
-  readonly secrets: Readonly<Record<string, string>>;
+  /** Every key of the node that is secret, with or without a value. */
+  readonly secretKeys: readonly string[];
+  /** The texts of each secret key that has a value (as written, and as parsed), for the redactor. */
+  readonly secrets: Readonly<Record<string, readonly string[]>>;
 }
 
-const parseValue = (key: string, raw: string, source: EnvSource, state: NonNullable<ReturnType<typeof readVar>>): { ok: true; value: unknown } | { ok: false; message: string } => {
+type Parsed = { ok: true; value: unknown } | { ok: false; message: string };
+
+const parseValue = (key: string, raw: string, source: EnvSource, state: NonNullable<ReturnType<typeof readVar>>): Parsed => {
   try {
     const value = state.parse(raw);
     const failed = state.guards.findIndex((guard) => !guard(value));
@@ -113,16 +170,76 @@ const parseValue = (key: string, raw: string, source: EnvSource, state: NonNulla
     if (!(error instanceof ParseFailure)) {
       throw error;
     }
+    // A validator's issue text can quote what it was given: a secret gets the message that does not.
+    const said = state.secret && error.safeMessage !== undefined ? error.safeMessage : error.message;
     const got = state.secret ? `a value of ${raw.length} characters` : JSON.stringify(raw);
-    return { ok: false, message: `${key}: ${error.message}, got ${got} (from ${source})` };
+    return { ok: false, message: `${key}: ${said}, got ${got} (from ${source})` };
   }
 };
 
+/** Whether a value is a plain object or an array, which a default or a parsed value can hold and a step could change. */
+const isPlain = (value: unknown): value is object => {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return Array.isArray(value) || prototype === Object.prototype || prototype === null;
+};
+
+/** Freezes arrays and plain objects all the way down, so a step cannot change what another scenario will read. */
+const freezeDeep = (value: unknown, seen = new Set<object>()): unknown => {
+  if (isPlain(value) && !seen.has(value)) {
+    seen.add(value);
+    for (const inner of Object.values(value)) {
+      freezeDeep(inner, seen);
+    }
+    Object.freeze(value);
+  }
+  return value;
+};
+
+/** A default that is not text is the one stored in the schema: each resolution works on a copy. */
+const copyOf = (value: unknown): unknown => {
+  if (!isPlain(value)) {
+    return value;
+  }
+  try {
+    return structuredClone(value);
+  } catch {
+    return value;
+  }
+};
+
+/** The texts a secret can appear as: what was written, what parsed to, and a non-text value as JSON. */
+const textsOf = (raw: string | undefined, value: unknown): string[] => {
+  const texts = new Set<string>();
+  if (raw !== undefined) {
+    texts.add(raw);
+  }
+  if (typeof value === "string") {
+    texts.add(value);
+  } else if (value !== undefined && value !== null) {
+    try {
+      const json = JSON.stringify(value);
+      if (json !== undefined) {
+        texts.add(json);
+      }
+    } catch {
+      // A value that is not JSON has no other text than the one it was written as.
+    }
+    if (typeof value !== "object") {
+      texts.add(String(value));
+    }
+  }
+  return [...texts];
+};
+
 /** Parses and checks the keys of one node's schema against the pool. Never throws for a bad value: it reports it. */
-export const resolveNodeEnv = (schema: SchemaValue, pool: EnvPool): ResolvedNodeEnv => {
+export const resolveNodeEnv = (schema: SchemaValue, pool: Pick<EnvPool, "get">): ResolvedNodeEnv => {
   const values: Record<string, unknown> = {};
   const sources: Record<string, string> = {};
-  const secrets: Record<string, string> = {};
+  const secrets: Record<string, readonly string[]> = {};
+  const secretKeys: string[] = [];
   const missing: string[] = [];
   const invalid: { key: string; message: string }[] = [];
   for (const [key, variable] of Object.entries(schema.shape)) {
@@ -130,12 +247,27 @@ export const resolveNodeEnv = (schema: SchemaValue, pool: EnvPool): ResolvedNode
     if (state === undefined) {
       continue;
     }
-    const found = pool.values.get(key);
+    if (state.secret) {
+      secretKeys.push(key);
+    }
+    const found = pool.get(key);
     let raw = found?.value;
     let source = found?.source ?? "default";
+    if (state.secret && raw !== undefined) {
+      // Whether or not it parses, the text is a secret from here on.
+      secrets[key] = [raw];
+    }
     if (raw === undefined && state.hasDefault && typeof state.defaultValue !== "string") {
-      values[key] = state.defaultValue;
+      const value = copyOf(state.defaultValue);
+      if (state.guards.some((guard) => !guard(value))) {
+        invalid.push({ key, message: `${key}: the default does not satisfy the narrowing check of this node` });
+        continue;
+      }
+      values[key] = freezeDeep(value);
       sources[key] = "default";
+      if (state.secret) {
+        secrets[key] = textsOf(undefined, value);
+      }
       continue;
     }
     if (raw === undefined && state.hasDefault) {
@@ -150,26 +282,27 @@ export const resolveNodeEnv = (schema: SchemaValue, pool: EnvPool): ResolvedNode
     }
     const parsed = parseValue(key, raw, source, state);
     if (parsed.ok) {
-      values[key] = parsed.value;
+      values[key] = freezeDeep(parsed.value);
       sources[key] = source;
       if (state.secret) {
-        secrets[key] = raw;
+        secrets[key] = textsOf(raw, parsed.value);
       }
     } else {
       invalid.push({ key, message: parsed.message });
     }
   }
-  return { values, sources, missing, invalid, secrets };
+  return { values, sources, missing, invalid, secretKeys, secrets };
 };
 
 /** The aggregated report of a node whose env is wrong: every missing key and every bad value, in one message (AM2524). */
-export const envProblem = (node: string, resolved: ResolvedNodeEnv, pool: Pick<EnvPool, "environment" | "files">): EnvError => {
+export const envProblem = (node: string, resolved: ResolvedNodeEnv, pool: Pick<EnvPool, "environment" | "files"> & { readonly notices?: readonly string[] }): EnvError => {
   const tried = [...pool.files, "the process environment"].join(", ");
   const lines = [
     ...(resolved.missing.length > 0
       ? [`  missing: ${resolved.missing.join(", ")} (no value in ${tried}, and no default)`]
       : []),
     ...resolved.invalid.map((problem) => `  invalid: ${problem.message}`),
+    ...(pool.notices ?? []).map((notice) => `  note: ${notice}`),
   ];
   return new EnvError("AM2524", `The env of "${node}" could not be resolved for the profile "${pool.environment}":\n${lines.join("\n")}`);
 };

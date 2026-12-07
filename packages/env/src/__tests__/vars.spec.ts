@@ -57,10 +57,13 @@ describe("the builders of e", () => {
     expect(() => e.json({} as never)).toThrow(/AM2521/);
   });
 
-  it("default: a string is parsed like a value from a file, anything else is used as it is", () => {
-    const { values, invalid } = resolve({ T: e.duration().default("30s"), N: e.int().default(7), BAD: e.int().default("x") }, {});
+  it("default: a string is parsed like a value from a file, anything else is used as it is, and a bad one is refused where it is written", () => {
+    const { values } = resolve({ T: e.duration().default("30s"), N: e.int().default(7) }, {});
     expect(values).toEqual({ T: 30_000, N: 7 });
-    expect(invalid[0]?.message).toContain("(from default)");
+    expect(() => defineEnv({ BAD: e.int().default("x") })).toThrow(/AM2521 {2}env key BAD: the default "x" does not parse: expected a whole number/);
+    expect(() => defineEnv({ SEATS: e.int().default(9).narrow((n): n is 9 => n < 5) })).toThrow(/does not satisfy the narrowing check/);
+    // A secret's default is never quoted.
+    expect(() => defineEnv({ K: e.int().secret().default("hunter22") })).toThrow(/env key K: the default does not parse/);
   });
 
   it("optional keys with no value are absent, and narrow adds a check", () => {

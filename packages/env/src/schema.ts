@@ -1,8 +1,30 @@
-import { invalidEnv } from "./errors";
+import { EnvError, invalidEnv, ParseFailure } from "./errors";
 import type { EnvShape, EnvSchema } from "./types";
-import { readVar, refinementOf } from "./vars";
+import { readVar, refinementOf, type VarState } from "./vars";
 
 const SCHEMA = Symbol.for("@autometa/env/schema");
+
+/** A default that is text must parse as its variable, and every default must satisfy the narrowing guards: found where it is written, not in a scenario. */
+const checkDefault = (key: string, state: VarState): void => {
+  if (!state.hasDefault) {
+    return;
+  }
+  const shown = state.secret ? "the default" : `the default ${JSON.stringify(state.defaultValue)}`;
+  let value = state.defaultValue;
+  if (typeof value === "string") {
+    try {
+      value = state.parse(value);
+    } catch (error) {
+      if (error instanceof ParseFailure) {
+        throw invalidEnv(`env key ${key}: ${shown} does not parse: ${state.secret ? (error.safeMessage ?? error.message) : error.message}.`);
+      }
+      throw error;
+    }
+  }
+  if (state.guards.some((guard) => !guard(value))) {
+    throw invalidEnv(`env key ${key}: ${shown} does not satisfy the narrowing check.`);
+  }
+};
 
 /** What a schema value keeps beside its shape. */
 interface SchemaState {
@@ -46,6 +68,7 @@ const create = (shape: Record<string, object>, state: SchemaState): SchemaValue 
         if (!inherited && state.origin !== undefined) {
           throw invalidEnv(`env key ${key} uses the refinement of the inherited key "${state.origin}". A refinement belongs to its own key: write ${key}: e.string() ... for a new key.`);
         }
+        checkDefault(key, state);
         added[key] = value as object;
       }
       return create({ ...shape, ...added }, { parent: schema, own: Object.keys(added) });
@@ -79,6 +102,7 @@ export function defineEnv(shape: unknown): unknown {
     if (state.origin !== undefined) {
       throw invalidEnv(`defineEnv: ${key} refines an inherited key, and a root schema inherits nothing. Use e.* to declare it.`);
     }
+    checkDefault(key, state);
   }
   return create({ ...(shape as Record<string, object>) }, { parent: undefined, own: Object.keys(shape) });
 }
@@ -107,8 +131,13 @@ export const deriveEnv = (declared: unknown, parent: SchemaValue, where: string)
     return { schema: parent, own: [] };
   }
   if (typeof declared === "function") {
-    const schema = parent.extend(declared as never);
-    return { schema, own: readSchema(schema)?.own ?? [] };
+    try {
+      const schema = parent.extend(declared as never);
+      return { schema, own: readSchema(schema)?.own ?? [] };
+    } catch (error) {
+      // Name the node: the function runs where the node is declared, and the stack alone does not say which.
+      throw error instanceof EnvError ? new EnvError(error.code, `on "${where}": ${error.detail}`) : error;
+    }
   }
   const state = readSchema(declared);
   if (state === undefined) {

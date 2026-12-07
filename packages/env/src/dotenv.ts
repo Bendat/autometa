@@ -30,18 +30,36 @@ const expand = (value: string, lookup: (name: string) => string | undefined): st
   return out;
 };
 
+/** A line of a `.env` file that cannot be read: today, a quoted value that is never closed. */
+export class DotenvSyntaxError extends Error {
+  readonly line: number;
+
+  constructor(message: string, line: number) {
+    super(message);
+    this.name = "DotenvSyntaxError";
+    this.line = line;
+  }
+}
+
 const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
 
 /**
  * The entries of a dotenv file: `KEY=value`, `export KEY=value`, comments with `#`, single-quoted values taken as
  * they are, double-quoted values with `\n` and friends (and a value may continue over several lines), and `${NAME}`
- * expanded from earlier entries of the file, then from `lookup`.
+ * expanded from `override` first (the process environment: it wins over every file, so it wins here too), then from
+ * earlier entries of the file, then from `lookup` (earlier files).
+ *
+ * A quoted value that is never closed throws a {@link DotenvSyntaxError} with the line it starts on.
  */
-export const parseDotenv = (text: string, lookup: (name: string) => string | undefined = () => undefined): DotenvEntry[] => {
-  const lines = text.split("\n");
+export const parseDotenv = (
+  text: string,
+  lookup: (name: string) => string | undefined = () => undefined,
+  override: (name: string) => string | undefined = () => undefined
+): DotenvEntry[] => {
+  const lines = (text.startsWith("\uFEFF") ? text.slice(1) : text).split("\n");
   const entries: DotenvEntry[] = [];
   const seen = new Map<string, string>();
-  const find = (name: string): string | undefined => seen.get(name) ?? lookup(name);
+  const find = (name: string): string | undefined => override(name) ?? seen.get(name) ?? lookup(name);
   for (let index = 0; index < lines.length; index++) {
     let line = (lines[index] as string).replace(/\r$/u, "").trimStart();
     if (line === "" || line.startsWith("#")) {
@@ -72,7 +90,10 @@ export const parseDotenv = (text: string, lookup: (name: string) => string | und
         body += `\n${(lines[index] as string).replace(/\r$/u, "")}`;
         close = quote === "'" ? body.indexOf("'") : closingQuote(body);
       }
-      const inside = close === -1 ? body : body.slice(0, close);
+      if (close === -1) {
+        throw new DotenvSyntaxError(`the ${quote === "'" ? "single" : "double"}-quoted value of ${key} is never closed (put the closing ${quote} on the line, or remove the quote)`, startLine);
+      }
+      const inside = body.slice(0, close);
       value = quote === "'" ? inside : expand(unescape(inside), find);
     } else {
       // An unquoted value ends at a `#` that follows a space.

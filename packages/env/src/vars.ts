@@ -113,9 +113,17 @@ const through = (schema: StandardSchemaLike, value: unknown): unknown => {
     outcome.catch(() => undefined);
     return fail("a value a synchronous schema can check: this schema validates asynchronously");
   }
-  const result = outcome as { value?: unknown; issues?: ReadonlyArray<{ message: string }> };
+  const result = outcome as { value?: unknown; issues?: ReadonlyArray<{ message: string; path?: ReadonlyArray<PropertyKey | { key: PropertyKey }> }> };
   if (result.issues !== undefined) {
-    throw new ParseFailure(result.issues.map((issue) => issue.message).join("; "));
+    // The issue text is the validator's own and often quotes the input (valibot, zod), so a secret key gets a message
+    // that only says where the schema objected.
+    const places = result.issues
+      .map((issue) => (issue.path ?? []).map((part) => String(typeof part === "object" ? part.key : part)).join("."))
+      .filter((place) => place !== "");
+    throw new ParseFailure(
+      result.issues.map((issue) => issue.message).join("; "),
+      `expected a value the schema accepts${places.length > 0 ? ` (it objected at ${[...new Set(places)].join(", ")})` : ""}`
+    );
   }
   return result.value;
 };
