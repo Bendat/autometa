@@ -1,6 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import { AM2504, AM2519, AM2522, type ProjectDiagnostic } from "../pure/diagnostics";
+import { AM2504, AM2519, AM2523, type ProjectDiagnostic } from "../pure/diagnostics";
 import {
   deriveHookIds,
   deriveStepIds,
@@ -147,7 +147,7 @@ export const collectTreeDefinitions = (
       const requires = meta.own.requires;
       if (typeof requires === "string" && options.requirements !== undefined && !options.requirements.includes(requires)) {
         diagnostics.push({
-          code: AM2522,
+          code: AM2523,
           severity: "error",
           message:
             `requires on "${id}" names the requirement set "${requires}", which the config does not define under env.requirements. ` +

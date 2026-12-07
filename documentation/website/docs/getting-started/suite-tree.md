@@ -707,7 +707,7 @@ CAFE_SEATS=4 pnpm exec autometa run --standalone   # CAFE_SEATS is 4, whatever t
 
 A profile is the one the config already has under `environments`; `-e staging` (or `AUTOMETA_ENVIRONMENT=staging`) picks it for the runner too, so a host started by `autometa run` reads the same files. A file may use `export KEY=value`, quotes, `#` comments, a quoted value over several lines, and `${OTHER}` or `${OTHER:-fallback}` to refer to another key.
 
-The files are read once per process, the first time a node's `env` is needed. A key that is missing or does not parse stops the scenario with [AM2523](../reference/error-codes.md#am2523), one message for every key of the node at once, with where each value came from.
+The files are read once per process, the first time a node's `env` is needed. A key that is missing or does not parse stops the scenario with [AM2524](../reference/error-codes.md#am2524), one message for every key of the node at once, with where each value came from.
 
 ### Refine a key in a group
 
@@ -726,7 +726,7 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
-Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2520](../reference/error-codes.md#am2520): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
+Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2521](../reference/error-codes.md#am2521): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
 
 ### Skip a scenario that cannot run: `requires`
 
@@ -743,7 +743,7 @@ export const gold = loyalty.module("gold", {
 Scenario pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
 ```
 
-`requires` is checked before the node's `env` is validated, so a key that is both required and listed skips the scenario rather than failing it. A key that is not part of the node's env is [AM2521](../reference/error-codes.md#am2521).
+`requires` is checked before the node's `env` is validated, so a key that is both required and listed skips the scenario rather than failing it. A key that is not part of the node's env is [AM2522](../reference/error-codes.md#am2522).
 
 A requirement can also be named in the config, to share it between nodes and to say it once per profile:
 
@@ -768,7 +768,7 @@ export default defineConfig({
 export const payments = root.group("payments", { requires: "payments" });   // a name from the config
 ```
 
-A name the config does not define is [AM2522](../reference/error-codes.md#am2522), reported when the project is loaded. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2524](../reference/error-codes.md#am2524). The default is `"skip"`.
+A name the config does not define is [AM2523](../reference/error-codes.md#am2523), reported when the project is loaded. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/error-codes.md#am2525). The default is `"skip"`.
 
 ### Secrets
 

@@ -143,11 +143,11 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2517`](#am2517) | error | `@autometa/suite-tree` | emitted |
 | [`AM2518`](#am2518) | error | `@autometa/suite-tree` | emitted |
 | [`AM2519`](#am2519) | warning | `@autometa/project` | emitted |
-| [`AM2520`](#am2520) | error | `@autometa/env` | emitted |
-| [`AM2521`](#am2521) | error | `@autometa/suite-tree` | emitted |
-| [`AM2522`](#am2522) | error | `@autometa/suite-tree`, `@autometa/project` | emitted |
-| [`AM2523`](#am2523) | error | `@autometa/env` | emitted |
-| [`AM2524`](#am2524) | error | `@autometa/suite-tree` | emitted |
+| [`AM2521`](#am2521) | error | `@autometa/env` | emitted |
+| [`AM2522`](#am2522) | error | `@autometa/suite-tree` | emitted |
+| [`AM2523`](#am2523) | error | `@autometa/suite-tree`, `@autometa/project` | emitted |
+| [`AM2524`](#am2524) | error | `@autometa/env` | emitted |
+| [`AM2525`](#am2525) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1994,7 +1994,7 @@ The fixture "contractRepair" of "shop/returns" seems to read "http", but its own
 
 **Fix.** Move the fixture to a later layer, as [AM2518](#am2518) shows. A false alarm (a variable that is not the fixture) can be avoided by renaming the variable.
 
-### `AM2520` {#am2520}
+### `AM2521` {#am2521}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (a node's `env` is evaluated at the top of a file).
 
@@ -2005,7 +2005,7 @@ The fixture "contractRepair" of "shop/returns" seems to read "http", but its own
 **Message.**
 
 ```text
-AM2520  env key CAFE_URL is inherited: refine it with parent.CAFE_URL.required(), .default(), .narrow() or .secret(). A new variable cannot replace it.
+AM2521  env key CAFE_URL is inherited: refine it with parent.CAFE_URL.required(), .default(), .narrow() or .secret(). A new variable cannot replace it.
 ```
 
 **Triggered by.**
@@ -2015,7 +2015,7 @@ import { e } from "@autometa/core";
 import { root } from "../../suite";
 
 export const loyalty = root.group("loyalty", {
-  env: () => ({ CAFE_URL: e.string() }),   // AM2520: CAFE_URL is the root's
+  env: () => ({ CAFE_URL: e.string() }),   // AM2521: CAFE_URL is the root's
 });
 ```
 
@@ -2027,7 +2027,7 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
-### `AM2521` {#am2521}
+### `AM2522` {#am2522}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
@@ -2038,20 +2038,20 @@ export const loyalty = root.group("loyalty", {
 **Message.**
 
 ```text
-AM2521  requires on "loyalty": "CAFE_LOYALTY_KEY" is not a key of this node's env. Its keys are CAFE_NAME, CAFE_URL. To use a requirement set from the config, write its name as a string.
+AM2522  requires on "loyalty": "CAFE_LOYALTY_KEY" is not a key of this node's env. Its keys are CAFE_NAME, CAFE_URL. To use a requirement set from the config, write its name as a string.
 ```
 
 **Triggered by.**
 
 ```ts title="src/groups/loyalty/node.ts"
 export const loyalty = root.group("loyalty", {
-  requires: ["CAFE_LOYALTY_KEY"],   // AM2521 when neither the root nor this node declares the key
+  requires: ["CAFE_LOYALTY_KEY"],   // AM2522 when neither the root nor this node declares the key
 });
 ```
 
 **Fix.** Declare the key in the node's `env` (or an ancestor's), or write the name of a set from the config's `env.requirements` as a string.
 
-### `AM2522` {#am2522}
+### `AM2523` {#am2523}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `2` when the project is loaded (a finding about the project); `1` when it is first thrown at run time by a node that a load did not check.
 
@@ -2062,7 +2062,7 @@ export const loyalty = root.group("loyalty", {
 **Message.**
 
 ```text
-AM2522 error: requires on "payments" names the requirement set "paymnets", which the config does not define under env.requirements. Define it there, or write a list of keys: requires: ["paymnets"].
+AM2523 error: requires on "payments" names the requirement set "paymnets", which the config does not define under env.requirements. Define it there, or write a list of keys: requires: ["paymnets"].
 ```
 
 The run-time error has the same text with the sets the config does define added after the first sentence (`The config defines "payments".`).
@@ -2079,7 +2079,7 @@ export const payments = root.group("payments", { requires: "paymnets" });   // a
 env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
 ```
 
-### `AM2523` {#am2523}
+### `AM2524` {#am2524}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step, a hook or a fixture.
 
@@ -2090,7 +2090,7 @@ env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
 **Message.**
 
 ```text
-AM2523  The env of "loyalty" could not be resolved for the profile "default":
+AM2524  The env of "loyalty" could not be resolved for the profile "default":
   missing: CAFE_LOYALTY_KEY (no value in .env, the process environment, and no default)
   invalid: CAFE_SEATS: expected a whole number, got "many" (from file:.env:2)
 ```
@@ -2109,7 +2109,7 @@ CAFE_SEATS=many
 
 **Fix.** Set the key in `.env`, `.env.<profile>`, `.env.local` or the process environment, correct the value, or give the key a default. To skip the scenarios of a node when a key is not set, rather than fail them, add `requires: ["CAFE_LOYALTY_KEY"]` to it.
 
-### `AM2524` {#am2524}
+### `AM2525` {#am2525}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails the scenario.
 
@@ -2120,7 +2120,7 @@ CAFE_SEATS=many
 **Message.**
 
 ```text
-AM2524  "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "ci" does not set. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.
+AM2525  "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "ci" does not set. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.
 ```
 
 **Triggered by.**

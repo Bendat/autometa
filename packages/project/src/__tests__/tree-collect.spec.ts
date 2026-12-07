@@ -255,7 +255,7 @@ kiosk.Given("a kiosk is idle", () => {});
     expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual(["the shop is open"]);
   });
 
-  it("reports a requires that names a requirement set the config lacks (AM2522), and accepts a list of keys and a defined set", async () => {
+  it("reports a requires that names a requirement set the config lacks (AM2523), and accepts a list of keys and a defined set", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG.replace('    modules: {', '    env: { requirements: { open: "SHOP_OPEN" } },\n    modules: {').replace('modules: ["cart"]', 'modules: ["cart", "returns"]'),
       "suite.ts": SUITE,
@@ -270,7 +270,7 @@ export const returns = shop.module("returns", { requires: "closed" });
     const loaded = await load(dir);
     const model = resolveLoadedProject(loaded);
     expect(model.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.node])).toEqual([
-      ["AM2522", "error", "shop/returns"],
+      ["AM2523", "error", "shop/returns"],
     ]);
     expect(model.diagnostics[0]?.message).toContain('"closed"');
     expect(model.diagnostics[0]?.message).toContain("env.requirements");

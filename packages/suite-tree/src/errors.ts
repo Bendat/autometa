@@ -18,15 +18,15 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
  * - `AM2518`: a fixture reads a name that its own layer overrides (D-85).
- * - `AM2520`, `AM2523`: `@autometa/env`'s: an env declaration is not valid, or a node's env could not be resolved.
- * - `AM2521`: a node's `requires` is not valid: not a name or a list of keys of its env.
- * - `AM2522`: a `requires` names a requirement set the config does not define.
- * - `AM2524`: a `requires` is not met and the profile says `onMissing: "fail"`.
+ * - `AM2521`, `AM2524`: `@autometa/env`'s: an env declaration is not valid, or a node's env could not be resolved.
+ * - `AM2522`: a node's `requires` is not valid: not a name or a list of keys of its env.
+ * - `AM2523`: a `requires` names a requirement set the config does not define.
+ * - `AM2525`: a `requires` is not met and the profile says `onMissing: "fail"`.
  */
 export type SuiteTreeErrorCode =
   | "AM2501" | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518"
-  | "AM2521" | "AM2522" | "AM2524";
+  | "AM2522" | "AM2523" | "AM2525";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -183,14 +183,14 @@ export function fixtureNotReady(reader: string, name: string): SuiteTreeError {
 
 /** A node's `requires` is neither a requirement name nor a list of keys of the node's env. */
 export function requiresInvalid(node: string, problem: string): SuiteTreeError {
-  return new SuiteTreeError("AM2521", `requires on "${node}": ${problem}`);
+  return new SuiteTreeError("AM2522", `requires on "${node}": ${problem}`);
 }
 
 /** A node's `requires` names a requirement set that the config does not define. */
 export function requirementSetUnknown(node: string, name: string, known: readonly string[]): SuiteTreeError {
   const defined = known.length === 0 ? "The config defines none" : `The config defines ${known.map((set) => `"${set}"`).join(", ")}`;
   return new SuiteTreeError(
-    "AM2522",
+    "AM2523",
     `requires on "${node}" names the requirement set "${name}", which the config does not define under env.requirements. ${defined}. ` +
       `Define it there, or write a list of keys: requires: ["${name}"].`
   );
@@ -198,5 +198,5 @@ export function requirementSetUnknown(node: string, name: string, known: readonl
 
 /** A `requires` is not met in a profile that fails instead of skipping. */
 export function requirementUnmet(node: string, reason: string): SuiteTreeError {
-  return new SuiteTreeError("AM2524", `"${node}" ${reason}. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.`);
+  return new SuiteTreeError("AM2525", `"${node}" ${reason}. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.`);
 }

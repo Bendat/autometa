@@ -54,7 +54,7 @@ describe("the builders of e", () => {
     const { values, invalid } = resolve({ OK: e.json(positive), BAD: e.json(positive), COERCED: e.from({ "~standard": { version: 1 as const, validate: (v: unknown) => ({ value: Number(v) * 2 }) } }) }, { OK: "3", BAD: "-1", COERCED: "21" });
     expect(values).toEqual({ OK: 3, COERCED: 42 });
     expect(invalid.map((problem) => problem.message)).toEqual(["BAD: must be positive, got \"-1\" (from process)"]);
-    expect(() => e.json({} as never)).toThrow(/AM2520/);
+    expect(() => e.json({} as never)).toThrow(/AM2521/);
   });
 
   it("default: a string is parsed like a value from a file, anything else is used as it is", () => {
@@ -87,11 +87,11 @@ describe("inheritance at run time", () => {
   });
 
   it("refuses to redefine an inherited key, to reuse a handle under another key, and a value that is no variable", () => {
-    expect(() => root.extend(() => ({ API: e.int() }) as never)).toThrow(/AM2520.*API is inherited: refine it with parent.API.required\(\)/);
+    expect(() => root.extend(() => ({ API: e.int() }) as never)).toThrow(/AM2521.*API is inherited: refine it with parent.API.required\(\)/);
     expect(() => root.extend((parent) => ({ OTHER: parent.KEY.required() }) as never)).toThrow(/uses the refinement of the inherited key "KEY"/);
     expect(() => root.extend((parent) => ({ KEY: parent.API.required() }) as never)).toThrow(/refines "API", not "KEY"/);
     expect(() => root.extend(() => ({ X: "text" }) as never)).toThrow(/X is not a variable/);
-    expect(() => defineEnv({ X: 3 } as never)).toThrow(/AM2520/);
+    expect(() => defineEnv({ X: 3 } as never)).toThrow(/AM2521/);
   });
 
   it("deriveEnv: inherits with no declaration, extends a function, takes a schema extended from the parent, and refuses another", () => {

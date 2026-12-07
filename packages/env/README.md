@@ -35,6 +35,6 @@ export const loyalty = root.group("loyalty", {
 | `evaluateRequirement`, `describeRequirement` | a requirement is a key, `{ allOf }` or `{ anyOf }` |
 | `registerSecrets`, `redact`, `redactError`, `clearSecrets` | the process-wide redactor: a value of six characters or more becomes `‹KEY›` |
 
-Codes: `AM2520` (an env declaration is not valid) and `AM2523` (a node's env could not be resolved), both in the
+Codes: `AM2521` (an env declaration is not valid) and `AM2524` (a node's env could not be resolved), both in the
 [error-codes reference](https://autometa.dev/docs/reference/error-codes). The guide is the "Environment" section of
 "Write a project as a suite tree".

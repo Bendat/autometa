@@ -172,7 +172,7 @@ export default defineConfig({
 });
 ```
 
-A profile's `requirements` are merged by name into the default's, and its `onMissing` replaces it. A node refers to a set by name (`requires: "payments"`) in a [suite tree](../getting-started/suite-tree.md#environment); a name that is not here is [AM2522](./error-codes.md#am2522).
+A profile's `requirements` are merged by name into the default's, and its `onMissing` replaces it. A node refers to a set by name (`requires: "payments"`) in a [suite tree](../getting-started/suite-tree.md#environment); a name that is not here is [AM2523](./error-codes.md#am2523).
 
 ## Multiple runner targets
 

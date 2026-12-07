@@ -394,7 +394,7 @@ An optional key with no value is **absent** from `env` (`"KEY" in env` is `false
 
 ### Refining an inherited key
 
-A node's `env` function receives the parent's keys as refinement handles. `parent.KEY` has `required()`, `default()`, `narrow()` and `secret()`, and no way to widen a type or lift a secret. A key the parent has must be written through its handle (otherwise [AM2520](./error-codes.md#am2520)), a handle only fits the key it came from, and a schema made for another node does not fit (the type error names the key).
+A node's `env` function receives the parent's keys as refinement handles. `parent.KEY` has `required()`, `default()`, `narrow()` and `secret()`, and no way to widen a type or lift a secret. A key the parent has must be written through its handle (otherwise [AM2521](./error-codes.md#am2521)), a handle only fits the key it came from, and a schema made for another node does not fit (the type error names the key).
 
 ### Where the values come from
 
@@ -402,16 +402,16 @@ A node's `env` function receives the parent's keys as refinement handles. `paren
 
 The values of one process are read once and parsed the first time a node's `env` is asked for. Resolution is lazy and in-process: each worker process reads the files itself.
 
-A key that is missing, or does not parse, throws [AM2523](./error-codes.md#am2523) when the node's first step, hook or fixture asks, naming every such key of the node and where each other value came from. A secret's value is never in the report.
+A key that is missing, or does not parse, throws [AM2524](./error-codes.md#am2524) when the node's first step, hook or fixture asks, naming every such key of the node and where each other value came from. A secret's value is never in the report.
 
 ### `requires`
 
 | Value | Meaning |
 | --- | --- |
-| `["A", "B"]` | every key is set in the profile; each must be a key of the node's env ([AM2521](./error-codes.md#am2521) otherwise) |
-| `"name"` | the set `env.requirements.name` of the config: a key, `{ allOf: [...] }` or `{ anyOf: [...] }`. A name the config lacks is [AM2522](./error-codes.md#am2522) |
+| `["A", "B"]` | every key is set in the profile; each must be a key of the node's env ([AM2522](./error-codes.md#am2522) otherwise) |
+| `"name"` | the set `env.requirements.name` of the config: a key, `{ allOf: [...] }` or `{ anyOf: [...] }`. A name the config lacks is [AM2523](./error-codes.md#am2523) |
 
-A scenario whose node, or any node above it, does not meet its `requires` is **skipped**: its hooks do nothing and its first step marks the scenario pending with `"<node>" requires env <keys>, which the profile "<profile>" does not set`. With `env.onMissing: "fail"` in the config (or in a profile) the scenario fails with [AM2524](./error-codes.md#am2524) instead. `requires` is checked before the node's env is validated, so a key that is both required and listed skips.
+A scenario whose node, or any node above it, does not meet its `requires` is **skipped**: its hooks do nothing and its first step marks the scenario pending with `"<node>" requires env <keys>, which the profile "<profile>" does not set`. With `env.onMissing: "fail"` in the config (or in a profile) the scenario fails with [AM2525](./error-codes.md#am2525) instead. `requires` is checked before the node's env is validated, so a key that is both required and listed skips.
 
 `requires` is a node's own: its feature hooks and process hooks (`BeforeRun`, `BeforeAll`, `AfterAll`, `AfterRun`) are not gated by it, because they run for a process and not for a scenario.
 
@@ -443,11 +443,11 @@ env: {
 | [AM2508](./error-codes.md#am2508) | a state slot named `has` |
 | [AM2509](./error-codes.md#am2509) | a state slot redeclared as another kind, or with another phrase |
 | [AM2510](./error-codes.md#am2510) | state used outside a scenario, or through a handle of a node that does not see the slot |
-| [AM2520](./error-codes.md#am2520) | an env declaration that is not valid: an inherited key redefined, a refinement under another key, a bad default |
-| [AM2521](./error-codes.md#am2521) | a `requires` that is neither a name nor a list of keys of the node's env |
-| [AM2522](./error-codes.md#am2522) | a `requires` that names a requirement set the config does not define |
-| [AM2523](./error-codes.md#am2523) | a node's env that cannot be resolved: missing keys, or values that do not parse |
-| [AM2524](./error-codes.md#am2524) | a `requires` that is not met, under `onMissing: "fail"` |
+| [AM2521](./error-codes.md#am2521) | an env declaration that is not valid: an inherited key redefined, a refinement under another key, a bad default |
+| [AM2522](./error-codes.md#am2522) | a `requires` that is neither a name nor a list of keys of the node's env |
+| [AM2523](./error-codes.md#am2523) | a `requires` that names a requirement set the config does not define |
+| [AM2524](./error-codes.md#am2524) | a node's env that cannot be resolved: missing keys, or values that do not parse |
+| [AM2525](./error-codes.md#am2525) | a `requires` that is not met, under `onMissing: "fail"` |
 
 ## Running a tree
 

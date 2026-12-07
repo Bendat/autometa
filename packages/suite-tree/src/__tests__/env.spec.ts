@@ -113,12 +113,12 @@ describe("a node's env declaration", () => {
     const root = defineSuite({ env: rootEnv } as never);
     const ok = (root as any).group("ok", { env: rootEnv.extend((parent) => ({ A: parent.A.required() })) });
     expect(ok.decl.own.env).toEqual(["A"]);
-    expect(() => (root as any).group("bad", { env: defineEnv({ A: e.string() }) })).toThrow(/AM2520.*was not extended from its parent's schema/);
+    expect(() => (root as any).group("bad", { env: defineEnv({ A: e.string() }) })).toThrow(/AM2521.*was not extended from its parent's schema/);
   });
 
   it("refuses an inherited key redefined, in code that is not type-checked", () => {
     const root = defineSuite({ env: defineEnv({ A: e.string() }) } as never);
-    expect(() => (root as any).group("g", { env: () => ({ A: e.int() }) })).toThrow(/AM2520.*A is inherited/);
+    expect(() => (root as any).group("g", { env: () => ({ A: e.int() }) })).toThrow(/AM2521.*A is inherited/);
   });
 
   it("checks `requires`: a name, or keys of the node's own env", () => {
@@ -127,9 +127,9 @@ describe("a node's env declaration", () => {
     expect((root as any).group("by-keys", { requires: ["A"] }).decl.own.requires).toEqual(["A"]);
     const unknown = (): unknown => (root as any).group("typo", { requires: ["AA"] });
     expect(unknown).toThrow(SuiteTreeError);
-    expect(unknown).toThrow(/AM2521.*"AA" is not a key of this node's env. Its keys are A\./);
-    expect(() => (root as any).group("odd", { requires: 3 })).toThrow(/AM2521/);
-    expect(() => (root as any).group("empty", { requires: "" })).toThrow(/AM2521/);
+    expect(unknown).toThrow(/AM2522.*"AA" is not a key of this node's env. Its keys are A\./);
+    expect(() => (root as any).group("odd", { requires: 3 })).toThrow(/AM2522/);
+    expect(() => (root as any).group("empty", { requires: "" })).toThrow(/AM2522/);
   });
 });
 
@@ -190,7 +190,7 @@ describe("env in a step's world", () => {
     const root = defineSuite({ env: defineEnv({ MISSING: e.string(), BAD: e.int(), TOKEN: e.int().secret() }) } as never);
     root.Given("a look", () => undefined);
     const error = await failure(() => build(root).steps[0]?.handler({}));
-    expect(error.code).toBe("AM2523");
+    expect(error.code).toBe("AM2524");
     expect(error.message).toContain('The env of "root" could not be resolved for the profile "default"');
     expect(error.message).toContain("missing: MISSING (no value in .env, the process environment, and no default)");
     expect(error.message).toContain('invalid: BAD: expected a whole number, got "nope" (from file:.env:1)');
@@ -204,7 +204,7 @@ describe("env in a step's world", () => {
     const fine = (root as any).group("fine", {});
     root.Before(() => undefined);
     const error = await failure(() => build(fine).hooks[0]?.handler({ world: {} }));
-    expect(error.code).toBe("AM2523");
+    expect(error.code).toBe("AM2524");
   });
 });
 
@@ -293,17 +293,17 @@ describe("requires", () => {
     const gated = (root as any).group("gated", { requires: ["A"] });
     gated.Given("a step", () => undefined);
     const error = await failure(() => build(gated).steps[0]?.handler({}));
-    expect(error.code).toBe("AM2524");
+    expect(error.code).toBe("AM2525");
     expect(error.message).toContain('env.onMissing is "fail"');
   });
 
-  it("stops with AM2522 when a name is not in the config", async () => {
+  it("stops with AM2523 when a name is not in the config", async () => {
     use({}, { requirements: { other: "A" } });
     const root = defineSuite({ env: defineEnv({ A: e.string().optional() }) } as never);
     const gated = (root as any).group("gated", { requires: "importAuth" });
     gated.Given("a step", () => undefined);
     const error = await failure(() => build(gated).steps[0]?.handler({}));
-    expect(error.code).toBe("AM2522");
+    expect(error.code).toBe("AM2523");
     expect(error.message).toContain('The config defines "other"');
   });
 

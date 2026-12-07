@@ -162,7 +162,7 @@ export const resolveNodeEnv = (schema: SchemaValue, pool: EnvPool): ResolvedNode
   return { values, sources, missing, invalid, secrets };
 };
 
-/** The aggregated report of a node whose env is wrong: every missing key and every bad value, in one message (AM2523). */
+/** The aggregated report of a node whose env is wrong: every missing key and every bad value, in one message (AM2524). */
 export const envProblem = (node: string, resolved: ResolvedNodeEnv, pool: Pick<EnvPool, "environment" | "files">): EnvError => {
   const tried = [...pool.files, "the process environment"].join(", ");
   const lines = [
@@ -171,5 +171,5 @@ export const envProblem = (node: string, resolved: ResolvedNodeEnv, pool: Pick<E
       : []),
     ...resolved.invalid.map((problem) => `  invalid: ${problem.message}`),
   ];
-  return new EnvError("AM2523", `The env of "${node}" could not be resolved for the profile "${pool.environment}":\n${lines.join("\n")}`);
+  return new EnvError("AM2524", `The env of "${node}" could not be resolved for the profile "${pool.environment}":\n${lines.join("\n")}`);
 };

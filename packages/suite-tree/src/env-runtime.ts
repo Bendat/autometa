@@ -65,7 +65,7 @@ const resolvedOf = (meta: NodeMeta): { readonly resolved: ResolvedNodeEnv; reado
 
 /**
  * The `env` of a node's world: a frozen object of its parsed variables. A secret's property is not enumerable, so
- * spreading or printing `env` shows everything but the secrets, and reading it by name still works. Throws AM2523, naming
+ * spreading or printing `env` shows everything but the secrets, and reading it by name still works. Throws AM2524, naming
  * every missing key and every bad value of the node at once.
  */
 export const envOf = (meta: NodeMeta): Readonly<Record<string, unknown>> => {
@@ -85,7 +85,7 @@ export const envOf = (meta: NodeMeta): Readonly<Record<string, unknown>> => {
   return object;
 };
 
-/** The requirement a node's `requires` stands for, or an AM2522 when it names a set the config does not define. */
+/** The requirement a node's `requires` stands for, or an AM2523 when it names a set the config does not define. */
 const requirementOf = (meta: NodeMeta, context: EnvContext): Requirement | undefined => {
   const requires = meta.own.requires;
   if (requires === undefined) {
