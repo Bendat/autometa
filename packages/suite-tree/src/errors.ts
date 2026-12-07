@@ -212,7 +212,7 @@ export function packNameTaken(node: string, name: string, where: string): SuiteT
 export function packNeedsNotMet(node: string, pack: string, missing: string): SuiteTreeError {
   return new SuiteTreeError(
     "AM2528",
-    `use on "${node}": the step pack "${pack}" needs ${missing}, which this node does not provide. ` +
-      "Attach the pack to a node that does, or declare what it needs on this node or above it."
+    `use on "${node}": the step pack "${pack}" ${missing}. ` +
+      "Attach the pack to a node that provides what it needs, or declare that on this node or above it."
   );
 }

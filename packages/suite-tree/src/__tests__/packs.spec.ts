@@ -213,7 +213,7 @@ describe("use", () => {
     const bare = defineSuite({});
     const error = failure(() => bare.group("shop", { use: [pack] as never }));
     expect(error.code).toBe("AM2528");
-    expect(error.message).toContain('the step pack "status" needs the parameter type {statusCode}');
+    expect(error.message).toContain('the step pack "status" needs the parameter type {statusCode}, which this node does not provide');
     expect(() => defineSuite({ parameterTypes: [statusCode], use: [pack] })).not.toThrow();
     expect(() => defineSuite({ parameterTypes: [statusCode] }).group("shop", { use: [pack] })).not.toThrow();
     const several = defineStepPack("several", { requires: { parameterTypes: [statusCode, defineParameterType({ name: "size", regexp: /S|M/, transformer: (s) => s })] } }, () => undefined);
@@ -227,7 +227,7 @@ describe("use", () => {
     expect(() => admin.module("users", { use: [pack] })).not.toThrow();
     const sibling = failure(() => root.group("public", { use: [pack] }));
     expect(sibling.code).toBe("AM2528");
-    expect(sibling.message).toContain('"admin", the node it is typed by');
+    expect(sibling.message).toContain('is typed by "admin", and this node is not below it');
     expect(failure(() => defineSuite({ use: [pack] })).code).toBe("AM2528");
   });
 });

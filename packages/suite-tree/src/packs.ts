@@ -302,7 +302,7 @@ export function readPacks(
     if (same === undefined) {
       const missing = pack.parameterTypes.filter((type) => !inherited.has(type) && !own.includes(type));
       if (missing.length > 0) {
-        throw packNeedsNotMet(path, pack.name, `the parameter ${missing.length === 1 ? "type" : "types"} ${missing.map((type) => `{${type}}`).join(", ")}`);
+        throw packNeedsNotMet(path, pack.name, `needs the parameter ${missing.length === 1 ? "type" : "types"} ${missing.map((type) => `{${type}}`).join(", ")}, which this node does not provide`);
       }
       if (pack.anchor !== undefined) {
         const anchorPath = pack.anchor.path;
@@ -311,7 +311,7 @@ export function readPacks(
           below = node.path === anchorPath;
         }
         if (!below) {
-          throw packNeedsNotMet(path, pack.name, `"${anchorPath}", the node it is typed by, among this node's ancestors`);
+          throw packNeedsNotMet(path, pack.name, `is typed by "${anchorPath}", and this node is not below it: an anchored pack attaches to its anchor's descendants`);
         }
       }
     }
