@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScopeStore, fixtureSurface, namedFixtures, prepare, readFixture, wordsIn } from "../fixture-scopes";
 import type { FixtureContext, Reader, Teardown } from "../fixture-scopes";
@@ -567,26 +567,77 @@ describe("asynchronous factories", () => {
     expect(error?.message).toContain("abandoned");
   });
 
-  it("closes what an abandoned factory opened if it finishes after all", async () => {
+  it("closes what a factory that never finishes had registered before it hung, once, and what it registers later if it finishes", async () => {
     const log: string[] = [];
     let release: (() => void) | undefined;
+    type Cleanup = { add(l: string, f: () => unknown): void };
     const root = suite(({ fixture }) => ({
-      slow: fixture(
-        async ({ cleanup }: { cleanup: { add(l: string, f: () => unknown): void } }) => {
-          cleanup.add("close slow", () => log.push("slow closed"));
+      conn: fixture(
+        async ({ cleanup }: { cleanup: Cleanup }) => {
+          cleanup.add("close socket", () => log.push("socket closed"));
           await new Promise<void>((resolve) => { release = resolve; });
-          return "slow";
+          cleanup.add("close session", () => log.push("session closed"));
+          return "conn";
         },
         { scope: "worker" }
       ),
     }));
-    const stores = { ...storesOf(), worker: new ScopeStore("worker", "the worker", [], 10) };
-    failure(() => stepWorld(root, stores).app["slow"]);
-    await expect(stores.worker.end()).rejects.toThrow(/abandoned/);
-    expect(log).toEqual([]);
+    const stores = { ...storesOf(), worker: new ScopeStore("worker", "the worker", [], 50) };
+    failure(() => stepWorld(root, stores).app["conn"]);
+    const error = await stores.worker.end().then(() => undefined, (cause: unknown) => cause as Error);
+    expect(error?.message).toContain('fixture "conn" was still being created');
+    expect(log).toEqual(["socket closed"]);
     release?.();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(log).toEqual(["slow closed"]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // only what was registered after the abandonment: the socket is not closed twice
+    expect(log).toEqual(["socket closed", "session closed"]);
+  });
+
+  it("closes what an abandoned factory had registered before the scope's own teardowns, newest first", async () => {
+    const log: string[] = [];
+    type Cleanup = { add(l: string, f: () => unknown): void };
+    const root = suite(({ layers }) =>
+      layers(
+        { till: ({ cleanup }: { cleanup: Cleanup }) => { cleanup.add("till down", () => log.push("till down")); return "till"; } },
+        { hang: ({ app, cleanup }: { app: Record<string, string>; cleanup: Cleanup }) => { void app["till"]; cleanup.add("hang down", () => log.push("hang down")); return new Promise(() => undefined); } }
+      )
+    );
+    const stores = { ...storesOf(), scenario: new ScopeStore("scenario", "the scenario", [], 50) };
+    failure(() => stepWorld(root, stores).app["hang"]);
+    await expect(stores.scenario.end()).rejects.toThrow(/abandoned/);
+    expect(log).toEqual(["hang down", "till down"]);
+  });
+
+  it("reports a failure of what a late-finishing abandoned factory registered, as a process warning (AM2515)", async () => {
+    const warnings: { message: string; code?: string }[] = [];
+    const emit = vi.spyOn(process, "emitWarning").mockImplementation(((message: string, options?: { code?: string }) => {
+      warnings.push({ message, ...(options?.code !== undefined ? { code: options.code } : {}) });
+    }) as never);
+    try {
+      let release: (() => void) | undefined;
+      const root = suite(({ fixture }) => ({
+        conn: fixture(
+          async ({ cleanup }: { cleanup: { add(l: string, f: () => unknown): void } }) => {
+            await new Promise<void>((resolve) => { release = resolve; });
+            cleanup.add("close socket", () => { throw new Error("EPIPE"); });
+            return "conn";
+          },
+          { scope: "worker" }
+        ),
+      }));
+      const stores = { ...storesOf(), worker: new ScopeStore("worker", "the worker", [], 10) };
+      failure(() => stepWorld(root, stores).app["conn"]);
+      await expect(stores.worker.end()).rejects.toThrow(/abandoned/);
+      expect(warnings).toEqual([]);
+      release?.();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.code).toBe("AM2515");
+      expect(warnings[0]?.message).toContain('fixture "conn" finished after its scope ended');
+      expect(warnings[0]?.message).toContain("EPIPE");
+    } finally {
+      emit.mockRestore();
+    }
   });
 
   it("aborts the scope's signal as it starts to end, so a factory that honours it stops", async () => {

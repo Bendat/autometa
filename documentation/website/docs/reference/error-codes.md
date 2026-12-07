@@ -1889,7 +1889,7 @@ fixtures({ layers }) {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture's factory threw, or returned a promise that rejected, while the fixture was being created. The fixture is not created again in that scope: every later read in the scope fails with this same error, so a worker-scoped database that could not connect fails each scenario quickly instead of trying again for each. The error's `cause` is the original. The same code reports a fixture that was still being created when its scope ended and did not finish in the short wait (two seconds) the scope allows: the scope's other teardowns run, and the end of the scope names the abandoned fixture.
+**Meaning.** A fixture's factory threw, or returned a promise that rejected, while the fixture was being created. The fixture is not created again in that scope: every later read in the scope fails with this same error, so a worker-scoped database that could not connect fails each scenario quickly instead of trying again for each. The error's `cause` is the original. The same code reports a fixture that was still being created when its scope ended and did not finish in the short wait (two seconds) the scope allows: the cleanups the factory had registered by then are undone first, the scope's other teardowns run, and the end of the scope names the abandoned fixture. If the factory finishes later, what it registered after that is undone, and a failure there is reported as a process warning with this code (`The worker-scoped fixture "db" finished after its scope ended, and closing what it opened failed: ...`), because the scope has already reported.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureFailed` and `fixtureAbandoned` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code` and `cause`. An AM-coded error of the suite tree thrown inside a factory (a scope violation, say) is passed on as it is.
 
@@ -1897,7 +1897,7 @@ fixtures({ layers }) {
 
 ```text
 AM2515  The worker-scoped fixture "db" (declared on "root") could not be created: connect ECONNREFUSED 127.0.0.1:27017
-AM2515  The worker-scoped fixture "db" was still being created 2000 ms after its scope ended, so it was abandoned: its cleanups run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts.
+AM2515  The worker-scoped fixture "db" was still being created 2000 ms after its scope ended, so it was abandoned: the cleanups it registered so far were run, and the ones it registers later run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts.
 ```
 
 **Triggered by.**
