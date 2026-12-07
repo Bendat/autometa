@@ -20,6 +20,8 @@ export interface Epoch {
   readonly before: Map<object, Promise<void>>;
   /** AfterRun and AfterAll hooks, by registration, in the order their feature finished. */
   readonly after: Map<object, Pending>;
+  /** The ending in progress. Hosts may ask for the end more than once at the same time (root afterAll hooks that run in parallel): they share it. */
+  ending?: Promise<void>;
 }
 
 const KEY = Symbol.for("@autometa/suite-tree/epoch");
@@ -44,15 +46,19 @@ export const epochOf = (): Epoch => {
  * Ends the process's scopes: the AfterAll hooks, the worker's fixtures, the AfterRun hooks, then the run's fixtures,
  * each in the reverse of the order they were set up. Everything runs; what failed is reported together.
  */
-export async function endEpoch(epoch: Epoch): Promise<void> {
-  try {
-    await endScopes(epoch);
-  } finally {
-    // After the hooks ran: they read the scopes that are ending, not new ones.
-    if (holder[KEY] === epoch) {
-      delete holder[KEY];
+export function endEpoch(epoch: Epoch): Promise<void> {
+  // One ending per epoch: a second caller, while the first is still running the hooks, waits for the same one.
+  epoch.ending ??= (async () => {
+    try {
+      await endScopes(epoch);
+    } finally {
+      // After the hooks ran: they read the scopes that are ending, not new ones.
+      if (holder[KEY] === epoch) {
+        delete holder[KEY];
+      }
     }
-  }
+  })();
+  return epoch.ending;
 }
 
 async function endScopes(epoch: Epoch): Promise<void> {

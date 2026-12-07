@@ -288,7 +288,25 @@ db: fixture(async ({ cleanup }) => {
 }, { scope: "worker" }),
 ```
 
-Every teardown runs; failures are reported together. A factory that throws fails every later read in its scope with [AM2515](./error-codes.md#am2515), and a read after the scope ended is [AM2516](./error-codes.md#am2516).
+Every teardown runs; failures are reported together. A factory that throws fails every later read in its scope with [AM2515](./error-codes.md#am2515).
+
+While a scope unwinds, a teardown can still read the fixtures of that scope that are ready, so a cleanup can use the client it cleans up with. A fixture is undone before the ones it read, so they are still there when its cleanup runs:
+
+```ts
+repo: ({ app, cleanup }) => {
+  const db = app.db;                         // read in the factory, so it is created first
+  cleanup.add("empty the repo", () => app.db.truncate("repo"));   // runs before db is closed
+  return new Repo(db);
+},
+```
+
+Nothing is created while a scope unwinds: a teardown that reads a fixture that was never read in that scope gets [AM2516](./error-codes.md#am2516). Once the unwinding is over the scope is closed, and a read, or a `cleanup.add` from a callback that outlives the scope, is [AM2516](./error-codes.md#am2516) too, so a cleanup is never dropped silently.
+
+A factory's `signal` belongs to the scope the fixture lives in: it aborts when that scope starts to end, not when the step that happened to read the fixture ends. A factory that opens something slow can pass it on (`fetch(url, { signal })`). A fixture that is still being created when its scope ends is waited for a short while (two seconds); after that it is abandoned, the other teardowns run, and the end of the scope reports `AM2515` naming the fixture. What an abandoned factory opened is closed when it does finish.
+
+A step's own `cleanup.add` and a fixture's teardown run in one order, last added first, and a step's cleanup reads the fixtures the step read the same way: `cleanup.add("void the order", () => app.till.void())` finds `till` while the scenario unwinds, because it is ready. A name the step never read is not created then (AM2516).
+
+A fixture name is a plain identifier (letters, digits, `_`, `$`, not starting with a digit), because a step finds its fixtures by the names in its text: `orderService`, not `'order-service'` ([AM2511](./error-codes.md#am2511)).
 
 ### Scopes on each host
 
@@ -309,22 +327,39 @@ A run is never shared between processes, so on a host with several processes a `
 | Jest | the module registry of one test file | that test file |
 | Playwright | the worker process, which runs the spec files given to it one after another | the worker: a root-level `afterAll` of each spec file ends the stores, and the next file starts new ones. A failed test makes Playwright start a new worker, which builds its own |
 
-`BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+`BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+
+A feature that a host runs again in the same module (Playwright's `--repeat-each`) gets feature-scoped fixtures of its own each time: the store of the run before ended with it, and a new one is made before the next `BeforeFeature` hooks.
+
+#### `onHostEnd` of `@autometa/executor`
+
+The worker and run scopes end through `onHostEnd(handler)`, which a library can use for work of its own that has to wait for the end of what the host runs. A feature that can use those scopes calls it with the function that ends them; the executor adds one root-level `afterAll` for each feature, which runs every registered handler after the host's last test (60 second timeout, handlers in the order they were added, failures reported together).
+
+```ts
+import { onHostEnd } from "@autometa/executor";
+
+onHostEnd(async () => {
+  await pool?.close();     // runs after the last test of the file or worker
+  pool = undefined;
+});
+```
+
+A handler is called once for each feature that registered it, possibly at the same moment (Vitest 1.x runs the hooks of one suite in parallel), and again for a later file of the same worker. Make it safe to call twice: do nothing when there is nothing to end, and share the work that is already running. The suite tree does this, so `AfterAll` and `AfterRun` run once however many features a file has.
 
 ### Asynchronous factories
 
-A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready.
+A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
 
 ### Errors
 
 | Code | When |
 | --- | --- |
-| [AM2511](./error-codes.md#am2511) | a name is redeclared without `override(...)`, is in two layers, overrides nothing, or is a built-in name of the world |
+| [AM2511](./error-codes.md#am2511) | a name is redeclared without `override(...)`, is in two layers, overrides nothing, is a built-in name of the world, or is not a plain identifier |
 | [AM2512](./error-codes.md#am2512) | an override narrows a scope |
 | [AM2513](./error-codes.md#am2513) | a fixture or hook reads a fixture of a narrower scope |
 | [AM2514](./error-codes.md#am2514) | a fixture reads one that is in its own or a later layer, or itself |
-| [AM2515](./error-codes.md#am2515) | a factory threw; every read in that scope repeats the error |
-| [AM2516](./error-codes.md#am2516) | a read after the scope ended |
+| [AM2515](./error-codes.md#am2515) | a factory threw, or never finished before its scope ended; every read in that scope repeats the error |
+| [AM2516](./error-codes.md#am2516) | a read, or a `cleanup.add`, after the scope ended |
 | [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
 | [AM2518](./error-codes.md#am2518) | a fixture reads a name that its own layer overrides |
 
