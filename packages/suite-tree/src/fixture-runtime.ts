@@ -3,11 +3,23 @@
 // under a registered symbol: two copies of this package in one process (a bundled test file and a plain import) share them.
 import { ScopeStore } from "./fixture-scopes";
 
-/** An after-hook waiting for the end of the process's scopes. */
-interface Pending {
+/**
+ * An after-hook waiting for the end of the process's scopes. It carries what orders it among the others, because the
+ * features that owe hooks finish in no particular order: a root-only feature may finish before one inside a group.
+ */
+export interface Pending {
   readonly level: "run" | "worker";
   readonly run: () => Promise<void>;
+  /** The hook's `order` option, or the default of process hooks (the lowest, so a hook with an explicit order is torn down first). */
+  readonly order: number;
+  /** How far down the tree the hook's node is: a group's hook ends before the root's. */
+  readonly depth: number;
+  /** Where the hook was registered: of two hooks otherwise equal, the one registered last ends first. */
+  readonly sequence: number;
 }
+
+/** The order process after-hooks end in: the reverse of the order they were set up (D-63). */
+const teardownOrder = (a: Pending, b: Pending): number => b.order - a.order || b.depth - a.depth || b.sequence - a.sequence;
 
 /** The scopes of one process, from the first thing that needs them until the last feature that registered is done. */
 export interface Epoch {
@@ -18,7 +30,7 @@ export interface Epoch {
   readonly workerRaw: object;
   /** BeforeRun and BeforeAll hooks, by registration: each runs once, and later features wait for the same outcome. */
   readonly before: Map<object, Promise<void>>;
-  /** AfterRun and AfterAll hooks, by registration, in the order their feature finished. */
+  /** AfterRun and AfterAll hooks, by registration. They end in teardown order (see `teardownOrder`), not the order they were added. */
   readonly after: Map<object, Pending>;
   /** The ending in progress. Hosts may ask for the end more than once at the same time (root afterAll hooks that run in parallel): they share it. */
   ending?: Promise<void>;
@@ -74,7 +86,8 @@ async function endScopes(epoch: Epoch): Promise<void> {
       failures.push(error);
     }
   };
-  const hooks = [...epoch.after.values()].reverse();
+  // Sorted here, not taken in the order the features reported them: that is the order the features finished in.
+  const hooks = [...epoch.after.values()].sort(teardownOrder);
   for (const level of ["worker", "run"] as const) {
     for (const hook of hooks.filter((entry) => entry.level === level)) {
       await attempt(hook.run);

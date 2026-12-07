@@ -365,6 +365,8 @@ A run is never shared between processes, so on a host with several processes a `
 
 `BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
 
+The process after-hooks end in teardown order, whichever feature reports them first: a higher `order` first, then the deeper node (a module before its group, a group before the root), then the one registered last. `AfterAll` hooks end first, then the worker's fixtures, then `AfterRun` hooks, then the run's fixtures. A hook that sets no `order` ends after those that do.
+
 A feature that a host runs again in the same module (Playwright's `--repeat-each`) gets feature-scoped fixtures of its own each time: the store of the run before ended with it, and a new one is made before the next `BeforeFeature` hooks.
 
 #### `onHostEnd` of `@autometa/executor`

@@ -633,6 +633,18 @@ BeforeAll(({ app }) => { /* app.db is open */ });
 AfterAll(({ app }) => { /* app.db closes right after this */ });
 ```
 
+The after hooks end in the reverse of their set-up: a hook of a group (or module) before the hook of the node above it, and, between two hooks of one node, the one declared last first. Every `AfterAll` ends before the worker's fixtures close, and every `AfterRun` before the run's. The order does not depend on which feature finishes first.
+
+```ts title="src/suite.ts and src/groups/shop/node.ts"
+root.BeforeAll(() => console.log("root before"));
+shop.BeforeAll(() => console.log("shop before"));
+shop.AfterAll(() => console.log("shop after"));
+root.AfterAll(() => console.log("root after"));
+// root before, shop before, (the scenarios), shop after, root after
+```
+
+An explicit `order` is respected the same way, mirrored: `AfterAll({ order: 2 }, ...)` ends before a hook with a lower `order`, and before a hook that has none.
+
 ### Which scope on which host
 
 A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.

@@ -827,7 +827,13 @@ const registerProcessHook = (
     }
     const epoch = epochOf();
     if (!epoch.after.has(registration)) {
-      epoch.after.set(registration, { level, run });
+      epoch.after.set(registration, {
+        level,
+        run,
+        order: registration.options.order ?? Number.MIN_SAFE_INTEGER,
+        depth: nodeChain.length,
+        sequence: getRegistry().registrations.indexOf(registration),
+      });
     }
   }, options);
 };
