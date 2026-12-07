@@ -268,7 +268,7 @@ export const cafe = root.group("cafe", {
 | `fixture(factory, { scope })` | the same, with a scope: `"run"`, `"worker"`, `"feature"` or `"scenario"` (the default) |
 | `override(factory)` | replaces an inherited fixture of the same name and keeps its scope |
 | `override(factory, { scope })` | replaces it and may widen the scope (`scenario` to `worker`). Narrowing is a compile error and [AM2512](./error-codes.md#am2512) at run time |
-| `packageFixture(factory, { scope })` | a fixture that is placed at the top of the world (`world.<name>`) next to `app`, so that a step pack's fixtures do not collide with a project's. No step pack builds on it yet |
+| `packageFixture(factory, { scope })` | a fixture that is placed at the top of the world (`world.<name>`) next to `app`, so that a step pack's fixtures do not collide with a project's. [`httpClient`](./http-client.md#the-httpclient-fixture) is built on it |
 | `layers({...}, {...})` | up to four objects, in order. A fixture in a layer reads the node's inherited fixtures and those of the layers above it |
 
 ### What a factory receives
@@ -386,7 +386,7 @@ A `BeforeAll` or `BeforeRun` whose timeout comes while its fixtures are still be
 
 ### Asynchronous factories
 
-A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
+A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready. A package that wraps the factory a user wrote (as `httpClient` wraps its options function) lists the user's function under the `Symbol.for("@autometa/suite-tree/wraps")` property of the wrapper, so the names in it are found; without it the wrapper's own text hides them. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
 
 ### Errors
 

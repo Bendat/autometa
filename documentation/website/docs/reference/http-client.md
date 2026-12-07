@@ -27,6 +27,26 @@ const adminUsers = users.header("X-Role", "admin"); // derived
 await adminUsers.get();
 ```
 
+### Deriving with `with({ ... })`
+
+`HTTP.create({ ... })` and `client.with({ ... })` take the same settings, and `with` returns a **new client** that changes only what it is given. It is how an override or a second service is written: `http.with({ baseUrl: env.ADMIN_URL })`.
+
+| Setting | Effect |
+| --- | --- |
+| `baseUrl` | the new base URL; routes written before it are joined to it |
+| `headers` | added to the inherited ones; a value of `undefined` is skipped, so an optional env value needs no `if` |
+| `timeout`, `retry` | replace the inherited setting; `null` removes it |
+| `spec` | the OpenAPI spec the ledger matches calls against; `null` removes it |
+| `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
+| `transport` | the transport of the new client |
+
+`withoutHeader(name)` returns a client without a header it inherited. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client.
+
+```ts
+const cafe = HTTP.create({ baseUrl: "https://cafe.example", headers: { "api-key": key } });
+const loyalty = cafe.with({ baseUrl: "https://loyalty.example", headers: { "x-loyalty-key": other } }).withoutHeader("api-key");
+```
+
 ## Basic Usage
 
 The `HTTP` class is the entry point. Configure a shared instance and then compose requests with `.route(...)`, `.param(...)`, `.header(...)`, etc.
@@ -655,7 +675,24 @@ const timer: HTTPPlugin = {
 
 A plugin that throws from `onSettled` fails the call; it is never mistaken for a failed attempt and retried. `onParsed` fires for each attempt that gets a response, right after the body is parsed and before `onReceive` hooks and schema validation (not for streamed responses); the ledger reads the body shape there.
 
-The `http` fixture of the runner integration will install the ledger for you; until then, add `ledgerPlugin()` to the clients whose calls you want recorded.
+In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixture) installs it on the client it builds, and on every client derived from it. Elsewhere, add `ledgerPlugin()` to the clients whose calls you want recorded.
+
+### The `httpClient` fixture
+
+`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../getting-started/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner`.
+
+| Option | Meaning |
+| --- | --- |
+| `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
+| `signal` | an `AbortSignal` added to the scope's own |
+| `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted. Off by default |
+
+What every call through the client, and through any client derived from it, gets: a ledger record (see above), redaction of the env's `.secret()` values in `capture`'s text, and cancellation when the fixture's scope ends (calls in flight are aborted; calls made later fail at once). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../getting-started/suite-tree.md#asynchronous-fixtures).
+
+`capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
+
+The ledger record names headers and parameters and holds no values (so a secret is never in it); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
+
 
 ### Streaming Responses
 

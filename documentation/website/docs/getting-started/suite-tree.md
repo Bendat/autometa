@@ -563,7 +563,7 @@ Because a fixture can only read what is above it, a cycle cannot be written.
 
 ### A package fixture
 
-`packageFixture(factory, { scope })` puts a fixture at the top of the world next to `app`, the place a package (an HTTP client, say) puts its own, so a package's fixtures do not collide with your own. A step reads it as `({ http }) => ...`, not `app.http`.
+`packageFixture(factory, { scope })` puts a fixture at the top of the world next to `app`, the place a package (the [HTTP client](#http), say) puts its own, so a package's fixtures do not collide with your own. A step reads it as `({ http }) => ...`, not `app.http`.
 
 ```ts title="src/suite.ts"
 fixtures({ packageFixture }) {
@@ -803,6 +803,149 @@ A value shorter than six characters is not masked, because it would match ordina
 A fixture factory and a hook get `env` as well: a node's fixtures see the env of the node that declares them.
 
 The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs all of this on the standalone runtime, Vitest, Jest and Playwright: `.env`, a group that requires a key the root leaves optional (`groups/loyalty`), a secret that never lists, and a module that is skipped until `CAFE_GOLD_CARD` is set.
+
+## HTTP
+
+`httpClient` from `@autometa/http/runner` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. It is a separate entry point so that `@autometa/http` itself still works in a plain script; `@autometa/suite-tree` and `@autometa/env` (which `@autometa/core` brings) are its optional peer dependencies.
+
+### A client from the environment
+
+The options are those of `HTTP.create` (`baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins`). Give them as an object, or as a function of the world to read `env` and the fixtures of an earlier layer:
+
+```ts title="src/suite.ts"
+import { defineEnv, defineSuite, e } from "@autometa/core";
+import { httpClient } from "@autometa/http/runner";
+
+const cafeEnv = defineEnv({
+  CAFE_URL: e.url(),
+  CAFE_API_KEY: e.string().secret(),
+});
+
+export const root = defineSuite({
+  env: cafeEnv,
+  fixtures() {
+    return {
+      http: httpClient(({ env }) => ({
+        baseUrl: env.CAFE_URL,
+        headers: { "api-key": env.CAFE_API_KEY },
+      })),
+    };
+  },
+});
+export const { Given, When, Then } = root;
+```
+
+```ts title="src/menu.steps.ts"
+When("I ask the cafe for the price of a latte", async ({ http, state }) => {
+  state.reply = await http.route("menu", "latte").get<MenuReply>();
+});
+```
+
+`http` is typed as the client, so `route`, `header`, `param` and `get` complete as usual. A header whose value is `undefined` is left out, so an optional key needs no `if`. An asynchronous options function works too: the step waits for the fixture, as it does for any [asynchronous fixture](#asynchronous-fixtures).
+
+The fixture is per scenario unless you give another scope, the same rule as any fixture: `httpClient(options, { scope: "worker" })` shares one client (and its connection reuse) between the scenarios of a worker. A scenario's calls are then still recorded in that scenario's ledger, but the client's cancellation is the worker's.
+
+### What every call gets
+
+A call made through `http`, or through a client derived from it with `.with(...)`, `.route(...)`, `.header(...)` and the rest, gets three things without being asked:
+
+- **The ledger.** One record per call is attached to the running step, in the order the calls were made, and `scenarioExchanges()` reads the scenario's records back. Another scenario's calls are never in it. See [the exchange ledger](../reference/http-client.md#the-exchange-ledger).
+- **Redaction.** A value declared `.secret()` in the env is masked wherever the fixture writes text (see [Secrets](#secrets-in-a-report) below).
+- **Cancellation.** The fixture's scope signal is added to every call. When the scenario ends, a call still in flight is aborted, and a call made afterwards (from a timer nobody awaited) fails at once instead of running unobserved.
+
+### A group with another base URL
+
+An [override](#override-a-fixture-for-one-group) reads the client it replaces and returns a derived one. `with({ ... })` changes only what it is given, and the new client keeps the ledger, the redaction and the cancellation of the one it came from:
+
+```ts title="src/groups/admin/node.ts"
+import { root } from "../../suite";
+
+export const admin = root.group("admin", {
+  env: (parent) => ({ ADMIN_URL: parent.ADMIN_URL.required() }),
+  fixtures({ override }) {
+    return {
+      http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL })),
+    };
+  },
+});
+export const { Given, When, Then } = admin;
+```
+
+Every step of the group, and of its modules, reads the admin client as `http`. The group next door still has the root's. To narrow the client to one part of an API instead, return a route: `override(({ http }) => http.route("bills"))`.
+
+`override` keeps the type: the override has to return an `HTTP`, and a typo in an option (`baseURL`) or in the name of an env key (`env.ADMIN_UEL`) is a compile error.
+
+### A second service
+
+A service of its own is a **named fixture** derived from `http`, not a second `httpClient`: it then shares the ledger, so an order that goes to the cafe and then to the loyalty service shows as two exchanges in the order they happened. A derived client keeps the headers it inherits, so take off the ones the other service has no business seeing with `withoutHeader`:
+
+```ts title="src/groups/api/node.ts"
+export const api = root.group("api", {
+  fixtures() {
+    return {
+      loyaltyApi: ({ http, env }) =>
+        http
+          .with({ baseUrl: env.LOYALTY_URL, headers: { "x-loyalty-key": env.CAFE_LOYALTY_KEY } })
+          .withoutHeader("api-key"),
+    };
+  },
+});
+```
+
+```ts title="src/groups/api/api.steps.ts"
+Then("a regular has two stamps", async ({ app, ensure }) => {
+  const card = await app.loyaltyApi.route("cards", "regular").get<LoyaltyCard>();
+  ensure(card.data.stamps).toBe(2);
+});
+```
+
+A named fixture is read as `app.loyaltyApi`. If the second service needs a client with different plugins or a different transport, make it a second `httpClient` under another name (`httpClient(...)` is a package fixture, so the name goes to the top of the world: `({ loyalty }) => ...`); its calls are still recorded in the scenario's ledger, and `scenarioExchanges()` reads them together with the rest.
+
+### Secrets in a report
+
+The ledger's record names headers and parameters and never holds their values, so a secret is not in it. For a report that shows what was sent and what came back, turn on `capture`: each call then also attaches a text rendering of the exchange to its step, and **every line of it passes through the env redactor first**:
+
+```ts
+http: httpClient(({ env }) => ({
+  baseUrl: env.CAFE_URL,
+  headers: { "api-key": env.CAFE_API_KEY },
+  capture: true, // or { bodyLimit: 2000 }
+})),
+```
+
+```text title="attachment: GET /menu/latte 200"
+GET http://127.0.0.1:41873/menu/latte
+> api-key: ‹CAFE_API_KEY›
+
+200 OK (4 ms)
+< content-type: application/json
+
+{"drink":"latte","price":3.8,"path":"/menu/latte","key":"‹CAFE_API_KEY›"}
+```
+
+A value is masked in a header, in the URL (written, URL-encoded or in base64) and in a request or response body, as the stub above echoes the key back on purpose. The mask names the env key, so a reader can tell two secrets apart. A secret that was never read from an env the run loaded cannot be masked, because the redactor learns a secret when its env is first read: declare it in `defineEnv` with `.secret()` rather than as a literal in a step.
+
+`capture` is off by default, and a body is cut at 4000 characters unless `bodyLimit` says otherwise. Outside a run, in a plain script, it does nothing.
+
+### Read the ledger
+
+A step reads the records of its scenario, oldest first, including those of earlier steps:
+
+```ts
+import { scenarioExchanges } from "@autometa/http";
+
+Then("the cafe was asked first and the loyalty service second", ({ ensure }) => {
+  const calls = scenarioExchanges();
+  ensure(calls.map((call) => call.params.header)).toEqual([["api-key"], ["x-loyalty-key"]]);
+  ensure(calls.map((call) => call.status)).toEqual([200, 200]);
+});
+```
+
+A report reads the same records from the [Messages stream](../reference/messages.md#autometa-media-types), as `application/vnd.autometa.http-exchange+json` attachments, and the `capture` renderings as `text/plain` attachments named `METHOD path status`.
+
+### Where to use it
+
+The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) has a root `http` from env, a module that overrides it to a route, a group that adds a second service as a named fixture, and a masked secret header, on the standalone runtime, Vitest, Jest and Playwright. It starts two stand-in services in-process, so it needs no network.
 
 ## Step packs
 
