@@ -18,7 +18,12 @@ function options(): ts.CompilerOptions {
   return { ...parsed.options, noEmit: true, moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, lib: ["lib.es2022.d.ts"], types: ["node"] };
 }
 
-/** The text of every diagnostic the compiler gives `source`, written as if it sat in `src/`. */
+let previous: ts.Program | undefined;
+
+/**
+ * The text of every diagnostic the compiler gives `source`, written as if it sat in `src/`. Only the probe is checked
+ * (not the sources it imports, which have their own type-check), and each program reuses the source files of the last.
+ */
 function diagnosticsOf(source: string): string[] {
   const compilerOptions = options();
   const probe = join(root, "src", "probe.types.tmp.ts").replace(/\\/g, "/");
@@ -27,11 +32,20 @@ function diagnosticsOf(source: string): string[] {
   host.readFile = (file) => (file.replace(/\\/g, "/") === probe ? source : read(file));
   const exists = host.fileExists.bind(host);
   host.fileExists = (file) => file.replace(/\\/g, "/") === probe || exists(file);
-  const program = ts.createProgram({ rootNames: [probe], options: compilerOptions, host });
-  return ts
-    .getPreEmitDiagnostics(program)
-    .filter((diagnostic) => diagnostic.file === undefined || diagnostic.file.fileName.replace(/\\/g, "/") === probe)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+  const getSourceFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (file, languageVersion, onError, shouldCreate) =>
+    file.replace(/\\/g, "/") === probe
+      ? ts.createSourceFile(file, source, languageVersion, true)
+      : (previous?.getSourceFile(file) ?? getSourceFile(file, languageVersion, onError, shouldCreate));
+  const program = ts.createProgram({ rootNames: [probe], options: compilerOptions, host, oldProgram: previous });
+  previous = program;
+  const file = program.getSourceFile(probe);
+  if (!file) {
+    throw new Error("the probe file was not part of the program");
+  }
+  return [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)].map((diagnostic) =>
+    ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")
+  );
 }
 
 const header = [

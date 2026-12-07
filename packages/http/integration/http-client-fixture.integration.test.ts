@@ -347,7 +347,10 @@ describe("cancellation", () => {
     const built = build(root);
     const s = scenario("abort");
     await s.step("I start a slow call", () => built.steps[0]?.handler(s.world) as Promise<void>);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // The call is in flight once the server has seen it: wait for that, however slow the machine is.
+    for (let waited = 0; slow.requests.length === 0 && waited < 5000; waited += 10) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     expect(slow.requests).toHaveLength(1);
 
     await endScenario(built, s.world);
