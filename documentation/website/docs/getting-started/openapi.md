@@ -10,7 +10,7 @@ This page loads a spec and looks at what comes out. The reference is [OpenAPI sp
 
 ## Which OpenAPI versions
 
-Autometa reads OpenAPI 3.0.x and 3.1.x. A 3.0 document is upgraded to the 3.1 model when it loads (`nullable`, for example, becomes a type that includes `null`), so the code you write against the result has one shape whichever version the file declares. OpenAPI 3.2 and Swagger 2.0 are not read yet: such a file stops with [AM4403](../reference/error-codes.md#am4403), which says they are planned. If you have a Swagger 2.0 spec, convert it first with a tool such as `swagger2openapi`.
+Autometa reads OpenAPI 3.0.x and 3.1.x. A 3.0 document is upgraded to the 3.1 model when it loads (`nullable`, for example, becomes a type that includes `null`), so the code you write against the result has one shape whichever version the file declares. OpenAPI 3.2 and Swagger 2.0 are not read yet: such a file stops with [AM4403](../reference/error-codes.md#am4403). Reading them directly is planned for after 1.0. Until then, convert a Swagger 2.0 spec to OpenAPI 3 with a converter first.
 
 ```bash
 pnpm add -D @autometa/openapi
