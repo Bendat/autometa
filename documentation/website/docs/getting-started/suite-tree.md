@@ -407,7 +407,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
-| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together |
+| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
 | `scenario`, `step` | the scenario's name and tags, the step's text |
 | `table`, `docString` | the step's data table and doc string |
 | `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature` and `AfterFeature` |
@@ -633,6 +633,18 @@ BeforeAll(({ app }) => { /* app.db is open */ });
 AfterAll(({ app }) => { /* app.db closes right after this */ });
 ```
 
+The after hooks end in the reverse of their set-up: a hook of a group (or module) before the hook of the node above it, and, between two hooks of one node, the one declared last first. Every `AfterAll` ends before the worker's fixtures close, and every `AfterRun` before the run's. The order does not depend on which feature finishes first.
+
+```ts title="src/suite.ts and src/groups/shop/node.ts"
+root.BeforeAll(() => console.log("root before"));
+shop.BeforeAll(() => console.log("shop before"));
+shop.AfterAll(() => console.log("shop after"));
+root.AfterAll(() => console.log("root after"));
+// root before, shop before, (the scenarios), shop after, root after
+```
+
+An explicit `order` is respected the same way, mirrored: `AfterAll({ order: 2 }, ...)` ends before a hook with a lower `order`, and before a hook that has none.
+
 ### Which scope on which host
 
 A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.
@@ -675,6 +687,14 @@ Given("the cafe seats {int}", (seats: number, { env, ensure }) => {
 | `e.json(schema?)`, `e.from(schema)` | JSON text, or any text through a [Standard Schema](https://standardschema.dev) (zod, valibot, ArkType) | what the schema outputs |
 
 Each builder takes `.default(value)`, `.optional()`, `.secret()` and `.narrow(guard)`. A default may be a value or the text a file would hold (`e.duration().default("30s")`). A default is checked when the schema is declared, against the builder and the `.narrow(guard)`: a default the key would refuse is [AM2521](../reference/error-codes.md#am2521), naming the node and the key, not a failure on the first run. A value is deeply frozen, and a default that is an object is copied for each node, so one scenario cannot change what another reads. The types say so: a list is a `readonly` array and a `e.json(...)` value has `readonly` fields all the way down, so `env.TAGS.push("x")` is a compile error rather than a `TypeError` at run time. Copy first (`[...env.TAGS, "x"]`) to change one. The model of your project records the **names and flags** of these keys (required, secret, has a default), and never a value or a default.
+
+The item of a list takes `.narrow(guard)` too, and each item is checked against it: a value with one item that fails is not accepted, and the problem names the item by its index.
+
+```ts title="src/suite.ts"
+const mode = e.string().narrow((value): value is "safe" | "fast" => value === "safe" || value === "fast");
+env: defineEnv({ MODES: e.list(mode) }),   // MODES=safe,fast gives readonly ("safe" | "fast")[]
+// MODES=safe,unsafe: MODES: expected every item to satisfy its narrowing check, but the item at index 1 does not, got "safe,unsafe" (from .env)
+```
 
 An empty value counts as not set (decision D-87): `CAFE_URL=` in a file, or a value of only spaces, asks for the default, or reports the key as missing.
 
@@ -1111,6 +1131,24 @@ export const stampCard = defineStepPack(
 ```
 
 A pack's steps reach a slot through `state`, from the register function's argument: `get()`, `set(value)` and `has()`. That is the only place that can write it. A slot has no value at the start of a scenario, and a read before a write fails with [AM2507](../reference/error-codes.md#am2507) naming the pack. A step of another node does not see it: `world.state.card` does not exist, and the compiler says so.
+
+A cleanup a step registers sees the same state. `cleanup.add` runs its function at the end of the scenario, and gives it the node and the scenario of the step that registered it, so a handle (a pack's, or a node's) reads the value the scenario wrote:
+
+```ts title="src/packs/resource.ts"
+export const resources = defineStepPack(
+  "resource",
+  { state: { connection: slot<Connection>() } },
+  ({ Given, state }) => {
+    Given("a resource is open", async ({ cleanup }) => {
+      state.connection.set(await open());
+      // Runs after the scenario: state.connection is still this scenario's connection.
+      cleanup.add("close it", () => state.connection.get().close());
+    });
+  }
+);
+```
+
+Only the cleanup itself gets that context. A callback it leaves behind, or one a step leaves running after the step has ended, is refused with [AM2510](../reference/error-codes.md#am2510), as before; so is a cleanup that such a late callback registers.
 
 The state belongs to the pack for the scenario. If a pack is attached at the root and again at a module (or its group and its module both list it), there is still one store for the scenario, and the steps of every attachment read and write the same slots. Two scenarios never share a value.
 

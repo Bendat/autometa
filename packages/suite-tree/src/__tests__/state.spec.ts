@@ -14,6 +14,7 @@ import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 
 interface Built {
+  readonly environment: Record<string, unknown>;
   readonly steps: readonly { readonly handler: (...args: unknown[]) => unknown }[];
   readonly hooks: readonly { readonly handler: (context: { world: unknown }) => unknown }[];
 }
@@ -28,6 +29,13 @@ const build = (node: unknown): Built => {
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
     hooks: registrations.filter((entry) => entry.kind === "hook") as HookRegistration[],
   }) as unknown as Built;
+};
+
+/** The end of a scenario, as the runner calls it: the cleanups the steps registered run in the hook the executor added. */
+const endScenario = async (built: Built, world: unknown): Promise<void> => {
+  const plan = (built.environment["getPlan"] as () => { hooksById: Map<string, { type: string; options: { order?: number }; handler: (context: unknown) => unknown }> })();
+  const hook = [...plan.hooksById.values()].find((entry) => entry.type === "afterScenario" && entry.options.order === Number.MIN_SAFE_INTEGER);
+  await hook?.handler({ world });
 };
 
 const failure = (run: () => unknown): SuiteTreeError => {
@@ -110,6 +118,47 @@ describe("the state slot of a declaration", () => {
     const root = defineSuite({});
     expect(() => root.group("one", { state: { shared: slot<string>() } })).not.toThrow();
     expect(() => root.group("two", { state: { shared: response<number>("Count") } })).not.toThrow();
+  });
+});
+
+describe("a cleanup that a step registered", () => {
+  it("reads the state of its scenario, through world.state and through the node's own handle", async () => {
+    const root = defineSuite({ state: { connection: slot<string>() } });
+    const cafe = root.group("cafe", { state: { table: slot<number>() } });
+    const log: unknown[] = [];
+    cafe.Given("a table is laid", ({ state, cleanup }: any) => {
+      state.connection = "open";
+      state.table = 4;
+      cleanup.add("through world", () => log.push(state.connection));
+      cleanup.add("through the handle", () => log.push([root.state.connection.get(), cafe.state.table.get()]));
+    });
+    const built = build(cafe);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    expect(log).toEqual([]);
+    await endScenario(built, scenario);
+    // Last registered first.
+    expect(log).toEqual([["open", 4], "open"]);
+  });
+
+  it("is refused a handle of a node below it, as a step of the node is (AM2510)", async () => {
+    const root = defineSuite({});
+    const cafe = root.group("cafe", { state: { table: slot<number>() } });
+    const seen: unknown[] = [];
+    root.Given("a cleanup", ({ cleanup }: any) => {
+      cleanup.add("wrong node", () => {
+        try {
+          cafe.state.table.get();
+        } catch (error) {
+          seen.push((error as SuiteTreeError).code);
+        }
+      });
+    });
+    const built = build(root);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    await endScenario(built, scenario);
+    expect(seen).toEqual(["AM2510"]);
   });
 });
 

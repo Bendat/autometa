@@ -21,14 +21,16 @@ interface Built {
 
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 
-const build = (node: unknown): Built => {
+const build = (node: unknown, only?: { readonly hooksOfChain?: boolean }): Built => {
   const meta = readNode(node) as NodeMeta;
+  const chain = chainOf(meta);
   const registrations = getRegistry().registrations;
   return createTreeEnvironment({
     node: meta.path,
-    chain: chainOf(meta),
+    chain,
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
-    hooks: registrations.filter((entry) => entry.kind === "hook") as HookRegistration[],
+    // The collector hands a feature the hooks of its own node and the nodes above it; the default here is every hook.
+    hooks: registrations.filter((entry) => entry.kind === "hook" && (only?.hooksOfChain !== true || chain.includes(entry.owner))) as HookRegistration[],
   }) as unknown as Built;
 };
 
@@ -241,6 +243,71 @@ describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
     expect(log).toEqual(["before run licence", "before all db"]);
     await endEpoch(epochOf());
     expect(log).toEqual(["before run licence", "before all db", "after all db", "db down", "after run licence"]);
+  });
+
+  describe("tear down in the reverse of their set-up, wherever the features that owe them finish", () => {
+    // The runner reports a feature's AfterFeature hooks in teardown order, and different features report in the order
+    // they finish: a feature of a group may be the first to finish, or the last. The end of the scopes must not depend on it.
+    const declare = (log: string[]) => {
+      const root = defineSuite({});
+      const shop = (root as any).group("shop", {});
+      const till = (shop as any).module("till", {});
+      root.AfterAll(() => { log.push("root after"); });
+      shop.AfterAll(() => { log.push("shop after"); });
+      shop.AfterAll(() => { log.push("shop after, registered last"); });
+      till.AfterAll(() => { log.push("till after"); });
+      return { root, shop, till };
+    };
+    const report = async (feature: Built, direction: "forward" | "backward"): Promise<void> => {
+      const hooks = planHooks(feature).filter((entry) => entry.type === "afterFeature");
+      for (const hook of direction === "forward" ? hooks : [...hooks].reverse()) {
+        await hook.handler({ world: {} });
+      }
+    };
+
+    it.each(["forward", "backward"] as const)("end a group's hooks before the root's, the last registered first, when its feature reports %s", async (direction) => {
+      const log: string[] = [];
+      const { till } = declare(log);
+      await report(build(till, { hooksOfChain: true }), direction);
+      await endEpoch(epochOf());
+      expect(log).toEqual(["till after", "shop after, registered last", "shop after", "root after"]);
+    });
+
+    it("end the hooks of a group first when a feature of the root reported before a feature of the group", async () => {
+      const log: string[] = [];
+      const { root, shop } = declare(log);
+      await report(build(root, { hooksOfChain: true }), "forward");
+      expect(epochOf().after.size).toBe(1);
+      await report(build(shop, { hooksOfChain: true }), "forward");
+      await endEpoch(epochOf());
+      expect(log).toEqual(["shop after, registered last", "shop after", "root after"]);
+    });
+
+    it("end a hook with an explicit order before one without, and by its order among those", async () => {
+      const log: string[] = [];
+      const root = defineSuite({});
+      const shop = (root as any).group("shop", {});
+      root.AfterAll(() => { log.push("root, no order"); });
+      root.AfterAll({ order: 1 }, () => { log.push("root, order 1"); });
+      shop.AfterAll(() => { log.push("shop, no order"); });
+      shop.AfterAll({ order: 2 }, () => { log.push("shop, order 2"); });
+      await report(build(shop, { hooksOfChain: true }), "forward");
+      await endEpoch(epochOf());
+      expect(log).toEqual(["shop, order 2", "root, order 1", "shop, no order", "root, no order"]);
+    });
+
+    it("end AfterAll hooks before AfterRun hooks, each in its own order", async () => {
+      const log: string[] = [];
+      const root = defineSuite({});
+      const shop = (root as any).group("shop", {});
+      root.AfterRun(() => { log.push("root run"); });
+      shop.AfterRun(() => { log.push("shop run"); });
+      root.AfterAll(() => { log.push("root all"); });
+      shop.AfterAll(() => { log.push("shop all"); });
+      await report(build(shop, { hooksOfChain: true }), "forward");
+      await endEpoch(epochOf());
+      expect(log).toEqual(["shop all", "root all", "shop run", "root run"]);
+    });
   });
 
   it("fail every feature that needs a set-up that failed, with the same error", async () => {

@@ -184,17 +184,25 @@ export const e = {
   duration: (): EnvVar<number> => variable("duration", asDuration),
   /** A list: `a,b,c` with the separator you choose, each item parsed by `item`. */
   list: <O>(item: EnvVar<O, boolean, boolean>, options: { readonly sep?: string } = {}): EnvVar<readonly DeepReadonly<O>[]> => {
-    const parseItem = readVar(item)?.parse;
-    if (parseItem === undefined) {
+    const itemState = readVar(item);
+    if (itemState === undefined) {
       throw invalidEnv("e.list(item) needs a variable from e: e.list(e.int()).");
     }
+    const { parse: parseItem, guards } = itemState;
     const separator = options.sep ?? ",";
     return variable("list", (raw) =>
       raw
         .split(separator)
         .map((part) => part.trim())
         .filter((part) => part !== "")
-        .map((part) => parseItem(part))
+        .map((part, index) => {
+          const value = parseItem(part);
+          // The item's `.narrow(...)` guards are part of what it accepts. The message names the place, never the text.
+          if (guards.some((guard) => !guard(value))) {
+            throw new ParseFailure(`expected every item to satisfy its narrowing check, but the item at index ${index} does not`);
+          }
+          return value;
+        })
     );
   },
   /** JSON text. With a Standard Schema, the parsed value is checked and typed by it. */
