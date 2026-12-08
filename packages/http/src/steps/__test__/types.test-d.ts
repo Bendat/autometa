@@ -1,0 +1,197 @@
+import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+import type { HTTP } from "../../http";
+import type { HTTPResponse } from "../../http-response";
+import { httpClient } from "../../runner";
+import type { HttpSpec } from "../../spec";
+import { defineHttpSteps, httpOutcomeSteps, httpSteps } from "../index";
+
+// Type-level tests: checked by `pnpm --filter @autometa/http type-check`.
+
+declare const http: HTTP;
+
+const drink = defineParameterType({
+  name: "drink",
+  regexp: /latte|espresso/,
+  transformer: (text: string) => text,
+});
+
+// 1. Unanchored pack without parameterTypes attaches cleanly to a node providing `http`
+export const basicPack = defineHttpSteps("basic", {
+  responses: { order: "Place Order" },
+  actions: {
+    "I order {string}": {
+      args: ["drink"],
+      request: "POST /orders",
+      body: { drink: "#(drink)" },
+      storeAs: "order",
+    },
+  },
+  checks: {
+    "it is accepted": { response: "order", status: 201 },
+  },
+});
+
+export const rootWithHttp = defineSuite({
+  parameterTypes: [drink],
+  fixtures() {
+    return {
+      http: httpClient({ baseUrl: "https://cafe.test" }),
+      loyaltyApi: () => http,
+    };
+  },
+});
+
+export const ordersGroup = rootWithHttp.group("orders", {
+  use: [basicPack, httpOutcomeSteps],
+});
+
+// 2. Pack state handle exposes typed read handle (get/has, no set)
+const _orderRead: HTTPResponse<unknown> = basicPack.state.order.get();
+const _orderHas: boolean = basicPack.state.order.has();
+void _orderRead;
+void _orderHas;
+// @ts-expect-error pack state handle is read-only outside the pack
+basicPack.state.order.set;
+
+// 3. Invalid storeAs or response key is a compile error
+defineHttpSteps("bad-keys", {
+  responses: { order: "Order" },
+  actions: {
+    "I act": {
+      request: "GET /orders",
+      // @ts-expect-error "ordr" is not a declared response key
+      storeAs: "ordr",
+    },
+  },
+  checks: {
+    "I check": {
+      // @ts-expect-error "ordr" is not a declared response key
+      response: "ordr",
+      status: 200,
+    },
+  },
+});
+
+// 4. Node without `http` cannot attach `basicPack`
+const bareRoot = defineSuite({});
+bareRoot.group("no-http", {
+  // @ts-expect-error node lacks `http` required by `basic`
+  use: [basicPack],
+});
+
+// 5. `.with({ http: "loyaltyApi" })` requires `app.loyaltyApi: HTTP`
+const loyaltyPack = basicPack.with({ http: "loyaltyApi" });
+export const groupWithLoyalty = rootWithHttp.group("loyalty", {
+  use: [loyaltyPack],
+});
+bareRoot.group("missing-loyalty", {
+  // @ts-expect-error node lacks `app.loyaltyApi`
+  use: [loyaltyPack],
+});
+
+// 6. Custom parameterTypes required by unanchored pack must be on attaching node
+export const paramPack = defineHttpSteps("drinks", {
+  parameterTypes: [drink],
+  responses: { menu: "Menu" },
+  actions: {
+    "I check {drink}": {
+      args: ["drink"],
+      request: "GET /menu/{drink}",
+      storeAs: "menu",
+    },
+  },
+});
+export const rootNoParams = defineSuite({
+  fixtures() {
+    return { http: httpClient({ baseUrl: "https://cafe.test" }) };
+  },
+});
+rootNoParams.group("missing-param", {
+  // @ts-expect-error missing {drink} parameterType
+  use: [paramPack],
+});
+export const withParamsGroup = rootWithHttp.group("with-params", {
+  use: [paramPack],
+});
+
+// 7. Anchored pack infers node world inside escape functions
+export const anchoredPack = defineHttpSteps(rootWithHttp, "anchored", {
+  responses: { custom: "Custom" },
+  actions: {
+    "I run custom": {
+      call: async ({ app }) => {
+        const client: HTTP = app.loyaltyApi;
+        return client.route("ping").get();
+      },
+      storeAs: "custom",
+    },
+  },
+});
+
+// 8. Spec literal operationId narrowing
+const typedSpec = {
+  name: "typed",
+  hash: "sha256:t",
+  match: () => undefined,
+  operations: [
+    { id: "createOrder", method: "post", path: "/orders" },
+    { id: "getOrder", method: "get", path: "/orders/{id}" },
+  ],
+} as const satisfies HttpSpec;
+
+export const specPack = defineHttpSteps("spec-pack", {
+  spec: typedSpec,
+  responses: { o: "Spec Order" },
+  actions: {
+    "I create via op": {
+      operation: "createOrder",
+      storeAs: "o",
+    },
+  },
+});
+
+// 9. Tier 1 httpSteps attachment & re-targeting types
+export const technicalGroup = rootWithHttp.group("technical", {
+  use: [httpSteps],
+});
+export const technicalLoyaltyGroup = rootWithHttp.group("technical-loyalty", {
+  use: [httpSteps.with({ http: "loyaltyApi" })],
+});
+technicalGroup.Then("read-only response state is typed", () => {
+  if (httpSteps.state.response.has()) {
+    const res: HTTPResponse<unknown> = httpSteps.state.response.get();
+    void res;
+  }
+  // @ts-expect-error state handles on StepPack are read-only
+  httpSteps.state.response.set;
+});
+bareRoot.group("missing-http-tier1", {
+  // @ts-expect-error node does not provide `http`
+  use: [httpSteps],
+});
+bareRoot.group("missing-loyalty-tier1", {
+  // @ts-expect-error node does not provide `loyaltyApi`
+  use: [httpSteps.with({ http: "loyaltyApi" })],
+});
+
+const loyaltyCustomized = httpSteps.with({ http: "loyaltyApi" }).with({ fields: { "card id": "id" } });
+rootWithHttp.group("custom-loyalty", { use: [loyaltyCustomized] });
+bareRoot.group("missing-custom-loyalty", {
+  // @ts-expect-error customization retains the loyalty client requirement
+  use: [loyaltyCustomized],
+});
+const topLoyalty = httpSteps.with({ http: "loyaltyApi", space: "top" }).with({ fields: {} });
+rootWithHttp.group("wrong-space", {
+  // @ts-expect-error loyaltyApi is in app, not top
+  use: [topLoyalty],
+});
+rootWithHttp.group("space-retarget", { use: [topLoyalty.with({ space: "app" })] });
+rootWithHttp.group("client-retarget", { use: [topLoyalty.with({ http: "http" })] });
+
+const onlyLoyalty = defineSuite({ fixtures() { return { loyaltyApi: () => http }; } });
+const onlyHttp = defineSuite({ fixtures() { return { http: httpClient({ baseUrl: "https://cafe.test" }) }; } });
+onlyLoyalty.group("custom-loyalty-only", { use: [loyaltyCustomized] });
+onlyHttp.group("wrong-client", {
+  // @ts-expect-error the chained pack requires loyaltyApi, not http
+  use: [loyaltyCustomized],
+});

@@ -7,7 +7,7 @@ export default createTsupConfig({
   // HTTPError` and `HTTP.registerSharedPlugin` mean the same for a project's own client and for the one `httpClient(...)`
   // builds. (A self-import of `@autometa/http` would also do in Node, but a bundler that resolves workspace links, Vite
   // among them, does not follow a package's reference to itself.) `test/runner-dist.test.ts` checks the built files.
-  entryPoints: ["src/index.ts", "src/runner/index.ts"],
+  entryPoints: ["src/index.ts", "src/runner/index.ts", "src/steps/index.ts"],
   splitting: true,
   dts: false, // Emit declarations with tsc after bundling for consistent outputs.
 });

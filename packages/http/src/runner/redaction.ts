@@ -119,12 +119,14 @@ export function maskRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
   const params = maskDeep(request.params) as HTTPRequest["params"];
   const route = maskDeep(request.route) as string[];
   const baseUrl = request.baseUrl === undefined ? undefined : redact(request.baseUrl);
+  const template = request.template === undefined ? undefined : redact(request.template);
   const data = maskDeep(request.data) as T | undefined;
   if (
     headers === request.headers &&
     params === request.params &&
     route === request.route &&
     baseUrl === request.baseUrl &&
+    template === request.template &&
     data === request.data
   ) {
     return request;
@@ -134,6 +136,7 @@ export function maskRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
   copy.params = params;
   copy.route = route;
   copy.baseUrl = baseUrl;
+  if (template !== undefined) copy.template = template;
   copy.data = data;
   return copy;
 }

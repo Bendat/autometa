@@ -102,6 +102,7 @@ export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">
   if (typeof options === "function") {
     Object.defineProperty(factory, Symbol.for("@autometa/suite-tree/wraps"), { value: [options] });
   }
+  Object.defineProperty(factory, Symbol.for("@autometa/http/client-fixture"), { value: true });
   return packageFixture<Sp, S, HTTP | Promise<HTTP>>(factory, settings);
 }
 

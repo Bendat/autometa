@@ -263,4 +263,22 @@ describe("http.with(...)", () => {
     controller.abort();
     expect(await pending).toBe("HTTPTransportError");
   });
+
+  it("getSpec() reads the attached spec and template() tags the request template", async () => {
+    const seen: (string | undefined)[] = [];
+    const transport: HTTPTransport = {
+      async send<TRequest, TResponse>(request: HTTPRequest<TRequest>): Promise<HTTPTransportResponse<TResponse>> {
+        seen.push(request.template);
+        return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} as unknown as TResponse };
+      },
+    };
+    const spec = { name: "orders", hash: "sha256:1", match: () => undefined };
+    const http = HTTP.create({ transport, baseUrl: "https://orders.example", spec });
+    expect(http.getSpec()).toBe(spec);
+    expect(http.with({ spec: null }).getSpec()).toBeUndefined();
+
+    await http.template("/orders/{id}").route("orders", "ord_1").get();
+    await http.route("orders", "ord_2").get();
+    expect(seen).toEqual(["/orders/{id}", undefined]);
+  });
 });

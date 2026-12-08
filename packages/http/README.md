@@ -83,6 +83,37 @@ export const loyalty = root.group("loyalty", {
 
 Every call through the client, and through any client derived from it, is recorded in the exchange ledger in the order the calls were made, masks the env's `.secret()` values in what it writes (`capture`) and in the request and response an `HTTPError` holds, and is cancelled when the scenario ends, after its cleanups have run. See [the suite tree guide](https://bendat.github.io/autometa/docs/getting-started/suite-tree#http) and the [reference](https://bendat.github.io/autometa/docs/reference/http-client#the-httpclient-fixture).
 
+## HTTP steps (`@autometa/http/steps`)
+
+`@autometa/http/steps` provides declarative business-language step packs (`defineHttpSteps`), generic outcome steps (`httpOutcomeSteps`), and Karate-style technical HTTP steps (`httpSteps`, configurable via `httpSteps.with({ http, payloadDir, schemas, fields })`), all backed by your `http` fixtures, pack-private response slots, exchange ledger redaction, `#(...)` templates, and fuzzy markers (`#string`, `#uuid`, `#ignore`, `##...`, `#[]`, etc.):
+
+```ts
+import { defineHttpSteps, httpOutcomeSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
+  responses: { order: "Place Order" },
+  actions: {
+    "I place an order for {string}": {
+      args: ["drink"],
+      request: "POST /orders",
+      body: { drink: "#(drink)" },
+      storeAs: "order",
+    },
+  },
+  checks: {
+    "the order is accepted": {
+      response: "order",
+      status: 201,
+      contains: { id: "#uuid", status: "queued" },
+    },
+  },
+});
+```
+
+Customized technical packs retain their selected client and fixture space. Their default response phrase follows the pack name (`http-steps:custom response` for `httpSteps.with({ fields: {} })`); give packs distinct names and explicit response phrases when needed. Absolute request URLs replace inherited routes, and request paths preserve repeated and trailing slashes.
+
+Attach packs to any suite-tree node (`use: [orderSteps, httpOutcomeSteps]`), re-target named service fixtures with `.with({ http: "loyaltyApi" })`, or route `operation: "<operationId>"` actions across OpenAPI-backed client fixtures. See the [mapped HTTP steps guide](https://bendat.github.io/autometa/docs/getting-started/http-steps).
+
 ## Error Handling
 
 Errors thrown by the client expose status, request metadata, and transport details. Catch specific subclasses when you need to branch logic:

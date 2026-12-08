@@ -18,6 +18,8 @@ export interface RequestConfigBasic<T = unknown> {
   params?: Record<string, ParamValue>;
   baseUrl?: string;
   route?: string[];
+  /** @internal Index where the literal path begins in route. */
+  literalPathStart?: number;
   method?: HTTPMethod;
   data?: T;
   queryOptions?: QueryParamSerializationOptions;
@@ -35,6 +37,8 @@ export class HTTPRequest<T = unknown> {
   params: Record<string, ParamValue> = {};
   baseUrl: string | undefined;
   route: string[] = [];
+  /** @internal */
+  literalPathStart?: number;
   method: HTTPMethod | undefined;
   data: T | undefined;
   queryOptions: QueryParamSerializationOptions = {};
@@ -57,11 +61,15 @@ export class HTTPRequest<T = unknown> {
    * Full request URL derived from {@link baseUrl}, {@link route} and {@link params}.
    */
   get fullUrl() {
+    const literalPathStart = this.literalPathStart !== undefined && this.literalPathStart < this.route.length
+      ? this.literalPathStart
+      : undefined;
     return buildFullUrl(
       this.baseUrl,
-      this.route,
+      literalPathStart === undefined ? this.route : this.route.slice(0, literalPathStart),
       this.params,
-      this.queryOptions
+      this.queryOptions,
+      literalPathStart === undefined ? undefined : `/${this.route.slice(literalPathStart).join("/")}`
     );
   }
 
@@ -74,6 +82,7 @@ export class HTTPRequest<T = unknown> {
     request.params = cloneParams(original.params);
     request.baseUrl = original.baseUrl;
     request.route = [...original.route];
+    if (original.literalPathStart !== undefined) request.literalPathStart = original.literalPathStart;
     request.method = original.method;
     request.data = original.data;
     request.queryOptions = { ...original.queryOptions };
@@ -160,6 +169,14 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
       .map((segment) => String(segment))
       .filter((segment) => segment.length > 0);
     this.requestInstance.route.push(...mapped);
+    return this;
+  }
+
+  /**
+   * Records the route path template (for example `/orders/{id}`) for the exchange ledger.
+   */
+  template(pathTemplate: string) {
+    this.requestInstance.template = pathTemplate;
     return this;
   }
 
@@ -382,7 +399,8 @@ function buildFullUrl(
   baseUrl: string | undefined,
   route: string[],
   params: Record<string, ParamValue>,
-  options?: QueryParamSerializationOptions
+  options?: QueryParamSerializationOptions,
+  literalPath?: string
 ) {
   const pathSegments = route
     .map((segment) => String(segment))
@@ -398,15 +416,23 @@ function buildFullUrl(
       const combined = [basePath, ...pathSegments].filter(Boolean).join("/");
       url.pathname = `/${combined}`;
     }
+    if (literalPath !== undefined) {
+      const prefix = url.pathname.replace(/\/+$/g, "");
+      url.pathname = `${prefix}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
+    }
     url.search = query ? `?${query}` : "";
     return url.toString();
   }
 
   const trimmedBase = (baseUrl ?? "").replace(/\/+$/g, "");
   const joinedPath = pathSegments.join("/");
-  const path = [trimmedBase, joinedPath]
+  let path = [trimmedBase, joinedPath]
     .filter((segment) => segment && segment.length > 0)
     .join(trimmedBase && joinedPath ? "/" : "");
+
+  if (literalPath !== undefined) {
+    path = `${path.replace(/\/+$/g, "")}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
+  }
 
   if (!path && !query) {
     return "";

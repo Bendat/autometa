@@ -436,6 +436,10 @@ export async function prepare(
   }
 }
 
+export function resolveFixture(context: FixtureContext, record: FixtureRecord, reader: Reader): Promise<unknown> {
+  return ensure(context, record, reader);
+}
+
 async function ensure(context: FixtureContext, record: FixtureRecord, reader: Reader): Promise<unknown> {
   check(record, reader);
   const store = context.store(record.scope);

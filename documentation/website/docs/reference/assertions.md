@@ -914,11 +914,23 @@ Then("the order is queued", (world) => {
 | `is.stringContaining(text)`         | a string that includes `text`                                                            |
 | `is.stringMatching(pattern)`        | a string that matches the `RegExp` (a string pattern is turned into a `RegExp`)          |
 | `is.closeTo(n, digits = 2)`         | a number within `10 ** -digits / 2` of `n`                                               |
+| `is.ignored()`                      | any value, or an absent property key on an object                                        |
+| `is.present()`                      | any object property whose key exists (including `null` or `undefined`)                   |
+| `is.absent()`                       | a property key that does not exist on the received object                                |
+| `is.optional(matcher?)`             | an absent property, `undefined`, or a value equal to / matching `matcher`                |
+| `is.nullable(matcher)`              | `null`, or a value equal to / matching `matcher`                                         |
+| `is.arrayOf(matcher?, { length? })` | an array whose items all match `matcher` and whose length matches `length` (exact or `{ min?, max? }`) |
+| `is.schema(stdSchema)`              | any value validated without issues by a synchronous Standard Schema v1 schema            |
+| `is.toBeUUID()`                     | an RFC 9562 UUID string                                                                  |
+| `is.toBeEmail()`                    | an email address string                                                                  |
+| `is.toBeURL()`                      | an absolute URL string                                                                   |
+| `is.toBeJSON()`                     | a string that parses as valid JSON                                                       |
 | `is.not.objectContaining(sample)`   | anything `is.objectContaining(sample)` rejects                                           |
 | `is.not.arrayContaining(items)`     | anything `is.arrayContaining(items)` rejects                                             |
 | `is.not.stringContaining(text)`     | anything `is.stringContaining(text)` rejects                                             |
 | `is.not.stringMatching(pattern)`    | anything `is.stringMatching(pattern)` rejects                                            |
 | `is.not.closeTo(n, digits = 2)`     | a number `is.closeTo(n, digits)` rejects (a non-number never matches, as in Jest)        |
+| `is.not.arrayOf(...)`, `is.not.schema(...)`, `is.not.toBeUUID()`, `is.not.toBeEmail()`, `is.not.toBeURL()`, `is.not.toBeJSON()` | inverses of the array, schema, and string-format matchers |
 
 Examples of each:
 

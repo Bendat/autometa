@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { HTTPRequest } from "../http-request";
 import { HTTPResponse } from "../http-response";
-import { HTTPServerError, HTTPTransportError } from "../http";
+import { HTTPServerError, HTTPTransportError, literalPathSymbol, HTTP } from "../http";
 import { httpClient } from "../runner";
 import { maskDeep } from "../runner/redaction";
 
@@ -37,6 +37,13 @@ describe("what an HTTPError holds after masking", () => {
     expect(JSON.stringify(error.response?.data)).not.toContain(SECRET);
     // What was sent is untouched: only what the error holds is a masked copy.
     expect(JSON.stringify(request.data)).toContain(SECRET);
+  });
+
+  it("masks a technical literal route and template in errors", async () => {
+    const client = HTTP.create({ transport: { async send() { throw new Error("failed"); } } });
+    const error = await client.url("https://example.test")[literalPathSymbol](`/orders/${SECRET}/`).template(`/orders/${SECRET}/`).get().catch((err: Error) => err);
+    expect(JSON.stringify(error)).not.toContain(SECRET);
+    expect(JSON.stringify(error.request)).toContain("‹TOKEN›");
   });
 
   it("copes with a body that refers to itself", () => {

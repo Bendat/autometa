@@ -1,6 +1,12 @@
 import { equals, getObjectKeys, isA } from "../core/expect-utils";
 
 import { EQUALITY_TESTERS } from "../core/constants";
+import {
+  isPropertyAwareMatcher,
+  PROPERTY_MATCHER_TYPE,
+  type PropertyAwareMatcher,
+} from "../core/property-matcher";
+import type { LengthRange } from "./collections";
 
 /**
  * Matcher values ("asymmetric matchers"): objects that stand in for a value in an
@@ -14,6 +20,7 @@ import { EQUALITY_TESTERS } from "../core/constants";
  *   failures, prints them readably (`ObjectContaining {"id": 1}`, `Any<String>`).
  */
 export const ASYMMETRIC_MATCHER_TYPE = Symbol.for("jest.asymmetricMatcher");
+export { isPropertyAwareMatcher, PROPERTY_MATCHER_TYPE, type PropertyAwareMatcher };
 
 const NODE_INSPECT = Symbol.for("nodejs.util.inspect.custom");
 
@@ -193,9 +200,19 @@ export class ObjectContaining extends AsymmetricMatcher<Record<PropertyKey, unkn
   public asymmetricMatch(other: unknown): boolean {
     let matched = true;
     for (const key of getObjectKeys(this.sample)) {
+      const expected = this.sample[key];
+      const exists = hasProperty(other, key);
+      if (isPropertyAwareMatcher(expected)) {
+        const value = exists ? (other as Record<PropertyKey, unknown>)[key] : undefined;
+        if (!expected.matchProperty(exists, value)) {
+          matched = false;
+          break;
+        }
+        continue;
+      }
       if (
-        !hasProperty(other, key) ||
-        !equals(this.sample[key], (other as Record<PropertyKey, unknown>)[key], EQUALITY_TESTERS)
+        !exists ||
+        !equals(expected, (other as Record<PropertyKey, unknown>)[key], EQUALITY_TESTERS)
       ) {
         matched = false;
         break;
@@ -300,5 +317,346 @@ export class CloseTo extends AsymmetricMatcher<number> {
   public override toAsymmetricMatcher(): string {
     const digits = this.precision === 1 ? "1 digit" : `${this.precision} digits`;
     return `${this.toString()} ${this.sample} (${digits})`;
+  }
+}
+
+function describeInner(value: unknown): string {
+  if (isMatcherValue(value)) {
+    return value.toAsymmetricMatcher();
+  }
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/** Matches any value, or an absent key when used on an object property. */
+export class Ignored extends AsymmetricMatcher<undefined> implements PropertyAwareMatcher {
+  public readonly [PROPERTY_MATCHER_TYPE] = true as const;
+
+  public constructor() {
+    super(undefined);
+  }
+
+  public matchProperty(): boolean {
+    return true;
+  }
+
+  public asymmetricMatch(): boolean {
+    return true;
+  }
+
+  public toString(): string {
+    return "Ignored";
+  }
+
+  public getExpectedType(): string {
+    return "any";
+  }
+}
+
+/** Requires an object key to exist (with any value, `null` and `undefined` included). */
+export class Present extends AsymmetricMatcher<undefined> implements PropertyAwareMatcher {
+  public readonly [PROPERTY_MATCHER_TYPE] = true as const;
+
+  public constructor() {
+    super(undefined);
+  }
+
+  public matchProperty(exists: boolean): boolean {
+    return exists;
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    return other !== undefined;
+  }
+
+  public toString(): string {
+    return "Present";
+  }
+
+  public getExpectedType(): string {
+    return "any";
+  }
+}
+
+/** Requires an object key not to exist (or `undefined` when evaluated outside an object). */
+export class Absent extends AsymmetricMatcher<undefined> implements PropertyAwareMatcher {
+  public readonly [PROPERTY_MATCHER_TYPE] = true as const;
+
+  public constructor() {
+    super(undefined);
+  }
+
+  public matchProperty(exists: boolean): boolean {
+    return !exists;
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    return other === undefined;
+  }
+
+  public toString(): string {
+    return "Absent";
+  }
+
+  public getExpectedType(): string {
+    return "undefined";
+  }
+}
+
+/** Accepts a missing key, `undefined`, or a value matching `inner` (when given). */
+export class Optional extends AsymmetricMatcher<unknown> implements PropertyAwareMatcher {
+  public readonly [PROPERTY_MATCHER_TYPE] = true as const;
+  private readonly hasInner: boolean;
+
+  public constructor(inner?: unknown, hasInner = inner !== undefined) {
+    super(inner);
+    this.hasInner = hasInner;
+  }
+
+  public matchProperty(exists: boolean, value: unknown): boolean {
+    if (!exists || value === undefined) {
+      return true;
+    }
+    if (!this.hasInner) {
+      return true;
+    }
+    return equals(value, this.sample, EQUALITY_TESTERS);
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    if (other === undefined) {
+      return true;
+    }
+    if (!this.hasInner) {
+      return true;
+    }
+    return equals(other, this.sample, EQUALITY_TESTERS);
+  }
+
+  public toString(): string {
+    return "Optional";
+  }
+
+  public getExpectedType(): string {
+    return "any";
+  }
+
+  public override toAsymmetricMatcher(): string {
+    return this.hasInner ? `Optional<${describeInner(this.sample)}>` : "Optional";
+  }
+}
+
+/** Accepts `null`, or a value matching `inner`. */
+export class Nullable extends AsymmetricMatcher<unknown> {
+  public constructor(inner: unknown) {
+    super(inner);
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    return other === null || equals(other, this.sample, EQUALITY_TESTERS);
+  }
+
+  public toString(): string {
+    return "Nullable";
+  }
+
+  public getExpectedType(): string {
+    return "any";
+  }
+
+  public override toAsymmetricMatcher(): string {
+    return `Nullable<${describeInner(this.sample)}>`;
+  }
+}
+
+export interface ArrayOfOptions {
+  readonly length?: number | LengthRange;
+}
+
+const isCount = (candidate: unknown): candidate is number =>
+  typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 0;
+
+function validateLengthOption(length: number | LengthRange | undefined): void {
+  if (length === undefined) {
+    return;
+  }
+  if (typeof length === "number") {
+    if (!isCount(length)) {
+      throw new RangeError("is.arrayOf() expects length to be a non-negative integer.");
+    }
+    return;
+  }
+  if (typeof length !== "object" || length === null) {
+    throw new TypeError("is.arrayOf() expects length to be a number or { min?, max? }.");
+  }
+  const { min, max } = length;
+  if (min === undefined && max === undefined) {
+    throw new RangeError("is.arrayOf() length range must specify min, max, or both.");
+  }
+  if ((min !== undefined && !isCount(min)) || (max !== undefined && !isCount(max))) {
+    throw new RangeError("is.arrayOf() length range bounds must be non-negative integers.");
+  }
+  if (min !== undefined && max !== undefined && min > max) {
+    throw new RangeError("is.arrayOf() length range min cannot exceed max.");
+  }
+}
+
+/** Matches an array whose length (optional) and elements (optional) match. */
+export class ArrayOf extends AsymmetricMatcher<unknown> {
+  private readonly hasMatcher: boolean;
+  private readonly lengthSpec: number | LengthRange | undefined;
+
+  public constructor(
+    itemMatcher?: unknown,
+    options?: ArrayOfOptions,
+    inverse = false,
+    hasMatcher = false
+  ) {
+    validateLengthOption(options?.length);
+    super(itemMatcher, inverse);
+    this.hasMatcher = hasMatcher;
+    this.lengthSpec = options?.length;
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    if (!Array.isArray(other)) {
+      return this.result(false);
+    }
+    if (this.lengthSpec !== undefined) {
+      if (typeof this.lengthSpec === "number") {
+        if (other.length !== this.lengthSpec) {
+          return this.result(false);
+        }
+      } else {
+        const { min, max } = this.lengthSpec;
+        if ((min !== undefined && other.length < min) || (max !== undefined && other.length > max)) {
+          return this.result(false);
+        }
+      }
+    }
+    if (this.hasMatcher) {
+      for (let index = 0; index < other.length; index += 1) {
+        if (!equals(other[index], this.sample, EQUALITY_TESTERS)) {
+          return this.result(false);
+        }
+      }
+    }
+    return this.result(true);
+  }
+
+  public toString(): string {
+    return this.inverse ? "NotArrayOf" : "ArrayOf";
+  }
+
+  public getExpectedType(): string {
+    return "array";
+  }
+
+  public override toAsymmetricMatcher(): string {
+    const parts: string[] = [];
+    if (this.hasMatcher) {
+      parts.push(describeInner(this.sample));
+    }
+    if (this.lengthSpec !== undefined) {
+      if (typeof this.lengthSpec === "number") {
+        parts.push(`length=${this.lengthSpec}`);
+      } else {
+        const bounds = [
+          this.lengthSpec.min !== undefined ? `min=${this.lengthSpec.min}` : undefined,
+          this.lengthSpec.max !== undefined ? `max=${this.lengthSpec.max}` : undefined,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        parts.push(bounds);
+      }
+    }
+    return parts.length > 0 ? `${this.toString()}<${parts.join(", ")}>` : this.toString();
+  }
+}
+
+export interface StandardSchemaIssueLike {
+  readonly message: string;
+}
+
+export type StandardSchemaResultLike<Out = unknown> =
+  | { readonly value: Out; readonly issues?: undefined }
+  | { readonly issues: readonly StandardSchemaIssueLike[] };
+
+/** Minimal structural type for any Standard Schema v1 validator (zero runtime dependencies). */
+export interface StandardSchemaLike<In = unknown, Out = In> {
+  readonly "~standard": {
+    readonly version: 1;
+    readonly vendor: string;
+    validate(
+      value: unknown
+    ): StandardSchemaResultLike<Out> | Promise<StandardSchemaResultLike<Out>>;
+  };
+}
+
+/** Validates a value against a synchronous Standard Schema v1 schema. */
+export class SchemaMatcher extends AsymmetricMatcher<StandardSchemaLike> {
+  public constructor(schema: StandardSchemaLike, inverse = false) {
+    if (
+      typeof schema !== "object" ||
+      schema === null ||
+      typeof schema["~standard"] !== "object" ||
+      schema["~standard"] === null ||
+      typeof schema["~standard"].validate !== "function"
+    ) {
+      throw new TypeError(
+        "is.schema() expects a Standard Schema v1 object with a ~standard.validate function."
+      );
+    }
+    super(schema, inverse);
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    const outcome = this.sample["~standard"].validate(other);
+    if (
+      typeof outcome === "object" &&
+      outcome !== null &&
+      typeof (outcome as PromiseLike<unknown>).then === "function"
+    ) {
+      (outcome as PromiseLike<unknown>).then(undefined, () => undefined);
+      throw new Error(
+        "is.schema() only supports synchronous schemas inside toEqual/toMatchObject; use ensure(value).resolves.toMatchSchema(schema) for async schemas."
+      );
+    }
+    const issues = (outcome as StandardSchemaResultLike).issues;
+    const matched = issues === undefined || issues.length === 0;
+    return this.result(matched);
+  }
+
+  public toString(): string {
+    return this.inverse ? "NotSchema" : "Schema";
+  }
+
+  public getExpectedType(): string {
+    return "any";
+  }
+}
+
+/** Matches strings satisfying a format predicate (`toBeUUID`, `toBeEmail`, `toBeURL`, `toBeJSON`). */
+export class FormatMatcher extends AsymmetricMatcher<string> {
+  private readonly predicate: (value: string) => boolean;
+
+  public constructor(name: string, predicate: (value: string) => boolean, inverse = false) {
+    super(name, inverse);
+    this.predicate = predicate;
+  }
+
+  public asymmetricMatch(other: unknown): boolean {
+    return this.result(typeof other === "string" && this.predicate(other));
+  }
+
+  public toString(): string {
+    return this.inverse ? `Not${this.sample}` : this.sample;
+  }
+
+  public getExpectedType(): string {
+    return "string";
   }
 }

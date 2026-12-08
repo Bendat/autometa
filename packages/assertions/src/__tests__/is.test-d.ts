@@ -126,3 +126,26 @@ export function genericSubject<T>(subject: T, expected: Partial<T>): void {
 // The chain keeps narrowing exactly as before.
 const kept = ensure(order).toMatchObject({ ticket: is.any(String) });
 export type _kept_value = Assert<Equal<typeof kept.value, Order>>;
+
+// ---------- D-37 matchers type against DeepExpected / DeepPartialExpected ----------
+const withD37: DeepExpected<Order> = {
+  ...exact,
+  ticket: is.toBeUUID(),
+  items: is.arrayOf(is.objectContaining({ drink: is.any(String) }), { length: { min: 1 } }),
+  notes: is.optional(is.any(String)),
+  note: is.nullable(is.any(String)),
+};
+ensure(order).toEqual<DeepExpected<Order>>(withD37);
+ensure(order).toMatchObject<DeepPartialExpected<Order>>({
+  ticket: is.ignored(),
+  notes: is.absent(),
+  note: is.present(),
+});
+
+// @ts-expect-error  is.arrayOf(Number) does not cover Item[]
+const _i: DeepPartialExpected<Order> = { items: is.arrayOf(is.any(Number)) };
+// @ts-expect-error  is.toBeUUID() does not cover number
+const _j: DeepPartialExpected<Order> = { total: is.toBeUUID() };
+// @ts-expect-error  is.optional(Number) does not cover string | undefined
+const _k: DeepPartialExpected<Order> = { notes: is.optional(is.any(Number)) };
+export type _unused_d37 = [typeof _i, typeof _j, typeof _k];

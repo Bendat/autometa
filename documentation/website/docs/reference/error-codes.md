@@ -39,7 +39,9 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
 | `AM4xxx` | HTTP |
+| `AM43xx` | HTTP conformance and operation routing |
 | `AM44xx` | OpenAPI specs: loading, validation and code generation |
+| `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
 | `AM5xxx` | Assertions and test quality |
 | `AM6xxx` | Lint |
 | `AM7xxx` | Test integrity under agents |
@@ -151,10 +153,13 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2526`](#am2526) | warning | `@autometa/project` | emitted |
 | [`AM2527`](#am2527) | error | `@autometa/suite-tree` | emitted |
 | [`AM2528`](#am2528) | error | `@autometa/suite-tree` | emitted |
+| [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
+| [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
+| [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
 | [`AM4402`](#am4402) | error | `@autometa/openapi` | emitted |
 | [`AM4403`](#am4403) | error | `@autometa/openapi` | emitted |
@@ -174,6 +179,13 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4417`](#am4417) | error | `@autometa/openapi`, `@autometa/config` | emitted |
 | [`AM4418`](#am4418) | error | `@autometa/openapi` | emitted |
 | [`AM4419`](#am4419) | error | `@autometa/openapi` | emitted |
+| [`AM4501`](#am4501) | error | `@autometa/http` | emitted |
+| [`AM4502`](#am4502) | error | `@autometa/http` | emitted |
+| [`AM4503`](#am4503) | error | `@autometa/http` | emitted |
+| [`AM4504`](#am4504) | error | `@autometa/http` | emitted |
+| [`AM4505`](#am4505) | error | `@autometa/http` | emitted |
+| [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
+| [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 
 ## Descriptive codes
@@ -2224,6 +2236,34 @@ export const shop = root.group("shop", { use: [httpStatus] });   // AM2528 (a co
 
 **Fix.** Register the parameter type on the node or above it (`parameterTypes: [statusCode]`), or attach the pack to a node that has it. For an anchored pack, attach it to the anchor or a node below it.
 
+### `AM2529` {#am2529}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when thrown while loading a node or step pack.
+
+**Meaning.** Two `response<T>(phrase)` slots in the same node chain (across ancestor/descendant nodes or attached step packs) declared the same business phrase. Generic outcome steps (`my "{response}" request succeeded`) look up responses by phrase, so each slot in one chain must have a unique phrase. Redeclaring the same slot name with the same phrase on a descendant node and re-attaching the exact same pack instance on a descendant node remain valid.
+
+**Emitted by.** `@autometa/suite-tree` (`responsePhraseTaken` in `packages/suite-tree/src/errors.ts`, called from `packages/suite-tree/src/node.ts` and `packages/suite-tree/src/packs.ts`).
+
+**Message.**
+
+```text
+AM2529  response("Place Order") on step pack "orders-v2" (slot "order") on "api/orders" shares a phrase with slot "placed" on "api/orders". Each response slot in a node chain must have a unique phrase so {response} steps identify one exchange. Pick another phrase.
+```
+
+**Triggered by.**
+
+```ts
+const pack = defineHttpSteps("orders-v2", {
+  responses: { order: "Place Order" },
+  actions: { /* ... */ },
+});
+
+const api = root.group("api", { state: { placed: response("Place Order") } });
+api.module("orders", { use: [pack] }); // AM2529
+```
+
+**Fix.** Give each response slot a distinct business phrase (for example `"Submit V2 Order"`), or re-attach the existing pack instance instead of creating a second pack with the same phrase.
+
 ## AM31xx: events and listeners
 
 ### `AM3104` {#am3104}
@@ -2332,6 +2372,59 @@ table.rowsHash();   // the table has 3 columns
 ```
 
 **Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`. Use `rowsHash()` only on a two-column key/value table.
+
+## AM43xx: HTTP operation routing
+
+### `AM4320` {#am4320}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A mapped HTTP action specified `operation: "<operationId>"`, and no attached OpenAPI spec on the mapping (`spec`/`specs`) or on the node's HTTP client fixtures contains an operation with that id. When available specs declare similar operation ids, the message suggests the closest matches.
+
+**Emitted by.** `@autometa/http/steps` (`validateStaticOperation` and `resolveOperationRoute` in `packages/http/src/steps/routing.ts`).
+
+**Message.**
+
+```text
+AM4320 packages/orders/orders.http-steps.ts:14: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
+```
+
+**Triggered by.**
+
+```ts
+defineHttpSteps("orders", {
+  spec: cafeSpec,
+  responses: { order: "Place Order" },
+  actions: {
+    "I place an order": { operation: "creatOrder", storeAs: "order" },
+  },
+});
+```
+
+**Fix.** Correct the `operation` id to match one in the OpenAPI spec (or attach the right spec to the client fixture with `.withSpec(spec)`), or use `request: "POST /orders"` when no spec is attached.
+
+### `AM4321` {#am4321}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A mapped HTTP action specified `operation: "<operationId>"`, and more than one OpenAPI spec on the mapping or on the node's HTTP client fixtures defines that `operationId`, so the router cannot choose which service client should send the request.
+
+**Emitted by.** `@autometa/http/steps` (`validateStaticOperation` and `resolveOperationRoute` in `packages/http/src/steps/routing.ts`).
+
+**Message.**
+
+```text
+AM4321 packages/multi/steps.ts:18: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
+```
+
+**Triggered by.**
+
+```ts
+// Both cafeSpec and loyaltySpec define operationId "getHealth"
+mappedPack; // on a node providing both `http` (cafeSpec) and `app.loyaltyApi` (loyaltySpec)
+```
+
+**Fix.** Target the intended client fixture explicitly when attaching the pack (`pack.with({ http: "loyaltyApi" })`), narrow `clients: ["loyaltyApi"]`, or give each service distinct `operationId` values in its OpenAPI spec.
 
 ## AM44xx: OpenAPI specs
 
@@ -2739,6 +2832,171 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 **Triggered by.** `autometa coverage openapi --messages run.ndjson --threshold operations=lots`.
 
 **Fix.** Use `--threshold operations=80` and one of `undocumented-operation`, `undeclared-status` or `ambiguous-match` for `--fail-on`.
+
+## AM45xx: mapped HTTP steps
+
+### `AM4501` {#am4501}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
+
+**Message.**
+
+```text
+AM4501 src/packs/orders.http-steps.ts:9: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
+```
+
+**Triggered by.**
+
+```ts
+defineHttpSteps("orders", {
+  responses: { order: "Place Order" },
+  actions: {
+    "I place an order": { storeAs: "order" },
+  },
+});
+```
+
+**Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`).
+
+### `AM4502` {#am4502}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A template placeholder `#(...)` references an unknown argument or response key, references `#(env.KEY)` where `KEY` is not declared on the node it is attached to, or a route parameter `{var}` in `request` / `operation` has no value in `path` or step `args`.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts` and `define-http-steps.ts`).
+
+**Message.**
+
+```text
+AM4502 src/packs/orders.http-steps.ts:14: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
+```
+
+**Triggered by.**
+
+```ts
+defineHttpSteps("orders", {
+  responses: { lookup: "Fetch Order" },
+  actions: {
+    "I look up the order": { request: "GET /orders/{id}", storeAs: "lookup" },
+  },
+});
+```
+
+**Fix.** Declare every route `{var}` in `path` or `args`, fix misspelled `#(...)` roots, and ensure every `#(env.KEY)` key exists in the attaching node's `env`.
+
+### `AM4503` {#am4503}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** At runtime, a `#(...)` placeholder resolved to `undefined` or pointed to a field missing from a stored response, step table, docString, or env (for example trying to read `#(order.data.ticket)` after the `POST` call returned `409`). Mapped steps never silently substitute `undefined`.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts` and `routing.ts`).
+
+**Message.**
+
+```text
+AM4503: order.data.ticket is missing: the 'Place Order' exchange returned 409 (made by "When I place an order for "Flat White"").
+```
+
+**Triggered by.** Reading `#(order.data.ticket)` when the prior `'Place Order'` response body has no `ticket` field.
+
+**Fix.** Ensure the preceding request succeeded with the expected payload shape before reading fields from its response slot.
+
+### `AM4504` {#am4504}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A fuzzy marker string starting with `#` in an expected payload or table is invalid: an unknown marker typo (e.g. `#uid`), an invalid `#regex` pattern, an unknown `#schema` name, an unknown `#<nodeMatcher>`, an async node matcher used inside a synchronous expected payload, or a `#?` JavaScript predicate (which is disallowed by design).
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/markers.ts` and `define-http-steps.ts`).
+
+**Message.**
+
+```text
+AM4504: 'the order is accepted': "#uid" is not a valid marker. Did you mean "#uuid"? Use "\#" for a literal leading "#".
+```
+
+**Triggered by.**
+
+```ts
+checks: {
+  "the order is accepted": { response: "order", contains: { id: "#uid" } },
+}
+```
+
+**Fix.** Use a valid marker (`#uuid`, `#string`, `#number`, `#boolean`, `#array`, `#object`, `#notnull`, `#null`, `#email`, `#url`, `#json`, `#ignore`, `#present`, `#notpresent`, `#regex ...`, `#[]`, `##...`, `#schema Name`, or `#<nodeMatcher>`), escape literal `#` values as `\\#`, or move arbitrary predicates to a `check` escape / `defineMatcher`.
+
+### `AM4505` {#am4505}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A Gherkin data table, docString, or payload file could not be read, parsed, or converted for the step: `#(table)` or `#(docString)` was referenced when the step has none, a docString or table was missing or provided twice where only one is allowed, a `json` docString or `.json` file contains invalid JSON, a file passed to `Given the request body is the file {string}` could not be read, or a typed table cell (`int`, `float`, `boolean`, `json`, or custom parameter type) did not parse strictly.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/tables.ts`, `templates.ts`, `define-http-steps.ts`, and `http-steps.ts`).
+
+**Message.**
+
+```text
+AM4505: 'I place an order': column "shots" expects int, got "two".
+```
+
+**Triggered by.**
+
+```gherkin
+When a barista submits an order for "latte"
+  | shots | two |
+```
+
+**Fix.** Supply a valid Gherkin table or `json` docString matching the declared column types, or fix the `table.types` configuration in the mapping.
+
+### `AM4506` {#am4506}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A status code, status class, range, or RFC reason name in `status`, `succeeds`, `fails`, `returns`, or `{statusCode}` is invalid or unrecognized.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/status.ts` and `define-http-steps.ts`).
+
+**Message.**
+
+```text
+AM4506: outcome for "Place Order": unknown HTTP status "Acceptd". Did you mean "Accepted"?
+```
+
+**Triggered by.**
+
+```gherkin
+Then my "Place Order" request succeeded with "Acceptd"
+```
+
+**Fix.** Use an integer code (`100`–`599`), status class (`"1xx"`–`"5xx"`), valid range `{ min, max }`, or standard HTTP status name such as `"Created"`, `"Accepted"`, or `"Conflict"`.
+
+### `AM4507` {#am4507}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A generic outcome step (`my "{response}" request succeeded` or `failed`) named a response phrase that does not match any `response(...)` slot on the scenario's node chain or attached step packs.
+
+**Emitted by.** `@autometa/http/steps` (`httpOutcomeSteps` in `packages/http/src/steps/define-http-steps.ts`).
+
+**Message.**
+
+```text
+AM4507: unknown response phrase "Place Ordr" on node "api/mapped". Declared response phrases: "Check Loyalty Card", "Place Order". Did you mean "Place Order"?
+```
+
+**Triggered by.**
+
+```gherkin
+Then my "Place Ordr" request succeeded
+```
+
+**Fix.** Use the exact response phrase declared in `defineHttpSteps(..., { responses: { ... } })` or `response("...")` on the node.
 
 ## AM5xxx: assertions and test quality
 
