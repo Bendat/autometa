@@ -64,3 +64,9 @@ Feature: Technical Karate-style HTTP steps for cafe orders
         "reason": "Inventory depleted for decaf"
       }
       """
+
+  Scenario: Preserving repeated and trailing path slashes
+    When I GET /missing//resource/
+    Then the status is 404
+    And the response contains:
+      | response error | nothing at /missing//resource/ |

@@ -110,6 +110,8 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
+Customized technical packs retain their selected client and fixture space. Their default response phrase follows the pack name (`http-steps:custom response` for `httpSteps.with({ fields: {} })`); give packs distinct names and explicit response phrases when needed. Absolute request URLs replace inherited routes, and request paths preserve repeated and trailing slashes.
+
 Attach packs to any suite-tree node (`use: [orderSteps, httpOutcomeSteps]`), re-target named service fixtures with `.with({ http: "loyaltyApi" })`, or route `operation: "<operationId>"` actions across OpenAPI-backed client fixtures. See the [mapped HTTP steps guide](https://bendat.github.io/autometa/docs/getting-started/http-steps).
 
 ## Error Handling

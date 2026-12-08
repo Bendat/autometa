@@ -1,3 +1,4 @@
+import { httpSteps } from "@autometa/http/steps";
 import { slot } from "@autometa/core";
 import { root } from "../../suite";
 
@@ -12,6 +13,7 @@ import { root } from "../../suite";
  * `withoutHeader`.
  */
 export const api = root.group("api", {
+  use: [httpSteps],
   state: { customer: slot<string>() },
   fixtures() {
     return {

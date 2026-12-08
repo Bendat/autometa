@@ -321,4 +321,12 @@ const loyaltyTechnicalSteps = httpSteps.with({
 });
 ```
 
-Every call to `.with(...)` produces a fresh pack bound to its own response slot phrase so parent and child nodes never collide on [`AM2529`](../reference/error-codes.md#am2529).
+Each `.with(...)` creates a fresh pack. By default, `httpSteps` uses `the response`; specifying `http` chooses `<http> response`. Other customizations use `<pack name> response`, where the default pack name appends `:custom` to the previous name. Chaining retains the selected client and fixture space:
+
+```ts
+const parentSteps = httpSteps.with({ http: "loyaltyApi" });
+const childSteps = parentSteps.with({ fields: { "card id": "id" } });
+// Attach parentSteps to a parent node and childSteps to its child.
+```
+
+An explicit `responsePhrase` is inherited by chained packs. Distinct packs with the same name or phrase can collide; assign distinct `name` and `responsePhrase` values when attaching them together. Duplicate phrases produce [`AM2529`](../reference/error-codes.md#am2529). Absolute request URLs replace the fixture route; relative targets append to it. Both preserve repeated and trailing path slashes.
