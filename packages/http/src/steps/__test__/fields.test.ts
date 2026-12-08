@@ -39,5 +39,10 @@ describe("steps field path mapping & safe traversal", () => {
 
     expect(() => setPathValue({}, "__proto__.polluted", true)).toThrowError(/AM4501/);
     expect(() => setPathValue({}, "constructor.prototype", true)).toThrowError(/AM4501/);
+    expect(setPathValue(undefined, "a.b", 1)).toEqual({ a: { b: 1 } });
+    expect(setPathValue(undefined, "[0].x", 2)).toEqual([{ x: 2 }]);
+    expect(getPathValue(null, "a")).toEqual({ found: false, value: undefined });
+    expect(getPathValue({ a: 1 }, "")).toEqual({ found: true, value: { a: 1 } });
+    expect(parsePath("")).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTableToBody, parseStepTable } from "../tables";
+import { applyTableToBody, extractRawTable, parseStepTable } from "../tables";
 
 describe("steps data table conversion and merging", () => {
   it("keeps untyped cells as strings and converts typed columns strictly", () => {
@@ -87,10 +87,33 @@ describe("steps data table conversion and merging", () => {
     ).toThrowError(/AM4505/);
   });
 
-  it("deep-merges parsed tables into nested fills targets immutably", () => {
+  it("deep-merges parsed tables into nested fills targets immutably and handles edge cases", () => {
     const base = { items: [{ name: "Flat White", size: "12oz" }] };
     const merged = applyTableToBody(base, { shots: 2 }, "items[0]");
     expect(merged).toEqual({ items: [{ name: "Flat White", size: "12oz", shots: 2 }] });
     expect((base.items[0] as { shots?: number }).shots).toBeUndefined();
+    expect(applyTableToBody(undefined, { a: 1 })).toEqual({ a: 1 });
+    expect(applyTableToBody({ items: [{ a: 1 }] }, { items: [{ b: 2 }] })).toEqual({ items: [{ a: 1, b: 2 }] });
+
+    expect(extractRawTable([["k", "v"]])).toEqual([["k", "v"]]);
+    expect(extractRawTable({ raw: () => [["a", "1"]] })).toEqual([["a", "1"]]);
+    expect(extractRawTable({ rows: [["b", "2"]] })).toEqual([["b", "2"]]);
+    expect(extractRawTable(undefined)).toBeUndefined();
+
+    expect(parseStepTable([], { stepLabel: "empty" })).toEqual({});
+    expect(parseStepTable([], { stepLabel: "empty", config: { shape: "rows" } })).toEqual([]);
+    expect(() => parseStepTable([["only-one"]], { stepLabel: "bad", config: { shape: "keyValue" } })).toThrowError(/AM4505/);
+    expect(() =>
+      parseStepTable([["price", "nan"]], { stepLabel: "bad", config: { types: { price: "float" } } })
+    ).toThrowError(/AM4505/);
+    expect(() =>
+      parseStepTable([["ok", "yes"]], { stepLabel: "bad", config: { types: { ok: "boolean" } } })
+    ).toThrowError(/AM4505/);
+    expect(() =>
+      parseStepTable([["meta", "{bad"]], { stepLabel: "bad", config: { types: { meta: "json" } } })
+    ).toThrowError(/AM4505/);
+    expect(() =>
+      parseStepTable([["x", "v"]], { stepLabel: "bad", config: { types: { x: "unknownType" } } })
+    ).toThrowError(/AM4505/);
   });
 });

@@ -1,3 +1,5 @@
+import type { FixtureRecord } from "@autometa/suite-tree";
+import type { InternalStepContext } from "@autometa/suite-tree/internal";
 import { HTTP } from "../http";
 import type { HttpSpec, HttpSpecOperation } from "../spec";
 import type { HTTPMethod } from "../types";
@@ -19,40 +21,29 @@ const VALID_METHODS: ReadonlySet<HTTPMethod> = new Set([
 const CLIENT_FIXTURE_MARKER = Symbol.for("@autometa/http/client-fixture");
 const WRAPS_MARKER = Symbol.for("@autometa/suite-tree/wraps");
 
-export interface FixtureRecordLike {
-  readonly name: string;
-  readonly space: "app" | "top";
-  readonly factory: ((...args: unknown[]) => unknown) & {
-    readonly [CLIENT_FIXTURE_MARKER]?: boolean;
-    readonly [WRAPS_MARKER]?: readonly ((...args: unknown[]) => unknown)[];
-  };
+type MarkedFactory = ((...args: unknown[]) => unknown) & {
+  readonly [CLIENT_FIXTURE_MARKER]?: boolean;
+  readonly [WRAPS_MARKER]?: readonly ((...args: unknown[]) => unknown)[];
+};
+
+function isMarkedFactory(factory: unknown): boolean {
+  if (typeof factory !== "function") {
+    return false;
+  }
+  const marked = factory as MarkedFactory;
+  if (marked[CLIENT_FIXTURE_MARKER] === true) {
+    return true;
+  }
+  return marked[WRAPS_MARKER]?.some((fn) => (fn as MarkedFactory)[CLIENT_FIXTURE_MARKER] === true) ?? false;
 }
 
-export interface StepContextLike {
-  readonly node: string;
-  readonly chain: readonly {
-    readonly own: {
-      readonly parameterTypes: readonly {
-        readonly name: string;
-        readonly regexp: readonly RegExp[];
-        readonly transformer: (...groups: string[]) => unknown;
-      }[];
-      readonly matchers: Readonly<Record<string, { check(actual: unknown, ...args: unknown[]): unknown }>>;
-    };
-    readonly fixtures?: {
-      readonly app: ReadonlyMap<string, FixtureRecordLike>;
-      readonly top: ReadonlyMap<string, FixtureRecordLike>;
-    };
-  }[];
-  readonly raw: object;
-  readonly assertionMode?: "hard" | "soft";
-  fail?(message: string): void;
-  resolveFixture?(name: string, space?: "top" | "app"): Promise<unknown>;
-  docStringInfo(): { readonly content: string; readonly mediaType?: string } | undefined;
-  readResponseByPhrase(phrase: string):
-    | { readonly value: unknown; readonly phrase: string; readonly slotName: string; readonly owner: string; readonly isPack: boolean }
-    | undefined;
-  listResponsePhrases(): readonly string[];
+function isMarkedHttpClientRecord(record: FixtureRecord): boolean {
+  for (let current: FixtureRecord | undefined = record; current !== undefined; current = current.replaces) {
+    if (isMarkedFactory(current.factory)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function parseRequestTarget(
@@ -182,22 +173,6 @@ export function validateStaticOperation(
   return (matches[0] as { readonly operation: HttpSpecOperation }).operation;
 }
 
-function looksLikeDerivedHttpFactory(record: FixtureRecordLike): boolean {
-  if (record.factory[CLIENT_FIXTURE_MARKER] === true) {
-    return true;
-  }
-  const wrapped = record.factory[WRAPS_MARKER];
-  if (wrapped?.some((fn) => (fn as { [CLIENT_FIXTURE_MARKER]?: boolean })[CLIENT_FIXTURE_MARKER] === true)) {
-    return true;
-  }
-  const sources = [record.factory, ...(wrapped ?? [])].map((fn) => Function.prototype.toString.call(fn));
-  return sources.some(
-    (source) =>
-      /\bhttpClient\b|\bHTTP\.create\b/.test(source) ||
-      (/\bhttp\b/.test(source) && /(\bwithSpec\b|\.with\s*\()/.test(source))
-  );
-}
-
 export interface NamedClient {
   readonly name: string;
   readonly client: HTTP;
@@ -205,7 +180,7 @@ export interface NamedClient {
 
 async function resolveFromWorld(
   world: Record<string, unknown>,
-  ctx: StepContextLike | undefined,
+  ctx: InternalStepContext | undefined,
   name: string,
   preferredSpace?: "top" | "app"
 ): Promise<unknown> {
@@ -228,7 +203,7 @@ async function resolveFromWorld(
 
 export async function discoverCandidateClients(
   world: Record<string, unknown>,
-  ctx: StepContextLike | undefined,
+  ctx: InternalStepContext | undefined,
   options: {
     readonly explicitClient?: { readonly name: string; readonly space?: "top" | "app" };
     readonly explicitClients?: readonly string[];
@@ -240,7 +215,7 @@ export async function discoverCandidateClients(
 
   if (options.explicitClient) {
     const { name, space } = options.explicitClient;
-    const value = await resolveFromWorld(world, ctx, name, space ?? (name === "http" ? "top" : undefined));
+    const value = await resolveFromWorld(world, ctx, name, space);
     if (!(value instanceof HTTP)) {
       throw httpStepsError(
         "AM4501",
@@ -254,7 +229,7 @@ export async function discoverCandidateClients(
   if (options.explicitClients && options.explicitClients.length > 0) {
     const resolved: NamedClient[] = [];
     for (const name of options.explicitClients) {
-      const value = await resolveFromWorld(world, ctx, name, name === "http" ? "top" : undefined);
+      const value = await resolveFromWorld(world, ctx, name);
       if (!(value instanceof HTTP)) {
         throw httpStepsError(
           "AM4501",
@@ -273,17 +248,18 @@ export async function discoverCandidateClients(
     return httpVal instanceof HTTP ? [{ name: "http", client: httpVal }] : [];
   }
 
+  // Only inspect fixtures created via `httpClient(...)` (or overrides of one) — never resolve unmarked app fixtures.
   const candidates: { readonly name: string; readonly space: "top" | "app" }[] = [];
   if (leafFixtures.top.has("http")) {
     candidates.push({ name: "http", space: "top" });
   }
   for (const [name, record] of leafFixtures.top) {
-    if (name !== "http" && record.factory[CLIENT_FIXTURE_MARKER] === true) {
+    if (name !== "http" && isMarkedHttpClientRecord(record)) {
       candidates.push({ name, space: "top" });
     }
   }
   for (const [name, record] of leafFixtures.app) {
-    if (looksLikeDerivedHttpFactory(record)) {
+    if (isMarkedHttpClientRecord(record)) {
       candidates.push({ name, space: "app" });
     }
   }

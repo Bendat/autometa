@@ -110,5 +110,22 @@ describe("steps Karate fuzzy markers", () => {
     expect(() =>
       validateStaticMarkers({ item: "#schema Order" }, { stepLabel: "check", schemas: {} })
     ).toThrowError(/AM4504/);
+
+    const orderSchema = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (v: unknown) =>
+          typeof v === "object" && v !== null && "id" in v ? { value: v } : { issues: [{ message: "missing id" }] },
+      },
+    };
+    const withSchema = compileExpectedTemplate(
+      { order: "#schema Order", arrAny: "#[]", optionalNull: "##number", missingOptional: "##string" },
+      "matches",
+      emptyTemplateCtx,
+      { stepLabel: "check", schemas: { Order: orderSchema } }
+    );
+    ensure({ order: { id: 1 }, arrAny: ["a", 2], optionalNull: null }).toEqual(withSchema);
+    expect(() => ensure({ order: {}, arrAny: [], optionalNull: null }).toEqual(withSchema)).toThrow();
   });
 });

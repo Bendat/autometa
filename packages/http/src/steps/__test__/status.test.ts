@@ -61,7 +61,11 @@ describe("steps status parsing & matching", () => {
     }
 
     expect(() => parseStatusInput(999)).toThrowError(/AM4506/);
+    expect(() => parseStatusInput("")).toThrowError(/AM4506/);
+    expect(() => parseStatusInput("999")).toThrowError(/AM4506/);
     expect(() => parseStatusInput([])).toThrowError(/AM4506/);
     expect(() => parseStatusInput({ min: 300, max: 200 })).toThrowError(/AM4506/);
+    expect(() => parseStatusInput({} as never)).toThrowError(/AM4506/);
+    expect(() => parseStatusInput(999, "step X", "a.ts:10")).toThrowError(/step X: invalid HTTP status code/);
   });
 });

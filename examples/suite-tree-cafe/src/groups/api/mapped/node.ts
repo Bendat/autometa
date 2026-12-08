@@ -13,7 +13,12 @@ import {
  * multi-service OpenAPI spec routing (D-92) and `.with({ http: "loyaltyApi" })` rename re-targeting.
  */
 export const mapped = api.module("mapped", {
-  use: [cafeOrderSteps, loyaltyCardSteps.with({ http: "loyaltyApi" }), cafeSpecSteps, httpOutcomeSteps],
+  use: [
+    cafeOrderSteps,
+    loyaltyCardSteps.with({ http: "loyaltyApi" }),
+    cafeSpecSteps.with({ clients: ["http", "loyaltyApi"] }),
+    httpOutcomeSteps,
+  ],
   fixtures({ layers, override }) {
     return layers(
       {

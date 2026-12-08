@@ -108,4 +108,89 @@ describe("steps #(...) templates", () => {
       /AM4503: order\.data\.ticket is missing: the 'Place Order' exchange returned 409 \(made by "When I place an order for "Flat White""\)/
     );
   });
+
+  it("validates and interpolates adjacent placeholders without consuming neighbors", () => {
+    const validated = validateTemplatePlaceholders(
+      {
+        pair: "#(a)#(b)",
+        triple: "#(a)#(b)#(c)",
+        escapedFirst: "\\#(a)#(b)",
+        escapedSecond: "#(a)\\#(b)",
+      },
+      {
+        stepLabel: "I combine values",
+        argNames: new Set(["a", "b", "c"]),
+        responseKeys: new Set(),
+      }
+    );
+    expect(validated.envKeys).toEqual([]);
+
+    expect(() =>
+      validateTemplatePlaceholders(
+        { broken: "#(a)#(missingSecond)" },
+        { stepLabel: "I combine values", argNames: new Set(["a"]), responseKeys: new Set() }
+      )
+    ).toThrowError(/AM4502.*missingSecond/);
+
+    const resolved = resolveTemplate(
+      {
+        pair: "#(a)#(b)",
+        triple: "#(a)#(b)#(c)",
+        escapedFirst: "\\#(a)#(b)",
+        escapedSecond: "#(a)\\#(b)",
+        items: ["#(a)", "#(b)"],
+      },
+      {
+        args: { a: "first", b: "second", c: { n: 3 } },
+        hasTable: false,
+        hasDocString: false,
+        env: {},
+        stepLabel: "I combine values",
+        getResponse: () => undefined,
+      }
+    );
+    expect(resolved).toEqual({
+      pair: "firstsecond",
+      triple: 'firstsecond{"n":3}',
+      escapedFirst: "#(a)second",
+      escapedSecond: "first#(b)",
+      items: ["first", "second"],
+    });
+  });
+
+  it("reports clear errors for empty placeholders, built-in paths, and missing runtime sources", () => {
+    expect(() =>
+      validateTemplatePlaceholders("#()", { stepLabel: "s", argNames: new Set(), responseKeys: new Set() })
+    ).toThrowError(/AM4502/);
+    expect(() =>
+      validateTemplatePlaceholders("#(uuid.extra)", { stepLabel: "s", argNames: new Set(), responseKeys: new Set() })
+    ).toThrowError(/AM4502/);
+
+    const missingCtx: TemplateRuntimeContext = {
+      args: { obj: { ok: true } },
+      hasTable: false,
+      hasDocString: false,
+      env: {},
+      stepLabel: "s",
+      getResponse: () => undefined,
+    };
+    expect(() => resolveTemplate("#(table)", missingCtx)).toThrowError(/AM4505/);
+    expect(() => resolveTemplate("#(docString)", missingCtx)).toThrowError(/AM4505/);
+    expect(() => resolveTemplate("#(env.MISSING)", missingCtx)).toThrowError(/AM4503/);
+    expect(() => resolveTemplate("#(obj.missing)", missingCtx)).toThrowError(/AM4503/);
+
+    const emptyTableAndDocCtx: TemplateRuntimeContext = {
+      args: {},
+      hasTable: true,
+      table: { a: 1 },
+      hasDocString: true,
+      docString: { b: 2 },
+      env: {},
+      stepLabel: "s",
+      getResponse: () => undefined,
+    };
+    expect(() => resolveTemplate("#(table.missing)", emptyTableAndDocCtx)).toThrowError(/AM4503/);
+    expect(() => resolveTemplate("#(docString.missing)", emptyTableAndDocCtx)).toThrowError(/AM4503/);
+    expect(resolveTemplate("#(docString)", emptyTableAndDocCtx)).toEqual({ b: 2 });
+  });
 });

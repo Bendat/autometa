@@ -1,6 +1,8 @@
 import { defineSuite } from "@autometa/suite-tree";
+import type { InternalStepContext } from "@autometa/suite-tree/internal";
 import { describe, expect, it } from "vitest";
 import { HTTP } from "../../http";
+import { httpClient } from "../../runner";
 import type { HttpSpec } from "../../spec";
 import type { HTTPTransport } from "../../transport";
 import {
@@ -11,7 +13,6 @@ import {
   resolveOperationRoute,
   substituteRouteVars,
   validateStaticOperation,
-  type StepContextLike,
 } from "../routing";
 
 const dummyTransport: HTTPTransport = {
@@ -58,41 +59,52 @@ describe("steps routing and OpenAPI spec routing (D-92)", () => {
     expect(() => parseRequestTarget("BREW /coffee", "step")).toThrowError(/AM4501/);
   });
 
-  it("validates static operations and resolves candidate clients lazily without touching unrelated fixtures", async () => {
+  it("validates static operations and resolves only marked httpClient/override fixtures automatically", async () => {
     expect(validateStaticOperation("createOrder", [cafeSpec, loyaltySpec], "step").id).toBe("createOrder");
     expect(() => validateStaticOperation("creatOrder", [cafeSpec], "step")).toThrowError(/AM4320.*createOrder/);
     expect(() => validateStaticOperation("sharedOp", [cafeSpec, loyaltySpec], "step")).toThrowError(/AM4321/);
 
-    let dbBuilt = false;
-    const node = defineSuite({
+    let unmarkedWithHttpInSourceBuilt = false;
+    const root = defineSuite({
       fixtures({ fixture }) {
         return {
-          db: fixture(() => {
-            dbBuilt = true;
-            return { ok: true };
-          }),
-          http: fixture(() => HTTP.create({ transport: dummyTransport, spec: cafeSpec })),
-          loyaltyApi: ({ app }: Record<string, unknown>) => {
-            void app;
-            return HTTP.create({ transport: dummyTransport, spec: loyaltySpec }).withSpec(loyaltySpec);
+          http: httpClient({ transport: dummyTransport, spec: cafeSpec }),
+          loyaltyApi: ({ http }: { http: HTTP }) => {
+            unmarkedWithHttpInSourceBuilt = true;
+            return { wrapped: http.with({ spec: loyaltySpec }) };
           },
+          ordersFacade: fixture(({ http }) => {
+            unmarkedWithHttpInSourceBuilt = true;
+            return { client: http.with({ baseUrl: "https://ignored.test" }) };
+          }),
         };
       },
     });
-    const meta = (node as Record<symbol, unknown>)[Symbol.for("@autometa/suite-tree/node")] as StepContextLike["chain"][number];
+    const child = root.group("child", {
+      fixtures({ override }) {
+        return {
+          http: override(({ http }) => http.with({ spec: cafeSpec })),
+        };
+      },
+    });
+    const meta = (child as Record<symbol, unknown>)[Symbol.for("@autometa/suite-tree/node")] as InternalStepContext["chain"][number];
     const cafeClient = HTTP.create({ transport: dummyTransport, spec: cafeSpec });
     const loyaltyClient = HTTP.create({ transport: dummyTransport, spec: loyaltySpec });
 
-    const ctx: StepContextLike = {
-      node: "root",
+    const ctx: InternalStepContext = {
+      node: "child",
       chain: [meta],
+      featureChain: [meta],
       raw: {},
+      assertionMode: "hard",
+      fail: (msg) => {
+        throw new Error(msg);
+      },
       resolveFixture: async (name) => {
         if (name === "http") return cafeClient;
-        if (name === "loyaltyApi") return loyaltyClient;
-        if (name === "db") {
-          dbBuilt = true;
-          return {};
+        if (name === "loyaltyApi" || name === "ordersFacade") {
+          unmarkedWithHttpInSourceBuilt = true;
+          return { wrapped: loyaltyClient };
         }
         return undefined;
       },
@@ -102,8 +114,15 @@ describe("steps routing and OpenAPI spec routing (D-92)", () => {
     };
 
     const candidates = await discoverCandidateClients({ http: cafeClient }, ctx, { stepLabel: "op step" });
-    expect(candidates.map((c) => c.name)).toEqual(["http", "loyaltyApi"]);
-    expect(dbBuilt).toBe(false);
+    expect(candidates.map((c) => c.name)).toEqual(["http"]);
+    expect(unmarkedWithHttpInSourceBuilt).toBe(false);
+
+    const explicitCandidates = await discoverCandidateClients(
+      { http: cafeClient, app: { directClient: loyaltyClient } },
+      { ...ctx, resolveFixture: async (name) => (name === "http" ? cafeClient : loyaltyClient) },
+      { explicitClients: ["http", "directClient"], stepLabel: "op step" }
+    );
+    expect(explicitCandidates.map((c) => c.name)).toEqual(["http", "directClient"]);
 
     const routed = resolveOperationRoute(
       "createOrder",
@@ -115,6 +134,14 @@ describe("steps routing and OpenAPI spec routing (D-92)", () => {
     );
     expect(routed.clientName).toBe("http");
     expect(routed.operation.method).toBe("post");
+
+    expect(() =>
+      resolveOperationRoute(
+        "missingOp",
+        [{ name: "http", client: HTTP.create({ transport: dummyTransport }) }],
+        "missing"
+      )
+    ).toThrowError(/AM4320.*no HTTP client fixture/);
 
     expect(() =>
       resolveOperationRoute(
@@ -134,5 +161,18 @@ describe("steps routing and OpenAPI spec routing (D-92)", () => {
     if (status.kind === "exact") {
       expect(status.code).toBe(201);
     }
+
+    const multi = defaultSucceedsFromOperation({
+      id: "multi",
+      method: "post",
+      path: "/m",
+      responses: [{ status: "200" }, { status: "202" }, { status: "400" }],
+    });
+    expect(multi.kind).toBe("anyOf");
+
+    const fallback = defaultSucceedsFromOperation(undefined);
+    expect(fallback.kind).toBe("class");
+
+    expect(() => substituteRouteVars("/orders/{id}", {}, "step")).toThrowError(/AM4503/);
   });
 });

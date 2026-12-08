@@ -1,6 +1,12 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
 import { redact } from "@autometa/env";
 import { defineStepPack, readPack, response, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepPack, type StepWorld } from "@autometa/suite-tree";
+import {
+  getStepContext,
+  registerPackAttachHook,
+  type InternalStepContext,
+  type PackAttachContext,
+} from "@autometa/suite-tree/internal";
 import { HTTP } from "../http";
 import type { HTTPResponse } from "../http-response";
 import { runSchemaParser } from "../schema.map";
@@ -18,7 +24,6 @@ import {
   resolveOperationRoute,
   substituteRouteVars,
   validateStaticOperation,
-  type StepContextLike,
 } from "./routing";
 import {
   describeStatus,
@@ -44,21 +49,13 @@ import {
 } from "./templates";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
-const PACK_ON_ATTACH = Symbol.for("@autometa/suite-tree/pack-on-attach");
 const WRAPS_SYMBOL = Symbol.for("@autometa/suite-tree/wraps");
-const STEP_CONTEXT_SYMBOL = Symbol.for("@autometa/suite-tree/step-context");
 
 class MappedCheckError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "AssertionError";
   }
-}
-
-interface PackAttachContext {
-  readonly node: string;
-  readonly envKeys: readonly string[];
-  readonly matchers: readonly string[];
 }
 
 export type EmptyRecord = Record<never, never>;
@@ -275,7 +272,11 @@ function compileActionSchemas(
   if (!returns) {
     return [];
   }
-  const compiled: ({ readonly kind: "exact"; readonly code: number; readonly parser: SchemaParser } | { readonly kind: "range"; readonly from: number; readonly to: number; readonly parser: SchemaParser })[] = [];
+  type CompiledSchema =
+    | { readonly kind: "exact"; readonly code: number; readonly parser: SchemaParser }
+    | { readonly kind: "range"; readonly from: number; readonly to: number; readonly parser: SchemaParser };
+  const ranges: CompiledSchema[] = [];
+  const exacts: CompiledSchema[] = [];
   const locOpt = location ? { location } : undefined;
   for (const [rawKey, parser] of Object.entries(returns)) {
     if (parser === undefined) continue;
@@ -291,13 +292,13 @@ function compileActionSchemas(
         }
         return runSchemaParser(parser, data, `status ${prefix}xx`);
       };
-      compiled.push({ kind: "range", from, to, parser: emptySafeParser });
+      ranges.push({ kind: "range", from, to, parser: emptySafeParser });
       continue;
     }
     if (/^\d{3}$/.test(rawKey.trim())) {
       const code = Number.parseInt(rawKey.trim(), 10);
       if (code >= 100 && code <= 599) {
-        compiled.push({ kind: "exact", code, parser });
+        exacts.push({ kind: "exact", code, parser });
         continue;
       }
     }
@@ -307,7 +308,8 @@ function compileActionSchemas(
       locOpt
     );
   }
-  return compiled;
+  // Register status-class defaults first so exact numeric status overrides win regardless of declaration key order.
+  return [...ranges, ...exacts];
 }
 
 function parseDocStringPayload(
@@ -618,7 +620,7 @@ function buildHttpStepsPack(
 
     const buildTemplateCtx = (
       world: Record<string, unknown>,
-      stepCtx: StepContextLike | undefined,
+      stepCtx: InternalStepContext | undefined,
       stepLabel: string,
       argRecord: Readonly<Record<string, unknown>>,
       hasTable: boolean,
@@ -673,7 +675,7 @@ function buildHttpStepsPack(
           argRecord[argName] = stepArgs[idx];
         });
 
-        const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
+        const stepCtx = getStepContext(world);
         const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? config.parameterTypes ?? [];
         const rawTable = extractRawTable(world["table"]);
         const hasTable = rawTable !== undefined;
@@ -728,8 +730,8 @@ function buildHttpStepsPack(
             const targetClient =
               explicitClient ??
               (explicitClients?.[0]
-                ? { name: explicitClients[0], ...(explicitClients[0] === "http" ? { space: "top" as const } : {}) }
-                : { name: "http", space: "top" as const });
+                ? { name: explicitClients[0] }
+                : { name: "http" });
             const candidates = await discoverCandidateClients(world, stepCtx, {
               explicitClient: targetClient,
               stepLabel: action.expression,
@@ -754,18 +756,33 @@ function buildHttpStepsPack(
               stepLabel: action.expression,
               ...(callSite ? { location: callSite } : {}),
             });
-            const routed = resolveOperationRoute(
-              action.def.operation as string,
-              candidates,
-              action.expression,
-              callSite
-            );
-            client = routed.client;
-            method = routed.operation.method.toUpperCase() as HTTPMethod;
-            routeTemplate = routed.operation.path;
-            resolvedTargetLabel = action.def.operation;
-            if (action.def.succeeds === undefined) {
-              effectiveSucceeds = defaultSucceedsFromOperation(routed.operation);
+            const selectedSpecLessClient =
+              candidates.length === 1 && candidates[0]?.client.getSpec() === undefined
+                ? candidates[0]
+                : undefined;
+            if (
+              selectedSpecLessClient &&
+              action.staticOperationMethod !== undefined &&
+              action.staticOperationRoute !== undefined
+            ) {
+              client = selectedSpecLessClient.client;
+              method = action.staticOperationMethod;
+              routeTemplate = action.staticOperationRoute;
+              resolvedTargetLabel = action.def.operation;
+            } else {
+              const routed = resolveOperationRoute(
+                action.def.operation as string,
+                candidates,
+                action.expression,
+                callSite
+              );
+              client = routed.client;
+              method = routed.operation.method.toUpperCase() as HTTPMethod;
+              routeTemplate = routed.operation.path;
+              resolvedTargetLabel = action.def.operation;
+              if (action.def.succeeds === undefined) {
+                effectiveSucceeds = defaultSucceedsFromOperation(routed.operation);
+              }
             }
           }
 
@@ -890,7 +907,7 @@ function buildHttpStepsPack(
           argRecord[argName] = stepArgs[idx];
         });
 
-        const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
+        const stepCtx = getStepContext(world);
         const handle = responseHandles[check.def.response];
         const res = (handle as StateHandle<HTTPResponse<unknown>>).get();
         const phrase = config.responses[check.def.response] ?? check.def.response;
@@ -1068,50 +1085,47 @@ function buildHttpStepsPack(
   };
 
   Object.defineProperty(wrapper, PACK_SYMBOL, { value: meta, enumerable: false });
-  Object.defineProperty(wrapper, PACK_ON_ATTACH, {
-    enumerable: false,
-    value: (attachCtx: PackAttachContext) => {
-      const nodeEnv = new Set(attachCtx.envKeys);
-      for (const envKey of envKeysNeeded) {
-        if (!nodeEnv.has(envKey)) {
-          throw httpStepsError(
-            "AM4502",
-            `step pack "${name}" uses "#(env.${envKey})", which is not declared in "${attachCtx.node}"'s env.${didYouMean(envKey, attachCtx.envKeys)}`,
-            callSite ? { location: callSite } : undefined
-          );
-        }
+  registerPackAttachHook(wrapper, (attachCtx: PackAttachContext) => {
+    const nodeEnv = new Set(attachCtx.envKeys);
+    for (const envKey of envKeysNeeded) {
+      if (!nodeEnv.has(envKey)) {
+        throw httpStepsError(
+          "AM4502",
+          `step pack "${name}" uses "#(env.${envKey})", which is not declared in "${attachCtx.node}"'s env.${didYouMean(envKey, attachCtx.envKeys)}`,
+          callSite ? { location: callSite } : undefined
+        );
       }
-      const nodeMatchers = new Set(attachCtx.matchers);
-      for (const matcherName of customMatchersNeeded) {
-        if (!nodeMatchers.has(matcherName)) {
-          const allKnown = [
-            "#string",
-            "#number",
-            "#boolean",
-            "#array",
-            "#object",
-            "#notnull",
-            "#null",
-            "#uuid",
-            "#email",
-            "#url",
-            "#json",
-            "#ignore",
-            "#present",
-            "#notpresent",
-            "#regex",
-            "#[]",
-            "#schema",
-            ...attachCtx.matchers.map((m) => `#${m}`),
-          ];
-          throw httpStepsError(
-            "AM4504",
-            `step pack "${name}" uses marker "#${matcherName}", which is not a built-in marker or registered in assertions.matchers on "${attachCtx.node}".${didYouMean(`#${matcherName}`, allKnown)}`,
-            callSite ? { location: callSite } : undefined
-          );
-        }
+    }
+    const nodeMatchers = new Set(attachCtx.matchers);
+    for (const matcherName of customMatchersNeeded) {
+      if (!nodeMatchers.has(matcherName)) {
+        const allKnown = [
+          "#string",
+          "#number",
+          "#boolean",
+          "#array",
+          "#object",
+          "#notnull",
+          "#null",
+          "#uuid",
+          "#email",
+          "#url",
+          "#json",
+          "#ignore",
+          "#present",
+          "#notpresent",
+          "#regex",
+          "#[]",
+          "#schema",
+          ...attachCtx.matchers.map((m) => `#${m}`),
+        ];
+        throw httpStepsError(
+          "AM4504",
+          `step pack "${name}" uses marker "#${matcherName}", which is not a built-in marker or registered in assertions.matchers on "${attachCtx.node}".${didYouMean(`#${matcherName}`, allKnown)}`,
+          callSite ? { location: callSite } : undefined
+        );
       }
-    },
+    }
   });
 
   return Object.freeze(wrapper) as unknown as AnyHttpStepsPack;
@@ -1196,9 +1210,9 @@ export const httpOutcomeSteps: StepPack<
       expectedKind: "succeeded" | "failed",
       explicitStatus?: number | string
     ): Promise<void> => {
-      const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
+      const stepCtx = getStepContext(world);
       if (!stepCtx) {
-        throw httpStepsError("AM4507", `httpOutcomeSteps must run inside a suite-tree scenario (no STEP_CONTEXT on world).`);
+        throw httpStepsError("AM4507", `httpOutcomeSteps must run inside a suite-tree scenario (no internal step context on world).`);
       }
       const resolved = stepCtx.readResponseByPhrase(phrase);
       if (resolved === undefined) {

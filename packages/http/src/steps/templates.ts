@@ -3,11 +3,52 @@ import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
 import { getPathValue } from "./fields";
 
-const ESCAPED_PLACEHOLDER = /\\#\(/g;
-const PLACEHOLDER_REGEX = /(^|[^\\])#\(([^()]*)\)/g;
-const WHOLE_PLACEHOLDER_REGEX = /^#\(([^()]*)\)$/;
-
 const RESERVED_ROOTS = new Set(["uuid", "now", "table", "docString", "env"]);
+
+type TemplateToken =
+  | { readonly kind: "text"; readonly value: string }
+  | { readonly kind: "placeholder"; readonly expr: string };
+
+/**
+ * Single-pass scanner for `#(...)` placeholders and `\#(...)` escapes.
+ * Scanning character-by-character ensures adjacent placeholders like `#(a)#(b)` never consume
+ * each other's delimiter characters.
+ */
+function scanTemplate(text: string): TemplateToken[] {
+  const tokens: TemplateToken[] = [];
+  let buffer = "";
+  let i = 0;
+
+  const flushText = () => {
+    if (buffer !== "") {
+      tokens.push({ kind: "text", value: buffer });
+      buffer = "";
+    }
+  };
+
+  while (i < text.length) {
+    if (text.startsWith("\\#(", i)) {
+      buffer += "#(";
+      i += 3;
+      continue;
+    }
+    if (text.startsWith("#(", i)) {
+      const close = text.indexOf(")", i + 2);
+      const nestedOpen = text.indexOf("(", i + 2);
+      if (close !== -1 && (nestedOpen === -1 || nestedOpen > close)) {
+        flushText();
+        tokens.push({ kind: "placeholder", expr: text.slice(i + 2, close).trim() });
+        i = close + 1;
+        continue;
+      }
+    }
+    buffer += text[i] ?? "";
+    i += 1;
+  }
+
+  flushText();
+  return tokens;
+}
 
 export interface TemplateValidationContext {
   readonly stepLabel: string;
@@ -45,13 +86,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function extractPlaceholders(value: unknown): string[] {
   const found: string[] = [];
   walkStrings(value, (text) => {
-    if (text.startsWith("\\#(")) {
-      // Fall through to general regex which skips backslash-escaped `#(`.
-    }
-    PLACEHOLDER_REGEX.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = PLACEHOLDER_REGEX.exec(text)) !== null) {
-      found.push((match[2] ?? "").trim());
+    for (const token of scanTemplate(text)) {
+      if (token.kind === "placeholder") {
+        found.push(token.expr);
+      }
     }
   });
   return found;
@@ -258,24 +296,30 @@ export function resolvePlaceholder(expr: string, ctx: TemplateRuntimeContext): u
 }
 
 export function isWholePlaceholder(text: string): string | undefined {
-  const match = WHOLE_PLACEHOLDER_REGEX.exec(text);
-  return match ? (match[1] ?? "").trim() : undefined;
+  const tokens = scanTemplate(text);
+  if (tokens.length === 1 && tokens[0]?.kind === "placeholder") {
+    return tokens[0].expr;
+  }
+  return undefined;
 }
 
 export function resolveTemplateString(text: string, ctx: TemplateRuntimeContext): unknown {
-  const whole = isWholePlaceholder(text);
-  if (whole !== undefined) {
-    return resolvePlaceholder(whole, ctx);
+  const tokens = scanTemplate(text);
+  if (tokens.length === 1 && tokens[0]?.kind === "placeholder") {
+    return resolvePlaceholder(tokens[0].expr, ctx);
   }
-  if (!text.includes("#(")) {
-    return text;
+  if (tokens.every((token) => token.kind === "text")) {
+    return tokens.map((token) => token.value).join("");
   }
-  const interpolated = text.replace(PLACEHOLDER_REGEX, (_full, lead: string, expr: string) => {
-    const val = resolvePlaceholder(expr, ctx);
-    const rendered = typeof val === "object" && val !== null ? JSON.stringify(val) : String(val);
-    return `${lead}${rendered}`;
-  });
-  return interpolated.replace(ESCAPED_PLACEHOLDER, "#(");
+  return tokens
+    .map((token) => {
+      if (token.kind === "text") {
+        return token.value;
+      }
+      const val = resolvePlaceholder(token.expr, ctx);
+      return typeof val === "object" && val !== null ? JSON.stringify(val) : String(val);
+    })
+    .join("");
 }
 
 export function resolveTemplate(value: unknown, ctx: TemplateRuntimeContext): unknown {

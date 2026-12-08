@@ -203,13 +203,13 @@ Pass the anchor node as the first argument (`defineHttpSteps(ordersNode, "orders
 
 ## 7. Multi-service OpenAPI routing and `.with({ http })`
 
-Actions using `operation: "<operationId>"` look up the client fixture whose attached OpenAPI `spec` defines that operation id:
+Actions using `operation: "<operationId>"` inspect every `httpClient(...)` fixture (and `override(...)` of one) visible on the scenario's node — without touching unrelated `app` fixtures — and route to whichever attached OpenAPI `spec` defines that operation id:
 
 - **1 matching client:** routes the request through that client and derives default `succeeds` from the operation's documented 2xx responses.
 - **0 matches:** throws [`AM4320`](../reference/error-codes.md#am4320) with nearest `operationId` suggestions.
 - **2+ matches:** throws [`AM4321`](../reference/error-codes.md#am4321) naming the conflicting clients.
 
-When a service client has no OpenAPI spec (or to disambiguate explicitly), re-target the pack with `.with({ http: "loyaltyApi" })` or list allowed clients (`clients: [...]`).
+Derived `app` fixtures opt in explicitly via `clients: ["http", "loyaltyApi"]` on `defineHttpSteps(...)` or `pack.with({ clients: ["http", "loyaltyApi"] })`. For a single client, re-target with `pack.with({ http: "loyaltyApi" })`; if that client has no attached `spec`, `defineHttpSteps` falls back to the operation's validated metadata from its own `spec`/`specs`.
 
 To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]` (D-88 lexical binding).
 

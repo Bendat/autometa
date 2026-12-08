@@ -262,7 +262,7 @@ describe("@autometa/http/steps integration against real node:http servers", () =
           }
         );
       },
-      use: [specSteps, cardRenamedSteps.with({ http: "loyaltyApi" }), httpOutcomeSteps],
+      use: [specSteps.with({ clients: ["http", "loyaltyApi"] }), cardRenamedSteps.with({ http: "loyaltyApi" }), httpOutcomeSteps],
     });
 
     const built = buildSteps(root);
@@ -317,7 +317,7 @@ describe("@autometa/http/steps integration against real node:http servers", () =
         "ambiguous op": { operation: "duplicateOp", storeAs: "r" },
       },
     });
-    const rNode = root.group("runtime", { use: [runtimeSpecPack] });
+    const rNode = root.group("runtime", { use: [runtimeSpecPack.with({ clients: ["http", "loyaltyApi"] })] });
     const rBuilt = buildSteps(rNode);
     const findRuntime = (expr: string) => {
       const found = [...rBuilt.steps].reverse().find((s) => s.expression === expr);
