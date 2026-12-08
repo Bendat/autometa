@@ -2,7 +2,7 @@
 // group's and the module's fixtures, state, env and matchers, fully typed. Arguments first, the world last, `this` bound
 // to the same world. Typed parameters come from parameter types declared on an ancestor.
 import type { Assert, Equal } from './schema';
-import type { WorldOf } from '@autometa/suite-tree';
+import type { DataTable, WorldOf } from '@autometa/suite-tree';
 import type { Clock, Db, ContractRepairController, ContractRepairJob, CreateJobResponse, HttpClient } from './support';
 import { contractRepairModule } from './groups/admin-api/contract-repair/node';
 const { Given, When, Then, Before, After, current, state } = contractRepairModule;
@@ -24,6 +24,8 @@ type _stateCreate = Assert<Equal<W['state']['createJob'], CreateJobResponse>>;  
 type _stateJob = Assert<Equal<W['state']['terminalJob'], ContractRepairJob>>;
 type _builtins = Assert<Equal<keyof W & ('attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'),
   'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'>>;
+type _table = Assert<Equal<W['table'], DataTable | undefined>>;
+type _docString = Assert<Equal<W['docString'], string | undefined>>;
 
 // ---- arguments first, the world last; each argument typed by its parameter type
 When('I create a job with batchSize {int} for {word}', async (batchSize, environment, world) => {
@@ -95,3 +97,10 @@ Given('a step with a bad option', { timeoutt: 5000 }, () => {});
 // ---- hooks: the world is the only parameter; its type depends on the scope
 Before(({ state, scenario }) => { state.targetEnvironment = scenario.name; });
 After({ tags: '@cleanup' }, ({ app }) => { void app.contractRepair; });
+
+// ---- step table and docString are typed without casts
+Given('a step reads table and docString directly', ({ table, docString }) => {
+  const rows = table?.hashes();
+  const text = docString?.trim();
+  void [rows, text];
+});
