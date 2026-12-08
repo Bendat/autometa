@@ -417,7 +417,7 @@ describe("defineConfig", () => {
     expect(resolved.config.modules?.hoistedFeatures).toEqual({ scope: "directory", strict: true });
   });
 
-  it("throws when module filters are used without relativeRoots", () => {
+  it("allows module filters when modules.groups is configured without relativeRoots", () => {
     const config = defineConfig({
       default: {
         runner: "vitest" as const,
@@ -436,9 +436,68 @@ describe("defineConfig", () => {
       },
     });
 
-    expect(() => config.resolve({ groups: ["backoffice"], modules: ["reports"] })).toThrowError(
-      AutomationError
-    );
+    const resolved = config.resolve({ groups: ["backoffice"], modules: ["reports"] });
+    expect(resolved.config.roots.features).toEqual(["features"]);
+    expect(resolved.config.roots.steps).toEqual(["steps"]);
+  });
+
+  it("throws when module filters are used with neither relativeRoots nor declared groups", () => {
+    const config = defineConfig({
+      default: {
+        runner: "vitest" as const,
+        roots: {
+          features: ["features"],
+          steps: ["steps"],
+        },
+        modules: {
+          stepScoping: "scoped",
+        },
+      },
+    });
+
+    expect(() => config.resolve({ groups: ["backoffice"] })).toThrowError(AutomationError);
+  });
+
+  it("allows groups with empty or omitted module lists when roots are present", () => {
+    const config = defineConfig({
+      default: {
+        runner: "vitest" as const,
+        roots: {
+          features: ["features"],
+          steps: ["steps"],
+        },
+        modules: {
+          stepScoping: "scoped",
+          groups: {
+            counter: { root: "src/groups/counter", modules: [] },
+            health: { root: "src/groups/health" },
+          },
+        },
+      },
+    });
+
+    const resolved = config.resolve({ groups: ["counter"] });
+    expect(resolved.config.modules?.groups?.counter?.modules).toEqual([]);
+    expect(resolved.config.modules?.groups?.health?.modules).toEqual([]);
+  });
+
+  it("throws when roots are omitted and all groups have empty module lists", () => {
+    expect(() =>
+      defineConfig({
+        default: {
+          runner: "vitest" as const,
+          modules: {
+            relativeRoots: {
+              features: [".features"],
+              steps: ["steps"],
+            },
+            groups: {
+              counter: { root: "src/groups/counter", modules: [] },
+            },
+          },
+        },
+      })
+    ).toThrow();
   });
 
   it("throws when roots are omitted without module relativeRoots", () => {

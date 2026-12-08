@@ -19,6 +19,7 @@ import type {
 export type ExecutorConfig = z.output<typeof ExecutorConfigSchema>;
 export type ExecutorConfigInput = z.input<typeof ExecutorConfigSchema>;
 export type PartialExecutorConfig = z.infer<typeof PartialExecutorConfigSchema>;
+export type PartialExecutorConfigInput = z.input<typeof PartialExecutorConfigSchema>;
 export type PartialRootsConfig = z.infer<typeof PartialRootSchema>;
 export type ModulesConfig = z.infer<typeof ModulesConfigSchema>;
 
@@ -39,7 +40,7 @@ export type OpenApiSpecConfig = NonNullable<OpenApiConfig["specs"]>[string];
 
 export interface ConfigDefinitionInput {
 	default: ExecutorConfigInput;
-	environments?: Record<string, PartialExecutorConfig | undefined>;
+	environments?: Record<string, PartialExecutorConfigInput | undefined>;
 	environment?: (selector: EnvironmentSelector) => void;
 }
 

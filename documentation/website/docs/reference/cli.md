@@ -551,9 +551,9 @@ The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/exam
 
 Autometa can model monorepo-style suites using **groups** (e.g. apps) and **modules** (e.g. use-cases/bounded contexts).
 
-- **Groups** select which step environments (world + app) are eligible to run a feature (via `CucumberRunner.builder().group("...")`).
-- **Modules** are an optional config feature (`modules.relativeRoots`) that expands roots and allows targeted runs via `-m/-g`.
-  - See [Getting Started → Monorepos](../getting-started/monorepos.md) for recommended layouts.
+- **Groups** model top-level areas (for example `modules.groups` on a suite tree, or legacy `CucumberRunner.builder().group("...")`). A group without submodules can set `modules: []` or omit `modules`.
+- **Modules** belong to a group (`modules: ["orders"]` or nested submodules). Targeted runs via `-g` / `-m` work directly from `modules.groups` (and optionally expand roots via `modules.relativeRoots`).
+  - See [Getting Started → Monorepos](../getting-started/monorepos.md) and [Suite tree](../getting-started/suite-tree.md) for recommended layouts.
 
 Module selectors accepted by `-m`:
 

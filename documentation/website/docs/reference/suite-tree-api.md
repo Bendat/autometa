@@ -109,8 +109,8 @@ A step handler and a hook handler receive the same world.
 | `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
 | `scenario` | `{ name: string; tags: readonly string[] }` | |
 | `step` | `{ text: string }` | |
-| `table` | data table of the step | |
-| `docString` | doc string of the step | |
+| `table` | `DataTable \| undefined` | data table of the step, typed from `@autometa/gherkin` (no cast needed; call `table?.hashes()`, `table?.rowsHash()`, etc.) |
+| `docString` | `string \| undefined` | doc string of the step |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature` and `AfterFeature` |
 
 A failed assertion is an `AssertionError` whose message shows both values: `expected 2 to be 3`, `expected {"a":1} to equal {"a":2}`, `expected 3 to pass toBeEven()`. In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: it ends with `2 assertions failed:` and one line for each.

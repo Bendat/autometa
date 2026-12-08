@@ -35,6 +35,7 @@ export type {
   ExecutorConfig,
   ExecutorConfigInput,
   PartialExecutorConfig,
+  PartialExecutorConfigInput,
   BuilderConfig,
   BuilderHooks,
   PartialRootsConfig,
