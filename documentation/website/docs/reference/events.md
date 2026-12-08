@@ -311,7 +311,7 @@ import { defineConfig } from "@autometa/core/config";
 export default defineConfig({
 	default: {
 		runner: "vitest",
-		roots: { features: ["./features"], steps: ["./steps"] },
+		roots: { features: ["./features"], steps: ["./src/suite.ts"] },
 		events: ["./support/step-reporter.events.ts"], // loaded for side effects
 	},
 });
@@ -326,8 +326,9 @@ import {
 	type StepStartedEvent,
 } from "@autometa/events";
 
-const reportFile = process.env.STEP_REPORT_FILE ?? "step-report.jsonl";
-const write = (record: object) => appendFileSync(reportFile, `${JSON.stringify(record)}\n`);
+// Read the variable when a record is written, not when the file loads: an events file only registers.
+const write = (record: object) =>
+	appendFileSync(process.env.STEP_REPORT_FILE ?? "step-report.jsonl", `${JSON.stringify(record)}\n`);
 
 const describeError = (error: unknown) =>
 	error === undefined
@@ -384,47 +385,46 @@ registerTestListener({
 
 The steps use a custom `{price}` parameter type, so you can see that `args` holds the transformed values:
 
-```ts title="steps/checkout.steps.ts"
-import { CucumberRunner } from "@autometa/core/runner";
-import type { ParameterTypeDefinition } from "@autometa/core";
+```ts title="src/suite.ts"
+import { defineParameterType, defineSuite, slot } from "@autometa/core";
 
 interface Price {
 	readonly amount: number;
 	readonly currency: "GBP";
 }
 
-interface CheckoutWorld {
-	lines: { item: string; quantity: number; unitPrice: Price }[];
+interface BasketLine {
+	item: string;
+	quantity: number;
+	unitPrice: Price;
 }
 
-const price: ParameterTypeDefinition<CheckoutWorld> = {
+const price = defineParameterType({
 	name: "price",
-	pattern: /£\S+/,
-	transform: (value: unknown): Price => {
-		const amount = Number(String(value).slice(1));
+	regexp: /£\S+/,
+	transformer: (value: string): Price => {
+		const amount = Number(value.slice(1));
 		if (!Number.isFinite(amount)) {
-			throw new Error(`"${String(value)}" is not a price`);
+			throw new Error(`"${value}" is not a price`);
 		}
 		return { amount, currency: "GBP" };
 	},
-};
-
-export const stepsEnvironment = CucumberRunner.builder()
-	.expressionMap<{ price: Price }>()
-	.withWorld<CheckoutWorld>(() => ({ lines: [] }))
-	.parameterTypes([price])
-	.steps();
-
-const { Given, When, Then } = stepsEnvironment;
-
-Given("a basket for {string}", (customer: string, world: CheckoutWorld) => {
-	console.log(`opening a basket for ${customer}`);
-	world.lines = [];
 });
 
-When("I add {int} {string} at {price}", (quantity: number, item: string, unitPrice: Price, world: CheckoutWorld) => {
+export const root = defineSuite({
+	parameterTypes: [price],
+	state: { lines: slot<BasketLine[]>() },
+});
+export const { Given, When, Then } = root;
+
+Given("a basket for {string}", (customer: string, { state }) => {
+	console.log(`opening a basket for ${customer}`);
+	state.lines = [];
+});
+
+When("I add {int} {string} at {price}", (quantity: number, item: string, unitPrice: Price, { state }) => {
 	console.log(`adding ${quantity} x ${item}`);
-	world.lines.push({ item, quantity, unitPrice });
+	state.lines.push({ item, quantity, unitPrice });
 });
 
 When("the payment provider declines the card", () => {
@@ -432,8 +432,8 @@ When("the payment provider declines the card", () => {
 	throw new Error("Card declined by the payment provider");
 });
 
-Then("the basket total is {price}", (expected: Price, world: CheckoutWorld) => {
-	const total = world.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice.amount, 0);
+Then("the basket total is {price}", (expected: Price, { state }) => {
+	const total = state.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice.amount, 0);
 	if (total !== expected.amount) {
 		throw new Error(`Expected a total of £${expected.amount} but it was £${total}`);
 	}
@@ -482,7 +482,7 @@ after the failure:
 {"kind":"step.completed","scenario":"A failing step skips the rest of the scenario","index":3,"keyword":"Then","text":"the basket total is £3.00","args":[],"status":"skipped","durationMs":0}
 {"kind":"step.started","scenario":"A failing step skips the rest of the scenario","index":4,"keyword":"And","text":"a receipt is emailed","args":[]}
 {"kind":"step.completed","scenario":"A failing step skips the rest of the scenario","index":4,"keyword":"And","text":"a receipt is emailed","args":[],"status":"skipped","durationMs":0}
-{"kind":"scenario.completed","scenario":"A failing step skips the rest of the scenario","status":"failed","durationMs":3.1,"error":{"name":"Error","message":"Card declined by the payment provider"}}
+{"kind":"scenario.completed","scenario":"A failing step skips the rest of the scenario","status":"failed","durationMs":3.1,"error":{"name":"GherkinStepError","message":"Card declined by the payment provider"}}
 ```
 
 A catch-all `onEvent` handler receives every event as the `TestEvent` union; checking `type` narrows it, so
