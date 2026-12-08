@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { isAbsolute, join, parse, resolve, sep } from "node:path";
+import { isAbsolute, join, parse, posix as pathPosix, resolve, sep } from "node:path";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -56,6 +56,11 @@ export interface OrchestratorOptions {
   readonly verbose?: boolean;
   readonly groups: readonly string[] | undefined;
   readonly modules: readonly string[] | undefined;
+  /**
+   * Project-relative feature paths resolved from `-g` / `-m` by `@autometa/project`.
+   * When provided (and no explicit CLI patterns were passed), bypasses `relativeRoots` heuristics.
+   */
+  readonly selectedFeatures?: readonly string[];
 }
 
 /**
@@ -128,6 +133,7 @@ interface FilterPatternsOptions {
   readonly projectRoot: string;
   readonly groups: readonly string[] | undefined;
   readonly modules: readonly string[] | undefined;
+  readonly selectedFeatures?: readonly string[];
   readonly config: ExecutorConfig;
   readonly cwd: string;
   readonly verbose: boolean;
@@ -146,12 +152,41 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+function flattenGroupModulePaths(
+  declarations: readonly unknown[],
+  prefix = ""
+): readonly string[] {
+  const paths: string[] = [];
+  for (const item of declarations) {
+    if (typeof item === "string") {
+      const cleaned = normalizeGlobLikePath(item.trim()).replace(/^\/+|\/+$/gu, "");
+      if (cleaned) {
+        paths.push(prefix ? pathPosix.join(prefix, cleaned) : cleaned);
+      }
+      continue;
+    }
+    if (item && typeof item === "object" && "name" in item && typeof item.name === "string") {
+      const cleaned = normalizeGlobLikePath(item.name.trim()).replace(/^\/+|\/+$/gu, "");
+      if (!cleaned) {
+        continue;
+      }
+      const next = prefix ? pathPosix.join(prefix, cleaned) : cleaned;
+      paths.push(next);
+      const submodules = (item as { submodules?: unknown }).submodules;
+      if (Array.isArray(submodules) && submodules.length > 0) {
+        paths.push(...flattenGroupModulePaths(submodules, next));
+      }
+    }
+  }
+  return Array.from(new Set(paths));
+}
+
 /**
  * Filters feature patterns based on group and module selection.
  * This ensures that -g and -m flags work with native runners (vitest/jest).
  */
 function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): readonly string[] {
-  const { patterns, groups, modules, config, verbose, cwd, projectRoot } = options;
+  const { patterns, groups, modules, selectedFeatures, config, verbose, cwd, projectRoot } = options;
 
   // Patterns taken from the config are relative to the project root, but the native runner starts
   // in the working folder. When the two differ, hand the runner absolute patterns.
@@ -204,6 +239,11 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
     return patterns;
   }
 
+  // If the project model already resolved which features belong to selected -g/-m nodes, use them directly.
+  if (selectedFeatures !== undefined) {
+    return fromConfig(selectedFeatures);
+  }
+
   // No explicit patterns - derive from config roots
   const roots = [...config.roots.features];
 
@@ -216,30 +256,34 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
     // Build module-specific patterns if modules are specified
     if (hasModuleSelection && modules && modules.length > 0) {
       const modulePatterns: string[] = [];
-      const relativeRoots = config.modules.relativeRoots?.features ?? ['.features/**/*.feature'];
+      const relativeRoots = config.modules.relativeRoots?.features ?? ["**/*.feature"];
 
       for (const [groupName, groupConfig] of Object.entries(config.modules.groups)) {
         if (!allowedGroups.has(groupName)) {
           continue;
         }
 
-        const groupRoot = groupConfig.root;
-        const groupModules = groupConfig.modules ?? [];
+        const groupRoot = normalizeGlobLikePath(groupConfig.root).replace(/\/+$/u, "");
+        const declaredModules = flattenGroupModulePaths(groupConfig.modules ?? []);
 
         for (const moduleName of modules) {
-          // Check if this module exists in this group
-          const moduleExists = Array.isArray(groupModules) && groupModules.some((m) => {
-            if (typeof m === 'string') {
-              return m === moduleName || m.endsWith(`/${moduleName}`) || m.endsWith(`:${moduleName}`);
-            }
-            return false;
+          const normalizedFilter = normalizeGlobLikePath(moduleName.trim()).replace(/:/gu, "/").replace(/^\/+|\/+$/gu, "");
+          if (!normalizedFilter) {
+            continue;
+          }
+          const matchedModules = declaredModules.filter((declared) => {
+            const fullId = `${groupName}/${declared}`;
+            return (
+              declared === normalizedFilter ||
+              fullId === normalizedFilter ||
+              declared.endsWith(`/${normalizedFilter}`)
+            );
           });
 
-          if (moduleExists) {
-            // Build module-specific pattern: <groupRoot>/<moduleName>/<relativeRoot>
+          for (const matchedModule of matchedModules) {
             for (const relativeRoot of relativeRoots) {
-              const normalizedRelative = relativeRoot.replace(/^\.\//, '');
-              const modulePath = join(groupRoot, moduleName, normalizedRelative);
+              const normalizedRelative = normalizeGlobLikePath(relativeRoot).replace(/^\/+/u, "");
+              const modulePath = pathPosix.join(groupRoot, matchedModule, normalizedRelative);
               modulePatterns.push(modulePath);
             }
           }
@@ -264,6 +308,14 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
     if (filtered.length > 0) {
       return fromConfig(filtered);
     }
+
+    if (allowedRoots.length > 0) {
+      return fromConfig(
+        allowedRoots.map((root) =>
+          pathPosix.join(normalizeGlobLikePath(root).replace(/\/+$/u, "") || ".", "**/*.feature")
+        )
+      );
+    }
   }
 
   return fromConfig(roots);
@@ -276,7 +328,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
  * and we intelligently delegate to Vitest, Jest, or our standalone runtime.
  */
 export async function orchestrate(options: OrchestratorOptions): Promise<OrchestratorResult> {
-  const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, prepareManifest, watch = false, verbose = false, groups, modules } = options;
+  const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, environment, configPath, prepareManifest, watch = false, verbose = false, groups, modules, selectedFeatures } = options;
   const runner = detectRunner(config, cwd);
 
   if (verbose) {
@@ -289,6 +341,7 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
     projectRoot,
     groups,
     modules,
+    ...(selectedFeatures !== undefined ? { selectedFeatures } : {}),
     config,
     cwd,
     verbose,

@@ -11,6 +11,8 @@ import {
   createTagMatcher,
   describeTagExpressionSource,
   formatDiagnostic,
+  loadProject,
+  resolveLoadedProject,
   resolveProjectCacheDir,
   resolveProjectRoot,
   toGlobPatterns,
@@ -370,6 +372,70 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     preflightModel = preflight.model;
   }
 
+  const hasModuleSelection = (options.groups?.length ?? 0) > 0 || (options.modules?.length ?? 0) > 0;
+  const hasExplicitPatterns = (options.patterns?.length ?? 0) > 0;
+  const hasConfiguredGroups =
+    !!executorConfig.modules?.groups && Object.keys(executorConfig.modules.groups).length > 0;
+
+  let selectedFeatureUris: readonly string[] | undefined;
+  if (hasModuleSelection && !hasExplicitPatterns && hasConfiguredGroups) {
+    let selectionModel = preflightModel;
+    if (!selectionModel && typeof (config as { resolve?: unknown } | undefined)?.resolve === "function") {
+      const loadedStatic = await loadProject({
+        cwd,
+        loaded: { config, path: loadedConfigPath },
+        ...(typeof options.environment === "string" && options.environment.trim().length > 0
+          ? { profile: options.environment.trim() }
+          : {}),
+        ...(typeof options.tags === "string" && options.tags.trim().length > 0
+          ? { tags: options.tags.trim() }
+          : {}),
+        ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
+        ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
+        definitions: false,
+        fingerprints: false,
+        strict: options.strict === true,
+      });
+      selectionModel = resolveLoadedProject(loadedStatic, {
+        ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
+        ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
+      });
+      const selectionErrors = selectionModel.diagnostics.filter((diagnostic) => diagnostic.severity === "error");
+      if (selectionErrors.length > 0) {
+        throw new ProjectError(selectionErrors);
+      }
+      for (const warning of selectionModel.diagnostics) {
+        if (warning.severity === "warning" && warning.code !== "AM1004") {
+          // eslint-disable-next-line no-console -- CLI warning
+          console.warn(formatDiagnostic(warning));
+        }
+      }
+    }
+    if (selectionModel) {
+      const selectedNodes = new Set(selectionModel.nodes.filter((node) => node.selected).map((node) => node.id));
+      selectedFeatureUris = selectionModel.features
+        .filter((feature) => selectedNodes.has(feature.node))
+        .map((feature) => feature.uri);
+    }
+  }
+
+  if (selectedFeatureUris !== undefined && selectedFeatureUris.length === 0) {
+    if (options.verbose) {
+      console.log("[autometa] No feature files matched the selected groups or modules.");
+    }
+    return {
+      success: true,
+      exitCode: 0,
+      total: 0,
+      passed: 0,
+      failed: 0,
+      skipped: 0,
+      pending: 0,
+      durationMs: 0,
+      scenarios: [],
+    };
+  }
+
   // =========================================================================
   // SMART ORCHESTRATOR: Try native runner first (vitest/jest)
   // =========================================================================
@@ -421,6 +487,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.verbose !== undefined ? { verbose: options.verbose } : {}),
       groups: options.groups,
       modules: options.modules,
+      ...(selectedFeatureUris !== undefined ? { selectedFeatures: selectedFeatureUris } : {}),
     });
 
     // If a native runner was used (vitest/jest), return its result
@@ -465,9 +532,6 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   };
   const { runtime, hookLogger, execute } = createCliRuntime(runtimeOptions);
   configureHttpLogging(executorConfig.logging);
-
-  const hasModuleSelection = (options.groups?.length ?? 0) > 0 || (options.modules?.length ?? 0) > 0;
-  const hasExplicitPatterns = (options.patterns?.length ?? 0) > 0;
 
   if (hasExplicitPatterns && hasModuleSelection) {
     const patterns = [...(options.patterns ?? [])];
@@ -544,11 +608,12 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const featurePatterns = toGlobPatterns(patternSource, FEATURE_FALLBACK_GLOB);
   // Patterns typed on the command line are relative to the working folder; patterns from the
   // config are relative to the project root.
-  const featureFiles = (
-    await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
-  ).filter((file) =>
-    file.toLowerCase().endsWith(".feature")
-  );
+  const featureFiles =
+    selectedFeatureUris !== undefined
+      ? selectedFeatureUris.map((uri) => resolvePath(projectRoot, uri))
+      : (
+          await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
+        ).filter((file) => file.toLowerCase().endsWith(".feature"));
 
   if (featureFiles.length === 0) {
     throw new Error(
