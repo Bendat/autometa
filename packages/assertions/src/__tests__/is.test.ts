@@ -456,3 +456,175 @@ describe("matcher value protocol", () => {
     expect(() => ensure([1]).toContain(is.any(Number))).toThrow(EnsureError);
   });
 });
+
+describe("D-37 property and value matchers", () => {
+  it("is.ignored() matches any value or a missing key", () => {
+    ensure({ a: 1, b: "hello" }).toEqual({ a: 1, b: is.ignored() });
+    ensure({ a: 1, b: null }).toEqual({ a: 1, b: is.ignored() });
+    ensure({ a: 1 }).toEqual({ a: 1, b: is.ignored() });
+    ensure({ a: 1 }).toMatchObject({ a: 1, b: is.ignored() });
+    ensure({ a: 1 }).toEqual(is.objectContaining({ b: is.ignored() }));
+    ensure({ nested: { a: 1 } }).toEqual({ nested: { a: 1, b: is.ignored() } });
+    ensure({ a: 1 }).toStrictEqual({ a: 1, b: is.ignored() });
+    expect(() => ensure({ a: 2 }).toEqual({ a: 1, b: is.ignored() })).toThrow(EnsureError);
+  });
+
+  it("is.present() requires the key to exist (null and undefined included)", () => {
+    ensure({ a: 1 }).toEqual({ a: is.present() });
+    ensure({ a: null }).toEqual({ a: is.present() });
+    ensure({ a: undefined }).toEqual({ a: is.present() });
+    ensure({ a: null, extra: 2 }).toMatchObject({ a: is.present() });
+    ensure({ a: null }).toEqual(is.objectContaining({ a: is.present() }));
+    expect(() => ensure({}).toEqual({ a: is.present() })).toThrow(EnsureError);
+    expect(() => ensure({}).toMatchObject({ a: is.present() })).toThrow(EnsureError);
+    expect(() => ensure({}).toEqual(is.objectContaining({ a: is.present() }))).toThrow(
+      EnsureError
+    );
+    expect(() => ensure({}).toStrictEqual({ a: is.present() })).toThrow(EnsureError);
+  });
+
+  it("is.absent() requires the key not to exist", () => {
+    ensure({ a: 1 }).toEqual({ a: 1, b: is.absent() });
+    ensure({ a: 1 }).toMatchObject({ a: 1, b: is.absent() });
+    ensure({ a: 1 }).toEqual(is.objectContaining({ b: is.absent() }));
+    ensure({ a: 1 }).toStrictEqual({ a: 1, b: is.absent() });
+    expect(() => ensure({ a: 1, b: 2 }).toEqual({ a: 1, b: is.absent() })).toThrow(EnsureError);
+    expect(() => ensure({ a: 1, b: null }).toEqual({ a: 1, b: is.absent() })).toThrow(
+      EnsureError
+    );
+    expect(() => ensure({ a: 1, b: undefined }).toEqual({ a: 1, b: is.absent() })).toThrow(
+      EnsureError
+    );
+    expect(() => ensure({ a: 1, b: 2 }).toMatchObject({ b: is.absent() })).toThrow(EnsureError);
+    expect(() => ensure({ a: 1, b: 2 }).toEqual(is.objectContaining({ b: is.absent() }))).toThrow(
+      EnsureError
+    );
+  });
+
+  it("is.optional() and is.nullable() compose (including Karate ##string)", () => {
+    const schema = {
+      name: is.any(String),
+      note: is.optional(is.nullable(is.any(String))),
+      tag: is.optional(is.any(String)),
+      reason: is.nullable(is.any(String)),
+    };
+    ensure({ name: "Latte", reason: null }).toEqual(schema);
+    ensure({ name: "Latte", note: undefined, tag: undefined, reason: "ok" }).toEqual(schema);
+    ensure({ name: "Latte", note: null, tag: "hot", reason: null }).toEqual(schema);
+    ensure({ name: "Latte", note: "oat", reason: "ok" }).toEqual(schema);
+    expect(() => ensure({ name: "Latte", note: 42, reason: null }).toEqual(schema)).toThrow(
+      EnsureError
+    );
+    expect(() => ensure({ name: "Latte", tag: null, reason: null }).toEqual(schema)).toThrow(
+      EnsureError
+    );
+    expect(() => ensure({ name: "Latte", reason: 123 }).toEqual(schema)).toThrow(EnsureError);
+    ensure({ a: 1 }).toEqual({ a: 1, b: is.optional() });
+    ensure({ a: 1, b: "anything" }).toEqual({ a: 1, b: is.optional() });
+  });
+
+  it("is.arrayOf() checks element matchers and length constraints (and is.not.arrayOf)", () => {
+    ensure(["a", "b"]).toEqual(is.arrayOf(is.any(String)));
+    ensure([]).toEqual(is.arrayOf(is.any(String)));
+    ensure([1, 2, 3]).toEqual(is.arrayOf(is.any(Number), { length: 3 }));
+    ensure([1, 2]).toEqual(is.arrayOf(undefined, { length: { min: 1, max: 3 } }));
+    ensure([{ id: 1 }, { id: 2 }]).toEqual(is.arrayOf(is.objectContaining({ id: is.any(Number) })));
+
+    expect(() => ensure(["a", 2]).toEqual(is.arrayOf(is.any(String)))).toThrow(EnsureError);
+    expect(() => ensure([1, 2]).toEqual(is.arrayOf(is.any(Number), { length: 3 }))).toThrow(
+      EnsureError
+    );
+    expect(() =>
+      ensure([1]).toEqual(is.arrayOf(is.any(Number), { length: { min: 2 } }))
+    ).toThrow(EnsureError);
+    expect(() => ensure("not-array").toEqual(is.arrayOf(is.any(String)))).toThrow(EnsureError);
+
+    ensure([1, "x"]).toEqual(is.not.arrayOf(is.any(String)));
+    ensure("not-array").toEqual(is.not.arrayOf(is.any(String)));
+    expect(() => ensure(["a"]).toEqual(is.not.arrayOf(is.any(String)))).toThrow(EnsureError);
+
+    expect(() => is.arrayOf(is.any(String), { length: -1 })).toThrow(RangeError);
+    expect(() => is.arrayOf(is.any(String), { length: { min: 3, max: 1 } })).toThrow(RangeError);
+  });
+
+  it("is.schema() validates synchronous Standard Schema v1 schemas and rejects async ones", () => {
+    const positiveInt = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate(value: unknown) {
+          return typeof value === "number" && Number.isInteger(value) && value > 0
+            ? { value }
+            : { issues: [{ message: "expected positive integer" }] };
+        },
+      },
+    };
+    const asyncSchema = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate: async (value: unknown) => ({ value }),
+      },
+    };
+
+    ensure({ count: 3 }).toEqual({ count: is.schema(positiveInt) });
+    expect(() => ensure({ count: -1 }).toEqual({ count: is.schema(positiveInt) })).toThrow(
+      EnsureError
+    );
+    ensure({ count: -1 }).toEqual({ count: is.not.schema(positiveInt) });
+    expect(() => ensure({ count: 3 }).toEqual({ count: is.not.schema(positiveInt) })).toThrow(
+      EnsureError
+    );
+    expect(() => ensure({ count: 1 }).toEqual({ count: is.schema(asyncSchema) })).toThrow(
+      /synchronous schemas/
+    );
+    expect(() => is.schema({} as never)).toThrow(/Standard Schema v1/);
+  });
+
+  it("is.toBeUUID / toBeEmail / toBeURL / toBeJSON validate format strings and negate cleanly", () => {
+    const valid = {
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      email: "ada@example.com",
+      url: "https://example.com/orders/1",
+      payload: '{"ok":true}',
+    };
+    ensure(valid).toEqual({
+      id: is.toBeUUID(),
+      email: is.toBeEmail(),
+      url: is.toBeURL(),
+      payload: is.toBeJSON(),
+    });
+    expect(() => ensure({ id: "nope" }).toEqual({ id: is.toBeUUID() })).toThrow(EnsureError);
+    expect(() => ensure({ email: "nope" }).toEqual({ email: is.toBeEmail() })).toThrow(EnsureError);
+    expect(() => ensure({ url: "/relative" }).toEqual({ url: is.toBeURL() })).toThrow(EnsureError);
+    expect(() => ensure({ payload: "{bad" }).toEqual({ payload: is.toBeJSON() })).toThrow(
+      EnsureError
+    );
+    ensure({ id: "nope", email: 42 }).toEqual({
+      id: is.not.toBeUUID(),
+      email: is.not.toBeEmail(),
+    });
+  });
+
+  it("works under .not, ensure.soft, ensure.all, resolves, and strict equality", () => {
+    ensure({ a: 1 }).not.toEqual({ a: 1, b: is.present() });
+    ensure.soft({ a: 1 }).toEqual({ a: 1, b: is.absent() });
+    ensure.all(() => {
+      ensure({ a: 1 }).toEqual({ a: 1, b: is.ignored() });
+      ensure({ id: "123e4567-e89b-42d3-a456-426614174000" }).toMatchObject({
+        id: is.toBeUUID(),
+      });
+    });
+    expect(() => ensure({ a: 1, b: undefined }).toStrictEqual({ a: 1 })).toThrow(EnsureError);
+    expect(() =>
+      ensure({ a: 1, b: undefined }).toStrictEqual({ a: 1, c: is.ignored() })
+    ).toThrow(EnsureError);
+  });
+
+  it("works with async ensures (resolves)", async () => {
+    await ensure(Promise.resolve({ id: "123e4567-e89b-42d3-a456-426614174000" })).resolves.toEqual({
+      id: is.toBeUUID(),
+      extra: is.absent(),
+    });
+  });
+});

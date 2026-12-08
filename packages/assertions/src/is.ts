@@ -1,13 +1,24 @@
 import {
+  Absent,
   Any,
   Anything,
   ArrayContaining,
+  ArrayOf,
   CloseTo,
+  FormatMatcher,
+  Ignored,
+  Nullable,
   ObjectContaining,
+  Optional,
+  Present,
+  SchemaMatcher,
   StringContaining,
   StringMatching,
   type AnyTarget,
+  type ArrayOfOptions,
+  type StandardSchemaLike,
 } from "./matchers/asymmetric";
+import { isValidEmail, isValidJSON, isValidURL, isValidUUID } from "./matchers/text";
 
 declare const matcherTypes: unique symbol;
 
@@ -115,6 +126,67 @@ export const is = {
     return typed(new CloseTo(sample, precision));
   },
 
+  /** Matches any value, or an absent property on an object. */
+  ignored(): Matcher<unknown> {
+    return typed(new Ignored());
+  },
+
+  /** Requires a property key to exist on an object (with any value, `null` included). */
+  present(): Matcher<unknown> {
+    return typed(new Present());
+  },
+
+  /** Requires a property key not to exist on an object. */
+  absent(): Matcher<unknown> {
+    return typed(new Absent());
+  },
+
+  /** Matches an absent property, `undefined`, or a value matching `matcher`. */
+  optional<T = unknown>(matcher?: Matcher<T> | T): Matcher<T | undefined> {
+    return typed(new Optional(matcher, arguments.length > 0));
+  },
+
+  /** Matches `null`, or a value matching `matcher`. */
+  nullable<T>(matcher: Matcher<T> | T): Matcher<T | null> {
+    return typed(new Nullable(matcher));
+  },
+
+  /**
+   * Matches an array whose items all match `matcher` (when given) and whose length satisfies
+   * `options.length` (an exact length or `{ min?, max? }`).
+   */
+  arrayOf<T = unknown>(
+    matcher?: Matcher<T> | T,
+    options?: ArrayOfOptions
+  ): Matcher<readonly T[]> {
+    return typed(new ArrayOf(matcher, options, false, arguments.length > 0 && matcher !== undefined));
+  },
+
+  /** Matches any value validated without issues by a synchronous Standard Schema v1 schema. */
+  schema<In = unknown, Out = In>(schema: StandardSchemaLike<In, Out>): Matcher<In> {
+    return typed(new SchemaMatcher(schema as StandardSchemaLike));
+  },
+
+  /** Matches a string formatted as an RFC 9562 UUID. */
+  toBeUUID(): Matcher<string> {
+    return typed(new FormatMatcher("ToBeUUID", isValidUUID));
+  },
+
+  /** Matches a string formatted as an email address. */
+  toBeEmail(): Matcher<string> {
+    return typed(new FormatMatcher("ToBeEmail", isValidEmail));
+  },
+
+  /** Matches a string formatted as an absolute URL. */
+  toBeURL(): Matcher<string> {
+    return typed(new FormatMatcher("ToBeURL", isValidURL));
+  },
+
+  /** Matches a string that parses as valid JSON. */
+  toBeJSON(): Matcher<string> {
+    return typed(new FormatMatcher("ToBeJSON", isValidJSON));
+  },
+
   /**
    * Inverses of the matcher values above, like Jest's `expect.not.*`. They accept any
    * received value that the positive form rejects (`is.not.closeTo` still rejects
@@ -136,8 +208,28 @@ export const is = {
     closeTo(sample: number, precision?: number): Matcher {
       return typed(new CloseTo(sample, precision, true));
     },
+    arrayOf(matcher?: unknown, options?: ArrayOfOptions): Matcher {
+      return typed(new ArrayOf(matcher, options, true, arguments.length > 0 && matcher !== undefined));
+    },
+    schema(schema: StandardSchemaLike): Matcher {
+      return typed(new SchemaMatcher(schema, true));
+    },
+    toBeUUID(): Matcher {
+      return typed(new FormatMatcher("ToBeUUID", isValidUUID, true));
+    },
+    toBeEmail(): Matcher {
+      return typed(new FormatMatcher("ToBeEmail", isValidEmail, true));
+    },
+    toBeURL(): Matcher {
+      return typed(new FormatMatcher("ToBeURL", isValidURL, true));
+    },
+    toBeJSON(): Matcher {
+      return typed(new FormatMatcher("ToBeJSON", isValidJSON, true));
+    },
   },
 } as const;
+
+export type { ArrayOfOptions, StandardSchemaLike };
 
 type Leaf =
   | string

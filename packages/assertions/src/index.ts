@@ -53,9 +53,11 @@ export {
 export {
   is,
   type AnyInstance,
+  type ArrayOfOptions,
   type DeepExpected,
   type DeepPartialExpected,
   type Matcher,
+  type StandardSchemaLike,
 } from "./is";
 export {
   EnsureAggregateError,
