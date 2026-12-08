@@ -64,7 +64,7 @@ Then("the order is ready", function () { this.log("ready"); });
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `timeout` | `number` (ms) | the step's own timeout |
-| `tags` | `string` | a tag expression, passed to the runner as the step's `tags` option, as the builder's `.tags(...)` is |
+| `tags` | `string` | a tag expression: the step takes part in a scenario only when the scenario's tags match it |
 
 The handler gets **the expression's parameters in order, then the world**; `this` is the world too. A `{name}` in an expression must be a built-in (`int`, `float`, `number`, `word`, `string`, `bigdecimal`, `biginteger`, `byte`, `short`, `long`, `double`, `{}`) or a parameter type of the node or an ancestor; the types check it, and an unknown name is a compile error naming it.
 
@@ -90,7 +90,11 @@ Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
 After(function () { this.log("done"); });
 ```
 
-A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, as the builder's hook option: After hooks run from the highest `order` to the lowest). Among hooks of one kind, the root's run before a group's, and a group's before a module's. `cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks.
+A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, default `5`).
+
+**Hook order.** `Before` hooks run the lowest `order` first. On equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: the highest `order` first, and on equal `order` a module's run before its group's, and a group's before the root's, so teardown unwinds what setup opened. `order` applies across nodes: a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`, and a module's `After({ order: 9 }, ...)` runs before every default-order `After`. Within one node, `Before` hooks run in the order they were registered and `After` hooks in the reverse. [Hooks and lifecycle](../architecture/hooks-lifecycle.md#hook-ordering) shows the order with a complete project.
+
+`cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks.
 
 A hook registered on a node runs for the features of that node and the nodes below it.
 
@@ -476,7 +480,7 @@ env: {
 | Code | When |
 | --- | --- |
 | [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, and a `use` or a pack that is not valid, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
-| [AM2503](./error-codes.md#am2503) | a project that mixes a builder and a tree |
+| [AM2503](./error-codes.md#am2503) | a project that mixes a tree with the rc builder, which is being removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
 | [AM2507](./error-codes.md#am2507) | a state slot, or a pack's slot, read before anything set it |
@@ -494,4 +498,4 @@ env: {
 
 ## Running a tree
 
-A tree runs through `featureEntry` of `@autometa/project`, as a builder project does, so every host (standalone, Vitest, Jest, Playwright) and the Messages stream run it with no adapter of its own. The executor builds, for each feature, a runner environment from the steps and hooks the feature can see, and hands the steps and hooks to the scope plan with their ids from the model. `createTreeEnvironment(request)` is exported for a host that builds environments itself.
+A tree runs through `featureEntry` of `@autometa/project`, so every host (standalone, Vitest, Jest, Playwright) and the Messages stream run it with no adapter of its own. The executor builds, for each feature, a runner environment from the steps and hooks the feature can see, and hands the steps and hooks to the scope plan with their ids from the model. `createTreeEnvironment(request)` is exported for a host that builds environments itself.
