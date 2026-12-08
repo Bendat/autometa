@@ -15,7 +15,8 @@ pnpm add @autometa/project
 | `@autometa/project` | config discovery (`findConfig`, `requireConfig`, `resolveProjectRoot`), the unknown-key check, `ProjectError`, `loadProject`, `writeManifest`, `readManifest`, the root-expansion helpers (`toGlobPatterns`, `toRelative`, `CODE_FALLBACK_GLOB`, `FEATURE_FALLBACK_GLOB`), and everything in `/pure` |
 | `@autometa/project/pure` | the scope rules, `resolveProject`, `explain`, `planProject`, derived ids, selection. It reads no files and imports no Node module, so it also runs in a language server or a browser. |
 | `@autometa/project/runtime` | what a runner adapter calls in a worker: `getProject`, `featureEntry`, `bind`, and the synchronous `getProjectSync` and `featureEntrySync` |
-| `@autometa/project/rc` | the collector that reads step definitions out of the steps environments the RC runner builds |
+| `@autometa/project/tree` | the collector that reads step definitions out of the suite tree (`collectTreeDefinitions`, `isTreeProject`, `readTreeRegistry`) |
+| `@autometa/project/rc` | the collector for the rc builder's steps environments. The rc builder is being removed, and this entry goes with it |
 | `@autometa/project/testing` | the conformance kit: fixture projects and the checks every host must pass |
 
 ```ts
@@ -379,10 +380,10 @@ A definition that ties with another at the same rank is recorded as the first re
 
 The rules are the ones a run uses, so a plan that binds a step is a run that finds it.
 
-- **Keywords.** `And`, `But`, `*` and a keyword that is not English try every definition. `Given`, `When` and `Then` match only a definition registered with that same keyword: a definition registered with `And` or `But` (the model calls its keyword `Step`) runs an `And`, `But` or `*` step and never a `Given`, `When` or `Then`, exactly as the test builder compares them. So `Given("a thing", ...)` and `And("a thing", ...)` together are not ambiguous for `Given a thing`, but they are for `And a thing`.
+- **Keywords.** `And`, `But`, `*` and a keyword that is not English try every definition. `Given`, `When` and `Then` match only a definition registered with that same keyword, as the test builder compares them. So `Given("a thing", ...)` and `When("a thing", ...)` together are not ambiguous for `Given a thing`, but they are for `And a thing`.
 - **Scope.** Only the definitions the feature's node sees (`node.visible.steps`) are candidates; a match elsewhere in the project is `out-of-scope`, not `undefined`. Under `stepScoping: "scoped"`, when several visible definitions match, the most specific node wins (module over group over root) and the others are recorded as `shadows`, which is how a group overrides a root step on purpose. Two matches on the same node are ambiguous.
-- **Global scoping.** Under `stepScoping: "global"` nothing is ranked by specificity. A run offers the definitions of the feature's own steps environment in the order that environment holds them (its own before the ones it inherits from its parent) and takes the first that matches, so the plan does the same. With the live table the order is read from the environment itself, so a module's override wins over the group definition it inherits even when the group's file registered first. Without the live table the top-level folder stands in for the environment and registration order for the order inside it. A definition outside the environment is only tried after its own.
-- **Parameter types.** With the live table, an expression is compiled against the parameter types of the environment the feature runs in, not the one that registered the definition, so a root expression using `{drinkSize}` matches in a group whose environment defines that type. A definition the feature cannot see is judged by its own environment's types, so a step that only another group's definition matches is `out-of-scope` (AM2103), not `undefined`.
+- **Global scoping.** Under `stepScoping: "global"` nothing is ranked by specificity. A run offers the definitions of the feature's own node in the order the node's environment holds them (the node's own before the ones it inherits from the nodes above it) and takes the first that matches, so the plan does the same. With the live table the order is read from the tree itself, so a module's step wins over the group's step of the same text even when the group's file registered first. Without the live table the top-level folder stands in for the node and registration order for the order inside it. A definition outside the feature's chain is only tried after its own.
+- **Parameter types.** With the live table, an expression is compiled against the parameter types of the node the feature runs on, not the one that registered the definition, so a root expression using `{drinkSize}` matches in a group whose node defines that type. A definition the feature cannot see is judged by its own node's types, so a step that only another group's definition matches is `out-of-scope` (AM2103), not `undefined`.
 - **Outlines.** A step such as `Given a <size> coffee` is matched once per distinct example text (`Given a small coffee`, `Given a large coffee`), up to 25 texts per step. `example` on the result says which text failed. The step shows its worst row, but usage is the union of every row: a definition one row runs is not `unused` because another row is undefined, and a definition is counted once per scenario however many steps and rows refer to it.
 - **Background.** A Background step is part of every scenario that runs it, so it is bound and counted in each, and reported once in `diagnostics`.
 - **Expressions.** A Cucumber expression that does not compile is compared as plain text, which is what a run does ([AM2106](./error-codes.md#am2106)).
@@ -395,7 +396,7 @@ The rules are the ones a run uses, so a plan that binds a step is a run that fin
 | [AM2102](./error-codes.md#am2102) | error | a step that two definitions on one node match |
 | [AM2103](./error-codes.md#am2103) | error | a step defined only on a node the feature cannot see |
 | [AM2104](./error-codes.md#am2104) | error | the same, where the definition is in a sibling module of the same group |
-| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`; a single environment is judged like any other) |
+| [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`). Only the rc builder can raise it: a tree step belongs to the node it was registered on |
 | [AM2106](./error-codes.md#am2106) | warning | a Cucumber expression that does not compile |
 | [AM2107](./error-codes.md#am2107) | warning | two definitions with the same expression on one node |
 | [AM2109](./error-codes.md#am2109) | info | a definition no selected scenario uses |
@@ -580,14 +581,11 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 
 ### A project written as a suite tree
 
-With `definitions: true`, a load reads steps from two places and picks one by what the files leave behind.
-
-- **Builder project.** The files export steps environments (`CucumberRunner.steps()`, `runner.group(...).steps()`). The collector reads each environment's steps and hooks. A step's node is the one its file sits in.
-- **Suite-tree project.** Importing the files created tree nodes (`defineSuite`, `root.group`, `group.module` from `@autometa/suite-tree`, or from `@autometa/core`). The collector reads what the nodes registered. A step's node is the node it was **registered on**, whichever file it is in, and its id is the id the model derives for that node, keyword and expression, the same ids the builder gives.
+With `definitions: true`, a load imports the step files and reads what they registered. In a suite-tree project, importing the files creates tree nodes (`defineSuite`, `root.group`, `group.module` from `@autometa/core`). The collector reads what the nodes registered. A step's node is the node it was **registered on**, whichever file it is in, and its id is the id the model derives for that node, keyword and expression. The rc builder's steps environments (`CucumberRunner`, which is being removed) are read by the older collector in `@autometa/project/rc`.
 
 The rule has no flag and no config key. A project that makes tree nodes and also exports a builder environment is an error ([AM2503](./error-codes.md#am2503)); a project that makes neither has no steps.
 
-The config still declares the nodes under `modules.groups`, as it does for a builder project. Features are placed by their folder from the config alone (a static load imports no step file), so the tree is checked against the config and does not replace it. A group or module the tree declares and the config does not is [AM2504](./error-codes.md#am2504), and its steps are left out of the model.
+The config declares the nodes under `modules.groups`. Features are placed by their folder from the config alone (a static load imports no step file), so the tree is checked against the config and does not replace it. A group or module the tree declares and the config does not is [AM2504](./error-codes.md#am2504), and its steps are left out of the model.
 
 ```ts title="autometa.config.ts"
 import { defineConfig } from "@autometa/config";
@@ -623,11 +621,11 @@ console.log(Object.values(model.steps).map((step) => `${step.node}: ${step.expre
 // ["cafe/orders: a latte is ordered"]
 ```
 
-`loaded.live` is a `LiveDefinitions` with no builder environments (`environments` and `allEnvironments` are empty) and a `tree` member holding the registrations. The plan reads each node's own parameter types from it: an expression on a node can use `{money}` when the node or an ancestor defines it, and not when only a sibling does. `loadProject` clears the registry before it imports the files, and forgets the project's own modules from Node's require cache when it uses its default loader, so loading again in one process reads the files again. A custom `importFile` has to do the same for its own cache.
+`loaded.live` is a `LiveDefinitions` whose `tree` member holds the registrations (`environments` and `allEnvironments`, which hold the rc builder's environments, are empty). The plan reads each node's own parameter types from it: an expression on a node can use `{money}` when the node or an ancestor defines it, and not when only a sibling does. `loadProject` clears the registry before it imports the files, and forgets the project's own modules from Node's require cache when it uses its default loader, so loading again in one process reads the files again. A custom `importFile` has to do the same for its own cache.
 
-A tree project runs like a builder project: `featureEntry` collects the tree's definitions, binds the feature against the steps its node sees, and asks the tree's executor (installed by importing `@autometa/suite-tree`) for the environment to run them in, so the standalone runtime, Vitest, Jest, Playwright and the Messages stream need nothing of their own. A tree with no executor in the process stops the feature with [AM2506](./error-codes.md#am2506). See [Write a project as a suite tree](../getting-started/suite-tree.md) and the [suite tree reference](./suite-tree-api.md).
+A tree project runs on every host through `featureEntry`: it collects the tree's definitions, binds the feature against the steps its node sees, and asks the tree's executor (installed by importing `@autometa/suite-tree`) for the environment to run them in, so the standalone runtime, Vitest, Jest, Playwright and the Messages stream need nothing of their own. A tree with no executor in the process stops the feature with [AM2506](./error-codes.md#am2506). See [Write a project as a suite tree](../getting-started/suite-tree.md) and the [suite tree reference](./suite-tree-api.md).
 
-The collector is also exported from `@autometa/project/tree` (`collectTreeDefinitions`, `isTreeProject`, `readTreeRegistry`) for a host that reads the registry itself.
+The collector is exported from `@autometa/project/tree` (`collectTreeDefinitions`, `isTreeProject`, `readTreeRegistry`) for a host that reads the registry itself.
 
 ### Introspection mode
 
@@ -760,7 +758,7 @@ A runner started directly (`pnpm exec vitest run`) and one started by `autometa 
 
 ## Registering a feature: `featureEntry`
 
-`featureEntry(uri, load, options)` is the whole step between a feature file and a host. It reads the project, places the feature on its node, imports the step files that node can see with the `load` function you give it, collects what they registered, checks it against the manifest, picks the steps environment and builds the plan.
+`featureEntry(uri, load, options)` is the whole step between a feature file and a host. It reads the project, places the feature on its node, imports the step files that node can see with the `load` function you give it, collects what they registered, checks it against the manifest, builds the environment its node's steps and hooks run in and builds the plan.
 
 ```ts
 import { featureEntry } from "@autometa/project/runtime";
@@ -786,17 +784,14 @@ Under `stepScoping: "scoped"` a feature imports only the root's step files and i
 Two options serve a host that does part of the work itself, as the CLI's standalone runtime does:
 
 - `project` is a project you already read with `getProject`, so each feature does not look it up again (a manifest is read from disk on every lookup).
-- `fallbackEnvironment` supplies a steps environment when the imported files export none at all, so a project with features and no step files can still report undefined steps. Without it that is an error. It is not used when some environment was exported but none fits the feature's group: that error names the node and the groups that have one. The error is a `NoStepsEnvironmentError` ([AM2112](./error-codes.md#am2112)), exported from `@autometa/project/runtime`, with `code`, the feature's `uri` and its `node`: a host can fail that feature alone and run the rest, as all four runners do.
+- `fallbackEnvironment` supplies an empty runner environment when the imported files register no steps at all (no tree node was made), so a project with features and no step files can still report undefined steps. Without it that is a `NoStepsEnvironmentError` ([AM2112](./error-codes.md#am2112)), exported from `@autometa/project/runtime`, with `code`, the feature's `uri` and its `node`: a host can fail that feature alone and run the rest, as all four runners do. The CLI's standalone runtime passes one.
 
 ```ts
 import { featureEntry, getProject } from "@autometa/project/runtime";
 
 const project = await getProject();
 for (const feature of featureFiles) {
-  const entry = await featureEntry(feature, (file) => import(file), {
-    project,
-    fallbackEnvironment: () => CucumberRunner.builder().steps(), // a runner's empty environment
-  });
+  const entry = await featureEntry(feature, (file) => import(file), { project });
 }
 ```
 
@@ -835,7 +830,7 @@ bind(model, liveSteps, { root: model.root, manifestPath: process.env.AUTOMETA_MA
 
 ### Ids are the model's
 
-`featureEntry` hands the host a plan whose steps and hooks carry the model's ids (`entry.visibleSteps[n].id`, `entry.plan.hooksById`) rather than the builder's `step-<n>` and `hook-<n>`, which depend on what the process registered first. `deriveStepIds` and `deriveHookIds` (from `@autometa/project/pure`) are the functions that make them, and `withStableIds(plan, { step, hook })` (from `@autometa/project/rc`) re-keys a builder plan with any ids you give it, copying the definitions and leaving the builder's own plan alone.
+`featureEntry` hands the host a plan whose steps and hooks carry the model's ids (`entry.visibleSteps[n].id`, `entry.plan.hooksById`) rather than the runner's `step-<n>` and `hook-<n>`, which depend on what the process registered first. `deriveStepIds` and `deriveHookIds` (from `@autometa/project/pure`) are the functions that make them.
 
 ```ts
 import { createScopeIndex, deriveHookIds } from "@autometa/project/pure";
@@ -857,7 +852,7 @@ import { conformanceProjects, materializeProject, judgeRun, renderParityTable } 
 
 const cells = [];
 for (const project of conformanceProjects) {
-  // Write the project below a node_modules that holds @autometa/runner, then drive your host over it.
+  // Write the project below a node_modules that holds the @autometa packages, then drive your host over it.
   const dir = materializeProject(project, `.conformance/${project.name}`);
   const run = await myHost(dir, project.env); // returns { scenarios: [{ file, title, status }], trace: ["label", ...] }
   cells.push(judgeRun(project, "vitest", "manifest", run));
