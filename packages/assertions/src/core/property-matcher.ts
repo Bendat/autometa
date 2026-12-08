@@ -87,6 +87,24 @@ export function createPropertyMatcherTester(options: {
   readonly subset: boolean;
   readonly strict: boolean;
 }): Tester {
+  const activePairs = new WeakMap<object, WeakSet<object>>();
+
+  const hasActivePair = (a: object, b: object): boolean =>
+    activePairs.get(a)?.has(b) === true;
+
+  const addActivePair = (a: object, b: object): void => {
+    let set = activePairs.get(a);
+    if (!set) {
+      set = new WeakSet<object>();
+      activePairs.set(a, set);
+    }
+    set.add(b);
+  };
+
+  const removeActivePair = (a: object, b: object): void => {
+    activePairs.get(a)?.delete(b);
+  };
+
   return function propertyMatcherTester(
     this: TesterThis,
     a: unknown,
@@ -109,6 +127,10 @@ export function createPropertyMatcherTester(options: {
     const expected = options.subset || bHas ? b : a;
     const actual = expected === b ? a : b;
 
+    if (hasActivePair(actual, expected)) {
+      return true;
+    }
+
     if (options.strict && Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) {
       return false;
     }
@@ -116,37 +138,42 @@ export function createPropertyMatcherTester(options: {
     const expectedKeys = getObjectKeys(expected);
     const expectedKeySet = new Set<PropertyKey>(expectedKeys);
 
-    for (const key of expectedKeys) {
-      const exists = hasOwn(actual, key);
-      const expVal = expected[key];
-      if (isPropertyAwareMatcher(expVal)) {
-        if (!expVal.matchProperty(exists, exists ? actual[key] : undefined)) {
-          return false;
-        }
-        continue;
-      }
-      if (!exists) {
-        if (options.strict || expVal !== undefined) {
-          return false;
-        }
-        continue;
-      }
-      if (!this.equals(actual[key], expVal, customTesters, options.strict)) {
-        return false;
-      }
-    }
-
-    if (!options.subset) {
-      for (const key of getObjectKeys(actual)) {
-        if (expectedKeySet.has(key)) {
+    addActivePair(actual, expected);
+    try {
+      for (const key of expectedKeys) {
+        const exists = hasOwn(actual, key);
+        const expVal = expected[key];
+        if (isPropertyAwareMatcher(expVal)) {
+          if (!expVal.matchProperty(exists, exists ? actual[key] : undefined)) {
+            return false;
+          }
           continue;
         }
-        if (options.strict || actual[key] !== undefined) {
+        if (!exists) {
+          if (options.strict || expVal !== undefined) {
+            return false;
+          }
+          continue;
+        }
+        if (!this.equals(actual[key], expVal, customTesters, options.strict)) {
           return false;
         }
       }
-    }
 
-    return true;
+      if (!options.subset) {
+        for (const key of getObjectKeys(actual)) {
+          if (expectedKeySet.has(key)) {
+            continue;
+          }
+          if (options.strict || actual[key] !== undefined) {
+            return false;
+          }
+        }
+      }
+
+      return true;
+    } finally {
+      removeActivePair(actual, expected);
+    }
   };
 }

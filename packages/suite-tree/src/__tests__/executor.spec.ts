@@ -6,6 +6,7 @@ import { createStepArgumentMatcher } from "@autometa/executor/internal";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineMatcher, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, response } from "../index";
+import { getStepContext } from "../internal";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
 
@@ -658,7 +659,7 @@ describe("a step on a node outside the feature's chain (global scoping): paramet
   });
 });
 
-describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
+describe("world.ensure with @autometa/assertions is.* and internal step context", () => {
   it("supports Jest-protocol asymmetric and property matchers inside world.ensure().toEqual()", async () => {
     const root = defineSuite({});
     root.Then("values match", ({ ensure }: any) => {
@@ -673,7 +674,65 @@ describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
     await build(root).steps[0]?.handler({});
   });
 
-  it("exposes docStringInfo and response phrase lookup across node and pack state via STEP_CONTEXT", async () => {
+  it("matches property-aware undefined keys, built-in guards, and cycles identically to @autometa/assertions", async () => {
+    const root = defineSuite({});
+    root.Then("edge property-matcher semantics match assertions", ({ ensure }: any) => {
+      ensure({ a: 1, extra: undefined }).toEqual({ a: is.present() });
+      ensure({ a: 1 }).toEqual({ a: is.present(), missing: undefined });
+      ensure({ p: null, optNull: null, ign: 123 }).toEqual({
+        p: is.present(),
+        abs: is.absent(),
+        ign: is.ignored(),
+        opt: is.optional(is.any(String)),
+        optNull: is.nullable(is.any(String)),
+      });
+
+      const actual: Record<string, unknown> = { id: 1 };
+      actual.self = actual;
+      const expected: Record<string, unknown> = { id: is.present() };
+      expected.self = expected;
+      ensure(actual).toEqual(expected);
+    });
+    await build(root).steps[0]?.handler({});
+
+    const nonObject = await failure(() =>
+      (async () => {
+        resetRegistry();
+        const r = defineSuite({});
+        r.Then("fails on Date", ({ ensure }: any) => {
+          ensure(new Date(0)).toEqual({ missing: is.absent() });
+        });
+        await build(r).steps[0]?.handler({});
+      })()
+    );
+    expect(nonObject.message).toContain("to equal");
+
+    const extraDefined = await failure(() =>
+      (async () => {
+        resetRegistry();
+        const r = defineSuite({});
+        r.Then("fails on extra defined", ({ ensure }: any) => {
+          ensure({ a: 1, extra: 2 }).toEqual({ a: is.present() });
+        });
+        await build(r).steps[0]?.handler({});
+      })()
+    );
+    expect(extraDefined.message).toContain("to equal");
+
+    const missingDefined = await failure(() =>
+      (async () => {
+        resetRegistry();
+        const r = defineSuite({});
+        r.Then("fails on missing defined", ({ ensure }: any) => {
+          ensure({ a: 1 }).toEqual({ a: is.present(), req: 2 });
+        });
+        await build(r).steps[0]?.handler({});
+      })()
+    );
+    expect(missingDefined.message).toContain("to equal");
+  });
+
+  it("exposes docStringInfo and response phrase lookup across node and pack state via internal step context without symbol leaks", async () => {
     const orderPack = defineStepPack(
       "orders",
       { state: { order: response<{ status: number }>("Place Order") } },
@@ -690,8 +749,11 @@ describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
     orders.When("health is checked", ({ state }: any) => {
       state.health = { status: 200 };
     });
-    root.Then("STEP_CONTEXT reads both phrases and docStringInfo", (world: Record<symbol, any>) => {
-      const ctx = world[Symbol.for("@autometa/suite-tree/step-context")];
+    root.Then("internal step context reads both phrases and docStringInfo", (world: Record<symbol, any>) => {
+      expect(Object.getOwnPropertySymbols(world)).toEqual([]);
+      expect(getStepContext(null)).toBeUndefined();
+      const ctx = getStepContext(world);
+      if (!ctx) throw new Error("expected step context");
       seen = {
         phrases: ctx.listResponsePhrases(),
         order: ctx.readResponseByPhrase("Place Order"),
@@ -716,7 +778,7 @@ describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
     });
   });
 
-  it("exposes assertionMode, fail(), and lazy-safe resolveFixture() on STEP_CONTEXT", async () => {
+  it("exposes assertionMode, fail(), and lazy-safe resolveFixture() on internal step context", async () => {
     let unrelatedBuilt = false;
     const hardRoot = defineSuite({
       fixtures({ fixture }) {
@@ -733,7 +795,8 @@ describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
       },
     });
     hardRoot.Then("hard check and resolve", async (world: Record<symbol, any>) => {
-      const ctx = world[Symbol.for("@autometa/suite-tree/step-context")];
+      const ctx = getStepContext(world);
+      if (!ctx) throw new Error("expected step context");
       expect(ctx.assertionMode).toBe("hard");
       const val = await ctx.resolveFixture("asyncVal", "app");
       expect(val).toBe("async-ok");
@@ -747,7 +810,8 @@ describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
     resetRegistry();
     const softRoot = defineSuite({ assertions: { mode: "soft" } });
     softRoot.Then("soft failures collect", (world: Record<symbol, any>) => {
-      const ctx = world[Symbol.for("@autometa/suite-tree/step-context")];
+      const ctx = getStepContext(world);
+      if (!ctx) throw new Error("expected step context");
       expect(ctx.assertionMode).toBe("soft");
       ctx.fail("first soft problem");
       ctx.fail("second soft problem");

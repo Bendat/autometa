@@ -627,4 +627,49 @@ describe("D-37 property and value matchers", () => {
       extra: is.absent(),
     });
   });
+
+  it("preserves cycle detection when comparing property-aware expected records", () => {
+    const actual: Record<string, unknown> = { id: 1 };
+    actual.self = actual;
+    const expected: Record<string, unknown> = { id: is.present() };
+    expected.self = expected;
+
+    ensure(actual).toEqual(expected);
+    ensure(actual).toStrictEqual(expected);
+    ensure(actual).toEqual(is.objectContaining({ id: is.present(), self: expected }));
+
+    const mismatchActual: Record<string, unknown> = { id: 1, other: 1 };
+    mismatchActual.self = mismatchActual;
+    const mismatchExpected: Record<string, unknown> = { id: is.present(), other: 2 };
+    mismatchExpected.self = mismatchExpected;
+    expect(() => ensure(mismatchActual).toEqual(mismatchExpected)).toThrow(EnsureError);
+
+    const absentMismatch: Record<string, unknown> = { id: 1 };
+    absentMismatch.self = absentMismatch;
+    const absentExpected: Record<string, unknown> = { id: is.absent() };
+    absentExpected.self = absentExpected;
+    expect(() => ensure(absentMismatch).toEqual(absentExpected)).toThrow(EnsureError);
+
+    const actualIndirect: Record<string, unknown> = { id: 1 };
+    actualIndirect.child = { parent: actualIndirect, tag: "ok" };
+    const expectedIndirect: Record<string, unknown> = { id: is.present() };
+    expectedIndirect.child = { parent: expectedIndirect, tag: is.optional(is.any(String)) };
+    ensure(actualIndirect).toEqual(expectedIndirect);
+  });
+
+  it("matches undefined keys consistently across non-strict toEqual and strict toStrictEqual", () => {
+    ensure({ a: 1, extra: undefined }).toEqual({ a: is.present() });
+    expect(() => ensure({ a: 1, extra: undefined }).toStrictEqual({ a: is.present() })).toThrow(EnsureError);
+
+    ensure({ a: 1 }).toEqual({ a: is.present(), missing: undefined });
+    expect(() => ensure({ a: 1 }).toStrictEqual({ a: is.present(), missing: undefined })).toThrow(EnsureError);
+
+    ensure({ p: null, optNull: null, ign: 123 }).toEqual({
+      p: is.present(),
+      abs: is.absent(),
+      ign: is.ignored(),
+      opt: is.optional(is.any(String)),
+      optNull: is.nullable(is.any(String)),
+    });
+  });
 });

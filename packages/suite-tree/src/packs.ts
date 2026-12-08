@@ -3,6 +3,7 @@ import { captureCallSite } from "@autometa/scopes";
 import { invalid, packNeedsNotMet, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { packAttached } from "./scenario-state";
+import { registerPackSlotRefs } from "./internal";
 import type {
   AnyNode,
   Need,
@@ -23,17 +24,8 @@ import type {
 const PACK = Symbol.for("@autometa/suite-tree/pack");
 /** What `need<T>()` returns. It carries no data: the type is the need, and the compiler is what checks it. */
 const NEED = Symbol.for("@autometa/suite-tree/need");
-/** Where a node keeps its meta (see `node.ts`): read here to tell an anchor node from a name, without importing the node module. */
+/** Where a node keeps meta (see `node.ts`): read here to tell an anchor node from a name, without importing the node module. */
 const NODE = Symbol.for("@autometa/suite-tree/node");
-
-/** Optional hook on a pack object invoked whenever the pack is attached to a node. */
-export const PACK_ON_ATTACH = Symbol.for("@autometa/suite-tree/pack-on-attach");
-
-export interface PackAttachContext {
-  readonly node: string;
-  readonly envKeys: readonly string[];
-  readonly matchers: readonly string[];
-}
 
 const nodeMetaOf = (value: unknown): NodeMeta | undefined =>
   typeof value === "object" && value !== null ? (value as { [NODE]?: NodeMeta })[NODE] : undefined;
@@ -229,7 +221,8 @@ export function defineStepPack(...args: unknown[]): unknown {
   const steps: PackStep[] = [];
   let open = true;
   const refs = new Map<string, SlotRef>();
-  const meta: PackMeta = Object.freeze({ name, anchor, parameterTypes: Object.freeze(parameterTypes), state, slotRefs: refs, steps });
+  const meta: PackMeta = Object.freeze({ name, anchor, parameterTypes: Object.freeze(parameterTypes), state, steps });
+  registerPackSlotRefs(meta, refs);
   for (const [slot, declared] of Object.entries(state)) {
     refs.set(
       slot,

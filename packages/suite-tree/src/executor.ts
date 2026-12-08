@@ -15,6 +15,7 @@ import { envOf, redact, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
+import { getPackSlotRefs, setStepContext } from "./internal";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import {
   getRegistry,
@@ -89,7 +90,6 @@ const invocations = new AsyncLocalStorage<Invocation>();
 const ASYMMETRIC: unique symbol = Symbol("@autometa/suite-tree/asymmetric");
 const JEST_ASYMMETRIC: unique symbol = Symbol.for("jest.asymmetricMatcher");
 const PROPERTY_MATCHER: unique symbol = Symbol.for("@autometa/assertions/property-matcher");
-const STEP_CONTEXT: unique symbol = Symbol.for("@autometa/suite-tree/step-context");
 
 interface Asymmetric {
   readonly [ASYMMETRIC]: true;
@@ -129,6 +129,29 @@ const isAnyAsymmetric = (value: unknown): boolean => isAsymmetric(value) || isJe
 const matchAsymmetric = (expected: unknown, actual: unknown): boolean =>
   isAsymmetric(expected) ? expected.matches(actual) : (expected as JestAsymmetric).asymmetricMatch(actual);
 
+const isPlainRecord = (value: unknown): value is Record<PropertyKey, unknown> => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const isNonBuiltInObject = (value: unknown): value is Record<PropertyKey, unknown> => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  return !(
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Map ||
+    value instanceof Set ||
+    value instanceof Error ||
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer
+  );
+};
+
 /** The enumerable own keys of an object, the symbols' too: `isDeepStrictEqual` compares both. */
 const ownKeys = (value: object): PropertyKey[] => [
   ...Object.keys(value),
@@ -167,37 +190,51 @@ const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, W
     }
     return true;
   }
-  if (typeof expected === "object" && expected !== null && Object.getPrototypeOf(expected) === Object.prototype) {
-    if (typeof actual !== "object" || actual === null || Array.isArray(actual)) {
-      return false;
-    }
+  if (isPlainRecord(expected)) {
     const keys = ownKeys(expected);
-    if (keys.some((key) => isPropertyMatcher((expected as Record<PropertyKey, unknown>)[key]))) {
+    if (keys.some((key) => isPropertyMatcher(expected[key]))) {
+      if (!isNonBuiltInObject(actual)) {
+        return false;
+      }
       const expectedSet = new Set<PropertyKey>(keys);
       for (const key of keys) {
         const exists = Object.prototype.hasOwnProperty.call(actual, key);
-        const expVal = (expected as Record<PropertyKey, unknown>)[key];
+        const expVal = expected[key];
         if (isPropertyMatcher(expVal)) {
-          if (!expVal.matchProperty(exists, exists ? (actual as Record<PropertyKey, unknown>)[key] : undefined)) {
+          if (!expVal.matchProperty(exists, exists ? actual[key] : undefined)) {
             return false;
           }
           continue;
         }
-        if (!exists || !equals((actual as Record<PropertyKey, unknown>)[key], expVal, seen)) {
+        if (!exists) {
+          if (expVal !== undefined) {
+            return false;
+          }
+          continue;
+        }
+        if (!equals(actual[key], expVal, seen)) {
           return false;
         }
       }
       for (const key of ownKeys(actual)) {
-        if (!expectedSet.has(key)) {
+        if (expectedSet.has(key)) {
+          continue;
+        }
+        if (actual[key] !== undefined) {
           return false;
         }
       }
       return true;
     }
-    return (
-      keys.length === ownKeys(actual).length &&
-      keys.every((key) => key in actual && equals((actual as Record<PropertyKey, unknown>)[key], (expected as Record<PropertyKey, unknown>)[key], seen))
-    );
+    if (Object.getPrototypeOf(expected) === Object.prototype) {
+      if (typeof actual !== "object" || actual === null || Array.isArray(actual)) {
+        return false;
+      }
+      return (
+        keys.length === ownKeys(actual).length &&
+        keys.every((key) => key in actual && equals((actual as Record<PropertyKey, unknown>)[key], expected[key], seen))
+      );
+    }
   }
   return isDeepStrictEqual(actual, expected);
 };
@@ -518,10 +555,9 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       }
       return all;
     };
-    Object.defineProperty(world, STEP_CONTEXT, {
-      enumerable: false,
-      configurable: false,
-      value: Object.freeze({
+    setStepContext(
+      world,
+      Object.freeze({
         node: nodePath,
         chain,
         featureChain: host.featureChain,
@@ -559,9 +595,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           }
           for (const node of allNodes) {
             for (const pack of node.own.packs) {
+              const packRefs = getPackSlotRefs(pack);
               for (const [slotName, slot] of Object.entries(pack.state)) {
                 if (slot.kind === "response" && slot.phrase === phrase) {
-                  const ref = pack.slotRefs?.get(slotName);
+                  const ref = packRefs?.get(slotName);
                   if (ref !== undefined) {
                     return {
                       value: scenarioStateOf(raw).read(ref),
@@ -595,8 +632,8 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           }
           return [...phrases].sort();
         },
-      }),
-    });
+      })
+    );
   }
   fixtureInfo.set(world, { context, view, reader });
   return world;

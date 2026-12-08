@@ -22,7 +22,7 @@ import {
   response,
   slot,
 } from "../index";
-import { PACK_ON_ATTACH, type PackAttachContext } from "../packs";
+import { registerPackAttachHook, type PackAttachContext } from "../internal";
 import { createTreeEnvironment } from "../executor";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -647,13 +647,11 @@ describe("a pack's private state (D-83)", () => {
     }).not.toThrow();
   });
 
-  it("invokes PACK_ON_ATTACH with node path, env keys, and visible matchers", () => {
+  it("invokes registered internal attach hook with node path, env keys, and visible matchers without symbol leaks", () => {
     const seen: PackAttachContext[] = [];
-    const base = defineStepPack("hooked", {}, () => undefined);
-    const hooked = Object.assign({}, base, {
-      [Symbol.for("@autometa/suite-tree/pack")]: readPack(base),
-      [PACK_ON_ATTACH]: (ctx: PackAttachContext) => seen.push(ctx),
-    });
+    const hooked = defineStepPack("hooked", {}, () => undefined);
+    registerPackAttachHook(hooked, (ctx) => seen.push(ctx));
+    expect(Object.getOwnPropertySymbols(hooked)).toEqual([Symbol.for("@autometa/suite-tree/pack")]);
     const toBeEven = defineMatcher({ check: (v: number) => ({ pass: v % 2 === 0 }) });
     const toBeOdd = defineMatcher({ check: (v: number) => ({ pass: v % 2 === 1 }) });
     const root = defineSuite({
@@ -663,7 +661,7 @@ describe("a pack's private state (D-83)", () => {
     root.group("orders", {
       env: (parent) => ({ ...parent, ORDERS_KEY: e.string() }),
       assertions: { matchers: { toBeOdd } },
-      use: [hooked as never],
+      use: [hooked],
     });
     expect(seen).toEqual([
       { node: "orders", envKeys: ["API_URL", "ORDERS_KEY"], matchers: ["toBeOdd", "toBeEven"] },

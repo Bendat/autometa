@@ -4,7 +4,8 @@ import { captureCallSite } from "@autometa/scopes";
 import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
 import { readFixtures } from "./fixtures";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
-import { PACK_ON_ATTACH, readPacks, type PackAttachContext } from "./packs";
+import { readPacks } from "./packs";
+import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import type {
   AnyNode,
@@ -138,6 +139,35 @@ function inheritedSlot(parent: NodeMeta | undefined, name: string): { readonly s
 
 const describeSlot = (slot: StateSlot): string => (slot.kind === "response" ? `response("${slot.phrase ?? ""}")` : "slot()");
 
+interface ChainResponsePhraseEntry {
+  readonly owner: string;
+  readonly slotName?: string;
+  readonly pack?: PackMeta;
+}
+
+/** Collects every response phrase visible from `node` upward across node state and attached step packs. */
+function collectChainResponsePhrases(node: NodeMeta | undefined): Map<string, ChainResponsePhraseEntry> {
+  const seen = new Map<string, ChainResponsePhraseEntry>();
+  for (let current = node; current !== undefined; current = current.parent) {
+    for (const [slotName, slot] of Object.entries(current.own.state)) {
+      if (slot.kind === "response" && slot.phrase !== undefined && !seen.has(slot.phrase)) {
+        seen.set(slot.phrase, { owner: `slot "${slotName}" on "${current.path}"`, slotName });
+      }
+    }
+    for (const pack of current.own.packs) {
+      for (const [slotName, slot] of Object.entries(pack.state)) {
+        if (slot.kind === "response" && slot.phrase !== undefined && !seen.has(slot.phrase)) {
+          seen.set(slot.phrase, {
+            owner: `slot "${slotName}" of step pack "${pack.name}" (on "${current.path}")`,
+            pack,
+          });
+        }
+      }
+    }
+  }
+  return seen;
+}
+
 /**
  * The `state` slot: each entry is `slot<T>()` or `response<T>(phrase)`. A descendant may declare a name again as the
  * same kind of slot (the type check compares the types, which are gone at run time); another kind, or a response
@@ -147,21 +177,7 @@ function readState(value: unknown, parent: NodeMeta | undefined, path: string): 
   const declared = recordOf("state", value);
   const slots: [string, StateSlot][] = [];
   const ownPhrases = new Map<string, string>();
-  const ancestorPhrases = new Map<string, { readonly owner: string; readonly slotName?: string }>();
-  for (let node = parent; node !== undefined; node = node.parent) {
-    for (const [slotName, slot] of Object.entries(node.own.state)) {
-      if (slot.kind === "response" && slot.phrase !== undefined && !ancestorPhrases.has(slot.phrase)) {
-        ancestorPhrases.set(slot.phrase, { owner: `slot "${slotName}" on "${node.path}"`, slotName });
-      }
-    }
-    for (const pack of node.own.packs) {
-      for (const [slotName, slot] of Object.entries(pack.state)) {
-        if (slot.kind === "response" && slot.phrase !== undefined && !ancestorPhrases.has(slot.phrase)) {
-          ancestorPhrases.set(slot.phrase, { owner: `slot "${slotName}" of step pack "${pack.name}" (on "${node.path}")` });
-        }
-      }
-    }
-  }
+  const ancestorPhrases = collectChainResponsePhrases(parent);
 
   for (const [name, entry] of Object.entries(declared)) {
     if (name === "has") {
@@ -256,27 +272,10 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const packs = readPacks(declaration["use"], parent, path, inheritedTypes, parameterTypes.map((type) => type.name));
 
   // D-90 (Q-94): verify newly attached packs' response phrases do not collide with any node state or other pack along the chain.
-  const chainPhrases = new Map<string, { readonly owner: string; readonly pack?: PackMeta }>();
+  const chainPhrases = collectChainResponsePhrases(parent);
   for (const [slotName, slot] of Object.entries(state)) {
     if (slot.kind === "response" && slot.phrase !== undefined) {
-      chainPhrases.set(slot.phrase, { owner: `slot "${slotName}" on "${path}"` });
-    }
-  }
-  for (let ancestor = parent; ancestor !== undefined; ancestor = ancestor.parent) {
-    for (const [slotName, slot] of Object.entries(ancestor.own.state)) {
-      if (slot.kind === "response" && slot.phrase !== undefined && !chainPhrases.has(slot.phrase)) {
-        chainPhrases.set(slot.phrase, { owner: `slot "${slotName}" on "${ancestor.path}"` });
-      }
-    }
-    for (const ancestorPack of ancestor.own.packs) {
-      for (const [slotName, slot] of Object.entries(ancestorPack.state)) {
-        if (slot.kind === "response" && slot.phrase !== undefined && !chainPhrases.has(slot.phrase)) {
-          chainPhrases.set(slot.phrase, {
-            owner: `slot "${slotName}" of step pack "${ancestorPack.name}" (on "${ancestor.path}")`,
-            pack: ancestorPack,
-          });
-        }
-      }
+      chainPhrases.set(slot.phrase, { owner: `slot "${slotName}" on "${path}"`, slotName });
     }
   }
   for (const pack of packs) {
@@ -349,8 +348,8 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
         continue;
       }
       seenAttached.add(entry);
-      const hook = (entry as { [PACK_ON_ATTACH]?: (ctx: PackAttachContext) => void } | null)?.[PACK_ON_ATTACH];
-      if (typeof hook === "function") {
+      const hook = getPackAttachHook(entry);
+      if (hook !== undefined) {
         hook(attachCtx);
       }
     }
