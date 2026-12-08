@@ -84,4 +84,41 @@ describe("SchemaMap", () => {
     
     expect(map.toObject()).toEqual({ 200: parser });
   });
+
+  it("validates using a synchronous Standard Schema v1 object", () => {
+    const map = new SchemaMap();
+    const schema = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate(data: unknown) {
+          if (typeof data === "object" && data !== null && typeof (data as { id?: unknown }).id === "string") {
+            return { value: data };
+          }
+          return { issues: [{ message: "Expected string", path: [{ key: "id" }] }] };
+        },
+      },
+    };
+    map.registerStatus(schema, 200 as StatusCode);
+
+    expect(map.validate(200 as StatusCode, { id: "ord_1" }, false)).toEqual({ id: "ord_1" });
+    expect(() => map.validate(200 as StatusCode, { id: 12 }, false)).toThrow(
+      "Schema validation failed for status 200: id: Expected string"
+    );
+  });
+
+  it("rejects an asynchronous Standard Schema v1 object clearly", () => {
+    const map = new SchemaMap();
+    const asyncSchema = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate: async (data: unknown) => ({ value: data }),
+      },
+    };
+    map.registerStatus(asyncSchema, 200 as StatusCode);
+    expect(() => map.validate(200 as StatusCode, { id: "ord_1" }, false)).toThrow(
+      /must be synchronous/
+    );
+  });
 });

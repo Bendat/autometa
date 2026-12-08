@@ -262,7 +262,11 @@ export const orders = api.module("orders", {
 export const { Given, When, Then, state } = orders;
 ```
 
-`slot<T>()` is a place for a `T`. `response<T>(phrase)` is a slot that holds the response of one call, and the phrase is the name the business gives that call. Both read and write the same way; the phrase appears in error messages.
+`slot<T>()` is a place for a `T`. `response<T>(phrase)` is a slot that holds the response of one call, and the phrase is the name the business gives that call. Both read and write the same way; the phrase appears in error messages and lets [`httpOutcomeSteps`](./http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid) look up the response by name. Each `response(phrase)` in a node chain (across nodes and attached step packs) must have a unique phrase ([`AM2529`](../reference/error-codes.md#am2529)).
+
+:::note Migrating duplicate `response(phrase)` labels
+If an existing suite reuses one phrase across differently named slots (for example, `created: response("Order")` and `lookedUp: response("Order")`), give each slot a distinct phrase such as `"Create Order"` and `"Look Up Order"`. Redeclaring the same slot name with the same phrase on a descendant node remains valid.
+:::
 
 ### Read and write with property syntax
 
@@ -969,9 +973,51 @@ Then("the cafe was asked first and the loyalty service second", ({ ensure }) => 
 
 A report reads the same records from the [Messages stream](../reference/messages.md#autometa-media-types), as `application/vnd.autometa.http-exchange+json` attachments, and the `capture` renderings as `text/plain` attachments named `METHOD path status`.
 
+### Per-service fixtures
+
+When a suite calls multiple services, derive one named fixture per service from the root `http` client rather than creating unrelated `httpClient(...)` instances from scratch. Every derived client automatically keeps the scenario ledger, secret redaction, timeout, and teardown cancellation:
+
+1. **Override `http` when a whole group talks to one service.** If a group (such as `loyalty` or `admin`) only calls one service, replace `http` with `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL }))`. Existing steps and step packs re-attached with `use: [pack]` continue to read `http` without renaming fixtures.
+2. **Declare a named fixture for an extra service.** When scenarios under a node call both the primary service and a second API (such as `loyaltyApi`), declare the secondary client in `fixtures()` and strip headers that belong only to the first service with `.withoutHeader("api-key")`.
+3. **Order `override` and derived clients with `layers(...)`.** A factory cannot read a sibling overridden in the same object ([`AM2518`](../reference/error-codes.md#am2518)): place the `http` override in layer 1 and any derived named service client reading that `http` in layer 2:
+
+```ts title="src/groups/api/mapped/node.ts"
+import { httpOutcomeSteps } from "@autometa/http/steps";
+import { api } from "../node";
+import { cafeOrderSteps, cafeSpec, cafeSpecSteps, loyaltyCardSteps, loyaltySpec } from "../../../packs/cafe-http-steps";
+
+export const mapped = api.module("mapped", {
+  use: [
+    cafeOrderSteps,
+    loyaltyCardSteps.with({ http: "loyaltyApi" }),
+    cafeSpecSteps.with({ clients: ["http", "loyaltyApi"] }),
+    httpOutcomeSteps,
+  ],
+  fixtures({ layers, override }) {
+    return layers(
+      { http: override(({ http }) => http.withSpec(cafeSpec)) },
+      {
+        loyaltyApi: override(({ http, env, app }) =>
+          http
+            .with({
+              baseUrl: env.LOYALTY_URL ?? app.stub.loyaltyUrl,
+              headers: { "x-loyalty-key": env.CAFE_LOYALTY_KEY ?? "demo-loyalty-key" },
+              spec: loyaltySpec,
+            })
+            .withoutHeader("api-key")
+        ),
+      }
+    );
+  },
+});
+```
+
+4. **Route mapped step packs cleanly.** With [`defineHttpSteps`](./http-steps.md), `operation: "<operationId>"` auto-discovers `httpClient(...)` fixtures (and their `override(...)`s) and routes to whichever attached OpenAPI `spec` defines that `operationId` ([`AM4321`](../reference/error-codes.md#am4321) if two specs share the id). Derived `app` fixtures opt in via `.with({ clients: ["http", "loyaltyApi"] })` or `.with({ http: "loyaltyApi" })`; when the selected client has no `spec`, the mapping reuses its validated `spec`/`specs` operation metadata.
+5. **Handle eventual consistency.** Use [`http.poll(...)`](../reference/http-client.md#polling) for endpoint-specific status polling or [`ensure.eventually`](../reference/assertions.md#ensureeventually) when waiting across downstream state.
+
 ### Where to use it
 
-The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) has a root `http` from env, a module that overrides it to a route, a group that adds a second service as a named fixture, and a masked secret header, on the standalone runtime, Vitest, Jest and Playwright. It starts two stand-in services in-process, so it needs no network.
+The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) has a root `http` from env, a module that overrides it to a route, a group that adds a second service as a named fixture, mapped HTTP step packs under [`api/mapped`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/mapped), and a masked secret header, on the standalone runtime, Vitest, Jest and Playwright. It starts two stand-in services in-process, so it needs no network.
 
 ## Step packs
 

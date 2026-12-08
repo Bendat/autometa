@@ -348,6 +348,13 @@ export class HTTP {
   }
 
   /**
+   * Returns the OpenAPI spec attached to this client, if any.
+   */
+  getSpec(): HttpSpec | undefined {
+    return this.spec;
+  }
+
+  /**
    * Sets the base URL shared by subsequent requests.
    */
   url(url: string) {
@@ -505,6 +512,15 @@ export class HTTP {
   route(...segments: (string | number | boolean)[]) {
     return this.derive(({ builder }) => {
       builder.route(...segments);
+    });
+  }
+
+  /**
+   * Returns a clone tagged with the route template (such as `/orders/{id}`) for ledger recording.
+   */
+  template(pathTemplate: string) {
+    return this.derive(({ builder }) => {
+      builder.template(pathTemplate);
     });
   }
 

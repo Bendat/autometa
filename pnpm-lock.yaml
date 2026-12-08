@@ -575,9 +575,15 @@ importers:
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../../packages/gherkin
+      '@autometa/http':
+        specifier: workspace:*
+        version: link:../../packages/http
       '@autometa/jest-executor':
         specifier: workspace:*
         version: link:../../packages/jest-executor
+      '@autometa/openapi':
+        specifier: workspace:*
+        version: link:../../packages/openapi
       '@autometa/playwright-executor':
         specifier: workspace:*
         version: link:../../packages/playwright-executor

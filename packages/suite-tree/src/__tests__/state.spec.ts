@@ -119,6 +119,24 @@ describe("the state slot of a declaration", () => {
     expect(() => root.group("one", { state: { shared: slot<string>() } })).not.toThrow();
     expect(() => root.group("two", { state: { shared: response<number>("Count") } })).not.toThrow();
   });
+
+  it("refuses two response slots in one node chain sharing a phrase (AM2529)", () => {
+    const sameNode = failure(() =>
+      defineSuite({ state: { first: response<string>("Place Order"), second: response<string>("Place Order") } })
+    );
+    expect(sameNode.code).toBe("AM2529");
+    expect(sameNode.message).toContain("Place Order");
+
+    const root = defineSuite({ state: { first: response<string>("Place Order") } });
+    const childDiffName = failure(() =>
+      root.group("cafe", { state: { second: response<string>("Place Order") } })
+    );
+    expect(childDiffName.code).toBe("AM2529");
+    expect(childDiffName.message).toContain("Place Order");
+
+    // Same slot name + same phrase redeclaration on a descendant still succeeds (D-77, D-82).
+    expect(() => root.group("ok", { state: { first: response<string>("Place Order") } })).not.toThrow();
+  });
 });
 
 describe("a cleanup that a step registered", () => {

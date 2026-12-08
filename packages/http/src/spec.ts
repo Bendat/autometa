@@ -17,6 +17,14 @@ export interface HttpSpecMatch {
   readonly ambiguous: boolean;
 }
 
+/** A single operation exposed on an {@link HttpSpec} (structurally compatible with `@autometa/openapi`'s `SpecOperation`). */
+export interface HttpSpecOperation {
+  readonly id: string;
+  readonly method: string;
+  readonly path: string;
+  readonly responses?: readonly { readonly status: string }[];
+}
+
 /** A spec a client can be given with `HTTP.create({ spec })` or `http.withSpec(spec)`. */
 export interface HttpSpec {
   /** The name the spec goes by in reports. */
@@ -29,4 +37,8 @@ export interface HttpSpec {
    * `undefined` when the spec documents no such operation.
    */
   match(method: string, path: string): HttpSpecMatch | undefined;
+  /** Optional list of operations in the spec (present on `@autometa/openapi` `SpecHandle`s). */
+  readonly operations?: readonly HttpSpecOperation[];
+  /** Optional operation lookup by `operationId` (present on `@autometa/openapi` `SpecHandle`s). */
+  operation?(id: string): HttpSpecOperation;
 }

@@ -81,6 +81,7 @@ export type {
 	HTTPAdditionalOptions,
 	HTTPMethod,
 	SchemaParser,
+	StandardSchemaParser,
 	RequestHook,
 	ResponseHook,
 	StatusCode,
@@ -101,4 +102,4 @@ export {
 	type HttpExchangeMatch,
 	type HttpExchangeRecord,
 } from "./ledger/record";
-export type { HttpSpec, HttpSpecMatch } from "./spec";
+export type { HttpSpec, HttpSpecMatch, HttpSpecOperation } from "./spec";

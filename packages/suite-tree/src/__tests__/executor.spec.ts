@@ -1,10 +1,12 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-import { isScenarioPendingError, runInStepScope } from "@autometa/executor";
+import { is } from "@autometa/assertions";
+import { isScenarioPendingError, runInStepScope, setStepDocstringInfo } from "@autometa/executor";
 import { createStepArgumentMatcher } from "@autometa/executor/internal";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineMatcher, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, response } from "../index";
+import { getStepContext } from "../internal";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
 
@@ -654,5 +656,169 @@ describe("a step on a node outside the feature's chain (global scoping): paramet
     const built = createTreeEnvironment(request(root)) as unknown as Built;
     expect(convert(built, 0, "a large coffee")).toEqual(["LARGE"]);
     expect(convert(built, 1, "a shelf of 12")).toEqual([12]);
+  });
+});
+
+describe("world.ensure with @autometa/assertions is.* and internal step context", () => {
+  it("supports Jest-protocol asymmetric and property matchers inside world.ensure().toEqual()", async () => {
+    const root = defineSuite({});
+    root.Then("values match", ({ ensure }: any) => {
+      ensure({ id: "abc", count: 2, tag: null }).toEqual({
+        id: is.any(String),
+        count: is.any(Number),
+        tag: is.present(),
+        missing: is.absent(),
+        extra: is.ignored(),
+      });
+    });
+    await build(root).steps[0]?.handler({});
+  });
+
+  it("matches property-aware undefined keys, built-in guards, and cycles identically to @autometa/assertions", async () => {
+    const root = defineSuite({});
+    root.Then("edge property-matcher semantics match assertions", ({ ensure }: any) => {
+      ensure({ a: 1, extra: undefined }).toEqual({ a: is.present() });
+      ensure({ a: 1 }).toEqual({ a: is.present(), missing: undefined });
+      ensure({ p: null, optNull: null, ign: 123 }).toEqual({
+        p: is.present(),
+        abs: is.absent(),
+        ign: is.ignored(),
+        opt: is.optional(is.any(String)),
+        optNull: is.nullable(is.any(String)),
+      });
+
+      const actual: Record<string, unknown> = { id: 1 };
+      actual.self = actual;
+      const expected: Record<string, unknown> = { id: is.present() };
+      expected.self = expected;
+      ensure(actual).toEqual(expected);
+    });
+    await build(root).steps[0]?.handler({});
+
+    const nonObject = await failure(() =>
+      (async () => {
+        resetRegistry();
+        const r = defineSuite({});
+        r.Then("fails on Date", ({ ensure }: any) => {
+          ensure(new Date(0)).toEqual({ missing: is.absent() });
+        });
+        await build(r).steps[0]?.handler({});
+      })()
+    );
+    expect(nonObject.message).toContain("to equal");
+
+    const extraDefined = await failure(() =>
+      (async () => {
+        resetRegistry();
+        const r = defineSuite({});
+        r.Then("fails on extra defined", ({ ensure }: any) => {
+          ensure({ a: 1, extra: 2 }).toEqual({ a: is.present() });
+        });
+        await build(r).steps[0]?.handler({});
+      })()
+    );
+    expect(extraDefined.message).toContain("to equal");
+
+    const missingDefined = await failure(() =>
+      (async () => {
+        resetRegistry();
+        const r = defineSuite({});
+        r.Then("fails on missing defined", ({ ensure }: any) => {
+          ensure({ a: 1 }).toEqual({ a: is.present(), req: 2 });
+        });
+        await build(r).steps[0]?.handler({});
+      })()
+    );
+    expect(missingDefined.message).toContain("to equal");
+  });
+
+  it("exposes docStringInfo and response phrase lookup across node and pack state via internal step context without symbol leaks", async () => {
+    const orderPack = defineStepPack(
+      "orders",
+      { state: { order: response<{ status: number }>("Place Order") } },
+      ({ When, state }) => {
+        When("an order is placed", () => state.order.set({ status: 201 }));
+      }
+    );
+    const root = defineSuite({
+      state: { health: response<{ status: number }>("Check Health") },
+      use: [orderPack],
+    });
+    const orders = root.group("orders");
+    let seen: unknown;
+    orders.When("health is checked", ({ state }: any) => {
+      state.health = { status: 200 };
+    });
+    root.Then("internal step context reads both phrases and docStringInfo", (world: Record<symbol, any>) => {
+      expect(Object.getOwnPropertySymbols(world)).toEqual([]);
+      expect(getStepContext(null)).toBeUndefined();
+      const ctx = getStepContext(world);
+      if (!ctx) throw new Error("expected step context");
+      seen = {
+        phrases: ctx.listResponsePhrases(),
+        order: ctx.readResponseByPhrase("Place Order"),
+        health: ctx.readResponseByPhrase("Check Health"),
+        missing: ctx.readResponseByPhrase("Unknown"),
+        doc: ctx.docStringInfo(),
+      };
+    });
+
+    const built = build(orders);
+    const raw = {};
+    setStepDocstringInfo(raw, { content: '{"ok":true}', mediaType: "json" });
+    await built.steps[0]?.handler(raw);
+    await built.steps[1]?.handler(raw);
+    await built.steps[2]?.handler(raw);
+    expect(seen).toEqual({
+      phrases: ["Check Health", "Place Order"],
+      order: { value: { status: 201 }, phrase: "Place Order", slotName: "order", owner: "orders", isPack: true },
+      health: { value: { status: 200 }, phrase: "Check Health", slotName: "health", owner: "root", isPack: false },
+      missing: undefined,
+      doc: { content: '{"ok":true}', mediaType: "json" },
+    });
+  });
+
+  it("exposes assertionMode, fail(), and lazy-safe resolveFixture() on internal step context", async () => {
+    let unrelatedBuilt = false;
+    const hardRoot = defineSuite({
+      fixtures({ fixture }) {
+        return {
+          asyncVal: fixture(async () => {
+            await Promise.resolve();
+            return "async-ok";
+          }),
+          unrelated: fixture(() => {
+            unrelatedBuilt = true;
+            return "unused";
+          }),
+        };
+      },
+    });
+    hardRoot.Then("hard check and resolve", async (world: Record<symbol, any>) => {
+      const ctx = getStepContext(world);
+      if (!ctx) throw new Error("expected step context");
+      expect(ctx.assertionMode).toBe("hard");
+      const val = await ctx.resolveFixture("asyncVal", "app");
+      expect(val).toBe("async-ok");
+      expect(await ctx.resolveFixture("doesNotExist")).toBeUndefined();
+      ctx.fail("hard boom");
+    });
+    const hardErr = await failure(() => build(hardRoot).steps[0]?.handler({}));
+    expect(hardErr.message).toBe("hard boom");
+    expect(unrelatedBuilt).toBe(false);
+
+    resetRegistry();
+    const softRoot = defineSuite({ assertions: { mode: "soft" } });
+    softRoot.Then("soft failures collect", (world: Record<symbol, any>) => {
+      const ctx = getStepContext(world);
+      if (!ctx) throw new Error("expected step context");
+      expect(ctx.assertionMode).toBe("soft");
+      ctx.fail("first soft problem");
+      ctx.fail("second soft problem");
+    });
+    const softErr = await failure(() => build(softRoot).steps[0]?.handler({}));
+    expect(softErr.message).toContain("2 assertions failed");
+    expect(softErr.message).toContain("first soft problem");
+    expect(softErr.message).toContain("second soft problem");
   });
 });

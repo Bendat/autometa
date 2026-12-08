@@ -9,6 +9,7 @@
  *
  * Every answer says which path and which key it saw, so a step can check what the client really sent.
  */
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -43,6 +44,7 @@ const listen = async (server: Server): Promise<string> => {
 };
 
 export async function startStub(keys: { readonly apiKey: string }): Promise<Stub> {
+  const placedOrders = new Map<string, Record<string, unknown>>();
   const cafe = createServer((req, res) => {
     void (async () => {
       const path = new URL(req.url ?? "/", "http://stub").pathname;
@@ -56,8 +58,29 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
         return price === undefined ? send(res, 404, { error: `no ${rest} on the menu` }) : send(res, 200, { drink: rest, price, path, key });
       }
       if (req.method === "POST" && area === "orders") {
-        const order = (await readBody(req)) as { drink: string; quantity: number };
-        return send(res, 201, { drink: order.drink, quantity: order.quantity, total: (PRICES[order.drink] ?? 0) * order.quantity, path, key });
+        const order = (await readBody(req)) as { drink: string; quantity?: number; size?: string; shots?: number; outOfStock?: boolean };
+        if (order.drink === "decaf" || order.outOfStock === true) {
+          return send(res, 409, { error: "OUT_OF_STOCK", reason: `Inventory depleted for ${order.drink}` });
+        }
+        const id = randomUUID();
+        const quantity = order.quantity ?? 1;
+        const created = {
+          id,
+          drink: order.drink,
+          quantity,
+          size: order.size ?? "12oz",
+          shots: order.shots ?? 1,
+          status: "queued",
+          total: (PRICES[order.drink] ?? 4) * quantity,
+          path,
+          key,
+        };
+        placedOrders.set(id, created);
+        return send(res, 201, created);
+      }
+      if (req.method === "GET" && area === "orders" && rest !== undefined) {
+        const stored = placedOrders.get(decodeURIComponent(rest));
+        return stored ? send(res, 200, stored) : send(res, 404, { error: "order not found" });
       }
       if (req.method === "GET" && path === "/bills/total") {
         return send(res, 200, { total: 12, path });

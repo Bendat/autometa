@@ -8,9 +8,12 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   SuiteTreeError,
+  defineEnv,
+  defineMatcher,
   defineParameterType,
   defineStepPack,
   defineSuite,
+  e,
   getRegistry,
   need,
   readNode,
@@ -19,6 +22,7 @@ import {
   response,
   slot,
 } from "../index";
+import { registerPackAttachHook, type PackAttachContext } from "../internal";
 import { createTreeEnvironment } from "../executor";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -610,5 +614,57 @@ describe("a pack's private state (D-83)", () => {
     const scenario = {};
     await steps[0]?.handler(scenario, 12);
     await steps[1]?.handler(scenario, 12);
+  });
+
+  it("refuses duplicate response phrases within a pack, against a node, or across packs (AM2529), while allowing re-attaching the same pack", () => {
+    const inOnePack = failure(() =>
+      defineStepPack("dup", { state: { a: response("Place Order"), b: response("Place Order") } }, () => undefined)
+    );
+    expect(inOnePack.code).toBe("AM2529");
+
+    const packA = defineStepPack("pack-a", { state: { order: response("Place Order") } }, () => undefined);
+    const packB = defineStepPack("pack-b", { state: { order: response("Place Order") } }, () => undefined);
+
+    const vsNode = failure(() => defineSuite({ state: { order: response("Place Order") }, use: [packA] }));
+    expect(vsNode.code).toBe("AM2529");
+
+    const vsAncestorPack = failure(() => {
+      const root = defineSuite({ use: [packA] });
+      root.group("child", { use: [packB] });
+    });
+    expect(vsAncestorPack.code).toBe("AM2529");
+
+    const vsChildNode = failure(() => {
+      const root = defineSuite({ use: [packA] });
+      root.group("child", { state: { placed: response("Place Order") } });
+    });
+    expect(vsChildNode.code).toBe("AM2529");
+
+    // Re-attaching the same pack on a descendant (D-88) does not collide with itself.
+    expect(() => {
+      const root = defineSuite({ use: [packA] });
+      root.group("child", { use: [packA] });
+    }).not.toThrow();
+  });
+
+  it("invokes registered internal attach hook with node path, env keys, and visible matchers without symbol leaks", () => {
+    const seen: PackAttachContext[] = [];
+    const hooked = defineStepPack("hooked", {}, () => undefined);
+    registerPackAttachHook(hooked, (ctx) => seen.push(ctx));
+    expect(Object.getOwnPropertySymbols(hooked)).toEqual([Symbol.for("@autometa/suite-tree/pack")]);
+    const toBeEven = defineMatcher({ check: (v: number) => ({ pass: v % 2 === 0 }) });
+    const toBeOdd = defineMatcher({ check: (v: number) => ({ pass: v % 2 === 1 }) });
+    const root = defineSuite({
+      env: defineEnv({ API_URL: e.url() }),
+      assertions: { matchers: { toBeEven } },
+    });
+    root.group("orders", {
+      env: (parent) => ({ ...parent, ORDERS_KEY: e.string() }),
+      assertions: { matchers: { toBeOdd } },
+      use: [hooked],
+    });
+    expect(seen).toEqual([
+      { node: "orders", envKeys: ["API_URL", "ORDERS_KEY"], matchers: ["toBeOdd", "toBeEven"] },
+    ]);
   });
 });

@@ -24,11 +24,12 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2525`: a `requires` is not met and the profile says `onMissing: "fail"`.
  * - `AM2527`: two different step packs with one name on a node's chain.
  * - `AM2528`: a step pack is attached to a node that lacks something it needs (the run-time form of the compile error).
+ * - `AM2529`: two response slots in one node chain share a phrase (Q-94, D-90).
  */
 export type SuiteTreeErrorCode =
   | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529";
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
@@ -214,5 +215,14 @@ export function packNeedsNotMet(node: string, pack: string, missing: string): Su
     "AM2528",
     `use on "${node}": the step pack "${pack}" ${missing}. ` +
       "Attach the pack to a node that provides what it needs, or declare that on this node or above it."
+  );
+}
+
+/** Two response slots in one node chain (nodes or attached packs) share a phrase (D-90). */
+export function responsePhraseTaken(phrase: string, where: string, existingOwner: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2529",
+    `response("${phrase}") on ${where} shares a phrase with ${existingOwner}. ` +
+      "Each response slot in a node chain must have a unique phrase so {response} steps identify one exchange. Pick another phrase."
   );
 }

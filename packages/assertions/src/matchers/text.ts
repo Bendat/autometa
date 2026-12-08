@@ -299,6 +299,16 @@ function assertFormat<T>(ctx: MatcherContext<T>, format: Format): void {
   });
 }
 
+/** Pure predicate: true when `text` parses as valid JSON. */
+export function isValidJSON(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** `toBeJSON()`: the string parses as JSON. The failure carries the parser's own message. */
 export function assertToBeJSON<T>(ctx: MatcherContext<T>): void {
   assertFormat(ctx, {
@@ -321,6 +331,11 @@ export function assertToBeJSON<T>(ctx: MatcherContext<T>): void {
 const UUID =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
 
+/** Pure predicate: true when `text` is an RFC 9562 UUID (versions 1 to 8, nil or max). */
+export function isValidUUID(text: string): boolean {
+  return UUID.test(text);
+}
+
 /** `toBeUUID()`: an RFC 9562 UUID (version 1 to 8), in any letter case. */
 export function assertToBeUUID<T>(ctx: MatcherContext<T>): void {
   assertFormat(ctx, {
@@ -328,7 +343,7 @@ export function assertToBeUUID<T>(ctx: MatcherContext<T>): void {
     noun: "a UUID",
     hint: "A UUID is 32 hex digits in groups of 8-4-4-4-12, with a version (1 to 8) and a variant (8, 9, a or b) digit, like 123e4567-e89b-42d3-a456-426614174000.",
     check(text) {
-      if (UUID.test(text)) {
+      if (isValidUUID(text)) {
         return undefined;
       }
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) {
@@ -342,6 +357,11 @@ export function assertToBeUUID<T>(ctx: MatcherContext<T>): void {
 const EMAIL =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
+/** Pure predicate: true when `text` is a valid email address. */
+export function isValidEmail(text: string): boolean {
+  return EMAIL.test(text);
+}
+
 /** `toBeEmail()`: `local@domain.tld`, with the characters browsers accept in an email input. */
 export function assertToBeEmail<T>(ctx: MatcherContext<T>): void {
   assertFormat(ctx, {
@@ -349,7 +369,7 @@ export function assertToBeEmail<T>(ctx: MatcherContext<T>): void {
     noun: "an email address",
     hint: "An email address is a local part, an @ and a domain with at least one dot, like ada@example.com.",
     check(text) {
-      if (EMAIL.test(text)) {
+      if (isValidEmail(text)) {
         return undefined;
       }
       const at = text.indexOf("@");
@@ -368,6 +388,16 @@ export function assertToBeEmail<T>(ctx: MatcherContext<T>): void {
       return "It has a character that is not allowed.";
     },
   });
+}
+
+/** Pure predicate: true when `text` is an absolute URL with a host, or a `file:` URL. */
+export function isValidURL(text: string): boolean {
+  try {
+    const url = new URL(text);
+    return url.host !== "" || url.protocol === "file:";
+  } catch {
+    return false;
+  }
 }
 
 /** `toBeURL()`: an absolute URL with a host (`https://example.com/a`), or a `file:` URL. */

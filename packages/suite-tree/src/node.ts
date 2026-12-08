@@ -1,10 +1,11 @@
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, requiresInvalid, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
+import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
 import { readFixtures } from "./fixtures";
-import { record, getRegistry, type FixtureView, type NodeMeta, type StateSlot, type StepKeyword } from "./registry";
+import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
+import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import type {
   AnyNode,
@@ -138,6 +139,35 @@ function inheritedSlot(parent: NodeMeta | undefined, name: string): { readonly s
 
 const describeSlot = (slot: StateSlot): string => (slot.kind === "response" ? `response("${slot.phrase ?? ""}")` : "slot()");
 
+interface ChainResponsePhraseEntry {
+  readonly owner: string;
+  readonly slotName?: string;
+  readonly pack?: PackMeta;
+}
+
+/** Collects every response phrase visible from `node` upward across node state and attached step packs. */
+function collectChainResponsePhrases(node: NodeMeta | undefined): Map<string, ChainResponsePhraseEntry> {
+  const seen = new Map<string, ChainResponsePhraseEntry>();
+  for (let current = node; current !== undefined; current = current.parent) {
+    for (const [slotName, slot] of Object.entries(current.own.state)) {
+      if (slot.kind === "response" && slot.phrase !== undefined && !seen.has(slot.phrase)) {
+        seen.set(slot.phrase, { owner: `slot "${slotName}" on "${current.path}"`, slotName });
+      }
+    }
+    for (const pack of current.own.packs) {
+      for (const [slotName, slot] of Object.entries(pack.state)) {
+        if (slot.kind === "response" && slot.phrase !== undefined && !seen.has(slot.phrase)) {
+          seen.set(slot.phrase, {
+            owner: `slot "${slotName}" of step pack "${pack.name}" (on "${current.path}")`,
+            pack,
+          });
+        }
+      }
+    }
+  }
+  return seen;
+}
+
 /**
  * The `state` slot: each entry is `slot<T>()` or `response<T>(phrase)`. A descendant may declare a name again as the
  * same kind of slot (the type check compares the types, which are gone at run time); another kind, or a response
@@ -146,6 +176,9 @@ const describeSlot = (slot: StateSlot): string => (slot.kind === "response" ? `r
 function readState(value: unknown, parent: NodeMeta | undefined, path: string): Readonly<Record<string, StateSlot>> {
   const declared = recordOf("state", value);
   const slots: [string, StateSlot][] = [];
+  const ownPhrases = new Map<string, string>();
+  const ancestorPhrases = collectChainResponsePhrases(parent);
+
   for (const [name, entry] of Object.entries(declared)) {
     if (name === "has") {
       throw stateNameReserved(path);
@@ -158,6 +191,17 @@ function readState(value: unknown, parent: NodeMeta | undefined, path: string): 
     const inherited = inheritedSlot(parent, name);
     if (inherited !== undefined && (inherited.slot.kind !== slot.kind || inherited.slot.phrase !== slot.phrase)) {
       throw stateConflict(name, path, inherited.node.path, describeSlot(inherited.slot), describeSlot(slot));
+    }
+    if (slot.kind === "response" && slot.phrase !== undefined) {
+      const ownExisting = ownPhrases.get(slot.phrase);
+      if (ownExisting !== undefined) {
+        throw responsePhraseTaken(slot.phrase, `node "${path}" (slot "${name}")`, `slot "${ownExisting}" on "${path}"`);
+      }
+      const inheritedPhrase = ancestorPhrases.get(slot.phrase);
+      if (inheritedPhrase !== undefined && inheritedPhrase.slotName !== name) {
+        throw responsePhraseTaken(slot.phrase, `node "${path}" (slot "${name}")`, inheritedPhrase.owner);
+      }
+      ownPhrases.set(slot.phrase, name);
     }
     slots.push([name, Object.freeze(slot)]);
   }
@@ -227,6 +271,35 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   }
   const packs = readPacks(declaration["use"], parent, path, inheritedTypes, parameterTypes.map((type) => type.name));
 
+  // D-90 (Q-94): verify newly attached packs' response phrases do not collide with any node state or other pack along the chain.
+  const chainPhrases = collectChainResponsePhrases(parent);
+  for (const [slotName, slot] of Object.entries(state)) {
+    if (slot.kind === "response" && slot.phrase !== undefined) {
+      chainPhrases.set(slot.phrase, { owner: `slot "${slotName}" on "${path}"`, slotName });
+    }
+  }
+  for (const pack of packs) {
+    for (const [slotName, slot] of Object.entries(pack.state)) {
+      if (slot.kind !== "response" || slot.phrase === undefined) {
+        continue;
+      }
+      const existing = chainPhrases.get(slot.phrase);
+      if (existing !== undefined && existing.pack !== pack) {
+        throw responsePhraseTaken(
+          slot.phrase,
+          `step pack "${pack.name}" (slot "${slotName}") on "${path}"`,
+          existing.owner
+        );
+      }
+      if (existing === undefined) {
+        chainPhrases.set(slot.phrase, {
+          owner: `slot "${slotName}" of step pack "${pack.name}" (on "${path}")`,
+          pack,
+        });
+      }
+    }
+  }
+
   const assertions = recordOf("assertions", declaration["assertions"]);
   for (const key of Object.keys(assertions)) {
     if (!ASSERTION_KEYS.includes(key)) {
@@ -255,6 +328,31 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const mode = assertions["mode"];
   if (mode !== undefined && mode !== "hard" && mode !== "soft") {
     throw invalid(`assertions.mode must be "hard" or "soft", not ${JSON.stringify(mode)}.`);
+  }
+
+  if (Array.isArray(declaration["use"])) {
+    const matcherNames = new Set<string>(Object.keys(matchers));
+    for (let ancestor = parent; ancestor !== undefined; ancestor = ancestor.parent) {
+      for (const name of Object.keys(ancestor.own.matchers)) {
+        matcherNames.add(name);
+      }
+    }
+    const attachCtx: PackAttachContext = {
+      node: path,
+      envKeys: Object.keys(derived.schema.shape),
+      matchers: [...matcherNames],
+    };
+    const seenAttached = new Set<unknown>();
+    for (const entry of declaration["use"]) {
+      if (seenAttached.has(entry)) {
+        continue;
+      }
+      seenAttached.add(entry);
+      const hook = getPackAttachHook(entry);
+      if (hook !== undefined) {
+        hook(attachCtx);
+      }
+    }
   }
 
   // Copies: the caller may go on using the arrays and records it passed in, and the node must not see that.

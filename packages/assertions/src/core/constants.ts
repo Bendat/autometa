@@ -1,7 +1,32 @@
 import { iterableEquality, subsetEquality, type Tester } from "./expect-utils";
+import { createPropertyMatcherTester } from "./property-matcher";
 
 export const MATCHER_CALL = "ensure(received)";
 
-export const EQUALITY_TESTERS: Tester[] = [iterableEquality];
+export const propertyMatcherEquality = createPropertyMatcherTester({
+  subset: false,
+  strict: false,
+});
 
-export const SUBSET_TESTERS: Tester[] = [iterableEquality, subsetEquality];
+export const propertyMatcherStrictEquality = createPropertyMatcherTester({
+  subset: false,
+  strict: true,
+});
+
+export const propertyMatcherSubsetEquality = createPropertyMatcherTester({
+  subset: true,
+  strict: false,
+});
+
+export const EQUALITY_TESTERS: Tester[] = [iterableEquality, propertyMatcherEquality];
+
+export const STRICT_EQUALITY_TESTERS: Tester[] = [
+  iterableEquality,
+  propertyMatcherStrictEquality,
+];
+
+export const SUBSET_TESTERS: Tester[] = [
+  iterableEquality,
+  propertyMatcherSubsetEquality,
+  subsetEquality,
+];

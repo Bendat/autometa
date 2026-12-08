@@ -41,6 +41,17 @@
         "default": "./dist/index.cjs"
       },
       "default": "./dist/index.js"
+    },
+    "./internal": {
+      "import": {
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
+      },
+      "require": {
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
+      },
+      "default": "./dist/internal.js"
     }
   },
   "license": "MIT",
@@ -72,6 +83,9 @@
   },
   "typesVersions": {
     "*": {
+      "internal": [
+        "dist/internal.d.ts"
+      ],
       "*": [
         "dist/index.d.ts"
       ]
