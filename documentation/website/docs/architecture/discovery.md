@@ -29,7 +29,7 @@ The order is the project's, and every runner follows it: `events`, then the supp
 A support file registers on a node of the suite tree, so its steps, hooks and parameter types are there before the first scenario runs, under Vitest, Jest, Playwright and the standalone runtime alike:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
@@ -70,7 +70,7 @@ Feature: Audit log
 A file can match more than one root. Each file is listed once in the load order above, at its first place, with one exception: **the `steps` list keeps every file the steps root matches**, whichever root matched it first. Which step files a feature can see is decided from that list, and the support roots load for every feature under every runner (the standalone runtime, Vitest, Jest and Playwright). The `steps` list still keeps every file the steps root matches, so a step file that an earlier root also matched stays a step file of its node and is imported when a feature on that node needs it.
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {

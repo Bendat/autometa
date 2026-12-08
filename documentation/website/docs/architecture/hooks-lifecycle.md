@@ -81,7 +81,7 @@ Given("the till is open", () => trace("  step"));
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
@@ -183,7 +183,7 @@ Given("an invoice is due", () => audit("step"));
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
@@ -501,7 +501,7 @@ The error also has `subject` (`"step"`), `label` and `timeoutMs` properties.
 A worked example, with the scenario timeout set to 1.5 seconds in config:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
@@ -568,7 +568,7 @@ What a "run" and a "worker" are depends on the host (the standalone runtime is o
 For side-effect imports that must happen before any steps register, put the module in `roots.support` (it loads before `roots.steps`, for every feature, under every runner):
 
 ```ts title="autometa.config.ts (side-effect module)"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {

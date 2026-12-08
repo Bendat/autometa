@@ -588,7 +588,7 @@ The rule has no flag and no config key. A project that makes tree nodes and also
 The config declares the nodes under `modules.groups`. Features are placed by their folder from the config alone (a static load imports no step file), so the tree is checked against the config and does not replace it. A group or module the tree declares and the config does not is [AM2504](./error-codes.md#am2504), and its steps are left out of the model.
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
