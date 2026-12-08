@@ -175,6 +175,8 @@ export default defineConfig({
 
 - A feature is **placed by its folder**: `src/groups/api/example/ordering.feature` runs on the node `api/example`. A feature in `src/features` is on the root.
 - A feature outside the folder can name its node with a tag: `@scope(api:example)` on the Feature line.
+- Groups with no child modules can declare `modules: []` or omit `modules` (for example `{ root: "src/groups/health", modules: [] }`).
+- `autometa run -g <group>` and `autometa run -m <module>` narrow runs using `modules.groups` directly — `modules.relativeRoots` is not required on a suite tree.
 - A group or module the tree declares and `modules.groups` does not is [AM2504](../reference/error-codes.md#am2504).
 - A project is a tree project when importing its files made tree nodes. Mixing it with a builder environment is [AM2503](../reference/error-codes.md#am2503).
 
@@ -413,7 +415,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
 | `scenario`, `step` | the scenario's name and tags, the step's text |
-| `table`, `docString` | the step's data table and doc string |
+| `table`, `docString` | the step's data table (`DataTable \| undefined`) and doc string (`string \| undefined`), typed directly on the world without casting |
 | `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature` and `AfterFeature` |
 
 ### Clean up what a feature opened

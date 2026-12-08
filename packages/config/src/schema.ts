@@ -106,7 +106,7 @@ export const ModulesConfigSchema = z.object({
     .record(
       z.object({
         root: z.string(),
-        modules: z.array(ModuleDeclarationSchema).nonempty(),
+        modules: z.array(ModuleDeclarationSchema).default([]),
       })
     )
     .optional(),
@@ -245,7 +245,7 @@ export const ExecutorConfigSchema = z.object({
 
   const declaredModules =
     (modules.explicit?.some((entry) => entry.trim().length > 0) ?? false) ||
-    (modules.groups ? Object.keys(modules.groups).length > 0 : false);
+    (modules.groups ? Object.values(modules.groups).some((group) => group.modules.length > 0) : false);
 
   if (!declaredModules) {
     ctx.addIssue({

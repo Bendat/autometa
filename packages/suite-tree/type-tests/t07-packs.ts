@@ -74,7 +74,9 @@ type _listed = Assert<Equal<typeof withPack.decl.own.packs[number], 'http-status
 export const worldPack = defineStepPack('world-pack', { requires: { world: need<{ http: HttpClient }>() } }, ({ When }) => {
   When('the built-ins are there', ({ ensure, is, log, scenario, attach, skip, signal, cleanup, step, table, docString }) => {
     ensure(1).toBe(1);
-    void [is, log, scenario, attach, skip, signal, cleanup, step, table, docString];
+    const rows = table?.hashes();
+    const text = docString?.trim();
+    void [is, log, scenario, attach, skip, signal, cleanup, step, rows, text];
   });
   // @ts-expect-error  `state` is not on a pack's world: a pack's slots are reached through `state` of its register callback
   When('it reads the world state', ({ state }) => void state);

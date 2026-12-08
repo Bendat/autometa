@@ -29,6 +29,8 @@ export type Msg<Text extends string> = Text;
 
 // ============================================================== 2. env
 // The types of a variable, a refinement and a schema live in `@autometa/env`, with the builders that make them (D-31, D-78).
+import type { DataTable } from "@autometa/gherkin";
+export type { DataTable } from "@autometa/gherkin";
 import type { EnvDef, EnvSchema, EnvShape, InferEnv, MergeEnv } from "@autometa/env";
 export type {
   EnvConflict, EnvDef, EnvLike, EnvOf, EnvSchema, EnvShape, EnvValue, EnvVar, InferEnv, MergeEnv, NoEnvConflicts, ParentHandle, Refined,
@@ -350,7 +352,11 @@ export type ScenarioMembers<S extends Spec> = {
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;
 };
-export type StepMembers = { readonly step: StepInfo; readonly table: unknown; readonly docString: unknown };
+export type StepMembers = {
+  readonly step: StepInfo;
+  readonly table: DataTable | undefined;
+  readonly docString: string | undefined;
+};
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
 export type FactoryWorld<S extends Spec, Sc extends Scope> =
@@ -449,8 +455,8 @@ export type PackBuiltIns = {
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;
   readonly step: StepInfo;
-  readonly table: unknown;
-  readonly docString: unknown;
+  readonly table: DataTable | undefined;
+  readonly docString: string | undefined;
 };
 export type PackParamsOf<R extends Requires> = BuiltIns & (R['parameterTypes'] extends readonly ParameterType[] ? NamedMap<R['parameterTypes']> : {});
 /** `state: { order: slot<Order>() }` of a pack, as the handles a step reads and writes (E2's handles). */

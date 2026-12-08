@@ -279,16 +279,17 @@ const expandModules = (
   const relativeRoots = modulesConfig.relativeRoots;
   const hasRelativeRoots = !!relativeRoots && Object.keys(relativeRoots).length > 0;
   if (!hasRelativeRoots) {
+    const hasDeclaredModules =
+      (modulesConfig.groups && Object.keys(modulesConfig.groups).length > 0) ||
+      (modulesConfig.explicit && modulesConfig.explicit.length > 0);
     const hasFilters =
       (moduleFilters?.some((m) => m.trim().length > 0) ?? false) ||
       (groupFilters?.some((g) => g.trim().length > 0) ?? false);
 
-    // Allow "modules" to act as a module registry even when everything is hoisted,
-    // but fail fast if the user provided filters expecting module expansion.
-    if (hasFilters) {
+    if (hasFilters && !hasDeclaredModules) {
       throw new AutomationError(
-        'Module filters were provided, but "modules.relativeRoots" is not configured. ' +
-          'Configure at least one relative root (e.g. { steps: ["steps/**/*.ts"] }) or remove -m/-g.'
+        'Module filters were provided, but neither "modules.relativeRoots" nor "modules.groups" is configured. ' +
+          'Declare "modules.groups" or "modules.relativeRoots", or remove -m/-g.'
       );
     }
 
@@ -900,15 +901,12 @@ const cloneGroups = (
 
   const cloned: Record<
     string,
-    { root: string; modules: [ModuleDeclaration, ...ModuleDeclaration[]] }
+    { root: string; modules: ModuleDeclaration[] }
   > = {};
   for (const [key, group] of Object.entries(groups)) {
     cloned[key] = {
       root: group.root,
-      modules: group.modules.map((m) => cloneModuleDeclaration(m as ModuleDeclaration)) as [
-        ModuleDeclaration,
-        ...ModuleDeclaration[]
-      ],
+      modules: (group.modules ?? []).map((m) => cloneModuleDeclaration(m as ModuleDeclaration)),
     };
   }
   return cloned as NonNullable<ModulesConfig["groups"]>;

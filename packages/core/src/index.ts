@@ -124,6 +124,7 @@ export type {
   ExecutorConfig,
   ExecutorConfigInput,
   PartialExecutorConfig,
+  PartialExecutorConfigInput,
   BuilderConfig,
   BuilderHooks,
   PartialRootsConfig,
@@ -211,7 +212,7 @@ export {
   generatePickleById,
   generateId,
 } from "@autometa/gherkin";
-export type { ParseOptions } from "@autometa/gherkin";
+export type { DataTable, ParseOptions } from "@autometa/gherkin";
 
 // Executor helpers
 export {

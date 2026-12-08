@@ -2638,6 +2638,9 @@ importers:
       '@autometa/executor':
         specifier: workspace:*
         version: link:../executor
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../gherkin
       '@autometa/runner':
         specifier: workspace:*
         version: link:../runner
@@ -2648,9 +2651,6 @@ importers:
       '@autometa/assertions':
         specifier: workspace:*
         version: link:../assertions
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../gherkin
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

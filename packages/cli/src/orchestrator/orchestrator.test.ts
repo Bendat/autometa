@@ -252,4 +252,71 @@ describe("orchestrate", () => {
     expect(spawnEnv().AUTOMETA_ENVIRONMENT).toBe(process.env.AUTOMETA_ENVIRONMENT);
     expect(spawnEnv().AUTOMETA_CONFIG).toBe(process.env.AUTOMETA_CONFIG);
   });
+
+  it("forwards model-resolved selectedFeatures when -g/-m are given without relativeRoots", async () => {
+    await orchestrate({
+      cwd: "/repo",
+      projectRoot: "/repo",
+      config: {
+        runner: "vitest",
+        roots: { features: ["src/features", "src/groups"], steps: ["src/suite.ts"] },
+        modules: {
+          groups: {
+            api: { root: "src/groups/api", modules: ["orders"] },
+          },
+        },
+      } as ExecutorConfig,
+      groups: ["api"],
+      modules: ["orders"],
+      selectedFeatures: [
+        "src/groups/api/orders/orders.feature",
+        "src/features/hoisted.feature",
+      ],
+    });
+
+    expect(spawnArgs().slice(-3)).toEqual([
+      "run",
+      "src/groups/api/orders/orders.feature",
+      "src/features/hoisted.feature",
+    ]);
+  });
+
+  it("handles fallback -m/-g filtering without relativeRoots for nested module declarations and group-only selection", async () => {
+    await orchestrate({
+      cwd: "/repo",
+      projectRoot: "/repo",
+      config: {
+        runner: "jest",
+        roots: { features: ["src/features", "src/groups"], steps: ["src/suite.ts"] },
+        modules: {
+          groups: {
+            api: { root: "src/groups/api", modules: [{ name: "orders", submodules: ["refunds"] }] },
+            counter: { root: "src/groups/counter", modules: [] },
+          },
+        },
+      } as ExecutorConfig,
+      groups: ["api"],
+      modules: ["refunds"],
+    });
+    expect(spawnArgs()).toContain("src/groups/api/orders/refunds/**/*.feature");
+
+    spawnMock.mockReset();
+    mockSpawnExit(0);
+    await orchestrate({
+      cwd: "/repo",
+      projectRoot: "/repo",
+      config: {
+        runner: "jest",
+        roots: { features: ["src/groups"], steps: ["src/suite.ts"] },
+        modules: {
+          groups: {
+            counter: { root: "src/groups/counter", modules: [] },
+          },
+        },
+      } as ExecutorConfig,
+      groups: ["counter"],
+      modules: undefined,
+    });
+    expect(spawnArgs()).toContain("src/groups/counter/**/*.feature");
+  });
 });
