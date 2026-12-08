@@ -55,7 +55,7 @@ A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook fun
 
 ```ts
 Given("a {drink} order", (drink: string, { ensure }) => { /* ... */ });
-When("the order is sent", { timeout: 5000, tags: "@slow" }, async () => { /* ... */ });
+When("the order is sent", { timeout: 5000 }, async () => { /* ... */ });
 Then("the order is ready", function () { this.log("ready"); });
 ```
 
@@ -64,7 +64,7 @@ Then("the order is ready", function () { this.log("ready"); });
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `timeout` | `number` (ms) | the step's own timeout |
-| `tags` | `string` | a tag expression: the step takes part in a scenario only when the scenario's tags match it |
+| `tags` | `string` | a tag expression. It is accepted and recorded, but not applied yet: a step with `tags` still runs in every scenario that uses its text, whatever the scenario's tags. The `tags` option of a hook does restrict the hook |
 
 The handler gets **the expression's parameters in order, then the world**; `this` is the world too. A `{name}` in an expression must be a built-in (`int`, `float`, `number`, `word`, `string`, `bigdecimal`, `biginteger`, `byte`, `short`, `long`, `double`, `{}`) or a parameter type of the node or an ancestor; the types check it, and an unknown name is a compile error naming it.
 

@@ -38,7 +38,7 @@ A step on a node is visible to the features of that node and the nodes below it;
 
 ```ts
 Given("a {drink} order", (drink: string, { ensure }) => { /* ... */ });
-When("the order is sent", { timeout: 5000, tags: "@slow" }, async () => { /* ... */ });
+When("the order is sent", { timeout: 5000 }, async () => { /* ... */ });
 Then("the order is ready", function () { this.log("ready"); });
 
 Before({ tags: "@cafe", order: 10 }, ({ state }) => { /* ... */ });
