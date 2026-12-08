@@ -85,7 +85,7 @@ export interface FormatFailureOptions {
   readonly exchange?: StoredExchange;
 }
 
-export function formatMappedCheckFailure(options: FormatFailureOptions): string {
+export async function formatMappedCheckFailure(options: FormatFailureOptions): Promise<string> {
   const { mappingLocation, phrase, summary, detail, response, exchange } = options;
   const lines: string[] = [];
 
@@ -124,7 +124,7 @@ export function formatMappedCheckFailure(options: FormatFailureOptions): string 
 
   const rendered = lines.join("\n");
   if (currentLedgerContext()) {
-    void attachToCurrent(rendered, "text/plain", redact(`HTTP check failed: ${phrase}`)).catch(() => undefined);
+    await attachToCurrent(rendered, "text/plain", redact(`HTTP check failed: ${phrase}`));
   }
   return rendered;
 }

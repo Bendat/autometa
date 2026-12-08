@@ -236,13 +236,6 @@ export type UnanchoredWorldNeed<
     : EmptyRecord
   : ClientsNeed<Exclude<C, undefined>>;
 
-interface InternalAttachSpec {
-  readonly envKeys: readonly string[];
-  readonly customMatchers: readonly string[];
-  readonly actionsByExpr: ReadonlyMap<string, { readonly callSite: string }>;
-  readonly checksByExpr: ReadonlyMap<string, { readonly callSite: string }>;
-}
-
 function inferExpressionParamNames(expression: string): string[] {
   const names: string[] = [];
   for (let i = 0; i < expression.length; i++) {
@@ -419,8 +412,6 @@ function buildHttpStepsPack(
 
   const envKeysNeeded = new Set<string>();
   const customMatchersNeeded = new Set<string>();
-  const actionsMap = new Map<string, { readonly callSite: string }>();
-  const checksMap = new Map<string, { readonly callSite: string }>();
 
   const actionEntries = Object.entries(config.actions ?? {});
   const checkEntries = Object.entries(config.checks ?? {});
@@ -544,9 +535,6 @@ function buildHttpStepsPack(
       fails,
       schemas,
     });
-    if (callSite) {
-      actionsMap.set(expression, { callSite });
-    }
   }
 
   interface PreparedCheck {
@@ -618,9 +606,6 @@ function buildHttpStepsPack(
       def,
       ...(parsedStatus ? { parsedStatus } : {}),
     });
-    if (callSite) {
-      checksMap.set(expression, { callSite });
-    }
   }
 
   const registerSteps = (stepsApi: {
@@ -953,8 +938,8 @@ function buildHttpStepsPack(
           ...(callSite ? { location: callSite } : {}),
         };
 
-        const reportFailure = (summary: string, detail: string): void => {
-          const formatted = formatMappedCheckFailure({
+        const reportFailure = async (summary: string, detail: string): Promise<void> => {
+          const formatted = await formatMappedCheckFailure({
             ...(callSite ? { mappingLocation: callSite } : {}),
             phrase,
             summary,
@@ -970,7 +955,7 @@ function buildHttpStepsPack(
         };
 
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
-          reportFailure(
+          await reportFailure(
             `must have status ${describeStatus(check.parsedStatus)}`,
             `expected status ${describeStatus(check.parsedStatus)}, received ${formatStatus(res.status, res.statusText)}`
           );
@@ -983,7 +968,7 @@ function buildHttpStepsPack(
             try {
               ensure(actualValue).toEqual(expectedValue);
             } catch (error) {
-              reportFailure(
+              await reportFailure(
                 `header "${headerName}" mismatch`,
                 formatEnsureFailureDetail(error)
               );
@@ -996,7 +981,7 @@ function buildHttpStepsPack(
           try {
             ensure(res.data).toEqual(expectedBody);
           } catch (error) {
-            reportFailure(
+            await reportFailure(
               "body must match expected payload",
               formatEnsureFailureDetail(error)
             );
@@ -1008,7 +993,7 @@ function buildHttpStepsPack(
           try {
             ensure(res.data).toEqual(expectedSubset);
           } catch (error) {
-            reportFailure(
+            await reportFailure(
               "body must contain expected values",
               formatEnsureFailureDetail(error)
             );
@@ -1026,7 +1011,7 @@ function buildHttpStepsPack(
           try {
             await check.def.check(res, escapeCtx);
           } catch (error) {
-            reportFailure(
+            await reportFailure(
               "custom check failed",
               formatEnsureFailureDetail(error)
             );
@@ -1129,15 +1114,6 @@ function buildHttpStepsPack(
     },
   });
 
-  // Expose validation metadata for future tooling / tests without altering enumerable API keys.
-  const attachMeta: InternalAttachSpec = {
-    envKeys: [...envKeysNeeded],
-    customMatchers: [...customMatchersNeeded],
-    actionsByExpr: actionsMap,
-    checksByExpr: checksMap,
-  };
-  void attachMeta;
-
   return Object.freeze(wrapper) as unknown as AnyHttpStepsPack;
 }
 
@@ -1214,12 +1190,12 @@ export const httpOutcomeSteps: StepPack<
   EmptyRecord
 > =
   defineStepPack("http-outcomes", {}, ({ Then }) => {
-    const evaluateOutcome = (
+    const evaluateOutcome = async (
       world: Record<string, unknown>,
       phrase: string,
       expectedKind: "succeeded" | "failed",
       explicitStatus?: number | string
-    ): void => {
+    ): Promise<void> => {
       const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
       if (!stepCtx) {
         throw httpStepsError("AM4507", `httpOutcomeSteps must run inside a suite-tree scenario (no STEP_CONTEXT on world).`);
@@ -1244,7 +1220,7 @@ export const httpOutcomeSteps: StepPack<
             : (exchange?.fails ?? parseStatusInput("4xx"));
 
       if (!matchesStatus(res.status, expectedStatus)) {
-        const rendered = formatMappedCheckFailure({
+        const rendered = await formatMappedCheckFailure({
           phrase,
           summary: `must have status ${describeStatus(expectedStatus)}`,
           detail: `expected status ${describeStatus(expectedStatus)}, received ${formatStatus(res.status, res.statusText)}`,
@@ -1259,27 +1235,27 @@ export const httpOutcomeSteps: StepPack<
       }
     };
 
-    Then("my {string} request succeeded", (phrase: string, world: Record<string, unknown>) => {
-      evaluateOutcome(world, phrase, "succeeded");
+    Then("my {string} request succeeded", async (phrase: string, world: Record<string, unknown>) => {
+      await evaluateOutcome(world, phrase, "succeeded");
     });
 
-    Then("my {string} request failed", (phrase: string, world: Record<string, unknown>) => {
-      evaluateOutcome(world, phrase, "failed");
+    Then("my {string} request failed", async (phrase: string, world: Record<string, unknown>) => {
+      await evaluateOutcome(world, phrase, "failed");
     });
 
-    Then("my {string} request succeeded with {string}", (phrase: string, status: string, world: Record<string, unknown>) => {
-      evaluateOutcome(world, phrase, "succeeded", status);
+    Then("my {string} request succeeded with {string}", async (phrase: string, status: string, world: Record<string, unknown>) => {
+      await evaluateOutcome(world, phrase, "succeeded", status);
     });
 
-    Then("my {string} request succeeded with {int}", (phrase: string, status: number, world: Record<string, unknown>) => {
-      evaluateOutcome(world, phrase, "succeeded", status);
+    Then("my {string} request succeeded with {int}", async (phrase: string, status: number, world: Record<string, unknown>) => {
+      await evaluateOutcome(world, phrase, "succeeded", status);
     });
 
-    Then("my {string} request failed with {string}", (phrase: string, status: string, world: Record<string, unknown>) => {
-      evaluateOutcome(world, phrase, "failed", status);
+    Then("my {string} request failed with {string}", async (phrase: string, status: string, world: Record<string, unknown>) => {
+      await evaluateOutcome(world, phrase, "failed", status);
     });
 
-    Then("my {string} request failed with {int}", (phrase: string, status: number, world: Record<string, unknown>) => {
-      evaluateOutcome(world, phrase, "failed", status);
+    Then("my {string} request failed with {int}", async (phrase: string, status: number, world: Record<string, unknown>) => {
+      await evaluateOutcome(world, phrase, "failed", status);
     });
   });
