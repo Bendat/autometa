@@ -50,6 +50,7 @@ interface Host {
   /** Replaced when the feature runs again in the same module (a test runner that repeats a file), because an ended store is closed for good. */
   featureStore: ScopeStore;
   readonly featureRaw: object;
+  readonly featureChain: readonly NodeMeta[];
 }
 
 type Failure = { readonly message: string };
@@ -86,6 +87,9 @@ interface Invocation {
 const invocations = new AsyncLocalStorage<Invocation>();
 
 const ASYMMETRIC: unique symbol = Symbol("@autometa/suite-tree/asymmetric");
+const JEST_ASYMMETRIC: unique symbol = Symbol.for("jest.asymmetricMatcher");
+const PROPERTY_MATCHER: unique symbol = Symbol.for("@autometa/assertions/property-matcher");
+const STEP_CONTEXT: unique symbol = Symbol.for("@autometa/suite-tree/step-context");
 
 interface Asymmetric {
   readonly [ASYMMETRIC]: true;
@@ -93,8 +97,37 @@ interface Asymmetric {
   matches(actual: unknown): boolean;
 }
 
+interface JestAsymmetric {
+  readonly $$typeof: symbol;
+  asymmetricMatch(actual: unknown): boolean;
+  toString(): string;
+  toAsymmetricMatcher?(): string;
+}
+
+interface PropertyMatcher {
+  readonly [PROPERTY_MATCHER]: true;
+  matchProperty(exists: boolean, value: unknown): boolean;
+}
+
 const isAsymmetric = (value: unknown): value is Asymmetric =>
   typeof value === "object" && value !== null && (value as Partial<Asymmetric>)[ASYMMETRIC] === true;
+
+const isJestAsymmetric = (value: unknown): value is JestAsymmetric =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as Partial<JestAsymmetric>).$$typeof === JEST_ASYMMETRIC &&
+  typeof (value as Partial<JestAsymmetric>).asymmetricMatch === "function";
+
+const isPropertyMatcher = (value: unknown): value is PropertyMatcher =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as Partial<PropertyMatcher>)[PROPERTY_MATCHER] === true &&
+  typeof (value as Partial<PropertyMatcher>).matchProperty === "function";
+
+const isAnyAsymmetric = (value: unknown): boolean => isAsymmetric(value) || isJestAsymmetric(value);
+
+const matchAsymmetric = (expected: unknown, actual: unknown): boolean =>
+  isAsymmetric(expected) ? expected.matches(actual) : (expected as JestAsymmetric).asymmetricMatch(actual);
 
 /** The enumerable own keys of an object, the symbols' too: `isDeepStrictEqual` compares both. */
 const ownKeys = (value: object): PropertyKey[] => [
@@ -104,8 +137,8 @@ const ownKeys = (value: object): PropertyKey[] => [
 
 /** Deep equality in which an `is.<matcher>(...)` on the expected side matches whatever passes it. */
 const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, WeakSet<object>>()): boolean => {
-  if (isAsymmetric(expected)) {
-    return expected.matches(actual);
+  if (isAnyAsymmetric(expected)) {
+    return matchAsymmetric(expected, actual);
   }
   if (typeof expected === "object" && expected !== null && typeof actual === "object" && actual !== null) {
     // A pair compared already is on the way down this path: a cycle, which agrees with itself.
@@ -125,7 +158,7 @@ const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, W
     // judges whatever stands at that index.
     for (let index = 0; index < expected.length; index++) {
       const entry: unknown = expected[index];
-      if (!isAsymmetric(entry) && index in expected !== index in actual) {
+      if (!isAnyAsymmetric(entry) && index in expected !== index in actual) {
         return false;
       }
       if (!equals(actual[index], entry, seen)) {
@@ -139,6 +172,28 @@ const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, W
       return false;
     }
     const keys = ownKeys(expected);
+    if (keys.some((key) => isPropertyMatcher((expected as Record<PropertyKey, unknown>)[key]))) {
+      const expectedSet = new Set<PropertyKey>(keys);
+      for (const key of keys) {
+        const exists = Object.prototype.hasOwnProperty.call(actual, key);
+        const expVal = (expected as Record<PropertyKey, unknown>)[key];
+        if (isPropertyMatcher(expVal)) {
+          if (!expVal.matchProperty(exists, exists ? (actual as Record<PropertyKey, unknown>)[key] : undefined)) {
+            return false;
+          }
+          continue;
+        }
+        if (!exists || !equals((actual as Record<PropertyKey, unknown>)[key], expVal, seen)) {
+          return false;
+        }
+      }
+      for (const key of ownKeys(actual)) {
+        if (!expectedSet.has(key)) {
+          return false;
+        }
+      }
+      return true;
+    }
     return (
       keys.length === ownKeys(actual).length &&
       keys.every((key) => key in actual && equals((actual as Record<PropertyKey, unknown>)[key], (expected as Record<PropertyKey, unknown>)[key], seen))
@@ -168,7 +223,15 @@ const frameOf = (raw: object): Frame => {
 /** Shows a value in a failure message; an `is.<matcher>(...)` inside it shows as the call that made it. */
 const describe = (value: unknown): string => {
   try {
-    const shown = JSON.stringify(value, (_key, entry: unknown) => (isAsymmetric(entry) ? `is.${entry.describe()}` : entry));
+    const shown = JSON.stringify(value, (_key, entry: unknown) => {
+      if (isAsymmetric(entry)) {
+        return `is.${entry.describe()}`;
+      }
+      if (isJestAsymmetric(entry)) {
+        return entry.toAsymmetricMatcher ? entry.toAsymmetricMatcher() : entry.toString();
+      }
+      return entry;
+    });
     return typeof value === "string" ? JSON.stringify(value) : (shown ?? String(value));
   } catch {
     return String(value);
@@ -176,7 +239,11 @@ const describe = (value: unknown): string => {
 };
 
 const describeExpected = (expected: unknown): string =>
-  isAsymmetric(expected) ? `is.${expected.describe()}` : describe(expected);
+  isAsymmetric(expected)
+    ? `is.${expected.describe()}`
+    : isJestAsymmetric(expected)
+      ? expected.toAsymmetricMatcher ? expected.toAsymmetricMatcher() : expected.toString()
+      : describe(expected);
 
 /** What a failed assertion is: a plain `Error` named for it, so reporters show its message as it is. */
 class EnsureError extends Error {
@@ -439,6 +506,82 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   for (const name of Object.getOwnPropertyNames(surface.top)) {
     Object.defineProperty(world, name, { enumerable: false, configurable: false, get: () => (surface.top as Record<string, unknown>)[name] });
   }
+  if (level === "scenario") {
+    const searchChains = (): readonly NodeMeta[] => {
+      const seenNodes = new Set<NodeMeta>(host.featureChain);
+      const all = [...host.featureChain];
+      for (const node of chain) {
+        if (!seenNodes.has(node)) {
+          seenNodes.add(node);
+          all.push(node);
+        }
+      }
+      return all;
+    };
+    Object.defineProperty(world, STEP_CONTEXT, {
+      enumerable: false,
+      configurable: false,
+      value: Object.freeze({
+        node: nodePath,
+        chain,
+        featureChain: host.featureChain,
+        raw,
+        docStringInfo: () => runtime.getDocstringInfo(),
+        readResponseByPhrase(phrase: string) {
+          const allNodes = searchChains();
+          const seenSlots = slotsSeenBy(allNodes);
+          for (const [, slot] of seenSlots) {
+            if (slot.kind === "response" && slot.phrase === phrase) {
+              return {
+                value: scenarioStateOf(raw).read(slot),
+                phrase,
+                slotName: slot.name,
+                owner: slot.owner?.path ?? nodePath,
+                isPack: false,
+              };
+            }
+          }
+          for (const node of allNodes) {
+            for (const pack of node.own.packs) {
+              for (const [slotName, slot] of Object.entries(pack.state)) {
+                if (slot.kind === "response" && slot.phrase === phrase) {
+                  const ref = pack.slotRefs?.get(slotName);
+                  if (ref !== undefined) {
+                    return {
+                      value: scenarioStateOf(raw).read(ref),
+                      phrase,
+                      slotName,
+                      owner: pack.name,
+                      isPack: true,
+                    };
+                  }
+                }
+              }
+            }
+          }
+          return undefined;
+        },
+        listResponsePhrases() {
+          const phrases = new Set<string>();
+          for (const node of searchChains()) {
+            for (const slot of Object.values(node.own.state)) {
+              if (slot.kind === "response" && slot.phrase !== undefined) {
+                phrases.add(slot.phrase);
+              }
+            }
+            for (const pack of node.own.packs) {
+              for (const slot of Object.values(pack.state)) {
+                if (slot.kind === "response" && slot.phrase !== undefined) {
+                  phrases.add(slot.phrase);
+                }
+              }
+            }
+          }
+          return [...phrases].sort();
+        },
+      }),
+    });
+  }
   fixtureInfo.set(world, { context, view, reader });
   return world;
 };
@@ -579,7 +722,7 @@ const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
   // The feature's own fixtures live from its first scenario to its AfterFeature hooks.
-  const host: Host = { featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {} };
+  const host: Host = { featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {}, featureChain: chain };
   // The run and worker scopes belong to the process: a feature that can use them asks the host to end them after its last test.
   const usesProcessScopes =
     chain.some((node) => node.own.fixtures.length > 0) ||

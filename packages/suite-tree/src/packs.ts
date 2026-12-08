@@ -1,6 +1,6 @@
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, packNeedsNotMet, packNameTaken, stateUnavailable } from "./errors";
+import { invalid, packNeedsNotMet, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { packAttached } from "./scenario-state";
 import type {
@@ -25,6 +25,15 @@ const PACK = Symbol.for("@autometa/suite-tree/pack");
 const NEED = Symbol.for("@autometa/suite-tree/need");
 /** Where a node keeps its meta (see `node.ts`): read here to tell an anchor node from a name, without importing the node module. */
 const NODE = Symbol.for("@autometa/suite-tree/node");
+
+/** Optional hook on a pack object invoked whenever the pack is attached to a node. */
+export const PACK_ON_ATTACH = Symbol.for("@autometa/suite-tree/pack-on-attach");
+
+export interface PackAttachContext {
+  readonly node: string;
+  readonly envKeys: readonly string[];
+  readonly matchers: readonly string[];
+}
 
 const nodeMetaOf = (value: unknown): NodeMeta | undefined =>
   typeof value === "object" && value !== null ? (value as { [NODE]?: NodeMeta })[NODE] : undefined;
@@ -63,9 +72,18 @@ function readPackState(pack: string, value: unknown): Readonly<Record<string, St
     throw invalid(`defineStepPack("${pack}"): state must be an object of slots, { order: slot<Order>() }.`);
   }
   const slots: [string, StateSlot][] = [];
+  const phrases = new Map<string, string>();
   for (const [name, entry] of Object.entries(value)) {
     if (!isRecord(entry) || (entry["kind"] !== "slot" && entry["kind"] !== "response")) {
       throw invalid(`defineStepPack("${pack}"): state.${name} is not a slot: build it with slot<T>() or response<T>("phrase").`);
+    }
+    if (entry["kind"] === "response") {
+      const phrase = entry["phrase"] as string;
+      const seen = phrases.get(phrase);
+      if (seen !== undefined) {
+        throw responsePhraseTaken(phrase, `step pack "${pack}" (slot "${name}")`, `slot "${seen}" of the same step pack`);
+      }
+      phrases.set(phrase, name);
     }
     slots.push([name, Object.freeze(entry["kind"] === "response" ? { kind: "response" as const, phrase: entry["phrase"] as string } : { kind: "slot" as const })]);
   }
@@ -210,13 +228,14 @@ export function defineStepPack(...args: unknown[]): unknown {
 
   const steps: PackStep[] = [];
   let open = true;
-  const meta: PackMeta = Object.freeze({ name, anchor, parameterTypes: Object.freeze(parameterTypes), state, steps });
-  const refs = new Map<string, SlotRef>(
-    Object.entries(state).map(([slot, declared]) => [
+  const refs = new Map<string, SlotRef>();
+  const meta: PackMeta = Object.freeze({ name, anchor, parameterTypes: Object.freeze(parameterTypes), state, slotRefs: refs, steps });
+  for (const [slot, declared] of Object.entries(state)) {
+    refs.set(
       slot,
-      Object.freeze({ name: slot, key: Symbol(`${name}.${slot}`), kind: declared.kind, phrase: declared.phrase, owner: undefined, pack: meta }),
-    ])
-  );
+      Object.freeze({ name: slot, key: Symbol(`${name}.${slot}`), kind: declared.kind, phrase: declared.phrase, owner: undefined, pack: meta })
+    );
+  }
   const handles = handlesOf(meta, refs);
 
   const stepFunction = (keyword: StepKeyword) =>

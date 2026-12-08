@@ -55,6 +55,8 @@ export interface PackMeta {
   readonly parameterTypes: readonly string[];
   /** The private slots (D-83): used by the pack's own steps, reached elsewhere through the pack's handle only. */
   readonly state: Readonly<Record<string, StateSlot>>;
+  /** Runtime slot refs keyed by slot name so internal readers share the exact store symbol key. */
+  readonly slotRefs?: ReadonlyMap<string, SlotRef>;
   readonly steps: readonly PackStep[];
 }
 
