@@ -103,7 +103,6 @@ export default defineConfig({
     },
     modules: {
       stepScoping: "scoped",
-      relativeRoots: { features: ["**/*.feature"], steps: ["**/*.steps.ts", "node.ts"] },
       groups: {
         shop: { root: "src/groups/shop", modules: ["checkout"] },
         backoffice: { root: "src/groups/backoffice", modules: ["reports"] },
@@ -224,7 +223,7 @@ Each scenario still gets a fresh state, and the fixtures built for it, in the ro
 
 ## 3) Add modules for targeted runs (and scoped steps)
 
-A module is declared with `group.module(name, {})`, and listed under its group in `modules.groups`. Add `relativeRoots` so that `-g` and `-m` can find a module's own features and step files:
+A module is declared with `group.module(name, {})`, and listed under its group in `modules.groups`. That is all `-g` and `-m` need to find a group's or a module's features:
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
@@ -235,10 +234,6 @@ export default defineConfig({
     },
     modules: {
       stepScoping: "scoped",
-      relativeRoots: {
-        features: ["**/*.feature"],
-        steps: ["**/*.steps.ts", "node.ts"],
-      },
       groups: {
         backoffice: { root: "src/groups/backoffice", modules: ["reports", "orders"] },
       },
@@ -249,9 +244,10 @@ export default defineConfig({
 
 With this shape, Autometa can:
 
-- Expand `relativeRoots` into real `roots.*` entries under each selected module directory.
-- Filter module expansion via the CLI (`-g/-m`).
+- Run, check or list one group or module from the CLI (`-g/-m`).
 - Scope step visibility by file location when `stepScoping: "scoped"`.
+
+`modules.relativeRoots` is optional. Add it only if you want `-g/-m` to expand fixed folder patterns under each selected module (for example `relativeRoots: { features: ["**/*.feature"], steps: ["**/*.steps.ts"] }`) instead of using the features the tree places on each node.
 
 A group or module the tree declares and `modules.groups` does not list is [AM2504](../reference/error-codes.md#am2504). A module has one level: groups hold modules, and modules do not hold modules.
 
@@ -314,7 +310,7 @@ autometa steps -g backoffice
 autometa verify -g backoffice -m reports
 ```
 
-`-g` and `-m` need `modules.relativeRoots` in the config (section 4): without it the run stops with `Module filters were provided, but "modules.relativeRoots" is not configured`. If you also pass explicit feature patterns, note that `-g/-m` affects module and step loading but does not automatically rewrite your patterns.
+`-g` and `-m` work from `modules.groups` alone; `modules.relativeRoots` is not needed. If you also pass explicit feature patterns, note that `-g/-m` affects module and step loading but does not automatically rewrite your patterns.
 
 To build one CI job per group from the config, `autometa list` prints each group and module with the number of features and scenarios, and the command to run it:
 

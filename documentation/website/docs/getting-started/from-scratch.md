@@ -96,7 +96,7 @@ export default defineConfig({
 });
 ```
 
-A group declared in `modules.groups` lists at least one module, and a group or module that the tree declares and the config does not is [AM2504](../reference/error-codes.md#am2504). See [Monorepos](monorepos) for the model in full, including how to run one group or module with `autometa run -g/-m`.
+A group in `modules.groups` may list no modules (`modules: []`, or leave `modules` out) when its features sit directly under it, as long as `roots` lists the project's features and steps, as it does here. A group or module that the tree declares and the config does not is [AM2504](../reference/error-codes.md#am2504). See [Monorepos](monorepos) for the model in full, including how to run one group or module with `autometa run -g/-m`.
 
 </TabItem>
 

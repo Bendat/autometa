@@ -227,13 +227,11 @@ When the rota is posted
   | Quinn | closing |
 ```
 
-The step reads it from `table` on the world. It is a `DataTable`: a grid of strings with cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()`, and Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width`, `isEmpty` and `hashesBy`. `table` is `undefined` for a step that has none. Today the world types `table` as `unknown`, so give it its type where you read it:
+The step reads it from `table` on the world. It is a `DataTable`: a grid of strings with cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()`, and Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width`, `isEmpty` and `hashesBy`. `table` is `undefined` for a step that has none, and the world types it that way (`DataTable | undefined`), so read it with `?.` and a fallback:
 
 ```ts title="src/suite.ts"
-import type { DataTable } from "@autometa/gherkin";
-
 When("the rota is posted", ({ table, state }) => {
-  const rows = (table as DataTable).hashes();       // [{ name: "Ada", shift: "opening" }, ...]
+  const rows = table?.hashes() ?? [];               // [{ name: "Ada", shift: "opening" }, ...]
   state.total = rows.length;
 });
 ```
@@ -248,7 +246,7 @@ When the cafe is configured
 
 ```ts
 When("the cafe is configured", ({ table }) => {
-  const hours = (table as DataTable).rowsHash();    // { opens: "07:00", closes: "17:00" }
+  const hours = table?.rowsHash() ?? {};            // { opens: "07:00", closes: "17:00" }
 });
 ```
 
@@ -303,8 +301,8 @@ Then the bill is 11
 
 ```ts
 When("the baristas place these orders with a note", ({ table, docString, state, log }) => {
-  const orders = (table as DataTable).hashes();
-  const { note } = JSON.parse(docString as string) as { note: string };
+  const orders = table?.hashes() ?? [];
+  const { note } = JSON.parse(docString ?? "{}") as { note: string };
   log(`note: ${note}`);
   state.total = orders.reduce((sum, order) => sum + Number(order.quantity) * priceOf(order.drink), 0);
 });

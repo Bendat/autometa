@@ -182,10 +182,8 @@ Given("a foo", (table: HTable, app) => {
 ```
 
 ```ts title="v1"
-import type { DataTable } from "@autometa/gherkin";
-
 Given("a foo", ({ table }) => {
-  const [row] = (table as DataTable).hashes();       // { foo: "1", bar: "true", baz: "bobby" }
+  const [row] = table?.hashes() ?? [];              // { foo: "1", bar: "true", baz: "bobby" }
   const foo = Number(row?.foo);
 });
 ```
