@@ -151,7 +151,12 @@ export const root = defineSuite({
 		banner: slot<string>(),
 	},
 });
-export const { Given, When, Then } = root;
+export const { Given, When, Then, Before } = root;
+
+// A slot is empty at the start of every scenario: give the flags a fresh map first.
+Before(({ state }) => {
+	state.flags = new Map();
+});
 ```
 
 Define only the ones you use. Every one is an ordinary parameter type: it can sit on the root, so that every group and module sees it, or on a group.
