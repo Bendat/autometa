@@ -431,6 +431,9 @@ describe("a cleanup that uses the client", () => {
     // The scenario is over now, and so is the client.
     await expect((client as HTTP).route("late").get()).rejects.toMatchObject({ name: "HTTPTransportError" });
     expect(orders.requests).toHaveLength(4);
+    // The failure says why: the scenario this client belongs to has ended.
+    const late = await (client as HTTP).route("later").get().catch((error: HTTPError) => error);
+    expect(String((late as HTTPError).originalError)).toContain("The scenario this HTTP client belongs to has ended");
   });
 });
 

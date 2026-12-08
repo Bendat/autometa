@@ -56,6 +56,7 @@ const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
 interface ErrorView {
   request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
   response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
+  cause?(cause: unknown): unknown;
 }
 
 const errorView = () => (globalThis as unknown as Record<symbol, ErrorView | undefined>)[ERROR_VIEW];
@@ -77,7 +78,7 @@ export class HTTPError extends AutomationError {
     const view = errorView();
     this.request = view ? view.request(request) : request;
     this.response = response && view ? view.response(response) : response;
-    this.originalError = cause;
+    this.originalError = view?.cause ? view.cause(cause) : cause;
     this.name = this.constructor.name;
     Object.setPrototypeOf(this, new.target.prototype);
   }

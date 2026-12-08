@@ -45,12 +45,19 @@ export function maskHeaderValue(value: string): string {
   return masked;
 }
 
-/** A copy of a value with every string in it masked (bytes as text when they hold a secret), or the value itself. */
-export function maskDeep(value: unknown, depth = 0): unknown {
+/** Deep enough for any real payload; the cycle guard is what ends a self-referencing one. */
+const MAX_DEPTH = 500;
+
+/**
+ * A copy of a value with every string in it masked (bytes as text when they hold a secret), or the value itself when
+ * nothing in it holds a secret. There is no limit on how deep a secret can sit: a reference back to an object that is
+ * still being walked (a cycle) is replaced by `"[Circular]"`, and only an absurd depth (a safety net) ends the walk.
+ */
+export function maskDeep(value: unknown, ancestors: WeakSet<object> = new WeakSet(), depth = 0): unknown {
   if (typeof value === "string") {
     return redact(value);
   }
-  if (typeof value !== "object" || value === null || depth > 6) {
+  if (typeof value !== "object" || value === null) {
     return value;
   }
   const text = bytesAsText(value);
@@ -58,23 +65,40 @@ export function maskDeep(value: unknown, depth = 0): unknown {
     const masked = redact(text);
     return masked === text ? value : masked;
   }
-  if (Array.isArray(value)) {
-    const masked = value.map((inner) => maskDeep(inner, depth + 1));
-    return masked.some((inner, at) => inner !== value[at]) ? masked : value;
+  if (ancestors.has(value)) {
+    return "[Circular]";
+  }
+  if (depth > MAX_DEPTH) {
+    return "[Too deep to show]";
   }
   const prototype = Object.getPrototypeOf(value);
-  if (prototype === Object.prototype || prototype === null) {
+  const walkable = Array.isArray(value) || prototype === Object.prototype || prototype === null;
+  if (!walkable) {
+    return value;
+  }
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const masked = value.map((inner) => maskDeep(inner, ancestors, depth + 1));
+      return masked.some((inner, at) => inner !== value[at]) ? masked : value;
+    }
     let copy: Record<string, unknown> | undefined;
     for (const [key, inner] of Object.entries(value)) {
-      const masked = maskDeep(inner, depth + 1);
+      const masked = maskDeep(inner, ancestors, depth + 1);
       if (masked !== inner) {
         copy ??= { ...(value as Record<string, unknown>) };
         copy[key] = masked;
       }
     }
     return copy ?? value;
+  } finally {
+    ancestors.delete(value);
   }
-  return value;
+}
+
+/** What an `HTTPError` keeps as `originalError`: an error is masked where it is reported; anything else is masked here. */
+export function maskCause(value: unknown): unknown {
+  return value instanceof Error ? value : maskDeep(value);
 }
 
 const maskHeaders = (headers: Record<string, string>): Record<string, string> => {

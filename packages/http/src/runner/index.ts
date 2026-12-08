@@ -12,7 +12,7 @@ import { ledgerPlugin } from "../ledger/ledger";
 import type { HTTPPlugin } from "../plugins";
 import type { HTTPTransport } from "../transport";
 import { capturePlugin, type CaptureOptions } from "./capture";
-import { maskRequest, maskResponse } from "./redaction";
+import { maskCause, maskRequest, maskResponse } from "./redaction";
 
 export { capturePlugin, type CaptureOptions } from "./capture";
 
@@ -40,6 +40,7 @@ const installErrorView = (): void => {
   (globalThis as Record<symbol, unknown>)[Symbol.for("@autometa/http/error-view")] = {
     request: maskRequest,
     response: maskResponse,
+    cause: maskCause,
   };
 };
 
@@ -79,7 +80,12 @@ export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">
     // created. Cleanups run last in, first out: everything registered after the client was built (a step's cleanup, the
     // teardown of a fixture that read it) runs first, and the client's calls are cancelled after them.
     const lifetime = new AbortController();
-    world.cleanup.add("cancel the HTTP client's calls in flight", () => lifetime.abort());
+    world.cleanup.add("cancel the HTTP client's calls in flight", () => {
+      // A call made after this (a timer a step left behind) carries the reason, so its failure says why it never ran.
+      const ended = new Error(`The ${settings?.scope ?? "scenario"} this HTTP client belongs to has ended, so the client sends no more requests.`);
+      ended.name = "AbortError";
+      lifetime.abort(ended);
+    });
     const client = HTTP.create({
       ...config,
       plugins: [ledgerPlugin(), ...capturing, ...(plugins ?? [])],

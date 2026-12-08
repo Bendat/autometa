@@ -1,0 +1,57 @@
+import { clearSecrets, registerSecrets } from "@autometa/env";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { HTTPRequest } from "../http-request";
+import { HTTPResponse } from "../http-response";
+import { HTTPServerError, HTTPTransportError } from "../http";
+import { httpClient } from "../runner";
+import { maskDeep } from "../runner/redaction";
+
+const SECRET = "synthetic-secret-token-123";
+const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
+
+const nested = (levels: number, leaf: unknown): unknown => (levels === 0 ? leaf : { level: nested(levels - 1, leaf) });
+
+beforeEach(() => {
+  registerSecrets({ TOKEN: SECRET });
+  // The view `httpClient(...)` installs when a client is built.
+  httpClient().factory({ cleanup: { add: () => undefined } } as never);
+});
+
+afterEach(() => {
+  clearSecrets();
+  delete (globalThis as Record<symbol, unknown>)[ERROR_VIEW];
+});
+
+describe("what an HTTPError holds after masking", () => {
+  it("masks a secret however deep it sits in the request body and the response body", () => {
+    const request = new HTTPRequest<unknown>();
+    request.data = nested(8, { token: SECRET });
+    const response = new HTTPResponse<unknown>();
+    response.status = 500;
+    response.data = nested(40, [{ token: SECRET }]);
+    response.request = request;
+    const error = new HTTPServerError(request, response);
+    expect(JSON.stringify(error.request.data)).not.toContain(SECRET);
+    expect(JSON.stringify(error.request.data)).toContain("‹TOKEN›");
+    expect(JSON.stringify(error.response?.data)).not.toContain(SECRET);
+    // What was sent is untouched: only what the error holds is a masked copy.
+    expect(JSON.stringify(request.data)).toContain(SECRET);
+  });
+
+  it("copes with a body that refers to itself", () => {
+    const body: Record<string, unknown> = { token: SECRET };
+    body["self"] = body;
+    const masked = maskDeep(body) as Record<string, unknown>;
+    expect(masked["token"]).toBe("‹TOKEN›");
+    expect(masked["self"]).toBe("[Circular]");
+  });
+
+  it("masks an originalError that is not an Error, and leaves an Error to be masked where it is reported", () => {
+    const request = new HTTPRequest<unknown>();
+    expect(new HTTPTransportError(request, `refused by ${SECRET}`).originalError).toBe("refused by ‹TOKEN›");
+    expect(new HTTPTransportError(request, { detail: { key: SECRET } }).originalError).toEqual({ detail: { key: "‹TOKEN›" } });
+    const cause = new Error("boom");
+    expect(new HTTPTransportError(request, cause).originalError).toBe(cause);
+  });
+});
