@@ -18,7 +18,7 @@ When nothing is wrong it prints nothing. When something is, it prints what and w
 
 With `--strict`, a warning or a step finding stops the run too, with exit code `4`. Exit code `3` outranks `2` when a run has both, because a file that did not load is usually why the rest looks wrong. The command reference is [`autometa run`](../reference/cli.md#the-preflight).
 
-The examples below are three small projects. Each lives in its own folder, and each command runs from that folder.
+The examples below are four small projects, each written as a suite tree with its root in `src/suite.ts` (see [Write a project as a suite tree](./suite-tree.md)). Each lives in its own folder, and each command runs from that folder. In a bigger tree the files the preflight imports are the ones your `roots.steps` lists: the root, the `node.ts` of each group and module, and the step files.
 
 ## A step with no definition
 
@@ -26,15 +26,15 @@ The examples below are three small projects. Each lives in its own folder, and e
 import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
-  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
 });
 ```
 
-```ts title="orders/steps/orders.steps.ts"
-import { CucumberRunner } from "@autometa/runner";
+```ts title="orders/src/suite.ts"
+import { defineSuite } from "@autometa/core";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given, When, Then } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given, When, Then } = root;
 
 Given("a customer has a basket", () => {});
 When("the customer pays", () => {});
@@ -74,8 +74,8 @@ Ambiguous steps (1)
   features/orders.feature
     line 6  Then a receipt is issued
       AM2102: matches 2 definitions on one node; a run takes the first
-      - Then "a receipt is issued"  [root]  steps/orders.steps.ts:8
-      - Then "a {word} is issued"  [root]  steps/orders.steps.ts:9
+      - Then "a receipt is issued"  [root]  src/suite.ts:8
+      - Then "a {word} is issued"  [root]  src/suite.ts:9
 
 The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.
 ```
@@ -103,8 +103,8 @@ Ambiguous steps (1)
   features/orders.feature
     line 6  Then a receipt is issued
       AM2102: matches 2 definitions on one node; a run takes the first
-      - Then "a receipt is issued"  [root]  steps/orders.steps.ts:8
-      - Then "a {word} is issued"  [root]  steps/orders.steps.ts:9
+      - Then "a receipt is issued"  [root]  src/suite.ts:8
+      - Then "a {word} is issued"  [root]  src/suite.ts:9
 
 --strict: the run did not start (exit code 4).
 ```
@@ -117,15 +117,15 @@ A step file that throws when it is imported has no steps to read. The preflight 
 import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
-  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
 });
 ```
 
-```ts title="ledger/steps/ledger.steps.ts"
-import { CucumberRunner } from "@autometa/runner";
+```ts title="ledger/src/suite.ts"
+import { defineSuite } from "@autometa/core";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 if (!process.env.LEDGER_URL) {
   throw new Error("LEDGER_URL is not set");
@@ -152,13 +152,13 @@ Preflight: 1 error, 1 warning.
 Errors (1)
   AM1109  A project file threw while Autometa was loading it (1)
     Fix the error the stack shows.
-      steps/ledger.steps.ts  Error: LEDGER_URL is not set
-        at steps/ledger.steps.ts:7:9
+      src/suite.ts  Error: LEDGER_URL is not set
+        at src/suite.ts:7:9
 
 Warnings (1)
   AM1102  A project file read an environment variable while Autometa was loading it (1)
     Read the variable in a hook or a step, where the profile is chosen.
-      steps/ledger.steps.ts:6  LEDGER_URL
+      src/suite.ts:6  LEDGER_URL
 
 The run did not start (exit code 3).
 ```
@@ -173,17 +173,17 @@ Importing a step file is meant to register steps and nothing else. Autometa impo
 import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
-  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
 });
 ```
 
-```ts title="payments/steps/payments.steps.ts"
+```ts title="payments/src/suite.ts"
 import net from "node:net";
 
-import { CucumberRunner } from "@autometa/runner";
+import { defineSuite } from "@autometa/core";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 export const gatewayUrl = process.env.PAYMENTS_URL ?? "http://localhost:4000";
 export const gateway = net.connect(4000, "127.0.0.1");
@@ -208,13 +208,13 @@ Preflight: 2 warnings.
 Warnings (2)
   AM1101  A project file opened a connection or started a server while Autometa was loading it (1)
     Build clients in a hook or a step, which run for a scenario, and start servers in a hook.
-      steps/payments.steps.ts:9  127.0.0.1:4000
+      src/suite.ts:9  127.0.0.1:4000
   AM1102  A project file read an environment variable while Autometa was loading it (1)
     Read the variable in a hook or a step, where the profile is chosen.
-      steps/payments.steps.ts:8  PAYMENTS_URL
+      src/suite.ts:8  PAYMENTS_URL
 
 Not checked
-  steps/payments.steps.ts did not finish loading, so steps that it may define are not reported.
+  src/suite.ts did not finish loading, so 1 undefined step that it may define was not reported.
 
 The run continues.
 ```
@@ -223,18 +223,18 @@ Both are warnings until 1.0: the run continues, and imports the file as it alway
 
 The fix for both is the same, and it is better for the suite anyway: do the work where it belongs. Read env and build clients in a hook or a step, which run for a scenario or a feature, with a profile chosen and a service to talk to.
 
-```ts title="payments/steps/payments.fixed.steps.ts"
+```ts title="payments/src/suite.ts"
 import net from "node:net";
 
-import { CucumberRunner } from "@autometa/runner";
+import { defineSuite } from "@autometa/core";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given, BeforeFeature, AfterFeature } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given, BeforeFeature, AfterFeature } = root;
 
 let gateway: net.Socket | undefined;
 
 BeforeFeature(() => {
-  gateway = net.connect(4000, "127.0.0.1");   // runs for the run, not for a load
+  gateway = net.connect(4000, "127.0.0.1");   // runs for the feature, not for a load
 });
 
 AfterFeature(() => {
@@ -264,17 +264,17 @@ export default defineConfig({
 import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
-  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
 });
 ```
 
-```ts title="inventory/steps/stock.steps.ts"
-import { CucumberRunner } from "@autometa/runner";
+```ts title="inventory/src/suite.ts"
+import { defineSuite } from "@autometa/core";
 
 import { warehouse } from "@/support/warehouse";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("the warehouse has {int} crates", (count: number) => warehouse.stock(count));
 ```
@@ -296,15 +296,15 @@ Preflight: 1 warning.
 Warnings (1)
   AM1110  Autometa's loader could not import a project file the test runner may be able to (1)
     No change is needed if the runner loads the file. The steps this file defines were not checked; `--no-preflight` skips the check.
-      steps/stock.steps.ts  Could not resolve '@/support/warehouse'. A Vite or Vitest alias, a tsconfig path or a Jest moduleNameMapper entry may map it; Autometa's loader reads none of them, so it could not check this file. The runner loads it, and reports the error itself if it cannot.
+      src/suite.ts  Could not resolve '@/support/warehouse'. A Vite or Vitest alias, a tsconfig path or a Jest moduleNameMapper entry may map it; Autometa's loader reads none of them, so it could not check this file. The runner loads it, and reports the error itself if it cannot.
 
 Not checked
-  steps/stock.steps.ts did not finish loading, so 1 undefined step that it may define was not reported.
+  src/suite.ts did not finish loading, so 1 undefined step that it may define was not reported.
 
 The run continues.
 ```
 
-The run goes on and Vitest resolves `@/support/warehouse` through its alias. The step in the feature is listed under **Not checked**, not reported as undefined. If the path really is wrong, the runner fails on it as it always did. `--strict` does not turn this warning into exit code `4`, since it is a limit of the preflight and not of your files. A relative import that does not exist (`./warehous`) is a typo, not a limit, and stays an [AM1109](../reference/error-codes.md#am1109) error that stops the run.
+The run goes on and Vitest resolves `@/support/warehouse` through its alias. The step in the feature is listed under **Not checked**, not reported as undefined. If the path really is wrong, the runner fails on it as it always did. `--strict` does not turn this warning into exit code `4`, since it is a limit of the preflight and not of your files. A relative import that does not exist (`./warehous`) is a typo, not a limit, and stays an [AM1109](../reference/error-codes.md#am1109) error that stops the run. The `#groups/*` alias that a tree uses is an `imports` entry in `package.json`, which Node resolves for the preflight as it does for the runner, so it never raises this warning.
 
 ## What is checked, and what is not
 

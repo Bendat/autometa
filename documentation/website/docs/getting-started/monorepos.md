@@ -2,229 +2,108 @@
 sidebar_position: 4
 ---
 
-# Monorepos: groups, modules, and isolated worlds
+# Monorepos: groups, modules and isolated worlds
 
-Autometa supports monorepo-style test suites by letting you:
+A suite tree is built for projects with more than one thing under test. It lets you:
 
-- Keep a shared baseline (common steps + shared world parts).
-- Split **world + app** per “thing under test” (apps, APIs, bounded contexts).
+- Keep a shared baseline at the root: common steps, hooks, parameter types and matchers.
+- Give each "thing under test" (an app, an API, a bounded context) a **group** with its own state, fixtures, environment variables and steps, isolated from the other groups.
+- Split a group into **modules** for areas that need a vocabulary of their own.
 - Run only a subset via the CLI (`-g/--group` and `-m/--module`).
 - List the groups and modules for CI with [`autometa list`](../reference/cli.md#autometa-list), so a pipeline builds one job per group straight from the config.
 - Check that every step resolves in the group it is used in, and find steps defined in the wrong place, with [`autometa steps`](../reference/cli.md#autometa-steps) ([guide](./check-your-steps.md)).
 
-This page maps to the patterns in `examples/modules-examples`.
+A group or a module is a node of the tree, and the tree has the same shape as your folders. The finished project of [Write a project as a suite tree](suite-tree) is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe): a root, a group `api` with five modules, and a group `loyalty` with one.
 
 ## 1) Choose your layout
 
-### Monolithic (one app, one world)
+### Monolithic (one root)
 
-- One `stepsEnvironment` for everything.
-- A single world shape + composition root.
-- Simplest setup; good for one API/app.
+- Everything hangs off the root: one set of steps, one `state`, one set of fixtures.
+- Simplest setup; good for one API or app.
 
-### App-based (group per app/API)
+### App-based (a group per app or API)
 
-- One `stepsEnvironment` per app via `baseRunner.group("<group>")`.
-- Each group can extend the world shape and wire its own `App.compositionRoot(...)`.
-- Great for Nx/Nest monorepos where each app is a separate API.
+- One group per app: `root.group("shop")`, `root.group("backoffice")`.
+- Each group declares its own state, fixtures, environment variables and matchers. A group sees the root's, and no other group's.
+- Great for Nx and Nest monorepos where each app is a separate API.
 
 ### Use-case based (modules within a group)
 
-- Keep one group per app, then split features/steps into modules like `orders`, `reports`, `orders/cancellations`.
-- Optional step visibility scoping (`modules.stepScoping: "scoped"`) so a feature only “sees” root + its group + its module steps.
-- Great when one app has many bounded contexts and you want isolated vocabularies.
+- Keep one group per app, then split features and steps into modules like `orders` and `reports`.
+- With `modules.stepScoping: "scoped"` a feature only "sees" the steps of the root, its group and its own module, so each module has an isolated vocabulary.
+- Great when one app has many bounded contexts.
 
-## 2) Isolate worlds and apps with `group(...)`
+## 2) Isolate state and fixtures with `group(...)`
 
-Start with a minimal shared world + a derivable runner:
+Start with a root that holds what everyone shares. Here the root declares two state slots and the steps and hooks every group inherits:
 
-```ts title="src/autometa/base-runner.ts"
-import { CucumberRunner } from "@autometa/runner";
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 
-export interface BaseWorld {
-  readonly state: Record<string, unknown>;
-}
+export const root = defineSuite({
+  // What ran in this scenario, in order. Every scenario starts with it empty.
+  state: { lifecycle: slot<string[]>(), session: slot<string>() },
+});
+export const { Given, Then, Before, After, state } = root;
 
-export const baseRunner = CucumberRunner.builder<BaseWorld>()
-  .withWorld({ state: {} })
-  .derivable();
-```
+/** Adds to what ran in this scenario. The node's handles find the running scenario, so any hook can call it. */
+export const record = (entry: string): void => {
+  const lifecycle = state.lifecycle;
+  lifecycle.set([...(lifecycle.has() ? lifecycle.get() : []), entry]);
+};
 
-Create one steps environment per group (app):
-
-```ts title="src/groups/brew-buddy/autometa.steps.ts"
-import { App } from "@autometa/runner";
-import { baseRunner } from "../../autometa/base-runner";
-import { BrewBuddyApp } from "./app";
-import type { BrewBuddyWorld } from "./world";
-
-const runner = baseRunner
-  .group("brew-buddy")
-  .extendWorld<BrewBuddyWorld>({ brewBuddy: { seen: [] } })
-  .extendApp(App.compositionRoot(BrewBuddyApp, { deps: [] }));
-
-export const stepsEnvironment = runner.steps();
-```
-
-The CLI loads all step modules, then picks the right `stepsEnvironment` for each feature by group.
-
-### Shared steps and hooks are inherited by groups
-
-A group environment inherits the steps and hooks registered on the environment it was derived from. Register shared steps and hooks on the base runner's own `steps()` surface and every `baseRunner.group(...)` environment sees them, with no per-group installer:
-
-```ts title="src/autometa/common.steps.ts"
-import { baseRunner } from "./base-runner";
-
-const { Given, BeforeScenario } = baseRunner.steps();
-
-BeforeScenario("mark scenario start", ({ world }) => {
-  world.state["common:started"] = true;
+Before(() => {
+  record("root:before");
 });
 
-Given("the common steps are loaded", function () {
-  this.state["common:loaded"] = true;
+After(({ log }) => {
+  log("root:after");
+});
+
+Given("I am signed in as {string}", (user: string, { state }) => {
+  state.session = `generic-session-for-${user}`;
+});
+
+Then("the hooks so far were {string}", (expected: string, { state, ensure }) => {
+  ensure(state.lifecycle.join(", ")).toBe(expected);
 });
 ```
 
-Things to know:
+Create one node per group (app), and one per module. A group declares what is its own, and a node file exports the functions its step files use:
 
-- **Where to register.** Inheritance follows the builder the group was created from. `baseRunner.group("x")` inherits from `baseRunner.steps()`. A `baseRunner.fork()` is an isolated copy and does not feed groups, so register shared steps on `baseRunner` itself (a nested `group("a").group("b")` inherits from both `a` and the root).
-- **Load the module.** Registration happens when the module runs, so the file must be loaded: list it (or a file that imports it) in `roots.steps`.
-- **Only root-level definitions are inherited.** Steps and hooks registered directly on the environment are shared. Definitions declared inside an explicit `feature(...)`/`rule(...)` scope are not.
-- **Precedence.** If a group defines a step with the same text as an inherited one, the group's definition wins. Inherited hooks run before the group's own hooks that have the same `order`, for `Before*` and `After*` hooks alike (so a root `AfterScenario` runs before a group `AfterScenario`), and each hook runs once per scenario. Pass an explicit `order` to change this: `Before*` hooks run lowest order first, `After*` hooks highest order first.
-- **Scoped steps keep working.** Inherited definitions keep the file they were declared in, so with `modules.stepScoping: "scoped"` a step declared in a root file is visible to every feature, exactly as if it had been registered in the group.
-- **Installers still work.** A helper such as `installCommonSteps(env)` that is still called against both the root and a group does not create duplicates: definitions registered from the same call site are collapsed, and the group's own registration is kept. You can delete the installer at your own pace.
-- **Worked example.** See [one root, two groups](#worked-example-one-root-two-groups) below.
-- **What is not shared.** Worlds, apps and parameter types are configured per builder. A group copies the builder's world, app and `parameterTypes(...)` when it is first created, then evolves independently. Parameter types registered imperatively on the root environment after that are not copied.
+```ts title="src/groups/shop/node.ts"
+import { slot } from "@autometa/core";
+import { root } from "../../suite";
 
-### Worked example: one root, two groups
-
-The example below has a root environment and two groups, `shop` and `backoffice`. It shows which steps and hooks
-each group sees, how a group overrides an inherited step, and how `order` decides between inherited and group hooks.
-
-```ts title="src/autometa/base-runner.ts"
-import { CucumberRunner } from "@autometa/core/runner";
-
-export interface BaseWorld {
-  signedInAs?: string;
-  session?: string;
-  /** What ran in this scenario, in order. */
-  lifecycle: string[];
-}
-
-// Configure shared world, app, assertion plugins and parameter types BEFORE any
-// group(...) call: a group copies them when it is first created.
-export const baseRunner = CucumberRunner.builder<BaseWorld>()
-  .withWorld<BaseWorld>(() => ({ lifecycle: [] }))
-  .derivable();
+export const shop = root.group("shop", {
+  state: { cart: slot<string[]>() },
+});
+export const { Given, When, Then, Before, After } = shop;
 ```
 
-```ts title="src/autometa/root.steps.ts"
-import { baseRunner } from "./base-runner";
+```ts title="src/groups/shop/checkout/node.ts"
+import { shop } from "../node";
 
-// The base runner's own environment. Everything registered here is inherited
-// by every baseRunner.group(...) environment.
-export const stepsEnvironment = baseRunner.steps();
-const { Given, Then, BeforeScenario, AfterScenario, ensure } = stepsEnvironment;
-
-BeforeScenario("root setup", ({ world }) => {
-  world.lifecycle.push("root:before");
-});
-
-AfterScenario("root teardown", ({ world }) => {
-  world.lifecycle.push("root:after");
-});
-
-Given("I am signed in as {string}", (user: string, world) => {
-  world.signedInAs = user;
-  world.session = "generic-session";
-});
-
-Then("the hooks so far were {string}", (expected: string, world) => {
-  ensure(world.lifecycle.join(", ")).toBe(expected);
-});
+export const checkout = shop.module("checkout", {});
+export const { Then } = checkout;
 ```
 
-```ts title="src/groups/shop/autometa.steps.ts"
-import { baseRunner, type BaseWorld } from "../../autometa/base-runner";
-
-interface ShopWorld {
-  cart: string[];
-}
-
-export const stepsEnvironment = baseRunner
-  .group("shop")
-  .extendWorld<ShopWorld>({ cart: [] })
-  .steps();
-
-const { Given, When, Then, BeforeScenario, AfterScenario, ensure } = stepsEnvironment;
-type World = BaseWorld & ShopWorld;
-
-// Default order (5), the same as the root hook, so the inherited root hook runs first.
-BeforeScenario("shop setup", ({ world }) => {
-  world.lifecycle.push("shop:before");
-});
-
-AfterScenario("shop teardown", ({ world }) => {
-  world.lifecycle.push("shop:after");
-});
-
-// Same text as the root step: in shop features this definition wins.
-Given("I am signed in as {string}", (user: string, world: World) => {
-  world.signedInAs = user;
-  world.session = `shop-session-for-${user}`;
-});
-
-When("I add {string} to my cart", (item: string, world: World) => {
-  world.cart.push(item);
-});
-
-Then("I am using a shop session", (world: World) => {
-  ensure(world.session).toBe(`shop-session-for-${world.signedInAs}`);
-});
-```
-
-```ts title="src/groups/backoffice/autometa.steps.ts"
-import { baseRunner } from "../../autometa/base-runner";
-
-export const stepsEnvironment = baseRunner.group("backoffice").steps();
-const { Then, BeforeScenario, AfterScenario, ensure } = stepsEnvironment;
-
-// order 1 is lower than the root hook's default 5, so this runs BEFORE the
-// inherited root BeforeScenario.
-BeforeScenario(
-  "open audit window",
-  ({ world }) => {
-    world.lifecycle.push("backoffice:before");
-  },
-  { order: 1 }
-);
-
-AfterScenario("close audit window", ({ world }) => {
-  world.lifecycle.push("backoffice:after");
-});
-
-Then("I am using the generic session", (world) => {
-  ensure(world.session).toBe("generic-session");
-});
-```
+The config lists every node and step file, and says where each group's folder is. [From scratch](from-scratch) shows each part of this file:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
   default: {
     runner: "vitest",
     roots: {
-      features: ["src/features/**/*.feature"], // hoisted features (optional)
-      // root.steps.ts must be loaded for the shared registrations to happen.
-      steps: ["src/autometa/root.steps.ts", "src/groups/**/autometa.steps.ts"],
+      features: ["src/features", "src/groups"], // features of the root, and the groups' own
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
     },
     modules: {
-      relativeRoots: {
-        features: [".features/**/*.feature"],
-        steps: ["steps/**/*.steps.ts"],
-      },
+      stepScoping: "scoped",
+      relativeRoots: { features: ["**/*.feature"], steps: ["**/*.steps.ts", "node.ts"] },
       groups: {
         shop: { root: "src/groups/shop", modules: ["checkout"] },
         backoffice: { root: "src/groups/backoffice", modules: ["reports"] },
@@ -234,176 +113,134 @@ export default defineConfig({
 });
 ```
 
-The features use the root step and each group's own steps:
+A feature is **placed by its folder**: `src/groups/shop/checkout/checkout.feature` runs on the node `shop/checkout`. The tree loads every node file, and each feature runs with the steps, hooks, state and fixtures of its own node and the nodes above it.
 
-```gherkin title="src/groups/shop/checkout/.features/checkout.feature"
+### Shared steps and hooks are inherited
+
+A node sees its own steps and hooks and those of every node above it, so what you register on the root is available to every group and module, with no installer function. The `shop` group below inherits the root's steps and hooks, overrides one step, and adds its own:
+
+```ts title="src/groups/shop/shop.steps.ts"
+import { record } from "../../suite";
+import { After, Before, Given, Then, When } from "#groups/shop";
+
+// Default order, the same as the root's hook: the root's runs first.
+Before(({ state }) => {
+  record("shop:before");
+  state.cart = [];
+});
+
+After(({ log }) => {
+  log("shop:after");
+});
+
+// Same text as the root's step: in shop features this one wins.
+Given("I am signed in as {string}", (user: string, { state }) => {
+  state.session = `shop-session-for-${user}`;
+});
+
+When("I add {string} to my cart", (item: string, { state }) => {
+  state.cart = [...state.cart, item];
+});
+
+Then("I am using a shop session for {string}", (user: string, { state, ensure }) => {
+  ensure(state.session).toBe(`shop-session-for-${user}`);
+});
+```
+
+```ts title="src/groups/backoffice/backoffice.steps.ts"
+import { record } from "../../suite";
+import { After, Before, Then } from "#groups/backoffice";
+
+// order 1 is lower than the root hook's default 5, so this runs BEFORE the root's Before hook.
+Before({ order: 1 }, () => {
+  record("backoffice:before");
+});
+
+After(({ log }) => {
+  log("backoffice:after");
+});
+
+Then("I am using the generic session for {string}", (user: string, { state, ensure }) => {
+  ensure(state.session).toBe(`generic-session-for-${user}`);
+});
+```
+
+The features use the root's steps and each group's own:
+
+```gherkin title="src/groups/shop/checkout/checkout.feature"
 Feature: Checkout
 
   Scenario: Shop sign-in overrides the root step
     Given I am signed in as "ada"
     When I add "flat white" to my cart
-    Then I am using a shop session
+    Then I am using a shop session for "ada"
     And the hooks so far were "root:before, shop:before"
 ```
 
-```gherkin title="src/groups/backoffice/reports/.features/reports.feature"
+```gherkin title="src/groups/backoffice/reports/reports.feature"
 Feature: Reports
 
   Scenario: Backoffice uses the inherited root step
     Given I am signed in as "grace"
-    Then I am using the generic session
+    Then I am using the generic session for "grace"
     And the hooks so far were "backoffice:before, root:before"
 ```
 
-What each environment sees:
+What each node sees:
 
-| | Root (`baseRunner.steps()`) | `shop` group | `backoffice` group |
+| | Root | `shop` group and `shop/checkout` | `backoffice` group and `backoffice/reports` |
 | --- | --- | --- | --- |
 | `Given I am signed in as {string}` | root definition | **shop definition** (overrides the root one) | root definition (inherited) |
 | `Then the hooks so far were {string}` | yes | yes (inherited) | yes (inherited) |
 | `When I add {string} to my cart` | no | yes | no: `No step definition matched` |
-| `Then I am using a shop session` | no | yes | no |
-| `Then I am using the generic session` | no | no | yes |
-| Hooks that run, in order | `root:before`, `root:after` | `root:before`, `shop:before`, `root:after`, `shop:after` | `backoffice:before`, `root:before`, `root:after`, `backoffice:after` |
+| `Then I am using a shop session for {string}` | no | yes | no |
+| `Then I am using the generic session for {string}` | no | no | yes |
+| `Before` hooks that run, in order | `root:before` | `root:before`, `shop:before` | `backoffice:before`, `root:before` |
+| `After` hooks that run, in order | root | shop, then root | backoffice, then root |
 
 Reading the hook order:
 
-- **Equal `order`: inherited first.** The shop hooks and the root hooks all have the default order `5`, so the
-  inherited root hook runs first, for `BeforeScenario` and for `AfterScenario` alike.
-- **Explicit `order` wins over inheritance.** The backoffice `BeforeScenario` sets `order: 1`, so it runs before the
-  inherited root hook. Its `AfterScenario` keeps the default order, so the root `AfterScenario` runs first. To run a
-  group's `After*` hook before an inherited one, give it a **higher** `order` (`After*` hooks run highest order
-  first).
-- **Each hook runs once per scenario.** Inherited hooks are not duplicated, even when the same installer function
-  registers them on both the root and the group.
+- **Equal `order`: the root first, for `Before`.** The shop hook and the root hook both have the default order `5`, so the inherited root hook runs first.
+- **Explicit `order` wins over inheritance.** The backoffice `Before` sets `order: 1`, so it runs before the root hook. `Before` hooks run lowest order first.
+- **`After` hooks end in the reverse.** With equal `order`, a group's `After` hook runs before the root's. `After` hooks run highest order first, so `After({ order: 10 }, ...)` runs before a hook with a lower order, and a group's `After` hook with `order: 1` runs after the root's, whose order is `5`.
+- **Each hook runs once per scenario**, wherever it is declared.
 
 Overriding:
 
-- **Steps** are overridden by registering the same expression text in the group. The group's own definitions are
-  matched before inherited ones, so the first match is the group's. Other groups keep the root definition.
-- **Hooks** cannot be replaced by a group: an inherited hook always runs. Use `order` to place group hooks around it,
-  or give the root hook `tags` so it only runs where it is wanted.
-- **Group-local steps stay in their group.** Using a `shop` step in a `backoffice` feature fails that step with
-  `No step definition matched`; the inherited root steps before it still pass.
+- **Steps** are overridden by writing the same expression text on a node below. The nearest node's definition is matched first, so the first match is the group's. Other groups keep the root's definition.
+- **Hooks** cannot be replaced by a group: an inherited hook always runs. Use `order` to place a group's hooks around it, or give the root hook `tags` so it only runs where it is wanted.
+- **Group-local steps stay in their group.** Using a `shop` step in a `backoffice` feature fails that step with `No step definition matched`. `autometa steps` reports it before anything runs, as [AM2103](../reference/error-codes.md#am2103).
 
+### Group fixtures, environment and matchers
 
-### Group apps and assertion plugins
+A group isolates more than steps. What a group declares, its modules below it see and its siblings do not:
 
-A group can compose its own app on top of the base app with `.extendApp(App.compositionRoot(...))`. The group's
-composition root can depend on services that only the base composition root registers, and the group's worlds get
-the **group's** app, even though the base builder already registered one with `.app(...)`. Groups that do not call
-`extendApp` get the base app.
+- **Fixtures.** A group adds a fixture of its own (`fixtures() { return { loyaltyApi: ... } }`), or replaces one it inherits with `override`, so a group can talk to another service while the rest of the project keeps the root's client. See [A group with another base URL](suite-tree#a-group-with-another-base-url).
+- **Environment.** A group refines the root's variables or adds its own, and can require a variable the root leaves optional. A node that `requires` a variable the profile does not set is skipped, with the reason, instead of failing in the middle. See [Refine a key in a group](suite-tree#refine-a-key-in-a-group).
+- **Matchers and parameter types.** A matcher or a parameter type declared on a group is visible on that group and below, and a name cannot be declared again below it, so the vocabulary stays unambiguous. See [Your own matchers](assertion-plugins).
+- **State.** A group's slots are seen by its modules. Two sibling groups may use one slot name for different slots.
 
-Assertion plugins registered on the base builder survive `.extendWorld(...)` and `.extendApp(...)`, so
-`ensure.<facet>` stays typed and available in group steps without calling `.assertionPlugins(...)` again.
-
-```ts title="src/autometa/base-runner.ts"
-import { App, CucumberRunner } from "@autometa/core/runner";
-import type { AssertionPlugin } from "@autometa/core/assert";
-
-export class AuditLog {
-  readonly entries: string[] = [];
-  record(...entries: string[]) {
-    this.entries.push(...entries);
-  }
-}
-
-export class PlatformApp {
-  constructor(public readonly audit: AuditLog) {}
-}
-
-export interface BaseWorld {
-  lifecycle: string[];
-}
-
-const lifecycle: AssertionPlugin<BaseWorld, { is(expected: string[]): void }> =
-  ({ ensure }) =>
-  (world) => ({
-    is(expected) {
-      ensure([...world.lifecycle], { label: "scenario lifecycle" }).toStrictEqual(expected);
-    },
-  });
-
-export const baseRunner = CucumberRunner.builder<BaseWorld>()
-  .withWorld<BaseWorld>(() => ({ lifecycle: [] }))
-  .app(
-    App.compositionRoot(PlatformApp, {
-      deps: [AuditLog],
-      setup: (compose) => {
-        compose.registerClass(AuditLog);
-      },
-    })
-  )
-  // After .app(...): withWorld and app replace the world and reset assertion facets.
-  .assertionPlugins({ lifecycle })
-  .derivable();
-```
-
-```ts title="src/groups/shop/autometa.steps.ts"
-import { App } from "@autometa/core/runner";
-import { AuditLog, baseRunner, type BaseWorld } from "../../autometa/base-runner";
-
-class CartService {
-  readonly items: string[] = [];
-}
-
-class ShopApp {
-  constructor(
-    public readonly cart: CartService,
-    public readonly audit: AuditLog // registered by the base composition root
-  ) {}
-}
-
-interface ShopWorld {
-  cart: string[];
-}
-
-export const stepsEnvironment = baseRunner
-  .group("shop")
-  .extendWorld<ShopWorld>({ cart: [] })
-  .extendApp(
-    App.compositionRoot<typeof ShopApp, BaseWorld & ShopWorld>(ShopApp, {
-      deps: [CartService, AuditLog],
-      setup: (compose) => {
-        compose.registerClass(CartService);
-      },
-    })
-  )
-  .steps();
-
-const { Then, ensure } = stepsEnvironment;
-
-Then("the shop app is wired", (world) => {
-  ensure(world.app).toBeInstanceOf(ShopApp); // not PlatformApp
-  ensure(world.app.audit).toBeInstanceOf(AuditLog); // resolved from the base container
-  ensure.lifecycle.is([]); // the base runner's plugin, still typed (no hooks are registered in this snippet)
-});
-```
-
-Each scenario still gets a fresh world and a fresh app, in the root and in every group.
+Each scenario still gets a fresh state, and the fixtures built for it, in the root and in every group.
 
 ## 3) Add modules for targeted runs (and scoped steps)
 
-Configure module roots and declarations in `autometa.config.ts`:
+A module is declared with `group.module(name, {})`, and listed under its group in `modules.groups`. Add `relativeRoots` so that `-g` and `-m` can find a module's own features and step files:
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
   default: {
     roots: {
-      features: ["src/features/**/*.feature"], // hoisted features (optional)
-      steps: ["src/autometa/root.steps.ts", "src/groups/**/autometa.steps.ts"],
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
     },
     modules: {
       stepScoping: "scoped",
       relativeRoots: {
-        features: [".features/**/*.feature"],
-        steps: ["steps/**/*.steps.ts"],
+        features: ["**/*.feature"],
+        steps: ["**/*.steps.ts", "node.ts"],
       },
       groups: {
-        backoffice: {
-          root: "src/groups/backoffice",
-          modules: ["reports", { name: "orders", submodules: ["cancellations"] }],
-        },
+        backoffice: { root: "src/groups/backoffice", modules: ["reports", "orders"] },
       },
     },
   },
@@ -416,9 +253,18 @@ With this shape, Autometa can:
 - Filter module expansion via the CLI (`-g/-m`).
 - Scope step visibility by file location when `stepScoping: "scoped"`.
 
-## 4) Scoping hoisted features into a module
+A group or module the tree declares and `modules.groups` does not list is [AM2504](../reference/error-codes.md#am2504). A module has one level: groups hold modules, and modules do not hold modules.
 
-If a feature file lives outside any group/module folder (“hoisted”), you can still opt into scoped steps.
+## 4) What the config and the tree must agree on
+
+The tree and the config describe the same nodes. The tree says what each node declares. The config says which files to import, and where each group's folder is.
+
+- Each `node.ts` and each `*.steps.ts` must be matched by `roots.steps`, or its steps never register.
+- Each group's `root` folder and its `modules` must be the ones the tree declares.
+
+## 5) Scoping hoisted features into a module
+
+A feature file in `src/features`, with no tag, is a feature of the root. If a feature file lives outside the folder of the node it should run on (“hoisted”), you can still place it by tag:
 
 ```gherkin
 @scope(backoffice:reports)
@@ -449,7 +295,7 @@ export default defineConfig({
 
 Note: `@scope(<group>)` assigns the feature to a group, but it does **not** intentionally “downgrade” a feature that already lives under a module directory (path-based module inference still applies).
 
-## 5) CLI workflow
+## 6) CLI workflow
 
 See `Reference → CLI` for full syntax, but the common monorepo flows are:
 
@@ -457,11 +303,30 @@ See `Reference → CLI` for full syntax, but the common monorepo flows are:
 # Run everything in a group (often "an app")
 autometa run -g backoffice
 
-# Run one module in a group (unambiguous suffix)
+# Run one module in a group
 autometa run -g backoffice -m reports
 
-# Run a deep module (exact id)
-autometa run -m backoffice:orders:cancellations
+# A module by its id, group and module
+autometa run -m backoffice:reports
+
+# The same filters check a part of the project without running it
+autometa steps -g backoffice
+autometa verify -g backoffice -m reports
 ```
 
-If you also pass explicit feature patterns, note that `-g/-m` affects module/step loading but does not automatically rewrite your patterns.
+`-g` and `-m` need `modules.relativeRoots` in the config (section 4): without it the run stops with `Module filters were provided, but "modules.relativeRoots" is not configured`. If you also pass explicit feature patterns, note that `-g/-m` affects module and step loading but does not automatically rewrite your patterns.
+
+To build one CI job per group from the config, `autometa list` prints each group and module with the number of features and scenarios, and the command to run it:
+
+```text
+$ autometa list
+Profile: default
+
+Groups:
+  backoffice  1 feature, 1 scenario
+  shop  1 feature, 1 scenario
+
+Modules:
+  backoffice/reports  1 feature, 1 scenario
+  shop/checkout  1 feature, 1 scenario
+```
