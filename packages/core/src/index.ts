@@ -50,6 +50,10 @@ export {
   SchemaMap,
   ensureHttp,
   scenarioExchanges,
+  HTTPError,
+  HTTPTransportError,
+  HTTPSchemaValidationError,
+  HTTPPollTimeoutError,
   httpAssertionsPlugin,
   createFetchTransport,
   createAxiosTransport,
@@ -61,9 +65,6 @@ export { httpClient, capturePlugin } from "@autometa/http/runner";
 export type { HttpClient, HttpClientOptions, CaptureOptions } from "@autometa/http/runner";
 export type {
   HTTPCreateOptions,
-  HTTPError,
-  HTTPTransportError,
-  HTTPSchemaValidationError,
   HeaderPrimitive,
   HeaderFactory,
   ParamValue,
