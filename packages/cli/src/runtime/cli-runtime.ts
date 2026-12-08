@@ -441,7 +441,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     async function runSuite(node: SuiteNode, context: ExecutionContext): Promise<void> {
       const skip = context.skip || node.mode === "skip";
       const focus = context.focus || node.mode === "only";
-      const suitePath = node.parent ? [...context.path, node.title] : context.path;
+      // The synthetic root is not part of a path; every other suite is, a top-level one (a feature) included.
+      const suitePath = node === root ? context.path : [...context.path, node.title];
 
       const shouldTrack = node.title && node.title !== "(root)";
       if (shouldTrack) {
