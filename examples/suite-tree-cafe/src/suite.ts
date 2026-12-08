@@ -3,18 +3,26 @@ import { openDatabase } from "./db";
 import { journal } from "./journal";
 import { startStub } from "./stub";
 
+/** The drinks the cafe sells: the one list the parameter type, the matcher and the `Drink` type all come from. */
 const MENU = ["espresso", "latte", "cortado"] as const;
+export type Drink = (typeof MENU)[number];
 
-/** `{drink}` in a step's text: one of the drinks the cafe sells. */
+const onTheMenu: ReadonlySet<string> = new Set(MENU);
+const isDrink = (text: string): text is Drink => onTheMenu.has(text);
+
+/** `{drink}` in a step's text: one of the drinks the cafe sells, typed as a `Drink`. */
 const drink = defineParameterType({
   name: "drink",
-  regexp: /espresso|latte|cortado/,
-  transformer: (text: string) => text,
+  regexp: new RegExp(MENU.join("|")),
+  transformer: (text: string): Drink => {
+    if (!isDrink(text)) throw new Error(`"${text}" is not on the menu`);
+    return text;
+  },
 });
 
 /** `ensure(drink).toBeOnTheMenu()`, and `is.toBeOnTheMenu()` inside `toEqual`. */
 const toBeOnTheMenu = defineMatcher({
-  check: (actual: string) => ({ pass: (MENU as readonly string[]).includes(actual) }),
+  check: (actual: string) => ({ pass: onTheMenu.has(actual) }),
 });
 
 /**
@@ -117,7 +125,7 @@ Then("the root setup ran first", ({ ensure }) => {
   ensure(journal.entries()[0]).toBe("root:before");
 });
 
-Then("{drink} is on the menu", (name: string, { ensure }) => {
+Then("{drink} is on the menu", (name: Drink, { ensure }) => {
   ensure(name).toBeOnTheMenu();
 });
 

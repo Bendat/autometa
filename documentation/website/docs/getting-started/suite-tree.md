@@ -19,15 +19,22 @@ import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core"
 import { journal } from "./journal";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
+export type Drink = (typeof MENU)[number];
+
+const onTheMenu: ReadonlySet<string> = new Set(MENU);
+const isDrink = (text: string): text is Drink => onTheMenu.has(text);
 
 const drink = defineParameterType({
   name: "drink",
-  regexp: /espresso|latte|cortado/,
-  transformer: (text: string) => text,
+  regexp: new RegExp(MENU.join("|")), // the menu, written once
+  transformer: (text: string): Drink => {
+    if (!isDrink(text)) throw new Error(`"${text}" is not on the menu`);
+    return text;
+  },
 });
 
 const toBeOnTheMenu = defineMatcher({
-  check: (actual: string) => ({ pass: (MENU as readonly string[]).includes(actual) }),
+  check: (actual: string) => ({ pass: onTheMenu.has(actual) }),
 });
 
 export const root = defineSuite({
@@ -46,12 +53,14 @@ Given("a root step exists", () => {
   journal.record("root:seen");
 });
 
-Then("{drink} is on the menu", (name: string, { ensure }) => {
+Then("{drink} is on the menu", (name: Drink, { ensure }) => {
   ensure(name).toBeOnTheMenu();
 });
 ```
 
 `defineSuite` returns the node. `Given`, `When`, `Then` and the hooks are its members; destructure them once and import them where the steps are written.
+
+The menu is written once: the parameter type's pattern, the matcher and the `Drink` type all come from `MENU`, so adding a drink is one edit, and `{drink}` hands a step a `Drink` rather than any `string`.
 
 A handler gets the step's parameters first and **the world last**. `{drink}` becomes `name`, and the world is the second argument, where `ensure` lives. A `function` handler also has the world as `this`.
 
