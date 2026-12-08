@@ -364,11 +364,22 @@ Then the open orders are
   | Mocha      | S    | 1     |
 ```
 
-```ts
-Then("the open orders are", ({ table }) => {
-  ensure(openOrders, { label: "open orders" }).toMatchTable(table!);
+```ts title="src/suite.ts"
+import { defineSuite, ensure, slot } from "@autometa/core";
+
+interface Order { ticket: string; drink: string; size: string; shots: number }
+
+export const root = defineSuite({ state: { openOrders: slot<Order[]>() } });
+export const { Then } = root;
+
+Then("the open orders are", ({ table, state }) => {
+  ensure(state.openOrders, { label: "open orders" }).toMatchTable(table!);
 });
 ```
+
+:::info Two `ensure`s
+The matchers on this page belong to the `ensure` that `@autometa/core` exports, so import it as above. The `ensure` a step receives in its world has `toBe`, `toEqual` and what its node declares, and no table matchers. See [Assertions](./assertions.md) for the difference.
+:::
 
 | Matcher | Rows | Order | Cucumber-JVM |
 | --- | --- | --- | --- |
@@ -405,13 +416,13 @@ object with a `hashes()` method) instead of the table: its cells are compared **
 fields, so any cell may be a matcher value, at any depth.
 
 ```ts
-import { is } from "@autometa/assertions";
+import { ensure, is } from "@autometa/core";
 
-Then("the open orders match, whatever their tickets", ({ table }) => {
+Then("the open orders match, whatever their tickets", ({ table, state }) => {
   const rows = table!
     .hashes()
-    .map((row) => ({ ...row, ticket: is.stringMatching(/^TCK-\d+$/) }));
-  ensure(openOrders).toMatchTable(rows);
+    .map((row) => ({ ...row, shots: Number(row.shots), ticket: is.stringMatching(/^TCK-\d+$/) }));
+  ensure(state.openOrders).toMatchTable(rows);
 });
 
 ensure(orders).toMatchTable([

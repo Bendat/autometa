@@ -17,11 +17,23 @@ Every step handler receives these on the world (see [The world](./suite-tree-api
 | `step` | `{ text: string }` | the text of the step being run, with its parameters filled in |
 | `scenario` | `{ name: string; tags: readonly string[] }` | the scenario the step belongs to, and its tags |
 
-```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+The samples on this page share one root. It declares the state slots and the fixture they use:
 
-export const root = defineSuite();
-export const { Given, Then } = root;
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
+
+export const root = defineSuite({
+  state: {
+    manifest: slot<string[]>(),
+    payload: slot<unknown>(),
+    crew: slot<Record<string, string>[]>(),
+    inventory: slot<number[]>(),
+  },
+  fixtures() {
+    return { inventory: () => ({ fetch: async () => [12, 4] }) };   // `app.inventory`
+  },
+});
+export const { Given, When, Then } = root;
 
 Given("the flight has {int} passengers", (count: number, { step, scenario, log }) => {
   log(`${step.text} (in "${scenario.name}", tags: ${scenario.tags.join(" ")})`);
@@ -42,7 +54,7 @@ Given the manifest is recorded
   """
 ```
 
-```ts title="src/suite.ts"
+```ts
 Given("the manifest is recorded", ({ docString, state }) => {
   if (!docString) return;
   state.manifest = docString.trim().split("\n");   // ["flight: SP-102", "captain: Aster"]
@@ -74,7 +86,7 @@ When the crew roster is loaded
   | Quinn | ops   |
 ```
 
-```ts title="src/suite.ts"
+```ts
 When("the crew roster is loaded", ({ table, state }) => {
   state.crew = table!.hashes();   // [{ name: "Ada", role: "pilot" }, { name: "Quinn", role: "ops" }]
 });
@@ -86,7 +98,7 @@ When("the crew roster is loaded", ({ table, state }) => {
 
 A step takes its options between the expression and the handler. `timeout` is a number of milliseconds:
 
-```ts title="src/suite.ts"
+```ts
 When("the inventory service answers", { timeout: 200 }, async ({ app, state }) => {
   state.inventory = await app.inventory.fetch();
 });
