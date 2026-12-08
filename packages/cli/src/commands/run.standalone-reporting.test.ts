@@ -140,4 +140,45 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
     expect(lines.slice(apples, pears).join("\n")).toContain("the apples ran out");
     expect(lines[pears + 1]).toBe("  ✓ Scenario: count");
   }, 60_000);
+
+  it("reports a scenario that skips itself, and one whose group requires a missing variable, as skipped with the reason", async () => {
+    scaffold({
+      "src/features/day.feature": `Feature: The day
+  Scenario: runs
+    Given a step that passes
+
+  Scenario: skips itself
+    Given a step that skips itself
+`,
+      "src/groups/gated/gated.feature": `Feature: A gated group
+  Scenario: first gated scenario
+    Given a step that passes
+
+  Scenario: second gated scenario
+    Given a step that passes
+`,
+    });
+
+    const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([4, 1, 0, 3, 0]);
+    // Nothing failed, so a run with only passed and skipped scenarios succeeds (exit code 0, D-33).
+    expect(summary.success).toBe(true);
+    expect(summary.scenarios.filter((s) => s.status === "skipped").map((s) => [s.name, s.reason])).toEqual([
+      ["skips itself", "not today"],
+      ["first gated scenario", expect.stringContaining("PROBE_MISSING")],
+      ["second gated scenario", expect.stringContaining("PROBE_MISSING")],
+    ]);
+    const lines = outline();
+    const day = lines.indexOf("Feature: The day");
+    expect(lines.slice(day, day + 5)).toEqual([
+      "Feature: The day",
+      "  ✓ Scenario: runs",
+      "  ○ Scenario: skips itself",
+      "    Reason: not today",
+      "Feature: A gated group",
+    ]);
+    expect(lines.join("\n")).not.toMatch(/✓ Scenario: (first|second) gated scenario/u);
+    expect(lines.at(-1)).toMatch(/Total: 4 \| Passed: 1 \| Skipped: 3/u);
+  }, 60_000);
 });

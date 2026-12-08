@@ -125,6 +125,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
   let currentSuite = root;
   let hasFocusedBlock = false;
   let currentTestName: string | undefined;
+  /** Set by `skipCurrentTest` while a test runs: the scenario ended skipped, and why. */
+  let skippedCurrentTest: { readonly reason?: string } | undefined;
 
   const state = {
     total: 0,
@@ -134,6 +136,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     pending: 0,
     success: true,
   };
+
+  /** Read through a function: `skipCurrentTest` sets it while the handler runs, which control flow analysis cannot see. */
+  const skipRequestedByCurrentTest = (): { readonly reason?: string } | undefined => skippedCurrentTest;
 
   let emitHookLog: HookLogListener = () => undefined;
   let pendingSuiteMetadata: SuiteMetadata | undefined;
@@ -368,6 +373,15 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       invokeHook(handler);
     },
     currentTestName: () => currentTestName,
+    // The executor calls it once the scenario's body has finished, when the scenario ended pending (`world.skip(reason)`,
+    // a `requires` the environment does not meet, a pending step). The handler then returned normally, which would count
+    // as passed: record that it was skipped, with the reason, as Vitest and Playwright show it. It does not throw: the
+    // body is over, and runTest records the result.
+    skipCurrentTest(reason?: string): void {
+      if (currentTestName !== undefined) {
+        skippedCurrentTest = reason !== undefined ? { reason } : {};
+      }
+    },
     loadFailure(title, error): void {
       registerSuite("default", title, () => {
         registerTest({ title, mode: "default", kind: "test", loadFailure: error });
@@ -575,6 +589,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
 
       const startedAt = clock.now();
       currentTestName = fullName;
+      skippedCurrentTest = undefined;
 
       try {
         const result = node.handler();
@@ -582,6 +597,18 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           await (result as Promise<unknown>);
         }
         const duration = clock.now() - startedAt;
+        const skipped = skipRequestedByCurrentTest();
+        if (skipped && !options.dryRun) {
+          await record({
+            status: "skipped",
+            name: node.title,
+            fullName,
+            path: suitePath,
+            durationMs: duration,
+            ...(skipped.reason !== undefined ? { reason: skipped.reason } : {}),
+          });
+          return;
+        }
         // In a dry run the registered handler only resolves steps (it never invokes step
         // handlers or hooks), so returning cleanly means every step resolved.
         await record({
@@ -604,6 +631,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         });
       } finally {
         currentTestName = undefined;
+        skippedCurrentTest = undefined;
       }
     }
 

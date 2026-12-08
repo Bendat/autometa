@@ -769,6 +769,18 @@ export const gold = loyalty.module("gold", {
 Scenario pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
 ```
 
+Run on the standalone runtime (`pnpm exec autometa run --standalone`), the scenario shows under its own feature, skipped, with that reason, and the summary line counts it apart from the passed ones (the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) ends this way):
+
+```text
+Feature: Gold members
+  ○ Scenario: A gold card is read (0.87 ms)
+    Reason: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
+...
+Environment: default | Total: 34 | Passed: 33 | Skipped: 1 | Duration: 213 ms
+```
+
+`skip(reason)` in a step ends the scenario the same way, with your reason.
+
 `requires` is checked before the node's `env` is validated, so a key that is both required and listed skips the scenario rather than failing it. A key that is not part of the node's env is [AM2522](../reference/error-codes.md#am2522).
 
 The process hooks follow the same rule. `BeforeAll`, `AfterAll`, `BeforeRun` and `AfterRun` declared on a node whose `requires` are not met do not run, and a hook of an ancestor that is not gated still does.
@@ -799,7 +811,7 @@ export const payments = root.group("payments", { requires: "payments" });   // a
 A name the config does not define is [AM2523](../reference/error-codes.md#am2523), reported when the project is loaded. A set is written once and used by nodes with different env, so a set that lists a key the node (or an ancestor) does not declare, at any depth of a nested `allOf` or `anyOf`, gets the warning [AM2526](../reference/error-codes.md#am2526): the key is still looked up in the files and the process, which is rarely what a misspelled name means. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/error-codes.md#am2525). The default is `"skip"`.
 
 :::note How a skipped scenario shows on each host
-Vitest and Playwright show a gated scenario as **skipped**, with the reason. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
+Vitest, Playwright and the standalone runtime show a gated scenario as **skipped**, with the reason. The standalone runtime prints it with `○` and counts it under `Skipped`, not `Passed`; a run with only passed and skipped scenarios exits `0`. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
 :::
 
 ### Secrets

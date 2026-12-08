@@ -64,3 +64,53 @@ describe("standalone reporter grouping", () => {
     ]);
   });
 });
+
+describe("a scenario the executor reports as skipped", () => {
+  it("is counted as skipped, not passed, and prints its reason", async () => {
+    const { lines, summary } = await printed((runtime) => {
+      runtime.suite("Shop", () => {
+        runtime.test("runs", () => undefined);
+        runtime.test("skips itself", () => {
+          // What the executor does at the end of a scenario that ended pending.
+          runtime.skipCurrentTest?.("not today");
+        });
+        runtime.test("skips without a reason", () => {
+          runtime.skipCurrentTest?.();
+        });
+        runtime.test("runs again", () => undefined);
+      });
+    });
+
+    expect([summary.total, summary.passed, summary.skipped, summary.failed, summary.pending]).toEqual([4, 2, 2, 0, 0]);
+    expect(summary.success).toBe(true);
+    expect(summary.scenarios.map((scenario) => [scenario.name, scenario.status, scenario.reason])).toEqual([
+      ["runs", "passed", undefined],
+      ["skips itself", "skipped", "not today"],
+      ["skips without a reason", "skipped", undefined],
+      ["runs again", "passed", undefined],
+    ]);
+    expect(lines.map((line) => line.trimEnd().replace(/ \([^)]*\)$/u, ""))).toEqual([
+      "Shop",
+      "  ✓ Scenario: runs",
+      "  ○ Scenario: skips itself",
+      "    Reason: not today",
+      "  ○ Scenario: skips without a reason",
+      "  ✓ Scenario: runs again",
+    ]);
+  });
+
+  it("does not carry over to the next scenario, and a failure still fails", async () => {
+    const { summary } = await printed((runtime) => {
+      runtime.suite("Shop", () => {
+        runtime.test("skips itself", () => runtime.skipCurrentTest?.("later"));
+        runtime.test("fails", () => {
+          throw new Error("broken");
+        });
+        runtime.test("passes", () => undefined);
+      });
+    });
+
+    expect(summary.scenarios.map((scenario) => scenario.status)).toEqual(["skipped", "failed", "passed"]);
+    expect(summary.success).toBe(false);
+  });
+});
