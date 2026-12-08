@@ -1,0 +1,685 @@
+import { readFileSync } from "node:fs";
+import { resolve as resolveFsPath } from "node:path";
+import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import {
+  defineStepPack,
+  getRegistry,
+  need,
+  readPack,
+  response,
+  slot,
+  type PackMeta,
+  type ParamMap,
+  type StateHandle,
+  type StepPack,
+} from "@autometa/suite-tree";
+import { getStepContext, type InternalStepContext } from "@autometa/suite-tree/internal";
+import { HTTP } from "../http";
+import type { HTTPResponse } from "../http-response";
+import type { HTTPMethod } from "../types";
+import type { ClientNeed, EmptyRecord } from "./define-http-steps";
+import { httpStepsError, toPosixPath } from "./errors";
+import { getExchange, recordExchange } from "./exchange-store";
+import { collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
+import { discoverCandidateClients } from "./routing";
+import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
+import { extractRawTable, parseStepTable } from "./tables";
+import { resolveTemplate, resolveTemplateString, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
+
+const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
+
+const TECHNICAL_METHODS: readonly HTTPMethod[] = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+];
+
+const RESERVED_SAVE_NAMES = new Set(["uuid", "now", "table", "docString", "env", "response"]);
+
+export interface RequestDraft {
+  readonly baseUrl?: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly query: Readonly<Record<string, string | number | boolean>>;
+  readonly hasBody: boolean;
+  readonly body?: unknown;
+}
+
+export interface SavedResponseRecord {
+  readonly response: HTTPResponse<unknown>;
+  readonly phrase: string;
+  readonly stepText?: string;
+}
+
+export interface HttpStepsOptions {
+  /** Custom pack name shown in step diagnostics (`autometa steps` / error messages). */
+  readonly name?: string;
+  /** Target HTTP client fixture name on the node (e.g. `"loyaltyApi"`). */
+  readonly http?: string;
+  /** Force lookup in `"top"` or `"app"` fixture space when re-targeting. */
+  readonly space?: "top" | "app";
+  /** Base folder for relative paths in `Given the request body is the file {string}`. */
+  readonly payloadDir?: string;
+  /** Standard Schema v1 schemas referenced by `#schema Name` markers. */
+  readonly schemas?: Readonly<Record<string, StandardSchemaLike>>;
+  /** Human field names mapped to payload property paths for check tables. */
+  readonly fields?: Readonly<Record<string, string>>;
+  /** Custom ledger/error phrase for the pack's current-response slot (defaults to `"the response"`). */
+  readonly responsePhrase?: string;
+}
+
+type EmptyParamMap = ParamMap<{
+  readonly env: EmptyRecord;
+  readonly state: EmptyRecord;
+  readonly app: EmptyRecord;
+  readonly top: EmptyRecord;
+  readonly params: EmptyRecord;
+  readonly tables: EmptyRecord;
+  readonly docs: EmptyRecord;
+  readonly matchers: EmptyRecord;
+  readonly facets: EmptyRecord;
+  readonly own: never;
+}>;
+
+type TechnicalStateHandles = {
+  readonly draft: StateHandle<RequestDraft>;
+  readonly response: StateHandle<HTTPResponse<unknown>>;
+  readonly saved: StateHandle<Map<string, SavedResponseRecord>>;
+};
+
+/**
+ * Tier 1 technical HTTP steps pack (`httpSteps`).
+ * Expose read-only state handles (`httpSteps.state.response.get()`, `.has()`) and `.with({ http, ... })`
+ * re-targeting while isolating mutable draft/response/saved state privately inside the pack (D-83, D-91).
+ */
+export interface TechnicalHttpStepsPack<
+  N extends string = string,
+  W = { readonly http: HTTP },
+> extends StepPack<N, W, EmptyParamMap, TechnicalStateHandles> {
+  with<K extends string = "http", Sp extends "app" | "top" | undefined = undefined>(
+    options: Omit<HttpStepsOptions, "http" | "space"> & {
+      readonly http?: K;
+      readonly space?: Sp;
+    }
+  ): TechnicalHttpStepsPack<string, ClientNeed<K, Sp>>;
+}
+
+function emptyDraft(baseUrl?: string): RequestDraft {
+  return baseUrl !== undefined
+    ? { baseUrl, headers: {}, query: {}, hasBody: false }
+    : { headers: {}, query: {}, hasBody: false };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stripOptionalQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2) {
+    const first = trimmed[0];
+    const last = trimmed[trimmed.length - 1];
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
+      return trimmed.slice(1, -1);
+    }
+  }
+  return trimmed;
+}
+
+function readDocStringInfo(
+  stepCtx: InternalStepContext | undefined,
+  world: Record<string, unknown>
+): { readonly content: string; readonly mediaType?: string } | undefined {
+  return stepCtx?.docStringInfo() ?? (world["docString"] !== undefined ? { content: String(world["docString"]) } : undefined);
+}
+
+function parseTechnicalDocString(
+  info: { readonly content: string; readonly mediaType?: string },
+  stepLabel: string
+): unknown {
+  const mediaType = info.mediaType?.trim().toLowerCase();
+  const explicitJson = mediaType === "json" || mediaType === "application/json" || Boolean(mediaType?.endsWith("+json"));
+  const trimmed = info.content.trim();
+  const inferredJson = (mediaType === undefined || mediaType === "") && (trimmed.startsWith("{") || trimmed.startsWith("["));
+  if (explicitJson || inferredJson) {
+    try {
+      return JSON.parse(info.content);
+    } catch (error) {
+      throw httpStepsError(
+        "AM4505",
+        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
+      );
+    }
+  }
+  return info.content;
+}
+
+function parseKeyValueRows(
+  rawTable: readonly (readonly string[])[],
+  stepLabel: string
+): readonly [string, string][] {
+  const pairs: [string, string][] = [];
+  for (const row of rawTable) {
+    if (row.length < 2) {
+      throw httpStepsError(
+        "AM4505",
+        `'${stepLabel}': key/value data table rows must have 2 cells (got ${row.length}).`
+      );
+    }
+    pairs.push([row[0] ?? "", row[1] ?? ""]);
+  }
+  return pairs;
+}
+
+function stringifyScalar(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && value !== null) return JSON.stringify(value);
+  return String(value);
+}
+
+function splitUrlAndQuery(resolvedTarget: string): {
+  readonly baseUrlOverride?: string;
+  readonly segments: readonly string[];
+  readonly routeTemplate: string;
+  readonly inlineQuery: Readonly<Record<string, string | readonly string[]>>;
+} {
+  const inlineQuery: Record<string, string | string[]> = {};
+  const appendQuery = (searchParams: URLSearchParams) => {
+    for (const [key, val] of searchParams.entries()) {
+      const existing = inlineQuery[key];
+      if (existing === undefined) {
+        inlineQuery[key] = val;
+      } else if (Array.isArray(existing)) {
+        existing.push(val);
+      } else {
+        inlineQuery[key] = [existing, val];
+      }
+    }
+  };
+
+  if (/^https?:\/\//i.test(resolvedTarget)) {
+    const parsed = new URL(resolvedTarget);
+    appendQuery(parsed.searchParams);
+    const segments = parsed.pathname.split("/").filter((seg) => seg.length > 0);
+    return {
+      baseUrlOverride: parsed.origin,
+      segments,
+      routeTemplate: parsed.pathname || "/",
+      inlineQuery,
+    };
+  }
+
+  const queryIdx = resolvedTarget.indexOf("?");
+  const rawPath = queryIdx === -1 ? resolvedTarget : resolvedTarget.slice(0, queryIdx);
+  if (queryIdx !== -1) {
+    appendQuery(new URLSearchParams(resolvedTarget.slice(queryIdx + 1)));
+  }
+  const normalizedPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+  const segments = normalizedPath.split("/").filter((seg) => seg.length > 0);
+  return {
+    segments,
+    routeTemplate: normalizedPath || "/",
+    inlineQuery,
+  };
+}
+
+function buildTechnicalHttpStepsPack<
+  N extends string = "http-steps",
+  W = { readonly http: HTTP },
+>(options: HttpStepsOptions = {}, nameOverride?: N): TechnicalHttpStepsPack<N, W> {
+  const packName = (nameOverride ?? options.name ?? (options.http ? `http-steps:${options.http}` : "http-steps")) as N;
+  const clientName = options.http ?? "http";
+  const clientSpace = options.space;
+  const responsePhrase = options.responsePhrase ?? (options.http ? `${options.http} response` : "the response");
+
+  const stateDecl = {
+    draft: slot<RequestDraft>(),
+    response: response<HTTPResponse<unknown>>(responsePhrase),
+    saved: slot<Map<string, SavedResponseRecord>>(),
+  } as const;
+
+  const innerPack = defineStepPack(
+    packName,
+    {
+      requires: { world: need<Record<string, unknown>>() },
+      state: stateDecl,
+    },
+    ({ Given, When, Then, state }) => {
+      const readDraft = (): RequestDraft => (state.draft.has() ? state.draft.get() : emptyDraft());
+      const readSaved = (): Map<string, SavedResponseRecord> =>
+        state.saved.has() ? state.saved.get() : new Map<string, SavedResponseRecord>();
+
+      const buildTemplateCtx = (
+        world: Record<string, unknown>,
+        stepCtx: InternalStepContext | undefined,
+        stepLabel: string,
+        hasTable = false,
+        table?: unknown,
+        hasDocString = false,
+        docString?: unknown
+      ): TemplateRuntimeContext => {
+        const savedMap = readSaved();
+        const env = (world["env"] as Readonly<Record<string, unknown>> | undefined) ?? {};
+        return {
+          args: {},
+          hasTable,
+          table,
+          hasDocString,
+          docString,
+          env,
+          stepLabel,
+          getResponse(key: string): StoredResponseRef | undefined {
+            const saved = savedMap.get(key);
+            if (saved !== undefined) {
+              return {
+                response: saved.response,
+                phrase: saved.phrase,
+                ...(saved.stepText ? { stepText: saved.stepText } : {}),
+              };
+            }
+            if (key === "response" && state.response.has()) {
+              const res = state.response.get();
+              const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+              return {
+                response: res,
+                phrase: responsePhrase,
+                ...(exchange?.stepText ? { stepText: exchange.stepText } : {}),
+              };
+            }
+            return undefined;
+          },
+        };
+      };
+
+      Given("the base url is {string}", (rawBaseUrl: string, world: Record<string, unknown>) => {
+        const stepLabel = "the base url is {string}";
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const resolved = resolveTemplateString(rawBaseUrl, templateCtx);
+        if (typeof resolved !== "string" || resolved.trim() === "") {
+          throw httpStepsError(
+            "AM4501",
+            `'${stepLabel}': base url resolved to an empty value.`
+          );
+        }
+        const current = readDraft();
+        state.draft.set({ ...current, baseUrl: resolved.trim() });
+      });
+
+      Given("the header {string} is {string}", (headerName: string, rawValue: string, world: Record<string, unknown>) => {
+        const stepLabel = "the header {string} is {string}";
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const resolved = resolveTemplateString(rawValue, templateCtx);
+        const current = readDraft();
+        state.draft.set({
+          ...current,
+          headers: { ...current.headers, [headerName]: stringifyScalar(resolved) },
+        });
+      });
+
+      Given("the headers are:", (world: Record<string, unknown>) => {
+        const stepLabel = "the headers are:";
+        const rawTable = extractRawTable(world["table"]);
+        if (!rawTable) {
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a two-column header table.`);
+        }
+        const pairs = parseKeyValueRows(rawTable, stepLabel);
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const current = readDraft();
+        const nextHeaders: Record<string, string> = { ...current.headers };
+        for (const [k, rawV] of pairs) {
+          nextHeaders[k] = stringifyScalar(resolveTemplateString(rawV, templateCtx));
+        }
+        state.draft.set({ ...current, headers: nextHeaders });
+      });
+
+      Given("the query parameter {string} is {string}", (paramName: string, rawValue: string, world: Record<string, unknown>) => {
+        const stepLabel = "the query parameter {string} is {string}";
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const resolved = resolveTemplateString(rawValue, templateCtx);
+        const normalized =
+          typeof resolved === "string" || typeof resolved === "number" || typeof resolved === "boolean"
+            ? resolved
+            : stringifyScalar(resolved);
+        const current = readDraft();
+        state.draft.set({
+          ...current,
+          query: { ...current.query, [paramName]: normalized },
+        });
+      });
+
+      Given("the query parameters are:", (world: Record<string, unknown>) => {
+        const stepLabel = "the query parameters are:";
+        const rawTable = extractRawTable(world["table"]);
+        if (!rawTable) {
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a two-column query parameter table.`);
+        }
+        const pairs = parseKeyValueRows(rawTable, stepLabel);
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const current = readDraft();
+        const nextQuery: Record<string, string | number | boolean> = { ...current.query };
+        for (const [k, rawV] of pairs) {
+          const resolved = resolveTemplateString(rawV, templateCtx);
+          nextQuery[k] =
+            typeof resolved === "string" || typeof resolved === "number" || typeof resolved === "boolean"
+              ? resolved
+              : stringifyScalar(resolved);
+        }
+        state.draft.set({ ...current, query: nextQuery });
+      });
+
+      Given("the request body is:", (world: Record<string, unknown>) => {
+        const stepLabel = "the request body is:";
+        const stepCtx = getStepContext(world);
+        const docInfo = readDocStringInfo(stepCtx, world);
+        if (docInfo === undefined) {
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a docString request body.`);
+        }
+        const parsed = parseTechnicalDocString(docInfo, stepLabel);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel, false, undefined, true, parsed);
+        const body = resolveTemplate(parsed, templateCtx);
+        const current = readDraft();
+        state.draft.set({ ...current, hasBody: true, body });
+      });
+
+      Given("the request body is the file {string}", (filePath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the request body is the file {string}";
+        const trimmed = filePath.trim();
+        if (trimmed === "") {
+          throw httpStepsError("AM4505", `'${stepLabel}': file path cannot be empty.`);
+        }
+        const projectRoot = getRegistry().envContext?.root ?? process.cwd();
+        const baseDir = options.payloadDir !== undefined ? resolveFsPath(projectRoot, options.payloadDir) : projectRoot;
+        const resolvedPath = resolveFsPath(baseDir, trimmed);
+        let content: string;
+        try {
+          content = readFileSync(resolvedPath, "utf8");
+        } catch (error) {
+          throw httpStepsError(
+            "AM4505",
+            `'${stepLabel}': could not read request body file "${toPosixPath(resolvedPath)}": ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error }
+          );
+        }
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        let body: unknown;
+        if (trimmed.toLowerCase().endsWith(".json")) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(content);
+          } catch (error) {
+            throw httpStepsError(
+              "AM4505",
+              `'${stepLabel}': invalid JSON in file "${toPosixPath(resolvedPath)}": ${error instanceof Error ? error.message : String(error)}`,
+              { cause: error }
+            );
+          }
+          body = resolveTemplate(parsed, templateCtx);
+        } else {
+          body = resolveTemplateString(content, templateCtx);
+        }
+        const current = readDraft();
+        state.draft.set({ ...current, hasBody: true, body });
+      });
+
+      const executeVerb = async (method: HTTPMethod, rawRoute: string, world: Record<string, unknown>): Promise<void> => {
+        const stepLabel = `I ${method} ${rawRoute}`;
+        const stepCtx = getStepContext(world);
+        const draft = readDraft();
+        let res: HTTPResponse<unknown>;
+        const startedAt = performance.now();
+
+        try {
+          const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+          const unquoted = stripOptionalQuotes(rawRoute);
+          const resolvedRouteRaw = resolveTemplateString(unquoted, templateCtx);
+          if (typeof resolvedRouteRaw !== "string" || resolvedRouteRaw.trim() === "") {
+            throw httpStepsError(
+              "AM4501",
+              `'${stepLabel}': request target resolved to "${String(resolvedRouteRaw)}".`
+            );
+          }
+          const { baseUrlOverride, segments, routeTemplate, inlineQuery } = splitUrlAndQuery(resolvedRouteRaw.trim());
+
+          const candidates = await discoverCandidateClients(world, stepCtx, {
+            explicitClient: { name: clientName, ...(clientSpace ? { space: clientSpace } : {}) },
+            stepLabel,
+          });
+          let derived: HTTP = (candidates[0] as { readonly client: HTTP }).client;
+          const effectiveBaseUrl = baseUrlOverride ?? draft.baseUrl;
+          if (effectiveBaseUrl !== undefined) {
+            derived = derived.with({ baseUrl: effectiveBaseUrl });
+          }
+          if (segments.length > 0) {
+            derived = derived.route(...segments);
+          }
+          derived = derived.template(routeTemplate);
+
+          if (Object.keys(draft.headers).length > 0) {
+            derived = derived.headers(draft.headers);
+          }
+          const combinedQuery: Record<string, string | number | boolean | readonly string[]> = {
+            ...inlineQuery,
+            ...draft.query,
+          };
+          if (Object.keys(combinedQuery).length > 0) {
+            derived = derived.params(combinedQuery);
+          }
+          if (draft.hasBody) {
+            derived = derived.data(draft.body);
+          }
+
+          res = await derived.throwOnServerError(false).fetchWith(method);
+        } finally {
+          // Karate semantics: `baseUrl` persists across requests; headers/query/body reset after each call.
+          state.draft.set(emptyDraft(draft.baseUrl));
+        }
+
+        const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+        state.response.set(res);
+
+        const stepInfo = world["step"] as { readonly text?: string } | undefined;
+        const stepText = stepInfo?.text && stepInfo.text.trim() !== "" ? stepInfo.text : stepLabel;
+        if (stepCtx) {
+          recordExchange(stepCtx.raw, {
+            response: res,
+            phrase: responsePhrase,
+            stepText,
+            mappingName: packName,
+            requestTarget: `${method} ${stripOptionalQuotes(rawRoute)}`,
+            durationMs,
+            succeeds: parseStatusInput("2xx"),
+            fails: parseStatusInput("4xx"),
+          });
+        }
+      };
+
+      for (const method of TECHNICAL_METHODS) {
+        When(`I ${method} {word}`, async (route: string, world: Record<string, unknown>) => {
+          await executeVerb(method, route, world);
+        });
+      }
+
+      When("I save the response as {string}", (aliasRaw: string, world: Record<string, unknown>) => {
+        const alias = aliasRaw.trim();
+        if (alias === "" || RESERVED_SAVE_NAMES.has(alias)) {
+          throw httpStepsError(
+            "AM4502",
+            `'I save the response as {string}': invalid slot alias "${aliasRaw}". Reserved names (${[...RESERVED_SAVE_NAMES].join(", ")}) and empty names cannot be used.`
+          );
+        }
+        const current = state.response.get();
+        const stepCtx = getStepContext(world);
+        const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+        const nextSaved = new Map(readSaved());
+        nextSaved.set(alias, {
+          response: current,
+          phrase: alias,
+          ...(exchange?.stepText ? { stepText: exchange.stepText } : {}),
+        });
+        state.saved.set(nextSaved);
+      });
+
+      const assertStatus = async (expectedInput: number | string, world: Record<string, unknown>, stepLabel: string): Promise<void> => {
+        const res = state.response.get();
+        const expectedStatus = parseStatusInput(expectedInput, `'${stepLabel}'`);
+        if (!matchesStatus(res.status, expectedStatus)) {
+          const stepCtx = getStepContext(world);
+          const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+          await reportCheckFailure(stepCtx, {
+            phrase: responsePhrase,
+            summary: `must have status ${describeStatus(expectedStatus)}`,
+            detail: `expected status ${describeStatus(expectedStatus)}, received ${formatStatus(res.status, res.statusText)}`,
+            response: res,
+            ...(exchange ? { exchange } : {}),
+          });
+        }
+      };
+
+      Then("the status is {int}", async (status: number, world: Record<string, unknown>) => {
+        await assertStatus(status, world, "the status is {int}");
+      });
+
+      Then("the status is {string}", async (status: string, world: Record<string, unknown>) => {
+        await assertStatus(status, world, "the status is {string}");
+      });
+
+      const assertResponsePayload = async (mode: "matches" | "contains", world: Record<string, unknown>): Promise<void> => {
+        const stepLabel = `the response ${mode}:`;
+        const res = state.response.get();
+        const stepCtx = getStepContext(world);
+        const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+        const docInfo = readDocStringInfo(stepCtx, world);
+        const rawTable = extractRawTable(world["table"]);
+
+        if (docInfo !== undefined && rawTable !== undefined) {
+          throw httpStepsError("AM4505", `'${stepLabel}' received both a docString and a data table; pass only one.`);
+        }
+        if (docInfo === undefined && rawTable === undefined) {
+          throw httpStepsError("AM4505", `'${stepLabel}' expects either a docString payload or a key/value data table.`);
+        }
+
+        let expectedTemplate: unknown;
+        if (docInfo !== undefined) {
+          expectedTemplate = parseTechnicalDocString(docInfo, stepLabel);
+        } else {
+          const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? [];
+          expectedTemplate = parseStepTable(rawTable as readonly (readonly string[])[], {
+            stepLabel,
+            ...(options.fields ? { fields: options.fields } : {}),
+            parameterTypes,
+          });
+        }
+
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const markerCtx: MarkerRuntimeContext = {
+          ...(options.schemas ? { schemas: options.schemas } : {}),
+          nodeMatchers: collectVisibleMatchers(stepCtx),
+          stepLabel,
+        };
+        const expectedCompiled = compileExpectedTemplate(expectedTemplate, mode, templateCtx, markerCtx);
+
+        try {
+          if (mode === "contains" && typeof res.data === "string" && typeof expectedCompiled === "string") {
+            ensure(res.data).toContain(expectedCompiled);
+          } else {
+            ensure(res.data).toEqual(expectedCompiled);
+          }
+        } catch (error) {
+          await reportCheckFailure(stepCtx, {
+            phrase: responsePhrase,
+            summary: mode === "matches" ? "body must match expected payload" : "body must contain expected values",
+            detail: formatEnsureFailureDetail(error),
+            response: res,
+            ...(exchange ? { exchange } : {}),
+          });
+        }
+      };
+
+      Then("the response matches:", async (world: Record<string, unknown>) => {
+        await assertResponsePayload("matches", world);
+      });
+
+      Then("the response contains:", async (world: Record<string, unknown>) => {
+        await assertResponsePayload("contains", world);
+      });
+
+      Then("the response header {string} is {string}", async (headerName: string, rawExpected: string, world: Record<string, unknown>) => {
+        const stepLabel = "the response header {string} is {string}";
+        const res = state.response.get();
+        const stepCtx = getStepContext(world);
+        const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+        const lower = headerName.trim().toLowerCase();
+        const headerEntry = Object.entries(res.headers).find(([k]) => k.toLowerCase() === lower);
+        const actualRecord = headerEntry !== undefined ? { [lower]: headerEntry[1] } : {};
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        const markerCtx: MarkerRuntimeContext = {
+          ...(options.schemas ? { schemas: options.schemas } : {}),
+          nodeMatchers: collectVisibleMatchers(stepCtx),
+          stepLabel,
+        };
+        const expectedCompiled = compileExpectedTemplate(rawExpected, "matches", templateCtx, markerCtx);
+
+        try {
+          ensure(actualRecord).toEqual({ [lower]: expectedCompiled });
+        } catch (error) {
+          await reportCheckFailure(stepCtx, {
+            phrase: responsePhrase,
+            summary: `header "${headerName}" mismatch`,
+            detail: formatEnsureFailureDetail(error),
+            response: res,
+            ...(exchange ? { exchange } : {}),
+          });
+        }
+      });
+    }
+  );
+
+  const meta = readPack(innerPack) as PackMeta;
+  const wrapper: Record<string | symbol, unknown> = {
+    kind: "stepPack",
+    name: packName,
+    state: innerPack.state,
+    with(nextOptions: HttpStepsOptions) {
+      if (!isRecord(nextOptions)) {
+        throw httpStepsError(
+          "AM4501",
+          `${packName}.with(...) expects an options object such as { http: "adminApi" } or { payloadDir: "..." }.`
+        );
+      }
+      const merged: HttpStepsOptions = {
+        ...options,
+        ...nextOptions,
+        name:
+          typeof nextOptions.name === "string" && nextOptions.name.trim() !== ""
+            ? nextOptions.name.trim()
+            : nextOptions.http
+              ? `http-steps:${nextOptions.http}`
+              : `${packName}:custom`,
+      };
+      return buildTechnicalHttpStepsPack(merged);
+    },
+  };
+
+  Object.defineProperty(wrapper, PACK_SYMBOL, { value: meta, enumerable: false });
+  return Object.freeze(wrapper) as unknown as TechnicalHttpStepsPack<N, W>;
+}
+
+/**
+ * Tier 1 Karate-style technical HTTP step pack (`When I POST /orders`, `Then the status is 201`,
+ * `Then the response matches:`, `And I save the response as "placed"`).
+ *
+ * Keeps all draft state and its scoped `"the response"` slot private to the pack (D-83, D-91),
+ * routes through the node's `http` fixture, and can be re-targeted via `.with({ http, payloadDir, schemas, fields })`.
+ */
+export const httpSteps: TechnicalHttpStepsPack<"http-steps", { readonly http: HTTP }> = buildTechnicalHttpStepsPack();

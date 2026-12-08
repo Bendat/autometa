@@ -33,14 +33,16 @@ const probe = (load: string) => `
       actions: { "I probe": { request: "GET /probe", storeAs: "ping" } },
       checks: { "it probed": { response: "ping", status: 200 } },
     });
+    const techPack = steps.httpSteps.with({ http: "adminApi" });
     console.log(JSON.stringify({
       instance: client instanceof main.HTTP,
       httpError: failure instanceof main.HTTPError,
       transportError: failure instanceof main.HTTPTransportError,
       seen,
-      hasSteps: typeof steps.defineHttpSteps === "function" && typeof steps.httpOutcomeSteps === "object",
+      hasSteps: typeof steps.defineHttpSteps === "function" && typeof steps.httpOutcomeSteps === "object" && typeof steps.httpSteps === "object",
       hasStatusParam: steps.statusCodeParam?.kind === "parameterType",
       packMetaName: suiteTree.readPack(pack)?.name,
+      techPackName: suiteTree.readPack(techPack)?.name,
     }));
   })();
 `;
@@ -74,6 +76,7 @@ describe.skipIf(!built).each(Object.keys(scripts))("the built %s entry points", 
       hasSteps: true,
       hasStatusParam: true,
       packMetaName: "dist-probe",
+      techPackName: "http-steps:adminApi",
     });
   });
 });

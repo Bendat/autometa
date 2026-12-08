@@ -6,8 +6,8 @@ sidebar_position: 14
 
 When your Gherkin features stay in business language — keeping URLs, HTTP verbs, and status codes out of `.feature` files — `@autometa/http/steps` lets you map business phrases to HTTP operations, templates, response slots, and assertions without writing repetitive step-handler boilerplate.
 
-:::info What is in this release
-`@autometa/http/steps` ships **Tier 2** mapped business steps (`defineHttpSteps`, `httpOutcomeSteps`, `statusCodeParam`, and `HttpStepsError`), backed by `@autometa/http`'s recursive client, exchange ledger, secret redaction, and `@autometa/assertions`'s `is.*` matchers.
+:::info What is in this guide
+`@autometa/http/steps` ships both **Tier 2** mapped business steps (`defineHttpSteps`, `httpOutcomeSteps`, `statusCodeParam` — recommended for keeping features in domain language) and **Tier 1** Karate-style technical HTTP steps (`httpSteps`), both backed by `@autometa/http`'s recursive client, exchange ledger, secret redaction, and `@autometa/assertions`'s `is.*` matchers.
 :::
 
 ## 1. Define a mapping pack (`defineHttpSteps`)
@@ -216,3 +216,109 @@ To re-target an overridden `http` fixture in a subgroup or module, re-attach the
 ## 8. Redacted failure output
 
 When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary.
+
+## 9. Tier 1: Technical HTTP steps (`httpSteps`)
+
+When you are writing protocol, contract, or smoke features where URLs, HTTP verbs, and status codes belong directly in `.feature` files, attach the prebuilt `httpSteps` pack instead of writing boilerplate step definitions:
+
+```ts title="src/groups/api/technical/node.ts"
+import { httpSteps } from "@autometa/http/steps";
+import { api } from "../node";
+
+export const technical = api.module("technical", {
+  use: [httpSteps],
+});
+```
+
+```gherkin title="src/groups/api/technical/technical.feature"
+Feature: Technical Karate-style HTTP steps for cafe orders
+
+  Scenario: Placing and fetching a cafe order with technical HTTP steps
+    Given the header "x-trace" is "cafe-tier1"
+    And the request body is:
+      """json
+      {
+        "drink": "latte",
+        "quantity": 2,
+        "size": "12oz",
+        "shots": 2
+      }
+      """
+    When I POST /orders
+    Then the status is 201
+    And the response header "content-type" is "#regex ^application/json"
+    And the response matches:
+      """json
+      {
+        "id": "#uuid",
+        "drink": "#toBeOnTheMenu",
+        "quantity": 2,
+        "size": "12oz",
+        "shots": 2,
+        "status": "queued",
+        "total": 8,
+        "path": "/orders",
+        "key": "#ignore"
+      }
+      """
+    And I save the response as "placed"
+    When I GET /orders/#(placed.data.id)
+    Then the status is "OK"
+    And the response contains:
+      """json
+      {
+        "id": "#(placed.data.id)",
+        "drink": "latte",
+        "status": "queued"
+      }
+      """
+
+  Scenario: Posting a request body loaded from a payload file
+    Given the request body is the file "src/groups/api/technical/payloads/latte-order.json"
+    When I POST /orders
+    Then the status is "2xx"
+    And the response contains:
+      | drink  | latte  |
+      | status | queued |
+```
+
+See the full runnable playbook in [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/technical).
+
+### Step reference
+
+| Step | Behaviour |
+| --- | --- |
+| `Given the base url is {string}` | Overrides the client base URL for subsequent verb calls in the scenario. Accepts `#(...)` placeholders such as `#(env.ORDERS_URL)`. |
+| `Given the header {string} is {string}` | Adds one header to the pending request draft (resolved through `#(...)`). |
+| `Given the headers are:` | Adds two-column key/value headers to the pending request draft. |
+| `Given the query parameter {string} is {string}` | Adds one query parameter to the pending request draft. |
+| `Given the query parameters are:` | Adds two-column key/value query parameters to the pending request draft. |
+| `Given the request body is:` | Sets the draft body from a docString (parsed as JSON when tagged `json` / `application/json` / `+json` or untagged `{...}`/`[...]`, otherwise text) with `#(...)` resolved. |
+| `Given the request body is the file {string}` | Loads a payload file relative to `payloadDir` (or the project root when omitted); `.json` files parse and resolve `#(...)`, and other extensions interpolate `#(...)` as text. Fails with `AM4505` if missing or invalid JSON. |
+| `When I GET\|POST\|PUT\|PATCH\|DELETE\|HEAD\|OPTIONS {word}` | Resolves `#(...)` in the route or full URL, applies draft base URL, headers, query parameters, and body, runs through `http`, records the exchange, and writes the pack-private `"the response"` slot. |
+| `And I save the response as {string}` | Snapshots the current response into a named alias (read later as `#(placed.data.id)`, `#(placed.status)`, `#(placed.headers.<name>)`). Rejects empty or reserved names (`uuid`, `now`, `table`, `docString`, `env`, `response`) with `AM4502`. |
+| `Then the status is {int}` / `Then the status is {string}` | Checks status code, class (`"2xx"`), range, or RFC reason phrase (`"OK"`, `"Created"`). |
+| `Then the response matches:` | Exact structure match (`ensure(res.data).toEqual(...)`) using a docString or two-column data table, with fuzzy `#...` markers, `#schema`, and node matchers. |
+| `Then the response contains:` | Deep containment check (`is.objectContaining` / `is.arrayContaining`, or substring match for plain text) from a docString or two-column data table. |
+| `Then the response header {string} is {string}` | Case-insensitive response header check supporting literals, `#regex ...`, `#present`, `#notpresent`, and `#(...)`. |
+
+### Draft lifecycle and scoped `"the response"` slot
+
+- **Draft resets per request:** `baseUrl` persists across verb calls within a scenario, while pending `headers`, `query` parameters, and request `body` always reset after each verb step completes (even if the transport throws).
+- **Scoped, isolated slot:** Unlike an implicit global "last HTTP response", Tier 1's `"the response"` is stored privately inside `httpSteps`. Hand-written steps or hooks calling `http` directly never overwrite it. Hand-written steps can inspect it read-only via `httpSteps.state.response.get()` / `.has()`, and `httpOutcomeSteps` works alongside it using `"the response"` (`And my "the response" request succeeded`).
+
+### Customizing and re-targeting (`httpSteps.with(...)`)
+
+Configure schemas, table `fields`, payload directory, custom response phrase, or another client fixture with `.with(...)`:
+
+```ts
+const loyaltyTechnicalSteps = httpSteps.with({
+  http: "loyaltyApi",           // target named fixture instead of `http`
+  payloadDir: "payloads/loyalty", // resolved relative to the project root
+  schemas: { Card: LoyaltyCardSchema },
+  fields: { "card holder": "holder" },
+  responsePhrase: "loyalty card response", // defaults to "<http> response" when `http` is set
+});
+```
+
+Every call to `.with(...)` produces a fresh pack bound to its own response slot phrase so parent and child nodes never collide on [`AM2529`](../reference/error-codes.md#am2529).

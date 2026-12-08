@@ -8,5 +8,6 @@ import "./groups/api/orders/orders.feature";
 import "./groups/api/bills/bills.feature";
 import "./groups/api/tabs/tabs.feature";
 import "./groups/api/mapped/mapped.feature";
+import "./groups/api/technical/technical.feature";
 import "./groups/loyalty/loyalty.feature";
 import "./groups/loyalty/gold/gold.feature";

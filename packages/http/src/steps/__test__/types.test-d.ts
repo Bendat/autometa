@@ -3,7 +3,7 @@ import type { HTTP } from "../../http";
 import type { HTTPResponse } from "../../http-response";
 import { httpClient } from "../../runner";
 import type { HttpSpec } from "../../spec";
-import { defineHttpSteps, httpOutcomeSteps } from "../define-http-steps";
+import { defineHttpSteps, httpOutcomeSteps, httpSteps } from "../index";
 
 // Type-level tests: checked by `pnpm --filter @autometa/http type-check`.
 
@@ -148,4 +148,28 @@ export const specPack = defineHttpSteps("spec-pack", {
       storeAs: "o",
     },
   },
+});
+
+// 9. Tier 1 httpSteps attachment & re-targeting types
+export const technicalGroup = rootWithHttp.group("technical", {
+  use: [httpSteps],
+});
+export const technicalLoyaltyGroup = rootWithHttp.group("technical-loyalty", {
+  use: [httpSteps.with({ http: "loyaltyApi" })],
+});
+technicalGroup.Then("read-only response state is typed", () => {
+  if (httpSteps.state.response.has()) {
+    const res: HTTPResponse<unknown> = httpSteps.state.response.get();
+    void res;
+  }
+  // @ts-expect-error state handles on StepPack are read-only
+  httpSteps.state.response.set;
+});
+bareRoot.group("missing-http-tier1", {
+  // @ts-expect-error node does not provide `http`
+  use: [httpSteps],
+});
+bareRoot.group("missing-loyalty-tier1", {
+  // @ts-expect-error node does not provide `loyaltyApi`
+  use: [httpSteps.with({ http: "loyaltyApi" })],
 });

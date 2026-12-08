@@ -1,0 +1,66 @@
+Feature: Technical Karate-style HTTP steps for cafe orders
+
+  Scenario: Placing and fetching a cafe order with technical HTTP steps
+    Given the header "x-trace" is "cafe-tier1"
+    And the request body is:
+      """json
+      {
+        "drink": "latte",
+        "quantity": 2,
+        "size": "12oz",
+        "shots": 2
+      }
+      """
+    When I POST /orders
+    Then the status is 201
+    And the response header "content-type" is "#regex ^application/json"
+    And the response matches:
+      """json
+      {
+        "id": "#uuid",
+        "drink": "#toBeOnTheMenu",
+        "quantity": 2,
+        "size": "12oz",
+        "shots": 2,
+        "status": "queued",
+        "total": 8,
+        "path": "/orders",
+        "key": "#ignore"
+      }
+      """
+    And I save the response as "placed"
+    When I GET /orders/#(placed.data.id)
+    Then the status is "OK"
+    And the response contains:
+      """json
+      {
+        "id": "#(placed.data.id)",
+        "drink": "latte",
+        "status": "queued"
+      }
+      """
+
+  Scenario: Posting a request body loaded from a payload file
+    Given the request body is the file "src/groups/api/technical/payloads/latte-order.json"
+    When I POST /orders
+    Then the status is "2xx"
+    And the response contains:
+      | drink  | latte  |
+      | status | queued |
+
+  Scenario: Checking an out-of-stock 409 error response
+    Given the request body is:
+      """json
+      {
+        "drink": "decaf"
+      }
+      """
+    When I POST /orders
+    Then the status is 409
+    And the response matches:
+      """json
+      {
+        "error": "OUT_OF_STOCK",
+        "reason": "Inventory depleted for decaf"
+      }
+      """
