@@ -173,9 +173,15 @@ function matchOperation(
   // The path the request URL has: the route segments, joined and normalised the way a URL is (dot
   // segments resolved, `\` read as `/`, a `?` or `#` written as `%3F` or `%23`), so the matcher sees
   // the request that was sent. The base URL's own path is not part of it.
-  const segments = request.route.flatMap((segment) => String(segment).split("/")).filter((part) => part.length > 0);
+  const literalPathStart = request.literalPathStart !== undefined && request.literalPathStart < request.route.length
+    ? request.literalPathStart
+    : undefined;
+  const route = literalPathStart === undefined ? request.route : request.route.slice(0, literalPathStart);
+  const segments = route.flatMap((segment) => String(segment).split("/")).filter((part) => part.length > 0);
   const url = new URL("http://localhost");
-  url.pathname = `/${segments.join("/")}`;
+  const prefix = segments.length ? `/${segments.join("/")}` : "";
+  const literalPath = literalPathStart === undefined ? undefined : `/${request.route.slice(literalPathStart).join("/")}`;
+  url.pathname = literalPath === undefined ? prefix || "/" : `${prefix}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
   const path = url.pathname;
   try {
     return spec.match(method, path);

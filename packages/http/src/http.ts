@@ -200,6 +200,9 @@ export interface HTTPWithOptions extends HTTPClientConfig {
   transport?: HTTPTransport;
 }
 
+/** @internal */
+export const literalPathSymbol = Symbol("http literal path");
+
 /**
  * Fluent HTTP client with pluggable transport, schema validation and hook support.
  */
@@ -512,6 +515,17 @@ export class HTTP {
   route(...segments: (string | number | boolean)[]) {
     return this.derive(({ builder }) => {
       builder.route(...segments);
+    });
+  }
+
+  /** @internal Derives a client with a literal path. */
+  [literalPathSymbol](path: string, options: { readonly replaceRoute?: boolean } = {}) {
+    return this.derive(({ builder }) => {
+      const request = builder.request;
+      if (options.replaceRoute) request.route = [];
+      else if (request.literalPathStart !== undefined) request.route = request.route.slice(0, request.literalPathStart);
+      request.literalPathStart = request.route.length;
+      request.route.push(...path.replace(/^\//, "").split("/"));
     });
   }
 

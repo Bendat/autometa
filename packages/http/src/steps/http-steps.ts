@@ -14,7 +14,7 @@ import {
   type StepPack,
 } from "@autometa/suite-tree";
 import { getStepContext, type InternalStepContext } from "@autometa/suite-tree/internal";
-import { HTTP } from "../http";
+import { HTTP, literalPathSymbol } from "../http";
 import type { HTTPResponse } from "../http-response";
 import type { HTTPMethod } from "../types";
 import type { ClientNeed, EmptyRecord } from "./define-http-steps";
@@ -99,13 +99,15 @@ type TechnicalStateHandles = {
 export interface TechnicalHttpStepsPack<
   N extends string = string,
   W = { readonly http: HTTP },
+  Client extends string = "http",
+  Space extends "app" | "top" | undefined = undefined,
 > extends StepPack<N, W, EmptyParamMap, TechnicalStateHandles> {
-  with<K extends string = "http", Sp extends "app" | "top" | undefined = undefined>(
+  with<K extends string = Client, Sp extends "app" | "top" | undefined = Space>(
     options: Omit<HttpStepsOptions, "http" | "space"> & {
       readonly http?: K;
       readonly space?: Sp;
     }
-  ): TechnicalHttpStepsPack<string, ClientNeed<K, Sp>>;
+  ): TechnicalHttpStepsPack<string, ClientNeed<K, Sp>, K, Sp>;
 }
 
 function emptyDraft(baseUrl?: string): RequestDraft {
@@ -184,7 +186,7 @@ function stringifyScalar(value: unknown): string {
 
 function splitUrlAndQuery(resolvedTarget: string): {
   readonly baseUrlOverride?: string;
-  readonly segments: readonly string[];
+  readonly path: string;
   readonly routeTemplate: string;
   readonly inlineQuery: Readonly<Record<string, string | readonly string[]>>;
 } {
@@ -205,10 +207,9 @@ function splitUrlAndQuery(resolvedTarget: string): {
   if (/^https?:\/\//i.test(resolvedTarget)) {
     const parsed = new URL(resolvedTarget);
     appendQuery(parsed.searchParams);
-    const segments = parsed.pathname.split("/").filter((seg) => seg.length > 0);
     return {
       baseUrlOverride: parsed.origin,
-      segments,
+      path: parsed.pathname,
       routeTemplate: parsed.pathname || "/",
       inlineQuery,
     };
@@ -220,9 +221,8 @@ function splitUrlAndQuery(resolvedTarget: string): {
     appendQuery(new URLSearchParams(resolvedTarget.slice(queryIdx + 1)));
   }
   const normalizedPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
-  const segments = normalizedPath.split("/").filter((seg) => seg.length > 0);
   return {
-    segments,
+    path: normalizedPath,
     routeTemplate: normalizedPath || "/",
     inlineQuery,
   };
@@ -231,11 +231,11 @@ function splitUrlAndQuery(resolvedTarget: string): {
 function buildTechnicalHttpStepsPack<
   N extends string = "http-steps",
   W = { readonly http: HTTP },
->(options: HttpStepsOptions = {}, nameOverride?: N): TechnicalHttpStepsPack<N, W> {
+>(options: HttpStepsOptions = {}, nameOverride?: N, implicitPhrase?: string): TechnicalHttpStepsPack<N, W> {
   const packName = (nameOverride ?? options.name ?? (options.http ? `http-steps:${options.http}` : "http-steps")) as N;
   const clientName = options.http ?? "http";
   const clientSpace = options.space;
-  const responsePhrase = options.responsePhrase ?? (options.http ? `${options.http} response` : "the response");
+  const responsePhrase = options.responsePhrase ?? implicitPhrase ?? (options.http ? `${options.http} response` : "the response");
 
   const stateDecl = {
     draft: slot<RequestDraft>(),
@@ -406,7 +406,7 @@ function buildTechnicalHttpStepsPack<
         } catch (error) {
           throw httpStepsError(
             "AM4505",
-            `'${stepLabel}': could not read request body file "${toPosixPath(resolvedPath)}": ${error instanceof Error ? error.message : String(error)}`,
+            `'${stepLabel}': could not read request body file "${toPosixPath(resolvedPath)}": ${toPosixPath(error instanceof Error ? error.message : String(error))}`,
             { cause: error }
           );
         }
@@ -449,7 +449,7 @@ function buildTechnicalHttpStepsPack<
               `'${stepLabel}': request target resolved to "${String(resolvedRouteRaw)}".`
             );
           }
-          const { baseUrlOverride, segments, routeTemplate, inlineQuery } = splitUrlAndQuery(resolvedRouteRaw.trim());
+          const { baseUrlOverride, path, routeTemplate, inlineQuery } = splitUrlAndQuery(resolvedRouteRaw.trim());
 
           const candidates = await discoverCandidateClients(world, stepCtx, {
             explicitClient: { name: clientName, ...(clientSpace ? { space: clientSpace } : {}) },
@@ -460,9 +460,7 @@ function buildTechnicalHttpStepsPack<
           if (effectiveBaseUrl !== undefined) {
             derived = derived.with({ baseUrl: effectiveBaseUrl });
           }
-          if (segments.length > 0) {
-            derived = derived.route(...segments);
-          }
+          derived = derived[literalPathSymbol](path, { replaceRoute: baseUrlOverride !== undefined });
           derived = derived.template(routeTemplate);
 
           if (Object.keys(draft.headers).length > 0) {
@@ -667,6 +665,9 @@ function buildTechnicalHttpStepsPack<
               ? `http-steps:${nextOptions.http}`
               : `${packName}:custom`,
       };
+      if (options.responsePhrase === undefined && nextOptions.responsePhrase === undefined && !nextOptions.http) {
+        return buildTechnicalHttpStepsPack(merged, undefined, `${merged.name} response`);
+      }
       return buildTechnicalHttpStepsPack(merged);
     },
   };
