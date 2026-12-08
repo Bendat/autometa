@@ -14,7 +14,7 @@ import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 import { envOf, redact, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
-import { ScopeStore, fixtureSurface, prepare, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
+import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import {
   getRegistry,
@@ -526,6 +526,22 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
         chain,
         featureChain: host.featureChain,
         raw,
+        assertionMode: soft ? ("soft" as const) : ("hard" as const),
+        fail(message: string): void {
+          fail(message);
+        },
+        async resolveFixture(name: string, space?: "top" | "app"): Promise<unknown> {
+          const record =
+            space === "top"
+              ? view.top.get(name)
+              : space === "app"
+                ? view.app.get(name)
+                : (view.top.get(name) ?? view.app.get(name));
+          if (record === undefined) {
+            return undefined;
+          }
+          return await resolveFixture(context, record, reader);
+        },
         docStringInfo: () => runtime.getDocstringInfo(),
         readResponseByPhrase(phrase: string) {
           const allNodes = searchChains();

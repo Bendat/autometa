@@ -715,4 +715,46 @@ describe("world.ensure with @autometa/assertions is.* and STEP_CONTEXT", () => {
       doc: { content: '{"ok":true}', mediaType: "json" },
     });
   });
+
+  it("exposes assertionMode, fail(), and lazy-safe resolveFixture() on STEP_CONTEXT", async () => {
+    let unrelatedBuilt = false;
+    const hardRoot = defineSuite({
+      fixtures({ fixture }) {
+        return {
+          asyncVal: fixture(async () => {
+            await Promise.resolve();
+            return "async-ok";
+          }),
+          unrelated: fixture(() => {
+            unrelatedBuilt = true;
+            return "unused";
+          }),
+        };
+      },
+    });
+    hardRoot.Then("hard check and resolve", async (world: Record<symbol, any>) => {
+      const ctx = world[Symbol.for("@autometa/suite-tree/step-context")];
+      expect(ctx.assertionMode).toBe("hard");
+      const val = await ctx.resolveFixture("asyncVal", "app");
+      expect(val).toBe("async-ok");
+      expect(await ctx.resolveFixture("doesNotExist")).toBeUndefined();
+      ctx.fail("hard boom");
+    });
+    const hardErr = await failure(() => build(hardRoot).steps[0]?.handler({}));
+    expect(hardErr.message).toBe("hard boom");
+    expect(unrelatedBuilt).toBe(false);
+
+    resetRegistry();
+    const softRoot = defineSuite({ assertions: { mode: "soft" } });
+    softRoot.Then("soft failures collect", (world: Record<symbol, any>) => {
+      const ctx = world[Symbol.for("@autometa/suite-tree/step-context")];
+      expect(ctx.assertionMode).toBe("soft");
+      ctx.fail("first soft problem");
+      ctx.fail("second soft problem");
+    });
+    const softErr = await failure(() => build(softRoot).steps[0]?.handler({}));
+    expect(softErr.message).toContain("2 assertions failed");
+    expect(softErr.message).toContain("first soft problem");
+    expect(softErr.message).toContain("second soft problem");
+  });
 });
