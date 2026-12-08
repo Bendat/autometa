@@ -51,7 +51,7 @@ defineConfig({
 In v1 the config is a file the CLI and each runner find by themselves (it is no longer a Jest setup file). It exports its definition, and lists the files that make the tree: the root, the `node.ts` of each group and module, and the step files.
 
 ```ts title="v1: autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {

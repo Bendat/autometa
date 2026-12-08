@@ -92,7 +92,7 @@ export const { Then } = checkout;
 The config lists every node and step file, and says where each group's folder is. [From scratch](from-scratch) shows each part of this file:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {

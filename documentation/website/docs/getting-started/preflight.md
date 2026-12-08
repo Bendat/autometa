@@ -23,7 +23,7 @@ The examples below are four small projects, each written as a suite tree with it
 ## A step with no definition
 
 ```ts title="orders/autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -114,7 +114,7 @@ Ambiguous steps (1)
 A step file that throws when it is imported has no steps to read. The preflight reports it, with the file and the lines of your own code in the stack, and stops before anything starts.
 
 ```ts title="ledger/autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -170,7 +170,7 @@ The same file is also reported for reading `LEDGER_URL` while it loads, as a war
 Importing a step file is meant to register steps and nothing else. Autometa imports every step file to learn which steps exist: before any service is up, and in an editor on every save. A file that opens a connection at the top level would connect each time. The preflight stops these calls from reaching anything and reports them.
 
 ```ts title="payments/autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -261,7 +261,7 @@ export default defineConfig({
 ```
 
 ```ts title="inventory/autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },

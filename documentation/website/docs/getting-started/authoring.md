@@ -175,7 +175,7 @@ Scenario: Declined card shows an error
 
 ```ts
 // autometa.config.ts
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {

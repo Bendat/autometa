@@ -153,7 +153,7 @@ Given("the api group serves a {drink}", (name: string, { ensure, is }) => {
 The tree and the config agree on the nodes. The config lists the files to import and where each group's folder is:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
