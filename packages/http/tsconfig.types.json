@@ -25,6 +25,7 @@
     "dist",
     "**/*.spec.ts",
     "**/*.test.ts",
+    "**/*.test-d.ts",
     ".reference"
   ],
   "references": [

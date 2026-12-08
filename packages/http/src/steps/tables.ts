@@ -1,0 +1,256 @@
+import { didYouMean, httpStepsError } from "./errors";
+import { getPathValue, resolveFieldPath, setPathValue } from "./fields";
+
+export interface TableConfig {
+  readonly fills?: string;
+  readonly shape?: "keyValue" | "rows";
+  readonly types?: Readonly<Record<string, string>>;
+}
+
+export interface NodeParameterTypeLike {
+  readonly name: string;
+  readonly regexp: readonly RegExp[];
+  readonly transformer: (...groups: string[]) => unknown;
+}
+
+export interface ParseTableContext {
+  readonly stepLabel: string;
+  readonly location?: string;
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly config?: TableConfig;
+  readonly parameterTypes?: readonly NodeParameterTypeLike[];
+}
+
+export function extractRawTable(table: unknown): readonly (readonly string[])[] | undefined {
+  if (table === undefined || table === null) {
+    return undefined;
+  }
+  if (Array.isArray(table)) {
+    return table as readonly (readonly string[])[];
+  }
+  if (typeof table === "object" && "raw" in table && typeof (table as { raw?: unknown }).raw === "function") {
+    return (table as { raw(): readonly (readonly string[])[] }).raw();
+  }
+  if (typeof table === "object" && "rows" in table && Array.isArray((table as { rows?: unknown }).rows)) {
+    return (table as { rows: readonly (readonly string[])[] }).rows;
+  }
+  return undefined;
+}
+
+const INT_REGEX = /^[+-]?\d+$/;
+const FLOAT_REGEX = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function convertCell(
+  cell: string,
+  typeName: string | undefined,
+  columnLabel: string,
+  ctx: ParseTableContext
+): unknown {
+  if (typeName === undefined || typeName === "string") {
+    return cell;
+  }
+  const locOpt = ctx.location ? { location: ctx.location } : undefined;
+  const trimmed = cell.trim();
+
+  if (typeName === "int") {
+    if (!INT_REGEX.test(trimmed)) {
+      throw httpStepsError(
+        "AM4505",
+        `'${ctx.stepLabel}': column "${columnLabel}" expects int, got ${JSON.stringify(cell)}.`,
+        locOpt
+      );
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isSafeInteger(parsed)) {
+      throw httpStepsError(
+        "AM4505",
+        `'${ctx.stepLabel}': column "${columnLabel}" expects safe int, got ${JSON.stringify(cell)}.`,
+        locOpt
+      );
+    }
+    return parsed;
+  }
+
+  if (typeName === "float" || typeName === "number") {
+    if (!FLOAT_REGEX.test(trimmed)) {
+      throw httpStepsError(
+        "AM4505",
+        `'${ctx.stepLabel}': column "${columnLabel}" expects ${typeName}, got ${JSON.stringify(cell)}.`,
+        locOpt
+      );
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      throw httpStepsError(
+        "AM4505",
+        `'${ctx.stepLabel}': column "${columnLabel}" expects finite ${typeName}, got ${JSON.stringify(cell)}.`,
+        locOpt
+      );
+    }
+    return parsed;
+  }
+
+  if (typeName === "boolean") {
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+    throw httpStepsError(
+      "AM4505",
+      `'${ctx.stepLabel}': column "${columnLabel}" expects boolean ("true" or "false"), got ${JSON.stringify(cell)}.`,
+      locOpt
+    );
+  }
+
+  if (typeName === "json") {
+    try {
+      return JSON.parse(trimmed);
+    } catch (error) {
+      throw httpStepsError(
+        "AM4505",
+        `'${ctx.stepLabel}': column "${columnLabel}" expects valid JSON, got ${JSON.stringify(cell)}: ${error instanceof Error ? error.message : String(error)}`,
+        { ...locOpt, cause: error }
+      );
+    }
+  }
+
+  const param = ctx.parameterTypes?.find((entry) => entry.name === typeName);
+  if (param) {
+    for (const pattern of param.regexp) {
+      const anchored = new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace(/[gy]/g, ""));
+      const match = anchored.exec(cell);
+      if (match) {
+        try {
+          const groups = match.slice(1);
+          return param.transformer(...(groups.length > 0 ? groups : [cell]));
+        } catch (error) {
+          throw httpStepsError(
+            "AM4505",
+            `'${ctx.stepLabel}': column "${columnLabel}" converter {${typeName}} failed on ${JSON.stringify(cell)}: ${error instanceof Error ? error.message : String(error)}`,
+            { ...locOpt, cause: error }
+          );
+        }
+      }
+    }
+    throw httpStepsError(
+      "AM4505",
+      `'${ctx.stepLabel}': column "${columnLabel}" expects {${typeName}}, got ${JSON.stringify(cell)}.`,
+      locOpt
+    );
+  }
+
+  const knownTypes = ["string", "int", "float", "number", "boolean", "json", ...(ctx.parameterTypes?.map((p) => p.name) ?? [])];
+  throw httpStepsError(
+    "AM4505",
+    `'${ctx.stepLabel}': unknown table column type "${typeName}" for "${columnLabel}".${didYouMean(typeName, knownTypes)}`,
+    locOpt
+  );
+}
+
+function lookupColumnType(
+  rawKey: string,
+  resolvedPath: string,
+  types?: Readonly<Record<string, string>>
+): string | undefined {
+  if (!types) return undefined;
+  if (Object.prototype.hasOwnProperty.call(types, rawKey)) return types[rawKey];
+  if (Object.prototype.hasOwnProperty.call(types, resolvedPath)) return types[resolvedPath];
+  const lower = rawKey.trim().toLowerCase();
+  for (const [k, v] of Object.entries(types)) {
+    if (k.trim().toLowerCase() === lower) return v;
+  }
+  return undefined;
+}
+
+export function parseStepTable(rawTable: readonly (readonly string[])[], ctx: ParseTableContext): unknown {
+  if (rawTable.length === 0) {
+    return ctx.config?.shape === "rows" ? [] : {};
+  }
+  const width = rawTable[0]?.length ?? 0;
+  const shape = ctx.config?.shape ?? (width === 2 ? "keyValue" : "rows");
+
+  if (shape === "keyValue") {
+    let acc: unknown = {};
+    for (const row of rawTable) {
+      if (row.length < 2) {
+        throw httpStepsError(
+          "AM4505",
+          `'${ctx.stepLabel}': key/value data table rows must have 2 cells (got ${row.length}).`,
+          ctx.location ? { location: ctx.location } : undefined
+        );
+      }
+      const rawKey = row[0] ?? "";
+      const rawVal = row[1] ?? "";
+      const path = resolveFieldPath(rawKey, ctx.fields);
+      const typeName = lookupColumnType(rawKey, path, ctx.config?.types);
+      const converted = convertCell(rawVal, typeName, rawKey, ctx);
+      acc = setPathValue(acc, path, converted);
+    }
+    return acc;
+  }
+
+  const headers = rawTable[0] ?? [];
+  const rows: unknown[] = [];
+  for (let rowIndex = 1; rowIndex < rawTable.length; rowIndex++) {
+    const row = rawTable[rowIndex] ?? [];
+    let item: unknown = {};
+    for (let col = 0; col < headers.length; col++) {
+      const rawHeader = headers[col] ?? "";
+      const path = resolveFieldPath(rawHeader, ctx.fields);
+      const typeName = lookupColumnType(rawHeader, path, ctx.config?.types);
+      const converted = convertCell(row[col] ?? "", typeName, rawHeader, ctx);
+      item = setPathValue(item, path, converted);
+    }
+    rows.push(item);
+  }
+  return rows;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function deepMergeObjects(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const existing = out[key];
+    if (isPlainRecord(existing) && isPlainRecord(value)) {
+      out[key] = deepMergeObjects(existing, value);
+    } else if (Array.isArray(existing) && Array.isArray(value)) {
+      const merged = [...existing];
+      for (let i = 0; i < value.length; i++) {
+        const patchEl = value[i];
+        const baseEl = merged[i];
+        if (isPlainRecord(baseEl) && isPlainRecord(patchEl)) {
+          merged[i] = deepMergeObjects(baseEl, patchEl);
+        } else if (patchEl !== undefined) {
+          merged[i] = patchEl;
+        }
+      }
+      out[key] = merged;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+export function applyTableToBody(body: unknown, parsedTable: unknown, fills?: string): unknown {
+  if (fills !== undefined && fills.trim() !== "") {
+    const current = getPathValue(body, fills).value;
+    const mergedTarget =
+      isPlainRecord(current) && isPlainRecord(parsedTable)
+        ? deepMergeObjects(current, parsedTable)
+        : parsedTable;
+    return setPathValue(body ?? {}, fills, mergedTarget);
+  }
+  if (body === undefined) {
+    return parsedTable;
+  }
+  if (isPlainRecord(body) && isPlainRecord(parsedTable)) {
+    return deepMergeObjects(body, parsedTable);
+  }
+  return parsedTable;
+}

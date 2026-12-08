@@ -1,0 +1,114 @@
+import { ensure } from "@autometa/assertions";
+import { describe, expect, it } from "vitest";
+import { compileExpectedTemplate, parseMarker, validateStaticMarkers } from "../markers";
+import type { TemplateRuntimeContext } from "../templates";
+
+const emptyTemplateCtx: TemplateRuntimeContext = {
+  args: { literalHash: "#notAMarker", prefix: "ord" },
+  hasTable: true,
+  table: { id: "#uuid", kind: "order" },
+  hasDocString: false,
+  env: {},
+  stepLabel: "check payload",
+  getResponse: () => undefined,
+};
+
+describe("steps Karate fuzzy markers", () => {
+  it("translates built-in markers and format matchers accurately", () => {
+    const expected = compileExpectedTemplate(
+      {
+        id: "#uuid",
+        email: "#email",
+        link: "#url",
+        meta: "#json",
+        name: "#string",
+        count: "#number",
+        ok: "#boolean",
+        tags: "#[] #string",
+        pair: "#[2] #number",
+        obj: "#object",
+        arr: "#array",
+        nullableStr: "##string",
+        anythingNonNull: "#notnull",
+        explicitNull: "#null",
+        ignoredField: "#ignore",
+        presentNull: "#present",
+        absentField: "#notpresent",
+        code: "#regex ^ord_\\d+$",
+        escaped: "\\#hashtag",
+        embeddedArg: "#(prefix)-42",
+        literalFromArg: "#(literalHash)",
+      },
+      "matches",
+      emptyTemplateCtx,
+      { stepLabel: "check payload" }
+    );
+
+    ensure({
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      email: "barista@example.test",
+      link: "https://example.test/orders/1",
+      meta: '{"a":1}',
+      name: "Latte",
+      count: 2,
+      ok: true,
+      tags: ["hot", "oat"],
+      pair: [1, 2],
+      obj: { nested: 1 },
+      arr: [],
+      nullableStr: null,
+      anythingNonNull: 0,
+      explicitNull: null,
+      presentNull: null,
+      code: "ord_12",
+      escaped: "#hashtag",
+      embeddedArg: "ord-42",
+      literalFromArg: "#notAMarker",
+    }).toEqual(expected);
+  });
+
+  it("ensures #object rejects null and arrays, and contains handles empty arrays properly", () => {
+    const objMarker = parseMarker("#object", { stepLabel: "check" }) as { asymmetricMatch(v: unknown): boolean };
+    expect(objMarker.asymmetricMatch({})).toBe(true);
+    expect(objMarker.asymmetricMatch(null)).toBe(false);
+    expect(objMarker.asymmetricMatch([])).toBe(false);
+    expect(objMarker.asymmetricMatch("str")).toBe(false);
+
+    const containsEmpty = compileExpectedTemplate({ items: [] }, "contains", emptyTemplateCtx, { stepLabel: "check" });
+    ensure({ items: [1, 2], extra: true }).toEqual(containsEmpty);
+    expect(() => ensure({ items: "not-an-array", extra: true }).toEqual(containsEmpty)).toThrow();
+  });
+
+  it("compiles #(table) markers recursively under contains and matches custom node matchers", () => {
+    const compiled = compileExpectedTemplate("#(table)", "contains", emptyTemplateCtx, { stepLabel: "check" });
+    ensure({ id: "550e8400-e29b-41d4-a716-446655440000", kind: "order", extra: "kept" }).toEqual(compiled);
+
+    const staticCheck = validateStaticMarkers({ drink: "#toBeOnTheMenu" }, { stepLabel: "check" });
+    expect(staticCheck.customMatchers).toEqual(["toBeOnTheMenu"]);
+
+    const customExpected = compileExpectedTemplate(
+      { drink: "#toBeOnTheMenu" },
+      "matches",
+      emptyTemplateCtx,
+      {
+        stepLabel: "check",
+        nodeMatchers: {
+          toBeOnTheMenu: { check: (actual: unknown) => ({ pass: actual === "latte" }) },
+        },
+      }
+    );
+    ensure({ drink: "latte" }).toEqual(customExpected);
+    expect(() => ensure({ drink: "tea" }).toEqual(customExpected)).toThrow();
+  });
+
+  it("rejects #? predicates and unknown markers with AM4504", () => {
+    expect(() => validateStaticMarkers({ price: "#? _ > 0" }, { stepLabel: "check" })).toThrowError(/AM4504.*defineMatcher/);
+    expect(() =>
+      parseMarker("#uid", { stepLabel: "check", nodeMatchers: {} })
+    ).toThrowError(/AM4504.*Did you mean "#uuid"/);
+    expect(() => parseMarker("#regex [unclosed", { stepLabel: "check" })).toThrowError(/AM4504/);
+    expect(() =>
+      validateStaticMarkers({ item: "#schema Order" }, { stepLabel: "check", schemas: {} })
+    ).toThrowError(/AM4504/);
+  });
+});

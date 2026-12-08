@@ -164,6 +164,14 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
   }
 
   /**
+   * Records the route path template (for example `/orders/{id}`) for the exchange ledger.
+   */
+  template(pathTemplate: string) {
+    this.requestInstance.template = pathTemplate;
+    return this;
+  }
+
+  /**
    * Adds or removes a query parameter value.
    */
   param(name: string, value: ParamValue) {

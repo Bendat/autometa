@@ -1,0 +1,1285 @@
+import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import { redact } from "@autometa/env";
+import { defineStepPack, readPack, response, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepPack, type StepWorld } from "@autometa/suite-tree";
+import { HTTP } from "../http";
+import type { HTTPResponse } from "../http-response";
+import { runSchemaParser } from "../schema.map";
+import type { HttpSpec } from "../spec";
+import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
+import { didYouMean, httpStepsError } from "./errors";
+import { getExchange, recordExchange } from "./exchange-store";
+import { captureMappingCallSite, formatMappedCheckFailure } from "./format-failure";
+import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
+import {
+  defaultSucceedsFromOperation,
+  discoverCandidateClients,
+  extractRouteVars,
+  parseRequestTarget,
+  resolveOperationRoute,
+  substituteRouteVars,
+  validateStaticOperation,
+  type StepContextLike,
+} from "./routing";
+import {
+  describeStatus,
+  formatStatus,
+  matchesStatus,
+  parseStatusInput,
+  type ParsedStatus,
+  type StatusClass,
+  type StatusInput,
+} from "./status";
+import {
+  applyTableToBody,
+  extractRawTable,
+  parseStepTable,
+  type TableConfig,
+} from "./tables";
+import {
+  referencesTablePlaceholder,
+  resolveTemplate,
+  validateTemplatePlaceholders,
+  type StoredResponseRef,
+  type TemplateRuntimeContext,
+} from "./templates";
+
+const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
+const PACK_ON_ATTACH = Symbol.for("@autometa/suite-tree/pack-on-attach");
+const WRAPS_SYMBOL = Symbol.for("@autometa/suite-tree/wraps");
+const STEP_CONTEXT_SYMBOL = Symbol.for("@autometa/suite-tree/step-context");
+
+class MappedCheckError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AssertionError";
+  }
+}
+
+interface PackAttachContext {
+  readonly node: string;
+  readonly envKeys: readonly string[];
+  readonly matchers: readonly string[];
+}
+
+export type EmptyRecord = Record<never, never>;
+
+export type ResponseMap = Record<string, string>;
+
+export type OperationIdOf<S extends HttpSpec> =
+  S["operations"] extends readonly { readonly id: infer Id extends string }[]
+    ? string extends Id
+      ? string
+      : Id
+    : string;
+
+export type OperationIdsFromConfig<SpecSingle, SpecList> =
+  SpecSingle extends HttpSpec
+    ? OperationIdOf<SpecSingle>
+    : SpecList extends readonly (infer Item extends HttpSpec)[]
+      ? OperationIdOf<Item>
+      : string;
+
+export type RequestTarget = `${HTTPMethod} /${string}` | (string & EmptyRecord);
+
+export interface EscapeWorldContext<W = Record<string, unknown>> {
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly table: unknown;
+  readonly rawTable: readonly (readonly string[])[] | undefined;
+  readonly docString: unknown;
+  readonly app: W extends { readonly app: infer App } ? App : Record<string, unknown>;
+  readonly env: W extends { readonly env: infer Env } ? Env : Record<string, unknown>;
+  readonly http: W extends { readonly http: infer H } ? H : HTTP;
+  readonly ensure: W extends { readonly ensure: infer E } ? E : typeof ensure;
+  readonly is: W extends { readonly is: infer I } ? I : Record<string, (...args: unknown[]) => unknown>;
+  readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
+}
+
+export type ActionKeyword = "Given" | "When" | readonly ("Given" | "When")[];
+
+export interface ActionDef<
+  RKeys extends string = string,
+  W = Record<string, unknown>,
+  OpId extends string = string,
+> {
+  readonly args?: readonly string[];
+  readonly keyword?: ActionKeyword;
+  readonly request?: RequestTarget;
+  readonly operation?: OpId | (string & EmptyRecord);
+  readonly call?: (ctx: EscapeWorldContext<W>) => HTTPResponse<unknown> | Promise<HTTPResponse<unknown>>;
+  readonly path?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  readonly query?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  readonly headers?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  readonly withoutHeaders?: readonly string[];
+  readonly body?: unknown | ((ctx: EscapeWorldContext<W>) => unknown);
+  readonly table?: TableConfig;
+  readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
+  readonly succeeds?: StatusInput;
+  readonly fails?: StatusInput;
+  readonly storeAs: RKeys;
+}
+
+export interface CheckDef<RKeys extends string = string, W = Record<string, unknown>> {
+  readonly args?: readonly string[];
+  readonly response: RKeys;
+  readonly status?: StatusInput;
+  readonly matches?: unknown;
+  readonly contains?: unknown;
+  readonly header?: Readonly<Record<string, unknown>>;
+  readonly table?: TableConfig;
+  readonly check?: (response: HTTPResponse<unknown>, ctx: EscapeWorldContext<W>) => unknown;
+}
+
+export type UnionToIntersection<U> =
+  (U extends unknown ? (k: U) => void : never) extends (k: infer I) => void ? I : never;
+
+export type ClientNeed<K extends string, Space extends "app" | "top" | undefined = undefined> =
+  Space extends "top"
+    ? { readonly [P in K]: HTTP }
+    : Space extends "app"
+      ? { readonly app: { readonly [P in K]: HTTP } }
+      : K extends "http"
+        ? { readonly http: HTTP }
+        : { readonly app: { readonly [P in K]: HTTP } };
+
+export type ClientsNeed<C extends readonly string[]> =
+  C["length"] extends 0
+    ? EmptyRecord
+    : UnionToIntersection<{ [I in keyof C]: C[I] extends string ? ClientNeed<C[I]> : never }[number]>;
+
+export type ResponseStateHandles<R extends ResponseMap> = {
+  readonly [K in keyof R]: StateHandle<HTTPResponse<unknown>>;
+};
+
+export interface HttpStepsWithOptions<K extends string = string, C extends readonly string[] = readonly string[]> {
+  readonly http?: K;
+  readonly space?: "app" | "top";
+  readonly clients?: C;
+  readonly specs?: readonly HttpSpec[];
+  readonly name?: string;
+}
+
+export interface HttpStepsPack<
+  N extends string = string,
+  W = unknown,
+  PM = unknown,
+  R extends ResponseMap = ResponseMap,
+> extends StepPack<N, W, PM, ResponseStateHandles<R>> {
+  with<K extends string, Sp extends "app" | "top" | undefined = undefined>(options: {
+    readonly http: K;
+    readonly space?: Sp;
+    readonly name?: string;
+  }): HttpStepsPack<string, ClientNeed<K, Sp>, PM, R>;
+  with<ClientKey extends string>(options: {
+    readonly clients: readonly ClientKey[];
+    readonly specs?: readonly HttpSpec[];
+    readonly name?: string;
+  }): HttpStepsPack<string, ClientsNeed<readonly ClientKey[]>, PM, R>;
+}
+
+export interface DefineHttpStepsConfig<
+  R extends ResponseMap,
+  W = Record<string, unknown>,
+  PT extends readonly ParameterType[] = readonly [],
+  Sp extends HttpSpec | undefined = undefined,
+  Sps extends readonly HttpSpec[] | undefined = undefined,
+  C extends readonly string[] | undefined = undefined,
+> {
+  readonly responses: R;
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly schemas?: Readonly<Record<string, StandardSchemaLike>>;
+  readonly spec?: Sp;
+  readonly specs?: Sps;
+  readonly clients?: C;
+  readonly parameterTypes?: PT;
+  readonly actions?: Readonly<Record<string, ActionDef<keyof R & string, W, OperationIdsFromConfig<Sp, Sps>>>>;
+  readonly checks?: Readonly<Record<string, CheckDef<keyof R & string, W>>>;
+}
+
+export type UnanchoredParamMap<PT extends readonly ParameterType[] | undefined> =
+  Requires["parameterTypes"] extends infer _Ignore
+    ? PT extends readonly ParameterType[]
+      ? ParamMap<{
+          readonly env: EmptyRecord;
+          readonly state: EmptyRecord;
+          readonly app: EmptyRecord;
+          readonly top: EmptyRecord;
+          readonly params: { [E in PT[number] as E["name"]]: E extends { readonly "~out": infer O } ? O : unknown };
+          readonly tables: EmptyRecord;
+          readonly docs: EmptyRecord;
+          readonly matchers: EmptyRecord;
+          readonly facets: EmptyRecord;
+          readonly own: never;
+        }>
+      : ParamMap<{
+          readonly env: EmptyRecord;
+          readonly state: EmptyRecord;
+          readonly app: EmptyRecord;
+          readonly top: EmptyRecord;
+          readonly params: EmptyRecord;
+          readonly tables: EmptyRecord;
+          readonly docs: EmptyRecord;
+          readonly matchers: EmptyRecord;
+          readonly facets: EmptyRecord;
+          readonly own: never;
+        }>
+    : never;
+
+export type UnanchoredWorldNeed<
+  C extends readonly string[] | undefined,
+  Sp extends HttpSpec | undefined,
+  Sps extends readonly HttpSpec[] | undefined,
+> = [C] extends [undefined]
+  ? [Sp] extends [undefined]
+    ? [Sps] extends [undefined]
+      ? { readonly http: HTTP }
+      : EmptyRecord
+    : EmptyRecord
+  : ClientsNeed<Exclude<C, undefined>>;
+
+interface InternalAttachSpec {
+  readonly envKeys: readonly string[];
+  readonly customMatchers: readonly string[];
+  readonly actionsByExpr: ReadonlyMap<string, { readonly callSite: string }>;
+  readonly checksByExpr: ReadonlyMap<string, { readonly callSite: string }>;
+}
+
+function inferExpressionParamNames(expression: string): string[] {
+  const names: string[] = [];
+  for (let i = 0; i < expression.length; i++) {
+    const ch = expression[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "{") {
+      const end = expression.indexOf("}", i + 1);
+      if (end !== -1) {
+        names.push(expression.slice(i + 1, end).trim());
+        i = end;
+      }
+    }
+  }
+  return names;
+}
+
+function resolveArgNames(expression: string, explicitArgs?: readonly string[]): string[] {
+  const exprParams = inferExpressionParamNames(expression);
+  if (explicitArgs !== undefined) {
+    return [...explicitArgs];
+  }
+  return exprParams.map((param, idx) => (param === "" ? `arg${idx}` : param));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function compileActionSchemas(
+  returns: Readonly<Partial<Record<number | StatusClass, SchemaParser>>> | undefined,
+  stepLabel: string,
+  location?: string
+): ReadonlyArray<{ readonly kind: "exact"; readonly code: number; readonly parser: SchemaParser } | { readonly kind: "range"; readonly from: number; readonly to: number; readonly parser: SchemaParser }> {
+  if (!returns) {
+    return [];
+  }
+  const compiled: ({ readonly kind: "exact"; readonly code: number; readonly parser: SchemaParser } | { readonly kind: "range"; readonly from: number; readonly to: number; readonly parser: SchemaParser })[] = [];
+  const locOpt = location ? { location } : undefined;
+  for (const [rawKey, parser] of Object.entries(returns)) {
+    if (parser === undefined) continue;
+    const classMatch = /^([1-5])xx$/i.exec(rawKey.trim());
+    if (classMatch) {
+      const prefix = Number(classMatch[1]);
+      const from = prefix * 100;
+      const to = from + 99;
+      // D-29 item 2: status-class schemas (such as '4xx' / '5xx') skip validation when the response body is empty.
+      const emptySafeParser: SchemaParser = (data: unknown) => {
+        if (data === undefined || data === null || data === "") {
+          return data;
+        }
+        return runSchemaParser(parser, data, `status ${prefix}xx`);
+      };
+      compiled.push({ kind: "range", from, to, parser: emptySafeParser });
+      continue;
+    }
+    if (/^\d{3}$/.test(rawKey.trim())) {
+      const code = Number.parseInt(rawKey.trim(), 10);
+      if (code >= 100 && code <= 599) {
+        compiled.push({ kind: "exact", code, parser });
+        continue;
+      }
+    }
+    throw httpStepsError(
+      "AM4506",
+      `'${stepLabel}': invalid returns status key "${rawKey}". Expected a 3-digit status code (201) or status class ("4xx").`,
+      locOpt
+    );
+  }
+  return compiled;
+}
+
+function parseDocStringPayload(
+  info: { readonly content: string; readonly mediaType?: string } | undefined,
+  stepLabel: string,
+  location?: string
+): unknown {
+  if (info === undefined) {
+    return undefined;
+  }
+  const mediaType = info.mediaType?.trim().toLowerCase();
+  if (mediaType === "json" || mediaType === "application/json" || mediaType?.endsWith("+json")) {
+    try {
+      return JSON.parse(info.content);
+    } catch (error) {
+      throw httpStepsError(
+        "AM4505",
+        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
+        location ? { location, cause: error } : { cause: error }
+      );
+    }
+  }
+  return info.content;
+}
+
+function buildEscapeContext(
+  world: Record<string, unknown>,
+  extras: {
+    readonly args: Readonly<Record<string, unknown>>;
+    readonly table: unknown;
+    readonly rawTable: readonly (readonly string[])[] | undefined;
+    readonly docString: unknown;
+    readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
+  }
+): EscapeWorldContext {
+  const ctx = Object.create(world) as Record<string, unknown>;
+  Object.defineProperties(ctx, {
+    args: { value: Object.freeze({ ...extras.args }), enumerable: true },
+    table: { value: extras.table, enumerable: true },
+    rawTable: { value: extras.rawTable, enumerable: true },
+    docString: { value: extras.docString, enumerable: true },
+    responses: { value: extras.responses, enumerable: true },
+  });
+  return ctx as unknown as EscapeWorldContext;
+}
+
+function formatEnsureFailureDetail(error: unknown): string {
+  if (error instanceof Error) {
+    return redact(error.message);
+  }
+  return redact(String(error));
+}
+
+function collectWrappingFns(candidates: readonly unknown[]): ((...args: never[]) => unknown)[] {
+  return candidates.filter((entry): entry is (...args: never[]) => unknown => typeof entry === "function");
+}
+
+type AnyHttpStepsConfig = DefineHttpStepsConfig<
+  ResponseMap,
+  Record<string, unknown>,
+  readonly ParameterType[],
+  HttpSpec | undefined,
+  readonly HttpSpec[] | undefined,
+  readonly string[] | undefined
+>;
+
+type AnyHttpStepsPack = HttpStepsPack<string, unknown, unknown, ResponseMap>;
+
+function buildHttpStepsPack(
+  anchorNode: AnyNode | undefined,
+  name: string,
+  config: AnyHttpStepsConfig,
+  callSite: string | undefined,
+  clientOverride?: { readonly name?: string; readonly space?: "app" | "top"; readonly clients?: readonly string[]; readonly specs?: readonly HttpSpec[] }
+): AnyHttpStepsPack {
+  if (typeof name !== "string" || name.trim() === "" || name.trim() !== name) {
+    throw httpStepsError("AM4501", `defineHttpSteps("${String(name)}") requires a non-empty pack name without leading/trailing whitespace.`, callSite ? { location: callSite } : undefined);
+  }
+  if (!isRecord(config) || !isRecord(config.responses)) {
+    throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must be a non-empty record mapping slot keys to business phrases.`, callSite ? { location: callSite } : undefined);
+  }
+  const responseEntries = Object.entries(config.responses);
+  if (responseEntries.length === 0) {
+    throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must declare at least one response phrase.`, callSite ? { location: callSite } : undefined);
+  }
+
+  const stateDecl: Record<string, ReturnType<typeof response<HTTPResponse<unknown>>>> = {};
+  const responseKeys = new Set<string>();
+  for (const [key, phrase] of responseEntries) {
+    if (typeof phrase !== "string" || phrase.trim() === "") {
+      throw httpStepsError("AM4501", `defineHttpSteps("${name}"): responses.${key} must be a non-empty business phrase.`, callSite ? { location: callSite } : undefined);
+    }
+    responseKeys.add(key);
+    stateDecl[key] = response<HTTPResponse<unknown>>(phrase);
+  }
+
+  const staticSpecs: HttpSpec[] = [
+    ...(config.spec ? [config.spec] : []),
+    ...(config.specs ?? []),
+    ...(clientOverride?.specs ?? []),
+  ];
+
+  const envKeysNeeded = new Set<string>();
+  const customMatchersNeeded = new Set<string>();
+  const actionsMap = new Map<string, { readonly callSite: string }>();
+  const checksMap = new Map<string, { readonly callSite: string }>();
+
+  const actionEntries = Object.entries(config.actions ?? {});
+  const checkEntries = Object.entries(config.checks ?? {});
+
+  interface PreparedAction {
+    readonly expression: string;
+    readonly keywords: readonly ("Given" | "When")[];
+    readonly argNames: readonly string[];
+    readonly def: ActionDef;
+    readonly parsedRequest?: { readonly method: HTTPMethod; readonly routeTemplate: string };
+    readonly staticOperationMethod?: HTTPMethod;
+    readonly staticOperationRoute?: string;
+    readonly routeVars: readonly string[];
+    readonly succeeds: ParsedStatus;
+    readonly fails: ParsedStatus;
+    readonly schemas: ReturnType<typeof compileActionSchemas>;
+  }
+
+  const preparedActions: PreparedAction[] = [];
+
+  for (const [expression, def] of actionEntries) {
+    const locOpt = callSite ? { location: callSite } : undefined;
+    if (!isRecord(def)) {
+      throw httpStepsError("AM4501", `defineHttpSteps("${name}"): action "${expression}" must be an object.`, locOpt);
+    }
+    const targetCount =
+      (def.request !== undefined ? 1 : 0) +
+      (def.operation !== undefined ? 1 : 0) +
+      (def.call !== undefined ? 1 : 0);
+    if (targetCount !== 1) {
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': an action must specify exactly one of "request", "operation", or "call".`,
+        locOpt
+      );
+    }
+    if (typeof def.storeAs !== "string" || !responseKeys.has(def.storeAs)) {
+      const available = [...responseKeys].join(", ");
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': unknown storeAs "${String(def.storeAs)}". Declared responses: ${available}.${didYouMean(String(def.storeAs), responseKeys)}`,
+        locOpt
+      );
+    }
+
+    const argNames = resolveArgNames(expression, def.args);
+    const argSet = new Set(argNames);
+    const keywordsRaw = def.keyword ?? "When";
+    const keywords = Array.isArray(keywordsRaw) ? keywordsRaw : [keywordsRaw];
+    if (keywords.some((kw) => kw !== "Given" && kw !== "When")) {
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': action keyword must be "Given", "When", or ["Given", "When"].`,
+        locOpt
+      );
+    }
+
+    let parsedRequest: { readonly method: HTTPMethod; readonly routeTemplate: string } | undefined;
+    let staticOperationMethod: HTTPMethod | undefined;
+    let staticOperationRoute: string | undefined;
+    let routeVars: readonly string[] = [];
+    let defaultSucceeds = parseStatusInput("2xx");
+
+    if (def.request !== undefined) {
+      parsedRequest = parseRequestTarget(def.request, expression, callSite);
+      routeVars = extractRouteVars(parsedRequest.routeTemplate);
+    } else if (def.operation !== undefined) {
+      if (typeof def.operation !== "string" || def.operation.trim() === "") {
+        throw httpStepsError("AM4501", `'${expression}': "operation" must be a non-empty operationId string.`, locOpt);
+      }
+      if (staticSpecs.length > 0) {
+        const op = validateStaticOperation(def.operation, staticSpecs, expression, callSite);
+        staticOperationMethod = op.method.toUpperCase() as HTTPMethod;
+        staticOperationRoute = op.path;
+        routeVars = extractRouteVars(op.path);
+        defaultSucceeds = defaultSucceedsFromOperation(op);
+      }
+    } else if (typeof def.call !== "function") {
+      throw httpStepsError("AM4501", `'${expression}': "call" must be a function.`, locOpt);
+    }
+
+    if (typeof def.path !== "function") {
+      const pathKeys = new Set(Object.keys(def.path ?? {}));
+      for (const routeVar of routeVars) {
+        if (!pathKeys.has(routeVar) && !argSet.has(routeVar)) {
+          throw httpStepsError(
+            "AM4502",
+            `'${expression}': route "${parsedRequest?.routeTemplate ?? staticOperationRoute}" has parameter {${routeVar}}, which has no value. Add "path: { ${routeVar}: ... }" or include "${routeVar}" in args.`,
+            locOpt
+          );
+        }
+      }
+    }
+
+    for (const part of [def.path, def.query, def.headers, def.body]) {
+      if (part !== undefined && typeof part !== "function") {
+        const { envKeys } = validateTemplatePlaceholders(part, {
+          stepLabel: expression,
+          ...(callSite ? { location: callSite } : {}),
+          argNames: argSet,
+          responseKeys,
+        });
+        for (const k of envKeys) envKeysNeeded.add(k);
+      }
+    }
+
+    const succeeds = def.succeeds !== undefined ? parseStatusInput(def.succeeds, `'${expression}' succeeds`, callSite) : defaultSucceeds;
+    const fails = def.fails !== undefined ? parseStatusInput(def.fails, `'${expression}' fails`, callSite) : parseStatusInput("4xx");
+    const schemas = compileActionSchemas(def.returns, expression, callSite);
+
+    preparedActions.push({
+      expression,
+      keywords: keywords as readonly ("Given" | "When")[],
+      argNames,
+      def,
+      ...(parsedRequest ? { parsedRequest } : {}),
+      ...(staticOperationMethod ? { staticOperationMethod } : {}),
+      ...(staticOperationRoute ? { staticOperationRoute } : {}),
+      routeVars,
+      succeeds,
+      fails,
+      schemas,
+    });
+    if (callSite) {
+      actionsMap.set(expression, { callSite });
+    }
+  }
+
+  interface PreparedCheck {
+    readonly expression: string;
+    readonly argNames: readonly string[];
+    readonly def: CheckDef;
+    readonly parsedStatus?: ParsedStatus;
+  }
+
+  const preparedChecks: PreparedCheck[] = [];
+
+  for (const [expression, def] of checkEntries) {
+    const locOpt = callSite ? { location: callSite } : undefined;
+    if (!isRecord(def)) {
+      throw httpStepsError("AM4501", `defineHttpSteps("${name}"): check "${expression}" must be an object.`, locOpt);
+    }
+    if (typeof def.response !== "string" || !responseKeys.has(def.response)) {
+      const available = [...responseKeys].join(", ");
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': unknown response "${String(def.response)}". Declared responses: ${available}.${didYouMean(String(def.response), responseKeys)}`,
+        locOpt
+      );
+    }
+    if (
+      def.status === undefined &&
+      def.matches === undefined &&
+      def.contains === undefined &&
+      def.header === undefined &&
+      def.check === undefined
+    ) {
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': check must specify at least one of "status", "matches", "contains", "header", or "check".`,
+        locOpt
+      );
+    }
+    if (def.check !== undefined && typeof def.check !== "function") {
+      throw httpStepsError("AM4501", `'${expression}': "check" must be a function.`, locOpt);
+    }
+
+    const argNames = resolveArgNames(expression, def.args);
+    const argSet = new Set(argNames);
+    const parsedStatus =
+      def.status !== undefined ? parseStatusInput(def.status, `'${expression}' status`, callSite) : undefined;
+
+    for (const part of [def.matches, def.contains, def.header]) {
+      if (part !== undefined) {
+        const { envKeys } = validateTemplatePlaceholders(part, {
+          stepLabel: expression,
+          ...(callSite ? { location: callSite } : {}),
+          argNames: argSet,
+          responseKeys,
+        });
+        for (const k of envKeys) envKeysNeeded.add(k);
+
+        const { customMatchers } = validateStaticMarkers(part, {
+          ...(config.schemas ? { schemas: config.schemas } : {}),
+          stepLabel: expression,
+          ...(callSite ? { location: callSite } : {}),
+        });
+        for (const m of customMatchers) customMatchersNeeded.add(m);
+      }
+    }
+
+    preparedChecks.push({
+      expression,
+      argNames,
+      def,
+      ...(parsedStatus ? { parsedStatus } : {}),
+    });
+    if (callSite) {
+      checksMap.set(expression, { callSite });
+    }
+  }
+
+  const registerSteps = (stepsApi: {
+    Given: (expression: string, handler: (...args: unknown[]) => unknown) => void;
+    When: (expression: string, handler: (...args: unknown[]) => unknown) => void;
+    Then: (expression: string, handler: (...args: unknown[]) => unknown) => void;
+    state: Record<string, StateHandle<HTTPResponse<unknown>>>;
+  }) => {
+    const responseHandles = stepsApi.state;
+
+    const buildTemplateCtx = (
+      world: Record<string, unknown>,
+      stepCtx: StepContextLike | undefined,
+      stepLabel: string,
+      argRecord: Readonly<Record<string, unknown>>,
+      hasTable: boolean,
+      parsedTable: unknown,
+      hasDocString: boolean,
+      parsedDocString: unknown
+    ): TemplateRuntimeContext => {
+      const env = ((world["env"] as Readonly<Record<string, unknown>> | undefined) ?? {});
+      return {
+        args: argRecord,
+        hasTable,
+        table: parsedTable,
+        hasDocString,
+        docString: parsedDocString,
+        env,
+        stepLabel,
+        ...(callSite ? { location: callSite } : {}),
+        getResponse(key: string): StoredResponseRef | undefined {
+          const handle = responseHandles[key];
+          if (!handle) {
+            return undefined;
+          }
+          const resp = handle.get();
+          const phrase = config.responses[key] ?? key;
+          const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
+          return {
+            response: resp,
+            phrase,
+            ...(exchange?.stepText ? { stepText: exchange.stepText } : {}),
+          };
+        },
+      };
+    };
+
+    const readResponsesSnapshot = (): Readonly<Record<string, HTTPResponse<unknown>>> => {
+      const out: Record<string, HTTPResponse<unknown>> = {};
+      for (const [key, handle] of Object.entries(responseHandles)) {
+        Object.defineProperty(out, key, {
+          enumerable: true,
+          get: () => handle.get(),
+        });
+      }
+      return out;
+    };
+
+    for (const action of preparedActions) {
+      const actionHandler = async (...rawArgs: unknown[]) => {
+        const world = (rawArgs[rawArgs.length - 1] ?? {}) as Record<string, unknown>;
+        const stepArgs = rawArgs.slice(0, rawArgs.length - 1);
+        const argRecord: Record<string, unknown> = {};
+        action.argNames.forEach((argName, idx) => {
+          argRecord[argName] = stepArgs[idx];
+        });
+
+        const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
+        const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? config.parameterTypes ?? [];
+        const rawTable = extractRawTable(world["table"]);
+        const hasTable = rawTable !== undefined;
+        const parsedTable = hasTable
+          ? parseStepTable(rawTable, {
+              stepLabel: action.expression,
+              ...(callSite ? { location: callSite } : {}),
+              ...(config.fields ? { fields: config.fields } : {}),
+              ...(action.def.table ? { config: action.def.table } : {}),
+              parameterTypes,
+            })
+          : undefined;
+
+        const docInfo = stepCtx?.docStringInfo() ?? (world["docString"] !== undefined ? { content: String(world["docString"]) } : undefined);
+        const hasDocString = docInfo !== undefined;
+        const parsedDocString = parseDocStringPayload(docInfo, action.expression, callSite);
+
+        const templateCtx = buildTemplateCtx(
+          world,
+          stepCtx,
+          action.expression,
+          argRecord,
+          hasTable,
+          parsedTable,
+          hasDocString,
+          parsedDocString
+        );
+        const escapeCtx = buildEscapeContext(world, {
+          args: argRecord,
+          table: parsedTable,
+          rawTable,
+          docString: parsedDocString,
+          responses: readResponsesSnapshot(),
+        });
+
+        const startedAt = performance.now();
+        let res: HTTPResponse<unknown>;
+        let resolvedTargetLabel: string | undefined;
+        let effectiveSucceeds = action.succeeds;
+
+        if (action.def.call) {
+          res = await action.def.call(escapeCtx);
+        } else {
+          const explicitClient = clientOverride?.name ? { name: clientOverride.name, ...(clientOverride.space ? { space: clientOverride.space } : {}) } : undefined;
+          const explicitClients = clientOverride?.clients ?? config.clients;
+
+          let client: HTTP;
+          let method: HTTPMethod;
+          let routeTemplate: string;
+
+          if (action.parsedRequest) {
+            const targetClient =
+              explicitClient ??
+              (explicitClients?.[0]
+                ? { name: explicitClients[0], ...(explicitClients[0] === "http" ? { space: "top" as const } : {}) }
+                : { name: "http", space: "top" as const });
+            const candidates = await discoverCandidateClients(world, stepCtx, {
+              explicitClient: targetClient,
+              stepLabel: action.expression,
+              ...(callSite ? { location: callSite } : {}),
+            });
+            if (candidates.length === 0) {
+              throw httpStepsError(
+                "AM4501",
+                `'${action.expression}': no HTTP client fixture found on node "${stepCtx?.node ?? "unknown"}". Add "http: httpClient(...)" or attach ".with({ http: "<fixture>" })".`,
+                callSite ? { location: callSite } : undefined
+              );
+            }
+            const chosen = candidates[0] as { readonly name: string; readonly client: HTTP };
+            client = chosen.client;
+            method = action.parsedRequest.method;
+            routeTemplate = action.parsedRequest.routeTemplate;
+            resolvedTargetLabel = action.def.request;
+          } else {
+            const candidates = await discoverCandidateClients(world, stepCtx, {
+              ...(explicitClient ? { explicitClient } : {}),
+              ...(explicitClients ? { explicitClients } : {}),
+              stepLabel: action.expression,
+              ...(callSite ? { location: callSite } : {}),
+            });
+            const routed = resolveOperationRoute(
+              action.def.operation as string,
+              candidates,
+              action.expression,
+              callSite
+            );
+            client = routed.client;
+            method = routed.operation.method.toUpperCase() as HTTPMethod;
+            routeTemplate = routed.operation.path;
+            resolvedTargetLabel = action.def.operation;
+            if (action.def.succeeds === undefined) {
+              effectiveSucceeds = defaultSucceedsFromOperation(routed.operation);
+            }
+          }
+
+          const pathValuesRaw =
+            typeof action.def.path === "function"
+              ? action.def.path(escapeCtx)
+              : action.def.path !== undefined
+                ? (resolveTemplate(action.def.path, templateCtx) as Record<string, unknown>)
+                : undefined;
+          const routeValues: Record<string, unknown> = { ...argRecord, ...(pathValuesRaw ?? {}) };
+          const segments = substituteRouteVars(routeTemplate, routeValues, action.expression, callSite);
+
+          let derived = client.route(...segments).template(routeTemplate);
+
+          if (action.def.withoutHeaders) {
+            for (const headerName of action.def.withoutHeaders) {
+              derived = derived.withoutHeader(headerName);
+            }
+          }
+
+          if (action.def.headers !== undefined) {
+            const rawHeaders =
+              typeof action.def.headers === "function"
+                ? action.def.headers(escapeCtx)
+                : (resolveTemplate(action.def.headers, templateCtx) as Record<string, unknown>);
+            if (isRecord(rawHeaders)) {
+              const normalizedHeaders: Record<string, string | number | boolean | null | undefined> = {};
+              for (const [k, v] of Object.entries(rawHeaders)) {
+                normalizedHeaders[k] = v === undefined || v === null ? (v as null | undefined) : typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : String(v);
+              }
+              derived = derived.headers(normalizedHeaders);
+            }
+          }
+
+          if (action.def.query !== undefined) {
+            const rawQuery =
+              typeof action.def.query === "function"
+                ? action.def.query(escapeCtx)
+                : (resolveTemplate(action.def.query, templateCtx) as Record<string, unknown>);
+            if (isRecord(rawQuery)) {
+              derived = derived.params(rawQuery);
+            }
+          }
+
+          let bodyPayload =
+            action.def.body !== undefined
+              ? typeof action.def.body === "function"
+                ? action.def.body(escapeCtx)
+                : resolveTemplate(action.def.body, templateCtx)
+              : undefined;
+
+          if (hasTable) {
+            const bodyUsesTable =
+              action.def.body !== undefined &&
+              typeof action.def.body !== "function" &&
+              referencesTablePlaceholder(action.def.body);
+            const acceptsAutoTableBody =
+              action.def.table !== undefined ||
+              (method !== "GET" && method !== "HEAD");
+            if ((!bodyUsesTable && acceptsAutoTableBody) || action.def.table?.fills !== undefined) {
+              bodyPayload = applyTableToBody(bodyPayload, parsedTable, action.def.table?.fills);
+            }
+          }
+
+          if (bodyPayload !== undefined) {
+            derived = derived.data(bodyPayload);
+          }
+
+          for (const rule of action.schemas) {
+            derived =
+              rule.kind === "exact"
+                ? derived.schema(rule.parser, rule.code as StatusCode)
+                : derived.schema(rule.parser, { from: rule.from as StatusCode, to: rule.to as StatusCode });
+          }
+
+          res = await derived.throwOnServerError(false).fetchWith(method);
+        }
+
+        const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+        const handle = responseHandles[action.def.storeAs];
+        handle?.set(res);
+
+        const stepInfo = world["step"] as { readonly text?: string } | undefined;
+        const stepText = stepInfo?.text && stepInfo.text.trim() !== "" ? stepInfo.text : action.expression;
+        if (stepCtx) {
+          recordExchange(stepCtx.raw, {
+            response: res,
+            phrase: config.responses[action.def.storeAs] ?? action.def.storeAs,
+            stepText,
+            mappingName: name,
+            ...(callSite ? { mappingLocation: callSite } : {}),
+            ...(resolvedTargetLabel ? { requestTarget: resolvedTargetLabel } : {}),
+            durationMs,
+            succeeds: effectiveSucceeds,
+            fails: action.fails,
+          });
+        }
+      };
+
+      const wrappedFns = collectWrappingFns([
+        action.def.call,
+        action.def.path,
+        action.def.query,
+        action.def.headers,
+        action.def.body,
+      ]);
+      if (wrappedFns.length > 0) {
+        Object.defineProperty(actionHandler, WRAPS_SYMBOL, { value: wrappedFns });
+      }
+
+      for (const keyword of action.keywords) {
+        stepsApi[keyword](action.expression, actionHandler);
+      }
+    }
+
+    for (const check of preparedChecks) {
+      const checkHandler = async (...rawArgs: unknown[]) => {
+        const world = (rawArgs[rawArgs.length - 1] ?? {}) as Record<string, unknown>;
+        const stepArgs = rawArgs.slice(0, rawArgs.length - 1);
+        const argRecord: Record<string, unknown> = {};
+        check.argNames.forEach((argName, idx) => {
+          argRecord[argName] = stepArgs[idx];
+        });
+
+        const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
+        const handle = responseHandles[check.def.response];
+        const res = (handle as StateHandle<HTTPResponse<unknown>>).get();
+        const phrase = config.responses[check.def.response] ?? check.def.response;
+        const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
+
+        const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? config.parameterTypes ?? [];
+        const rawTable = extractRawTable(world["table"]);
+        const hasTable = rawTable !== undefined;
+        const parsedTable = hasTable
+          ? parseStepTable(rawTable, {
+              stepLabel: check.expression,
+              ...(callSite ? { location: callSite } : {}),
+              ...(config.fields ? { fields: config.fields } : {}),
+              ...(check.def.table ? { config: check.def.table } : {}),
+              parameterTypes,
+            })
+          : undefined;
+
+        const docInfo = stepCtx?.docStringInfo() ?? (world["docString"] !== undefined ? { content: String(world["docString"]) } : undefined);
+        const hasDocString = docInfo !== undefined;
+        const parsedDocString = parseDocStringPayload(docInfo, check.expression, callSite);
+
+        const templateCtx = buildTemplateCtx(
+          world,
+          stepCtx,
+          check.expression,
+          argRecord,
+          hasTable,
+          parsedTable,
+          hasDocString,
+          parsedDocString
+        );
+
+        const nodeMatchers: Record<string, { check(actual: unknown, ...args: unknown[]): unknown }> = {};
+        if (stepCtx) {
+          for (const node of stepCtx.chain) {
+            Object.assign(nodeMatchers, node.own.matchers);
+          }
+        }
+
+        const markerCtx: MarkerRuntimeContext = {
+          ...(config.schemas ? { schemas: config.schemas } : {}),
+          nodeMatchers,
+          stepLabel: check.expression,
+          ...(callSite ? { location: callSite } : {}),
+        };
+
+        const reportFailure = (summary: string, detail: string): void => {
+          const formatted = formatMappedCheckFailure({
+            ...(callSite ? { mappingLocation: callSite } : {}),
+            phrase,
+            summary,
+            detail,
+            response: res,
+            ...(exchange ? { exchange } : {}),
+          });
+          if (stepCtx?.fail) {
+            stepCtx.fail(formatted);
+            return;
+          }
+          throw new MappedCheckError(formatted);
+        };
+
+        if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
+          reportFailure(
+            `must have status ${describeStatus(check.parsedStatus)}`,
+            `expected status ${describeStatus(check.parsedStatus)}, received ${formatStatus(res.status, res.statusText)}`
+          );
+        }
+
+        if (check.def.header !== undefined) {
+          for (const [headerName, rawExpected] of Object.entries(check.def.header)) {
+            const actualValue = res.headers[headerName.toLowerCase()];
+            const expectedValue = compileExpectedTemplate(rawExpected, "matches", templateCtx, markerCtx);
+            try {
+              ensure(actualValue).toEqual(expectedValue);
+            } catch (error) {
+              reportFailure(
+                `header "${headerName}" mismatch`,
+                formatEnsureFailureDetail(error)
+              );
+            }
+          }
+        }
+
+        if (check.def.matches !== undefined) {
+          const expectedBody = compileExpectedTemplate(check.def.matches, "matches", templateCtx, markerCtx);
+          try {
+            ensure(res.data).toEqual(expectedBody);
+          } catch (error) {
+            reportFailure(
+              "body must match expected payload",
+              formatEnsureFailureDetail(error)
+            );
+          }
+        }
+
+        if (check.def.contains !== undefined) {
+          const expectedSubset = compileExpectedTemplate(check.def.contains, "contains", templateCtx, markerCtx);
+          try {
+            ensure(res.data).toEqual(expectedSubset);
+          } catch (error) {
+            reportFailure(
+              "body must contain expected values",
+              formatEnsureFailureDetail(error)
+            );
+          }
+        }
+
+        if (check.def.check !== undefined) {
+          const escapeCtx = buildEscapeContext(world, {
+            args: argRecord,
+            table: parsedTable,
+            rawTable,
+            docString: parsedDocString,
+            responses: readResponsesSnapshot(),
+          });
+          try {
+            await check.def.check(res, escapeCtx);
+          } catch (error) {
+            reportFailure(
+              "custom check failed",
+              formatEnsureFailureDetail(error)
+            );
+          }
+        }
+      };
+
+      const wrappedCheckFns = collectWrappingFns([check.def.check]);
+      if (wrappedCheckFns.length > 0) {
+        Object.defineProperty(checkHandler, WRAPS_SYMBOL, { value: wrappedCheckFns });
+      }
+
+      stepsApi.Then(check.expression, checkHandler);
+    }
+  };
+
+  const innerPack = anchorNode
+    ? defineStepPack(anchorNode, name, { state: stateDecl }, registerSteps as never)
+    : defineStepPack(
+        name,
+        {
+          ...(config.parameterTypes ? { requires: { parameterTypes: config.parameterTypes } } : {}),
+          state: stateDecl,
+        },
+        registerSteps as never
+      );
+
+  const meta = readPack(innerPack) as PackMeta;
+
+  const wrapper: Record<string | symbol, unknown> = {
+    kind: "stepPack",
+    name,
+    state: innerPack.state,
+    with(rawOptions: HttpStepsWithOptions) {
+      if (!isRecord(rawOptions)) {
+        throw httpStepsError("AM4501", `${name}.with(...) expects { http: "<client>" } or { clients: [...] }.`, callSite ? { location: callSite } : undefined);
+      }
+      const options = rawOptions as HttpStepsWithOptions;
+      const nextName =
+        typeof options.name === "string" && options.name.trim() !== ""
+          ? options.name.trim()
+          : options.http
+            ? `${name}:${options.http}`
+            : options.clients && options.clients.length > 0
+              ? `${name}:${options.clients.join("+")}`
+              : `${name}:derived`;
+      return buildHttpStepsPack(anchorNode, nextName, config, callSite, {
+        ...(options.http ? { name: options.http } : {}),
+        ...(options.space ? { space: options.space } : {}),
+        ...(options.clients ? { clients: options.clients } : {}),
+        ...(options.specs ? { specs: options.specs } : {}),
+      });
+    },
+  };
+
+  Object.defineProperty(wrapper, PACK_SYMBOL, { value: meta, enumerable: false });
+  Object.defineProperty(wrapper, PACK_ON_ATTACH, {
+    enumerable: false,
+    value: (attachCtx: PackAttachContext) => {
+      const nodeEnv = new Set(attachCtx.envKeys);
+      for (const envKey of envKeysNeeded) {
+        if (!nodeEnv.has(envKey)) {
+          throw httpStepsError(
+            "AM4502",
+            `step pack "${name}" uses "#(env.${envKey})", which is not declared in "${attachCtx.node}"'s env.${didYouMean(envKey, attachCtx.envKeys)}`,
+            callSite ? { location: callSite } : undefined
+          );
+        }
+      }
+      const nodeMatchers = new Set(attachCtx.matchers);
+      for (const matcherName of customMatchersNeeded) {
+        if (!nodeMatchers.has(matcherName)) {
+          const allKnown = [
+            "#string",
+            "#number",
+            "#boolean",
+            "#array",
+            "#object",
+            "#notnull",
+            "#null",
+            "#uuid",
+            "#email",
+            "#url",
+            "#json",
+            "#ignore",
+            "#present",
+            "#notpresent",
+            "#regex",
+            "#[]",
+            "#schema",
+            ...attachCtx.matchers.map((m) => `#${m}`),
+          ];
+          throw httpStepsError(
+            "AM4504",
+            `step pack "${name}" uses marker "#${matcherName}", which is not a built-in marker or registered in assertions.matchers on "${attachCtx.node}".${didYouMean(`#${matcherName}`, allKnown)}`,
+            callSite ? { location: callSite } : undefined
+          );
+        }
+      }
+    },
+  });
+
+  // Expose validation metadata for future tooling / tests without altering enumerable API keys.
+  const attachMeta: InternalAttachSpec = {
+    envKeys: [...envKeysNeeded],
+    customMatchers: [...customMatchersNeeded],
+    actionsByExpr: actionsMap,
+    checksByExpr: checksMap,
+  };
+  void attachMeta;
+
+  return Object.freeze(wrapper) as unknown as AnyHttpStepsPack;
+}
+
+/**
+ * Define a reusable pack of mapped business-language HTTP steps (Tier 2).
+ *
+ * Attach the returned pack to any suite-tree node via `use: [pack]`, or re-target it to a
+ * named per-service fixture via `pack.with({ http: "adminApi" })`.
+ */
+export function defineHttpSteps<
+  N extends string,
+  R extends ResponseMap,
+  PT extends readonly ParameterType[] = readonly [],
+  Sp extends HttpSpec | undefined = undefined,
+  Sps extends readonly HttpSpec[] | undefined = undefined,
+  ClientKey extends string = never,
+  C extends readonly ClientKey[] | undefined = undefined,
+>(
+  name: N,
+  config: DefineHttpStepsConfig<R, UnanchoredWorldNeed<C, Sp, Sps> & Record<string, unknown>, PT, Sp, Sps, C>
+): HttpStepsPack<N, UnanchoredWorldNeed<C, Sp, Sps>, UnanchoredParamMap<PT>, R>;
+export function defineHttpSteps<
+  N extends string,
+  A extends AnyNode,
+  R extends ResponseMap,
+  Sp extends HttpSpec | undefined = undefined,
+  Sps extends readonly HttpSpec[] | undefined = undefined,
+>(
+  anchor: A,
+  name: N,
+  config: DefineHttpStepsConfig<R, StepWorld<A["~spec"]>, readonly ParameterType[], Sp, Sps, undefined>
+): HttpStepsPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, R>;
+export function defineHttpSteps(...args: unknown[]): AnyHttpStepsPack {
+  const callSite = captureMappingCallSite();
+  const maybeNode = args[0] as { kind?: unknown } | undefined;
+  const isNodeAnchor =
+    typeof maybeNode === "object" &&
+    maybeNode !== null &&
+    (maybeNode.kind === "root" || maybeNode.kind === "group" || maybeNode.kind === "module");
+
+  if (isNodeAnchor) {
+    const anchorNode = args[0] as AnyNode;
+    const name = args[1] as string;
+    const config = args[2] as AnyHttpStepsConfig;
+    return buildHttpStepsPack(anchorNode, name, config, callSite);
+  }
+  const name = args[0] as string;
+  const config = args[1] as AnyHttpStepsConfig;
+  return buildHttpStepsPack(undefined, name, config, callSite);
+}
+
+/**
+ * Generic response-outcome `Then` steps (design §4.5), attachable once on `root` (or any node):
+ * - `my {string} request succeeded`
+ * - `my {string} request failed`
+ * - `my {string} request succeeded with {string}` / `{int}`
+ * - `my {string} request failed with {string}` / `{int}`
+ */
+export const httpOutcomeSteps: StepPack<
+  "http-outcomes",
+  EmptyRecord,
+  ParamMap<{
+    readonly env: EmptyRecord;
+    readonly state: EmptyRecord;
+    readonly app: EmptyRecord;
+    readonly top: EmptyRecord;
+    readonly params: EmptyRecord;
+    readonly tables: EmptyRecord;
+    readonly docs: EmptyRecord;
+    readonly matchers: EmptyRecord;
+    readonly facets: EmptyRecord;
+    readonly own: never;
+  }>,
+  EmptyRecord
+> =
+  defineStepPack("http-outcomes", {}, ({ Then }) => {
+    const evaluateOutcome = (
+      world: Record<string, unknown>,
+      phrase: string,
+      expectedKind: "succeeded" | "failed",
+      explicitStatus?: number | string
+    ): void => {
+      const stepCtx = (world as Record<symbol, unknown>)[STEP_CONTEXT_SYMBOL] as StepContextLike | undefined;
+      if (!stepCtx) {
+        throw httpStepsError("AM4507", `httpOutcomeSteps must run inside a suite-tree scenario (no STEP_CONTEXT on world).`);
+      }
+      const resolved = stepCtx.readResponseByPhrase(phrase);
+      if (resolved === undefined) {
+        const known = stepCtx.listResponsePhrases();
+        const available = known.length > 0 ? known.map((p) => `"${p}"`).join(", ") : "none declared";
+        throw httpStepsError(
+          "AM4507",
+          `unknown response phrase "${phrase}" on node "${stepCtx.node}". Declared response phrases: ${available}.${didYouMean(phrase, known)}`
+        );
+      }
+
+      const res = resolved.value as HTTPResponse<unknown>;
+      const exchange = getExchange(stepCtx.raw, phrase);
+      const expectedStatus =
+        explicitStatus !== undefined
+          ? parseStatusInput(explicitStatus, `outcome for "${phrase}"`)
+          : expectedKind === "succeeded"
+            ? (exchange?.succeeds ?? parseStatusInput("2xx"))
+            : (exchange?.fails ?? parseStatusInput("4xx"));
+
+      if (!matchesStatus(res.status, expectedStatus)) {
+        const rendered = formatMappedCheckFailure({
+          phrase,
+          summary: `must have status ${describeStatus(expectedStatus)}`,
+          detail: `expected status ${describeStatus(expectedStatus)}, received ${formatStatus(res.status, res.statusText)}`,
+          response: res,
+          ...(exchange ? { exchange } : {}),
+        });
+        if (stepCtx.fail) {
+          stepCtx.fail(rendered);
+          return;
+        }
+        throw new MappedCheckError(rendered);
+      }
+    };
+
+    Then("my {string} request succeeded", (phrase: string, world: Record<string, unknown>) => {
+      evaluateOutcome(world, phrase, "succeeded");
+    });
+
+    Then("my {string} request failed", (phrase: string, world: Record<string, unknown>) => {
+      evaluateOutcome(world, phrase, "failed");
+    });
+
+    Then("my {string} request succeeded with {string}", (phrase: string, status: string, world: Record<string, unknown>) => {
+      evaluateOutcome(world, phrase, "succeeded", status);
+    });
+
+    Then("my {string} request succeeded with {int}", (phrase: string, status: number, world: Record<string, unknown>) => {
+      evaluateOutcome(world, phrase, "succeeded", status);
+    });
+
+    Then("my {string} request failed with {string}", (phrase: string, status: string, world: Record<string, unknown>) => {
+      evaluateOutcome(world, phrase, "failed", status);
+    });
+
+    Then("my {string} request failed with {int}", (phrase: string, status: number, world: Record<string, unknown>) => {
+      evaluateOutcome(world, phrase, "failed", status);
+    });
+  });

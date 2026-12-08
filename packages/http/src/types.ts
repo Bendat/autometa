@@ -27,7 +27,25 @@ export type HTTPMethod =
 export type HTTPAdditionalOptions<T = Record<string, unknown>> = Partial<T> &
   Record<string, unknown>;
 
+/** Minimal structural type for any synchronous Standard Schema v1 validator. */
+export interface StandardSchemaParser<Out = unknown> {
+  readonly "~standard": {
+    readonly version: 1;
+    readonly vendor: string;
+    validate(
+      value: unknown
+    ):
+      | { readonly value: Out; readonly issues?: undefined }
+      | { readonly issues: readonly { readonly message: string; readonly path?: readonly unknown[] }[] }
+      | Promise<
+          | { readonly value: Out; readonly issues?: undefined }
+          | { readonly issues: readonly { readonly message: string; readonly path?: readonly unknown[] }[] }
+        >;
+  };
+}
+
 export type SchemaParser =
+  | StandardSchemaParser
   | { parse: (data: unknown) => unknown }
   | { validate: (data: unknown) => unknown }
   | ((data: unknown) => unknown);

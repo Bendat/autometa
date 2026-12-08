@@ -53,6 +53,17 @@
         "default": "./dist/runner/index.cjs"
       },
       "default": "./dist/runner/index.js"
+    },
+    "./steps": {
+      "import": {
+        "types": "./dist/steps/index.d.ts",
+        "default": "./dist/steps/index.js"
+      },
+      "require": {
+        "types": "./dist/steps/index.d.cts",
+        "default": "./dist/steps/index.cjs"
+      },
+      "default": "./dist/steps/index.js"
     }
   },
   "license": "MIT",
@@ -100,6 +111,9 @@
     "*": {
       "runner": [
         "dist/runner/index.d.ts"
+      ],
+      "steps": [
+        "dist/steps/index.d.ts"
       ],
       "*": [
         "dist/index.d.ts"
