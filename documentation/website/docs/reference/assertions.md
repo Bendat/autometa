@@ -1782,7 +1782,7 @@ Matcher: toBe
 
 ## Turning Checks Into Rules
 
-Facets work best when they express domain rules instead of low-level plumbing. Declare the family of checks on the node that owns it (see [Assertion plugins](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions)) and the steps read like the rule:
+Facets work best when they express domain rules instead of low-level plumbing. Declare the family of checks on the node that owns it (see [Assertion plugins](../getting-started/assertion-plugins.md)) and the steps read like the rule:
 
 ```ts
 ensure.till.isClosed(till);

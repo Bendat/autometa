@@ -107,7 +107,7 @@ export const { Given, When, Then } = orders;
 ```
 
 ```ts title="src/groups/orders/orders.steps.ts"
-import { Given } from "#groups/orders";
+import { Given } from "./node";
 
 Given("an order is open", () => { /* registered on the orders group */ });
 ```

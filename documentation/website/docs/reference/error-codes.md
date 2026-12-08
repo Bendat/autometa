@@ -1029,7 +1029,7 @@ AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.t
 
 **Triggered by.** A file under `src/groups/shop/` whose steps an rc builder project registered on the `admin-api` group's environment. A suite tree cannot trigger it.
 
-**Fix.** Move the project to the suite tree, and register the step on the node the file's folder belongs to: import `Given` from that node (`import { Given } from "#groups/shop"`). In an rc builder project, import the steps environment of the group the file's folder belongs to.
+**Fix.** Move the project to the suite tree, and register the step on the node the file's folder belongs to: import `Given` from that node (`import { Given } from "#groups/shop"`, where `#groups/*` is an import alias for the node files; [Write a project as a suite tree](../getting-started/suite-tree.md) sets it up). In an rc builder project, import the steps environment of the group the file's folder belongs to.
 
 ### `AM2106` {#am2106}
 
