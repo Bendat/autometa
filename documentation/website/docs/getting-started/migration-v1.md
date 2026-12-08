@@ -169,7 +169,7 @@ AfterAll(() => { /* once per worker, after its last */ });
 
 `BeforeRun` and `AfterRun` run once per run. `Setup` and `Teardown` ran once for the whole process, which is closest to `BeforeRun` and `AfterRun` on the standalone runtime and to `BeforeAll` and `AfterAll` per worker on Jest and Vitest, where each feature file has a context of its own. [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
 
-v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node, the root's `Before` hooks run before a group's, and `order` decides between hooks of one node. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
+v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
 
 ## 6. Tables and doc strings
 

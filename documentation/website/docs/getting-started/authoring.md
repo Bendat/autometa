@@ -51,7 +51,7 @@ When("the order is sent", { timeout: 5000, tags: "@slow" }, async () => {
 
 ### Hooks
 
-`Before`, `After`, `BeforeStep` and `AfterStep` run around each scenario and step, and `BeforeFeature` and `AfterFeature` around a feature file. `BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. A hook on a node runs for that node's features and the nodes below it, and the root's hooks run before a group's, and a group's before a module's.
+`Before`, `After`, `BeforeStep` and `AfterStep` run around each scenario and step, and `BeforeFeature` and `AfterFeature` around a feature file. `BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. A hook on a node runs for that node's features and the nodes below it. `Before` hooks run lowest `order` first (the default is `5`), and on equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: highest `order` first, and on equal `order` a module's before its group's, and a group's before the root's. `order` applies across nodes, so a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`. [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group) works through an example.
 
 A node's file destructures the hooks its step files use (`export const { Given, Before, After } = counter;`), and a step file imports them through the alias:
 
