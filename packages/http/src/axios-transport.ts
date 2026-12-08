@@ -85,11 +85,16 @@ function mergeHeaders(
     next[key] = String(value);
   }
   for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined || value === null) {
-      delete next[key];
-      continue;
+    // Header names are case-insensitive: a per-call value replaces (or, with null, removes) the inherited one however each is cased.
+    const lower = key.toLowerCase();
+    for (const existing of Object.keys(next)) {
+      if (existing.toLowerCase() === lower) {
+        delete next[existing];
+      }
     }
-    next[key] = String(value);
+    if (value !== undefined && value !== null) {
+      next[key] = String(value);
+    }
   }
   return next;
 }
