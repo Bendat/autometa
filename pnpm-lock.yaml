@@ -1234,6 +1234,9 @@ importers:
       '@autometa/dto-builder':
         specifier: workspace:*
         version: link:../dto-builder
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../env
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
@@ -1862,18 +1865,27 @@ importers:
         specifier: ^1.0.5
         version: 1.0.5
     devDependencies:
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../env
+      '@autometa/executor':
+        specifier: workspace:*
+        version: link:../executor
       '@autometa/messages':
         specifier: workspace:*
         version: link:../messages
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24
       '@typescript-eslint/eslint-plugin':
         specifier: ^5.54.1
-        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@4.9.5))(eslint@8.37.0)(typescript@4.9.5)
+        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@5.9.3))(eslint@8.37.0)(typescript@5.9.3)
       '@typescript-eslint/parser':
         specifier: ^5.54.1
-        version: 5.62.0(eslint@8.37.0)(typescript@4.9.5)
+        version: 5.62.0(eslint@8.37.0)(typescript@5.9.3)
       eslint:
         specifier: ^8.37.0
         version: 8.37.0
@@ -1891,13 +1903,13 @@ importers:
         version: link:../../configuration/tsconfig
       tsup:
         specifier: ^7.2.0
-        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@4.9.5))(typescript@4.9.5)
+        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.9.3))(typescript@5.9.3)
       tsup-config:
         specifier: workspace:*
         version: link:../../configuration/tsup-config
       typescript:
-        specifier: ^4.9.5
-        version: 4.9.5
+        specifier: ^5.9.3
+        version: 5.9.3
       vitest:
         specifier: 1.4.0
         version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)

@@ -86,9 +86,14 @@ function mergeHeaders(
     return next;
   }
   for (const [key, value] of Object.entries(additional)) {
-    if (value === undefined || value === null) {
-      delete next[key];
-    } else {
+    // Names are case-insensitive: the per-call value replaces (or, with null, removes) the inherited one however each is cased.
+    const lower = key.toLowerCase();
+    for (const existing of Object.keys(next)) {
+      if (existing.toLowerCase() === lower) {
+        delete next[existing];
+      }
+    }
+    if (value !== undefined && value !== null) {
       next[key] = String(value);
     }
   }

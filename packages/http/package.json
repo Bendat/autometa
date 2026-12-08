@@ -32,15 +32,28 @@
     "clean": "rimraf dist"
   },
   "exports": {
-    "import": {
-      "types": "./dist/index.d.ts",
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
       "default": "./dist/index.js"
     },
-    "require": {
-      "types": "./dist/index.d.cts",
-      "default": "./dist/index.cjs"
-    },
-    "default": "./dist/index.js"
+    "./runner": {
+      "import": {
+        "types": "./dist/runner/index.d.ts",
+        "default": "./dist/runner/index.js"
+      },
+      "require": {
+        "types": "./dist/runner/index.d.cts",
+        "default": "./dist/runner/index.cjs"
+      },
+      "default": "./dist/runner/index.js"
+    }
   },
   "license": "MIT",
   "engines": {
@@ -53,8 +66,23 @@
     "cli-highlight": "^2.1.11",
     "url-join-ts": "^1.0.5"
   },
+  "peerDependencies": {
+    "@autometa/env": "workspace:*",
+    "@autometa/suite-tree": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@autometa/env": {
+      "optional": true
+    },
+    "@autometa/suite-tree": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@autometa/env": "workspace:*",
+    "@autometa/executor": "workspace:*",
     "@autometa/messages": "workspace:*",
+    "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
     "@typescript-eslint/parser": "^5.54.1",
@@ -63,9 +91,19 @@
     "eslint-config-prettier": "^8.3.0",
     "rimraf": "^4.1.2",
     "tsconfig": "workspace:*",
-    "tsup-config": "workspace:*",
     "tsup": "^7.2.0",
-    "typescript": "^4.9.5",
+    "tsup-config": "workspace:*",
+    "typescript": "^5.9.3",
     "vitest": "1.4.0"
+  },
+  "typesVersions": {
+    "*": {
+      "runner": [
+        "dist/runner/index.d.ts"
+      ],
+      "*": [
+        "dist/index.d.ts"
+      ]
+    }
   }
 }

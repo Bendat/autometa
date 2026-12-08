@@ -1,5 +1,6 @@
 import { journal } from "../../journal";
-import { Before, Given, Then } from "#groups/api";
+import { scenarioExchanges } from "@autometa/core";
+import { Before, Given, Then, When } from "#groups/api";
 
 // Same hook kind as the root's, and one level down: it runs after the root's.
 Before(() => {
@@ -23,4 +24,24 @@ Given("the api group serves a {drink}", (name: string, { ensure, is }) => {
 
 Then("the api setup ran after the root setup", ({ ensure }) => {
   ensure(journal.entries().slice(0, 2)).toEqual(["root:before", "api:before"]);
+});
+
+// Two services in one scenario: the root's `http` is the cafe, `app.loyaltyApi` the loyalty service.
+When("I ask the cafe for a latte and the loyalty service for the card of {word}", async (holder: string, { http, app, state }) => {
+  state.reply = await http.route("menu", "latte").get();
+  const card = await app.loyaltyApi.route("cards", holder).get<{ holder: string; stamps: number }>();
+  state.customer = `${card.data.holder} with ${card.data.stamps} stamps`;
+});
+
+Then("the ledger lists the cafe call and then the loyalty call", ({ ensure, env }) => {
+  const exchanges = scenarioExchanges();
+  ensure(exchanges.map((exchange) => exchange.params.header)).toEqual([["api-key"], ["x-loyalty-key"]]);
+  ensure(exchanges.map((exchange) => exchange.status)).toEqual([200, 200]);
+  // Neither key is in a record: a record names headers, never what they carried.
+  ensure(JSON.stringify(exchanges).includes(env.CAFE_API_KEY)).toBe(false);
+  ensure(JSON.stringify(exchanges).includes(env.CAFE_LOYALTY_KEY ?? "no key")).toBe(false);
+});
+
+Then("the card is Maya's, with 4 stamps", ({ state, ensure }) => {
+  ensure(state.customer).toBe("Maya with 4 stamps");
 });

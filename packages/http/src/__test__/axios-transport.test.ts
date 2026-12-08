@@ -1,3 +1,4 @@
+import { HTTP } from "../http";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { createAxiosTransport } from "../axios-transport";
 import { HTTPRequest, HTTPRequestBuilder } from "../http-request";
@@ -249,5 +250,28 @@ describe("AxiosTransport.send", () => {
         responseType: "blob",
       })
     );
+  });
+});
+
+describe("createAxiosTransport headers", () => {
+  const sentWith = async (perCall: Record<string, string | null>) => {
+    const seen: Array<Record<string, unknown> | undefined> = [];
+    const axios = {
+      request: async (config: { headers?: Record<string, unknown> }) => {
+        seen.push(config.headers);
+        return { status: 200, statusText: "OK", data: {}, headers: {} };
+      },
+    };
+    const http = HTTP.create({ baseUrl: "https://one.example", headers: { Authorization: "Bearer abc" }, transport: createAxiosTransport(axios as never) });
+    await http.get({ headers: perCall } as never);
+    return seen[0];
+  };
+
+  it("removes an inherited header with a per-call null, whatever the casing", async () => {
+    expect(await sentWith({ authorization: null })).toEqual({});
+  });
+
+  it("replaces an inherited header with a per-call value of another casing, leaving one header", async () => {
+    expect(await sentWith({ AUTHORIZATION: "x" })).toEqual({ AUTHORIZATION: "x" });
   });
 });

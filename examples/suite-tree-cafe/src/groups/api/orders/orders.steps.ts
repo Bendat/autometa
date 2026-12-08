@@ -59,6 +59,8 @@ Then("the failure names the {string} slot", (phrase: string, { state, ensure }) 
   ensure(state.failure.message.includes(`"placed" ("${phrase}")`)).toBe(true);
 });
 
-Then("the orders service is called at {string}", (url: string, { http, ensure }) => {
-  ensure(http.get("/total").body.url).toBe(url);
+// The module did not override `http`, so it is the root's client: the root's base URL, from the env or the stub.
+Then("the orders module calls the cafe at the root's base URL", async ({ http, app, env, ensure }) => {
+  const response = await http.route("health").get();
+  ensure(response.request.fullUrl).toBe(`${env.CAFE_URL ?? app.stub.url}/health`);
 });

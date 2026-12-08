@@ -46,6 +46,21 @@ interface CallState {
   settled: boolean;
 }
 
+/**
+ * Where a package that knows about secrets (the suite tree's `httpClient`) installs how an error holds its request and
+ * response: on `globalThis` under a registered symbol, so it applies to every copy of this package. Without one, an
+ * error holds the request and the response as they were.
+ */
+const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
+
+interface ErrorView {
+  request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
+  response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
+  cause?(cause: unknown): unknown;
+}
+
+const errorView = () => (globalThis as unknown as Record<symbol, ErrorView | undefined>)[ERROR_VIEW];
+
 export class HTTPError extends AutomationError {
   readonly request: HTTPRequest<unknown>;
   readonly response: HTTPResponse<unknown> | undefined;
@@ -60,9 +75,10 @@ export class HTTPError extends AutomationError {
     super(message, {
       cause: cause instanceof Error ? cause : undefined,
     });
-    this.request = request;
-    this.response = response;
-    this.originalError = cause;
+    const view = errorView();
+    this.request = view ? view.request(request) : request;
+    this.response = response && view ? view.response(response) : response;
+    this.originalError = view?.cause ? view.cause(cause) : cause;
     this.name = this.constructor.name;
     Object.setPrototypeOf(this, new.target.prototype);
   }
@@ -130,9 +146,43 @@ export class HTTPPollTimeoutError extends HTTPError {
 }
 
 /**
+ * What {@link HTTP.create} and {@link HTTP.with} take for a client's own settings. Each is optional; `with` changes
+ * only the ones it is given.
+ */
+export interface HTTPClientConfig {
+  /**
+   * The base URL (protocol, host and optional base path) requests are built on.
+   */
+  baseUrl?: string;
+  /**
+   * Headers sent with every request. A value of `undefined` is skipped, so an optional value needs no `if`.
+   */
+  headers?: Record<string, HeaderPrimitive | HeaderPrimitive[]>;
+  /**
+   * Per-request timeout in milliseconds. `null` removes a timeout the client inherited.
+   */
+  timeout?: number | null;
+  /**
+   * Retry policy. `null` removes a policy the client inherited.
+   */
+  retry?: HTTPRetryOptions | null;
+  /**
+   * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
+   * belongs to, and coverage counts it. Clients derived from this one inherit it; `null` removes an inherited one.
+   */
+  spec?: HttpSpec | null;
+  /**
+   * A lifetime for the client: when it aborts, every call this client or one derived from it has in flight is
+   * aborted, and later calls fail at once. It is added to `abortSignal(...)` and the timeout, never replaced by
+   * them, and a derived client keeps the signals it inherited.
+   */
+  signal?: AbortSignal;
+}
+
+/**
  * Optional configuration applied during {@link HTTP.create}.
  */
-export interface HTTPCreateOptions {
+export interface HTTPCreateOptions extends HTTPClientConfig {
   /**
    * Custom transport implementation overriding the default Fetch based transport.
    */
@@ -141,11 +191,13 @@ export interface HTTPCreateOptions {
    * Plugins that will be registered on every derived client instance.
    */
   plugins?: HTTPPlugin[];
-  /**
-   * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
-   * belongs to, and coverage counts it. Clients derived from this one inherit it.
-   */
-  spec?: HttpSpec;
+}
+
+/**
+ * What {@link HTTP.with} takes: the settings of {@link HTTPClientConfig}, and a transport.
+ */
+export interface HTTPWithOptions extends HTTPClientConfig {
+  transport?: HTTPTransport;
 }
 
 /**
@@ -159,6 +211,7 @@ export class HTTP {
   private sharedPlugins: HTTPPlugin[];
   private scopedPlugins: HTTPPlugin[];
   private spec: HttpSpec | undefined;
+  private lifetimes: readonly AbortSignal[];
 
   private constructor(
     transport: HTTPTransport,
@@ -166,7 +219,8 @@ export class HTTP {
     meta: MetaConfigBuilder,
     sharedPlugins: HTTPPlugin[],
     scopedPlugins: HTTPPlugin[],
-    spec?: HttpSpec
+    spec?: HttpSpec,
+    lifetimes: readonly AbortSignal[] = []
   ) {
     this.transport = transport;
     this.builder = builder;
@@ -174,21 +228,59 @@ export class HTTP {
     this.sharedPlugins = sharedPlugins;
     this.scopedPlugins = scopedPlugins;
     this.spec = spec;
+    this.lifetimes = lifetimes;
   }
 
   /**
    * Factory helper that prepares an {@link HTTP} instance with shared state.
    */
   static create(options: HTTPCreateOptions = {}) {
-    const transport = options.transport ?? createFetchTransport();
-    const plugins = [...HTTP.sharedPlugins, ...(options.plugins ?? [])];
-    return new HTTP(
-      transport,
+    const { transport, plugins, ...config } = options;
+    const client = new HTTP(
+      transport ?? createFetchTransport(),
       HTTPRequestBuilder.create(),
       new MetaConfigBuilder(),
-      plugins,
-      [],
-      options.spec
+      [...HTTP.sharedPlugins, ...(plugins ?? [])],
+      []
+    );
+    return client.with(config);
+  }
+
+  /**
+   * A new client with the given settings changed and everything else as it is here: the original is not touched, and
+   * the plugins (the ledger among them) are shared, so a call through the new client is recorded like one through this
+   * one. Header values of `undefined` are skipped. `baseUrl` replaces the base URL, so a route written before it is
+   * still joined to the new one.
+   *
+   * ```ts
+   * const admin = http.with({ baseUrl: "https://admin.example/api", headers: { "x-admin": token } });
+   * ```
+   */
+  with(options: HTTPWithOptions = {}) {
+    const { baseUrl, headers, timeout, retry, spec, signal, transport } = options;
+    const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
+    return this.derive(
+      ({ builder, meta }) => {
+        if (baseUrl !== undefined) {
+          builder.url(baseUrl);
+        }
+        for (const [name, value] of Object.entries(headers ?? {})) {
+          if (value !== undefined) {
+            builder.header(name, value as never);
+          }
+        }
+        if (timeout !== undefined) {
+          meta.timeout(timeout);
+        }
+        if (retry !== undefined) {
+          meta.retry(retry);
+        }
+      },
+      {
+        ...(transport ? { transport } : {}),
+        ...(spec !== undefined ? { spec: spec ?? undefined } : {}),
+        lifetimes,
+      }
     );
   }
 
@@ -214,10 +306,12 @@ export class HTTP {
   }
 
   /**
-   * Registers a plugin that runs for every request executed by this instance and its clones.
+   * Registers a plugin that runs for every request executed by this instance and the clones derived from it after this
+   * call. A client this one was derived from, and the clients derived from that one earlier, do not get it: the list is
+   * replaced, not added to, so a derived client's `use` cannot reach its parent.
    */
   use(plugin: HTTPPlugin) {
-    this.sharedPlugins.push(plugin);
+    this.sharedPlugins = [...this.sharedPlugins, plugin];
     return this;
   }
 
@@ -576,6 +670,16 @@ export class HTTP {
   }
 
   /**
+   * Returns a client that does not send `name`, though the client it derives from does: what a second service must not
+   * receive (the first one's key), or a negative test that leaves a header out on purpose.
+   */
+  withoutHeader(name: string) {
+    return this.derive(({ builder }) => {
+      builder.header(name, null);
+    });
+  }
+
+  /**
    * Registers multiple shared headers for every downstream request.
    */
   sharedHeaders(dict: Record<string, HeaderPrimitive | HeaderPrimitive[]>) {
@@ -845,6 +949,10 @@ export class HTTP {
       if (existingSignal) {
         signals.push(existingSignal);
       }
+      signals.push(...this.lifetimes);
+      // What the caller (or the client's lifetime) can cancel: unlike the timeout, an abort of these is final, so it is
+      // neither retried nor waited out during a backoff.
+      const callerSignals = [...signals];
       if (timeoutController) {
         signals.push(timeoutController.signal);
       }
@@ -927,17 +1035,22 @@ export class HTTP {
         const normalized = thrown instanceof HTTPError ? thrown : (thrown as unknown);
         const retryAttempt = retriesUsed + 1;
         const policy = retryPolicy;
-        const canRetry =
-          policy !== undefined &&
-          retryAttempt <= maxRetries &&
-          (await this.shouldRetryRequest(
-            normalized,
-            policy,
-            retryAttempt,
-            request
-          ));
+        let canRetry = false;
+        if (policy !== undefined && !callerSignals.some((signal) => signal.aborted) && retryAttempt <= maxRetries) {
+          // A `retryOn` callback that never settles must not hold a call whose client or caller has given up.
+          const watch = watchAbort(callerSignals);
+          try {
+            const verdict = await Promise.race([
+              this.shouldRetryRequest(normalized, policy, retryAttempt, request),
+              watch.aborted.then(() => false),
+            ]);
+            canRetry = verdict === true;
+          } finally {
+            watch.stop();
+          }
+        }
 
-        if (!canRetry) {
+        if (!canRetry || policy === undefined) {
           await this.runErrorPlugins({
             request,
             options: attemptOptions,
@@ -948,7 +1061,12 @@ export class HTTP {
         }
 
         retriesUsed += 1;
-        await this.delayRetry(retryAttempt, policy);
+        const cancelled = await this.delayRetry(retryAttempt, policy, callerSignals);
+        if (cancelled) {
+          const stopped = new HTTPTransportError(request, cancelled.reason ?? createAbortError());
+          await this.runErrorPlugins({ request, options: attemptOptions, error: stopped, exchange });
+          throw stopped;
+        }
         continue;
       } finally {
         if (timeoutHandle !== undefined) {
@@ -1104,31 +1222,63 @@ export class HTTP {
     return false;
   }
 
-  private async delayRetry(attempt: number, policy: HTTPRetryOptions) {
+  /**
+   * Waits out the backoff, ending the wait at once when one of `signals` aborts (the policy's own `delay` callback is
+   * abandoned too, so one that never settles cannot hold the call). Returns the signal that aborted, or undefined.
+   */
+  private async delayRetry(
+    attempt: number,
+    policy: HTTPRetryOptions,
+    signals: readonly AbortSignal[] = []
+  ): Promise<AbortSignal | undefined> {
     const { delay } = policy;
-
-    let duration: number | undefined;
-    if (typeof delay === "function") {
-      duration = await delay(attempt);
-    } else {
-      const base = typeof delay === "number" ? delay : 100;
-      switch (policy.backoff ?? "linear") {
-        case "fixed":
-          duration = base;
-          break;
-        case "exponential":
-          duration = base * 2 ** (attempt - 1);
-          break;
-        default:
-          duration = base * attempt;
+    const watch = watchAbort(signals);
+    try {
+      let duration: number | undefined;
+      if (typeof delay === "function") {
+        const outcome = await Promise.race([Promise.resolve(delay(attempt)).then((value) => ({ value })), watch.aborted.then((signal) => ({ signal }))]);
+        if ("signal" in outcome) {
+          return outcome.signal;
+        }
+        duration = outcome.value;
+      } else {
+        const base = typeof delay === "number" ? delay : 100;
+        switch (policy.backoff ?? "linear") {
+          case "fixed":
+            duration = base;
+            break;
+          case "exponential":
+            duration = base * 2 ** (attempt - 1);
+            break;
+          default:
+            duration = base * attempt;
+        }
       }
-    }
 
-    if (!duration || duration <= 0) {
-      return;
-    }
+      const already = signals.find((signal) => signal.aborted);
+      if (already) {
+        return already;
+      }
+      if (!duration || duration <= 0) {
+        return undefined;
+      }
 
-    await new Promise((resolve) => setTimeout(resolve, duration));
+      const wait: { timer?: ReturnType<typeof setTimeout> } = {};
+      try {
+        return await Promise.race([
+          new Promise<undefined>((resolve) => {
+            wait.timer = setTimeout(() => resolve(undefined), duration);
+          }),
+          watch.aborted,
+        ]);
+      } finally {
+        if (wait.timer !== undefined) {
+          clearTimeout(wait.timer);
+        }
+      }
+    } finally {
+      watch.stop();
+    }
   }
 
   private derive(
@@ -1137,7 +1287,11 @@ export class HTTP {
       meta: MetaConfigBuilder;
       plugins: HTTPPlugin[];
     }) => void,
-    overrides?: { transport?: HTTPTransport; spec?: HttpSpec | undefined }
+    overrides?: {
+      transport?: HTTPTransport;
+      spec?: HttpSpec | undefined;
+      lifetimes?: readonly AbortSignal[];
+    }
   ) {
     const builder = this.builder.clone();
     const meta = this.meta.derive();
@@ -1153,9 +1307,30 @@ export class HTTP {
       meta,
       this.sharedPlugins,
       plugins,
-      overrides && "spec" in overrides ? overrides.spec : this.spec
+      overrides && "spec" in overrides ? overrides.spec : this.spec,
+      overrides?.lifetimes ?? this.lifetimes
     );
   }
+}
+
+/**
+ * A promise of the first of `signals` to abort, and `stop()` to remove the listeners. It never rejects, and stays pending
+ * when nothing aborts, so it can be raced against work that may not finish.
+ */
+function watchAbort(signals: readonly AbortSignal[]): { aborted: Promise<AbortSignal>; stop(): void } {
+  const removers: Array<() => void> = [];
+  const aborted = new Promise<AbortSignal>((resolve) => {
+    for (const signal of signals) {
+      if (signal.aborted) {
+        resolve(signal);
+        continue;
+      }
+      const onAbort = () => resolve(signal);
+      signal.addEventListener("abort", onAbort, { once: true });
+      removers.push(() => signal.removeEventListener("abort", onAbort));
+    }
+  });
+  return { aborted, stop: () => removers.forEach((remove) => remove()) };
 }
 
 class HTTPTransformClient<TResponse, TResult> {

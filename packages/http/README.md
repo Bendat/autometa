@@ -35,7 +35,53 @@ console.log(response.body);   // Parsed JSON payload
 - Plugin system with logging hooks (see `createHttpLogger`)
 - An exchange ledger, `ledgerPlugin()`: inside an Autometa run, each call is recorded (method, status, attempts, parameter and header names, never values) as an attachment on the running step, and `scenarioExchanges()` reads them back. It does nothing outside a run. See the [HTTP client reference](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
 - An OpenAPI spec on a client, `HTTP.create({ spec })` or `http.withSpec(spec)` (a spec from `@autometa/openapi`'s `loadSpec` fits): the ledger then names the operation of each call (`spec`, `specHash`, `template`, `operationId`, `match`), never the path that was requested. `autometa coverage openapi` counts these records. See [the exchange ledger](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
+- Derived clients, `client.with({ baseUrl, headers, timeout, retry, spec, signal, transport })`: a new client that changes only what it is given and shares the plugins (the ledger among them) of the one it came from. Header names are case-insensitive, a header whose value is `undefined` is skipped, and `withoutHeader(name)` drops one the client inherited. `HTTP.create` takes the same settings.
+- `httpClient(...)` from `@autometa/http/runner`: the client as a package fixture of the suite tree (see below).
 - Streaming responses via `stream()`/`asStream()` without JSON parsing
+
+## In a suite tree: `httpClient`
+
+`@autometa/http/runner` is the client as a package fixture of an Autometa suite tree: it puts `http` at the top of the world, one client per scenario, built from the typed `env`. A project that uses `@autometa/core` imports the same function from there (`import { httpClient } from "@autometa/core"`) and installs nothing else. Without core, install `@autometa/suite-tree` and `@autometa/env` next to this package: they are optional peer dependencies, needed only by the `/runner` entry point, and the main entry imports neither.
+
+```ts
+import { defineEnv, defineSuite, e } from "@autometa/core";
+import { httpClient } from "@autometa/http/runner";
+
+export const root = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url(), CAFE_API_KEY: e.string().secret() }),
+  fixtures() {
+    return {
+      // `http` reaches every step as `({ http }) => ...`.
+      http: httpClient(({ env }) => ({
+        baseUrl: env.CAFE_URL,
+        headers: { "api-key": env.CAFE_API_KEY },
+        capture: true, // also attach a rendering of every exchange, with secrets masked
+      })),
+    };
+  },
+});
+```
+
+A group changes the client with an override, and a second service is a named fixture derived from it. Both share the ledger of the root client:
+
+```ts
+export const admin = root.group("admin", {
+  fixtures({ override }) {
+    return { http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL })) };
+  },
+});
+
+export const loyalty = root.group("loyalty", {
+  fixtures() {
+    return {
+      loyaltyApi: ({ http, env }) =>
+        http.with({ baseUrl: env.LOYALTY_URL, headers: { "x-loyalty-key": env.LOYALTY_KEY } }).withoutHeader("api-key"),
+    };
+  },
+});
+```
+
+Every call through the client, and through any client derived from it, is recorded in the exchange ledger in the order the calls were made, masks the env's `.secret()` values in what it writes (`capture`) and in the request and response an `HTTPError` holds, and is cancelled when the scenario ends, after its cleanups have run. See [the suite tree guide](https://bendat.github.io/autometa/docs/getting-started/suite-tree#http) and the [reference](https://bendat.github.io/autometa/docs/reference/http-client#the-httpclient-fixture).
 
 ## Error Handling
 

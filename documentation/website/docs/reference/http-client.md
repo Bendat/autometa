@@ -27,6 +27,26 @@ const adminUsers = users.header("X-Role", "admin"); // derived
 await adminUsers.get();
 ```
 
+### Deriving with `with({ ... })`
+
+`HTTP.create({ ... })` and `client.with({ ... })` take the same settings, and `with` returns a **new client** that changes only what it is given. It is how an override or a second service is written: `http.with({ baseUrl: env.ADMIN_URL })`.
+
+| Setting | Effect |
+| --- | --- |
+| `baseUrl` | the new base URL; routes written before it are joined to it |
+| `headers` | added to the inherited ones; names are case-insensitive, so `Api-Key` replaces an inherited `api-key`; a value of `undefined` is skipped, so an optional env value needs no `if` |
+| `timeout`, `retry` | replace the inherited setting; `null` removes it |
+| `spec` | the OpenAPI spec the ledger matches calls against; `null` removes it |
+| `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
+| `transport` | the transport of the new client |
+
+`withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
+
+```ts
+const cafe = HTTP.create({ baseUrl: "https://cafe.example", headers: { "api-key": key } });
+const loyalty = cafe.with({ baseUrl: "https://loyalty.example", headers: { "x-loyalty-key": other } }).withoutHeader("api-key");
+```
+
 ## Basic Usage
 
 The `HTTP` class is the entry point. Configure a shared instance and then compose requests with `.route(...)`, `.param(...)`, `.header(...)`, etc.
@@ -460,6 +480,33 @@ const http = HTTP.create({
 });
 ```
 
+#### A change to `use()`
+
+`use(plugin)` registers a plugin on the client it is called on **and on the clients derived from it afterwards**. It no longer reaches a client that was derived from it *before* the call, and it never reaches the client it was derived from. Before this change `use()` pushed into one plugin list that a client shared with every client derived from it, so a plugin added to a derived client also appeared on its parent and its siblings, and a plugin added to the root reached clients derived earlier. A client is immutable in everything else (`route`, `header` and `with` return new clients), and `use()` now follows that.
+
+```ts
+const http = HTTP.create({ baseUrl: "https://orders.example" });
+const orders = http.route("orders"); // derived here
+
+// Before: `plugin` ran for `orders` too (and, added to `orders`, for `http` as well).
+// Now:
+http.use(plugin);
+await http.get();   // runs `plugin`
+await orders.get(); // does not: `orders` was derived before the call
+```
+
+To migrate, call `use()` before deriving, or call it on the derived client:
+
+```ts
+const http = HTTP.create({ baseUrl: "https://orders.example" }).use(plugin);
+const orders = http.route("orders"); // derived after: has `plugin`
+
+// or, for a client that already exists:
+const audited = orders.use(plugin); // `orders` and what is derived from it; `http` is not touched
+```
+
+In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling `use()` in a step: the plugins then belong to the client and to everything derived from it.
+
 ### The exchange ledger
 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](./messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
@@ -608,7 +655,7 @@ becomes
 
 **Outside a run the ledger does nothing.** Standalone, in a plain script, or in a step whose promise outlived the step, the plugin adds no record, reads no value and changes nothing about the call. Inside a run it attaches to the running step, or to the running hook when the call is made in one (a hook record has no `step`).
 
-**Reading the scenario's exchanges.** `scenarioExchanges()` returns the records of the scenario running now, oldest first, including those of earlier steps. It returns the records that went into the stream, so a step sees what the report will show:
+**Reading the scenario's exchanges.** `scenarioExchanges()` returns the records of the scenario running now, in the order the calls were made (a call still in flight is not listed yet, and keeps its place), including those of earlier steps. It returns the records that went into the stream, so a step sees what the report will show:
 
 ```ts
 import { scenarioExchanges } from "@autometa/http";
@@ -655,7 +702,24 @@ const timer: HTTPPlugin = {
 
 A plugin that throws from `onSettled` fails the call; it is never mistaken for a failed attempt and retried. `onParsed` fires for each attempt that gets a response, right after the body is parsed and before `onReceive` hooks and schema validation (not for streamed responses); the ledger reads the body shape there.
 
-The `http` fixture of the runner integration will install the ledger for you; until then, add `ledgerPlugin()` to the clients whose calls you want recorded.
+In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixture) installs it on the client it builds, and on every client derived from it. Elsewhere, add `ledgerPlugin()` to the clients whose calls you want recorded.
+
+### The `httpClient` fixture
+
+`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../getting-started/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. `@autometa/core` re-exports it, so a project that uses core imports it from there and installs nothing more. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/core` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from core alone.
+
+| Option | Meaning |
+| --- | --- |
+| `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
+| `signal` | an `AbortSignal` added to the scope's own |
+| `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted. Off by default |
+
+What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../getting-started/suite-tree.md#asynchronous-fixtures).
+
+`capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
+
+The ledger record names headers and parameters and holds no values (so a secret is never in it); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
+
 
 ### Streaming Responses
 

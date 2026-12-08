@@ -236,6 +236,7 @@
     "@autometa/executor": "workspace:*",
     "@autometa/scopes": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
+    "@autometa/env": "workspace:*",
     "@autometa/injection": "workspace:*",
     "@autometa/phrases": "workspace:*",
     "@autometa/types": "workspace:*",

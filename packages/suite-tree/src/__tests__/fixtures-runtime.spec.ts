@@ -554,3 +554,31 @@ describe("the end of the scopes", () => {
     await expect(endCurrentEpoch()).resolves.toBeUndefined();
   });
 });
+
+describe("a factory that wraps one the user wrote", () => {
+  // `wrapper` calls the user's `wrapped`, which reads an asynchronous fixture. Run once in a scenario, it says how often the
+  // wrapper had to run: once when the asynchronous fixture was ready first, twice when the first run found it not ready.
+  const wrapperRuns = async (lists: boolean): Promise<{ runs: number; read: unknown }> => {
+    let runs = 0;
+    const wrapped = ({ app }: any) => app.slow;
+    const wrapper = (world: unknown) => { runs += 1; return wrapped(world as never); };
+    if (lists) {
+      Object.defineProperty(wrapper, Symbol.for("@autometa/suite-tree/wraps"), { value: [wrapped] });
+    }
+    const root = defineSuite({
+      fixtures: ({ layers }: any) => layers({ slow: async () => { await Promise.resolve(); return "ready"; } }, { wrapped: wrapper }),
+    } as never);
+    let read: unknown;
+    root.Given("a read", ({ app }: any) => { read = app.wrapped; });
+    await build(root).steps[0]?.handler({});
+    return { runs, read };
+  };
+
+  it("finds the asynchronous fixtures the wrapped function names, when the wrapper lists it: ready before the first run", async () => {
+    expect(await wrapperRuns(true)).toEqual({ runs: 1, read: "ready" });
+  });
+
+  it("does not, when the wrapper does not list it: the text of the wrapper names nothing, and the first run finds nothing ready", async () => {
+    expect((await wrapperRuns(false)).runs).toBe(2);
+  });
+});
