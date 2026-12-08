@@ -83,9 +83,9 @@ export const loyalty = root.group("loyalty", {
 
 Every call through the client, and through any client derived from it, is recorded in the exchange ledger in the order the calls were made, masks the env's `.secret()` values in what it writes (`capture`) and in the request and response an `HTTPError` holds, and is cancelled when the scenario ends, after its cleanups have run. See [the suite tree guide](https://bendat.github.io/autometa/docs/getting-started/suite-tree#http) and the [reference](https://bendat.github.io/autometa/docs/reference/http-client#the-httpclient-fixture).
 
-## Mapped HTTP steps (`@autometa/http/steps`)
+## HTTP steps (`@autometa/http/steps`)
 
-`@autometa/http/steps` provides declarative business-language step packs (`defineHttpSteps`) and generic outcome steps (`httpOutcomeSteps`) backed by your `http` fixtures, response slots, exchange ledger redaction, `#(...)` templates, and Karate-style fuzzy markers (`#string`, `#uuid`, `#ignore`, `##...`, `#[]`, etc.):
+`@autometa/http/steps` provides declarative business-language step packs (`defineHttpSteps`), generic outcome steps (`httpOutcomeSteps`), and Karate-style technical HTTP steps (`httpSteps`, configurable via `httpSteps.with({ http, payloadDir, schemas, fields })`), all backed by your `http` fixtures, pack-private response slots, exchange ledger redaction, `#(...)` templates, and fuzzy markers (`#string`, `#uuid`, `#ignore`, `##...`, `#[]`, etc.):
 
 ```ts
 import { defineHttpSteps, httpOutcomeSteps } from "@autometa/http/steps";

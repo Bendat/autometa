@@ -2935,9 +2935,9 @@ checks: {
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A Gherkin data table or docString could not be parsed or converted for the step: `#(table)` or `#(docString)` was referenced when the step has none, a `json` docString contains invalid JSON, or a typed table cell (`int`, `float`, `boolean`, `json`, or custom parameter type) did not parse strictly.
+**Meaning.** A Gherkin data table, docString, or payload file could not be read, parsed, or converted for the step: `#(table)` or `#(docString)` was referenced when the step has none, a docString or table was missing or provided twice where only one is allowed, a `json` docString or `.json` file contains invalid JSON, a file passed to `Given the request body is the file {string}` could not be read, or a typed table cell (`int`, `float`, `boolean`, `json`, or custom parameter type) did not parse strictly.
 
-**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/tables.ts`, `templates.ts`, and `define-http-steps.ts`).
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/tables.ts`, `templates.ts`, `define-http-steps.ts`, and `http-steps.ts`).
 
 **Message.**
 
