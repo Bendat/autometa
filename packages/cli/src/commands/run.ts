@@ -376,9 +376,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const hasExplicitPatterns = (options.patterns?.length ?? 0) > 0;
   const hasConfiguredGroups =
     !!executorConfig.modules?.groups && Object.keys(executorConfig.modules.groups).length > 0;
+  const hasRelativeFeatureRoots = (executorConfig.modules?.relativeRoots?.features?.length ?? 0) > 0;
 
   let selectedFeatureUris: readonly string[] | undefined;
-  if (hasModuleSelection && !hasExplicitPatterns && hasConfiguredGroups) {
+  if (hasModuleSelection && !hasExplicitPatterns && hasConfiguredGroups && !hasRelativeFeatureRoots) {
     let selectionModel = preflightModel;
     if (!selectionModel && typeof (config as { resolve?: unknown } | undefined)?.resolve === "function") {
       const loadedStatic = await loadProject({

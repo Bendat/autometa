@@ -177,4 +177,79 @@ Feature: Hoisted order behavior
       return (error instanceof PreflightError || (error as { code?: string }).code === "AM1202") && (error as { exitCode?: number }).exitCode === 2;
     });
   }, 60_000);
+
+  it("excludes hoisted @scope features when modules.relativeRoots.features is configured unless passed explicitly", async () => {
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["src/features"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      relativeRoots: {
+        features: [".features/**/*.feature"],
+      },
+      groups: {
+        backoffice: { root: "src/groups/backoffice", modules: ["reports"] },
+      },
+    },
+  },
+});
+`,
+      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+`,
+      "src/groups/backoffice/node.ts": `import { root } from "../../suite";
+
+export const backoffice = root.group("backoffice");
+`,
+      "src/groups/backoffice/reports/node.ts": `import { backoffice } from "../node";
+
+export const reports = backoffice.module("reports");
+reports.Given("a report is ready", () => undefined);
+`,
+      "src/groups/backoffice/reports/.features/reports.feature": `Feature: Reports module
+  Scenario: Report scenario
+    Given a report is ready
+`,
+      "src/features/hoisted.feature": `@scope(backoffice:reports)
+Feature: Hoisted report
+  Scenario: Hoisted report scenario
+    Given a report is ready
+`,
+    };
+
+    for (const [rel, content] of Object.entries(files)) {
+      const target = join(dir, ...rel.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+
+    const narrowed = await runFeatures({
+      cwd: dir,
+      mode: "standalone",
+      groups: ["backoffice"],
+      modules: ["reports"],
+    });
+    expect(narrowed.success).toBe(true);
+    expect(narrowed.total).toBe(1);
+    expect(narrowed.scenarios[0]?.name).toBe("Report scenario");
+
+    const explicit = await runFeatures({
+      cwd: dir,
+      mode: "standalone",
+      groups: ["backoffice"],
+      modules: ["reports"],
+      patterns: ["src/features/hoisted.feature"],
+    });
+    expect(explicit.success).toBe(true);
+    expect(explicit.total).toBe(1);
+    expect(explicit.scenarios[0]?.name).toBe("Hoisted report scenario");
+  }, 60_000);
 });

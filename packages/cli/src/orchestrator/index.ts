@@ -143,9 +143,37 @@ function normalizeGlobLikePath(input: string): string {
   return input.replace(/\\/g, "/").replace(/^\.\//u, "");
 }
 
+function trimLeadingSlashes(value: string): string {
+  let start = 0;
+  while (start < value.length && value[start] === "/") {
+    start += 1;
+  }
+  return value.slice(start);
+}
+
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "/") {
+    start += 1;
+  }
+  while (end > start && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
 function patternIsUnderRoot(pattern: string, root: string): boolean {
   const p = normalizeGlobLikePath(pattern);
-  const r = normalizeGlobLikePath(root).replace(/\/+$/u, "");
+  const r = trimTrailingSlashes(normalizeGlobLikePath(root));
   if (!r) {
     return false;
   }
@@ -159,14 +187,14 @@ function flattenGroupModulePaths(
   const paths: string[] = [];
   for (const item of declarations) {
     if (typeof item === "string") {
-      const cleaned = normalizeGlobLikePath(item.trim()).replace(/^\/+|\/+$/gu, "");
+      const cleaned = trimSlashes(normalizeGlobLikePath(item.trim()));
       if (cleaned) {
         paths.push(prefix ? pathPosix.join(prefix, cleaned) : cleaned);
       }
       continue;
     }
     if (item && typeof item === "object" && "name" in item && typeof item.name === "string") {
-      const cleaned = normalizeGlobLikePath(item.name.trim()).replace(/^\/+|\/+$/gu, "");
+      const cleaned = trimSlashes(normalizeGlobLikePath(item.name.trim()));
       if (!cleaned) {
         continue;
       }
@@ -263,11 +291,11 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
           continue;
         }
 
-        const groupRoot = normalizeGlobLikePath(groupConfig.root).replace(/\/+$/u, "");
+        const groupRoot = trimTrailingSlashes(normalizeGlobLikePath(groupConfig.root));
         const declaredModules = flattenGroupModulePaths(groupConfig.modules ?? []);
 
         for (const moduleName of modules) {
-          const normalizedFilter = normalizeGlobLikePath(moduleName.trim()).replace(/:/gu, "/").replace(/^\/+|\/+$/gu, "");
+          const normalizedFilter = trimSlashes(normalizeGlobLikePath(moduleName.trim()).split(":").join("/"));
           if (!normalizedFilter) {
             continue;
           }
@@ -282,7 +310,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
 
           for (const matchedModule of matchedModules) {
             for (const relativeRoot of relativeRoots) {
-              const normalizedRelative = normalizeGlobLikePath(relativeRoot).replace(/^\/+/u, "");
+              const normalizedRelative = trimLeadingSlashes(normalizeGlobLikePath(relativeRoot));
               const modulePath = pathPosix.join(groupRoot, matchedModule, normalizedRelative);
               modulePatterns.push(modulePath);
             }
@@ -312,7 +340,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
     if (allowedRoots.length > 0) {
       return fromConfig(
         allowedRoots.map((root) =>
-          pathPosix.join(normalizeGlobLikePath(root).replace(/\/+$/u, "") || ".", "**/*.feature")
+          pathPosix.join(trimTrailingSlashes(normalizeGlobLikePath(root)) || ".", "**/*.feature")
         )
       );
     }
