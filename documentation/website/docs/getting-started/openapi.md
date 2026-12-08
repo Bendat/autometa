@@ -8,6 +8,10 @@ sidebar_position: 9
 
 This page loads a spec and looks at what comes out. The reference is [OpenAPI specs](../reference/openapi.md).
 
+## Which OpenAPI versions
+
+Autometa reads OpenAPI 3.0.x and 3.1.x. A 3.0 document is upgraded to the 3.1 model when it loads (`nullable`, for example, becomes a type that includes `null`), so the code you write against the result has one shape whichever version the file declares. OpenAPI 3.2 and Swagger 2.0 are not read yet: such a file stops with [AM4403](../reference/error-codes.md#am4403), which says they are planned. If you have a Swagger 2.0 spec, convert it first with a tool such as `swagger2openapi`.
+
 ```bash
 pnpm add -D @autometa/openapi
 ```
@@ -202,7 +206,7 @@ components:
           $ref: '#/components/schemas/Order'
 ```
 
-It is OpenAPI 3.0.3 on purpose: `size` and `note` are `nullable`, which 3.0 spells differently from 3.1, and `Category` and `Order` refer to themselves. Both are handled below.
+The example uses OpenAPI 3.0.3 to show the upgrade working: `size` and `note` are `nullable`, which 3.0 spells differently from 3.1, and `Category` and `Order` refer to themselves. Both are handled below.
 
 ## Load it
 
