@@ -141,12 +141,13 @@ AfterStep(({ app, scenario, step, log, env }) => {
   const keyword = running?.keyword?.trim() ?? "";
   const text = step.text;
   const label = keyword ? `${keyword} ${text}` : text;
-  // A step that failed does not get here: its failure ends the scenario. What reaches an AfterStep passed.
-  const entry: LifecycleStepRecord = { scenario: scenario.name, step: label, status: "passed" };
+  // AfterStep also runs after a step whose handler threw, and the tree's world does not yet expose how the step ended,
+  // so only what the hook knows is recorded: the scenario and the step. (The builder's AfterStep was told the status.)
+  const entry: LifecycleStepRecord = { scenario: scenario.name, step: label };
 
   app.shared.lifecycle.stepHistory.push(entry);
   if (lifecycleLogging(env)) {
-    log(`Scenario "${scenario.name}" :: ${label} (${entry.status})`);
+    log(`Scenario "${scenario.name}" :: ${label}`);
   }
 });
 

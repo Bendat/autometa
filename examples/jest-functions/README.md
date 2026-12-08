@@ -63,7 +63,7 @@ A slot that may be absent is read with `recall(world.state, "order")`, which giv
 `world.state.has("order")`. Reading an empty slot directly throws `AM2507`.
 
 What the tree cannot express yet is listed in [`vitest-functions`](../vitest-functions/README.md#what-has-no-tree-equivalent-yet): a regular-expression step text, the scenario in a
-parameter type's transformer, the step status in `AfterStep`, and the feature name in `BeforeFeature`. Here the first
+parameter type's transformer, the step status in `AfterStep` (which also runs after a failing step, so `features/http/lifecycle-hooks.feature` here checks that steps were seen, not how they ended), and the feature name in `BeforeFeature`. Here the first
 three apply (`src/steps/requests.ts`, `src/steps/menu.ts`, `src/suite.ts`).
 
 ## Playbook: ensure matchers on API responses

@@ -62,9 +62,11 @@ These parts of the example still work, but not the way the builder wrote them. E
   lines. The tree's world has `scenario.name`, `scenario.tags` and `step.text`; `src/steps/debug.ts` adds the step's keyword
   and line from the executor's context (`tryGetAttachmentContext`). The feature name and the definition's source are not
   available, so `BeforeFeature` no longer records the feature's name.
-- **A step's outcome in a hook.** The builder's `AfterStep` was told the step's status. A tree `AfterStep` is not, so
-  `src/suite.ts` records `passed` for every step that reaches it (a failing step ends the scenario first). The
-  `lifecycle-hooks` scenario passes on that; `failed` and `skipped` can no longer be recorded.
+- **A step's outcome in a hook.** The builder's `AfterStep` was told the step's status. A tree `AfterStep` is not: it runs
+  after a failing step too, and the world has no outcome, so `src/suite.ts` records the step's keyword and text and no status.
+  The shared `lifecycle-hooks` feature has a `status` column (the builder examples check it), which the step in
+  `src/steps/lifecycle.ts` leaves unchecked and says so in the step's log. It checks that each step was seen. When the tree
+  exposes a step's status, record it again and check the column.
 - **The doc string's content type** (`"""json`) is not on the tree's world either; `docStringMediaType()` in
   `src/support/tables.ts` reads it from the executor's context.
 - **A world-bound assertion plugin** (`ensure.not.response...`, a plugin that reads the world). Facets are plain objects
