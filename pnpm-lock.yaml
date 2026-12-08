@@ -2651,6 +2651,9 @@ importers:
       '@autometa/assertions':
         specifier: workspace:*
         version: link:../assertions
+      '@autometa/events':
+        specifier: workspace:*
+        version: link:../events
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

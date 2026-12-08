@@ -804,7 +804,7 @@ Vitest and Playwright show a gated scenario as **skipped**, with the reason. **J
 
 ### Secrets
 
-A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. Text a step prints itself with `console.log` is not intercepted.
+A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. `attach(name, bytes)` is masked too when the bytes are text: they are decoded as UTF-8, masked and written back as bytes, so `attach("dump", new TextEncoder().encode(`pin=${env.PIN}`))` holds `pin=‹PIN›`. Bytes that are not text (an image, an archive) are written as they are, because a secret cannot be searched for inside them. Text a step prints itself with `console.log` is not intercepted.
 
 ```ts
 Given("the till is unlocked", ({ env, log }) => {

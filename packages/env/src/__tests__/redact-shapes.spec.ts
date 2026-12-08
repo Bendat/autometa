@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { clearSecrets, redact, redactError, registerSecrets } from "../index";
+import { clearSecrets, redact, redactBytes, redactError, registerSecrets } from "../index";
 
 const SECRET = "hunter2-hunter2";
 
@@ -111,5 +111,33 @@ describe("registerSecrets", () => {
   it("masks a value that holds JSON-escaped characters", () => {
     registerSecrets({ KEY: 'pa"ss\nword-1' });
     expect(redact(JSON.stringify({ v: 'pa"ss\nword-1' }))).toBe(`{"v":"‹KEY›"}`);
+  });
+});
+
+describe("redactBytes", () => {
+  const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it("masks a secret in bytes that are text, and returns bytes", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const masked = redactBytes(bytesOf(`pin=${SECRET}`));
+    expect(masked).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(masked)).toBe("pin=‹TOKEN›");
+  });
+
+  it("masks the forms the redactor knows, such as base64 text inside the bytes", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const inBase64 = Buffer.from(SECRET).toString("base64");
+    expect(new TextDecoder().decode(redactBytes(bytesOf(`token: ${inBase64}`)))).toBe("token: ‹TOKEN›");
+  });
+
+  it("returns the same array for bytes without a secret, bytes that are not text, and when nothing is registered", () => {
+    const plain = bytesOf("nothing here");
+    const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]);
+    const unregistered = bytesOf(`pin=${SECRET}`);
+    expect(redactBytes(unregistered)).toBe(unregistered);
+    registerSecrets({ TOKEN: SECRET });
+    expect(redactBytes(plain)).toBe(plain);
+    expect(redactBytes(image)).toBe(image);
+    expect(redactBytes(new Uint8Array())).toEqual(new Uint8Array());
   });
 });
