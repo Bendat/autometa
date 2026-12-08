@@ -8,6 +8,20 @@ The `ensure` function provides a fluent API for assertions. It is designed to be
 
 Beyond the matchers below: [collection](#collection-matchers-that-explain-themselves), [string](#string-matchers) and [date](#date-and-time-matchers) matchers say which element or value failed and why, [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block, and [`resolves`, `rejects` and `ensure.eventually`](#async-assertions-resolves-rejects-and-ensureeventually) check promises and wait for things that are not ready yet.
 
+:::info Which `ensure` this page is about
+A step of a suite tree receives an `ensure` of its own in its world: `toBe`, `toEqual` and the matchers and facets that its node declares (see [Assertion plugins](../getting-started/assertion-plugins.md)). The matchers on this page belong to the full `ensure` that `@autometa/core` exports (also from `@autometa/core/assert`), which you import and call in a step, a hook or a fixture factory:
+
+```ts
+import { ensure } from "@autometa/core";
+
+Then("the till holds three orders", ({ state }) => {
+  ensure(state.orders).toHaveLength(3);
+});
+```
+
+Do not destructure the world's `ensure` under the same name in a step that uses it. The handlers on this page read what earlier steps stored from `state` slots and from fixtures (`app`).
+:::
+
 ## Core Assertions
 
 ### Equality
@@ -215,21 +229,21 @@ The chain continues with the thrown error, typed by the class you passed:
 
 ```ts
 const error = ensure(() => parse("")).toThrow(ParseError).value; // ParseError
-ensure(() => requireUser(world)).toThrow(TypeError).prop("message").toMatch(/no user/);
+ensure(() => requireUser(undefined)).toThrow(TypeError).prop("message").toMatch(/no user/);
 ```
 
 A guard in a step, and the failure when the function returns normally:
 
 ```ts
-function requireResponse(world: World) {
-  if (!world.lastResponse) {
+function requireResponse(last: HTTPResponse | undefined) {
+  if (!last) {
     throw new Error("No HTTP response recorded for the current scenario.");
   }
-  return world.lastResponse;
+  return last;
 }
 
-Then("there is no response yet", (world) => {
-  ensure(() => requireResponse(world)).toThrow("No HTTP response recorded");
+Then("there is no response yet", ({ state }) => {
+  ensure(() => requireResponse(state.has("last") ? state.last : undefined)).toThrow("No HTTP response recorded");
 });
 ```
 
@@ -246,7 +260,7 @@ Received: 42
 Matcher: toThrow
 ```
 
-When something is thrown but does not match, for example `ensure(() => requireResponse(world)).toThrow(TypeError)`,
+When something is thrown but does not match, for example `ensure(() => requireResponse(undefined)).toThrow(TypeError)`,
 the message names the expectation and the thrown error (followed by its stack, trimmed here). A string or RegExp
 expectation that does not match is reported the same way, with `Expected: "timed out"`:
 
@@ -300,7 +314,7 @@ Matcher: rejects.toThrow
 not a promise for `rejects`) is a usage error and always fails. If a function passed to `rejects` throws synchronously,
 that counts as a rejection.
 
-All of these matchers support `{ label }` and plugin-level negation (`ensure.not.<facet>.*`). A failed matcher throws
+All of these matchers support `{ label }` and `.not`. A failed matcher throws
 an `EnsureError` (from `@autometa/assertions`) whose `matcher` property is the matcher name (`"toMatchObject"`,
 `"toHaveProperty"`, `"toThrow"`, `"rejects.toThrow"`, ...).
 
@@ -312,14 +326,14 @@ step argument does not need a cast or an explicit `ensure<string>(...)`:
 ```ts
 type OrderStatus = "queued" | "brewing" | "ready";
 
-Then("the order status is {string}", (status: string, world) => {
-  const order: { status: OrderStatus } = world.order;
+Then("the order status is {string}", (status: string, { state }) => {
+  const order: { status: OrderStatus } = state.order;
   ensure(order.status).toBe(status); // compiles: status is a string
   ensure(order.status).not.toBe("ready"); // exact literals keep compiling
 });
 
-Then("the last response status is {int}", (code: number, world) => {
-  ensure(world.lastResponse.status).toBe(code); // status: a numeric literal union (StatusCode)
+Then("the last response status is {int}", (code: number, { state }) => {
+  ensure(state.last.status).toBe(code); // status: a numeric literal union (StatusCode)
 });
 ```
 
@@ -375,15 +389,12 @@ ensure(items)
   .each((quantity) => quantity.toBeTypeOf("number"));
 ```
 
-For chain-to-plugin integration without changing the current value, use `tap(...)`:
+To run your own check without changing the current value, use `tap(...)`:
 
 ```ts
 ensure(items)
   .pluck("item")
-  .tap((values, context) => {
-    const plugin = context.isNot ? ensure.not.custom : ensure.custom;
-    plugin.assertInventoryItems(values);
-  })
+  .tap((values) => assertInventoryItems(values))   // your own function; the chain's value is unchanged
   .each((item) => item.toBeTypeOf("string"));
 ```
 
@@ -392,7 +403,7 @@ Notes:
 - `each(...)` propagates the current label and appends `(index N)` automatically.
 - `tap(...)` is non-transforming: it executes your callback and returns the same chain value.
 - If your value is already typed (e.g. `InventoryRow[]`), `ensure(items).toBeInstanceOf(Array)` preserves that typing (it won’t collapse element types to `unknown`).
-- The `EnsureChain` passed to `each(...)` callbacks is the base chain (plugin facets live on the `ensure.<facet>` surface, not on per-element chains).
+- The `EnsureChain` passed to `each(...)` callbacks is the base chain (a node's facets live on the world's `ensure.<facet>`, not on per-element chains).
 
 ### Table matchers
 
@@ -401,9 +412,11 @@ received (or with rows built in code). Only the table's columns are compared, an
 `-` / `+` table, then each wrong cell by path.
 
 ```ts
-ensure(orders, { label: "orders" }).toMatchTable(world.runtime.requireDataTable());        // exactly these rows, in order
-ensure(orders).toMatchTableInAnyOrder(world.runtime.requireDataTable());                     // exactly these rows, any order
-ensure(orders).toContainTableRows(world.runtime.requireDataTable());                         // these rows appear; extras are fine
+When("the open orders are listed", ({ table }) => {
+  ensure(orders, { label: "orders" }).toMatchTable(table!);        // exactly these rows, in order
+  ensure(orders).toMatchTableInAnyOrder(table!);                    // exactly these rows, any order
+  ensure(orders).toContainTableRows(table!);                        // these rows appear; extras are fine
+});
 
 // Rows built in code compare by value, so a cell may be a matcher value.
 ensure(orders).toMatchTable([{ drink: "Latte", ticket: is.stringMatching(/^TCK-\d+$/) }]);
@@ -888,8 +901,8 @@ Matcher values work in every equality matcher (`toEqual`, `toStrictEqual`, `toMa
 the value of `toHaveProperty(path, value)`, at any depth: inside objects, inside arrays, inside other matcher values.
 
 ```ts
-Then("the order is queued", (world) => {
-  ensure(world.order, { label: "order" }).toMatchObject({
+Then("the order is queued", ({ state }) => {
+  ensure(state.order, { label: "order" }).toMatchObject({
     id: is.stringMatching(/^[0-9a-f-]{36}$/),
     ticket: is.stringMatching(/^TCK-\d+$/),
     status: "queued",
@@ -1145,8 +1158,8 @@ hides the later failures until the first is fixed. `ensure.soft(subject)` takes 
 matchers, but a failure is recorded and the step carries on. The failures are reported together when the step ends.
 
 ```ts
-Then("the dashboard totals are correct", async (world) => {
-  const totals = await world.api.get("/totals");
+Then("the dashboard totals are correct", async ({ app }) => {
+  const totals = await app.dashboard.totals();
 
   ensure.soft(totals.issues, { label: "totals.issues" }).toBe(9);
   ensure.soft(totals.cities, { label: "totals.cities" }).toBe(3);
@@ -1213,10 +1226,10 @@ A few rules:
   swallowed. It ends the step, and it is listed last, after the soft failures collected so far, as `unexpected error`.
 
 ```ts
-Then("the order is correct", (world) => {
-  ensure.soft(world.order.status, { label: "status" }).toBe("ready"); // fails, collected
-  ensure.soft(world.order.items, { label: "items" }).toHaveLength(2); // fails, collected
-  ensure(world.order.id).toBe("o-1"); // hard: if this fails the step ends here, and the two above are listed with it
+Then("the order is correct", ({ state }) => {
+  ensure.soft(state.order.status, { label: "status" }).toBe("ready"); // fails, collected
+  ensure.soft(state.order.items, { label: "items" }).toHaveLength(2); // fails, collected
+  ensure(state.order.id).toBe("o-1"); // hard: if this fails the step ends here, and the two above are listed with it
 });
 ```
 
@@ -1346,8 +1359,6 @@ for an unexpected error that ended the scope), `matcher`, `label`, `message` and
 ### Limits
 
 - `toBe` and `toContain` use identity, so they do not take matcher values (use `toEqual` / `toContainEqual`).
-- The world-bound `ensure` exposes `soft` and `all` next to plugin facets, unless a plugin already uses one of those
-  names.
 - Every aggregated failure includes its full diff, so a block with many failures on large objects is long. Prefer
   small, targeted subjects for soft checks.
 
@@ -1444,13 +1455,13 @@ The step says how to find out. The producer returns the job itself, not the HTTP
 job's own fields:
 
 ```ts
-Given("the repair of contract {int} has been requested", async (contractId: number, world) => {
-  world.jobId = await world.repairs.request(contractId); // `repairs` hides the routes
+Given("the repair of contract {int} has been requested", async (contractId: number, { app, state }) => {
+  state.jobId = await app.repairs.request(contractId); // `repairs` hides the routes
 });
 
-Then("the repair completes within {int} seconds", async (seconds: number, world) => {
+Then("the repair completes within {int} seconds", async (seconds: number, { app, state }) => {
   await ensure
-    .eventually(() => world.repairs.job(world.jobId), { timeout: `${seconds}s`, interval: '500ms' })
+    .eventually(() => app.repairs.job(state.jobId), { timeout: `${seconds}s`, interval: '500ms' })
     .toMatchObject({ status: 'completed' });
 });
 ```
@@ -1515,7 +1526,7 @@ is what you want while a service is still starting up:
 
 ```ts
 await ensure
-  .eventually(() => world.repairs.job(world.jobId), { timeout: '30s', interval: '500ms' }) // 503 now and then: fine
+  .eventually(() => app.repairs.job(state.jobId), { timeout: '30s', interval: '500ms' }) // 503 now and then: fine
   .toMatchObject({ status: 'completed' });
 ```
 
@@ -1538,9 +1549,9 @@ the test: it stops the wait at once and is thrown unchanged.
 table matchers, matcher values and the rest. `.not` retries until the negated check passes:
 
 ```ts
-await ensure.eventually(() => world.repairs.job(id), opts).not.toMatchObject({ status: 'running' });
-await ensure.eventually(() => world.queue.size(), opts).toBe(0);
-await ensure.eventually(() => world.cities.search('Lisbon'), opts).toMatchTable(table);
+await ensure.eventually(() => app.repairs.job(id), opts).not.toMatchObject({ status: 'running' });
+await ensure.eventually(() => app.queue.size(), opts).toBe(0);
+await ensure.eventually(() => app.cities.search('Lisbon'), opts).toMatchTable(table);
 ```
 
 `ensure.eventually(...)` has **no `.value`**, like a soft chain: the value that passed is not the value the
@@ -1557,11 +1568,11 @@ By itself `ensure.eventually` is hard: its failure is thrown. Two things collect
 - **An enclosing `ensure.all(async () => { ... })`** collects it like any other assertion in the block.
 
 ```ts
-Then("the repair is reported", async (world) => {
+Then("the repair is reported", async ({ app, state }) => {
   await ensure.soft
-    .eventually(() => world.repairs.job(world.jobId), { timeout: '5s', label: 'repair job' })
+    .eventually(() => app.repairs.job(state.jobId), { timeout: '5s', label: 'repair job' })
     .toMatchObject({ status: 'completed' });                                  // fails: collected, the step goes on
-  ensure.soft(world.repairs.chunksOf(world.jobId), { label: 'chunks' }).toBe(5);   // fails: collected
+  ensure.soft(app.repairs.chunksOf(state.jobId), { label: 'chunks' }).toBe(5);   // fails: collected
 });
 ```
 
@@ -1590,11 +1601,11 @@ so far are attached, and the step fails with the `ExecutionTimeoutError` as its 
 
 ```ts
 // The step is allowed 10 seconds; the poll would have run for 5 minutes.
-Then("the repair job completes", async (world) => {
+Then("the repair job completes", { timeout: 10_000 }, async ({ app, state }) => {
   await ensure
-    .eventually(() => world.repairs.job(world.jobId), { timeout: "5m", interval: "1s" })
+    .eventually(() => app.repairs.job(state.jobId), { timeout: "5m", interval: "1s" })
     .toMatchObject({ status: "completed" });
-}, { timeout: "10s" });
+});
 ```
 
 ```text
@@ -1612,8 +1623,8 @@ it is the host runner's, and the runner does not give the step a chance to finis
 (or has already failed) with nobody listening, and the scenario passes.
 
 ```ts
-Then("the repair completes", (world) => {
-  ensure.eventually(() => world.repairs.job(world.jobId), { timeout: '30s' })   // no await!
+Then("the repair completes", ({ app, state }) => {
+  ensure.eventually(() => app.repairs.job(state.jobId), { timeout: '30s' })   // no await!
     .toMatchObject({ status: 'completed' });
 });
 ```
@@ -1736,28 +1747,9 @@ ensure(value).not.toBe(expected);
 ensure(array).not.toHaveLength(0);
 ```
 
-### Plugin Negation
+### Facets and negation
 
-Plugins also support negation via `ensure.not.<facet>`. Under the hood, plugin facets are instantiated with:
-
-- `context.isNot` set to `true`
-- an `ensure(...)` function that behaves like `ensure(value).not...`
-
-```ts
-// ensure.not.custom.isAwesome()
-// Inside the plugin, ensure(value).toBe(...) becomes ensure(value).not.toBe(...)
-ensure.not.custom.isAwesome();
-
-// With an HTTP facet (e.g. from @autometa/http's httpAssertionsPlugin)
-ensure.not.http(response).toHaveStatus(500);
-
-// Chain-level negation still works too:
-ensure.http(response).not.toHaveHeader("content-type", "text/plain");
-```
-
-:::info Requirement
-For plugin negation to work automatically, your plugin must use the `ensure` function passed in the context for all its assertions. If you perform manual checks (e.g., throwing errors directly), they will not be negated.
-:::
+A facet declared on a suite-tree node (`assertions: { facets: { ... } }`) is a plain object on the world's `ensure`: `ensure.till.isClosed(till)`. Its methods throw to fail, and `ensure.not` does not turn them around. Write the opposite as a method of its own (`isOpen`). `ensure(value).not...` on the chain works as shown above. A facet that follows `ensure.not.<facet>` negation is a plugin of the rc builder, which is being removed.
 
 ## Custom Messages (Labels)
 
@@ -1790,63 +1782,40 @@ Matcher: toBe
 
 ## Turning Checks Into Rules
 
-Assertion plugins work best when they express domain rules instead of low-level plumbing:
+Facets work best when they express domain rules instead of low-level plumbing. Declare the family of checks on the node that owns it (see [Assertion plugins](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions)) and the steps read like the rule:
 
 ```ts
-// If you expose an HTTP chain as a facet:
-ensure.response.toHaveStatus("2xx").toHaveCorrelationId();
-ensure.not.response.toHaveStatus("5xx");
+ensure.till.isClosed(till);
+ensure.response.toHaveStatus("2xx");
 ```
 
 You can also use `ensure(...).toBeDefined().value` to avoid noisy casts when extracting required values.
 
 ## Deep Dive: How `ensure` Works
 
-The `ensure` function you import from your step definitions is actually a **Facade** created by the `CucumberRunner`. It behaves differently depending on how you call it.
+There are two `ensure`s, and a step of a suite tree can use both.
 
-### 1. Standard Assertion: `ensure(value)`
+### 1. The world's `ensure`
 
-When called with a value, it returns an `EnsureChain`. This is the standard assertion object with methods like `.toBe()`, `.toEqual()`, etc.
+The `ensure` a step receives in its world belongs to the step's node. It has `toBe` (`Object.is`), `toEqual` (deep equality, with `is.<matcher>(...)` values on the expected side), the matchers that the node and the nodes above it declared with `defineMatcher`, and `ensure.<facet>` for each declared facet. A failed assertion is an `AssertionError` whose message shows both values. A node declared with `assertions: { mode: "soft" }` collects the failures of a step and fails it at the end.
 
 ```ts
+Then("the till is closed", ({ ensure, state }) => {
+  ensure(state.till.open).toBe(false);
+});
+```
+
+### 2. The full `ensure`
+
+`ensure` from `@autometa/core` (`@autometa/assertions`) is the one this page documents. It has no node, so it holds the matchers listed here and nothing a node declared. It works in any step or hook of a suite tree: the soft failures it collects are reported when the step ends, and `ensure.eventually` polls inside the step.
+
+```ts
+import { ensure } from "@autometa/core";
+
 ensure(1).toBe(1);
 ```
 
-### 2. Plugin Access: `ensure(world)`
-
-When called with the `World` object, it returns the **Facade** itself, but with your registered plugins attached as properties.
-
-```ts
-// Assuming you registered a plugin with the key 'custom'
-ensure(world).custom.isAwesome();
-```
-
-This works because `ensure` is a Proxy. When it detects that the argument is the `World` object, it delegates to the plugin factory associated with that world.
-
-When you’re inside a step handler or hook, the runner supplies the current world implicitly, so `ensure.custom.*` works without passing `world` around.
-
-### Why the "Intermediate Property"?
-
-You might notice that accessing plugins requires an intermediate property (the plugin key), like `.custom` in the example above.
-
-```ts
-ensure(world).custom.isAwesome();
-```
-
-This design choice prevents naming collisions. Since plugins can define any method names they want, merging them all directly onto `ensure(world)` could lead to conflicts (e.g., two plugins defining `hasStatus`). By namespacing plugins under their registration keys, you get a clean, conflict-free API.
-
-### Context Awareness
-
-Plugins are "World-Aware". When you call `ensure(world)`, the plugins are instantiated with that specific world instance. This allows them to access shared state, such as the last HTTP response or database connection.
-
-```ts
-const myPlugin = ({ ensure }) => (world) => ({
-  hasStatus(status) {
-    // Access world.lastResponse here
-    ensure(world.lastResponse.status).toBe(status);
-  }
-});
-```
+It is a Facade over the chain: called with a value it returns an `EnsureChain`, and it carries `soft`, `all`, `eventually` and `not` as properties.
 
 ## Extending `ensure`
 
