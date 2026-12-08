@@ -3,22 +3,24 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import type { StandardSchemaLike } from "@autometa/assertions";
 import { defineEnv, e } from "@autometa/env";
-import { clearStepTable, setStepTable } from "@autometa/executor";
+import { clearStepDocstring, clearStepTable, setStepDocstringInfo, setStepTable } from "@autometa/executor";
 import { createTreeEnvironment, defineSuite, getRegistry, readNode, resetRegistry, type HookRegistration, type NodeMeta, type StepRegistration } from "@autometa/suite-tree";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { HttpSpec } from "../src/spec";
 import { httpClient } from "../src/runner";
-import { defineHttpSteps, httpOutcomeSteps } from "../src/steps";
+import { defineHttpSteps, httpOutcomeSteps, httpSteps } from "../src/steps";
 
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 const metaOf = (node: unknown): NodeMeta => readNode(node) as NodeMeta;
 
 function buildSteps(node: unknown) {
   const meta = metaOf(node);
-  const registrations = getRegistry().registrations;
+  const chain = chainOf(meta);
+  const chainPaths = new Set(chain.map((m) => m.path));
+  const registrations = getRegistry().registrations.filter((entry) => chainPaths.has(entry.node));
   return createTreeEnvironment({
     node: meta.path,
-    chain: chainOf(meta),
+    chain,
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
     hooks: registrations.filter((entry) => entry.kind === "hook") as HookRegistration[],
   }) as {
@@ -358,5 +360,79 @@ describe("@autometa/http/steps integration against real node:http servers", () =
     const raw = {};
     await built.steps[0]?.handler(raw);
     await expect(built.steps[1]?.handler(raw)).rejects.toThrowError(/2 assertions failed/);
+  });
+
+  it("executes Tier 1 httpSteps against live node:http servers with saved responses and re-targeting", async () => {
+    const envSchema = defineEnv({
+      CAFE_SECRET: e.string().secret().default("secret-cafe-token"),
+      LOYALTY_SECRET: e.string().secret().default("secret-loyalty-key"),
+    });
+
+    const loyaltyPack = httpSteps.with({ http: "loyaltyApi", responsePhrase: "loyalty response" });
+    const root = defineSuite({
+      env: envSchema,
+      fixtures({ layers }) {
+        return layers(
+          {
+            http: httpClient(({ env }) => ({
+              baseUrl: cafeUrl,
+              headers: { "x-cafe-secret": env.CAFE_SECRET },
+            })),
+          },
+          {
+            loyaltyApi: ({ http, env }) =>
+              http
+                .with({ baseUrl: loyaltyUrl, headers: { "x-loyalty-key": env.LOYALTY_SECRET } })
+                .withoutHeader("x-cafe-secret"),
+          }
+        );
+      },
+      use: [httpSteps, httpOutcomeSteps],
+    });
+    const loyaltyGroup = root.group("loyalty-tier1", { use: [loyaltyPack] });
+
+    const byExpr = (steps: readonly { expression: string; handler: (world: unknown, ...args: unknown[]) => Promise<void> }[], expr: string) => {
+      const found = [...steps].reverse().find((s) => s.expression === expr);
+      if (!found) throw new Error(`Missing step ${expr}`);
+      return found;
+    };
+
+    const cafeSteps = buildSteps(root).steps;
+    const raw = {};
+    setStepDocstringInfo(raw, {
+      content: JSON.stringify({ drink: "Latte", shots: 2 }),
+      mediaType: "json",
+    });
+    await byExpr(cafeSteps, "the request body is:").handler(raw);
+    clearStepDocstring(raw);
+    await byExpr(cafeSteps, "I POST {word}").handler(raw, "/orders");
+    await byExpr(cafeSteps, "the status is {int}").handler(raw, 201);
+    await byExpr(cafeSteps, "my {string} request succeeded").handler(raw, "the response");
+    await byExpr(cafeSteps, "I save the response as {string}").handler(raw, "placed");
+
+    await byExpr(cafeSteps, "I GET {word}").handler(raw, "/orders/#(placed.data.id)");
+    await byExpr(cafeSteps, "the status is {string}").handler(raw, "OK");
+    setStepDocstringInfo(raw, {
+      content: JSON.stringify({ id: "#(placed.data.id)", drink: "Latte", status: "queued" }),
+      mediaType: "json",
+    });
+    await byExpr(cafeSteps, "the response contains:").handler(raw);
+    clearStepDocstring(raw);
+
+    const loyaltySteps = buildSteps(loyaltyGroup).steps;
+    const loyaltyRaw = {};
+    await byExpr(loyaltySteps, "I GET {word}").handler(loyaltyRaw, "/cards/Maya");
+    await byExpr(loyaltySteps, "the status is {int}").handler(loyaltyRaw, 200);
+    setStepTable(loyaltyRaw, [
+      ["holder", "Maya"],
+      ["points", "42"],
+    ]);
+    // Untyped cell "42" should fail against numeric 42 and redact LOYALTY_SECRET
+    const err = await byExpr(loyaltySteps, "the response contains:")
+      .handler(loyaltyRaw)
+      .catch((caught: unknown) => caught as Error);
+    clearStepTable(loyaltyRaw);
+    expect(err.message).not.toContain("secret-loyalty-key");
+    expect(err.message).toContain("loyalty response");
   });
 });

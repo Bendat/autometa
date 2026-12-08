@@ -1,5 +1,4 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
-import { redact } from "@autometa/env";
 import { defineStepPack, readPack, response, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
   getStepContext,
@@ -14,7 +13,7 @@ import type { HttpSpec } from "../spec";
 import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
-import { captureMappingCallSite, formatMappedCheckFailure } from "./format-failure";
+import { captureMappingCallSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
 import {
   defaultSucceedsFromOperation,
@@ -50,13 +49,6 @@ import {
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
 const WRAPS_SYMBOL = Symbol.for("@autometa/suite-tree/wraps");
-
-class MappedCheckError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AssertionError";
-  }
-}
 
 export type EmptyRecord = Record<never, never>;
 
@@ -354,13 +346,6 @@ function buildEscapeContext(
     responses: { value: extras.responses, enumerable: true },
   });
   return ctx as unknown as EscapeWorldContext;
-}
-
-function formatEnsureFailureDetail(error: unknown): string {
-  if (error instanceof Error) {
-    return redact(error.message);
-  }
-  return redact(String(error));
 }
 
 function collectWrappingFns(candidates: readonly unknown[]): ((...args: never[]) => unknown)[] {
@@ -941,12 +926,7 @@ function buildHttpStepsPack(
           parsedDocString
         );
 
-        const nodeMatchers: Record<string, { check(actual: unknown, ...args: unknown[]): unknown }> = {};
-        if (stepCtx) {
-          for (const node of stepCtx.chain) {
-            Object.assign(nodeMatchers, node.own.matchers);
-          }
-        }
+        const nodeMatchers = collectVisibleMatchers(stepCtx);
 
         const markerCtx: MarkerRuntimeContext = {
           ...(config.schemas ? { schemas: config.schemas } : {}),
@@ -956,7 +936,7 @@ function buildHttpStepsPack(
         };
 
         const reportFailure = async (summary: string, detail: string): Promise<void> => {
-          const formatted = await formatMappedCheckFailure({
+          await reportCheckFailure(stepCtx, {
             ...(callSite ? { mappingLocation: callSite } : {}),
             phrase,
             summary,
@@ -964,11 +944,6 @@ function buildHttpStepsPack(
             response: res,
             ...(exchange ? { exchange } : {}),
           });
-          if (stepCtx?.fail) {
-            stepCtx.fail(formatted);
-            return;
-          }
-          throw new MappedCheckError(formatted);
         };
 
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
@@ -1234,18 +1209,13 @@ export const httpOutcomeSteps: StepPack<
             : (exchange?.fails ?? parseStatusInput("4xx"));
 
       if (!matchesStatus(res.status, expectedStatus)) {
-        const rendered = await formatMappedCheckFailure({
+        await reportCheckFailure(stepCtx, {
           phrase,
           summary: `must have status ${describeStatus(expectedStatus)}`,
           detail: `expected status ${describeStatus(expectedStatus)}, received ${formatStatus(res.status, res.statusText)}`,
           response: res,
           ...(exchange ? { exchange } : {}),
         });
-        if (stepCtx.fail) {
-          stepCtx.fail(rendered);
-          return;
-        }
-        throw new MappedCheckError(rendered);
       }
     };
 

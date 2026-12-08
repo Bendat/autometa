@@ -1,9 +1,11 @@
 import { redact } from "@autometa/env";
+import type { InternalStepContext } from "@autometa/suite-tree/internal";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import { bytesAsText, maskHeaderValue } from "../runner/redaction";
 import type { HTTPResponse } from "../http-response";
 import { toPosixPath } from "./errors";
 import type { StoredExchange } from "./exchange-store";
+import type { MatcherRuntimeDef } from "./markers";
 
 const FAILURE_BODY_LIMIT = 1000;
 
@@ -127,4 +129,42 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
     await attachToCurrent(rendered, "text/plain", redact(`HTTP check failed: ${phrase}`));
   }
   return rendered;
+}
+
+export class MappedCheckError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AssertionError";
+  }
+}
+
+export function formatEnsureFailureDetail(error: unknown): string {
+  if (error instanceof Error) {
+    return redact(error.message);
+  }
+  return redact(String(error));
+}
+
+export function collectVisibleMatchers(
+  stepCtx: InternalStepContext | undefined
+): Record<string, MatcherRuntimeDef> {
+  const nodeMatchers: Record<string, MatcherRuntimeDef> = {};
+  if (stepCtx) {
+    for (const node of stepCtx.chain) {
+      Object.assign(nodeMatchers, node.own.matchers);
+    }
+  }
+  return nodeMatchers;
+}
+
+export async function reportCheckFailure(
+  stepCtx: InternalStepContext | undefined,
+  options: FormatFailureOptions
+): Promise<void> {
+  const rendered = await formatMappedCheckFailure(options);
+  if (stepCtx?.fail) {
+    stepCtx.fail(rendered);
+    return;
+  }
+  throw new MappedCheckError(rendered);
 }
