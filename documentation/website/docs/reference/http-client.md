@@ -36,11 +36,11 @@ await adminUsers.get();
 | `baseUrl` | the new base URL; routes written before it are joined to it |
 | `headers` | added to the inherited ones; names are case-insensitive, so `Api-Key` replaces an inherited `api-key`; a value of `undefined` is skipped, so an optional env value needs no `if` |
 | `timeout`, `retry` | replace the inherited setting; `null` removes it |
-| `spec` | the OpenAPI spec the ledger matches calls against; `null` removes it |
+| `spec` | the OpenAPI spec the ledger matches calls against; `null` removes it (read back with `client.getSpec()`) |
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `transport` | the transport of the new client |
 
-`withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
+`withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. `template(pathTemplate)` tags the client's request template (such as `"/orders/{id}"`) for the exchange ledger. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
 
 ```ts
 const cafe = HTTP.create({ baseUrl: "https://cafe.example", headers: { "api-key": key } });
@@ -176,7 +176,9 @@ const userId = await HTTP.create()
 
 ### Schema Validation
 
-You can validate the response body against a schema for specific status codes (or ranges). If validation fails, it throws an `HTTPSchemaValidationError`.
+You can validate the response body against a schema for specific status codes (or ranges). In addition to `.parse(...)` (Zod-style) and `.validate(...)` schemas or plain validator functions, `SchemaMap` natively supports **synchronous Standard Schema v1** (`~standard.validate`) objects (if a Standard Schema returns a Promise, validation rejects cleanly rather than failing silently). If validation fails, it throws an `HTTPSchemaValidationError`.
+
+For mapped business steps without per-step handlers, see [`@autometa/http/steps`](../getting-started/http-steps.md).
 
 ```ts
 import { z } from "zod";
