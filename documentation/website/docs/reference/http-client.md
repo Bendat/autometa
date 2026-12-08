@@ -40,7 +40,7 @@ await adminUsers.get();
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `transport` | the transport of the new client |
 
-`withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. `use(plugin)` on a derived client adds the plugin to that client and what is derived from it afterwards, never to the client it came from. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
+`withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
 
 ```ts
 const cafe = HTTP.create({ baseUrl: "https://cafe.example", headers: { "api-key": key } });
@@ -480,6 +480,33 @@ const http = HTTP.create({
 });
 ```
 
+#### A change to `use()`
+
+`use(plugin)` registers a plugin on the client it is called on **and on the clients derived from it afterwards**. It no longer reaches a client that was derived from it *before* the call, and it never reaches the client it was derived from. Before this change `use()` pushed into one plugin list that a client shared with every client derived from it, so a plugin added to a derived client also appeared on its parent and its siblings, and a plugin added to the root reached clients derived earlier. A client is immutable in everything else (`route`, `header` and `with` return new clients), and `use()` now follows that.
+
+```ts
+const http = HTTP.create({ baseUrl: "https://orders.example" });
+const orders = http.route("orders"); // derived here
+
+// Before: `plugin` ran for `orders` too (and, added to `orders`, for `http` as well).
+// Now:
+http.use(plugin);
+await http.get();   // runs `plugin`
+await orders.get(); // does not: `orders` was derived before the call
+```
+
+To migrate, call `use()` before deriving, or call it on the derived client:
+
+```ts
+const http = HTTP.create({ baseUrl: "https://orders.example" }).use(plugin);
+const orders = http.route("orders"); // derived after: has `plugin`
+
+// or, for a client that already exists:
+const audited = orders.use(plugin); // `orders` and what is derived from it; `http` is not touched
+```
+
+In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling `use()` in a step: the plugins then belong to the client and to everything derived from it.
+
 ### The exchange ledger
 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](./messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
@@ -679,7 +706,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 
 ### The `httpClient` fixture
 
-`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../getting-started/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. `@autometa/core` re-exports it, so a project that uses core imports it from there and installs nothing more. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it.
+`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../getting-started/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. `@autometa/core` re-exports it, so a project that uses core imports it from there and installs nothing more. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/core` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from core alone.
 
 | Option | Meaning |
 | --- | --- |
@@ -687,7 +714,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | `signal` | an `AbortSignal` added to the scope's own |
 | `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted. Off by default |
 
-What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request` and `response` an `HTTPError` holds; and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../getting-started/suite-tree.md#asynchronous-fixtures).
+What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../getting-started/suite-tree.md#asynchronous-fixtures).
 
 `capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
 
