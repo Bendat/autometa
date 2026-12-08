@@ -1,0 +1,159 @@
+/**
+ * The root of the Brew Buddy suite tree. Every feature of this package runs on it: it declares the parameter types,
+ * the assertion facets, the state a scenario shares between steps, the fixtures (the API client and the services
+ * around it) and the lifecycle hooks. Step files import `Given`, `When` and `Then` from here.
+ *
+ * Where the builder version of this example had a world, an `app` composition root and a hand-written
+ * `StepsEnvironment`, the tree has:
+ *
+ * | Builder                               | Suite tree                                                     |
+ * | ------------------------------------- | -------------------------------------------------------------- |
+ * | `world.scenario.*`                    | state slots (`world.state.*`, see `world.ts`)                  |
+ * | `world.aliases`, `world.lifecycle`    | `app.shared`, a feature-scoped fixture                         |
+ * | `app(CompositionRoot)` and its client | the `app.client`, `app.memory`, `app.streamManager` fixtures   |
+ * | `world.baseUrl`                       | `env.BREW_BUDDY_BASE_URL`                                      |
+ * | `assertionPlugins({ response, json })`| `assertions.facets`, from the same plugins                     |
+ * | `.parameterTypes([...])`              | `parameterTypes`                                               |
+ * | `BeforeScenario`, `AfterScenario`     | `Before`, `After`                                              |
+ */
+import {
+  HTTP,
+  defineEnv,
+  defineSuite,
+  e,
+  ensure,
+  type AssertionPluginContext,
+  type EnsureOptions,
+  type WorldOf,
+} from "@autometa/core";
+import { tryGetAttachmentContext } from "@autometa/core/executor";
+
+import { BrewBuddyStreamManager } from "./services/stream-manager";
+import { TagRegistryService } from "./services/tag-registry.service";
+import { brewBuddyParameterTypes } from "./support/parameter-types";
+import { brewBuddyPlugins, type ResponseSource } from "./utils/assertions";
+import { BrewBuddyClient } from "./utils/http";
+import { BrewBuddyMemoryService } from "./utils/memory";
+import { createSharedState, scenarioSlots, type LifecycleStepRecord, type ScenarioState } from "./world";
+
+/** What the Brew Buddy steps read from the environment. */
+const brewBuddyEnv = defineEnv({
+  BREW_BUDDY_BASE_URL: e.url().default("http://localhost:4000"),
+  // Any of these switches the lifecycle hooks' logging on.
+  AUTOMETA_LIFECYCLE_DEBUG: e.bool().default(false),
+  AUTOMETA_LIFECYCLE_LOGS: e.bool().default(false),
+  AUTOMETA_DEBUG: e.bool().default(false),
+});
+
+/**
+ * The assertion plugins `response` and `json` (utils/assertions.ts) become facets: `world.ensure.response.hasStatus(200)`.
+ * A facet is one object for the whole run, so it reads the client of the running scenario when it is called.
+ */
+const runningClient = (): BrewBuddyClient => (root.current().app as { readonly client: BrewBuddyClient }).client;
+const runningScenario: ResponseSource = {
+  get lastResponse() {
+    return runningClient().lastResponse;
+  },
+  get lastResponseBody() {
+    return runningClient().lastResponseBody;
+  },
+};
+const pluginContext: AssertionPluginContext = {
+  ensure: Object.assign(<T>(value: T, options?: EnsureOptions) => ensure(value, options), {
+    always: <T>(value: T, options?: EnsureOptions) => ensure(value, options),
+  }),
+  isNot: false,
+};
+
+export const root = defineSuite({
+  env: brewBuddyEnv,
+  parameterTypes: brewBuddyParameterTypes,
+  state: scenarioSlots,
+  assertions: {
+    facets: {
+      response: brewBuddyPlugins.response(pluginContext)(runningScenario),
+      json: brewBuddyPlugins.json(pluginContext)(runningScenario),
+    },
+  },
+  fixtures({ fixture, layers }) {
+    return layers(
+      {
+        // What the scenarios of one feature file share: ticket and recipe aliases, and the lifecycle record.
+        shared: fixture(() => createSharedState(), { scope: "feature" }),
+      },
+      {
+        // One client per scenario, aimed at the API the environment names.
+        client: ({ env }) => new BrewBuddyClient(HTTP.create(), env.BREW_BUDDY_BASE_URL),
+        // A factory is typed from what its node inherits, so the node's own slots are not on its `state` type.
+        memory: ({ state, app }) => new BrewBuddyMemoryService(state as unknown as ScenarioState, app.shared.aliases),
+        // Closes the stream a scenario opened when the scenario ends.
+        streamManager: ({ cleanup }) => {
+          const manager = new BrewBuddyStreamManager();
+          cleanup.add("close the event stream", () => manager.dispose());
+          return manager;
+        },
+        tags: () => new TagRegistryService(),
+      }
+    );
+  },
+});
+
+export type World = WorldOf<typeof root>;
+
+export const { Given, When, Then, Before, AfterStep, BeforeFeature, AfterFeature } = root;
+
+// --- lifecycle ---------------------------------------------------------------------------------------------------
+//
+// Feature hooks run once per feature file and see feature-scoped fixtures (`app.shared`), but not the scenario's
+// state. The lifecycle record lives in `app.shared` for that reason: the feature's scenarios add to it.
+
+BeforeFeature(({ app, log, env }) => {
+  app.shared.lifecycle.beforeFeatureRuns += 1;
+  if (lifecycleLogging(env)) {
+    log("Preparing the feature");
+  }
+});
+
+AfterFeature(({ app, log, env }) => {
+  app.shared.lifecycle.afterFeatureRuns += 1;
+  if (lifecycleLogging(env)) {
+    log("Finished the feature");
+  }
+});
+
+Before(({ state, app, scenario, log, env }) => {
+  // What a scenario always has, as the builder's scenario state started with.
+  state.createdItems = [];
+  state.expectOrderFailure = false;
+  state.lastOrderError = undefined;
+
+  if (!app.shared.lifecycle.scenarioOrder.includes(scenario.name)) {
+    app.shared.lifecycle.scenarioOrder.push(scenario.name);
+  }
+  if (lifecycleLogging(env)) {
+    log(`Scenario "${scenario.name}" ready`);
+  }
+});
+
+AfterStep(({ app, scenario, step, log, env }) => {
+  // The step's keyword is not on the tree's world (`step` holds the text only), so it is read from the step that is running.
+  const running = tryGetAttachmentContext()?.step;
+  const keyword = running?.keyword?.trim() ?? "";
+  const text = step.text;
+  const label = keyword ? `${keyword} ${text}` : text;
+  // A step that failed does not get here: its failure ends the scenario. What reaches an AfterStep passed.
+  const entry: LifecycleStepRecord = { scenario: scenario.name, step: label, status: "passed" };
+
+  app.shared.lifecycle.stepHistory.push(entry);
+  if (lifecycleLogging(env)) {
+    log(`Scenario "${scenario.name}" :: ${label} (${entry.status})`);
+  }
+});
+
+function lifecycleLogging(env: {
+  readonly AUTOMETA_LIFECYCLE_DEBUG: boolean;
+  readonly AUTOMETA_LIFECYCLE_LOGS: boolean;
+  readonly AUTOMETA_DEBUG: boolean;
+}): boolean {
+  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS || env.AUTOMETA_DEBUG;
+}

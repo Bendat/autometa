@@ -3,16 +3,19 @@
  *
  * Scenarios: features/tables/data-tables.feature
  *
- * `world.runtime.requireDataTable()` returns the step's table as strings. Numbers in
+ * `requireDataTable(world)` returns the step's table as strings. Numbers in
  * accessors are grid positions (the header row is row 0); names are headers.
  * `requireDataTable({ transpose: true })` reads a vertical (key/value) table.
  */
 import { is } from "@autometa/assertions";
 import type { DataTable } from "@autometa/gherkin";
 
-import { Given, Then, When, ensure } from "../step-definitions";
+import { Given, Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import { captureEnsureFailure, stripAnsi } from "../utils/expect-failure";
-import type { BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
+import { recall } from "../world";
+import { requireDataTable } from "../support/tables";
 
 interface QueuedOrder {
   ticket: string;
@@ -27,8 +30,8 @@ class InventoryRow {
   reportsTo = "";
 }
 
-function tableOf(world: BrewBuddyWorld, options?: { transpose?: boolean }): DataTable {
-  return world.runtime.requireDataTable(options);
+function tableOf(world: World, options?: { transpose?: boolean }): DataTable {
+  return requireDataTable(world, options);
 }
 
 /** Runs `read`, which must throw, and returns the message. */
@@ -43,7 +46,7 @@ function messageOfThrow(read: () => unknown): string {
 
 // --- the cucumber-js core -------------------------------------------------------
 
-Then("the table reads like cucumber-js", (world: BrewBuddyWorld) => {
+Then("the table reads like cucumber-js", (world: World) => {
   const table = tableOf(world);
 
   // raw() is every row, header included; rows() skips the header.
@@ -74,14 +77,14 @@ Then("the table reads like cucumber-js", (world: BrewBuddyWorld) => {
   ensure(() => table.rowsHash()).toThrow(/exactly two columns/);
 });
 
-Then("the key-value table reads as one object", (world: BrewBuddyWorld) => {
+Then("the key-value table reads as one object", (world: World) => {
   // Cells are strings: "02" is not 2.
   ensure(tableOf(world).rowsHash()).toEqual({ region: "UK", currency: "GBP", retries: "02" });
 });
 
 // --- Cucumber-JVM accessors -----------------------------------------------------
 
-Then("the table reads by grid position", (world: BrewBuddyWorld) => {
+Then("the table reads by grid position", (world: World) => {
   const table = tableOf(world);
 
   ensure(table.height).toBe(4); // the header row counts
@@ -109,7 +112,7 @@ Then("the table reads by grid position", (world: BrewBuddyWorld) => {
   ]);
 });
 
-Then("reading past the end of the table fails with a clear error", (world: BrewBuddyWorld) => {
+Then("reading past the end of the table fails with a clear error", (world: World) => {
   const table = tableOf(world);
   ensure(messageOfThrow(() => table.cell(5, 0))).toBe(
     "AM3303: cell(5, 0) is outside the table: it has 3 rows (0–2; row 0 is the header) and 3 columns (0–2)."
@@ -124,21 +127,21 @@ Then("reading past the end of the table fails with a clear error", (world: BrewB
 
 When(
   "I place an order for {string} described by a vertical table",
-  (drink: string, world: BrewBuddyWorld) => {
+  (drink: string, world: World) => {
     // The keys are in the first column. transpose: true turns them into headers.
     const [options] = tableOf(world, { transpose: true }).hashes();
     if (!options) {
       throw new Error("The vertical table has no values");
     }
-    world.scenario.playbookOrder = { drink, size: options["size"] ?? "", shots: Number(options["shots"]) };
+    world.state.playbookOrder = { drink, size: options["size"] ?? "", shots: Number(options["shots"]) };
   }
 );
 
-Then("the order has size {string} and {int} shots", (size: string, shots: number, world: BrewBuddyWorld) => {
-  ensure(world.scenario.playbookOrder).toEqual({ drink: "Flat White", size, shots });
+Then("the order has size {string} and {int} shots", (size: string, shots: number, world: World) => {
+  ensure(recall(world.state, "playbookOrder")).toEqual({ drink: "Flat White", size, shots });
 });
 
-Then("the vertical table gives two records when transposed", (world: BrewBuddyWorld) => {
+Then("the vertical table gives two records when transposed", (world: World) => {
   ensure(tableOf(world, { transpose: true }).hashes()).toEqual([
     { size: "M", shots: "2" },
     { size: "L", shots: "1" },
@@ -147,7 +150,7 @@ Then("the vertical table gives two records when transposed", (world: BrewBuddyWo
 
 // --- hashesBy -------------------------------------------------------------------
 
-Then("the menu prices read by drink and size", (world: BrewBuddyWorld) => {
+Then("the menu prices read by drink and size", (world: World) => {
   // The corner cell is blank, so the key column is left out of each record.
   const prices = tableOf(world).hashesBy();
   ensure(prices).toEqual({
@@ -157,7 +160,7 @@ Then("the menu prices read by drink and size", (world: BrewBuddyWorld) => {
   ensure(prices["Latte"]?.["M"]).toBe("3.90"); // what the matrix table's getCell("Latte", "M") read
 });
 
-Then("the table is keyed by its drink column", (world: BrewBuddyWorld) => {
+Then("the table is keyed by its drink column", (world: World) => {
   // A named key column keeps its cell in the record.
   ensure(tableOf(world).hashesBy("drink")).toEqual({
     "Flat White": { drink: "Flat White", size: "M", shots: "2" },
@@ -165,7 +168,7 @@ Then("the table is keyed by its drink column", (world: BrewBuddyWorld) => {
   });
 });
 
-Then("reading the table keyed by drink fails naming both rows", (world: BrewBuddyWorld) => {
+Then("reading the table keyed by drink fails naming both rows", (world: World) => {
   const table = tableOf(world);
   ensure(messageOfThrow(() => table.hashesBy("drink"))).toBe(
     'AM3303: hashesBy(): the key "Latte" appears in rows 1 and 3 (column 0); keys must be unique. Row 0 is the header.'
@@ -174,7 +177,7 @@ Then("reading the table keyed by drink fails naming both rows", (world: BrewBudd
 
 // --- asInstances ----------------------------------------------------------------
 
-Then("the inventory table becomes InventoryRow instances", (world: BrewBuddyWorld) => {
+Then("the inventory table becomes InventoryRow instances", (world: World) => {
   const rows = tableOf(world).asInstances(InventoryRow, { headerMap: { Item: "item" } });
   ensure(rows).toHaveLength(2);
   ensure(rows[0]).toBeInstanceOf(InventoryRow);
@@ -187,9 +190,9 @@ Then("the inventory table becomes InventoryRow instances", (world: BrewBuddyWorl
 
 // --- the table matchers ---------------------------------------------------------
 
-Given("the queue holds these orders", (world: BrewBuddyWorld) => {
+Given("the queue holds these orders", (world: World) => {
   // Convert on purpose: the cells are strings, and a number is a decision.
-  world.scenario.playbookQueue = tableOf(world)
+  world.state.playbookQueue = tableOf(world)
     .hashes()
     .map((row): QueuedOrder => ({
       ticket: row["ticket"] ?? "",
@@ -199,33 +202,33 @@ Given("the queue holds these orders", (world: BrewBuddyWorld) => {
     }));
 });
 
-function queue(world: BrewBuddyWorld): QueuedOrder[] {
-  const orders = world.scenario.playbookQueue;
+function queue(world: World): QueuedOrder[] {
+  const orders = recall(world.state, "playbookQueue");
   if (!orders) {
     throw new Error("The queue has not been filled: add a 'the queue holds these orders' step first.");
   }
   return orders;
 }
 
-Then("the open orders are", (world: BrewBuddyWorld) => {
+Then("the open orders are", (world: World) => {
   // Exactly the table's rows, in the table's order. Only the table's columns are compared:
   // the ticket column is not in the table, so it is not checked. A table cell is text, so
   // the number 2 matches the cell "2".
   ensure(queue(world), { label: "open orders" }).toMatchTable(tableOf(world));
 });
 
-Then("the open orders are, in any order", (world: BrewBuddyWorld) => {
+Then("the open orders are, in any order", (world: World) => {
   ensure(queue(world)).toMatchTableInAnyOrder(tableOf(world));
 });
 
-Then("the open orders include", (world: BrewBuddyWorld) => {
+Then("the open orders include", (world: World) => {
   // Every table row appears; the queue's other orders are fine.
   ensure(queue(world)).toContainTableRows(tableOf(world));
 });
 
 Then(
   "the open orders match the table, with a matcher value for the ticket",
-  (world: BrewBuddyWorld) => {
+  (world: World) => {
     // A feature table cannot hold a matcher value, so build the rows in code. Rows built in
     // code compare by value, and any cell may be an is.* matcher value.
     const rows = tableOf(world)
@@ -238,7 +241,7 @@ Then(
   }
 );
 
-Then("expecting this table fails showing the row diff", (world: BrewBuddyWorld) => {
+Then("expecting this table fails showing the row diff", (world: World) => {
   const failure = captureEnsureFailure(() =>
     ensure(queue(world), { label: "orders" }).toMatchTable(tableOf(world))
   );
@@ -260,7 +263,7 @@ Then("expecting this table fails showing the row diff", (world: BrewBuddyWorld) 
   }
 });
 
-Then("expecting this table in any order fails naming the closest row", (world: BrewBuddyWorld) => {
+Then("expecting this table in any order fails naming the closest row", (world: World) => {
   const failure = captureEnsureFailure(() => ensure(queue(world)).toMatchTableInAnyOrder(tableOf(world)));
   const message = stripAnsi(failure.message);
   for (const line of [
@@ -275,7 +278,7 @@ Then("expecting this table in any order fails naming the closest row", (world: B
   }
 });
 
-Then("expecting these rows to be contained fails naming the closest row", (world: BrewBuddyWorld) => {
+Then("expecting these rows to be contained fails naming the closest row", (world: World) => {
   const failure = captureEnsureFailure(() => ensure(queue(world)).toContainTableRows(tableOf(world)));
   const message = stripAnsi(failure.message);
   for (const line of [
@@ -289,7 +292,7 @@ Then("expecting these rows to be contained fails naming the closest row", (world
   }
 });
 
-Then("comparing with a misspelt header suggests the field", (world: BrewBuddyWorld) => {
+Then("comparing with a misspelt header suggests the field", (world: World) => {
   const failure = captureEnsureFailure(() => ensure(queue(world)).toMatchTable(tableOf(world)));
   const message = stripAnsi(failure.message);
   const line = 'The column "shot" matches no field of the subject rows. Did you mean "shots"?';

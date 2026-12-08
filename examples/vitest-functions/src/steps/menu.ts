@@ -1,9 +1,12 @@
 import type { TableRecord, TableValue } from "@autometa/gherkin";
-import { Given, Then, When, ensure } from "../step-definitions";
+import { Given, Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
-import { type BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
+import { recall } from "../world";
 import { performRequest } from "../utils/http";
-import { normalizeRegion } from "../utils/regions";
+import { normalizeRegion, type MenuExpectation as MenuExpectationValue } from "../utils/regions";
+import { requireTable } from "../support/tables";
 
 class MenuExpectation {
   name = "";
@@ -29,7 +32,7 @@ When("I request the menu listing", async (world) => {
 });
 
 Then("the menu should include the default drinks", (world) => {
-  const table = world.runtime.requireTable("horizontal");
+  const table = requireTable(world, "horizontal");
   const expectations = table.asInstances(MenuExpectation);
   const items = ensureMenuItems(world);
   for (const expectation of expectations) {
@@ -54,15 +57,14 @@ Then("the menu should contain at least one item", (world) => {
 });
 
 Given("I create a seasonal drink named {string}", async (name, world) => {
-  const fields = world.runtime
-    .requireTable("horizontal")
+  const fields = requireTable(world, "horizontal")
     .records<MenuFieldRow>();
   const payload = buildMenuPayload(name, fields);
   await performRequest(world, "post", "/menu", { body: payload });
-  ensure.response.hasStatus(201);
+  world.ensure.response.hasStatus(201);
   const created = parseMenuItem(world);
   world.app.memory.rememberLastMenuItem(created);
-  world.scenario.createdItems.push(created.name);
+  world.state.createdItems.push(created.name);
 });
 
 Then(
@@ -79,7 +81,7 @@ Then(
 );
 
 Then("the seasonal flag should be set to true", (world) => {
-  const item = ensure(world.scenario.lastMenuItem, {
+  const item = ensure(recall(world.state, "lastMenuItem"), {
     label: "No menu item stored for assertion",
   })
     .toBeDefined()
@@ -105,13 +107,13 @@ Given(
       season: string;
     };
     await performRequest(world, "post", "/menu", { body: payload });
-    ensure.response.hasStatus(201);
+    world.ensure.response.hasStatus(201);
   }
 );
 
 When("I retire the drink named {string}", async (name, world) => {
   await performRequest(world, "delete", `/menu/${encodeURIComponent(name)}`);
-  ensure.response.hasStatus(204);
+  world.ensure.response.hasStatus(204);
 });
 
 Then("the menu should not include {string}", async (name, world) => {
@@ -124,25 +126,24 @@ Then("the menu should not include {string}", async (name, world) => {
 });
 
 Given("the following menu price changes are pending", (world) => {
-  const records = world.runtime
-    .requireTable("horizontal")
+  const records = requireTable(world, "horizontal")
     .records<PriceUpdateRow>();
-  world.scenario.priceUpdates = records.map((record) => ({
+  world.state.priceUpdates = records.map((record) => ({
     name: String(record.name),
     price: Number(record.price),
   }));
 });
 
 When("I apply the bulk price update", async (world) => {
-  const updates = world.scenario.priceUpdates ?? [];
+  const updates = recall(world.state, "priceUpdates") ?? [];
   await performRequest(world, "patch", "/menu/prices", { body: { updates } });
-  ensure.response.hasStatus(200);
+  world.ensure.response.hasStatus(200);
   const updated = extractMenuItems(world);
   world.app.memory.rememberMenuSnapshot(updated);
 });
 
 Then("each price change should be reflected in the latest menu", (world) => {
-  const updates = world.scenario.priceUpdates ?? [];
+  const updates = recall(world.state, "priceUpdates") ?? [];
   const items = ensureMenuItems(world);
   for (const update of updates) {
     const item = findMenuItem(world, items, update.name);
@@ -155,14 +156,14 @@ Given(
   (region, world) => {
     const normalized = normalizeRegion(region);
     if (!normalized) throw new Error(`Invalid region: ${region}`);
-    world.scenario.region = normalized;
+    world.state.region = normalized;
   }
 );
 
 When('I request the menu listing for {menuRegion}', async (region, world) => {
   const normalized = normalizeRegion(region);
   if (!normalized) throw new Error(`Invalid region: ${region}`);
-  world.scenario.region = normalized;
+  world.state.region = normalized;
   await performRequest(world, "get", "/menu", { query: { region: normalized.toLowerCase() } });
   const items = extractMenuItems(world);
   world.app.memory.rememberMenuSnapshot(items);
@@ -171,6 +172,7 @@ When('I request the menu listing for {menuRegion}', async (region, world) => {
 Then(
   'the regional menu should include {menuSelection}',
   (expectation, world) => {
+    assertRegionFits(world, expectation);
     const snapshot = ensureMenuItems(world);
     const item = findMenuItem(world, snapshot, expectation.beverage);
     world.app.memory.rememberLastMenuItem(item);
@@ -178,7 +180,7 @@ Then(
 );
 
 Then('the seasonal flag should reflect {menuSeasonal}', (expected, world) => {
-  const resolved = ensure(world.scenario.lastMenuItem, {
+  const resolved = ensure(recall(world.state, "lastMenuItem"), {
     label: "No menu item stored for seasonal assertion",
   })
     .toBeDefined()
@@ -191,7 +193,7 @@ Then('the seasonal flag should reflect {menuSeasonal}', (expected, world) => {
 Then(
   "the menu snapshot should be available on the world context",
   (world) => {
-    const snapshot = world.scenario.menuSnapshot ?? [];
+    const snapshot = recall(world.state, "menuSnapshot") ?? [];
     ensure(Array.isArray(snapshot), {
       label: "Menu snapshot should be stored as an array.",
     }).toBeTruthy();
@@ -201,14 +203,28 @@ Then(
 Then(
   "the last tracked menu item should be {string}",
   (name, world) => {
-    ensure(world.scenario.lastMenuItem?.name, {
+    ensure(recall(world.state, "lastMenuItem")?.name, {
       label: "Scenario item mismatch on world context.",
     }).toStrictEqual(name);
   }
 );
 
-function extractMenuItems(world: BrewBuddyWorld): MenuItem[] {
-  const body = world.app.lastResponseBody as { items?: MenuItem[] } | MenuItem[] | undefined;
+/**
+ * What the builder's `{menuSelection}` transformer checked from inside: the beverage must belong to the region the
+ * scenario chose, and the first beverage named chooses the region when none was.
+ */
+function assertRegionFits(world: World, expectation: MenuExpectationValue): void {
+  const activeRegion = recall(world.state, "region");
+  if (activeRegion && activeRegion !== expectation.region) {
+    throw new Error(`Beverage ${expectation.beverage} is not available in the ${activeRegion} region`);
+  }
+  if (!activeRegion) {
+    world.state.region = expectation.region;
+  }
+}
+
+function extractMenuItems(world: World): MenuItem[] {
+  const body = world.app.client.lastResponseBody as { items?: MenuItem[] } | MenuItem[] | undefined;
   if (Array.isArray(body)) {
     return body.map((item) => ({ ...item }));
   }
@@ -216,8 +232,8 @@ function extractMenuItems(world: BrewBuddyWorld): MenuItem[] {
   return items.map((item) => ({ ...item }));
 }
 
-function ensureMenuItems(world: BrewBuddyWorld): MenuItem[] {
-  const snapshot = world.scenario.menuSnapshot;
+function ensureMenuItems(world: World): MenuItem[] {
+  const snapshot = recall(world.state, "menuSnapshot");
   if (!snapshot) {
     const items = extractMenuItems(world);
     world.app.memory.rememberMenuSnapshot(items);
@@ -226,7 +242,7 @@ function ensureMenuItems(world: BrewBuddyWorld): MenuItem[] {
   return snapshot;
 }
 
-function findMenuItem(world: BrewBuddyWorld, items: MenuItem[], name: string): MenuItem {
+function findMenuItem(world: World, items: MenuItem[], name: string): MenuItem {
   return ensure(
     items.find((item) => item.name.toLowerCase() === name.toLowerCase()),
     { label: `Menu item ${name} not found` }
@@ -267,8 +283,8 @@ function buildMenuPayload(
   return payload;
 }
 
-function parseMenuItem(world: BrewBuddyWorld): MenuItem {
-  const body = ensure(world.app.lastResponseBody as MenuItem | undefined, {
+function parseMenuItem(world: World): MenuItem {
+  const body = ensure(world.app.client.lastResponseBody as MenuItem | undefined, {
     label: "Menu creation response is missing",
   })
     .toBeDefined()
