@@ -4,7 +4,7 @@ sidebar_position: 3
 
 # Step discovery & module loading
 
-Most “it works / it doesn’t work” issues in Autometa come down to *what got imported* (and in what order). This page explains how the runtime discovers your steps, parameter types, support modules, and (in monorepos) which step environment applies to a given feature.
+Most “it works / it doesn’t work” issues in Autometa come down to *what got imported* (and in what order). This page explains how the runtime discovers your steps, parameter types and support modules, and (in monorepos) which node of the suite tree a feature runs on.
 
 ## Root module load order (CLI / standalone)
 
@@ -26,25 +26,34 @@ The order is the project's, and every runner follows it: `events`, then the supp
 
 ### A support root, end to end
 
-A support file registers on the project's steps environment, so its steps, hooks and parameter types are there before the first scenario runs, under Vitest, Jest, Playwright and the standalone runtime alike:
+A support file registers on a node of the suite tree, so its steps, hooks and parameter types are there before the first scenario runs, under Vitest, Jest, Playwright and the standalone runtime alike:
 
 ```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
 export default defineConfig({
   default: {
     runner: "vitest", // or "jest", "playwright"; the same files load
     roots: {
       features: ["features"],
-      steps: ["steps/root.steps.ts"],
-      support: ["support-steps"],
+      steps: ["src/suite.ts"],
+      support: ["src/support-steps"],
     },
   },
 });
 ```
 
-```ts title="support-steps/extra.steps.ts"
-import { Given } from "../steps/root.steps";
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
 
-Given("the audit log is open", () => openAuditLog());
+export const root = defineSuite();
+export const { Given } = root;
+```
+
+```ts title="src/support-steps/audit.steps.ts"
+import { Given } from "../suite";
+
+Given("the audit log is open", ({ log }) => log("audit log open"));
 ```
 
 ```gherkin title="features/audit.feature"
@@ -54,7 +63,7 @@ Feature: Audit log
     Given the audit log is open
 ```
 
-The conformance kit's `resolution/support-root` case is this project, and it passes under every runner.
+`pnpm exec autometa run` passes this scenario on every runner: `src/support-steps/audit.steps.ts` is not under `roots.steps`, and it is imported for every feature all the same.
 
 ### Roots that overlap
 
@@ -81,39 +90,48 @@ The Playwright loader skips test files (`*.spec.*`, `*.test.*`) and anything und
 
 ## How steps are discovered
 
-Autometa expects your step entrypoint modules to export a `stepsEnvironment` (built via `CucumberRunner.builder().steps()`), and for your step modules to be imported for side effects.
+Autometa expects your step entrypoint modules to build the suite tree: `src/suite.ts` calls `defineSuite()` to make the root, and each group's and module's `node.ts` calls `.group(...)` or `.module(...)` on its parent. A step module imports `Given`, `When`, `Then` and the hooks from the node it belongs to, and the modules are imported for their side effects.
 
-### Function steps (register on import)
+### Steps register on import
 
-With function steps, importing the module is what registers phrases:
+Importing the module is what registers a phrase:
 
-- `Given("...", handler)` runs at import time.
-- This is why `roots.steps` must include either the folder containing your step modules, or a single file that imports them.
+- `Given("...", handler)` runs at import time, and registers the step on the node it was destructured from.
+- This is why `roots.steps` must include the files that declare the nodes (`src/suite.ts`, `src/groups/**/node.ts`) and the files that register steps, or a single file that imports them.
 
-### Decorator steps (metadata + discovery)
+```ts title="src/groups/orders/node.ts"
+import { root } from "../../suite";
 
-With decorator steps, classes/methods are decorated, and the runner collects metadata:
+export const orders = root.group("orders");
+export const { Given, When, Then } = orders;
+```
 
-- You decorate methods (`@Given("...")`) instead of calling `Given("...")` directly.
-- The step modules still need to be imported, so the classes are evaluated and metadata exists.
-- Your `stepsEnvironment` creation is still the “anchor” export that runners and the CLI discover.
+```ts title="src/groups/orders/orders.steps.ts"
+import { Given } from "#groups/orders";
 
-## Selecting a step environment (groups/modules)
+Given("an order is open", () => { /* registered on the orders group */ });
+```
 
-In a flat suite you usually have a single `stepsEnvironment`.
+A step belongs to the node it was registered on, whichever file the call is in. The folder only matters for features and for which files a feature imports.
 
-In a group-based suite (monorepo style), you can export multiple environments—one per app/API—by using `CucumberRunner.builder().group("<group>")` (or `.derivable().group(...)`).
+Class and decorator steps are not part of core. A first-party decorator package is planned as a separate package.
+
+## Selecting the node (groups/modules)
+
+In a flat suite you have a root and nothing else: every feature runs on it. In a group-based suite (monorepo style) you declare one group per app or API, and modules under a group, in code with `root.group("<group>")` and `group.module("<module>")` and in the config with `modules.groups`. The config places features by their folder (or their `@scope` tag); the tree supplies the steps, hooks, fixtures and parameter types of each node.
 
 ```mermaid
 flowchart LR
-  Feature["Feature file path / @scope tag"] --> GroupModule["Resolve group/module scope"]
-  GroupModule --> Env["Pick matching stepsEnvironment (by group)"]
-  Env --> Run["Execute steps + hooks"]
+  Feature["Feature file path / @scope tag"] --> GroupModule["Resolve group/module node"]
+  GroupModule --> Chain["Node chain: root, group, module"]
+  Chain --> Run["Execute steps + hooks of the chain"]
 ```
 
 For the concrete layout and config model, see [Getting Started → Monorepos](../getting-started/monorepos.md) and [Reference → CLI](../reference/cli.md).
 
 The rules that pick the node and the visible steps (file to node, feature to node, `@scope` tags, visibility, ranking) are written out, with output for a small project, in [How Autometa decides what runs](./how-autometa-decides-what-runs.md). Their functions are in the [project API reference](../reference/project-api.md).
+
+A group or module the tree declares and the config does not is [AM2504](../reference/error-codes.md#am2504), and its steps are left out of the model.
 
 ### Overriding scope with tags
 
