@@ -1,3 +1,4 @@
+import { literalPathSymbol } from "../http";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -818,6 +819,13 @@ describe("a spec attached to the client", () => {
     expect(asked).toEqual([{ method: "GET", path: "/v1/orders/ord_8841" }]);
     expect(attached[0]?.body).not.toContain("ord_8841");
     expect(attached[0]?.body).not.toContain("api.example.test");
+  });
+
+  it("matches technical literal paths including empty segments", async () => {
+    const { spec, asked } = fakeSpec();
+    await inStep(PICKLE, STEP, () => clientWith(spec).route("v1")[literalPathSymbol]("/orders//ord_1/").get());
+    expect(asked).toEqual([{ method: "GET", path: "/v1/orders//ord_1/" }]);
+    expect(recordsAttached()[0]).toMatchObject({ operationId: "getOrder", match: "matched" });
   });
 
   it("hands the spec a clean path: slashes at the ends of route segments make no empty segments", async () => {

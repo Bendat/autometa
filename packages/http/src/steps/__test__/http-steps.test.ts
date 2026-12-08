@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StandardSchemaLike } from "@autometa/assertions";
@@ -15,7 +15,7 @@ import {
   type NodeMeta,
   type StepRegistration,
 } from "@autometa/suite-tree";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HTTPRequest } from "../../http-request";
 import { httpClient } from "../../runner";
 import type { HTTPTransport, HTTPTransportResponse } from "../../transport";
@@ -530,4 +530,73 @@ describe("Tier 1 technical httpSteps", () => {
     await expect(stepByExpr(steps, "the response contains:").handler(raw)).rejects.toThrowError(/body must contain expected values/);
     clearStepTable(raw);
   });
+});
+
+describe("PR 663 focused review repros", () => {
+  it("honors a full URL when the selected fixture already has route segments", async () => {
+    const { transport, requests } = mockTransport(() => ({ status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} }));
+    const root = defineSuite({
+      fixtures({ layers }) { return layers(
+        { http: httpClient({ transport, baseUrl: "https://cafe.test" }) },
+        { routedApi: ({ http }) => http.route("api", "v1") },
+      ); },
+      use: [httpSteps.with({ http: "routedApi" })],
+    });
+    const { steps } = buildEnv(root);
+    await stepByExpr(steps, "I GET {word}").handler({}, "https://other.test/health?probe=1");
+    expect(requests[0]?.fullUrl).toBe("https://other.test/health?probe=1");
+    await stepByExpr(steps, "I GET {word}").handler({}, "https://other.test/");
+    await stepByExpr(steps, "I GET {word}").handler({}, "/a//b/");
+    expect(requests[1]?.fullUrl).toBe("https://other.test/");
+    expect(requests[2]?.fullUrl).toBe("https://cafe.test/api/v1/a//b/");
+  });
+
+  it("allows a child to customize fields while inheriting technical steps", () => {
+    const root = defineSuite({ fixtures() { return { http: httpClient({ baseUrl: "https://cafe.test" }) }; }, use: [httpSteps] });
+    expect(() => root.group("customized", {
+      use: [httpSteps.with({ fields: { "order id": "id" } })],
+    })).not.toThrow();
+    const child = httpSteps.with({ fields: { "order id": "id" } });
+    const grandchild = child.with({ payloadDir: "payloads" });
+    expect(() => root.group("other", { use: [child] }).module("nested", { use: [grandchild] })).not.toThrow();
+    const explicit = httpSteps.with({ responsePhrase: "custom response" });
+    expect(() => root.group("explicit", { use: [explicit] }).module("nested", { use: [explicit.with({ fields: {} })] })).toThrow(/AM2529/);
+  });
+
+  it("uses customized child steps to check a response", async () => {
+    const { transport } = mockTransport(() => ({ status: 200 as StatusCode, statusText: "OK", headers: {}, data: { id: "order-1" } }));
+    const root = defineSuite({ fixtures() { return { http: httpClient({ transport, baseUrl: "https://cafe.test" }) }; }, use: [httpSteps] });
+    const custom = httpSteps.with({ fields: { "order id": "id" } });
+    const child = root.group("child-check", { use: [custom] });
+    const { steps } = buildEnv(child);
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/orders/1");
+    setStepTable(raw, [["order id", "order-1"]]);
+    await stepByExpr(steps, "the response contains:").handler(raw);
+    clearStepTable(raw);
+    await expect(stepByExpr(steps, "the status is {int}").handler(raw, 201)).rejects.toThrow(/http-steps:custom response/);
+  });
+
+  it("preserves a full URL's trailing and repeated path slashes", async () => {
+    const { transport, requests } = mockTransport(() => ({ status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} }));
+    const root = defineSuite({ fixtures() { return { http: httpClient({ transport, baseUrl: "https://cafe.test" }) }; }, use: [httpSteps] });
+    const { steps } = buildEnv(root);
+    await stepByExpr(steps, "I GET {word}").handler({}, "https://other.test/a//b/");
+    expect(requests[0]?.fullUrl).toBe("https://other.test/a//b/");
+  });
+});
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
+
+it("normalizes Windows paths in file error causes while retaining the cause", async () => {
+  const cause = new Error("ENOENT: open 'C:\\repo\\payloads\\missing.json'");
+  vi.mocked(readFileSync).mockImplementationOnce(() => { throw cause; });
+  const root = defineSuite({ fixtures() { return { http: httpClient({ baseUrl: "https://cafe.test" }) }; }, use: [httpSteps] });
+  const error = await stepByExpr(buildEnv(root).steps, "the request body is the file {string}").handler({}, "missing.json").catch((err: Error) => err);
+  expect(error.message).toContain("C:/repo/payloads/missing.json");
+  expect(error.message).not.toContain("C:\\repo");
+  expect(error.cause).toBe(cause);
 });

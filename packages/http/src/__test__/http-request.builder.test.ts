@@ -226,3 +226,13 @@ describe("builder cloning", () => {
     expect(originalUrl.searchParams.getAll("tags")).toEqual(["x", "y"]);
   });
 });
+
+// A request hook may rewrite or extend the route after technical steps construct it.
+it("uses rewritten and appended route segments with literal path metadata", () => {
+  const request = new HTTPRequest({ baseUrl: "https://example.test", route: ["api", "v1", "a", "", "b", ""], literalPathStart: 2 });
+  expect(request.fullUrl).toBe("https://example.test/api/v1/a//b/");
+  request.route.push("more");
+  expect(request.fullUrl).toBe("https://example.test/api/v1/a//b//more");
+  request.route = ["rewritten"];
+  expect(request.fullUrl).toBe("https://example.test/rewritten");
+});
