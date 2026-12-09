@@ -189,7 +189,7 @@ describe("step and hook registration", () => {
     const node = defineSuite().group("shop");
     const error = failure(() => (node as unknown as { Given(e: string, o: object, h: () => void): void }).Given("a slow cup", { tags: "@slow" }, () => undefined));
     expect(error.code).toBe("AM2502");
-    expect(error.message).toContain("Steps don't take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.");
+    expect(error.message).toContain('Given("a slow cup") on "shop": Steps don\'t take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.');
     expect(getRegistry().registrations).toHaveLength(0);
   });
 

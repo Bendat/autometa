@@ -427,7 +427,7 @@ function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
       throw invalid(`${keyword}("${expression}") on "${path}": options go between the text and the handler, as an object.`);
     }
     if (hasOptions && isRecord(options) && "tags" in options) {
-      throw invalid("Steps don't take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.");
+      throw invalid(`${keyword}("${expression}") on "${path}": Steps don't take tags. Put the step on the group or module it belongs to, or use a hook with \`tags\`.`);
     }
     if (typeof handler !== "function") {
       throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
