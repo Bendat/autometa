@@ -1,0 +1,345 @@
+---
+sidebar_position: 15
+---
+
+# Start the services a run needs
+
+A run often needs something running beside it: a database, a queue, a stand-in API. This page shows one way to start those services from the suite tree you already have. It is a guide, not a package. The code is yours to copy and adapt; there is no `@autometa/services` package yet, and one may come after 1.0.
+
+The pattern has five parts, and each has a snippet below:
+
+1. A **run-scoped fixture** starts the services the first time a step reads them.
+2. A **health check** polls each service until it answers, with a timeout, and fails with a message that names the service if it never comes up.
+3. **`cleanup`** registers the teardown, so the services stop when the run ends, whether or not a scenario failed.
+4. The **URLs come from env**, so the same suite runs against services it started and against services that already exist.
+5. An **already-running profile**: when env says the services exist, the fixture starts nothing.
+
+The examples use a made-up café, `cafe.example`, as the rest of these docs do. Every API they call is one the suite tree documents: [fixtures and scopes](./suite-tree.md#scopes), [`cleanup`](../reference/suite-tree-api.md#the-world), and [env](./suite-tree.md#environment).
+
+## Why a run-scoped fixture
+
+A fixture declared with `scope: "run"` fits this job for three reasons.
+
+- **It is lazy.** The factory runs on the first read in the run. A run whose features never read `app.services` starts nothing, and a feature that needs the services starts them once.
+- **Its teardown belongs to the fixture.** The factory registers `cleanup.add(...)`, and the teardown runs when the run's scope ends. That is after every feature that read the fixture has finished, so a failed scenario does not leave containers behind.
+- **Where "the run" ends depends on the host.** The standalone runtime is one process, so the run is the whole run. Vitest and Jest keep run-scoped fixtures for the module context of one test file, and Playwright keeps them for the worker process. The [scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host) table lists each one. A single start across every Vitest file is a Vitest `globalSetup` job, which sits outside the suite tree and is not covered here.
+
+A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-hook-instead) shows it. It starts them for every run, whether or not a feature reads them, and a failure in it fails every feature.
+
+## 1. The run-scoped fixture
+
+The root declares the two URLs in `env` and a fixture named `services`. The factory returns the URLs in one of two ways: from env, when the services already exist, or from a start it makes itself. The start registers its own teardown.
+
+```ts title="src/suite.ts"
+import { defineEnv, defineSuite, e } from "@autometa/core";
+import { startWithCompose } from "./services/compose";
+
+const cafeEnv = defineEnv({
+  // Both set: the services already run (in CI, say), and the run starts nothing. Both unset: the run starts its own.
+  // A secret, because a database URL usually carries a password. It is masked wherever Autometa prints it.
+  CAFE_DB_URL: e.url().optional().secret(),
+  CAFE_API_URL: e.url().optional(),
+});
+
+export const root = defineSuite({
+  env: cafeEnv,
+  fixtures({ fixture }) {
+    return {
+      // Built on the first read in the run. A run that never reads `app.services` starts nothing.
+      services: fixture(
+        async ({ env, cleanup }) => {
+          const { CAFE_DB_URL: dbUrl, CAFE_API_URL: apiUrl } = env;
+
+          // The already-running profile: the services exist, so there is nothing to start and nothing to stop.
+          if (dbUrl !== undefined || apiUrl !== undefined) {
+            if (dbUrl === undefined || apiUrl === undefined) {
+              throw new Error("CAFE_DB_URL and CAFE_API_URL must both be set when the services already run: set both, or neither");
+            }
+            return { dbUrl, apiUrl };
+          }
+
+          // Otherwise start them, and register the teardown before the fixture returns, so it runs when the run ends.
+          const started = await startWithCompose();
+          cleanup.add("stop the cafe services", () => started.stop());
+          return { dbUrl: started.dbUrl, apiUrl: started.apiUrl };
+        },
+        { scope: "run" }
+      ),
+    };
+  },
+});
+
+export const { Given, When, Then } = root;
+```
+
+Three things in this snippet are worth knowing before you copy it:
+
+- A `fixture` factory can be `async`. The step that reads `app.services` waits for it, and the read needs no `await`.
+- If the factory throws, every later read in the run repeats the error ([AM2515](../reference/error-codes.md#am2515)). A missing service is reported once, not once per scenario.
+- `env` is parsed before the factory runs, so `CAFE_DB_URL` is a `string | undefined` here, typed by `e.url()`.
+
+## 2. Poll the health check, with a timeout
+
+A container that has started is not a service that answers. The helper below calls a check again and again until it passes, and gives up after a timeout with an error that says what was being waited for and why the last try failed. It has two checks, one for HTTP and one for a TCP port such as a database.
+
+```ts title="src/services/wait-for.ts"
+import { connect } from "node:net";
+
+export interface WaitOptions {
+  /** How long to keep trying before giving up. Default 30 seconds. */
+  readonly timeoutMs?: number;
+  /** The pause between two tries. Default 500 milliseconds. */
+  readonly intervalMs?: number;
+}
+
+/**
+ * Calls `check` until it returns `true`. A check that throws counts as "not yet". When the timeout comes first, the
+ * error names the service and says why the last try failed.
+ */
+export const waitFor = async (
+  name: string,
+  check: () => Promise<boolean>,
+  { timeoutMs = 30_000, intervalMs = 500 }: WaitOptions = {}
+): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  let lastProblem = "no try finished";
+  while (Date.now() < deadline) {
+    try {
+      if (await check()) return;
+      lastProblem = "the check did not pass";
+    } catch (error) {
+      lastProblem = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  throw new Error(`${name} was not ready within ${timeoutMs} ms (last try: ${lastProblem})`);
+};
+
+/** A check that passes when `url` answers with a 2xx status. Needs Node 18 or later for `fetch`. */
+export const httpReady = (url: string) => async (): Promise<boolean> => {
+  const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+  return response.ok;
+};
+
+/** A check that passes when something accepts a TCP connection at `host:port`: a database, a queue, any port. */
+export const portReady = (host: string, port: number) => (): Promise<boolean> =>
+  new Promise((resolve) => {
+    const socket = connect({ host, port });
+    socket.setTimeout(2_000, () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once("connect", () => {
+      socket.end();
+      resolve(true);
+    });
+    socket.once("error", () => {
+      socket.destroy();
+      resolve(false);
+    });
+  });
+```
+
+`waitFor` does not start anything and does not stop anything. It only decides whether a service is ready, which keeps it usable with Compose, with testcontainers, or with a service the run did not start at all.
+
+## 3. Start with Docker Compose, and stop in cleanup
+
+The Compose version uses Node's own `child_process`, so it adds no dependency. It runs `docker compose up --detach --wait`, which returns once the services' own healthchecks pass, and then polls the API as well, because a service without a healthcheck would otherwise be treated as ready too early. The `stop` it returns runs `docker compose down --volumes`. If the start fails halfway, the function stops what it started before it throws, because the fixture never returns and so never registers a teardown.
+
+```ts title="src/services/compose.ts"
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { httpReady, portReady, waitFor } from "./wait-for";
+
+const execFileAsync = promisify(execFile);
+
+/** What a started set of services exposes: the URLs a suite reads, and a way to stop them. */
+export interface StartedServices {
+  readonly dbUrl: string;
+  readonly apiUrl: string;
+  /** Stops the services and removes their containers and volumes. */
+  readonly stop: () => Promise<void>;
+}
+
+/** The compose file in the project root. Its published ports are the ones below (see the file after this snippet). */
+const COMPOSE_FILE = "docker-compose.cafe.yml";
+const DB_URL = "postgres://cafe:cafe@localhost:5432/cafe";
+const API_URL = "http://localhost:8080";
+
+const compose = (...args: string[]) =>
+  execFileAsync("docker", ["compose", "-f", COMPOSE_FILE, ...args], { cwd: process.cwd() });
+
+export const startWithCompose = async (): Promise<StartedServices> => {
+  const stop = async (): Promise<void> => {
+    await compose("down", "--volumes", "--remove-orphans");
+  };
+
+  try {
+    // `--wait` returns once the services' healthchecks pass. The checks below cover what a healthcheck does not.
+    await compose("up", "--detach", "--wait");
+    await waitFor("the cafe database", portReady("localhost", 5432), { timeoutMs: 60_000 });
+    await waitFor("the cafe API", httpReady(`${API_URL}/health`), { timeoutMs: 60_000 });
+  } catch (error) {
+    // The containers may be half up, and the fixture registers no teardown for a start that threw: stop them here.
+    await stop().catch(() => undefined);
+    throw error;
+  }
+
+  return { dbUrl: DB_URL, apiUrl: API_URL, stop };
+};
+```
+
+The compose file sits next to `autometa.config.ts`. The image names are placeholders for your own services:
+
+```yaml title="docker-compose.cafe.yml"
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cafe
+      POSTGRES_PASSWORD: cafe
+      POSTGRES_DB: cafe
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafe -d cafe"]
+      interval: 2s
+      retries: 15
+
+  api:
+    image: cafe-api:local        # your own image, or a build: section
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+```
+
+Two notes on the file. The ports are fixed, so a run fails if something on the machine already holds `5432` or `8080`; move them into env if that happens often. And `--volumes` on `down` removes the database volume, which is what a test database should have.
+
+## 4. Or start with testcontainers
+
+The same fixture can start its services with [testcontainers](https://node.testcontainers.org/) instead. The `stop` it returns stops everything the function started, and the function stops whatever it started before it throws. `PostgreSqlContainer` gives a database with its connection URL, and `GenericContainer` runs any image, such as a stand-in API, with a wait strategy.
+
+```ts title="src/services/containers.ts"
+import { GenericContainer, PostgreSqlContainer, Wait } from "testcontainers";
+import type { StartedServices } from "./compose";
+
+/** Starts a PostgreSQL container and a stand-in API beside it. If either fails, the one that started is stopped. */
+export const startWithTestcontainers = async (): Promise<StartedServices> => {
+  const started: Array<{ stop: () => Promise<unknown> }> = [];
+  try {
+    const db = await new PostgreSqlContainer("postgres:16").start();
+    started.push(db);
+
+    const api = await new GenericContainer("cafe-stub:local")
+      .withExposedPorts(8080)
+      .withWaitStrategy(Wait.forHttp("/health", 8080))
+      .start();
+    started.push(api);
+
+    return {
+      dbUrl: db.getConnectionUri(),
+      apiUrl: `http://${api.getHost()}:${api.getMappedPort(8080)}`,
+      stop: async () => {
+        await Promise.allSettled(started.map((container) => container.stop()));
+      },
+    };
+  } catch (error) {
+    await Promise.allSettled(started.map((container) => container.stop()));
+    throw error;
+  }
+};
+```
+
+To use it, change the one import in `src/suite.ts` from `./services/compose` to `./services/containers`. Nothing else changes, because both files return the same `StartedServices`. Check the names against the testcontainers version you install; the wait strategy and the container classes have moved between major versions.
+
+## 5. Read the URL in a step
+
+A step reads the fixture the way it reads any other: by naming it in its text. The fixture is built before the step runs, and the step gets the URL from `app.services`, whichever way the fixture got it.
+
+```ts title="src/groups/api/services.steps.ts"
+import { Then, When } from "../../suite";
+
+When("I ask the cafe API for the {string} price", async (drink: string, { app, ensure }) => {
+  // `app.services` is built before this step runs, because the step's text names it.
+  const response = await fetch(new URL(`/menu/${drink}`, app.services.apiUrl));
+  ensure(response.status).toBe(200);
+});
+
+Then("the cafe API is still answering", async ({ app, ensure }) => {
+  const response = await fetch(new URL("/health", app.services.apiUrl));
+  ensure(response.ok).toBe(true);
+});
+```
+
+```gherkin title="src/groups/api/services.feature"
+Feature: The cafe API
+
+  Scenario: The API prices a latte
+    When I ask the cafe API for the "latte" price
+    Then the cafe API is still answering
+```
+
+A helper in another file that reads `app.services` is a read the step's text does not show, so the fixture may not be ready when the helper runs. Pass the value in instead: `helper(app.services.apiUrl)`. The [suite tree guide](./suite-tree.md#how-a-step-finds-its-fixtures-and-where-that-goes-wrong) explains the rule.
+
+## 6. Env, and the already-running profile
+
+The fixture above reads two keys. Their values come from the layers the suite tree reads, in order: `.env`, `.env.<profile>`, `.env.local`, then the process environment. An empty value counts as not set. So the usual setup is:
+
+- **On a laptop**, leave both keys unset. The run starts its own services with Compose.
+- **In CI**, where the services already run, set both keys. The run uses them and starts nothing.
+
+The API URL is not a secret, so it can live in a committed profile file. The database URL carries a password, so the CI job should supply it as a secret rather than a file:
+
+```bash title=".env.ci"
+# Read with `-e ci`. CAFE_DB_URL is not here: the CI job sets it from its secret store.
+CAFE_API_URL=https://api.ci.cafe.example
+```
+
+```bash
+# In CI: both keys come from the job, and no service starts.
+CAFE_DB_URL="$CI_CAFE_DB_URL" pnpm exec autometa run --standalone
+
+# Locally: nothing is set, so the run starts its own services.
+pnpm exec autometa run --standalone
+```
+
+`-e ci` selects `.env.ci` only when the config has an `environments.ci` entry (see the [CLI reference](../reference/cli.md#environments-profiles)). The process-environment line works without it. Either way, the fixture's rule is the same: both URLs set means nothing starts, one set without the other is an error, and neither set means the run starts its own.
+
+## A BeforeRun hook instead
+
+A `BeforeRun` hook starts the services once per run, before any feature, and `AfterRun` stops them. Use it when services must be up for every feature whether or not a step reads them. Weigh the trade-offs first: it always starts, a failure in it fails every feature, and steps read the URL through a module variable instead of `app`.
+
+```ts title="src/suite-before-run.ts"
+import { defineSuite } from "@autometa/core";
+import { startWithCompose, type StartedServices } from "./services/compose";
+
+export const root = defineSuite({});
+export const { Given, When, Then, BeforeRun, AfterRun } = root;
+
+let running: StartedServices | undefined;
+
+BeforeRun(async () => {
+  running = await startWithCompose();
+});
+
+AfterRun(async () => {
+  await running?.stop();
+  running = undefined;
+});
+
+export const cafeApiUrl = (): string => {
+  if (running === undefined) throw new Error("the cafe services are not running: BeforeRun did not start them");
+  return running.apiUrl;
+};
+```
+
+The fixture version is the better default. It starts the services only when a feature needs them, and its teardown is registered with `cleanup` in the same place the start happens.
+
+## Not covered
+
+- **A `@autometa/services` package.** There is none yet, and this page does not depend on one. It may come after 1.0.
+- **Other readiness checks.** The helper covers HTTP and TCP. A service that needs a protocol-level handshake, such as a message broker's admin API, needs its own check passed to `waitFor`.
+- **One start across every file.** On Vitest, Jest and Playwright a run-scoped fixture lasts for a file, a context or a worker, as [the hosts table](../reference/suite-tree-api.md#scopes-on-each-host) shows. A start shared across every file is a job for the runner's own global setup, which is outside Autometa's API.
+- **Credentials in a compose file.** The example writes a throwaway password into the file. For a real service, keep the password in env and mark it `.secret()`, as [the environment section](./suite-tree.md#secrets) explains.
