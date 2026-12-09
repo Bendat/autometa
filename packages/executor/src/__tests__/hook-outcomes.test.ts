@@ -319,6 +319,51 @@ describe("the after hooks of a scenario", () => {
     expect(JSON.stringify(report, Object.getOwnPropertyNames(report)) + String(report.stack)).toContain("the after-step hook broke");
   });
 
+  it("see what a BeforeStep hook threw, not the error a host made of it for the report", async () => {
+    const raw = "warm-up failed for a secret";
+    const masked = "warm-up failed for ‹TOKEN›";
+    const { seen, thrown } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.beforeStep("explode", async () => {
+          reportThrown(raw, masked);
+          throw masked;
+        });
+        recordAfter(scopes, recorded);
+      },
+      (execution, context) => runScenarioExecution(execution, context),
+      (execution) => {
+        Object.assign(execution, {
+          steps: [handlerOf("a", () => undefined)],
+          gherkinSteps: [{ id: "s1", keyword: "Given ", text: "", location: { line: 3, column: 5 } }],
+        });
+      }
+    );
+    expect((seen[0]?.scenario as { error?: unknown }).error).toBe(raw);
+    expect(thrown).toBeInstanceOf(Error);
+  });
+
+  it("see what an AfterStep hook threw after a step that passed", async () => {
+    const raw = new Error("clean-up failed for a secret");
+    const masked = new Error("clean-up failed for ‹TOKEN›");
+    const { seen } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.afterStep("explode", async () => {
+          reportThrown(raw, masked);
+          throw masked;
+        });
+        recordAfter(scopes, recorded);
+      },
+      (execution, context) => runScenarioExecution(execution, context),
+      (execution) => {
+        Object.assign(execution, {
+          steps: [handlerOf("a", () => undefined)],
+          gherkinSteps: [{ id: "s1", keyword: "Given ", text: "", location: { line: 3, column: 5 } }],
+        });
+      }
+    );
+    expect((seen[0]?.scenario as { error?: unknown }).error).toBe(raw);
+  });
+
   it("see what a Before hook threw, not the error a host made of it for the report", async () => {
     const raw = new Error("warm-up failed for a secret");
     const masked = new Error("warm-up failed for ‹TOKEN›");

@@ -11,13 +11,21 @@ export function recordThrownValue(wrapper: object, thrown: unknown): void {
   thrownValues.set(wrapper, thrown);
 }
 
+/** What was recorded for the wrapper the runner made of a step's error, if `error` is one. */
+export function recordedThrownValue(error: unknown): { readonly value: unknown } | undefined {
+  return typeof error === "object" && error !== null && thrownValues.has(error)
+    ? { value: thrownValues.get(error) }
+    : undefined;
+}
+
 /**
  * What was thrown before the runner wrapped it for the report. A failure that is not wrapped (a Before hook's, a
  * timeout of the whole scenario) is itself.
  */
 export function thrownValueOf(error: unknown): unknown {
-  if (typeof error === "object" && error !== null && thrownValues.has(error)) {
-    return thrownValues.get(error);
+  const recorded = recordedThrownValue(error);
+  if (recorded !== undefined) {
+    return recorded.value;
   }
   return isGherkinStepError(error) && error.cause !== undefined ? error.cause : error;
 }

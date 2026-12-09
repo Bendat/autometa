@@ -23,7 +23,7 @@ import { isScenarioPendingError } from "./pending";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
-import { thrownValueOf } from "./thrown-value";
+import { recordedThrownValue, thrownValueOf } from "./thrown-value";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
   "rule",
@@ -326,7 +326,13 @@ export class ScopeLifecycle<World> {
     const parentWorld = await this.resolveParentWorldForScenario(execution);
     const world = await this.adapter.createWorld(execution.scope, parentWorld);
     const disposeWorld = createWorldDisposer(world);
-    const invokeHooks = this.createHookInvoker(execution, world, options.events);
+    // What a step hook (BeforeStep, AfterStep) or a Before hook that failed the scenario actually threw: the hooks know it,
+    // and the error that comes out of them is the one the host made safe to report.
+    let hookThrown: { readonly value: unknown } | undefined;
+    const noteThrown = (thrown: unknown): void => {
+      hookThrown = { value: thrown };
+    };
+    const invokeHooks = this.createHookInvoker(execution, world, options.events, noteThrown);
 
     const scenarioContext: ScenarioRunContext<World> = {
       world,
@@ -340,14 +346,10 @@ export class ScopeLifecycle<World> {
 
     const errors: unknown[] = [];
     let failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined;
-    // What a failed Before hook threw, which is not the error the invocation throws when the host masked that one.
-    let beforeThrown: { readonly value: unknown } | undefined;
     try {
       await WorldContext.run(world, async () => {
         await this.invokeHooks(hooks.beforeScenario, {
-          onThrown: (thrown) => {
-            beforeThrown = { value: thrown };
-          },
+          onThrown: noteThrown,
           world,
           scope: execution.scope,
           scenario: execution,
@@ -359,7 +361,9 @@ export class ScopeLifecycle<World> {
       });
     } catch (error) {
       errors.push(error);
-      failure = { error, ...(beforeThrown !== undefined ? { thrown: beforeThrown } : {}) };
+      // A step's own failure carries what it threw with it; a hook's is what the hook told us.
+      const thrown = recordedThrownValue(error) ?? hookThrown;
+      failure = { error, ...(thrown !== undefined ? { thrown } : {}) };
     } finally {
       // Read once, before the first After hook: a later After hook sees what an earlier one saw, even when that one threw.
       const outcome = scenarioOutcomeOf(execution, failure);
@@ -559,7 +563,8 @@ export class ScopeLifecycle<World> {
   private createHookInvoker(
     execution: ScenarioExecution<World>,
     world: World,
-    events?: ScenarioEventContext
+    events?: ScenarioEventContext,
+    onThrown?: (thrown: unknown) => void
   ): HookInvoker<World> {
     return async (hooks, options) => {
       const params: HookInvocationParams<World> = {
@@ -570,6 +575,7 @@ export class ScopeLifecycle<World> {
         ...(options.direction ? { direction: options.direction } : {}),
         ...(options.step ? { step: options.step } : {}),
         ...(options.metadata ? { metadata: options.metadata } : {}),
+        ...(onThrown ? { onThrown } : {}),
       };
 
       await this.invokeHooks(hooks, params);
@@ -590,6 +596,7 @@ export class ScopeLifecycle<World> {
     // Teardown hooks must all run even if one fails, so errors are collected
     // and thrown together afterwards. Setup hooks stay fail-fast.
     const teardownErrors: unknown[] = [];
+    const teardownThrown: unknown[] = [];
 
     for (const entry of sorted) {
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
@@ -665,6 +672,8 @@ export class ScopeLifecycle<World> {
           throw error;
         }
         teardownErrors.push(error);
+        const thrown = hookRelay.thrownFor(error);
+        teardownThrown.push(thrown !== undefined ? thrown.value : error);
       } finally {
         attachmentScope.close();
         await eventEmitter.hookCompleted({
@@ -680,6 +689,7 @@ export class ScopeLifecycle<World> {
     }
 
     if (teardownErrors.length === 1) {
+      params.onThrown?.(teardownThrown[0]);
       throw teardownErrors[0];
     }
 

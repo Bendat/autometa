@@ -190,6 +190,31 @@ root.After(({ scenario }: any) => {
     expectReportMasked(result);
   }, 60_000);
 
+  it.each([["BeforeStep"], ["AfterStep"]])("gives After the Error a %s hook threw as thrown, and reports it masked", async (hook) => {
+    scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+
+const held = () => (globalThis as any)["${HELD}"];
+
+export const root = defineSuite({
+  env: defineEnv({ ${TOKEN_KEY}: e.string().secret() }),
+});
+root.${hook}(({ env }: any) => {
+  const thrown = new Error(\`the till refused \${env.${TOKEN_KEY}}\`);
+  held().thrown = { value: thrown };
+  throw thrown;
+});
+root.Given("the till is checked", () => undefined);
+root.After(({ scenario }: any) => {
+  held().after = { value: scenario.error };
+});
+`);
+    const result = await run();
+    const thrown = result.held.thrown?.value as Error;
+    expect(result.held.after?.value).toBe(thrown);
+    expect(thrown.message).toContain(SECRET);
+    expectReportMasked(result);
+  }, 60_000);
+
   it("gives the hooks the string as thrown, and reports it masked", async () => {
     scaffold(suiteThrowing("`the till refused ${env." + TOKEN_KEY + "}`"));
     const result = await run();
