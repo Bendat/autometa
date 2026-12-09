@@ -1,8 +1,9 @@
-import { baseRunner } from "./base-runner";
+import { defineSuite } from "@autometa/core";
+
 import { journal } from "./journal";
 
-export const stepsEnvironment = baseRunner.steps();
-export const { Given, When, Then } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given, When, Then } = root;
 
 Given("the customer has an order", () => journal("order placed"));
 // The standard policy. The returns group defines the same sentence for its own features.
