@@ -1,6 +1,4 @@
-import type { ParameterTypeDefinition } from "@autometa/core";
-
-import type { CafeWorld } from "../world";
+import { defineParameterType } from "@autometa/core";
 
 export type Drink = "espresso" | "flat white" | "latte";
 
@@ -14,10 +12,8 @@ export const MENU: Record<Drink, number> = {
  * `{drink}` only matches drinks on the menu. A step that names anything else (for example
  * "mocha") does not match `I order {int} {drink}(s)`, so a dry run reports it as undefined.
  */
-export const cafeParameterTypes: ParameterTypeDefinition<CafeWorld>[] = [
-  {
-    name: "drink",
-    pattern: /espresso|flat white|latte/,
-    transform: (value: unknown): Drink => String(value) as Drink,
-  },
-];
+export const drink = defineParameterType({
+  name: "drink",
+  regexp: /espresso|flat white|latte/,
+  transformer: (value: string): Drink => value as Drink,
+});
