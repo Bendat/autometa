@@ -96,6 +96,11 @@ export function maskDeep(value: unknown, ancestors: WeakSet<object> = new WeakSe
   }
 }
 
+/** The text of an error message with its secrets masked, as an `HTTPError` shows a cause's message. */
+export function maskText(text: string): string {
+  return redact(text);
+}
+
 /** What an `HTTPError` keeps as `originalError`: an error is masked where it is reported; anything else is masked here. */
 export function maskCause(value: unknown): unknown {
   return value instanceof Error ? value : maskDeep(value);
