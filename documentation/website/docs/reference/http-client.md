@@ -175,7 +175,7 @@ await http
 await http.route("v1", "uploads").header("content-type", "application/octet-stream").raw(new Uint8Array([0xff, 0xfe, 0x00])).put();
 ```
 
-An explicit `.header("content-type", ...)` always wins; without one the request has no content type at all, which is itself something a server may reject. `.raw` and `.data` replace one another, so the last one on the chain is what is sent. Anything that is not text or bytes (an object, a number, `undefined`) fails with [`AM4106`](./error-codes.md#am4106), which points to `.data(...)`: `.raw` does not guess how to encode it.
+An explicit `.header("content-type", ...)` always wins; without one the request has no content type at all, which is itself something a server may reject. A string is sent as its UTF-8 bytes, not as a string, because the native `fetch` would otherwise add `Content-Type: text/plain;charset=UTF-8` to a string body; a local-server integration spec checks what a server receives from the real `fetch`. `.raw` and `.data` replace one another, so the last one on the chain is what is sent. Anything that is not text or bytes (an object, a number, `undefined`) fails with [`AM4106`](./error-codes.md#am4106), which points to `.data(...)`: `.raw` does not guess how to encode it.
 
 ## Response Handling
 
@@ -250,6 +250,7 @@ if (res.status === 200) {
 }
 ```
 
+- **A status key may be quoted.** `{ "200": Job }` and `{ 200: Job }` are the same key: the type and the validation read both as the status 200, so `{ "200": Job, "2xx": Other }` types a 200 as `Job`, as it validates it.
 - **A specific status beats its class.** `{ 200: Job, "2xx": Other }` validates a 200 with `Job` and any other 2xx with `Other`.
 - **A status you did not describe is `unknown`, and is not validated.** The type says so: the catch-all member of the union has `data: unknown`.
 - **A class schema accepts an empty body** (`204`, `404` with no content), and its `data` is `T | undefined`. A schema keyed by one status (`{ 404: Problem }`) still validates, so an empty body fails there: you said it has one.
