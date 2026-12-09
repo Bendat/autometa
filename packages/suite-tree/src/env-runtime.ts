@@ -135,17 +135,27 @@ export const skipReason = (chain: readonly NodeMeta[]): string | undefined => {
   return undefined;
 };
 
-/** Masks secrets in an error on its way out of a step, a hook or a fixture. */
+/**
+ * The one rule for an error that leaves a step, a hook or a cleanup: {@link redactError}, from `@autometa/env`. It masks
+ * every registered secret in whatever was thrown (message, stack, `cause`, an aggregate's entries, the fields of an
+ * assertion), keeps the error's class, name and code, and does not throw. The executor applies it at two doors, and every
+ * error leaves through one of them: {@link redacting}, around what the tree runs (a step, a hook, a cleanup, a process
+ * hook, the requirements check), and the step scope's error mapper, around what a step's finalizers make after the handler
+ * has returned (the aggregate of `ensure.soft` in a hard node, `AM5001`).
+ */
+export const redactOutcome = (error: unknown): unknown => redactError(error);
+
+/** Runs `run`, and masks secrets in the error it throws or the promise it returns rejects with ({@link redactOutcome}). */
 export const redacting = <T>(run: () => T): T => {
   try {
     const out = run();
     return typeof (out as { then?: unknown } | null)?.then === "function"
       ? ((out as unknown as Promise<unknown>).then(undefined, (error: unknown) => {
-          throw redactError(error);
+          throw redactOutcome(error);
         }) as T)
       : out;
   } catch (error) {
-    throw redactError(error);
+    throw redactOutcome(error);
   }
 };
 
