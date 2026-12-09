@@ -743,7 +743,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       );
     }
     return this.derive(({ builder }) => {
-      builder.data(body);
+      builder.raw(body);
     }) as HTTP<TResult, TMissing>;
   }
 

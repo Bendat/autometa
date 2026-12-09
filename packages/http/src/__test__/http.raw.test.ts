@@ -13,6 +13,11 @@ function sending() {
   return { http: HTTP.create({ transport, baseUrl: "https://example.test" }), calls };
 }
 
+/** What was sent as a body, as text: a raw string goes out as its UTF-8 bytes (so fetch adds no content type). */
+function text(body: unknown): unknown {
+  return body instanceof Uint8Array ? new TextDecoder().decode(body) : body;
+}
+
 function caught(run: () => unknown): Error | undefined {
   try {
     run();
@@ -26,7 +31,8 @@ describe(".raw(...): send exactly these bytes (HC5)", () => {
   it("sends a malformed JSON string verbatim, with no content type of its own", async () => {
     const { http, calls } = sending();
     await http.route("v1", "jobs").raw('{"batchSize":').post();
-    expect(calls[0]?.init.body).toBe('{"batchSize":');
+    expect(calls[0]?.init.body).toBeInstanceOf(Uint8Array);
+    expect(text(calls[0]?.init.body)).toBe('{"batchSize":');
     const names = Object.keys(calls[0]?.init.headers ?? {}).map((name) => name.toLowerCase());
     expect(names).not.toContain("content-type");
   });
@@ -47,13 +53,13 @@ describe(".raw(...): send exactly these bytes (HC5)", () => {
     const { http, calls } = sending();
     await http.header("content-type", "text/plain").raw('{"ok":true}').post();
     expect(calls[0]?.init.headers).toMatchObject({ "content-type": "text/plain" });
-    expect(calls[0]?.init.body).toBe('{"ok":true}');
+    expect(text(calls[0]?.init.body)).toBe('{"ok":true}');
   });
 
   it("sends an empty string as an empty body", async () => {
     const { http, calls } = sending();
     await http.raw("").post();
-    expect(calls[0]?.init.body).toBe("");
+    expect(text(calls[0]?.init.body)).toBe("");
   });
 
   it(".data(...) still sends JSON, so the two differ only in what they do to the body", async () => {
@@ -69,7 +75,7 @@ describe(".raw(...): send exactly these bytes (HC5)", () => {
     await prefix.data({ a: 1 }).post();
     await prefix.raw("not json").post();
     await prefix.raw("not json").data({ b: 2 }).post();
-    expect(calls.map((call) => call.init.body)).toEqual(['{"a":1}', "not json", '{"b":2}']);
+    expect(calls.map((call) => text(call.init.body))).toEqual(['{"a":1}', "not json", '{"b":2}']);
   });
 
   it("does not change the client it was called on", async () => {

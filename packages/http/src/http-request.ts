@@ -53,6 +53,11 @@ export class HTTPRequest<T = unknown> {
   pathTemplate?: string[];
   /** @internal `template` was derived from {@link pathTemplate}, so a route added after `.path` updates it. */
   templateDerived?: boolean;
+  /**
+   * @internal `data` was set with `.raw(...)`: send it as bytes, exactly. A string is not handed to the transport as a
+   * string, because `fetch` gives a string body a `text/plain` content type of its own.
+   */
+  rawBody?: boolean;
 
   constructor(config?: RequestConfigBasic<T>) {
     if (config) {
@@ -91,6 +96,9 @@ export class HTTPRequest<T = unknown> {
     if (original.literalPathStart !== undefined) request.literalPathStart = original.literalPathStart;
     request.method = original.method;
     request.data = original.data;
+    if (original.rawBody) {
+      request.rawBody = true;
+    }
     request.queryOptions = { ...original.queryOptions };
     if (original.template !== undefined) {
       request.template = original.template;
@@ -329,11 +337,21 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    * Sets the request body payload. Passing `undefined` removes the body.
    */
   data<K>(data: K | undefined) {
+    delete this.requestInstance.rawBody;
     if (data === undefined) {
       delete this.requestInstance.data;
       return this;
     }
     this.requestInstance.data = data;
+    return this;
+  }
+
+  /**
+   * Sets the request body to be sent exactly as given (see `HTTP.raw`). The last of `.data` and `.raw` wins.
+   */
+  raw(body: string | ArrayBuffer | ArrayBufferView) {
+    this.requestInstance.data = body;
+    this.requestInstance.rawBody = true;
     return this;
   }
 
