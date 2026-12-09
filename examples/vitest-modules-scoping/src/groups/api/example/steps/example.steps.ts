@@ -1,6 +1,5 @@
-import { Given, type BaseWorld } from "../../autometa.steps";
+import { Given } from "../node";
 
-Given("the api example module step is visible", function (this: BaseWorld) {
-  this.state["api:example:seen"] = true;
+Given("the api example module step is visible", ({ state }) => {
+  state.exampleSeen = true;
 });
-
