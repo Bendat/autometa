@@ -522,3 +522,46 @@ describe("redactError on errors that are not ordinary objects", () => {
     expect(redactError(frozen)).toBe(frozen);
   });
 });
+
+describe("redactError when the stack cannot be replaced and an error leads back to itself", () => {
+  /** An error whose stack is a getter that cannot be redefined, with a setter that takes a write and keeps the old text. */
+  const stubborn = (): Error => {
+    const error = Object.assign(new TypeError("plain message"), { code: "AM9101" });
+    Object.defineProperty(error, "stack", {
+      get: () => `TypeError: plain message\n    at login (${SECRET})`,
+      set: () => undefined,
+      configurable: false,
+    });
+    return error;
+  };
+
+  it("points every way back at the copy, never at the original", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const error = stubborn();
+    const inner = Object.assign(new Error("inner"), { cause: error });
+    Object.assign(error, { cause: inner });
+    const masked = redactError(error) as TypeError & { cause: Error & { cause: unknown }; code: string };
+    expect(masked).not.toBe(error);
+    expect(masked).toBeInstanceOf(TypeError);
+    expect(masked.name).toBe("TypeError");
+    expect(masked.code).toBe("AM9101");
+    expect(masked.message).toBe("plain message");
+    expect(masked.stack).toContain("‹TOKEN›");
+    expect(masked.cause.cause).toBe(masked);
+    expect(leaks(masked)).toEqual([]);
+    expect(leaks(masked.cause)).toEqual([]);
+  });
+
+  it("points every way back at the copy through a value in a field, a list and a map", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const error = stubborn();
+    const holder = { error, list: [error], map: new Map([["error", error]]) };
+    Object.assign(error, { actual: holder });
+    const masked = redactError(error) as Error & { actual: typeof holder };
+    expect(masked).not.toBe(error);
+    expect(masked.actual.error).toBe(masked);
+    expect(masked.actual.list[0]).toBe(masked);
+    expect(masked.actual.map.get("error")).toBe(masked);
+    expect(leaks(masked)).toEqual([]);
+  });
+});

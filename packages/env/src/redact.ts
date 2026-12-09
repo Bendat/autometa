@@ -475,9 +475,20 @@ const scrubError = (error: object, walk: Walk, depth: number): unknown => {
   const reads = fieldsOf(error)
     .map((field) => ({ field, value: readField(error, field) }))
     .filter(({ value }) => mayChange(value));
-  const stackChanges = stack !== undefined && redact(stack) !== stack;
-  const copied = reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
-  let target = copied ? copyOf(error, stack) : error;
+  const maskedStack = stack === undefined ? undefined : redact(stack);
+  const stackChanges = stack !== undefined && maskedStack !== stack;
+  let copied = reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
+  // The stack is written before anything is walked, so that whether the error has to be copied is known when the walk
+  // starts: a way back to the error, found on the way, must lead to the copy, not to an original that still holds the text.
+  // A setter that takes the write and keeps the old text is found out here.
+  if (!copied && stackChanges) {
+    try {
+      setStack(error, maskedStack as string);
+    } catch {
+      copied = true;
+    }
+  }
+  const target = copied ? copyOf(error, maskedStack ?? stack) : error;
   walk.done.set(error, target);
   walk.active.add(error);
   try {
@@ -496,19 +507,6 @@ const scrubError = (error: object, walk: Walk, depth: number): unknown => {
             ? { value: masked }
             : { value: masked, configurable: true, writable: true, enumerable: property.enumerable ?? false }
         );
-      }
-    }
-    const masked = stack === undefined ? undefined : redact(stack);
-    if (masked !== undefined && masked !== stack) {
-      try {
-        setStack(target, masked);
-      } catch (cause) {
-        if (target !== error) {
-          throw cause;
-        }
-        // Its setter took the text and kept the old one: the copy has a stack of its own to hold the masked one.
-        target = copyOf(error, masked);
-        walk.done.set(error, target);
       }
     }
   } finally {
