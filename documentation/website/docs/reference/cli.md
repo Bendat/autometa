@@ -524,12 +524,12 @@ The environment name is chosen by the first of these that is set (`@autometa/con
 3. The detectors in the config's own `environment(selector)` callback (for example `selector.byEnvironmentVariable("AUTOMETA_ENV")`).
 4. `default`.
 
-This is the same order for every runner, because all of them resolve the config through `Config.resolve()`. It also matches the tag filter: an explicit CLI value beats the environment variable, which beats what the config says. A name that is not defined in `environments` stops the run with `Environment "x" is not defined. Available environments: ...`.
+This is the same order for every runner, because all of them resolve the config through `Config.resolve()`. It also matches the tag filter: an explicit CLI value beats the environment variable, which beats what the config says. A name that is not defined in `environments` (and is not `default`) stops the command with [AM1005](./error-codes.md#am1005), exit code `2`: `AM1005 Unknown environment "x". Defined environments: default, ci.`, with a "Did you mean" hint when the name is a typo away from a defined one. Every command that takes `-e` does this, `run`, `verify`, `steps` and `list` alike, and none of them prints a stack for it.
 
 ```bash
 AUTOMETA_ENVIRONMENT=ci autometa run -e smoke   # smoke (-e wins in the CLI, and is forwarded)
 AUTOMETA_ENVIRONMENT=ci pnpm vitest run         # ci (no CLI, the variable selects it)
-AUTOMETA_ENVIRONMENT=nope pnpm vitest run       # error: Environment "nope" is not defined
+AUTOMETA_ENVIRONMENT=nope pnpm vitest run       # AM1005 Unknown environment "nope". Defined environments: default, ci.
 ```
 
 Profiles combine with the other options. `--tags` still replaces `test.tagFilter` from whichever profile is selected:
@@ -814,6 +814,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | `AM1002` | error | The config file threw while it was loading. | 3 |
 | `AM1004` | error | An unknown config key that looks like a misspelling, or any unknown key under `--strict`. | 2 |
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
+| `AM1005` | error | An environment selected with `-e` or `AUTOMETA_ENVIRONMENT` that the config does not define (`default` is always defined). Every command that loads the config reports it. | 2 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
 | `AM1013` | warning | The project manifest could not be written (see [The project manifest](#the-project-manifest)). The runner resolves the project itself. | 0 |
 | `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or a `@scope` tag names an undeclared group. That feature fails and the run goes on; `autometa steps` and `autometa verify` report it with exit code 2, and `autometa run --strict` stops with 4. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 1 for `run` (the feature fails), 2 for `steps` and `verify` |
