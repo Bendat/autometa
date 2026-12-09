@@ -1,4 +1,5 @@
 import { runInStepScope } from "@autometa/executor";
+import { registerTestListener, resetEventBus, type HookDescriptor } from "@autometa/events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -323,6 +324,40 @@ describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
     expect(two).toBe(one);
     expect(calls).toBe(1);
   });
+
+  it.each([["AfterAll", "afterAll"], ["AfterRun", "afterRun"]] as const)(
+    "tells the listeners which hook failed when an %s hook throws at the end of the process",
+    async (name, kind) => {
+      resetEventBus();
+      const heard: { readonly error: unknown; readonly hook: HookDescriptor | undefined }[] = [];
+      const stop = registerTestListener({
+        onError({ event }) {
+          heard.push({ error: event.error, hook: event.metadata?.["hook"] as HookDescriptor | undefined });
+        },
+      });
+      try {
+        const root = defineSuite({});
+        const thrown = new Error("the till stuck");
+        if (name === "AfterAll") {
+          root.AfterAll(() => { throw thrown; });
+        } else {
+          root.AfterRun(() => { throw thrown; });
+        }
+        const feature = build(root);
+        for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+          await hook.handler({ world: {} });
+        }
+        await expect(endCurrentEpoch()).rejects.toBe(thrown);
+        expect(heard).toHaveLength(1);
+        expect(heard[0]?.error).toBe(thrown);
+        expect(heard[0]?.hook?.kind).toBe(kind);
+        // Where the hook is written, as the call that declared it (the CLI's own specs check the file).
+        expect(heard[0]?.hook?.source).toMatch(/:\d+:\d+$/u);
+      } finally {
+        stop();
+      }
+    }
+  );
 
   it("have no scenario state (AM2510), and a scenario fixture is out of reach (AM2513)", async () => {
     const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);

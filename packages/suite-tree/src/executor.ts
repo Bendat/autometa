@@ -9,6 +9,7 @@ import {
   tryGetStepScope,
   type HookLifecycleMetadata,
 } from "@autometa/executor";
+import { reportProcessHookFailure } from "@autometa/executor/internal";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
@@ -900,7 +901,13 @@ const registerProcessHook = (
         if (!epoch.after.has(registration)) {
           epoch.after.set(registration, {
             level,
-            run,
+            // The process ends outside any feature, so a failure here is reported as the hook's own: a host that
+            // cannot tie it to a scenario (the standalone run) says which hook it was.
+            run: () =>
+              run().catch(async (error: unknown) => {
+                await reportProcessHookFailure(error, { kind: level === "run" ? "afterRun" : "afterAll", source: registration.source });
+                throw error;
+              }),
             order: registration.options.order ?? Number.MIN_SAFE_INTEGER,
             depth: nodeChain.length,
             sequence: getRegistry().registrations.indexOf(registration),

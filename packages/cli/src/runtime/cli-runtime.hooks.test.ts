@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { getEventEmitter } from "@autometa/events";
+
 import { COLLECTION_REPORT_FAILED_CODE, createCliRuntime } from "./cli-runtime";
 
 describe("createCliRuntime suite hooks", () => {
@@ -159,6 +161,68 @@ describe("createCliRuntime suite hooks", () => {
     const summary = await execute();
 
     expect(summary.scenarios.map((scenario) => scenario.error?.message)).toEqual(["the scenario's own error"]);
+  });
+
+  it("fails the run, and keeps the scenarios as they were, when an afterAll hook threw", async () => {
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+
+    runtime.suite("feature", () => {
+      runtime.afterAll(() => {
+        throw new Error("teardown failed");
+      });
+      runtime.afterAll(() => undefined);
+      runtime.test("one", () => undefined);
+    });
+
+    const summary = await execute();
+
+    expect(summary).toMatchObject({ total: 1, passed: 1, failed: 0, success: false });
+    expect(summary.hookFailures?.map((failure) => [failure.kind, failure.error.message])).toEqual([[undefined, "teardown failed"]]);
+  });
+
+  it("names the hook that failed when the executor reported it", async () => {
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const error = new Error("teardown failed");
+
+    runtime.suite("feature", () => {
+      runtime.afterAll(async () => {
+        await getEventEmitter().errorRaised({
+          error,
+          phase: "hook",
+          metadata: { hook: { kind: "afterFeature", name: "close the till", source: "/project/src/suite.ts:7:3" } },
+        });
+        throw error;
+      });
+      runtime.test("one", () => undefined);
+    });
+
+    const summary = await execute();
+
+    // One failure, not two: the report and the error that reached afterAll are the same failure.
+    expect(summary.hookFailures).toEqual([
+      { kind: "AfterFeature", name: "close the till", source: "/project/src/suite.ts:7:3", error },
+    ]);
+    expect(summary.success).toBe(false);
+  });
+
+  it("does not fail the run for a scenario's own After hook, which the scenario reports", async () => {
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+
+    runtime.suite("feature", () => {
+      runtime.test("one", async () => {
+        await getEventEmitter().errorRaised({
+          error: new Error("cleanup failed"),
+          phase: "hook",
+          metadata: { hook: { kind: "afterScenario" } },
+          pickle: { id: "p" } as never,
+        });
+      });
+    });
+
+    const summary = await execute();
+
+    expect(summary).toMatchObject({ passed: 1, success: true });
+    expect(summary.hookFailures).toBeUndefined();
   });
 });
 

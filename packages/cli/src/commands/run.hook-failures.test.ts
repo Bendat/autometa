@@ -14,6 +14,12 @@ const workRoot = join(packageDir, ".conformance", "run-hook-failures");
 const HELD = "__autometa_hook_failures__";
 const BOOM = "the hook broke";
 
+// Computed, because the turbo lint rule rejects a literal name that turbo.json does not declare. The key is declared
+// secret in the project, so its value is registered with the redactor the first time a node reads its env.
+const TOKEN_KEY = "CAFE_TILL_TOKEN";
+const SECRET = "till-secret-9f3a7c21";
+const MASK = `‹${TOKEN_KEY}›`;
+
 const environmentKeys = [
   "AUTOMETA_MANIFEST",
   "AUTOMETA_ENVIRONMENT",
@@ -23,6 +29,7 @@ const environmentKeys = [
   "AUTOMETA_DRY_RUN",
   "AUTOMETA_PREFLIGHT",
   "AUTOMETA_STANDALONE_LEGACY",
+  TOKEN_KEY,
 ];
 
 interface Held {
@@ -42,13 +49,15 @@ interface Envelope {
   readonly testRunFinished?: { readonly success: boolean };
 }
 
-type HookKind = "BeforeRun" | "BeforeAll" | "BeforeFeature";
+type HookKind = "BeforeRun" | "BeforeAll" | "BeforeFeature" | "AfterFeature" | "AfterAll" | "AfterRun";
 
 const BEFORE_KINDS: readonly HookKind[] = ["BeforeRun", "BeforeAll", "BeforeFeature"];
+const AFTER_KINDS: readonly HookKind[] = ["AfterFeature", "AfterAll", "AfterRun"];
 
 /**
  * A feature or process hook that throws, in a standalone run of a suite-tree project with two features and three
- * scenarios. A failed Before hook fails the scenarios that need it, with the hook's error, and the run exits 1.
+ * scenarios. A failed Before hook fails the scenarios that need it, with the hook's error; a failed After hook leaves
+ * the scenarios as they were and fails the run. Either way the run exits 1.
  */
 describe("a failing feature or process hook, in a standalone run", () => {
   const saved: Record<string, string | undefined> = {};
@@ -99,6 +108,7 @@ describe("a failing feature or process hook, in a standalone run", () => {
 
   const held = (): Held => (globalThis as Record<string, unknown>)[HELD] as Held;
 
+  /** The suite's hook sits on line 7 of the file, which the summary line must name. */
   const suiteWith = (hook: string): string => `import { defineSuite } from "@autometa/core";
 
 const held = () => (globalThis as any)["${HELD}"];
@@ -108,6 +118,8 @@ root.Given("the till is open", () => { held().steps.push("step"); });
 ${hook}
 root.After(() => { held().afters.push("after"); });
 `;
+
+  const HOOK_LINE = 7;
 
   const throwing = (kind: HookKind, options = ""): string =>
     `root.${kind}(${options}() => { throw new Error("${BOOM}"); });`;
@@ -220,6 +232,32 @@ export default defineConfig({
     }, 60_000);
   });
 
+  describe.each(AFTER_KINDS)("an %s hook that throws", (kind) => {
+    it("leaves the scenarios as they were, fails the run, and names the hook in the summary", async () => {
+      scaffold(suiteWith(throwing(kind)));
+
+      const { summary, console: output, messages } = await run();
+
+      expect(summary).toMatchObject({ total: 3, passed: 3, failed: 0, success: false });
+      expect(held().steps).toEqual(["step", "step", "step"]);
+      expect(output).toMatch(/Total: 3 \| Passed: 3 \|/u);
+      expect(output).not.toContain("Failed:");
+
+      // One line names the hook (its kind, its call site) and its error.
+      const line = printed.find((entry) => entry.includes(BOOM) && entry.includes(kind));
+      expect(line).toBeDefined();
+      expect(line).toContain(`src/suite.ts:${HOOK_LINE}`);
+
+      expect(cases(messages).map((result) => result.status)).toEqual(["OTHER", "OTHER", "OTHER"]);
+      expect(messages.find((message) => message.testRunFinished)?.testRunFinished?.success).toBe(false);
+    }, 60_000);
+
+    it("exits 1", async () => {
+      scaffold(suiteWith(throwing(kind)));
+      expect(await exitCodeOfCommand()).toBe(1);
+    }, 60_000);
+  });
+
   it("fails only the scenarios of the feature a BeforeFeature hook belongs to", async () => {
     scaffold(suiteWith(throwing("BeforeFeature", `{ tags: "@broken" }, `)), {
       "src/features/a.feature": `@broken
@@ -287,6 +325,35 @@ Feature: A
     expect(await exitCodeOfCommand()).toBeUndefined();
   }, 60_000);
 
+  it.each([["AfterFeature"], ["AfterAll"], ["AfterRun"]] as const)(
+    "masks a secret in what an %s hook threw, in the summary and in the Messages stream",
+    async (kind) => {
+      process.env[TOKEN_KEY] = SECRET;
+      scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+
+export const root = defineSuite({
+  env: defineEnv({ ${TOKEN_KEY}: e.string().secret() }),
+});
+root.Given("the till is open", ({ env }: any) => {
+  void env.${TOKEN_KEY};
+});
+root.${kind}(({ env }: any) => {
+  throw new Error(\`the till refused \${env.${TOKEN_KEY}}\`);
+});
+`);
+
+      const { console: output, messages, summary } = await run();
+
+      expect(summary.success).toBe(false);
+      expect(output).toContain(MASK);
+      expect(output).not.toContain(SECRET);
+      const text = JSON.stringify(messages);
+      expect(text).toContain(MASK);
+      expect(text).not.toContain(SECRET);
+    },
+    60_000
+  );
+
   describe("a builder project", () => {
     const BUILDER_STEPS = (hook: string): string => `import { CucumberRunner } from "@autometa/runner";
 
@@ -305,6 +372,13 @@ ${hook}(() => { throw new Error("${BOOM}"); });
       expect(summary).toMatchObject({ total: 3, passed: 0, failed: 3, success: false });
       expect(summary.scenarios.map((scenario) => scenario.error?.message)).toEqual([BOOM, BOOM, BOOM]);
       expect(held().steps).toEqual([]);
+    }, 60_000);
+
+    it("fails the run when an AfterFeature hook throws", async () => {
+      scaffold(BUILDER_STEPS("AfterFeature"));
+      const { summary, console: output } = await run();
+      expect(summary).toMatchObject({ total: 3, passed: 3, failed: 0, success: false });
+      expect(output).toContain(BOOM);
     }, 60_000);
   });
 });

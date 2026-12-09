@@ -25,6 +25,11 @@ export const HookKind = {
   AFTER_BACKGROUND: "afterBackground",
   BEFORE_STEP: "beforeStep",
   AFTER_STEP: "afterStep",
+  /** `BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun`: hooks of the process, not of a feature. */
+  BEFORE_RUN: "beforeRun",
+  AFTER_RUN: "afterRun",
+  BEFORE_ALL: "beforeAll",
+  AFTER_ALL: "afterAll",
   SETUP: "setup",
   TEARDOWN: "teardown",
   CUSTOM: "custom",

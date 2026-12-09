@@ -263,7 +263,7 @@ function scenarioOutcomeOf<World>(
   }
 }
 
-function formatSourceRef(source: { file?: string; line?: number; column?: number } | undefined): string | undefined {
+export function formatSourceRef(source: { file?: string; line?: number; column?: number } | undefined): string | undefined {
   if (!source?.file) {
     return undefined;
   }

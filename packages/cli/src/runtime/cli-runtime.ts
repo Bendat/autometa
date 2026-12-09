@@ -9,7 +9,9 @@ import type {
   TestFn,
 } from "@autometa/executor";
 
-import type { RuntimeSummary, ScenarioReport } from "./types";
+import { registerTestListener, type HookDescriptor } from "@autometa/events";
+
+import type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 import {
   HierarchicalReporter,
   type HierarchicalReporterOptions,
@@ -20,7 +22,7 @@ import {
   type TestResultEvent,
 } from "../utils/reporter";
 
-export type { RuntimeSummary, ScenarioReport } from "./types";
+export type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 
 /**
  * Stable code of the warning emitted when a callback that reports a feature while features are
@@ -101,6 +103,11 @@ interface ExecutionContext {
 
 const asError = (value: unknown): Error => (value instanceof Error ? value : new Error(String(value)));
 
+/** `afterFeature` as the author writes it: `AfterFeature`. */
+const hookKindName = (kind: string): string => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+
+/** True for a hook that ends something (`afterFeature`, `afterRule`, `afterAll`, `afterRun`), as the events name them. */
+const endsSomething = (kind: string): boolean => kind.startsWith("after") || kind === "teardown";
 
 type SuiteMetadata = {
   readonly kind?: "feature" | "rule" | "scenarioOutline" | "examples";
@@ -418,6 +425,28 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       }
     };
 
+    // An After hook of a feature, a rule, an outline or the process that throws belongs to no scenario, so the executor
+    // reports it as an error event of the hook phase, with the hook and no scenario. That is where its kind and call site
+    // are known: the error that reaches the suite's `afterAll` is only what the hook threw.
+    const hookFailures: HookFailure[] = [];
+    const stopListening = registerTestListener(
+      {
+        onError({ event }) {
+          const hook = event.metadata?.["hook"] as HookDescriptor | undefined;
+          if (event.phase !== "hook" || event.pickle !== undefined || hook === undefined || !endsSomething(hook.kind)) {
+            return;
+          }
+          hookFailures.push({
+            kind: hookKindName(hook.kind),
+            ...(hook.name ? { name: hook.name } : {}),
+            ...(hook.source ? { source: hook.source } : {}),
+            error: asError(event.error),
+          });
+        },
+      },
+      { name: "standalone hook failures" }
+    );
+
     await dispatchRunStart({ timestamp: startedAt });
 
     // Everything is registered now, so whether anything is focused is known. Callbacks are how
@@ -433,11 +462,15 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       }
     }
 
-    await runSuite(root, {
-      skip: false,
-      focus: false,
-      path: [],
-    });
+    try {
+      await runSuite(root, {
+        skip: false,
+        focus: false,
+        path: [],
+      });
+    } finally {
+      stopListening();
+    }
 
     const finishedAt = clock.now();
     const summary: RuntimeSummary = {
@@ -447,8 +480,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       skipped: state.skipped,
       pending: state.pending,
       durationMs: finishedAt - startedAt,
-      success: state.success,
+      success: state.success && hookFailures.length === 0,
       scenarios: reports,
+      ...(hookFailures.length > 0 ? { hookFailures } : {}),
     };
 
     await dispatchRunEnd({ timestamp: finishedAt, summary });
@@ -528,13 +562,20 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       return failure;
     }
 
-    /** Run `afterAll` hooks in registration order. A failing hook is logged and the run goes on. */
+    /**
+     * Runs the `afterAll` hooks in registration order, all of them. A failing one fails the run: the scenarios keep their
+     * results, and the failure is listed in the summary. The executor has reported which hook it was (see the listener
+     * above); when a failure comes with no such report, the error is all there is to name.
+     */
     async function invokeTeardownHooks(hooks: readonly HookHandler[]): Promise<void> {
       for (const hook of hooks) {
+        const reported = hookFailures.length;
         try {
           await hook();
         } catch (error) {
-          console.error(error);
+          if (hookFailures.length === reported) {
+            hookFailures.push({ error: asError(error) });
+          }
         }
       }
     }
