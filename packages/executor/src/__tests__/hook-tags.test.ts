@@ -137,4 +137,53 @@ describe("tag-filtered hooks", () => {
 
     expect(calls).toEqual(["@seed"]);
   });
+  it("matches rule level hooks against the rule's tags and its feature's, and tells the hook which they are", async () => {
+    const calls: string[] = [];
+    const told: unknown[] = [];
+    const scopes = createScopes<unknown>();
+
+    scopes.beforeRule(async (ctx: HookContext<unknown>) => {
+      calls.push("@feature");
+      told.push(ctx.metadata?.targetScope);
+    }, { tags: ["@feature"] });
+    scopes.beforeRule(async (_ctx: HookContext<unknown>) => {
+      calls.push("@other");
+    }, { tags: ["@other"] });
+
+    scopes.feature("Feature", () => {
+      scopes.rule("Rule", () => {
+        scopes.scenario("Scenario", () => undefined);
+      });
+    });
+
+    const adapter = createExecutionAdapter(scopes.plan(), {
+      worldFactory: async () => ({}),
+    });
+    const summary = adapter.listScenarios()[0];
+    if (!summary?.rule) {
+      throw new Error("Expected a scenario inside a rule");
+    }
+    const lifecycle = new ScopeLifecycle(adapter, {
+      scopeTags: new Map([
+        [summary.feature.id, ["@feature"]],
+        [summary.rule.id, ["@rule"]],
+      ]),
+    });
+
+    const beforeAll: Array<() => Promise<void> | void> = [];
+    const runtime = {
+      beforeAll: (handler: () => Promise<void> | void) => beforeAll.push(handler),
+      afterAll: () => undefined,
+    } as unknown as ExecutorRuntime;
+
+    lifecycle.configurePersistentScope(summary.rule, runtime);
+    for (const handler of beforeAll) {
+      await handler();
+    }
+
+    expect(calls).toEqual(["@feature"]);
+    expect(told).toEqual([
+      { id: summary.rule.id, kind: "rule", name: "Rule", tags: ["@feature", "@rule"] },
+    ]);
+  });
 });
