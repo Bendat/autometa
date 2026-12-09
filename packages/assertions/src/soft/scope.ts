@@ -92,11 +92,15 @@ export class Collector implements FailureSink {
     );
     this.inflight.add(entry);
     void entry.then(() => this.inflight.delete(entry));
-    return entry.then(() => {
+    const settled = entry.then(() => {
       if (crashed) {
         throw crashed.error;
       }
     });
+    // Observed now: the host may hold this promise until the step ends, and a crash must not be unhandled before then.
+    // Whoever waits on `settled` still sees the rejection.
+    settled.catch(() => undefined);
+    return settled;
   }
 
   public get hasPending(): boolean {

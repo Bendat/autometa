@@ -264,6 +264,80 @@ for (const { mode, run, skip } of collecting) {
   });
 }
 
+/**
+ * A matcher that crashes (a non-assertion error, not a failed check). Every mode reports the crash as it is, and leaves no
+ * unhandled rejection, including when the step awaits other work after the call.
+ */
+describe("a crashing matcher: every mode reports the crash and leaves nothing unhandled", () => {
+  const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const crashes = defineMatcher({
+    check: async (_actual: number) => {
+      throw new TypeError("the matcher crashed");
+    },
+  });
+  const crashing = { assertions: { matchers: { toCrash: crashes } } };
+  const crashingSoft = { assertions: { mode: "soft", matchers: { toCrash: crashes } } };
+
+  const modes: readonly {
+    readonly mode: string;
+    readonly declaration: object;
+    readonly body: (ensure: any) => Promise<void>;
+  }[] = [
+    {
+      mode: "a hard node",
+      declaration: crashing,
+      body: async (ensure) => {
+        ensure(FIRST).toCrash();
+        await later(20);
+      },
+    },
+    {
+      mode: "a soft node",
+      declaration: crashingSoft,
+      body: async (ensure) => {
+        ensure(FIRST).toCrash();
+        await later(20);
+      },
+    },
+    {
+      mode: "ensure.soft in a hard node",
+      declaration: crashing,
+      body: async (ensure) => {
+        ensure.soft(FIRST).toCrash();
+        await later(20);
+      },
+    },
+    {
+      mode: "an ensure.all block, async callback",
+      declaration: crashing,
+      body: async (ensure) => {
+        await ensure.all(async () => {
+          ensure(FIRST).toCrash();
+          await later(20);
+        });
+      },
+    },
+    {
+      mode: "an ensure.all block, async callback, in a soft node",
+      declaration: crashingSoft,
+      body: async (ensure) => {
+        await ensure.all(async () => {
+          ensure(FIRST).toCrash();
+          await later(20);
+        });
+      },
+    },
+  ];
+
+  for (const { mode, declaration, body } of modes) {
+    it(`${mode}: the step fails with the crash, and nothing is unhandled`, async () => {
+      const error = await failure(() => inStep(({ ensure }) => body(ensure), declaration));
+      expect(error).toBeInstanceOf(TypeError);
+      expect(error.message).toBe("the matcher crashed");
+    });
+  }
+});
+
 describe("a facet", () => {
   // The facet fails like the imported `ensure` does: collected in a block, thrown where nothing collects.
   it("in a hard node fails the step with its error", async () => {

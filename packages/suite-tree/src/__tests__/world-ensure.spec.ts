@@ -767,6 +767,31 @@ describe("a node's matchers in every view and block of the world's ensure (D-94)
       expect(error).toBeInstanceOf(EnsureAggregateError);
       expect(actuals(error)).toEqual([30, 40, 3]);
     });
+
+    it("does not leave an unhandled rejection when the matcher crashes while the step awaits other work", async () => {
+      const crashes = defineMatcher({
+        check: async (_actual: number) => {
+          throw new TypeError("the matcher crashed");
+        },
+      });
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", onUnhandled);
+      try {
+        const error = await failure(() =>
+          inStep(async ({ ensure }) => {
+            ensure.soft(1).toCrash();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }, { assertions: { matchers: { toCrash: crashes } } })
+        );
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(unhandled).toEqual([]);
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error.message).toBe("the matcher crashed");
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+      }
+    });
   });
 
   describe("a verdict that is recorded is always reported", () => {
