@@ -2310,7 +2310,7 @@ with `CAFE_PIN=4821` in `.env`.
 
 **Meaning.** When the project is planned, a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll` or `AfterAll`), names a fixture of a narrower scope than the scope it runs in. A factory or hook reads only fixtures of its own scope or a wider one (D-69), so the run refuses that read with [AM2513](#am2513) when it happens, which is when the first feature that reads it starts. This is the plan-time form of AM2513, and a warning rather than an error (D-99): the plan reads the text of the factory or hook, as the run does to find the fixtures it waits for, so it can warn about a variable, or a word in a string, that merely has a fixture's name. The run-time error is exact. A read the text does not show (through a helper, or a cast) is not warned about, and is found when it runs.
 
-**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a `ProjectDiagnostic`.
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a `ProjectDiagnostic`, from the reads `@autometa/suite-tree` found in the text when the fixture or hook was declared (`narrowerReads` in `packages/suite-tree/src/fixtures.ts`).
 
 **Message.**
 

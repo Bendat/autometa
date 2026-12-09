@@ -12,15 +12,7 @@ import {
 } from "../pure/core";
 import { toProjectPath, type LiveDefinitions } from "../rc";
 import type { RcHook, RcStep } from "../rc/types";
-import type {
-  TreeFixtureView,
-  TreeHookRegistration,
-  TreeNodeMeta,
-  TreeRegistry,
-  TreeScope,
-  TreeSourceRef,
-  TreeStepRegistration,
-} from "./types";
+import type { TreeHookRegistration, TreeNodeMeta, TreeRegistry, TreeSourceRef, TreeStepRegistration } from "./types";
 
 /**
  * Where the suite tree keeps what its nodes declared and registered. `@autometa/suite-tree` stores it on
@@ -144,79 +136,6 @@ const keysOfRequirement = (requirement: unknown, depth = 0): string[] => {
   return parts.flatMap((part) => keysOfRequirement(part, depth + 1));
 };
 
-/** How wide each scope is: a reader may read the fixtures of its own scope or a wider one (D-69). Mirrors `RANK` in `packages/suite-tree/src/fixtures.ts`. */
-const SCOPE_RANK: Readonly<Record<TreeScope, number>> = { run: 0, worker: 1, feature: 2, scenario: 3 };
-
-/** The scope each process hook runs in, and so reads from. Mirrors `PROCESS_HOOKS` in `packages/suite-tree/src/executor.ts`. */
-const HOOK_SCOPE: Readonly<Record<string, TreeScope>> = {
-  BeforeRun: "run",
-  AfterRun: "run",
-  BeforeAll: "worker",
-  AfterAll: "worker",
-};
-
-/** The seam a package uses to say which functions its handler calls for the user (`WRAPS` in `packages/suite-tree/src/words.ts`). */
-const WRAPS = Symbol.for("@autometa/suite-tree/wraps");
-
-// The same scan as `wordsIn` in `packages/suite-tree/src/words.ts`, so the words found here are the words the run reads.
-const wordsCache = new WeakMap<object, ReadonlySet<string>>();
-const isWordCharacter = (character: string): boolean =>
-  (character >= "a" && character <= "z") ||
-  (character >= "A" && character <= "Z") ||
-  (character >= "0" && character <= "9") ||
-  character === "_" ||
-  character === "$" ||
-  character > "\u007f";
-
-const wordsIn = (fn: (...args: never[]) => unknown): ReadonlySet<string> => {
-  const known = wordsCache.get(fn);
-  if (known) {
-    return known;
-  }
-  const text = Function.prototype.toString.call(fn);
-  const words = new Set<string>();
-  const wrapped = (fn as unknown as Record<symbol, unknown>)[WRAPS];
-  for (const inner of Array.isArray(wrapped) ? wrapped : []) {
-    for (const word of wordsIn(inner as (...args: never[]) => unknown)) {
-      words.add(word);
-    }
-  }
-  let start = -1;
-  for (let at = 0; at <= text.length; at += 1) {
-    const inside = at < text.length && isWordCharacter(text.charAt(at));
-    if (inside && start === -1) {
-      start = at;
-    } else if (!inside && start !== -1) {
-      words.add(text.slice(start, at));
-      start = -1;
-    }
-  }
-  wordsCache.set(fn, words);
-  return words;
-};
-
-/**
- * The fixtures in `view` that a function's text names, at a scope narrower than `reader`'s: each reads what the run
- * refuses with AM2513 when the function runs. Matches the run's own test (`namedFixtures` and `check` in
- * `packages/suite-tree/src/fixture-scopes.ts`), on the text, so it can over-name, as the run's scan does.
- */
-const narrowerReads = (
-  source: (...args: never[]) => unknown,
-  view: TreeFixtureView,
-  reader: TreeScope
-): { readonly name: string; readonly scope: TreeScope }[] => {
-  const words = wordsIn(source);
-  const found: { readonly name: string; readonly scope: TreeScope }[] = [];
-  for (const space of [view.app, view.top]) {
-    for (const [name, record] of space) {
-      if (words.has(name) && record.scope !== undefined && SCOPE_RANK[record.scope] > SCOPE_RANK[reader]) {
-        found.push({ name, scope: record.scope });
-      }
-    }
-  }
-  return found;
-};
-
 /**
  * Reads what a suite tree declared and registered, as the model's inputs. A node must be declared in the
  * config as well (`modules.groups`): the config places features and finds a static load's nodes, and the tree
@@ -283,18 +202,16 @@ export const collectTreeDefinitions = (
             node: id,
           });
         }
-        // AM2531 (D-99): the text of a fixture's factory names a fixture it can see that is narrower than the fixture itself.
-        if (fixture.factory !== undefined && fixture.view !== undefined && fixture.scope !== undefined) {
-          for (const read of narrowerReads(fixture.factory, fixture.view, fixture.scope)) {
-            diagnostics.push({
-              code: AM2531,
-              severity: "warning",
-              message:
-                `The fixture "${fixture.name}" of "${id}" (${fixture.scope}-scoped) appears to read the fixture "${read.name}", which is ${read.scope}-scoped. ` +
-                `A ${fixture.scope}-scoped fixture can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
-              node: id,
-            });
-          }
+        // AM2531 (D-99): the suite tree found the fixtures this factory's text names at a narrower scope than its own.
+        for (const read of fixture.readsNarrower ?? []) {
+          diagnostics.push({
+            code: AM2531,
+            severity: "warning",
+            message:
+              `The fixture "${fixture.name}" of "${id}" (${read.readerScope}-scoped) appears to read the fixture "${read.fixture}", which is ${read.fixtureScope}-scoped. ` +
+              `A ${read.readerScope}-scoped fixture can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
+            node: id,
+          });
         }
       }
     } else {
@@ -327,20 +244,15 @@ export const collectTreeDefinitions = (
     }
   }
 
-  // AM2531 (D-99): a process hook reads the fixtures of its node in the scope the hook runs in, as the run checks it (AM2513).
+  // AM2531 (D-99): the suite tree found the narrower fixtures a process hook's text names, at the scope the hook runs in.
   for (const registration of hookRegistrations) {
-    const scope = HOOK_SCOPE[registration.hook];
-    const view = nodes.get(registration.node)?.fixtures;
-    if (scope === undefined || view === undefined) {
-      continue;
-    }
-    for (const read of narrowerReads(registration.handler, view, scope)) {
+    for (const read of registration.readsNarrower ?? []) {
       diagnostics.push({
         code: AM2531,
         severity: "warning",
         message:
-          `The ${registration.hook} hook of "${registration.node}" (${scope}-scoped) appears to read the fixture "${read.name}", which is ${read.scope}-scoped. ` +
-          `A ${scope}-scoped hook can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
+          `The ${registration.hook} hook of "${registration.node}" (${read.readerScope}-scoped) appears to read the fixture "${read.fixture}", which is ${read.fixtureScope}-scoped. ` +
+          `A ${read.readerScope}-scoped hook can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
         node: registration.node,
       });
     }

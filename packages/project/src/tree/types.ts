@@ -24,8 +24,6 @@ export interface TreeNodeMeta {
   readonly parent: TreeNodeMeta | undefined;
   /** Every env variable the node sees, as far as the plan reads it: the names. Absent in an older suite-tree. */
   readonly env?: { readonly shape: Readonly<Record<string, unknown>> } | undefined;
-  /** The fixtures a step or hook of this node sees, by name: its own and what it inherits. Absent in an older suite-tree. */
-  readonly fixtures?: TreeFixtureView | undefined;
   readonly own: {
     readonly parameterTypes: readonly TreeParameterType[];
     readonly tableTypes: readonly { readonly name: string }[];
@@ -43,10 +41,13 @@ export interface TreeNodeMeta {
 /** A scope, as the suite tree names it. `run` is the widest, `scenario` the narrowest (D-69). */
 export type TreeScope = "run" | "worker" | "feature" | "scenario";
 
-/** The fixtures visible from one place, by name: your own under `app`, package fixtures at the top of the world. */
-export interface TreeFixtureView {
-  readonly app: ReadonlyMap<string, TreeFixture>;
-  readonly top: ReadonlyMap<string, TreeFixture>;
+/** A read a fixture's factory or a process hook's handler makes of a narrower fixture, as the suite tree found it in the text (D-99). */
+export interface TreeNarrowerRead {
+  readonly fixture: string;
+  readonly fixtureScope: TreeScope;
+  readonly readerScope: TreeScope;
+  /** The reader: the fixture's name, or the hook's kind. */
+  readonly reader: string;
 }
 
 /** A fixture a node declares, as far as the plan reads it. */
@@ -55,10 +56,8 @@ export interface TreeFixture {
   readonly layer: number;
   /** Names its own layer overrides that its factory's text mentions (D-85). */
   readonly readsShadowed: readonly string[];
-  /** Its scope, the factory it was declared with, and the fixtures that factory can read (AM2531). Absent in an older suite-tree. */
-  readonly scope?: TreeScope | undefined;
-  readonly factory?: ((...args: never[]) => unknown) | undefined;
-  readonly view?: TreeFixtureView | undefined;
+  /** The narrower fixtures its factory's text names (D-99). Absent in an older suite-tree. */
+  readonly readsNarrower?: readonly TreeNarrowerRead[] | undefined;
 }
 
 export interface TreeStepRegistration {
@@ -83,6 +82,8 @@ export interface TreeHookRegistration {
   readonly options: { readonly tags?: string | undefined; readonly order?: number | undefined };
   readonly handler: (...args: never[]) => unknown;
   readonly source: TreeSourceRef | undefined;
+  /** For a process hook: the narrower fixtures its text names (D-99). Absent in an older suite-tree. */
+  readonly readsNarrower?: readonly TreeNarrowerRead[] | undefined;
 }
 
 /** What an executor builds one feature's environment from (`@autometa/suite-tree`'s `EnvironmentRequest`). */
