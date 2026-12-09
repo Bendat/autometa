@@ -134,8 +134,12 @@ export class ExecutionTimeoutError extends Error {
   readonly label: string;
   readonly timeoutMs: number;
 
-  constructor(subject: TimeoutSubject, label: string, timeoutMs: number) {
-    super(`${subject === "hook" ? "Hook" : "Step"} ${label} timed out after ${timeoutMs}ms`);
+  /**
+   * `phrase` replaces the words in front of `timed out`, for a hook the suite tree runs itself and names in the author's
+   * own words: `Before hook "warm cache" (file:line)`, and not `Hook beforeScenario "warm cache" (file:line)`.
+   */
+  constructor(subject: TimeoutSubject, label: string, timeoutMs: number, phrase?: string) {
+    super(`${phrase ?? `${subject === "hook" ? "Hook" : "Step"} ${label}`} timed out after ${timeoutMs}ms`);
     this.name = "ExecutionTimeoutError";
     this.subject = subject;
     this.label = label;

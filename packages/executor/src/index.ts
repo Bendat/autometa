@@ -3,6 +3,7 @@ export {
   chooseTimeout,
   ExecutionTimeoutError,
   InvalidDurationError,
+  parseDurationString,
 } from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export {

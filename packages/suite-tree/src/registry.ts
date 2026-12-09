@@ -263,6 +263,12 @@ export interface EnvironmentRequest {
   readonly steps: readonly StepRegistration[];
   /** The hooks of the nodes in `chain`, in registration order. */
   readonly hooks: readonly HookRegistration[];
+  /**
+   * How a source file is shown to people: relative to the project root, with `/`. A hook's failure and its events name
+   * the author's line this way. The project says (it already does for `feature.uri`); without it the file is shown as
+   * the call site gave it, with `/` for `\`.
+   */
+  readonly fileOf?: (file: string) => string;
 }
 
 /** The environment, and the plan's definition made for each registration, in the request's order. */

@@ -341,6 +341,9 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |
 | `BeforeScenario` and `AfterScenario` | `Before` and `After` |
 | `BeforeFeature`, `AfterFeature`, `BeforeStep`, `AfterStep` | The same names, on a node |
+| `BeforeScenario("warm cache", fn)`: a hook's name as its first argument | `Before({ name: "warm cache" }, fn)`. The name is an option: a string first is refused ([AM2502](../reference/error-codes.md#am2502)), and a failure names the hook as `Before hook "warm cache" (file:line)` |
+| `BeforeScenario("flush", fn, { timeout: 5000 })` and a hook's `timeout` as `{ duration: 5, unit: "s" }` or `[5, "s"]` | `After({ name: "flush", timeout: "5s" }, fn)`. `timeout` is milliseconds or a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1h'`) on every hook; the object and tuple forms are refused ([AM2502](../reference/error-codes.md#am2502)): write `'5s'` or `5000` |
+| A step with `timeout: { duration: 5, unit: "s" }` (or a tuple) | `{ timeout: "5s" }` or `{ timeout: 5000 }`. A step's `timeout` takes milliseconds or a duration string, and zero, a negative number or a malformed string such as `'30sec'` is refused when the step is registered |
 | `world.runtime.requireDataTable()` and `world.runtime.getDocstring()` | `table` and `docString` on the world |
 | `tableOf(...)` and `docStringOf(...)` | Not in the tree: read `table` and `docString` and convert in the step |
 | `world.runtime.currentStep` (feature, scenario, example row, step) and a hook's `metadata` | `feature`, `scenario` (with `example`) and `step` (with `keyword` and `line`) on the world; `step.status` and `step.error` in `AfterStep`, `scenario.status` and `scenario.error` in `After`. See [What a hook can read](#what-a-hook-can-read-and-how-things-went) |

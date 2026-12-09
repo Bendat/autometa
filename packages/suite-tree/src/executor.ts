@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
   attach as attachToStep,
   createStepRuntime,
+  ExecutionTimeoutError,
   onHostEnd,
   markScenarioPending,
   tryGetAttachmentContext,
@@ -17,6 +18,7 @@ import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
+import { timeoutMilliseconds } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import { buildAssertions } from "./world-assertions";
@@ -547,10 +549,53 @@ const openCollection = (): { readonly run: <R>(fn: () => R) => R; finish(outcome
 /** The step scopes that already hand their error to the redactor: a step that runs several invocations asks once. */
 const mapped = new WeakSet<object>();
 
+/** A hook's own time limit, and the words its failure uses. */
+interface HookTimeout {
+  readonly milliseconds: number;
+  /** `BeforeAll hook "warm cache" (file:line)`: what comes in front of `timed out after`. */
+  readonly phrase: string;
+}
+
+/**
+ * Fails with the hook's timeout when the work has not settled in time, as a hook that threw would fail. The hook's own
+ * code cannot be cancelled: its result is abandoned, and its invocation ends (its `signal` aborts) in `withStep`'s finally.
+ * The timer starts before the work does, so the part of the hook that runs before its first `await` counts too.
+ */
+const overrun = <T>(start: () => Promise<T>, timeout: HookTimeout): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timedOut = (): ExecutionTimeoutError => new ExecutionTimeoutError("hook", timeout.phrase, timeout.milliseconds, timeout.phrase);
+    // The timer alone is not enough: the event loop's clock is cached for the tick, so a hook that blocks synchronously
+    // and then awaits a short timer can have that timer fire first. The clock is read again when the work settles.
+    const began = performance.now();
+    const timer = setTimeout(() => reject(timedOut()), timeout.milliseconds);
+    let work: Promise<T>;
+    try {
+      work = start();
+    } catch (error) {
+      clearTimeout(timer);
+      reject(error);
+      return;
+    }
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        if (performance.now() - began > timeout.milliseconds) {
+          reject(timedOut());
+          return;
+        }
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+
 const withStep = async <T>(
   raw: object,
   world: object,
-  where: { readonly node: string; readonly scope: Level; readonly soft: boolean; readonly hook?: string; readonly meta?: HookLifecycleMetadata | undefined },
+  where: { readonly node: string; readonly scope: Level; readonly soft: boolean; readonly hook?: string; readonly meta?: HookLifecycleMetadata | undefined; readonly timeout?: HookTimeout },
   run: (invocation: Invocation) => Promise<T> | T
 ): Promise<T> => {
   const invocation: Invocation = {
@@ -582,7 +627,7 @@ const withStep = async <T>(
     stepScope.mapStepError(redactOutcome);
   }
   try {
-    return await invocations.run(invocation, async () => {
+    const start = (): Promise<T> => invocations.run(invocation, async () => {
       // A soft node's `ensure` collects its failures here, not into the step's scope: the invocation fails with all of
       // them when it ends, from inside the redaction that wraps it, the handler's own error listed last when it threw.
       const collection = invocation.soft ? openCollection() : undefined;
@@ -603,6 +648,7 @@ const withStep = async <T>(
       await collection?.finish();
       return value;
     });
+    return await (where.timeout === undefined ? start() : overrun(start, where.timeout));
   } catch (error) {
     discard(invocation);
     throw error;
@@ -613,6 +659,37 @@ const withStep = async <T>(
 
 const optionsOf = (options: { readonly tags?: string | undefined }) =>
   options.tags !== undefined && options.tags !== "" ? { tags: [options.tags] } : {};
+
+/** Where a hook was written, as a person reads it: the file relative to the project root with `/` (the request says how), and the line. No column, as the project's other messages have none. */
+type Place = { readonly file: string; readonly line?: number };
+
+const placeOf = (source: { readonly file?: string; readonly line?: number } | undefined, fileOf: ((file: string) => string) | undefined): Place | undefined =>
+  source?.file === undefined
+    ? undefined
+    : { file: uriOf(fileOf !== undefined ? fileOf(source.file) : source.file), ...(source.line ? { line: source.line } : {}) };
+
+/** `Before hook "warm cache" (file:line)`, or `Before hook (file:line)` when the hook has no name: the tree's kind, the author's name, the author's line. */
+const phraseOf = (registration: HookRegistration, place: Place | undefined): string => {
+  const named = registration.options.name !== undefined ? `${registration.hook} hook "${registration.options.name}"` : `${registration.hook} hook`;
+  return place === undefined ? named : `${named} (${place.file}${place.line !== undefined ? `:${place.line}` : ""})`;
+};
+
+/**
+ * What the tree tells the executor about a hook it registers: the author's call site, so the hook's events point at the
+ * author's line. The events carry the call site whole (file, line and column, as the executor words every hook's source,
+ * for a tool to open), with `/` for the platform's separators (display only: the registration keeps the native path);
+ * a failure's text is the tree's own, and names the place relative to the project.
+ */
+const hookIdentity = (registration: HookRegistration) =>
+  registration.source !== undefined ? { source: registration.source.file !== undefined ? { ...registration.source, file: uriOf(registration.source.file) } : registration.source } : {};
+
+/** A hook's own time limit, as `withStep` keeps it. */
+const timeoutOf = (registration: HookRegistration, place: Place | undefined): HookTimeout | undefined =>
+  registration.options.timeout === undefined ? undefined : { milliseconds: timeoutMilliseconds(registration.options.timeout), phrase: phraseOf(registration, place) };
+
+/** The arguments of a runner hook call: `(name?, handler, options)`. A name is the hook's description. */
+const hookCall = <H>(registration: HookRegistration, handler: H, options: object): [H, object] | [string, H, object] =>
+  registration.options.name !== undefined ? [registration.options.name, handler, options] : [handler, options];
 
 const HOOK_NAMES: Readonly<Record<string, "beforeScenario" | "afterScenario" | "beforeStep" | "afterStep" | "beforeFeature" | "afterFeature">> = {
   Before: "beforeScenario",
@@ -801,31 +878,31 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
     const processHook = PROCESS_HOOKS[registration.hook];
+    const place = placeOf(registration.source, request.fileOf);
     if (processHook !== undefined) {
-      return registerProcessHook(surface, host, registration, nodeChain, processHook);
+      return registerProcessHook(surface, host, registration, nodeChain, processHook, place);
     }
     const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
-    const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (
-      h: (context: { world: unknown; metadata?: HookLifecycleMetadata }) => unknown,
-      o?: object
-    ) => object;
+    const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (...args: unknown[]) => object;
+    const handler = ({ world, metadata }: { world: unknown; metadata?: HookLifecycleMetadata }) =>
+      redacting(() => {
+        // A feature that does not meet its `requires` runs none of its hooks.
+        if (mayRun() !== undefined) {
+          return undefined;
+        }
+        const raw = world as object;
+        const tree = treeWorld(raw, nodeChain, scope, host);
+        const timeout = timeoutOf(registration, place);
+        return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft", hook: registration.hook, meta: metadata, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
+          runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+        );
+      });
     return register(
-      ({ world, metadata }) =>
-        redacting(() => {
-          // A feature that does not meet its `requires` runs none of its hooks.
-          if (mayRun() !== undefined) {
-            return undefined;
-          }
-          const raw = world as object;
-          const tree = treeWorld(raw, nodeChain, scope, host);
-          return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft", hook: registration.hook, meta: metadata }, (invocation) =>
-            runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
-          );
-        }),
-      {
+      ...hookCall(registration, handler, {
         ...optionsOf(registration.options),
         ...(registration.options.order !== undefined ? { order: registration.options.order } : {}),
-      }
+        ...hookIdentity(registration),
+      })
     );
   });
 
@@ -852,62 +929,74 @@ const registerProcessHook = (
   host: Host,
   registration: HookRegistration,
   nodeChain: readonly NodeMeta[],
-  { level, when }: { readonly level: "run" | "worker"; readonly when: "before" | "after" }
+  { level, when }: { readonly level: "run" | "worker"; readonly when: "before" | "after" },
+  place: Place | undefined
 ): object => {
   const node = nodeChain[nodeChain.length - 1]?.path ?? "root";
+  // The hook's own time limit counts from when the hook starts, not from when each feature meets it: a late feature that
+  // waits for a set-up that already overran sees the same failure, and the hook's `signal` aborts when it does.
+  const timeout = timeoutOf(registration, place);
   const run = async (): Promise<void> => {
     const epoch = epochOf();
     const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;
     const tree = treeWorld(raw, nodeChain, level, host);
     await redacting(() =>
-      withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft" }, (invocation) =>
+      withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft", ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
         runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
       )
     );
   };
-  const options = { ...optionsOf(registration.options), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
+  // The registered stand-in carries the hook's name and place, so its events and its catalogue entry name the hook; its time
+  // limit is the hook's own (above), not the stand-in's.
+  const options = { ...optionsOf(registration.options), ...hookIdentity(registration), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
   // A hook of a node whose `requires` the profile does not meet is not run, and neither is its end: the node's features
   // are skipped before anything it sets up could start. A hook of a node above it, whose own `requires` are met, still runs.
   const gated = (): boolean => skipReason(nodeChain) !== undefined;
   if (when === "before") {
     // Once per process: a later feature waits for the same outcome, so a failed set-up fails every feature that needs it.
-    return (surface["beforeFeature"] as unknown as (h: () => unknown, o: object) => object)(
-      () =>
-        redacting(() => {
-          if (gated()) {
-            return undefined;
-          }
-          const epoch = epochOf();
-          let started = epoch.before.get(registration);
-          if (started === undefined) {
-            started = run();
-            started.catch(() => undefined);
-            epoch.before.set(registration, started);
-          }
-          return started;
-        }),
-      options
+    return (surface["beforeFeature"] as unknown as (...args: unknown[]) => object)(
+      ...hookCall(
+        registration,
+        () =>
+          redacting(() => {
+            if (gated()) {
+              return undefined;
+            }
+            const epoch = epochOf();
+            let started = epoch.before.get(registration);
+            if (started === undefined) {
+              started = run();
+              started.catch(() => undefined);
+              epoch.before.set(registration, started);
+            }
+            return started;
+          }),
+        options
+      )
     );
   }
   // The hook ends with the process's scope, after the last feature: the feature only reports that it is owed.
-  return (surface["afterFeature"] as unknown as (h: () => unknown, o: object) => object)(
-    () =>
-      redacting(() => {
-        if (gated()) {
-          return;
-        }
-        const epoch = epochOf();
-        if (!epoch.after.has(registration)) {
-          epoch.after.set(registration, {
-            level,
-            run,
-            order: registration.options.order ?? Number.MIN_SAFE_INTEGER,
-            depth: nodeChain.length,
-            sequence: getRegistry().registrations.indexOf(registration),
-          });
-        }
-      }),
-    options
+  return (surface["afterFeature"] as unknown as (...args: unknown[]) => object)(
+    ...hookCall(
+      registration,
+      () =>
+        redacting(() => {
+          if (gated()) {
+            return;
+          }
+          const epoch = epochOf();
+          if (!epoch.after.has(registration)) {
+            epoch.after.set(registration, {
+              level,
+              run,
+              order: registration.options.order ?? Number.MIN_SAFE_INTEGER,
+              depth: nodeChain.length,
+              sequence: getRegistry().registrations.indexOf(registration),
+            });
+          }
+        }),
+      options
+    )
   );
 };
 

@@ -245,6 +245,7 @@ describe("toProjectPath", () => {
     expect(toProjectPath("/repo/", "/repo/steps/a.ts")).toBe("steps/a.ts");
     expect(toProjectPath("/repo", "file:///repo/steps/a.ts?v=1")).toBe("steps/a.ts");
     expect(toProjectPath("C:\\repo", "C:\\repo\\steps\\a.ts")).toBe("steps/a.ts");
+    expect(toProjectPath("C:\\repo", "C:\\repo\\src\\x.steps.ts")).toBe("src/x.steps.ts");
   });
 
   it("leaves a file outside the root as it is, and never matches a sibling folder that shares a prefix", () => {
