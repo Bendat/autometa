@@ -55,16 +55,59 @@ export class HTTPTransportError extends HTTPError {
   readonly url: string;
 
   constructor(request: HTTPRequest<unknown>, cause: unknown) {
+    // Formatting the message must never stop the error being built: a malformed URL makes `fullUrl` throw, and the
+    // error that replaced the transport's own failure would be one callers cannot catch as this class.
     const view = errorView();
-    const shown = view ? view.request(request) : request;
-    const method = shown.method ?? "GET";
-    const url = withoutUserinfo(shown.fullUrl);
-    const reason = transportReason(cause, view?.text ?? ((text: string) => text));
+    const method = request.method ?? "GET";
+    const url = displayUrl(request, view);
+    const reason = describeReason(cause, view?.text ?? identity);
     super(`${method} ${url} failed: ${reason}`, request, undefined, cause);
     this.name = "HTTPTransportError";
     this.method = method;
     this.url = url;
   }
+}
+
+const identity = (text: string) => text;
+
+/**
+ * The URL as the message shows it: the masked request's full URL without userinfo. When that cannot be built (a malformed
+ * base URL), the base and the route joined as text, masked the same way; when even the masking fails, `<invalid URL>`, so
+ * nothing unmasked is shown.
+ */
+function displayUrl(request: HTTPRequest<unknown>, view: ErrorView | undefined): string {
+  try {
+    const shown = view ? view.request(request) : request;
+    return withoutUserinfo(shown.fullUrl);
+  } catch {
+    try {
+      const shown = view ? view.request(request) : request;
+      const base = trimSlashes(shown.baseUrl ?? "");
+      const path = shown.route.map((segment) => trimSlashes(String(segment))).filter((part) => part.length > 0);
+      const joined = [base, ...path].filter((part) => part.length > 0).join("/");
+      return withoutUserinfo(view?.text ? view.text(joined) : joined);
+    } catch {
+      return "<invalid URL>";
+    }
+  }
+}
+
+/** The reason, or "the request did not complete" if working it out fails: the message is best effort. */
+function describeReason(cause: unknown, mask: (text: string) => string): string {
+  try {
+    return transportReason(cause, mask);
+  } catch {
+    return "the request did not complete";
+  }
+}
+
+/** Leading and trailing `/` removed, by index rather than a regex, so a long run of slashes costs linear time. */
+function trimSlashes(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) === SLASH) start++;
+  while (end > start && text.charCodeAt(end - 1) === SLASH) end--;
+  return text.slice(start, end);
 }
 
 /**

@@ -249,3 +249,52 @@ describe("userinfo in a cause's message", () => {
     );
   });
 });
+
+describe("a malformed URL", () => {
+  const SECRET = "synthetic-secret-token-789";
+  const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
+
+  beforeAll(() => {
+    // Nothing to set up here: the view is installed per test where a secret is registered.
+  });
+  afterEach(() => {
+    clearSecrets();
+    delete (globalThis as Record<symbol, unknown>)[ERROR_VIEW];
+  });
+
+  it("still gives an HTTPTransportError on fetch, whose cause is the original TypeError", async () => {
+    const client = HTTP.create({ transport: createFetchTransport() }).url("https://bad host").route("x");
+    const error = await rejection(() => client.get());
+    expect(error.cause).toBeInstanceOf(TypeError);
+    expect((error.cause as Error).message).toBe("Invalid URL");
+    expect(error.message).toBe("GET https://bad host/x failed: ERR_INVALID_URL");
+  });
+
+  it("still gives an HTTPTransportError on axios, whose cause is the original TypeError", async () => {
+    const client = HTTP.create({ transport: createAxiosTransport(axios) }).url("https://bad host").route("x");
+    const error = await rejection(() => client.get());
+    expect(error.cause).toBeInstanceOf(TypeError);
+    expect((error.cause as Error).message).toBe("Invalid URL");
+    expect(error.message).toBe("GET https://bad host/x failed: ERR_INVALID_URL");
+  });
+
+  it("keeps the error retryable: shouldRetryRequest still sees it", async () => {
+    const client = HTTP.create({ transport: createFetchTransport() }).url("https://bad host").route("x");
+    const error = await rejection(() => client.get());
+    const retrying = client as unknown as {
+      shouldRetryRequest(error: unknown, policy: unknown, attempt: number, request: unknown): Promise<unknown>;
+    };
+    expect(await retrying.shouldRetryRequest(error, { attempts: 3, delay: 0 }, 1, error.request)).toBe(true);
+  });
+
+  it("never shows a registered secret that sits in the malformed URL", async () => {
+    registerSecrets({ TOKEN: SECRET });
+    httpClient().factory({ cleanup: { add: () => undefined } } as never);
+    const client = HTTP.create({ transport: createFetchTransport() })
+      .url(`https://${SECRET} bad host`)
+      .route("x");
+    const error = await rejection(() => client.get());
+    expect(error.message).not.toContain(SECRET);
+    expect(error.message).toContain("‹TOKEN›");
+  });
+});
