@@ -65,7 +65,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `logging.http` | Enables structured HTTP logging from `@autometa/http`. |
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
 | `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
-| `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [Redacting named variables](#reportingredact). |
+| `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
@@ -85,7 +85,7 @@ export default defineConfig({
     runner: "vitest",
     roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
     reporting: {
-      // Names of variables to mask. Each value is read from the environment when the run starts.
+      // Names of variables to mask. Each value is read when the run starts, from the run's env files and process environment.
       redact: ["CAFE_RELAY_ADDRESS", "CAFE_PARTNER_HOOK_URL"],
     },
   },
@@ -103,10 +103,11 @@ With that config and `CAFE_RELAY_ADDRESS=relay-7f3a-in-the-city` in the environm
 What to know before you use it:
 
 - **Names, not values.** Each entry must look like a variable name: letters, digits and underscores, not starting with a digit (`/^[A-Za-z_][A-Za-z0-9_]*$/`). The config is committed to git, so a literal value would be committed with it. An entry such as `"my secret value"` fails config validation, and the error says the entry is a name, not a value, without repeating what you wrote. Set the secret in the environment (or in an env file the run loads) and list only its name.
-- **Unset or empty names are ignored.** A name the environment does not set, or sets to an empty string, is skipped with no warning. A variable that is only missing on one machine (a developer laptop without `CAFE_CI_RUNNER_HOST`) does not fail the run.
+- **Where the value comes from.** A name is looked up in the same layers the run's `env` reads: `.env`, `.env.<profile>`, `.env.local` and `.env.<profile>.local` in the project folder, then the process environment, which wins over the files. So a value in a `.env` file is masked even though the process never had it, and `-e ci` reads `.env.ci`. The profile must exist under `environments` in the config, or config load refuses it.
+- **Unset or empty names are ignored.** A name no layer sets, or sets to an empty string, is skipped with no warning. A variable that is only missing on one machine (a developer laptop without `CAFE_CI_RUNNER_HOST`) does not fail the run.
 - **The 6-character floor.** A value shorter than six characters is not masked, because it would match ordinary text. The run names the variable in a startup warning ([AM2530](./error-codes.md#am2530)), which never shows the value. Use a longer value, or do not list the name.
 - **Profiles add names.** An environment's `reporting.redact` is added to the default's list, duplicates removed. A profile cannot turn off masking for a name the default lists.
-- **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, and the standalone runtime does the same in its process, so a failure inside a worker is masked too.
+- **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
 `reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
 
