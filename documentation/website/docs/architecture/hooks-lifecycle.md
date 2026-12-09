@@ -13,10 +13,11 @@ A hook is a function you register on a node of the suite tree, to run at a fixed
 | `BeforeRun`, `AfterRun` | once per run (per process; see [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host)) | the run world |
 | `BeforeAll`, `AfterAll` | once per worker (per process) | the worker world |
 | `BeforeFeature`, `AfterFeature` | before the first scenario and after the last of a feature file | the feature world |
+| `BeforeRule`, `AfterRule` | before the first scenario and after the last of each `Rule:` in a feature file | the feature world, plus `rule` |
 | `Before`, `After` | before and after each scenario | the scenario world |
 | `BeforeStep`, `AfterStep` | before and after each step | the step world |
 
-What each world carries is in the [reference](../reference/suite-tree-api.md#where-a-world-is-and-how-things-went): `feature` on every world of feature scope or narrower, `scenario.example` for a row of an outline, a step's `keyword` and `line`, `step.status` and `step.error` in `AfterStep`, and `scenario.status` and `scenario.error` in `After`. `AfterStep` runs after a step that failed, so it can see why; it does not run for a step that never started because an earlier one failed. The scenario's status is fixed before the first `After` hook runs, so a later `After` hook sees what an earlier one saw.
+What each world carries is in the [reference](../reference/suite-tree-api.md#where-a-world-is-and-how-things-went): `feature` on every world of feature scope or narrower, `rule` on the world of `BeforeRule` and `AfterRule` only, `scenario.example` for a row of an outline, a step's `keyword` and `line`, `step.status` and `step.error` in `AfterStep`, and `scenario.status` and `scenario.error` in `After`. `AfterStep` runs after a step that failed, so it can see why; it does not run for a step that never started because an earlier one failed. The scenario's status is fixed before the first `After` hook runs, so a later `After` hook sees what an earlier one saw.
 
 A node's file destructures the hooks it needs, the way it destructures `Given`, `When` and `Then`:
 
@@ -27,7 +28,7 @@ export const root = defineSuite();
 export const { Given, BeforeRun, BeforeAll, BeforeFeature, Before, BeforeStep, AfterStep, After, AfterFeature, AfterAll, AfterRun } = root;
 ```
 
-Gherkin `Rule` blocks and scenario outlines have no hooks of their own. Use `Before` and `After` with a tag when something should happen for a rule's scenarios (see [Hook tags](#hook-tags-filtering)).
+A Gherkin `Rule:` has `BeforeRule` and `AfterRule` (see [Hooks for a rule](#hooks-for-a-rule)). Scenario outlines have no hooks of their own: use `Before` and `After` with a tag when something should happen for an outline's rows (see [Hook tags](#hook-tags-filtering)).
 
 ## Execution order
 
@@ -125,6 +126,66 @@ AfterRun
 ```
 
 `BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun` belong to the host's process, not to a feature: they run once however many feature files there are. [Run-wide and worker-wide hooks](#run-wide-and-worker-wide-hooks) says what a "process" is on each host.
+
+### Hooks for a rule
+
+`BeforeRule` runs once before the first scenario of each `Rule:` block, after `BeforeFeature`. `AfterRule` runs once after the rule's last scenario, before `AfterFeature`. A feature with two rules runs each hook twice, once per rule, and a scenario written outside any `Rule:` is not in a rule: no rule hook runs for it. A feature with no rule never runs them.
+
+```ts title="src/suite.ts"
+import { appendFileSync } from "node:fs";
+import { defineSuite } from "@autometa/core";
+
+const trace = (label: string): void => appendFileSync("rules.log", `${label}\n`);
+
+export const root = defineSuite();
+export const { Given, BeforeFeature, BeforeRule, AfterRule, AfterFeature } = root;
+
+BeforeFeature(() => trace("BeforeFeature"));
+BeforeRule(({ rule }) => trace(`BeforeRule ${rule.name}`));
+AfterRule(({ rule }) => trace(`AfterRule ${rule.name}`));
+AfterFeature(() => trace("AfterFeature"));
+
+Given("the till is open", () => trace("  step"));
+```
+
+```gherkin title="features/shift.feature"
+Feature: Shift
+
+  Scenario: Before opening
+    Given the till is open
+
+  Rule: Mornings
+
+    Scenario: First customer
+      Given the till is open
+
+    Scenario: Second customer
+      Given the till is open
+
+  Rule: Evenings
+
+    Scenario: Last customer
+      Given the till is open
+```
+
+After `pnpm exec autometa run`, `rules.log` reads:
+
+```text
+BeforeFeature
+  step
+BeforeRule Mornings
+  step
+  step
+AfterRule Mornings
+BeforeRule Evenings
+  step
+AfterRule Evenings
+AfterFeature
+```
+
+The scenario `Before opening` is written above every rule, so it runs first and meets neither hook. The hooks of a node run for the features of that node and the nodes below it, in the order [Hook ordering](#hook-ordering) gives: `order`, then the root's `BeforeRule` before a group's, and the group's `AfterRule` before the root's.
+
+The hook's world is the feature world plus `rule`: `rule.name` is the rule's name and `rule.tags` its tags together with its feature's. It has no `state` and no `scenario`. A `cleanup.add(...)` made in a rule hook runs when the rule ends, after its `AfterRule` hooks. Scenario and step worlds have no `rule`.
 
 ## Hook ordering
 
@@ -260,6 +321,7 @@ A hook handler receives the world of its scope, as a parameter and as `this`. Th
 | `BeforeRun`, `AfterRun` | run | `env`, `log`, `signal`, `cleanup`, `ensure`, `is`, and `app` with the run-scoped fixtures. No `state`, no `scenario` |
 | `BeforeAll`, `AfterAll` | worker | the same, with the worker-scoped fixtures too |
 | `BeforeFeature`, `AfterFeature` | feature | the same, with the feature-scoped fixtures too. No `state` |
+| `BeforeRule`, `AfterRule` | feature | the same as a feature hook's, plus `rule` (`name` and `tags`). There is no rule scope for a fixture. No `state` |
 | `Before`, `After` | scenario | everything above, plus `state`, `scenario`, `attach` and `skip` |
 | `BeforeStep`, `AfterStep` | step | the scenario's world, plus `step`, `table` and `docString` |
 
@@ -270,7 +332,7 @@ Before(({ scenario, state, log }) => {
 });
 ```
 
-A fresh scenario world is made for every scenario, so what a `Before` hook stores in `state` is the scenario's alone and is gone when it ends. The feature, worker and run worlds are shared by the scenarios that run under them, so treat them as read-only unless you mean to share the change. A hook's world has the fixtures its scope can read, and no wider: a `BeforeFeature` hook cannot read a scenario-scoped fixture. See [Fixtures](../reference/suite-tree-api.md#fixtures).
+A fresh scenario world is made for every scenario, so what a `Before` hook stores in `state` is the scenario's alone and is gone when it ends. The feature, worker and run worlds are shared by the scenarios that run under them, so treat them as read-only unless you mean to share the change. A hook's world has the fixtures its scope can read, and no wider: a `BeforeFeature` or `BeforeRule` hook cannot read a scenario-scoped fixture. See [Fixtures](../reference/suite-tree-api.md#fixtures).
 
 ## Registering hooks
 
@@ -292,7 +354,7 @@ After(({ cleanup }) => {
 });
 ```
 
-The options are `tags` (a tag expression) and `order` (a number). There is no hook description and no chained `.tags(...)` or `.order(...)`.
+The options are `tags` (a tag expression), `order` (a number), `name` (what the hook is called in its failures and reports) and `timeout`; see [Hook options](../reference/suite-tree-api.md#hook-options). There is no chained `.tags(...)` or `.order(...)`.
 
 ## Hook tags (filtering)
 
@@ -300,6 +362,7 @@ A hook with `tags` only runs when the effective tags of the thing it is running 
 
 - For `Before`, `After`, `BeforeStep` and `AfterStep` the effective tags are the feature's, the rule's, the scenario's or outline's, and the example's, merged: the tags written in the `.feature` file, and tags set on the scope in code.
 - For `BeforeFeature` and `AfterFeature` the hook is matched against the feature's own tags.
+- For `BeforeRule` and `AfterRule` the hook is matched against the rule's tags and its feature's. `BeforeRule({ tags: "@morning" }, ...)` runs only for the rules tagged `@morning`, and `BeforeRule({ tags: "@shift" }, ...)` runs for every rule of a feature tagged `@shift`.
 - A blank `tags` string runs every time.
 
 ### Worked example
@@ -395,12 +458,12 @@ Hook tags only decide whether a hook runs. Which scenarios run is decided separa
 
 - **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase and the
   scenario's steps are skipped. The scenario's `After*` hooks still run.
-- **A failed `BeforeFeature`, `BeforeRun` or `BeforeAll` hook fails the scenarios that need it.** Every scenario of the
-  feature (for `BeforeRun` and `BeforeAll`, of every feature that needs the hook) is reported as failed with the hook's
+- **A failed `BeforeFeature`, `BeforeRule`, `BeforeRun` or `BeforeAll` hook fails the scenarios that need it.** Every scenario of the
+  feature (of the rule, for `BeforeRule`; for `BeforeRun` and `BeforeAll`, of every feature that needs the hook) is reported as failed with the hook's
   error, and runs none of its own hooks or steps. Its `After*` hooks still run, as for a failed `Before` hook, and the
   run exits non-zero. The standalone runtime (and its Messages stream) and Jest report the scenarios as failed; Vitest does not run them
   and fails the file. See [When a feature or process hook fails](../reference/suite-tree-api.md#when-a-feature-or-process-hook-fails).
-- **After hooks always all run.** `AfterStep`, `After` and `AfterFeature` hooks each run even when an earlier hook in
+- **After hooks always all run.** `AfterStep`, `After`, `AfterRule` and `AfterFeature` hooks each run even when an earlier hook in
   the same phase threw, so cleanup is never skipped by an unrelated failing cleanup. A hook that times out counts as a
   failure like any other.
 - **World disposal still runs** after the `After` hooks, even when they failed. So do the scenario's `cleanup`
@@ -414,7 +477,8 @@ Hook tags only decide whether a hook runs. Which scenarios run is decided separa
 | Several `After*` hooks in the same phase | `Error: Multiple errors occurred while running teardown hooks`, with the individual errors as an array on its `cause`. |
 | A step (or `Before*` hook) **and** teardown (`After` hooks or world disposal) | `Error: Multiple errors occurred during scenario execution`, with `cause` holding the step error first, then the teardown error (itself a combined error if several After hooks failed). |
 | A step handler **and** an `AfterStep` hook for that same step | The handler's error is the primary failure. The message holds both: the handler's message, then `The after-step hook also failed: <hook message>`. The step's `cause` is an array: the handler's error first, then the hook's. The hook's error no longer replaces the handler's. When the handler passes, the hook's error is reported as it is. |
-| `AfterFeature` hooks | Reported against the feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed, and the run fails: the standalone runtime exits 1, prints a line under the summary naming the hook and its error, and writes `success: false` at the end of the Messages stream. The same goes for `AfterAll` and `AfterRun`. |
+| `AfterFeature` hooks | Reported against the feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed, and the run fails: the standalone runtime exits 1, prints a line under the summary naming the hook and its error, and writes `success: false` at the end of the Messages stream. The same goes for `AfterRule`, `AfterAll` and `AfterRun`. |
+| `BeforeRule` and `AfterRule` hooks | Reported as a feature hook's failure is. A failing `BeforeRule` fails the scenarios of that rule only (the feature's other scenarios and the other rules run) and stops the later `BeforeRule` hooks of that rule; a failing `AfterRule` leaves the scenarios as they were and fails the run, with a line naming the hook. Every `AfterRule` hook still runs, and so do the rule's cleanups. |
 
 Every individual hook failure is also emitted as an `error` event with `phase: "hook"` while the hooks run, so a
 listener sees each failure on its own even when the runner only prints the combined message:

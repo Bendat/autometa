@@ -56,6 +56,10 @@ adminApi.module('reserved', {
 adminApi.module('reserved-feature', {
   fixtures() { return { feature: () => 1 }; },
 });
+// @ts-expect-error  fixture rule is a built-in name of the world (a rule hook's): pick another name
+adminApi.module('reserved-rule', {
+  fixtures() { return { rule: () => 1 }; },
+});
 // a package fixture (top level) is replaced the same way, and stays top level
 const swapped = adminApi.module('swapped', { fixtures() { return { http: override(({ http }) => http) }; } });
 type _topKept = Assert<Equal<keyof typeof swapped['~spec']['top'], 'http'>>;

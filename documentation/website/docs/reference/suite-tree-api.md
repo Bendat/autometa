@@ -121,6 +121,8 @@ A step of a node outside the feature's chain (only under `"global"`) runs with i
 | `AfterStep` | after each step | yes |
 | `BeforeFeature` | before a feature file's first scenario | yes |
 | `AfterFeature` | after its last | yes |
+| `BeforeRule` | before the first scenario of each `Rule:` of a feature file, after `BeforeFeature` | built |
+| `AfterRule` | after the last scenario of each `Rule:`, before `AfterFeature` | built |
 | `BeforeRun`, `AfterRun` | once per run (per process; see [Scopes on each host](#scopes-on-each-host)) | built |
 | `BeforeAll`, `AfterAll` | once per worker (per process; see [Scopes on each host](#scopes-on-each-host)) | built |
 
@@ -130,6 +132,13 @@ After(function () { this.log("done"); });
 ```
 
 A hook takes the world (also as `this`); [what is on it, per hook](#where-a-world-is-and-how-things-went) depends on the hook.
+
+`BeforeRule` and `AfterRule` run once for each `Rule:` block of a feature file, around the rule's scenarios and inside the feature's own hooks. A scenario written outside any rule never meets them, and a feature with no rule never runs them. `tags` on a rule hook is matched against the rule's tags and its feature's. The hook's world is the feature world plus `rule`, and a fixture it reads is of feature scope or wider.
+
+```ts
+root.BeforeRule({ name: "open the till", tags: "@morning" }, ({ rule, app }) => app.till.open(rule.name));
+root.AfterRule(({ rule, cleanup }) => cleanup.add("count the till", () => countTill(rule.name)));
+```
 
 ### Hook options
 
@@ -159,7 +168,7 @@ root.Before({ tags: "@cafe and not @closed", order: 1 }, ({ log }) => log("the c
 
 A name, a `timeout` that is not above zero, a malformed string, or a `{ duration, unit }` object is refused when the hook is registered, with [AM2502](./error-codes.md#am2502), and the message says how to write it. The name must be a string with something in it. TypeScript rejects the same things at compile time: `{ name: 42 }`, `{ timeout: "30sec" }`, `{ timeout: { duration: 5, unit: "s" } }` and `Before("warm cache", fn)` do not compile.
 
-**A hook that overruns.** A hook that has not finished when its `timeout` is up fails **exactly as a hook that threw**. The hook's `signal` aborts (the code the hook started goes on running, because JavaScript cannot cancel it, but it finds its `signal` aborted). Which hooks run next is the same rule as for a hook that threw: after a failed `Before`, `BeforeStep` or `BeforeFeature` the later hooks of that kind do not run, and every `After`, `AfterStep` and `AfterFeature` hook still runs. A `BeforeAll`, `BeforeRun`, `AfterAll` or `AfterRun` that overruns fails the process's set-up or end the way one that threw does; a later feature that waits for the same set-up sees the same failure, and the hook's time counts from when it started, not from when each feature meets it. After a timed-out `Before`, `After` sees `scenario.status` of `'failed'` and the timeout error in `scenario.error`, as it does after a `Before` that threw. All ten kinds take `timeout`, the process hooks too; none accepts it and ignores it.
+**A hook that overruns.** A hook that has not finished when its `timeout` is up fails **exactly as a hook that threw**. The hook's `signal` aborts (the code the hook started goes on running, because JavaScript cannot cancel it, but it finds its `signal` aborted). Which hooks run next is the same rule as for a hook that threw: after a failed `Before`, `BeforeStep`, `BeforeFeature` or `BeforeRule` the later hooks of that kind do not run, and every `After`, `AfterStep`, `AfterFeature` and `AfterRule` hook still runs. A `BeforeAll`, `BeforeRun`, `AfterAll` or `AfterRun` that overruns fails the process's set-up or end the way one that threw does; a later feature that waits for the same set-up sees the same failure, and the hook's time counts from when it started, not from when each feature meets it. After a timed-out `Before`, `After` sees `scenario.status` of `'failed'` and the timeout error in `scenario.error`, as it does after a `Before` that threw. All ten kinds take `timeout`, the process hooks too; none accepts it and ignores it.
 
 The failure names the hook in the words of the tree, with the author's line: the file relative to the project root, written with `/` on every platform, and the line, with no column:
 
@@ -185,7 +194,7 @@ A step's and a hook's `timeout` take one form: **milliseconds, or a string with 
 
 **Hook order.** `Before` hooks run the lowest `order` first. On equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: the highest `order` first, and on equal `order` a module's run before its group's, and a group's before the root's, so teardown unwinds what setup opened. `order` applies across nodes: a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`, and a module's `After({ order: 9 }, ...)` runs before every default-order `After`. Within one node, `Before` hooks run in the order they were registered and `After` hooks in the reverse. [Hooks and lifecycle](../architecture/hooks-lifecycle.md#hook-ordering) shows the order with a complete project.
 
-`cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks.
+`cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks, and a rule's (added in `BeforeRule` or `AfterRule`) after its `AfterRule` hooks.
 
 A hook registered on a node runs for the features of that node and the nodes below it.
 
@@ -201,17 +210,18 @@ A step handler and a hook handler receive the same world.
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
 | `signal` | `{ aborted: boolean }` | aborted when the step ends |
-| `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
-| `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
+| `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order; added in `BeforeRule` or `AfterRule`, it runs after the rule's last scenario and its `AfterRule` hooks. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
+| `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule`, `AfterRule`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
+| `rule` | `{ name: string; tags: readonly string[] }` | the `Rule:` the hook runs for, read-only: its name, and its tags together with its feature's (what a rule hook's `tags` is matched against). On the world of `BeforeRule` and `AfterRule` only: not on a step's, a scenario hook's, a feature hook's or a fixture factory's world. `rule` is a name of the world, so a fixture cannot be called `rule` ([AM2511](./error-codes.md#am2511)) |
 | `scenario` | `{ name: string; tags: readonly string[]; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
 | `step` | `{ text: string; keyword: string; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
 | `table` | `DataTable \| undefined` | data table of the step, typed from `@autometa/gherkin` (no cast needed; call `table?.hashes()`, `table?.rowsHash()`, etc.) |
 | `docString` | `string \| undefined` | doc string of the step |
-| `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature` and `AfterFeature` |
+| `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
 
 ### Where a world is, and how things went
 
-Four members tell a step or a hook where it is, and two hooks are also told how things went. They are read-only. Which member is on which world is in the types, so a member that does not exist is a compile error and not a `undefined` at run time.
+`feature`, `rule`, `scenario` and `step` tell a step or a hook where it is, and two hooks are also told how things went. They are read-only. Which member is on which world is in the types, so a member that does not exist is a compile error and not a `undefined` at run time.
 
 | World of | `feature` | `scenario` | `scenario.example` | `step` | `status` and `error` |
 | --- | --- | --- | --- | --- | --- |
@@ -221,11 +231,14 @@ Four members tell a step or a hook where it is, and two hooks are also told how 
 | `AfterStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | **on `step`** |
 | `After` | yes | `name`, `tags` | outline rows only | not on the world | **on `scenario`** |
 | `BeforeFeature`, `AfterFeature` | yes | not on the world | | not on the world | no |
+| `BeforeRule`, `AfterRule` | yes, and **`rule`** (`name`, `tags`) | not on the world | | not on the world | no |
 | a feature-scoped fixture's factory | yes | not on the world | | not on the world | no |
 | a scenario-scoped fixture's factory | yes | `name`, `tags` | outline rows only | not on the world | no |
 | `BeforeAll`, `AfterAll`, `BeforeRun`, `AfterRun`, worker- and run-scoped factories | not on the world | not on the world | | not on the world | no |
 
 **`feature`.** `name` is the feature's name, `tags` the tags written on the feature itself (a scenario's tags are in `scenario.tags`, with the feature's), and `uri` the feature file's path **relative to the project root, with `/` between folders on every platform**: `"features/shop/orders.feature"`, never `C:\...\orders.feature`. It is the key the project manifest lists the feature under, so it is safe to key a map or name a file with.
+
+**`rule`.** On the world of `BeforeRule` and `AfterRule` only. `name` is the rule's name as written after `Rule:`, and `tags` are the rule's own tags followed by those of its feature, the tags a rule hook's `tags` option is matched against. Both are frozen. A scenario's or a step's world has no `rule` (read `scenario.tags`, which carries the rule's tags too), and neither has a feature hook's.
 
 **`scenario.example`.** Present only when the scenario is one row of a scenario outline, and then it is `{ index, values }`: `index` counts from 0 in the row's own `Examples` table (the first row of a second `Examples:` table is `0` again), and `values` has the row's cells by header, as written, not converted: `{ size: "large", shots: "3" }`. A plain scenario has no `example` key at all.
 
@@ -597,13 +610,14 @@ A run is never shared between processes, so on a host with several processes a `
 
 #### When a feature or process hook fails
 
-A failed set-up hook fails the scenarios that depend on it, and a failed tear-down hook fails the run. The hooks are `BeforeFeature`, `BeforeRun` and `BeforeAll` (set-up), and `AfterFeature`, `AfterAll` and `AfterRun` (tear-down).
+A failed set-up hook fails the scenarios that depend on it, and a failed tear-down hook fails the run. The hooks are `BeforeFeature`, `BeforeRule`, `BeforeRun` and `BeforeAll` (set-up), and `AfterFeature`, `AfterRule`, `AfterAll` and `AfterRun` (tear-down).
 
 | Hook that threw | Scenarios | Run |
 | --- | --- | --- |
 | `BeforeFeature` | every scenario of that feature fails with the hook's error, and runs none of its own hooks or steps; the other features are not affected | fails (standalone: exit code 1) |
+| `BeforeRule` | every scenario of that rule fails with the hook's error, and runs none of its own hooks or steps; the feature's other scenarios and its other rules are not affected | fails (standalone: exit code 1) |
 | `BeforeRun`, `BeforeAll` | every scenario of every feature that needs the hook fails with the same error, and runs none of its own hooks or steps | fails |
-| `AfterFeature`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook |
+| `AfterFeature`, `AfterRule`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook |
 
 A failed set-up hook does not stop what ends the scenario: each scenario's own `After` hooks still run, as they do when a scenario's own `Before` hook fails, and see the scenario as failed with the hook's error. The feature's `AfterFeature` hooks, and the `AfterAll` and `AfterRun` hooks it handed to the end of the process, run too.
 
