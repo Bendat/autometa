@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { registerEnvironmentSecrets, registerNamedSecrets } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
 import { AM1015, AM2108, AM2112, ProjectError } from "../diagnostics";
@@ -277,13 +277,18 @@ const finishEntry = (
 };
 
 /**
- * Registers the variables the resolved config lists in `reporting.redact` (D-96 item 3). The worker reads the names from
- * the project it resolved, which carries the config the run uses (the manifest or this process's resolution), so a
- * worker masks what the main process masks without a second channel.
+ * Registers the variables the resolved config lists in `reporting.redact` (D-96 item 3), from the run's environment pool:
+ * the `.env` layers of the project and the process environment, read the way the tree reads them. The names come from
+ * the project's resolved config, so a worker has them without a second channel. A config that lists none reads no file.
  */
 const registerRedactedNames = (project: ProjectHandle): void => {
   const config = project.model.config.data as { reporting?: { redact?: readonly string[] } } | undefined;
-  registerNamedSecrets(config?.reporting?.redact ?? []);
+  const names = config?.reporting?.redact ?? [];
+  if (names.length === 0) {
+    return;
+  }
+  // The same root and profile the suite tree's env pool is built from, so both read the same values.
+  registerPoolSecrets(names, loadEnvPool({ root: project.root, environment: project.model.profile?.name ?? "default" }));
 };
 
 /**

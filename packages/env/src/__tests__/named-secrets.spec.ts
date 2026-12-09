@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clearSecrets, redact, registerNamedSecrets } from "../index";
+import { clearSecrets, loadEnvPool, redact, registerNamedSecrets, registerPoolSecrets } from "../index";
 
 const spyOnWarnings = () => vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
 let warn: ReturnType<typeof spyOnWarnings>;
@@ -68,5 +68,49 @@ describe("registerNamedSecrets (D-96 item 3, reporting.redact)", () => {
   it("refuses a name that starts with a digit or holds a dash", () => {
     expect(() => registerNamedSecrets(["1CAFE"], {})).toThrow(TypeError);
     expect(() => registerNamedSecrets(["CAFE-RELAY"], {})).toThrow(TypeError);
+  });
+});
+
+describe("registerPoolSecrets: the values the run's env pool gives (D-96 item 3)", () => {
+  /** A pool over in-memory files: the layers are read as the run reads them, with no disk. */
+  const poolOf = (files: Record<string, string>, environment = "default", processEnv: Record<string, string> = {}) =>
+    loadEnvPool({
+      root: "/project",
+      environment,
+      processEnv,
+      ci: false,
+      readFile: (path) => files[path.slice("/project/".length)],
+    });
+
+  it("masks a name set only in .env", () => {
+    const pool = poolOf({ ".env": "CAFE_RELAY_FILE=relay-file-value-1\n" });
+    registerPoolSecrets(["CAFE_RELAY_FILE"], pool);
+    expect(redact("dial relay-file-value-1")).toBe("dial ‹CAFE_RELAY_FILE›");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("masks a name set only in .env.<profile> when that profile is the run's", () => {
+    const files = { ".env": "", ".env.ci": "CAFE_RELAY_CI=relay-ci-value-1\n" };
+    registerPoolSecrets(["CAFE_RELAY_CI"], poolOf(files, "default"));
+    expect(redact("dial relay-ci-value-1")).toBe("dial relay-ci-value-1");
+    registerPoolSecrets(["CAFE_RELAY_CI"], poolOf(files, "ci"));
+    expect(redact("dial relay-ci-value-1")).toBe("dial ‹CAFE_RELAY_CI›");
+  });
+
+  it("still masks a name set in the process environment", () => {
+    registerPoolSecrets(["CAFE_RELAY_PROC"], poolOf({}, "default", { CAFE_RELAY_PROC: "relay-proc-value-1" }));
+    expect(redact("dial relay-proc-value-1")).toBe("dial ‹CAFE_RELAY_PROC›");
+  });
+
+  it("lets the process environment win over a file, as the run does", () => {
+    const pool = poolOf({ ".env": "CAFE_RELAY_BOTH=file-value-1234\n" }, "default", { CAFE_RELAY_BOTH: "process-value-5678" });
+    registerPoolSecrets(["CAFE_RELAY_BOTH"], pool);
+    expect(redact("file-value-1234 process-value-5678")).toBe("file-value-1234 ‹CAFE_RELAY_BOTH›");
+  });
+
+  it("ignores a name that no layer sets", () => {
+    registerPoolSecrets(["CAFE_RELAY_NOWHERE"], poolOf({ ".env": "OTHER=1\n" }));
+    expect(redact("nothing here")).toBe("nothing here");
+    expect(warn).not.toHaveBeenCalled();
   });
 });

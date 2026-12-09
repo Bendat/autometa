@@ -17,6 +17,7 @@ export {
   MIN_ENV_SECRET_LENGTH,
   registerEnvironmentSecrets,
   registerNamedSecrets,
+  registerPoolSecrets,
   secretsFromEnvironment,
 } from "./process-secrets";
 export { clearSecrets, maskOf, MIN_SECRET_LENGTH, SHORT_SECRET_CODE, redact, redactBytes, redactError, registerSecrets } from "./redact";

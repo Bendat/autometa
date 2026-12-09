@@ -89,19 +89,28 @@ describe("secrets from the environment, at the start of a worker's run (D-96 ite
 });
 
 /**
- * A copy of a materialized project whose config lists `names` in `reporting.redact` (the config is written with the
- * default block's first line, which the groups projects share).
+ * A copy of a materialized project whose config lists `names` in `reporting.redact`, with `dotenv` files written into
+ * it. The groups config opens with its `default:` block, so `environments` (for a profile) is added as a sibling of it.
  */
-const withRedactNames = (name: string, copy: string, names: readonly string[]): string => {
+const withRedactNames = (
+  name: string,
+  copy: string,
+  names: readonly string[],
+  options: { readonly dotenv?: Readonly<Record<string, string>>; readonly profile?: string } = {}
+): string => {
   const dir = join(base, copy);
   cpSync(materialize(name), dir, { recursive: true });
   const configPath = join(dir, "autometa.config.ts");
-  const text = readFileSync(configPath, "utf8");
+  let text = readFileSync(configPath, "utf8");
   expect(text).toContain("default: {");
-  writeFileSync(
-    configPath,
-    text.replace("default: {", `default: {\n    reporting: { redact: ${JSON.stringify(names)} },`)
-  );
+  text = text.replace("default: {", `default: {\n    reporting: { redact: ${JSON.stringify(names)} },`);
+  if (options.profile) {
+    text = text.replace("  default: {", `  environments: { ${options.profile}: {} },\n  default: {`);
+  }
+  writeFileSync(configPath, text);
+  for (const [file, content] of Object.entries(options.dotenv ?? {})) {
+    writeFileSync(join(dir, file), content);
+  }
   return dir;
 };
 
@@ -126,6 +135,29 @@ describe("reporting.redact in a worker (D-96 item 3)", () => {
     clearProjectCache();
     featureEntrySync("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
     expect(redact("boom relay-worker-value-0002")).toBe("boom ‹CAFE_RELAY_ADDRESS›");
+  });
+
+  it("masks a name set only in .env in the project, with no process variable (the run's env pool)", async () => {
+    const dir = withRedactNames("scope/scoped-groups", "worker-redact-dotenv", ["CAFE_RELAY_FILE"], {
+      dotenv: { ".env": "CAFE_RELAY_FILE=relay-file-worker-1\n" },
+    });
+    // Computed key: the name is not declared in turbo.json, and no process variable holds it.
+    const FILE_KEY = "CAFE_RELAY_FILE";
+    expect(process.env[FILE_KEY]).toBeUndefined();
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(redact("boom relay-file-worker-1")).toBe("boom ‹CAFE_RELAY_FILE›");
+  });
+
+  it("masks a name set only in .env.<profile> when the feature runs under that profile", async () => {
+    const dir = withRedactNames("scope/scoped-groups", "worker-redact-profile", ["CAFE_RELAY_CI"], {
+      profile: "ci",
+      dotenv: { ".env.ci": "CAFE_RELAY_CI=relay-ci-worker-1\n" },
+    });
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {}, profile: "default" });
+    expect(redact("boom relay-ci-worker-1")).toBe("boom relay-ci-worker-1");
+    clearProjectCache();
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {}, profile: "ci" });
+    expect(redact("boom relay-ci-worker-1")).toBe("boom ‹CAFE_RELAY_CI›");
   });
 
   it("registers nothing for a config that lists no names", async () => {
