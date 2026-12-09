@@ -740,7 +740,7 @@ describe("the ledger plugin, outside a run", () => {
     const http = HTTP.create({ transport: transportOf([{ status: 200, data: { ok: true } }], seen), plugins: [ledgerPlugin()] })
       .url("https://api.example.test");
 
-    const response = await http.route("orders").get<{ ok: boolean }>();
+    const response = await http.route("orders").returns<{ ok: boolean }>().get();
 
     expect(response.status).toBe(200);
     expect(response.data).toEqual({ ok: true });

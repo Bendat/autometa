@@ -275,3 +275,50 @@ describe("createAxiosTransport headers", () => {
     expect(await sentWith({ AUTHORIZATION: "x" })).toEqual({ AUTHORIZATION: "x" });
   });
 });
+
+describe("AxiosTransport.send with a .raw(...) body", () => {
+  const mockAxios = { request: vi.fn() };
+  const transport = createAxiosTransport(mockAxios);
+  const rawRequest = (body: string | ArrayBuffer | ArrayBufferView, headers: Record<string, string> = {}) => {
+    const request = new HTTPRequest({ baseUrl: "https://example.com", method: "POST" });
+    request.headers = headers;
+    request.data = body;
+    request.rawBody = true;
+    return request;
+  };
+  const sent = () => mockAxios.request.mock.calls[0]?.[0] as { data: unknown; headers: Record<string, unknown> };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAxios.request.mockResolvedValue({ status: 200, statusText: "OK", data: {}, headers: {} });
+  });
+
+  it("sends a string as its UTF-8 bytes and turns axios's default content type off", async () => {
+    await transport.send(rawRequest("héllo"), {});
+    expect(Buffer.isBuffer(sent().data)).toBe(true);
+    expect((sent().data as Buffer).toString("utf8")).toBe("héllo");
+    expect(sent().headers).toEqual({ "Content-Type": false });
+  });
+
+  it("keeps an explicit content type, in any casing, and a per-call one", async () => {
+    await transport.send(rawRequest("abc", { "content-type": "text/csv" }), {});
+    expect(sent().headers).toEqual({ "content-type": "text/csv" });
+    mockAxios.request.mockClear();
+    await transport.send(rawRequest("abc"), { headers: { "Content-Type": "text/plain" } });
+    expect(sent().headers).toEqual({ "Content-Type": "text/plain" });
+  });
+
+  it("sends exactly the bytes of a view, not the whole buffer under it", async () => {
+    const whole = new Uint8Array([1, 2, 3, 4, 5]);
+    await transport.send(rawRequest(whole.subarray(1, 3)), {});
+    expect(Array.from(new Uint8Array(sent().data as ArrayBuffer))).toEqual([2, 3]);
+  });
+
+  it("leaves a body that was not set with .raw as it was", async () => {
+    const request = new HTTPRequest({ baseUrl: "https://example.com", method: "POST" });
+    request.data = "text";
+    await transport.send(request, {});
+    expect(sent().data).toBe("text");
+    expect(sent().headers).toEqual({});
+  });
+});

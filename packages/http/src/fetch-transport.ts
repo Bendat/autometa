@@ -106,6 +106,12 @@ function createBody(request: HTTPRequest<unknown>, headers: Record<string, strin
     return undefined;
   }
 
+  // `.raw("...")`: fetch gives a string body a `text/plain;charset=UTF-8` content type of its own, so the string is sent
+  // as its UTF-8 bytes, which it gives none. A content-type header the request has is sent as it is.
+  if (request.rawBody && typeof data === "string") {
+    return new TextEncoder().encode(data);
+  }
+
   if (isBodyInit(data)) {
     return data;
   }

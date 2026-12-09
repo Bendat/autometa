@@ -7,7 +7,23 @@ export {
 	HTTPTransportError,
 	HTTPSchemaValidationError,
 	HTTPPollTimeoutError,
+	HTTPStatusError,
+	type PathNames,
+	type NotStreaming,
+	type PathReady,
+	type StreamedResponse,
+	type PathValue,
+	type PathValues,
 } from "./http";
+export { HTTPBuilderError, type HTTPBuilderErrorCode } from "./builder-errors";
+export type { ExpectedStatus } from "./status-expectation";
+export type {
+	ResponsesOf,
+	ReturnsMap,
+	SchemaOutput,
+	StatusClass,
+	StatusesOf,
+} from "./responses";
 export {
 	HTTPRequest,
 	HTTPRequestBuilder,
@@ -89,11 +105,13 @@ export type {
 	HTTPRetryBackoff,
 	HTTPPollOptions,
 	HTTPPollContext,
+	HTTPPollOptionsOf,
 	HTTPRetryPredicate,
 	HTTPRetryContext,
 } from "./types";
 
-export { ledgerPlugin, scenarioExchanges } from "./ledger/ledger";
+export { ledgerPlugin, scenarioExchanges, lastHttpResponse } from "./ledger/ledger";
+export type { HttpExchangeFilter } from "./ledger/ledger";
 export {
 	HTTP_EXCHANGE_MEDIA_TYPE,
 	HTTP_EXCHANGE_SCHEMA,

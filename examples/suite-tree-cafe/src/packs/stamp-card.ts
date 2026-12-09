@@ -21,7 +21,7 @@ export const stampCard = defineStepPack(
   { requires: { world: need<{ http: HttpClient }>() }, state: { card: slot<StampCard>() } },
   ({ Given, When, Then, state }) => {
     Given("a new stamp card", async ({ http }) => {
-      const issued = await http.route("stamps").post<{ card: string; path: string }>();
+      const issued = await http.route("stamps").returns<{ card: string; path: string }>().post();
       state.card.set({ url: issued.data.path, stamps: 0 });
     });
 

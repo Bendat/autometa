@@ -57,7 +57,7 @@ describe("retry backoff: how the delay between re-sends grows", () => {
       .route("status")
       .throwOnServerError(true)
       .retry({ attempts: 3, delay: DELAY, ...(backoff ? { backoff } : {}) })
-      .get<{ ok: boolean; servedOnRequest: number }>();
+      .returns<{ ok: boolean; servedOnRequest: number }>().get();
 
     expect(response.status).toBe(200);
     expect(response.data).toEqual({ ok: true, servedOnRequest: 4 });
@@ -128,7 +128,7 @@ describe("retry: which failures are retried", () => {
       .url(server.url)
       .route("status")
       .retry({ attempts: 2, delay: 30, backoff: "fixed" })
-      .get<{ ok: boolean }>();
+      .returns<{ ok: boolean }>().get();
 
     expect(response.data).toEqual({ ok: true });
     expect(server.requests).toHaveLength(3);
