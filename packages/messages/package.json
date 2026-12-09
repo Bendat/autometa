@@ -68,6 +68,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@autometa/env": "workspace:^",
     "@autometa/events": "workspace:^",
     "@autometa/gherkin": "workspace:^",
     "@cucumber/gherkin": "^43.1.0",
@@ -86,7 +87,7 @@
     "tsconfig": "workspace:*",
     "tsup": "^7.2.0",
     "tsup-config": "workspace:*",
-    "typescript": "^4.9.5",
+    "typescript": "^5.9.3",
     "vitest": "1.4.0"
   },
   "peerDependencies": {
