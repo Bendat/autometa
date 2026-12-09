@@ -776,6 +776,7 @@ export const returns = shop.module("returns", {});
     const found = warnings(resolveLoadedProject(await load(dir)));
     expect(found.map((diagnostic) => diagnostic.node)).toEqual(["shop/returns/late"]);
     expect(found[0]?.message).toContain('so it runs on "shop/returns" instead');
+    expect(found[0]?.message).toContain('root.group("shop").module("returns").module("late")');
   });
 
   it("falls back to the declared group for a module with no node under a declared group", async () => {

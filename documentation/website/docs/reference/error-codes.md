@@ -2384,7 +2384,7 @@ BeforeRun(({ app }) => app.till); // AM2531: a run-scoped hook reads a scenario 
 **Message.**
 
 ```text
-The config declares module "shipping/tracking", but the suite tree has no node for it. Feature "groups/shipping/tracking/tracking.feature" runs on "shipping/tracking", so it runs on "root" instead, with that node's steps and hooks. Fix it by declaring the node in a node file (root.group("shipping") is enough for a group; a module is declared with .module("tracking") on its group's node), or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).
+The config declares module "shipping/tracking", but the suite tree has no node for it. Feature "groups/shipping/tracking/tracking.feature" runs on "shipping/tracking", so it runs on "root" instead, with that node's steps and hooks. Fix it by declaring the node in a node file: root.group("shipping").module("tracking"), or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).
 ```
 
 **Triggered by.** A group or module the config declares, that no node file declares, with a selected feature in its folder:
@@ -2395,7 +2395,7 @@ The config declares module "shipping/tracking", but the suite tree has no node f
 // groups/shipping/tracking/tracking.feature runs on the root, and AM2532 is reported.
 ```
 
-**Fix.** Declare the node. A group is declared in a node file under its folder with `root.group("shipping")`, and a module with `.module("tracking")` on its group's node. If the node file already exists and the config's `roots.steps` does not list it, list it there. A group or module with no node is fine when its features do not need the node's steps or hooks: the warning is there so that the run you meant to have is the one you get.
+**Fix.** Declare the node in a node file under the group's folder, as the chain from the root: `root.group("shipping")` for a group, `root.group("shipping").module("tracking")` for a module, and `root.group("shop").module("returns").module("late")` for a submodule. If the node file already exists and the config's `roots.steps` does not list it, list it there. A group or module with no node is fine when its features do not need the node's steps or hooks: the warning is there so that the run you meant to have is the one you get.
 
 ### `AM2533` {#am2533}
 

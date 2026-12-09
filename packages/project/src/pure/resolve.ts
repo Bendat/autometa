@@ -190,6 +190,12 @@ const declaredNodeFor = (
   };
 };
 
+/** The tree call that declares a node, from the root: `root.group("g")`, `root.group("g").module("m")`, `…module("s")` for a submodule. */
+const declarationOf = (id: NodeId): string => {
+  const [group = id, ...modules] = id.split("/");
+  return [`root.group("${group}")`, ...modules.map((name) => `.module("${name}")`)].join("");
+};
+
 /**
  * AM2532: a config group or module that the suite tree gives no node, where a selected feature runs. Such a node is
  * empty: its features run on the nearest ancestor that has one, with that ancestor's steps and hooks. The warning is the
@@ -217,14 +223,14 @@ const withoutNodeFindings = (
     }
     const runsOn = fallback ?? "root";
     const kind = node.kind === "group" ? "group" : "module";
-    const group = node.id.split("/")[0] ?? node.id;
+    const declaration = declarationOf(node.id);
     const count = runners.length === 1 ? `Feature "${first.uri}" runs` : `${runners.length} selected features run (first: "${first.uri}")`;
     found.push({
       code: AM2532,
       severity: "warning",
       message:
         `The config declares ${kind} "${node.id}", but the suite tree has no node for it. ${count} on "${node.id}", so it runs on "${runsOn}" instead, ` +
-        `with that node's steps and hooks. Fix it by declaring the node in a node file (root.group("${group}") is enough for a group; a module is declared with .module("${node.name}") on its group's node), ` +
+        `with that node's steps and hooks. Fix it by declaring the node in a node file: ${declaration}, ` +
         `or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).`,
       uri: first.uri,
       node: node.id,
