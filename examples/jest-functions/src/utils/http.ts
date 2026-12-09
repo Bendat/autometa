@@ -1,9 +1,7 @@
-import { HTTP, HTTPError, type HTTPResponse } from "@autometa/http";
-
-import type { BrewBuddyWorld, BrewBuddyWorldBase } from "../world";
-import { BrewBuddyStreamManager } from "../services/stream-manager";
-import { TagRegistryService } from "../services/tag-registry.service";
-import { BrewBuddyMemoryService } from "./memory";
+import { HTTP, HTTPError, type HTTPResponse } from "@autometa/core";
+// Enable HTTP logging via autometa config (logging.http = true) or manually:
+// import { createLoggingPlugin } from "@autometa/http";
+// HTTP.registerSharedPlugin(createLoggingPlugin(console.log));
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
 export type HttpMethodInput = HttpMethod | Lowercase<HttpMethod>;
@@ -15,57 +13,23 @@ export interface RequestOptions {
   readonly updateHistory?: boolean;
 }
 
+/**
+ * The Brew Buddy API client of one scenario: the `client` fixture of the suite (see `suite.ts`). It remembers the
+ * last response (or the error that replaced it) so the steps after a call can check it.
+ */
 export class BrewBuddyClient {
   readonly http: HTTP;
-  readonly memory: BrewBuddyMemoryService;
-  private _streamManager?: BrewBuddyStreamManager;
-  private _tags?: TagRegistryService;
-  private _world?: BrewBuddyWorldBase;
 
   lastResponse?: HTTPResponse<unknown>;
   lastResponseBody?: unknown;
   lastResponseHeaders?: Record<string, string>;
   lastError?: unknown;
 
-  constructor(http: HTTP, memory: BrewBuddyMemoryService) {
+  constructor(http: HTTP, baseUrl: string) {
     this.http = http
       .sharedHeader("accept", "application/json")
-      .sharedAllowPlainText(true);
-    this.memory = memory;
-  }
-
-  set world(world: BrewBuddyWorldBase) {
-    this._world = world;
-    this.http.url(world.baseUrl);
-  }
-
-  get world(): BrewBuddyWorldBase {
-    if (!this._world) {
-      throw new Error("BrewBuddy app world is not set");
-    }
-    return this._world;
-  }
-
-  set streamManager(streamManager: BrewBuddyStreamManager) {
-    this._streamManager = streamManager;
-  }
-
-  get streamManager(): BrewBuddyStreamManager {
-    if (!this._streamManager) {
-      throw new Error("BrewBuddy stream manager has not been configured");
-    }
-    return this._streamManager;
-  }
-
-  set tags(tags: TagRegistryService) {
-    this._tags = tags;
-  }
-
-  get tags(): TagRegistryService {
-    if (!this._tags) {
-      throw new Error("Tag registry service has not been configured");
-    }
-    return this._tags;
+      .sharedAllowPlainText(true)
+      .url(baseUrl);
   }
 
   request(method: HttpMethodInput, path: string, options: RequestOptions = {}) {
@@ -120,17 +84,22 @@ export class BrewBuddyClient {
   }
 }
 
+/** What the request helpers need of a step's world: the `client` fixture. */
+export interface ClientWorld {
+  readonly app: { readonly client: BrewBuddyClient };
+}
+
 export async function performRequest(
-  world: BrewBuddyWorld,
+  world: ClientWorld,
   method: HttpMethodInput,
   path: string,
   options: RequestOptions = {}
 ): Promise<void> {
-  await world.app.perform(method, path, options);
+  await world.app.client.perform(method, path, options);
 }
 
-export function extractErrorStatus(world: BrewBuddyWorld): number | undefined {
-  return world.app.extractErrorStatus();
+export function extractErrorStatus(world: ClientWorld): number | undefined {
+  return world.app.client.extractErrorStatus();
 }
 
 async function dispatch(client: HTTP, method: HttpMethodInput) {

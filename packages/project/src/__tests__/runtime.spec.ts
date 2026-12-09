@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
 
 import jiti from "jiti";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { clearSecrets, redact } from "@autometa/env";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -63,6 +64,29 @@ const writeFor = async (dir: string, extra: { definitions: boolean }): Promise<{
   const model = resolveLoadedProject(loaded);
   return { model, path: writeManifest(model, { cacheDir: join(dir, ".cache") }) };
 };
+
+describe("secrets from the environment, at the start of a worker's run (D-96 item 1)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    clearSecrets();
+  });
+
+  it("featureEntry masks a secret-looking process.env value in whatever the host prints afterwards", async () => {
+    vi.stubEnv("CAFE_SERVICE_TOKEN", "tok-live-worker-0001");
+    const dir = materialize("scope/scoped-groups");
+    expect(redact("boom tok-live-worker-0001")).toContain("tok-live-worker-0001");
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(redact("boom tok-live-worker-0001")).toBe("boom ‹CAFE_SERVICE_TOKEN›");
+  });
+
+  it("featureEntrySync does the same for the synchronous hosts", () => {
+    vi.stubEnv("CAFE_SERVICE_TOKEN", "tok-live-worker-0002");
+    const dir = materialize("scope/scoped-groups");
+    clearProjectCache();
+    featureEntrySync("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(redact("boom tok-live-worker-0002")).toBe("boom ‹CAFE_SERVICE_TOKEN›");
+  });
+});
 
 describe("featureEntry", () => {
   it("imports only the files the feature's node can see under stepScoping scoped", async () => {

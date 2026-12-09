@@ -17,3 +17,6 @@ Feature: The root of the tree
     Then the cafe answers 4
     And the cafe saw the key from the env
     And the ledger holds one exchange and the key is not in it
+
+  Scenario: The relay token is kept out of the report
+    Then the cafe's relay token never appears in what the run reports
