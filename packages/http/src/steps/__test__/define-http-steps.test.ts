@@ -1,5 +1,5 @@
 import { EnsureError, type StandardSchemaLike } from "@autometa/assertions";
-import { setStepDocstringInfo, setStepTable } from "@autometa/executor";
+import { clearStepTable, setStepDocstringInfo, setStepTable } from "@autometa/executor";
 import { defineEnv, e } from "@autometa/env";
 import { createTreeEnvironment, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry, response, type HookRegistration, type NodeMeta, type StepRegistration } from "@autometa/suite-tree";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -218,6 +218,8 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect(requests[1]?.headers["x-temp"]).toBeUndefined();
     expect(requests[1]?.headers["x-keep"]).toBe("yes");
     await findStep("the lookup succeeded").handler(raw);
+    // A host takes a step's table away when the step ends; this step has none, and declares none.
+    clearStepTable(raw);
     await findStep("hand-written step reads pack state").handler(raw);
     expect((readFromStep as { ticket: string }).ticket).toBe("ord_99");
 

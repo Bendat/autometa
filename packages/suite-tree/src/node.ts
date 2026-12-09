@@ -1,5 +1,6 @@
 import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertions";
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
+import { docStringOf, tableOf } from "@autometa/gherkin";
 import { captureCallSite } from "@autometa/scopes";
 import type { SourceRef } from "@autometa/scopes";
 
@@ -9,6 +10,7 @@ import { checkHookOptions, checkStepOptions } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
+import { checkStepData } from "./step-data";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import { ENSURE_MEMBERS } from "./world-assertions";
@@ -416,6 +418,15 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
   return Object.freeze(decl) as unknown as NodeDecl<NodeKind, Spec>;
 }
 
+/** The nodes from the root down to `meta`. */
+function chainOf(meta: NodeMeta): readonly NodeMeta[] {
+  const nodes: NodeMeta[] = [];
+  for (let node: NodeMeta | undefined = meta; node !== undefined; node = node.parent) {
+    nodes.unshift(node);
+  }
+  return nodes;
+}
+
 function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
   const path = meta.path;
   return function register(expression: unknown, optionsOrHandler: unknown, maybeHandler?: unknown): void {
@@ -433,6 +444,7 @@ function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
     }
     if (hasOptions && isRecord(options)) {
       checkStepOptions(`${keyword}("${expression}") on "${path}"`, options);
+      checkStepData(`${keyword}("${expression}") on "${path}"`, options, chainOf(meta));
     }
     if (typeof handler !== "function") {
       throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
@@ -573,6 +585,9 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
   for (const hook of HOOKS) {
     node[hook] = hookFunction(meta, hook);
   }
+  // The builders are the gherkin package's: what a node adds is the types, which name its parameter types (data-tables DT5).
+  node["tableOf"] = tableOf;
+  node["docStringOf"] = docStringOf;
   node["current"] = currentFunction(path);
   node["state"] = stateHandles(meta);
   Object.defineProperty(node, META, { value: meta, enumerable: false });

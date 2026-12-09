@@ -2,10 +2,10 @@
 // group's and the module's fixtures, state, env and matchers, fully typed. Arguments first, the world last, `this` bound
 // to the same world. Typed parameters come from parameter types declared on an ancestor.
 import type { Assert, Equal } from './schema';
-import type { DataTable, WorldOf } from '@autometa/suite-tree';
+import type { NoDocString, NoTable, WorldOf } from '@autometa/suite-tree';
 import type { Clock, Db, ContractRepairController, ContractRepairJob, CreateJobResponse, HttpClient } from './support';
 import { contractRepairModule } from './groups/admin-api/contract-repair/node';
-const { Given, When, Then, Before, After, current, state } = contractRepairModule;
+const { Given, When, Then, Before, After, current, state, tableOf, docStringOf } = contractRepairModule;
 
 type W = WorldOf<typeof contractRepairModule>;
 
@@ -24,8 +24,9 @@ type _stateCreate = Assert<Equal<W['state']['createJob'], CreateJobResponse>>;  
 type _stateJob = Assert<Equal<W['state']['terminalJob'], ContractRepairJob>>;
 type _builtins = Assert<Equal<keyof W & ('attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'),
   'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'>>;
-type _table = Assert<Equal<W['table'], DataTable | undefined>>;
-type _docString = Assert<Equal<W['docString'], string | undefined>>;
+// a step that declares no table or doc string has none: the world's members are messages (data-tables DT4, claim 15)
+type _table = Assert<Equal<W['table'], NoTable>>;
+type _docString = Assert<Equal<W['docString'], NoDocString>>;
 
 // ---- arguments first, the world last; each argument typed by its parameter type
 When('I create a job with batchSize {int} for {word}', async (batchSize, environment, world) => {
@@ -101,9 +102,9 @@ Given('a step with tags', { tags: '@slow' }, () => {});
 Before(({ state, scenario }) => { state.targetEnvironment = scenario.name; });
 After({ tags: '@cleanup' }, ({ app }) => { void app.contractRepair; });
 
-// ---- step table and docString are typed without casts
-Given('a step reads table and docString directly', ({ table, docString }) => {
-  const rows = table?.hashes();
-  const text = docString?.trim();
+// ---- step table and docString: declared in the options, typed without casts (the full claim is t15-step-data.ts)
+Given('a step reads table and docString directly', { table: tableOf(), docString: docStringOf() }, ({ table, docString }) => {
+  const rows = table.hashes();
+  const text = docString.content.trim();
   void [rows, text];
 });

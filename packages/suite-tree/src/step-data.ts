@@ -1,0 +1,136 @@
+import { resolveDeclaredStepData, type DeclaredStepData } from "@autometa/executor";
+import { STEP_DATA_ERROR_CODES, StepDataError, getDocStringSpec, getTableSpec, isDocStringSpec, isTableSpec, type SimpleStep } from "@autometa/gherkin";
+import type { NormalizedStepOptions } from "@autometa/scopes";
+
+import { invalid } from "./errors";
+import type { NodeMeta } from "./registry";
+import type { StepOptions } from "./types";
+
+/**
+ * A step's table and doc string, as its options declare them (data-tables DT4, DT12, DT13). A step that declares none has
+ * none: a feature that gives it a table fails with `AM2302`, a doc string with `AM2309`, and a declaration that is not
+ * `.optional()` fails with `AM2301` or `AM2309` when the feature gives nothing. The first two are checked here, by
+ * {@link undeclaredStepData}, which looks at the declaration and at what the feature step has and touches no run-time
+ * state: slice 3b's plan-time check calls it with the pickle's step. At run time the executor calls it when the step
+ * starts, before the handler and before anything is converted.
+ */
+
+/** What a feature step has under it. */
+export interface StepDataPresence {
+  readonly hasTable: boolean;
+  readonly hasDocString: boolean;
+}
+
+/** The step a problem is about, as a message names it: the step definition's text. */
+export interface StepDataSubject {
+  readonly keyword: string;
+  readonly expression: string;
+}
+
+/**
+ * The problems a feature step has with a step that declares no table or doc string it gives: none, one (a table or a
+ * doc string) or two. Each is a `StepDataError`: `AM2302` for a table, `AM2309` for a doc string.
+ */
+export function undeclaredStepData(subject: StepDataSubject, options: StepOptions, presence: StepDataPresence): readonly StepDataError[] {
+  const problems: StepDataError[] = [];
+  const named = `${subject.keyword}("${subject.expression}")`;
+  if (presence.hasTable && options.table === undefined) {
+    problems.push(
+      new StepDataError(
+        STEP_DATA_ERROR_CODES.tableNotDeclared,
+        `${named} has a table in the feature, but its definition declares none. ` +
+          "Declare it in the step's options, { table: tableOf() }, or remove the table from the feature."
+      )
+    );
+  }
+  if (presence.hasDocString && options.docString === undefined) {
+    problems.push(
+      new StepDataError(
+        STEP_DATA_ERROR_CODES.docStringNotDeclared,
+        `${named} has a doc string in the feature, but its definition declares none. ` +
+          "Declare it in the step's options, { docString: docStringOf() }, or remove the doc string from the feature."
+      )
+    );
+  }
+  return problems;
+}
+
+/** One error for what {@link undeclaredStepData} found: the only one as it is, two as one message with a line each. */
+export function undeclaredStepDataError(problems: readonly StepDataError[]): StepDataError | undefined {
+  const [first, second] = problems;
+  if (first === undefined || second === undefined) {
+    return first;
+  }
+  return new StepDataError(first.code, `${first.message.slice(first.code.length + 2)}\n  - ${second.message}`);
+}
+
+/**
+ * What a step's options may carry, checked when the step is registered: `table` and `docString` come from the builders
+ * (`tableOf`, `docStringOf`, `defineTableType`, `defineDocStringType`), `transpose` is a boolean and needs a `table`, and a
+ * registered type is registered on the node or an ancestor (D-41 5; the compiler says the same, with the message at the
+ * option). `chain` is the node's chain, nearest last; a step pack's step has none and is not checked for registration.
+ */
+export function checkStepData(where: string, options: Readonly<Record<string, unknown>>, chain: readonly NodeMeta[] | undefined): void {
+  const { table, docString, transpose } = options;
+  if (table !== undefined) {
+    if (!isTableSpec(table)) {
+      throw invalid(`${where}: table must come from tableOf(...), tableOf.schema(...) or defineTableType(...).`);
+    }
+    requireRegistered(where, "table", getTableSpec(table).name, chain?.flatMap((node) => node.own.tableTypes.map((type) => type.name)));
+  }
+  if (docString !== undefined) {
+    if (!isDocStringSpec(docString)) {
+      throw invalid(`${where}: docString must come from docStringOf(...), docStringOf.json(...) or defineDocStringType(...).`);
+    }
+    requireRegistered(where, "docString", getDocStringSpec(docString).name, chain?.flatMap((node) => node.own.docStringTypes.map((type) => type.name)));
+  }
+  if (transpose !== undefined) {
+    if (typeof transpose !== "boolean") {
+      throw invalid(`${where}: transpose must be true or false, not ${typeof transpose}.`);
+    }
+    if (table === undefined) {
+      throw invalid(`${where}: transpose reads a table that the step declares, and this step declares none. Add { table: tableOf(...) } to its options.`);
+    }
+  }
+}
+
+function requireRegistered(where: string, option: "table" | "docString", name: string | undefined, registered: readonly string[] | undefined): void {
+  if (name === undefined || registered === undefined || registered.includes(name)) {
+    return;
+  }
+  const kind = option === "table" ? "table" : "doc-string";
+  const slot = option === "table" ? "tableTypes" : "docStringTypes";
+  throw invalid(
+    `${where}: the ${kind} type "${name}" is not registered on this node or an ancestor. ` +
+      `List it where the node is declared, ${slot}: [${name}], so the steps of the node and below it can use it.`
+  );
+}
+
+/** What the step's declarations made of its table and doc string: `table` and `docString` are there when the step declares them. */
+export type ReadStepData = DeclaredStepData;
+
+/**
+ * Reads a step's table and doc string through what its options declare: the executor's conversion (`resolveDeclaredStepData`),
+ * with the cell types of the feature's runner. Each declaration is checked on its own, whichever order the feature wrote
+ * them in. A table or doc string that does not fit throws a `StepDataError` (`AM2301`, `AM2303` to `AM2312`, `AM3301`,
+ * `AM3302`), naming the cell. `signal` aborts when the step ends, and no converter runs after that.
+ */
+export async function readStepData(
+  options: StepOptions,
+  given: { readonly table: readonly (readonly string[])[] | undefined; readonly docString: { readonly content: string; readonly mediaType?: string } | undefined },
+  registry: Parameters<typeof resolveDeclaredStepData>[2],
+  world: unknown,
+  signal: AbortSignal
+): Promise<ReadStepData> {
+  if (options.table === undefined && options.docString === undefined) {
+    return {};
+  }
+  const step = {
+    keyword: "",
+    text: "",
+    ...(given.table !== undefined ? { dataTable: given.table.map((row) => [...row]) } : {}),
+    ...(given.docString !== undefined ? { docString: { ...given.docString } } : {}),
+  } as unknown as SimpleStep;
+  const declared = { tags: [], mode: "default", ...(options.table !== undefined ? { table: options.table } : {}), ...(options.transpose !== undefined ? { transpose: options.transpose } : {}), ...(options.docString !== undefined ? { docString: options.docString } : {}) } as unknown as NormalizedStepOptions;
+  return resolveDeclaredStepData(declared, step, registry, world, signal);
+}

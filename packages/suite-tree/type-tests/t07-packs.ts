@@ -2,6 +2,7 @@
 // provide that is a compile error whose text names the missing piece.
 import type { Assert, Equal } from './schema';
 import { defineStepPack, need, response, slot } from '@autometa/suite-tree';
+import { docStringOf, tableOf } from '@autometa/gherkin';
 import { root, statusCode } from './suite';
 import { adminApi } from './groups/admin-api/node';
 import { publicApi } from './groups/public-api/node';
@@ -74,9 +75,11 @@ type _listed = Assert<Equal<typeof withPack.decl.own.packs[number], 'http-status
 export const worldPack = defineStepPack('world-pack', { requires: { world: need<{ http: HttpClient }>() } }, ({ When }) => {
   When('the built-ins are there', ({ ensure, is, log, scenario, attach, skip, signal, cleanup, step, table, docString }) => {
     ensure(1).toBe(1);
-    const rows = table?.hashes();
-    const text = docString?.trim();
-    void [is, log, scenario, attach, skip, signal, cleanup, step, rows, text];
+    // a pack's step has none until it declares them (claim 15): both are messages here
+    void [is, log, scenario, attach, skip, signal, cleanup, step, table, docString];
+  });
+  When('it declares a table and a doc string', { table: tableOf(), docString: docStringOf() }, ({ table, docString }) => {
+    void [table.hashes(), docString.content];
   });
   // @ts-expect-error  `state` is not on a pack's world: a pack's slots are reached through `state` of its register callback
   When('it reads the world state', ({ state }) => void state);

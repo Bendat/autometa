@@ -19,6 +19,7 @@ import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
+import { readStepData, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 import { timeoutMilliseconds } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
@@ -93,6 +94,8 @@ interface Invocation {
 const invocations = new AsyncLocalStorage<Invocation>();
 
 const frames = new WeakMap<object, Frame>();
+/** What the running step of a scenario declared and was given: read and converted before its handler runs, gone when it ends. */
+const declaredData = new WeakMap<object, ReadStepData>();
 /** The world of each node's chain over one runner world: a root hook and a group's step share `raw`, not a surface. */
 const worlds = new WeakMap<object, Map<string, object>>();
 
@@ -322,8 +325,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       return Object.freeze(info) as unknown as StepInfo;
     },
   });
-  define("table", { get: () => runtime.getDataTable() });
-  define("docString", { get: () => runtime.getDocstring() });
+  // The step's declared table and doc string, typed and converted, which are there while its handler runs. A step that
+  // declares none has none (data-tables DT4): `undefined`, and the feature that gave it one failed before the handler.
+  define("table", { get: () => declaredData.get(raw)?.table });
+  define("docString", { get: () => declaredData.get(raw)?.docString });
 
   // The fixtures: `app` for the node's own, and the package fixtures at the top of the world. None is built until it is read.
   const context: FixtureContext = {
@@ -880,9 +885,30 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         }
         const raw = received[received.length - 1] as object;
         const parameters = received.slice(0, -1);
+        // First thing a step does: a table or doc string the feature gives a step that declares none (AM2302, AM2309).
+        const given = createStepRuntime(raw);
+        const refusal = undeclaredStepDataError(
+          undeclaredStepData(
+            { keyword: registration.keyword, expression: registration.expression },
+            registration.options,
+            { hasTable: given.getDataTable() !== undefined, hasDocString: given.getDocstringInfo() !== undefined }
+          )
+        );
+        if (refusal !== undefined) {
+          throw refusal;
+        }
         const world = treeWorld(raw, nodeChain, "scenario", host);
         return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
-          runHandler(world, invocation, registration.handler, () => registration.handler.apply(world, [...parameters, world]))
+          runHandler(world, invocation, registration.handler, async () => {
+            // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
+            // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
+            declaredData.set(raw, await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, environment.parameterRegistry, world, invocation.controller.signal));
+            try {
+              return await registration.handler.apply(world, [...parameters, world]);
+            } finally {
+              declaredData.delete(raw);
+            }
+          })
         );
       });
     const timeout = registration.options.timeout;
