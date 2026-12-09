@@ -1,32 +1,13 @@
-import type { StepRuntimeHelpers } from "@autometa/executor";
-import type { SimpleFeature } from "@autometa/gherkin";
-import { WORLD_INHERIT_KEYS } from "@autometa/runner";
-import type {
-  InventoryItem,
-  LoyaltyAccount,
-  MenuItem,
-  Order,
-} from "../../.api/src/types/domain.js";
+/**
+ * What the Brew Buddy steps share, as the suite tree declares it.
+ *
+ * - `scenarioSlots` are the state slots of one scenario: every scenario starts with them empty (see `suite.ts`).
+ * - `SharedState` is what the scenarios of one feature file share: the aliases a step remembered and the lifecycle
+ *   record. It is a feature-scoped fixture (`app.shared`), built once per feature file.
+ */
+import { slot } from "@autometa/core";
+import type { InventoryItem, LoyaltyAccount, MenuItem, Order, OrderInput } from "../../.api/src/types/domain.js";
 import type { MenuRegion } from "./utils/regions";
-import { BrewBuddyClient } from "./utils/http";
-
-const DEFAULT_API_BASE_URL = "http://localhost:4000";
-
-export interface BrewBuddyWorldBase {
-  baseUrl: string;
-  readonly aliases: {
-    readonly tickets: Map<string, string>;
-    readonly orders: Map<string, Order>;
-    readonly recipes: Map<string, string>;
-  };
-  readonly scenario: ScenarioState;
-  readonly lifecycle: LifecycleMetrics;
-  readonly features: SimpleFeature[];
-  readonly runtime: StepRuntimeHelpers;
-  readonly ancestors?: readonly BrewBuddyWorldBase[];
-}
-
-export type BrewBuddyWorld = BrewBuddyWorldBase & { readonly app: BrewBuddyClient };
 
 export interface OrderErrorState {
   readonly status: number | undefined;
@@ -42,89 +23,83 @@ export interface OrderWaitState {
   readonly error?: unknown;
 }
 
-interface ScenarioState {
-  createdItems: string[];
-  menuSnapshot?: MenuItem[];
-  lastMenuItem?: MenuItem;
-  order?: Order;
-  expectOrderFailure?: boolean;
-  lastOrderError: OrderErrorState | undefined;
-  orderWait?: OrderWaitState;
-  orders?: Map<string, { ticketId: string; status: string; events: unknown[] }>;
-  loyaltyAccount?: LoyaltyAccount;
-  lastInventory?: InventoryItem;
-  brewRatio?: string;
-  region?: MenuRegion;
-  priceUpdates?: Array<{ readonly name: string; readonly price: number }>;
-  recipes?: Array<{ name: string; base: string; additions: string }>;
-  tastingNotes?: Map<string, string>;
-  brewRatios?: Map<string, string>;
-  apiBaseUrl?: string;
-  expectedStatusSequence?: string[];
-  simulatedEvents?: Array<{ event: string; data: unknown }>;
-  lastPickupCode?: string;
+/** The slots of a scenario. A slot is empty until a step or a hook sets it. */
+export const scenarioSlots = {
+  createdItems: slot<string[]>(),
+  menuSnapshot: slot<MenuItem[]>(),
+  lastMenuItem: slot<MenuItem>(),
+  order: slot<Order>(),
+  expectOrderFailure: slot<boolean>(),
+  lastOrderError: slot<OrderErrorState | undefined>(),
+  orderWait: slot<OrderWaitState>(),
+  orders: slot<Map<string, { ticketId: string; status: string; events: unknown[] }>>(),
+  loyaltyAccount: slot<LoyaltyAccount>(),
+  lastInventory: slot<InventoryItem>(),
+  brewRatio: slot<string>(),
+  region: slot<MenuRegion>(),
+  priceUpdates: slot<Array<{ readonly name: string; readonly price: number }>>(),
+  recipes: slot<Array<{ name: string; base: string; additions: string }>>(),
+  tastingNotes: slot<Map<string, string>>(),
+  brewRatios: slot<Map<string, string>>(),
+  expectedStatusSequence: slot<string[]>(),
+  simulatedEvents: slot<Array<{ event: string; data: unknown }>>(),
+  lastPickupCode: slot<string>(),
   /** features/tables/data-tables.feature: an order read from a vertical table. */
-  playbookOrder?: { readonly drink: string; readonly size: string; readonly shots: number };
+  playbookOrder: slot<{ readonly drink: string; readonly size: string; readonly shots: number }>(),
   /** features/tables/typed-tables.feature: the typed orders a step read from its declared table. */
-  playbookTyped?: Array<{ drink: string; size: string; shots: number }>;
+  playbookTyped: slot<Array<{ drink: string; size: string; shots: number }>>(),
+  /** features/dto-builder/order-request-builder.feature: the request body the scenario posted. */
+  postedOrderBody: slot<OrderInput>(),
+  /** features/tables/table-and-docstring.feature: the orders and the note one step carried. */
+  notedOrders: slot<{ note: string; mediaType: string | undefined; orders: Record<string, string>[] }>(),
   /** features/tables/data-tables.feature: the queue the table matchers compare with. */
-  playbookQueue?: Array<{ ticket: string; drink: string; size: string; shots: number }>;
+  playbookQueue: slot<Array<{ ticket: string; drink: string; size: string; shots: number }>>(),
+};
+
+/** The slots as a step reads them: `state.order`, and `state.has("order")` to ask before reading. */
+export type ScenarioState = { -readonly [K in keyof typeof scenarioSlots]: (typeof scenarioSlots)[K]["~slot"] } & {
+  has(key: keyof typeof scenarioSlots & string): boolean;
+};
+
+/** A slot that may be legitimately empty: the value, or `undefined` when nothing set it in this scenario. */
+export function recall<K extends keyof typeof scenarioSlots & string>(
+  state: ScenarioState,
+  key: K
+): ScenarioState[K] | undefined {
+  return state.has(key) ? state[key] : undefined;
 }
 
-export type StepLifecycleStatus = "passed" | "failed" | "skipped";
-
+/**
+ * A step an `AfterStep` hook saw. The tree's `AfterStep` world does not say how the step ended (a hook also runs after a
+ * step whose handler threw), so no outcome is recorded.
+ */
 export interface LifecycleStepRecord {
   readonly scenario: string;
   readonly step: string;
-  readonly status: StepLifecycleStatus;
 }
 
 export interface LifecycleMetrics {
-  featureName?: string;
   beforeFeatureRuns: number;
   afterFeatureRuns: number;
   scenarioOrder: string[];
   stepHistory: LifecycleStepRecord[];
 }
 
-function defaultAliases(): BrewBuddyWorldBase["aliases"] {
+export interface Aliases {
+  readonly tickets: Map<string, string>;
+  readonly orders: Map<string, Order>;
+  readonly recipes: Map<string, string>;
+}
+
+/** What the scenarios of one feature file share. */
+export interface SharedState {
+  readonly aliases: Aliases;
+  readonly lifecycle: LifecycleMetrics;
+}
+
+export function createSharedState(): SharedState {
   return {
-    tickets: new Map(),
-    orders: new Map(),
-    recipes: new Map(),
+    aliases: { tickets: new Map(), orders: new Map(), recipes: new Map() },
+    lifecycle: { beforeFeatureRuns: 0, afterFeatureRuns: 0, scenarioOrder: [], stepHistory: [] },
   };
 }
-
-function createScenarioState(): ScenarioState {
-  return {
-    createdItems: [],
-    expectOrderFailure: false,
-    lastOrderError: undefined,
-  } satisfies ScenarioState;
-}
-
-function createLifecycleMetrics(): LifecycleMetrics {
-  return {
-    beforeFeatureRuns: 0,
-    afterFeatureRuns: 0,
-    scenarioOrder: [],
-    stepHistory: [],
-  } satisfies LifecycleMetrics;
-}
-
-const brewBuddyDefaults = {
-  baseUrl: process.env.BREW_BUDDY_BASE_URL ?? DEFAULT_API_BASE_URL,
-  aliases: defaultAliases(),
-  scenario: createScenarioState(),
-  lifecycle: createLifecycleMetrics(),
-  features: [] as SimpleFeature[],
-} satisfies Omit<BrewBuddyWorldBase, "runtime">;
-
-export const brewBuddyWorldDefaults = brewBuddyDefaults as BrewBuddyWorldBase;
-
-Object.defineProperty(brewBuddyWorldDefaults, WORLD_INHERIT_KEYS, {
-  value: ["baseUrl", "aliases", "lifecycle"] satisfies readonly (keyof BrewBuddyWorldBase)[],
-  writable: false,
-  enumerable: false,
-  configurable: true,
-});

@@ -755,21 +755,22 @@ echo $?   # 3
 
 **Status:** emitted. **Severity:** warning. **Exit code:** none, and not even `4` under `--strict`.
 
-**Meaning.** A step, support or event file could not be imported by the loader introspection mode uses (the preflight's), for a reason that is the loader's and not the project's: it cannot resolve a bare module name that a Vite or Vitest `alias`, a tsconfig `paths` entry or a Jest `moduleNameMapper` entry would map; it loaded a package's CommonJS entry where the runner loads the ES module one (`vitest` itself refuses to be required; `ERR_REQUIRE_ESM`, `ERR_PACKAGE_PATH_NOT_EXPORTED`); or the file used a global that only the runner defines (`jest`, `vi`, `expect`, `describe`); or the file is part of an import cycle that only the runner's load order survives. Autometa's loader (jiti) runs every `import` of a file before the file's own code, while ts-jest runs them where they are written, so a binding that the runner has set by then is still `undefined` here and calling it throws `(0 , _stepDefinitions.AfterScenario) is not a function`. The runner may load the file without trouble, so this does not stop a run. The file is treated as one that did not finish loading: the steps it may define are listed under **Not checked** and are not reported as undefined.
+**Meaning.** A step, support or event file could not be imported by the loader introspection mode uses (the preflight's), for a reason that is the loader's and not the project's: it cannot resolve a bare module name that a Vite or Vitest `alias`, a tsconfig `paths` entry or a Jest `moduleNameMapper` entry would map; it loaded a package's CommonJS entry where the runner loads the ES module one (`vitest` itself refuses to be required; `ERR_REQUIRE_ESM`, `ERR_PACKAGE_PATH_NOT_EXPORTED`); or the file used a global that only the runner defines (`jest`, `vi`, `expect`, `describe`); or the file is part of an import cycle that only the runner's load order survives. Autometa's loader (jiti) runs every `import` of a file before the file's own code, while ts-jest runs them where they are written, so a binding that the runner has set by then is still `undefined` here and calling it throws `(0 , _suite.After) is not a function`. The runner may load the file without trouble, so this does not stop a run. The file is treated as one that did not finish loading: the steps it may define are listed under **Not checked** and are not reported as undefined.
 
-For example, this layout works in Jest and is AM1110 in the preflight, because `step-definitions.ts` imports `./steps` at the end and `steps/common.ts` imports the hooks back from it:
+For example, this layout works in Jest and is AM1110 in the preflight, because `suite.ts` imports `./steps/common` at the end and `steps/common.ts` imports the hooks back from it:
 
 ```ts
-// src/step-definitions.ts
-export const { Given, AfterScenario } = runner.steps();
-import "./steps";
+// src/suite.ts
+export const root = defineSuite();
+export const { Given, After } = root;
+import "./steps/common";
 
 // src/steps/common.ts
-import { AfterScenario } from "../step-definitions";
-AfterScenario(({ world }) => world.reset()); // AfterScenario is not set yet when jiti runs this
+import { After } from "../suite";
+After(({ log }) => log("done")); // After is not set yet when jiti runs this
 ```
 
-The rule is simple: a `TypeError` of the form `(0 , _module.name) is not a function`, raised while another file of the project (not in `node_modules`) is still loading further down the stack, is AM1110. It costs precision: the preflight does not check whether the export really exists, so a genuinely missing export inside an import cycle is reported as a warning (not blocked, not even under `--strict`) and then fails in the run itself. The same call with nothing else of the project loading (a misspelled export in a file that nothing imports in a cycle) stays AM1109. To get the file checked, move the `import "./steps"` out of `step-definitions.ts` into the config's `roots.steps` list.
+The rule is simple: a `TypeError` of the form `(0 , _module.name) is not a function`, raised while another file of the project (not in `node_modules`) is still loading further down the stack, is AM1110. It costs precision: the preflight does not check whether the export really exists, so a genuinely missing export inside an import cycle is reported as a warning (not blocked, not even under `--strict`) and then fails in the run itself. The same call with nothing else of the project loading (a misspelled export in a file that nothing imports in a cycle) stays AM1109. To get the file checked, move the `import "./steps/common"` out of `suite.ts` into the config's `roots.steps` list.
 
 A relative import that does not exist (`./steps/helpres`), and any other error, are not this: they stay [AM1109](#am1109) errors.
 
@@ -1017,7 +1018,7 @@ Move the definition up to the parent group or the root, or export it from there.
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it). A project that exports one steps environment is judged like any other: the node decides which environment a feature runs in, so a group's step file registered on the root's only environment is not found by that group's features.
+**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it). **Only the rc builder can raise it.** In a suite tree a step belongs to the node it was registered on, whichever folder its file is in, so there is no environment for a file to be registered on by mistake.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
@@ -1027,9 +1028,9 @@ Move the definition up to the parent group or the root, or export it from there.
 AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "admin-api". Features on "shop" run in that group's own environment and do not find it.
 ```
 
-**Triggered by.** A file under `src/groups/shop/` that imports `Given` from the `admin-api` group's `autometa.steps.ts`.
+**Triggered by.** A file under `src/groups/shop/` whose steps an rc builder project registered on the `admin-api` group's environment. A suite tree cannot trigger it.
 
-**Fix.** Import the steps environment of the group the file's folder belongs to, or move the file under the folder of the group it registers on.
+**Fix.** Move the project to the suite tree, and register the step on the node the file's folder belongs to: import `Given` from that node (`import { Given } from "#groups/shop"`, where `#groups/*` is an import alias for the node files; [Write a project as a suite tree](../getting-started/suite-tree.md) sets it up). In an rc builder project, import the steps environment of the group the file's folder belongs to.
 
 ### `AM2106` {#am2106}
 
@@ -1184,9 +1185,9 @@ Feature: Broken
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` under `autometa run --standalone` (the feature fails and the run goes on); a native runner reports its own failure for the feature's file.
 
-**Meaning.** A feature's node has no steps environment. Under `stepScoping: "scoped"` the node decides which environment a feature runs in, so a group's feature needs an environment registered for that group; it does not borrow the root's. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run.
+**Meaning.** The files imported for a feature registered no steps environment at all: no node of a suite tree was made, and no rc builder environment was exported. The usual cause in a tree project is that no file under `roots.steps` calls `defineSuite()`, or that the file which does is not listed there or imported by one that is. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run. The standalone runtime gives such a project an empty environment instead, so there each step is reported as undefined ([AM2101](#am2101)).
 
-**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every runner. Vitest's earlier transform throws the same message. Under `autometa run --standalone --format messages` the feature is also written to `run.ndjson`, as a failed `BEFORE_TEST_RUN` hook with an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, the feature's `uri` and its `node`), so a Cucumber Messages reader sees it ([where it appears](./messages.md#a-feature-that-fails-before-its-scenarios-run)). It has no test case.
+**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every native runner. Vitest's earlier transform throws the same message. Under `autometa run --standalone --format messages` a feature that fails this way is also written to `run.ndjson`, as a failed `BEFORE_TEST_RUN` hook with an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, the feature's `uri` and its `node`), so a Cucumber Messages reader sees it ([where it appears](./messages.md#a-feature-that-fails-before-its-scenarios-run)). It has no test case.
 
 **Message.**
 
@@ -1194,10 +1195,12 @@ Feature: Broken
 AM2112: Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: none. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.
 ```
 
-**Triggered by.** A scoped project with a group, a root environment and no environment for the group:
+The wording of the second sentence is from the rc builder; for a suite tree it means the files made no node.
+
+**Triggered by.** A scoped project with a group, whose only step file never makes a node:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
@@ -1212,12 +1215,8 @@ export default defineConfig({
 ```
 
 ```ts title="steps/root.steps.ts"
-import { CucumberRunner } from "@autometa/runner";
-
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
-
-Given("the service is up", () => {});
+// Listed under roots.steps, but it declares no node: nothing registers a step.
+export const note = "no suite";
 ```
 
 ```gherkin title="groups/api/login.feature"
@@ -1227,13 +1226,17 @@ Feature: Api login
     Given the service is up
 ```
 
-**Fix.** Register the group's steps on its own environment, `baseRunner.group("<name>").steps()`, in a step file under the group (and make `baseRunner` derivable with `.derivable()` so the group inherits the root's steps and hooks):
+Under Vitest the feature's file fails with the message above. `autometa run --standalone` reports `Given the service is up` as an undefined step (AM2101).
 
-```ts title="groups/api/autometa.steps.ts"
-import { baseRunner } from "../../steps/base-runner";
+**Fix.** Make the tree in a file under `roots.steps`, and register the steps on its nodes:
 
-export const stepsEnvironment = baseRunner.group("api").steps();
-export const { Given } = stepsEnvironment;
+```ts title="steps/root.steps.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite();
+export const { Given } = root;
+
+Given("the service is up", () => {});
 ```
 
 ### `AM2201` {#am2201}
@@ -1252,7 +1255,7 @@ export const { Given } = stepsEnvironment;
 
 ## AM23xx: step data (tables and doc strings)
 
-Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. A suite-tree step cannot declare a table or doc string yet (its options are `timeout` and `tags`), so only a step of the rc builder, which is being removed, can raise the `AM23xx` codes below; the examples show the declaration the rc builder takes. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
 
 ### `AM2301` {#am2301}
 
@@ -1567,7 +1570,7 @@ export const cafe = root.group("cafe", { parameterTypes: [again] });   // AM2502
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the project cannot be loaded).
 
-**Meaning.** The project's files register steps in two ways at once: through the builder (`CucumberRunner.steps()` or `runner.group(...).steps()`) and through a suite tree (`defineSuite`, `group`, `module`). A project is written one way or the other. Each way decides for itself which node a step belongs to and which world it runs in, so a project that mixes them has two answers. A load tells a tree project from a builder project by what its files leave behind: if importing them created a tree node, it is a tree project, and a builder environment or a step registered on one is the mix.
+**Meaning.** The project's files register steps in two ways at once: through the rc builder (`CucumberRunner.steps()` or `runner.group(...).steps()`, which is being removed, and this code goes with it) and through a suite tree (`defineSuite`, `group`, `module`). A project is written one way or the other. Each way decides for itself which node a step belongs to and which world it runs in, so a project that mixes them has two answers. A load tells a tree project from a builder project by what its files leave behind: if importing them created a tree node, it is a tree project, and a builder environment or a step registered on one is the mix.
 
 **Emitted by.** `@autometa/project` (`loadProject`, `packages/project/src/load.ts`), as a `ProjectError`.
 
@@ -3086,20 +3089,22 @@ Scenario: Checkout
 **Message.**
 
 ```text
-Timeout "30sec" of "Given the nightly report is generated" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
+Timeout "30sec" of "When the nightly report is generated" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
 ```
 
 **Triggered by.**
 
 ```ts title="src/steps/reports.steps.ts"
-import { Given } from "../step-definitions";
+import { When } from "../suite";
 
-Given("the nightly report is generated", async (world) => {
-  await world.app.reports.waitForNightly();
-}, { timeout: "30sec" }); // the step fails when it runs: "30sec" is not a duration
+// A suite tree types a step's timeout as a number of milliseconds, so a string reaches the executor only through
+// a cast or untyped code.
+When("the nightly report is generated", { timeout: "30sec" as never }, async ({ app }) => {
+  await app.reports.waitForNightly();
+}); // the step fails when it runs: "30sec" is not a duration
 ```
 
-Use `"30s"` (or `30_000`, or `{ duration: 30, unit: "s" }`) instead. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, with `code === "AUTOMETA_INVALID_DURATION"`.
+Use `30_000` instead. A scenario's or the config's `test.timeout` also accepts `"30s"` or `{ duration: 30, unit: "s" }`. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, with `code === "AUTOMETA_INVALID_DURATION"`.
 
 The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
 

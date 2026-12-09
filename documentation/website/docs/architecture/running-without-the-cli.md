@@ -183,7 +183,7 @@ A static manifest (config and file lists only) lists no steps. Workers then comp
 
 ## Definition and hook ids are the same everywhere
 
-The builder numbers each step and hook as its file runs (`step-12`, `hook-3`), so two processes that registered different files first disagree about which number a definition has. A worker therefore never hands those numbers on. The plan a feature runs against carries the id the project model gives each definition: a short hash of its node, keyword and expression (a hook's: node, kind, description and tags), with `-2`, `-3` on a repeat in the same node. It is the id in the manifest's `steps` and `hooks`, in `planProject`'s output, in `definitionId` and `hookId` on the executor's events, and in the `stepDefinition` and `hook` messages of `--format messages`.
+The runner numbers each step and hook as its file registers it (`step-12`, `hook-3`), so two processes that registered different files first disagree about which number a definition has. A worker therefore never hands those numbers on. The plan a feature runs against carries the id the project model gives each definition: a short hash of its node, keyword and expression (a hook's: node, kind, description and tags), with `-2`, `-3` on a repeat in the same node. It is the id in the manifest's `steps` and `hooks`, in `planProject`'s output, in `definitionId` and `hookId` on the executor's events, and in the `stepDefinition` and `hook` messages of `--format messages`.
 
 ```ts title="the same id in two processes"
 import { featureEntry } from "@autometa/project/runtime";
@@ -191,7 +191,7 @@ import { featureEntry } from "@autometa/project/runtime";
 const entry = await featureEntry("src/features/orders/refund.feature", (file) => import(file));
 console.log(entry.visibleSteps.map((step) => step.id));      // ["3f9a1c0b7d21", ...]: the model's ids
 console.log([...entry.plan.hooksById.keys()]);               // ["a41c88e02f6d", ...]
-console.log([...entry.environment.getPlan().stepsById.keys()]);   // ["step-1", ...]: the builder's own, per process
+console.log([...entry.environment.getPlan().stepsById.keys()]);   // ["step-1", ...]: the runner's own, per process
 ```
 
 Run that in two workers that loaded different files first, or in the CLI and in a worker, and the first two lines print the same ids.
@@ -449,24 +449,9 @@ The one exception is a `builder.sourcemap` other than `inline`: every step would
 ### What differs from the earlier runtime
 
 - **A step file that no feature can see is not imported.** The earlier runtime bundled and ran every file up front, so a group's step file that throws at import stopped a run in which no feature of that group was selected (`AM1109`). Now it runs only when a feature needs it. A file that fails to compile still stops the run, as before, and the message names the file that threw instead of every file in the bundle.
-- **The node decides, even with one environment.** Under `stepScoping: "scoped"` a group's feature runs in that group's steps environment, and a project that exports a single environment is judged the same way as one that exports many. The environment is the group's when it was made with `baseRunner.group("backoffice")` or when its step files sit in the group's folder; an environment made with `CucumberRunner.builder()...steps()` and registered from a group folder is the root's, and the group's features do not find one. The run stops with this message, and `autometa steps` warns about the cause first ([AM2105](../reference/error-codes.md#am2105)):
-
-  ```text
-  Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: shop. If you are using per-group environments, ...
-  ```
-
-  Fix it by creating the environment with `.group("<name>")`:
-
-  ```ts title="src/groups/backoffice/autometa.steps.ts"
-  const runner = CucumberRunner.builder<BackofficeWorld>().withWorld({ state: {} }).derivable();
-
-  export const stepsEnvironment = runner.group("backoffice").steps();
-  ```
-
-  This is why `examples/modules-optional-roots` registers on its group. Without scoping the single environment still serves every node.
+- **The node decides.** Under `stepScoping: "scoped"` a feature runs with the steps and hooks of its own node and the nodes above it, and the tree builds that environment for each feature from what its nodes registered. A step belongs to the node it was **registered on**, so a group's step file that imports `Given` from the root puts the step on the root, and the group's features see it as any root step. The "no steps environment" error ([AM2112](../reference/error-codes.md#am2112)) and the warning about a step file registered on another node's environment ([AM2105](../reference/error-codes.md#am2105)) belong to the rc builder, which is being removed; a tree cannot raise either.
 - **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
 - **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
-- **A group's feature with no steps environment ([AM2112](../reference/error-codes.md#am2112)) fails that feature and the run goes on**, as under Vitest, Jest and Playwright. The earlier runtime stopped the whole run; the console report names the feature as a failed entry titled by its uri, the exit code is 1, and `--format messages` writes it as a [failed test-run hook](../reference/messages.md#a-feature-that-fails-before-its-scenarios-run).
 - **A feature that cannot be placed ([AM2108](../reference/error-codes.md#am2108)) fails that feature and the run goes on**, as under the adapters. The earlier runtime stopped the whole run with exit code 2; that is still what `AUTOMETA_STANDALONE_LEGACY=1` does. The console report names it as a failed entry titled by its uri, the exit code is 1, and `--format messages` writes it as a [failed test-run hook](../reference/messages.md#a-feature-that-fails-before-its-scenarios-run). The conformance kit's `scope/hoisted-directory` passes on this host.
 - **A project with features and no step files** still runs and reports each step as undefined.
 

@@ -8,9 +8,11 @@
  */
 import { HTTPPollTimeoutError } from "@autometa/http";
 import type { Order, OrderStatus } from "../../../.api/src/types/domain.js";
-import { Then, When, ensure } from "../step-definitions";
+import { Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import { performRequest } from "../utils/http";
-import type { BrewBuddyWorld, OrderWaitState } from "../world";
+import type { World } from "../suite";
+import { recall, type OrderWaitState } from "../world";
 
 /** Statuses a brewing order can end in. */
 const FINAL_BREW_STATUSES: ReadonlySet<OrderStatus> = new Set(["ready", "cancelled"]);
@@ -44,7 +46,7 @@ interface WaitBudget {
  *   client used by other steps is not changed.
  */
 async function waitForOrderStatus(
-  world: BrewBuddyWorld,
+  world: World,
   expected: OrderStatus,
   budget: WaitBudget = { timeout: 10_000 }
 ): Promise<Order> {
@@ -53,7 +55,7 @@ async function waitForOrderStatus(
   let requests = 0;
 
   try {
-    const response = await world.app.http
+    const response = await world.app.client.http
       .route("orders", ticket)
       .onSend("count order status requests", () => {
         requests += 1;
@@ -76,41 +78,41 @@ async function waitForOrderStatus(
         ...budget,
       });
 
-    world.scenario.orderWait = { attempts, requests };
+    world.state.orderWait = { attempts, requests };
     world.app.memory.rememberOrder(response.data);
     return response.data;
   } catch (error) {
-    world.scenario.orderWait = { attempts, requests, error };
+    world.state.orderWait = { attempts, requests, error };
     throw error;
   }
 }
 
 When(
   "the barista starts brewing the order, ready after {int} status checks",
-  async (checks: number, world: BrewBuddyWorld) => {
+  async (checks: number, world: World) => {
     await startBrewing(world, { checksUntilDone: checks, outcome: "ready" });
   }
 );
 
 When(
   "the barista starts brewing the order but cancels it after {int} status checks",
-  async (checks: number, world: BrewBuddyWorld) => {
+  async (checks: number, world: World) => {
     await startBrewing(world, { checksUntilDone: checks, outcome: "cancelled" });
   }
 );
 
 When(
   "the order status is unavailable for the next {int} checks",
-  async (checks: number, world: BrewBuddyWorld) => {
+  async (checks: number, world: World) => {
     const ticket = requireTicket(world);
     await performRequest(world, "post", `/admin/orders/${encodeURIComponent(ticket)}/status-outage`, {
       body: { checks },
     });
-    ensure.response.hasStatus(204);
+    world.ensure.response.hasStatus(204);
   }
 );
 
-Then("the order should eventually be {string}", async (status: string, world: BrewBuddyWorld) => {
+Then("the order should eventually be {string}", async (status: string, world: World) => {
   const order = await waitForOrderStatus(world, status as OrderStatus);
   ensure(order.status, {
     label: `Expected the order to be "${status}" but it was "${order.status}".`,
@@ -119,7 +121,7 @@ Then("the order should eventually be {string}", async (status: string, world: Br
 
 Then(
   "waiting for the order to be {string} should fail because it was {string}",
-  async (expected: string, actual: string, world: BrewBuddyWorld) => {
+  async (expected: string, actual: string, world: World) => {
     const error = await waitForOrderStatus(world, expected as OrderStatus).then(
       () => undefined,
       (thrown: unknown) => thrown
@@ -138,7 +140,7 @@ Then(
 
 Then(
   "waiting at most {int} status checks for the order to be {string} should time out",
-  async (attempts: number, expected: string, world: BrewBuddyWorld) => {
+  async (attempts: number, expected: string, world: World) => {
     const error = await waitForOrderStatus(world, expected as OrderStatus, { attempts }).then(
       () => undefined,
       (thrown: unknown) => thrown
@@ -155,7 +157,7 @@ Then(
 
 Then(
   "the timeout error should report {int} attempts and the last status {string}",
-  (attempts: number, status: string, world: BrewBuddyWorld) => {
+  (attempts: number, status: string, world: World) => {
     const error = requireWait(world).error;
     if (!(error instanceof HTTPPollTimeoutError)) {
       throw new Error("No poll timeout was recorded for the current scenario.");
@@ -176,7 +178,7 @@ Then(
 
 Then(
   "waiting should have taken {int} status checks and {int} requests",
-  (checks: number, requests: number, world: BrewBuddyWorld) => {
+  (checks: number, requests: number, world: World) => {
     const wait = requireWait(world);
     ensure(wait.attempts, {
       label: `Expected ${checks} status checks (poll attempts) but there were ${wait.attempts}.`,
@@ -188,30 +190,30 @@ Then(
 );
 
 async function startBrewing(
-  world: BrewBuddyWorld,
+  world: World,
   body: { checksUntilDone: number; outcome: "ready" | "cancelled" }
 ): Promise<void> {
   const ticket = requireTicket(world);
   await performRequest(world, "post", `/orders/${encodeURIComponent(ticket)}/brew`, { body });
   // Accepted, not finished: the final status is only visible by polling.
-  ensure.response.hasStatus(202);
-  const order = world.app.lastResponseBody as Order;
+  world.ensure.response.hasStatus(202);
+  const order = world.app.client.lastResponseBody as Order;
   ensure(order.status, {
     label: `Expected the accepted order to be "brewing" but it was "${order.status}".`,
   }).toStrictEqual("brewing");
   world.app.memory.rememberOrder(order);
 }
 
-function requireTicket(world: BrewBuddyWorld): string {
-  const ticket = world.scenario.order?.ticket;
+function requireTicket(world: World): string {
+  const ticket = recall(world.state, "order")?.ticket;
   if (!ticket) {
     throw new Error("No order has been placed in the current scenario.");
   }
   return ticket;
 }
 
-function requireWait(world: BrewBuddyWorld): OrderWaitState {
-  const wait = world.scenario.orderWait;
+function requireWait(world: World): OrderWaitState {
+  const wait = recall(world.state, "orderWait");
   if (!wait) {
     throw new Error("No order wait has been recorded for the current scenario.");
   }

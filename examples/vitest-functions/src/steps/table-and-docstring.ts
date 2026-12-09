@@ -4,53 +4,50 @@
  * Scenarios: features/tables/table-and-docstring.feature
  *
  * Gherkin 42 accepts the table and the doc string on one step, in either order.
- * Both are read from the runtime: `world.runtime.requireDataTable()` for the
- * table, `world.runtime.getDocstring()` (or `consumeDocstring()`) for the text
+ * Both are read from the runtime: `requireDataTable(world)` for the
+ * table, `world.docString` (or `consumeDocstring()`) for the text
  * and `getDocstringMediaType()` for the tag after the opening `"""`.
  */
-import { Then, When, ensure } from "../step-definitions";
-import type { BrewBuddyWorld } from "../world";
+import { Then, When } from "../suite";
+import { ensure } from "@autometa/core";
+import type { World } from "../suite";
+import { recall, type ScenarioState } from "../world";
+import { docStringMediaType, requireDataTable } from "../support/tables";
 
-interface NotedOrders {
-  note: string;
-  mediaType: string | undefined;
-  orders: Record<string, string>[];
+type NotedOrders = ScenarioState["notedOrders"];
+
+function stash(world: World, value: NotedOrders): void {
+  world.state.notedOrders = value;
 }
 
-const notedOrders = new WeakMap<object, NotedOrders>();
-
-function stash(world: BrewBuddyWorld, value: NotedOrders): void {
-  notedOrders.set(world.scenario, value);
-}
-
-function stashed(world: BrewBuddyWorld): NotedOrders {
-  const value = notedOrders.get(world.scenario);
+function stashed(world: World): NotedOrders {
+  const value = recall(world.state, "notedOrders");
   if (!value) {
     throw new Error("No orders were placed with a note in this scenario");
   }
   return value;
 }
 
-When("I place these orders with a note", (world: BrewBuddyWorld) => {
+When("I place these orders with a note", (world: World) => {
   stash(world, {
-    orders: world.runtime.requireDataTable().hashes(),
-    note: world.runtime.getDocstring() ?? "",
-    mediaType: world.runtime.getDocstringMediaType(),
+    orders: requireDataTable(world).hashes(),
+    note: world.docString ?? "",
+    mediaType: docStringMediaType(),
   });
 });
 
-When("I place these orders with a JSON note", (world: BrewBuddyWorld) => {
+When("I place these orders with a JSON note", (world: World) => {
   stash(world, {
-    orders: world.runtime.requireDataTable().hashes(),
-    note: world.runtime.getDocstring() ?? "",
-    mediaType: world.runtime.getDocstringMediaType(),
+    orders: requireDataTable(world).hashes(),
+    note: world.docString ?? "",
+    mediaType: docStringMediaType(),
   });
   ensure(stashed(world).mediaType).toBe("json");
 });
 
 Then(
   "the note is {string} for {int} orders",
-  (note: string, count: number, world: BrewBuddyWorld) => {
+  (note: string, count: number, world: World) => {
     const placed = stashed(world);
     ensure(placed.note).toBe(note);
     ensure(placed.orders).toHaveLength(count);
@@ -59,7 +56,7 @@ Then(
 
 Then(
   "the note has pickup {string} and applies to {int} order",
-  (pickup: string, count: number, world: BrewBuddyWorld) => {
+  (pickup: string, count: number, world: World) => {
     const placed = stashed(world);
     const note = JSON.parse(placed.note) as { note: string; pickup: string };
     ensure(note.pickup).toBe(pickup);
@@ -67,7 +64,7 @@ Then(
   }
 );
 
-Then("this step has no table and no doc string", (world: BrewBuddyWorld) => {
-  ensure(world.runtime.getDataTable()).toBeUndefined();
-  ensure(world.runtime.getDocstring()).toBeUndefined();
+Then("this step has no table and no doc string", (world: World) => {
+  ensure(world.table).toBeUndefined();
+  ensure(world.docString).toBeUndefined();
 });

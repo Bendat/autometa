@@ -611,12 +611,12 @@ export function oatFlatWhiteFor(email: string): OrderInput {
   return orderRequest.create().drink("Flat White").withMilk("oat").loyaltyEmail(email).buildSync();
 }
 
-When("I place an oat flat white for {string}", async (email: string, world) => {
-  await world.api.route("orders").data(oatFlatWhiteFor(email)).post();
+When("I place an oat flat white for {string}", async (email: string, { http }) => {
+  await http.route("orders").data(oatFlatWhiteFor(email)).post();
 });
 
-When("I place the default order", async (world) => {
-  await world.api.route("orders").data(orderRequest.defaultSync()).post();
+When("I place the default order", async ({ http }) => {
+  await http.route("orders").data(orderRequest.defaultSync()).post();
   // body: { items: [{ name: "Espresso", size: "single" }] }
 });
 ```

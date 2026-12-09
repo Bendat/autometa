@@ -1,6 +1,6 @@
-import { Given, Then, ensure } from "../step-definitions";
+import { Given, Then } from "../suite";
 import { extractErrorStatus, performRequest } from "../utils/http";
-import type { BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
 
 interface RecipeDefinition {
   readonly base: string;
@@ -29,7 +29,7 @@ function toRecipeSlug(name: string): string {
     .replace(/(^-|-$)/g, "");
 }
 
-Given("a recipe exists named {string}", async (name: string, world: BrewBuddyWorld) => {
+Given("a recipe exists named {string}", async (name: string, world: World) => {
   const definition = DEFAULT_RECIPES[name];
   if (!definition) {
     throw new Error(`No recipe definition registered for ${name}`);
@@ -39,7 +39,7 @@ Given("a recipe exists named {string}", async (name: string, world: BrewBuddyWor
 
   try {
     await performRequest(world, "get", `/recipes/${slug}`);
-    ensure.response.hasStatus(200);
+    world.ensure.response.hasStatus(200);
     world.app.memory.rememberRecipeSlug(name, slug);
     return;
   } catch (error) {
@@ -57,17 +57,17 @@ Given("a recipe exists named {string}", async (name: string, world: BrewBuddyWor
       season: definition.season,
     },
   });
-  ensure.response.hasStatus(201);
+  world.ensure.response.hasStatus(201);
   world.app.memory.rememberRecipeSlug(name, slug);
 });
 
 Then(
   "the recipe {string} should not be present when I list recipes",
-  async (name: string, world: BrewBuddyWorld) => {
+  async (name: string, world: World) => {
     await performRequest(world, "get", "/recipes");
-    ensure.response.hasStatus(200);
+    world.ensure.response.hasStatus(200);
 
-    const body = world.app.lastResponseBody as { recipes?: Array<Record<string, unknown>> } | undefined;
+    const body = world.app.client.lastResponseBody as { recipes?: Array<Record<string, unknown>> } | undefined;
     const recipes = body && Array.isArray(body.recipes) ? body.recipes : [];
     const expectedSlug = world.app.memory.resolveRecipeSlug(name);
 
