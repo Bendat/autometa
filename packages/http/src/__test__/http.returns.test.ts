@@ -92,6 +92,14 @@ describe("HTTP.returns({ ... })", () => {
     }
   });
 
+  it("gives an empty 401 under a '4xx' schema data === undefined, whatever the transport sent", async () => {
+    for (const data of [undefined, null, ""]) {
+      const http = scripted({ status: 401, data });
+      const res = await http.returns({ "4xx": problem }).get();
+      expect(res.data).toBeUndefined();
+    }
+  });
+
   it("still validates an empty body under a status-specific schema", async () => {
     const http = scripted({ status: 404, data: undefined });
     await expect(http.returns({ 404: problem }).get()).rejects.toBeInstanceOf(HTTPSchemaValidationError);

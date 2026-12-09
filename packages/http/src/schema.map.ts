@@ -45,9 +45,10 @@ export class SchemaMap {
       return data;
     }
     // A status-class schema accepts an empty body without validating it: gateways send empty 401 and 403 responses (D-29).
+    // The body is `undefined` then, whether the transport sent `null` or nothing, which is what `.returns` types it as.
     // A schema written for this status exactly still validates, whatever the body is.
     if (!this.map.has(status) && isEmptyBody(data)) {
-      return data;
+      return undefined;
     }
     return runSchemaParser(parser, data, `status ${status}`);
   }

@@ -148,7 +148,8 @@ describe("SchemaMap", () => {
       map.registerClass(strict, 4);
       map.registerStatus(strict, 404 as StatusCode);
       expect(map.validate(401 as StatusCode, undefined, false)).toBeUndefined();
-      expect(map.validate(401 as StatusCode, null, false)).toBeNull();
+      expect(map.validate(401 as StatusCode, null, false)).toBeUndefined();
+      expect(map.validate(401 as StatusCode, "", false)).toBeUndefined();
       expect(() => map.validate(404 as StatusCode, undefined, false)).toThrow("no title");
     });
 

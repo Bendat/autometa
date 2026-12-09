@@ -103,6 +103,20 @@ void helper(http.returns<{ ok: true }>());
 declare const annotated: HTTPResponse<{ jobId: string }>;
 const _plain: HTTPResponse<{ jobId: string }, number> = annotated;
 
+// 9b. A status-class schema types its status as the schema output or undefined, and nothing else: an empty body is
+// undefined at run time too (schema.map.ts), so `res.data.title` must not type-check after a `!== undefined` check.
+export async function classBodyIsOptional() {
+  const res = await http.returns({ "4xx": ErrorBody }).get();
+  if (res.status === 401) {
+    type _body = Assert<Equal<typeof res.data, { title: string } | undefined>>;
+    if (res.data !== undefined) {
+      const _title: string = res.data.title;
+    }
+    // @ts-expect-error the body may be undefined, so it is not safe to read without a check
+    res.data.title;
+  }
+}
+
 // 10. A status that is not a status is a compile error.
 // @ts-expect-error 99 is not an HTTP status
 http.returns({ 99: CreateJob });
