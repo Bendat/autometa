@@ -34,7 +34,7 @@ When("a customer orders {int} {drink}", async (quantity: number, name: string, {
 ```
 
 - The handler gets **the expression's parameters in order, then the world**. `{int}` becomes `quantity`, `{drink}` becomes `name`, and the world is last.
-- The world holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString` and, on a node that declares them, `state`, `env`, `app` and the package fixtures. The full table is [What a step's world holds](suite-tree#what-a-steps-world-holds).
+- The world holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table` and `docString` (typed by what the step declares) and, on a node that declares them, `state`, `env`, `app` and the package fixtures. The full table is [What a step's world holds](suite-tree#what-a-steps-world-holds).
 - A step registers when its file is imported, which is why the file has to be listed under `roots.steps`.
 - A step on a node is visible to the features of that node and the nodes below it. The nearest node wins when two have the same text.
 - A step is `Given`, `When` or `Then`. Gherkin's `And` and `But` take the keyword of the step before them.
@@ -237,14 +237,16 @@ When the rota is posted
   | Quinn | closing |
 ```
 
-The step reads it from `table` on the world. It is a `DataTable`: a grid of strings with cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()`, and Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width`, `isEmpty` and `hashesBy`. `table` is `undefined` for a step that has none, and the world types it that way (`DataTable | undefined`), so read it with `?.` and a fallback:
+The step declares the table it reads in its options, `{ table: tableOf() }`, and reads it from `table` on the world. It is a table of strings with cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()`, and Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width`, `isEmpty` and `hashesBy`. `tableOf` is a member of the node (`export const { When, tableOf } = root`). A step that declares no table has none: reading its `table` is a compile error, and a feature that gives it a table fails it when it starts ([AM2302](../reference/error-codes.md#am2302)):
 
 ```ts title="src/suite.ts"
-When("the rota is posted", ({ table, state }) => {
-  const rows = table?.hashes() ?? [];               // [{ name: "Ada", shift: "opening" }, ...]
+When("the rota is posted", { table: tableOf() }, ({ table, state }) => {
+  const rows = table.hashes();                      // [{ name: "Ada", shift: "opening" }, ...]
   state.total = rows.length;
 });
 ```
+
+Name the columns, `tableOf({ name: "string", shift: "string" })`, to convert each cell to its type before the step runs; add `.optional()` for a step that runs with or without a table (`table` is then `undefined` without one).
 
 A table of keys and values reads as an object with `rowsHash()`:
 
@@ -255,8 +257,8 @@ When the cafe is configured
 ```
 
 ```ts
-When("the cafe is configured", ({ table }) => {
-  const hours = table?.rowsHash() ?? {};            // { opens: "07:00", closes: "17:00" }
+When("the cafe is configured", { table: tableOf() }, ({ table }) => {
+  const hours = table.rowsHash();                   // { opens: "07:00", closes: "17:00" }
 });
 ```
 
@@ -264,7 +266,7 @@ When("the cafe is configured", ({ table }) => {
 
 ### Doc strings
 
-A doc string is attached to a step with triple quotes, and the step reads it as text from `docString` on the world (`undefined` when the step has none):
+A doc string is attached to a step with triple quotes. The step declares it, `{ docString: docStringOf() }`, and reads it from `docString` on the world: `content` is the text, and `contentType` is the media type written after the opening delimiter. A step that declares no doc string has none, and a feature that gives it one fails it ([AM2309](../reference/error-codes.md#am2309)):
 
 ```gherkin
 Given the shop notice is posted
@@ -274,12 +276,12 @@ Given the shop notice is posted
 ```
 
 ```ts
-Given("the shop notice is posted", ({ docString, ensure }) => {
-  ensure(docString as string).toBe("Closed on Monday");
+Given("the shop notice is posted", { docString: docStringOf() }, ({ docString, ensure }) => {
+  ensure(docString.content).toBe("Closed on Monday");
 });
 ```
 
-A media type after the opening delimiter (`"""json`) is kept with the doc string. To use the contents as data, parse them in the step:
+A media type after the opening delimiter (`"""json`) is `docString.contentType`. To use the contents as data, have the declaration parse them and check them against a schema (any Standard Schema), `docStringOf.json(NoteSchema)`, and read `value`:
 
 ```gherkin
 Given the order note is recorded
@@ -289,14 +291,14 @@ Given the order note is recorded
 ```
 
 ```ts
-Given("the order note is recorded", ({ docString, state }) => {
-  state.note = JSON.parse(docString as string) as { note: string; pickup: string };
+Given("the order note is recorded", { docString: docStringOf.json(NoteSchema) }, ({ docString, state }) => {
+  state.note = docString.value;                     // { note: string; pickup: string }, checked before the step ran
 });
 ```
 
 ### A table and a doc string on one step
 
-A step can carry both a data table and a doc string. Gherkin 42 accepts them in either order, and Autometa exposes both on the same step. Neither one reaches the next step.
+A step can carry both a data table and a doc string. Gherkin 42 accepts them in either order, and a step that declares both reads both. Neither one reaches the next step.
 
 ```gherkin
 When the baristas place these orders with a note
@@ -310,12 +312,14 @@ Then the bill is 11
 ```
 
 ```ts
-When("the baristas place these orders with a note", ({ table, docString, state, log }) => {
-  const orders = table?.hashes() ?? [];
-  const { note } = JSON.parse(docString ?? "{}") as { note: string };
-  log(`note: ${note}`);
-  state.total = orders.reduce((sum, order) => sum + Number(order.quantity) * priceOf(order.drink), 0);
-});
+When(
+  "the baristas place these orders with a note",
+  { table: tableOf({ drink: "string", quantity: "int" }), docString: docStringOf.json(NoteSchema) },
+  ({ table, docString, state, log }) => {
+    log(`note: ${docString.value.note}`);
+    state.total = table.hashes().reduce((sum, order) => sum + order.quantity * priceOf(order.drink), 0);
+  }
+);
 ```
 
 Scenario outlines replace `<placeholders>` in the table cells and in the doc string. Autometa's own writer (`simpleToGherkin`) always puts the doc string before the table.

@@ -119,6 +119,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2112`](#am2112) | error | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
+| [`AM2302`](#am2302) | error | `@autometa/suite-tree` | emitted |
 | [`AM2303`](#am2303) | error | `@autometa/gherkin` | emitted |
 | [`AM2304`](#am2304) | error | `@autometa/gherkin` | emitted |
 | [`AM2305`](#am2305) | error | `@autometa/gherkin` | emitted |
@@ -1302,7 +1303,7 @@ Given("the service is up", () => {});
 
 ## AM23xx: step data (tables and doc strings)
 
-Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. A suite-tree step cannot declare a table or doc string yet (its only option is `timeout`), so only a step of the rc builder, which is being removed, can raise the `AM23xx` codes below; the examples show the declaration the rc builder takes. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. The same codes are reserved for the plan-time version of each check, which looks at the step and the feature before the run. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
 
 ### `AM2301` {#am2301}
 
@@ -1321,7 +1322,7 @@ AM2301: The step declares a table, but this step has none. Put the table under t
 **Triggered by.**
 
 ```ts
-When("I place these orders", handler, { table: tableOf({ drink: "string" }) });
+When("I place these orders", { table: tableOf({ drink: "string" }) }, handler);
 ```
 
 ```gherkin
@@ -1329,6 +1330,34 @@ When I place these orders   # no table under the step
 ```
 
 **Fix.** Put the table under the step, or declare it optional with `.optional()`.
+
+### `AM2302` {#am2302}
+
+**Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2302`). **Exit code:** 1 (the step fails).
+
+**Meaning.** The feature step has a table, and the step definition declares none. A step that declares no table has none: `table` on its world is not a table (its type is a message that says what to add), so the step would be reading a table it never asked for.
+
+**Emitted by.** `@autometa/suite-tree` (`undeclaredStepData` in `packages/suite-tree/src/step-data.ts`; the code is `STEP_DATA_ERROR_CODES.tableNotDeclared` in `@autometa/gherkin`), when the step starts: after its hooks, before its handler and before any table is read. A step that gets both a table and a doc string it does not declare fails with one error that names both.
+
+**Message.**
+
+```text
+AM2302: Given("I place these orders") has a table in the feature, but its definition declares none. Declare it in the step's options, { table: tableOf() }, or remove the table from the feature.
+```
+
+**Triggered by.**
+
+```ts
+Given("I place these orders", ({ app }) => { /* ... */ });   // declares no table
+```
+
+```gherkin
+Given I place these orders
+  | drink      | shots |
+  | Flat White | 2     |
+```
+
+**Fix.** Declare the table in the step's options, `{ table: tableOf() }` (or `tableOf({ drink: "string", shots: "int" })` to type its columns), or remove the table from the feature.
 
 ### `AM2303` {#am2303}
 
@@ -1484,27 +1513,46 @@ AM2308: The row schema is asynchronous; table schemas must validate synchronousl
 
 **Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2309`). **Exit code:** 1 (the step fails).
 
-**Meaning.** The step declares a doc string (not optional), and the feature step has none.
+**Meaning.** The doc string and the step definition disagree, in either direction. The step declares a doc string (not optional), and the feature step has none; or the feature step has a doc string, and the step declares none.
 
-**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:22`; raised at `packages/gherkin/src/step-data/doc-string.ts:272`), when the step runs, before its handler.
+**Emitted by.** `@autometa/gherkin` for the missing doc string (code in `packages/gherkin/src/step-data/errors.ts`; raised in `packages/gherkin/src/step-data/doc-string.ts`), and `@autometa/suite-tree` for the undeclared one (`undeclaredStepData` in `packages/suite-tree/src/step-data.ts`), when the step runs, before its handler. The undeclared case is checked when the step starts, so it comes before anything is converted.
 
-**Message.**
+**Message.** The declared doc string is missing:
 
 ```text
 AM2309: The step declares a doc string, but this step has none. Put the doc string under the step in the feature file, or make it optional: docStringOf(...).optional()
 ```
 
+The step declares none:
+
+```text
+AM2309: When("I post this note") has a doc string in the feature, but its definition declares none. Declare it in the step's options, { docString: docStringOf() }, or remove the doc string from the feature.
+```
+
 **Triggered by.**
 
 ```ts
-When("I post this note", handler, { docString: docStringOf() });
+When("I post this note", { docString: docStringOf() }, handler);
 ```
 
 ```gherkin
 When I post this note   # no """ block
 ```
 
-**Fix.** Add the doc string under the step, or declare it `.optional()`.
+and, the other way,
+
+```ts
+When("I post this note", handler);   // declares no doc string
+```
+
+```gherkin
+When I post this note
+  """
+  Two oat milk, one decaf.
+  """
+```
+
+**Fix.** Add the doc string under the step, declare it `.optional()`, or, for the second case, declare it in the step's options with `{ docString: docStringOf() }` or remove it from the feature.
 
 ### `AM2310` {#am2310}
 
@@ -1591,7 +1639,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`), a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, a step registered with `tags` (steps take no tags, D-98), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`), a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, a step registered with `tags` (steps take no tags, D-98), a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 

@@ -44,10 +44,27 @@ facets, **state** (`slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has
 as `app.name`, with the scopes `run`, `worker`, `feature` and `scenario`, created on first read and torn down with
 their scope), and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
 Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
-`log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); the hooks are `Before`,
+`log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, and `table` and `docString` when the step declares them); the hooks are `Before`,
 `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule`, and, per process, `BeforeRun`, `BeforeAll`,
 `AfterAll` and `AfterRun`. The worker and run scopes end through `onHostEnd` of `@autometa/executor`, which a feature
 registers when it can use them.
+
+**Tables and doc strings** (`{ table: tableOf(...), transpose, docString: docStringOf(...) }` in a step's options, and
+`tableTypes` and `docStringTypes` on a node): a step declares the table and the doc string it reads, and `table` and
+`docString` on its world are typed by the declaration and converted before the handler runs. A step that declares none
+has none: a feature that gives it a table fails it with `AM2302`, a doc string with `AM2309`, and reading the member is a
+compile error. `node.tableOf` and `node.docStringOf` take the node's parameter types as column types.
+
+```ts
+export const { When, tableOf, docStringOf } = root;
+
+When("I place these orders", { table: tableOf({ drink: "string", shots: "int" }) }, ({ table }) => {
+  table.hashes(); // { drink: string; shots: number }[]
+});
+When("I leave a note", { docString: docStringOf.json(NoteSchema) }, ({ docString }) => {
+  docString.value; // the parsed, checked note
+});
+```
 
 **Env and requires** (`defineEnv`, `e`, `env`, `requires`): a node declares the variables it reads, with types, defaults
 and secrets, and a step gets them as `world.env`, typed per node. Values come from `.env`, `.env.<profile>`,

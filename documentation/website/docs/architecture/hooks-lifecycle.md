@@ -323,7 +323,7 @@ A hook handler receives the world of its scope, as a parameter and as `this`. Th
 | `BeforeFeature`, `AfterFeature` | feature | the same, with the feature-scoped fixtures too. No `state` |
 | `BeforeRule`, `AfterRule` | feature | the same as a feature hook's, plus `rule` (`name` and `tags`). There is no rule scope for a fixture. No `state` |
 | `Before`, `After` | scenario | everything above, plus `state`, `scenario`, `attach` and `skip` |
-| `BeforeStep`, `AfterStep` | step | the scenario's world, plus `step`, `table` and `docString` |
+| `BeforeStep`, `AfterStep` | step | the scenario's world, plus `step`. A hook declares no table or doc string, so `table` and `docString` are messages (not data), as they are on a step that declares none; the step's own handler reads them |
 
 ```ts
 Before(({ scenario, state, log }) => {
