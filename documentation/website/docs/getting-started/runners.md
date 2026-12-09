@@ -13,7 +13,7 @@ Autometa supports multiple host runners. Each one uses a different “loader” 
 - **Vitest**: Vite plugin (`@autometa/vitest-plugins`) + executor (`@autometa/vitest-executor`)
 - **Playwright**: Node loader (`@autometa/playwright-loader`) + executor (`@autometa/playwright-executor`)
 
-The CLI (`@autometa/cli`) is optional but useful: it reads `autometa.config.ts`, loads your step bundle, and can delegate execution to your chosen runner.
+The CLI (`@autometa/cli`) is optional but useful: it reads `autometa.config.ts`, loads the root, groups and modules of your [suite tree](suite-tree), and can delegate execution to your chosen runner. The same project runs on every one of them: [Write a project as a suite tree](suite-tree#4-run-it) shows each host's config.
 
 ## Choosing a runner
 
@@ -85,7 +85,7 @@ module.exports = {
 
 Each `.feature` file becomes a small module that asks the project which step files the feature can see, requires them through Jest (so `ts-jest`, `moduleNameMapper` and the module registry apply), and registers the feature. The same code decides this under `pnpm jest` and under `autometa run`. Nothing about the project is written into the module, so a cached transform never goes stale when you add or edit a step file.
 
-The `roots.steps` entries are expanded the way the CLI and the Vitest plugin expand them: a folder loads every code file in it, and a glob loads what it matches. With `stepScoping: "scoped"` a feature loads only its own group's step files and the root's, and runs in its group's steps environment.
+The `roots.steps` entries are expanded the way the CLI and the Vitest plugin expand them: a folder loads every code file in it, and a glob loads what it matches. With `stepScoping: "scoped"` a feature loads only its own group's step files and the root's, and runs on its own node of the suite tree.
 
 **Going back for one release**
 
@@ -144,7 +144,7 @@ export default defineConfig({
 
 Each `.feature` import becomes a small ES module that asks the project which step files the feature can see, imports them through Playwright's own module loading (so its TypeScript transform applies), and registers the feature with `test.describe`. The same code decides this under `pnpm playwright test` and under `autometa run`. Nothing about the project is written into the module.
 
-The `roots.steps` entries are expanded as before. With `stepScoping: "scoped"` a feature now loads only its own group's step files and the root's, and runs in its group's steps environment. The resolved Autometa config (`test.tagFilter`, `test.timeout`, and the rest) now reaches the executor; `AUTOMETA_TAGS` still overrides the tag filter at run time. Files in a steps root named `*.spec.*` or `*.test.*`, and anything under `node_modules`, are not imported as step files.
+The `roots.steps` entries are expanded as before. With `stepScoping: "scoped"` a feature now loads only its own group's step files and the root's, and runs on its own node of the suite tree. The resolved Autometa config (`test.tagFilter`, `test.timeout`, and the rest) now reaches the executor; `AUTOMETA_TAGS` still overrides the tag filter at run time. Files in a steps root named `*.spec.*` or `*.test.*`, and anything under `node_modules`, are not imported as step files.
 
 **Going back for one release**
 
@@ -175,7 +175,7 @@ pnpm exec autometa run --standalone features/orders/*.feature --format messages:
 
 **What the runtime does**
 
-The CLI bundles your step files with esbuild (using the `builder` settings from `autometa.config.ts`), then, for each feature file, asks the project which node it runs on, which step files that node can see and which steps environment it uses. That is the same question the Vitest plugin, the Jest transformer and the Playwright loader ask, answered by the same function, so a feature runs the same steps here as under any runner. A file runs only when a feature that can see it is registered; the support roots (`roots.support`, `hooks`, `app`, `parameterTypes`) and `events` load before the steps.
+The CLI bundles your step files with esbuild (using the `builder` settings from `autometa.config.ts`), then, for each feature file, asks the project which node it runs on and which step files that node can see. That is the same question the Vitest plugin, the Jest transformer and the Playwright loader ask, answered by the same function, so a feature runs the same steps here as under any runner. A file runs only when a feature that can see it is registered; the support roots (`roots.support` and the like) and `events` load before the steps.
 
 ```text
 $ pnpm exec autometa run --standalone

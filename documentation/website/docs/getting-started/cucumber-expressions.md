@@ -4,11 +4,11 @@ sidebar_position: 7
 
 # Cucumber Expressions
 
-Autometa supports Cucumber Expressions for matching steps. This allows you to define flexible step definitions with typed parameters.
+Autometa matches steps with Cucumber Expressions. You define flexible step definitions with typed parameters, and a parameter type is declared on a node of your [suite tree](suite-tree): a step of that node, or of any node below it, can use it.
 
 ## Built-in Types
 
-The following types are registered on every runner, with no configuration:
+The following types are available on every node, with no configuration:
 
 | Type | Matches | Handler receives |
 | --- | --- | --- |
@@ -25,11 +25,72 @@ The following types are registered on every runner, with no configuration:
 
 `{int}`, `{float}`, `{number}` and `{string}` are used when Autometa suggests step definitions for undefined steps.
 
-## The `autometaParameterTypes` preset (opt-in)
+## Define the types you need
 
-v0 of `@autometa/cucumber-expressions` registered a few extra parameter types. v1 does **not** register them by
-default, so existing step definitions keep matching exactly as before, but the same set is available as an opt-in
-preset:
+A parameter type is a name, a pattern and a conversion. `defineParameterType` takes Cucumber's own shape (`name`, `regexp`, `transformer`), and the node lists it under `parameterTypes`:
+
+```ts title="src/suite.ts"
+import { defineParameterType, defineSuite } from "@autometa/core";
+
+const drink = defineParameterType({
+	name: "drink",
+	regexp: /espresso|latte|cortado/,
+	transformer: (text: string) => text.toUpperCase(),
+});
+
+export const root = defineSuite({ parameterTypes: [drink] });
+export const { Given } = root;
+
+Given("I have a {drink} ready", (drink: string) => {
+	// drink is "ESPRESSO", "LATTE" or "CORTADO"
+});
+```
+
+- `regexp` is one `RegExp` or an array of them. The transformer receives the regexp's capture groups as strings, or the whole matched text when the pattern has none.
+- The type the step receives is what the transformer returns. TypeScript infers it, and a `{name}` in an expression that is neither a built-in nor a type the node sees is a compile error naming it.
+- A name is unique across the tree. Declaring `drink` again on a group below the root is [AM2502](../reference/error-codes.md#am2502), so a `{drink}` means one thing everywhere.
+- The name cannot contain `{`, `}`, `(`, `)`, `\` or `/`.
+
+Put a project's types in a file of their own and list them where they are used:
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/core";
+
+export const color = defineParameterType({
+	name: "color",
+	regexp: /red|blue|green/,
+	transformer: (text: string) => text.toUpperCase(),
+});
+```
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+import { color } from "./parameter-types";
+
+export const root = defineSuite({ parameterTypes: [color] });
+export const { Given } = root;
+
+Given("I have a {color} ball", (color: string) => {
+	// color is "RED", "BLUE" or "GREEN"
+});
+```
+
+A group or a module can declare types of its own, visible below it:
+
+```ts title="src/groups/orders/node.ts"
+import { defineParameterType } from "@autometa/core";
+import { root } from "../../suite";
+
+const size = defineParameterType({ name: "size", regexp: /small|medium|large/, transformer: (text: string) => text });
+
+export const orders = root.group("orders", { parameterTypes: [size] });
+```
+
+A transformer receives the matched text and nothing else. To look something up (a product in a database, say), have the type return the key, and do the lookup in the step through a [fixture](suite-tree#fixtures), where a failure names the step.
+
+## The v0 types, defined for a node
+
+v0 of `@autometa/cucumber-expressions` had a few extra parameter types. v1 does **not** register them by default, so existing step definitions keep matching exactly as before. You define the ones you want, once, on the root:
 
 | Type | Matches | Handler receives | Example step text | Value |
 | --- | --- | --- | --- | --- |
@@ -39,79 +100,66 @@ preset:
 | `{ordinal}` | digits followed by `st`, `nd`, `rd` or `th` | `number` | `I am 22nd in the queue` | `22` |
 | `{text}` | text in double or single quotes | `string`, without the quotes; escape sequences are left untouched | `the banner reads 'Say "cheese"'` | `Say "cheese"` |
 
-### Enable the preset
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/core";
 
-The preset is registered on the runner builder, not in `autometa.config.ts`. Register it in the module that builds
-your steps environment (the file your config lists under `roots.steps`), and add an `.expressionMap<...>()` entry
-for each type so step handlers get typed arguments:
+// Only the lower-case words match, so `yes`, `True` and `1` are undefined steps and not silently coerced.
+export const boolean = defineParameterType({
+	name: "boolean",
+	regexp: /true|false/,
+	transformer: (text: string) => text === "true",
+});
 
-```ts title="src/step-definitions.ts"
-import { CucumberRunner } from "@autometa/core/runner";
-import { autometaParameterTypes } from "@autometa/core/cucumber"; // or "@autometa/cucumber-expressions"
+export const bool = defineParameterType({
+	name: "bool",
+	regexp: /true|false/,
+	transformer: (text: string) => text === "true",
+});
 
-interface ExpressionTypes extends Record<string, unknown> {
-	readonly boolean: boolean;
-	readonly bool: boolean;
-	readonly date: Date;
-	readonly ordinal: number;
-	readonly text: string;
-}
+// An ISO 8601 date-time with `Z` or an offset, or a plain YYYY-MM-DD date (midnight UTC).
+export const date = defineParameterType({
+	name: "date",
+	regexp: /\d{4}-[01]\d-[0-3]\d(?:T[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[+-][0-2]\d:[0-5]\d|Z))?/,
+	transformer: (text: string) => new Date(text),
+});
 
-interface ShopWorld {
-	flags: Map<string, boolean>;
-	releaseDate?: Date;
-	queuePosition?: number;
-	banner?: string;
-}
+// 1st, 22nd, 103rd: digits and a suffix.
+export const ordinal = defineParameterType({
+	name: "ordinal",
+	regexp: /\d+(?:st|nd|rd|th)/,
+	transformer: (text: string) => Number.parseInt(text, 10),
+});
 
-const runner = CucumberRunner.builder()
-	.expressionMap<ExpressionTypes>() // types the handler arguments
-	.withWorld<ShopWorld>(() => ({ flags: new Map() }))
-	.parameterTypes(autometaParameterTypes); // registers the runtime behaviour
-
-export const stepsEnvironment = runner.steps();
-export const { Given, When, Then, ensure } = stepsEnvironment;
-```
-
-```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
-
-export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: {
-			features: ["./features"],
-			steps: ["./src/step-definitions.ts", "./src/steps"],
-		},
-	},
+// Quoted text, with the quotes taken off and escape sequences left as they are.
+export const text = defineParameterType({
+	name: "text",
+	regexp: /"(?:[^"\\]*(?:\\.[^"\\]*)*)"|'(?:[^'\\]*(?:\\.[^'\\]*)*)'/,
+	transformer: (quoted: string) => quoted.slice(1, -1),
 });
 ```
 
-`.parameterTypes(...)` registers the patterns and transforms; `.expressionMap<...>()` only affects TypeScript.
-Without the expression map the preset's arguments are typed as `unknown`.
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
+import { bool, boolean, date, ordinal, text } from "./parameter-types";
 
-`autometaParameterTypes` is a plain `ParameterTypeDefinition[]` that works with any world type, so it combines with
-your own definitions. Both of these are equivalent:
+export const root = defineSuite({
+	parameterTypes: [boolean, bool, date, ordinal, text],
+	state: {
+		flags: slot<Map<string, boolean>>(),
+		releaseDate: slot<Date>(),
+		queuePosition: slot<number>(),
+		banner: slot<string>(),
+	},
+});
+export const { Given, When, Then, Before } = root;
 
-```ts
-CucumberRunner.builder()
-	.parameterTypes(autometaParameterTypes)
-	.parameterTypes(myParameterTypes);
-
-CucumberRunner.builder().parameterTypes([...autometaParameterTypes, ...myParameterTypes]);
+// A slot is empty at the start of every scenario: give the flags a fresh map first.
+Before(({ state }) => {
+	state.flags = new Map();
+});
 ```
 
-The individual definitions are exported too, if you only want some of them: `booleanParameterType`,
-`boolParameterType`, `dateParameterType`, `ordinalParameterType` and `textParameterType`.
-
-```ts
-import { dateParameterType, ordinalParameterType } from "@autometa/cucumber-expressions";
-
-CucumberRunner.builder().parameterTypes([dateParameterType, ordinalParameterType, ...myParameterTypes]);
-```
-
-Preset types are excluded from snippet generation (`useForSnippets: false`), so adding the preset does not change
-the step definitions Autometa suggests for undefined steps.
+Define only the ones you use. Every one is an ordinary parameter type: it can sit on the root, so that every group and module sees it, or on a group.
 
 ### Each type, with a worked example
 
@@ -125,13 +173,13 @@ Scenario: Feature flags
 ```
 
 ```ts
-Given("the {string} feature flag is {boolean}", (name, enabled, world) => {
+Given("the {string} feature flag is {boolean}", (name: string, enabled: boolean, { state }) => {
 	// name: string, enabled: boolean
-	world.flags.set(name, enabled);
+	state.flags = new Map(state.flags).set(name, enabled);
 });
 
-Given("the newsletter opt-in is {bool}", (optedIn, world) => {
-	world.flags.set("newsletter", optedIn); // optedIn: boolean
+Given("the newsletter opt-in is {bool}", (optedIn: boolean, { state }) => {
+	state.flags = new Map(state.flags).set("newsletter", optedIn); // optedIn: boolean
 });
 ```
 
@@ -148,8 +196,8 @@ Scenario: Release dates
 ```
 
 ```ts
-Given("the release is scheduled for {date}", (date, world) => {
-	world.releaseDate = date; // date: Date
+Given("the release is scheduled for {date}", (date: Date, { state }) => {
+	state.releaseDate = date; // date: Date
 });
 ```
 
@@ -183,8 +231,8 @@ Scenario Outline: Queue positions
 ```
 
 ```ts
-Given("I am {ordinal} in the queue", (position, world) => {
-	world.queuePosition = position; // 1, 22, 103 (number)
+Given("I am {ordinal} in the queue", (position: number, { state }) => {
+	state.queuePosition = position; // 1, 22, 103 (number)
 });
 ```
 
@@ -202,8 +250,8 @@ Scenario: Banner text
 ```
 
 ```ts
-When("the banner reads {text}", (banner, world) => {
-	world.banner = banner; // string
+When("the banner reads {text}", (banner: string, { state }) => {
+	state.banner = banner; // string
 });
 ```
 
@@ -217,51 +265,39 @@ When("the banner reads {text}", (banner, world) => {
 The only difference from the built-in `{string}` is escape handling: `{text}` passes escape sequences through
 unchanged. Unquoted text does not match.
 
-### Replacing a preset type with your own
+### Replacing one of them with your own
 
-Parameter type names are unique per runner. Registering a type whose name is already taken, for example your own
-`{date}` next to the preset, throws `There is already a parameter type with name date` when the runner's steps are
-created (`.steps()`), whatever the order of registration. To replace one preset type, filter it out:
+A type name is unique across the tree, so there is one `{date}` and the node that declares it decides what it means. To read a day/month/year date instead of the ISO one, define `date` that way, on the root, and do not define the ISO one:
 
-```ts
-import { CucumberRunner } from "@autometa/core/runner";
-import {
-	autometaParameterTypes,
-	type ParameterTypeDefinition,
-} from "@autometa/cucumber-expressions";
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/core";
 
 // A day/month/year date, read as midnight UTC.
-const dayMonthYearDate: ParameterTypeDefinition<unknown, Date> = {
+export const date = defineParameterType({
 	name: "date",
-	pattern: /[0-3]\d\/[01]\d\/\d{4}/,
-	transform: (value) => {
-		const [day, month, year] = String(value).split("/").map(Number);
+	regexp: /[0-3]\d\/[01]\d\/\d{4}/,
+	transformer: (text: string) => {
+		const [day, month, year] = text.split("/").map(Number);
 		return new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
 	},
-};
-
-CucumberRunner.builder().parameterTypes([
-	...autometaParameterTypes.filter((type) => type.name !== "date"),
-	dayMonthYearDate,
-]);
+});
 // "the invoice is due 31/12/2024" -> 2024-12-31T00:00:00.000Z
 ```
 
 ### Coming from v0 (legacy parity)
 
-The preset gives you back `{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}` with the same names and the same
+The definitions above give you back `{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}` with the same names and the same
 matching text as v0. Differences for the types that are included:
 
 - Patterns use non-capturing groups only. They match the same text, but each parameter now yields exactly one value.
-- There is no `{number}` in the preset, because v1 registers `{number}` by default.
+- There is no `{number}` to define, because v1 has `{number}` built in.
 
-If a v0 step uses one of these types and you do not register the preset, the step is reported as undefined
-(`No step definition matched`), and compiling its expression fails with `Undefined parameter type 'date'`.
+If a step uses one of these types and no node above it declares it, TypeScript reports the unknown `{date}` where the step is written, and `autometa steps` and `autometa verify` report the step.
 
 #### Not included: `{primitive}`, `{any}` and `{unknown}`
 
-v1 is a breaking release, so the broadest v0 types are intentionally not part of the preset, and registering the
-preset does not bring them back:
+v1 is a breaking release, so the broadest v0 types are intentionally gone, and defining the types above does not
+bring them back:
 
 - `{primitive}` guessed at values. It turned ordinary words into other types (`active`/`enabled` became `true`,
   `inactive`/`disabled` became `false`, `missing` became `undefined`), guessed the number locale (`1,000` was `1000`
@@ -275,10 +311,10 @@ Replace each `{primitive}` with the narrowest type that says what the step expec
 | --- | --- | --- |
 | a whole number | `{int}` | `number` |
 | a decimal | `{float}` | `number` |
-| quoted text | `{string}` or the preset's `{text}` | `string` |
+| quoted text | `{string}` or your `{text}` | `string` |
 | a word, code or run of digits (keeps leading zeros) | `{word}` | `string` |
-| `true` / `false` | the preset's `{boolean}` | `boolean` |
-| an ISO date or date-time | the preset's `{date}` | `Date` |
+| `true` / `false` | your `{boolean}` | `boolean` |
+| an ISO date or date-time | your `{date}` | `Date` |
 | genuinely mixed values | a narrow parameter type of your own | your type |
 
 ```ts
@@ -287,120 +323,41 @@ Given("the order status is {primitive}", (status, world) => { /* "active" became
 Given("the tracking code is {primitive}", (code, world) => { /* 000123 became 123 */ });
 
 // v1
-Given("the order status is {word}", (status, world) => {
-	world.order.status = status; // "active" stays "active"
+Given("the order status is {word}", (status: string, { state }) => {
+	state.status = status; // "active" stays "active"
 });
-Given("the tracking code is {word}", (code, world) => {
-	world.order.trackingCode = code; // "000123" stays "000123"
+Given("the tracking code is {word}", (code: string, { state }) => {
+	state.trackingCode = code; // "000123" stays "000123"
 });
 ```
 
 For a step that really accepts mixed values, define a strict type instead of a catch-all. This one only matches
 JSON literals and lets `JSON.parse` decide the value, so `active`, `missing`, `1,000` or `007` simply do not match:
 
-```ts
-import type { ParameterTypeDefinition } from "@autometa/cucumber-expressions";
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/core";
 
 type JsonLiteral = null | boolean | number | string;
 
-export const jsonLiteralParameterType: ParameterTypeDefinition<unknown, JsonLiteral> = {
+export const jsonLiteral = defineParameterType({
 	name: "jsonLiteral",
-	pattern: /null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"/,
-	transform: (value) => JSON.parse(String(value)) as JsonLiteral,
-	useForSnippets: false,
-};
+	regexp: /null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"/,
+	transformer: (text: string) => JSON.parse(text) as JsonLiteral,
+});
 
 // When the setting "retries" is set to 3        -> 3 (number)
 // When the setting "proxy" is set to null       -> null
 // When the setting "label" is set to "nightly"  -> "nightly" (string)
-When("the setting {string} is set to {jsonLiteral}", (key, value, world) => {
-	world.settings.set(key, value);
+When("the setting {string} is set to {jsonLiteral}", (key: string, value: JsonLiteral, { state }) => {
+	state.settings = new Map(state.settings).set(key, value);
 });
 ```
+## Advanced usage
 
-## Custom Parameter Types
+### Typing comes with the type
 
-You can define your own parameter types to match specific patterns and transform them into rich objects. This keeps your step definitions clean and type-safe.
+You do not write a type map. The step's parameter is typed from what the transformer returns, so `{color}` above is a `string` and `{date}` is a `Date`, and a handler that declares another type for the argument does not compile.
 
-### Defining Parameter Types
+### Types in a step pack
 
-Create a `ParameterTypeDefinition[]` and export it.
-
-```ts
-// src/support/parameter-types.ts
-import type { ParameterTypeDefinition } from "@autometa/cucumber-expressions";
-import type { MyWorld } from "../world";
-
-export const myParameterTypes: ParameterTypeDefinition<MyWorld>[] = [
-	{
-		name: "color",
-		pattern: /red|blue|green/,
-		transform: (value) => String(value).toUpperCase(),
-	},
-];
-```
-
-### Registering Parameter Types
-
-Pass your parameter type definitions to the `CucumberRunner` builder.
-
-```ts
-// src/step-definitions.ts
-import { CucumberRunner } from "@autometa/runner";
-import { myParameterTypes } from "./support/parameter-types";
-
-const runner = CucumberRunner.builder()
-  .parameterTypes(myParameterTypes)
-  // ...
-```
-
-### Using Custom Types
-
-Now you can use your custom type in your step definitions.
-
-```ts
-Given("I have a {color} ball", (color, world) => {
-  // color is "RED", "BLUE", or "GREEN"
-  world.ball.color = color;
-});
-```
-
-## Advanced Usage
-
-### Context-Aware Transformers
-
-Transformers can access the `World` object, allowing you to perform validation or lookups based on the current scenario state.
-
-```ts
-export const myParameterTypes: ParameterTypeDefinition<MyWorld>[] = [
-	{
-		name: "product",
-		pattern: /[a-z]+/,
-		transform: (value, context) => {
-			const name = String(value);
-			const product = context.world.db.findProduct(name);
-			if (!product) {
-				throw new Error(`Product ${name} not found`);
-			}
-			return product;
-		},
-	},
-];
-```
-
-### Strong Typing
-
-You can define a type map to ensure your step definitions are type-safe.
-
-```ts
-interface MyExpressionTypes {
-  readonly color: "RED" | "BLUE" | "GREEN";
-  readonly product: Product;
-}
-
-const runner = CucumberRunner.builder()
-  .expressionMap<MyExpressionTypes>()
-  // ...
-```
-
-Now, TypeScript will infer the correct types for your step arguments.
+A [step pack](suite-tree#step-packs) lists the parameter types its expressions use in `requires.parameterTypes`, and the node it is attached to must declare them. A node that does not fails to compile, and the message names the missing type.
