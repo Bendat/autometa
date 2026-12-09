@@ -21,6 +21,9 @@ configs/
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
   group-without-node/      a scoped project of its own: a billing group with a node, and a shipping group with none, so its
                            feature runs on the root's steps and `verify` warns with AM2532 (integration/feature-failures.test.ts)
+  scope-undeclared-group/  a project of its own whose feature carries @scope(returns), a group the config does not declare:
+                           it fails with AM2108 and the run goes on, while the other feature runs
+                           (integration/feature-failures.test.ts)
   outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
@@ -76,7 +79,7 @@ What changed from the builder:
 - `BeforeScenario` and `AfterScenario` are `Before` and `After`; the scenario's name is `scenario.name`. A service a step opens is closed with `cleanup.add(...)` in that step (see `configs/api-coverage` and `configs/http-ledger`).
 - `And` is gone: a step is a `Given`, `When` or `Then`.
 - `{drink}` is a `defineParameterType`, and its type is inferred.
-- Each sub-project is a project of its own with its own root. `configs/recorded-bindings` shows a group: `root.group("returns")` in `groups/returns/autometa.steps.ts`, with `modules.groups` still in the config.
+- Each sub-project is a project of its own with its own root. `configs/recorded-bindings` shows a group: `root.group("returns")` in `groups/returns/autometa.steps.ts`, with `modules.groups` still in the config. Its `late-returns` module declares its own node there (`returns.module("late-returns")`), so the run has no AM2532 warning.
 
 `configs/group-without-node` is the case of a group with no node. Its node file is missing, so the group is empty: its feature runs on the root's steps, and `verify` warns with [AM2532](../../documentation/website/docs/reference/error-codes.md#am2532).
 
@@ -149,6 +152,8 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 | `cd configs/group-without-node && pnpm autometa run --standalone --format messages:reports/run.ndjson` | Exit code 0. The preflight prints AM2532 and says the run continues. The console lists three passed scenarios (`Total: 3 | Passed: 3 | Failed: 0`). No feature-failure record; `testRunFinished` has `success: true`. |
 | `cd configs/group-without-node && pnpm autometa verify` | Exit code 0. The resolve output lists AM2532 for `shipping/tracking`. |
 | `cd configs/group-without-node && pnpm autometa verify --strict` | Exit code 4: the warning counts under `--strict`. |
+
+`configs/scope-undeclared-group` is the other case in the same test: a feature carries `@scope(returns)`, and the config declares no `returns` group. That feature fails with [AM2108](../../documentation/website/docs/reference/error-codes.md#am2108), the run goes on, and `--strict` stops it with exit code 4 before anything runs.
 
 ### An outline with an excluded Examples block (`integration/outline-blocks.test.ts`)
 
