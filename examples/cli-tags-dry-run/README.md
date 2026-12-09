@@ -19,9 +19,10 @@ configs/
                            recorded by the ledger (integration/http-ledger.test.ts)
   recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
-  group-without-environment/ a scoped project of its own (still on the old builder until slice 13, see below): a billing group with a steps environment and a shipping group
-                           without one, so the shipping feature fails with AM2112, and a feature with @scope(returns) fails with AM2108,
-                           while the others run
+  group-without-node/      a scoped project of its own: a billing group with a node, and a shipping group with none, so its
+                           feature runs on the root's steps and `verify` warns with AM2532 (integration/feature-failures.test.ts)
+  scope-undeclared-group/  a project of its own whose feature carries @scope(returns), a group the config does not declare:
+                           it fails with AM2108 and the run goes on, while the other feature runs
                            (integration/feature-failures.test.ts)
   outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
@@ -44,7 +45,7 @@ integration/             the playbook tests (vitest.integration.config.ts)
 
 ## Steps as a suite tree
 
-The main project and each sub-project under `configs/` (except `group-without-environment`) is written as a suite tree: one root per project, made with `defineSuite`, and step files that import `Given`, `When` and `Then` from it. The config's `roots.steps` lists the root file and the step folder, as before. This replaces the builder (`CucumberRunner.builder()...steps()`), which the tree does not have.
+The main project and each sub-project under `configs/` is written as a suite tree: one root per project, made with `defineSuite`, and step files that import `Given`, `When` and `Then` from it. The config's `roots.steps` lists the root file and the step folder, as before. This replaces the builder (`CucumberRunner.builder()...steps()`), which the tree does not have.
 
 ```ts title="src/step-definitions.ts"
 import { defineSuite } from "@autometa/core";
@@ -78,9 +79,9 @@ What changed from the builder:
 - `BeforeScenario` and `AfterScenario` are `Before` and `After`; the scenario's name is `scenario.name`. A service a step opens is closed with `cleanup.add(...)` in that step (see `configs/api-coverage` and `configs/http-ledger`).
 - `And` is gone: a step is a `Given`, `When` or `Then`.
 - `{drink}` is a `defineParameterType`, and its type is inferred.
-- Each sub-project is a project of its own with its own root. `configs/recorded-bindings` shows a group: `root.group("returns")` in `groups/returns/autometa.steps.ts`, with `modules.groups` still in the config.
+- Each sub-project is a project of its own with its own root. `configs/recorded-bindings` shows a group: `root.group("returns")` in `groups/returns/autometa.steps.ts`, with `modules.groups` still in the config. Its `late-returns` module declares its own node there (`returns.module("late-returns")`), so the run has no AM2532 warning.
 
-`configs/group-without-environment` stays on the builder for now. It is the case of a group that exports no steps environment, and the tree has no such thing; it becomes a group without a node in slice 13, with a new warning. Its AM2112 and AM2108 checks in `integration/feature-failures.test.ts` are unchanged until then.
+`configs/group-without-node` is the case of a group with no node. Its node file is missing, so the group is empty: its feature runs on the root's steps, and `verify` warns with [AM2532](../../documentation/website/docs/reference/error-codes.md#am2532).
 
 Every step handler and hook appends a line to the file named by `PLAYBOOK_JOURNAL`. The tests
 read it to see exactly which scenarios ran, and to prove that a dry run ran nothing.
@@ -142,15 +143,17 @@ List the failed steps of a run with `jq`:
 jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFinished.testStepResult.exception.message' reports/typo.ndjson
 ```
 
-### A feature that fails before its scenarios run (`integration/feature-failures.test.ts`)
+### A group with no node (`integration/feature-failures.test.ts`)
 
-`configs/group-without-environment` is a scoped project with two groups. `billing` exports a steps environment; `shipping` exports none, so its feature has nowhere to run and fails with [AM2112](../../documentation/website/docs/reference/error-codes.md#am2112). A third feature carries `@scope(returns)`, a group the config does not declare, so it cannot be placed and fails with [AM2108](../../documentation/website/docs/reference/error-codes.md#am2108). The other two features run. A failed feature has no scenario that ran, so no test case; the Messages stream reports it as a failed `BEFORE_TEST_RUN` hook ([why](../../documentation/website/docs/reference/messages.md#a-feature-that-fails-before-its-scenarios-run)).
+`configs/group-without-node` is a scoped project with two groups. `billing` has a node (`groups/billing/autometa.steps.ts`). `shipping` has none, so its feature runs on the root's steps, which is the inheritance rule. The run passes; `verify` shows the [AM2532](../../documentation/website/docs/reference/error-codes.md#am2532) warning and exits 0; `verify --strict` exits 4.
 
 | Command | Expected result |
 | --- | --- |
-| `cd configs/group-without-environment && pnpm autometa run --standalone --format messages:reports/run.ndjson` | Exit code 1 (not 2). The preflight prints the AM2108 error and says the run continues. The console lists both failed features as failed scenarios (`Total: 4 | Passed: 2 | Failed: 2`). The file has, for each, a `hook` of type `BEFORE_TEST_RUN`, then after `testRunStarted` a `testRunHookStarted`, an `application/vnd.autometa.feature-failure+json` attachment (`code`, `uri`, `node`) and a `FAILED` `testRunHookFinished`. Two `testCase`s (the features that ran), none for the failed ones. `testRunFinished` has `success: false`. |
-| `... pnpm autometa run --standalone --strict` | The preflight stops on the AM2108 error before anything runs: exit code 4. |
-| `... pnpm autometa run` | Vitest runs the project; the same two features fail and the other two pass (exit code 1). |
+| `cd configs/group-without-node && pnpm autometa run --standalone --format messages:reports/run.ndjson` | Exit code 0. The preflight prints AM2532 and says the run continues. The console lists three passed scenarios (`Total: 3 | Passed: 3 | Failed: 0`). No feature-failure record; `testRunFinished` has `success: true`. |
+| `cd configs/group-without-node && pnpm autometa verify` | Exit code 0. The resolve output lists AM2532 for `shipping/tracking`. |
+| `cd configs/group-without-node && pnpm autometa verify --strict` | Exit code 4: the warning counts under `--strict`. |
+
+`configs/scope-undeclared-group` is the other case in the same test: a feature carries `@scope(returns)`, and the config declares no `returns` group. That feature fails with [AM2108](../../documentation/website/docs/reference/error-codes.md#am2108), the run goes on, and `--strict` stops it with exit code 4 before anything runs.
 
 ### An outline with an excluded Examples block (`integration/outline-blocks.test.ts`)
 

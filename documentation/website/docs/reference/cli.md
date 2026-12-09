@@ -1497,7 +1497,7 @@ autometa verify [paths...] [options]
 
 | Stage | What it proves | Built on |
 | --- | --- | --- |
-| `parse` | the config loads and its keys are known; every event, support and step file imports (in [introspection mode](./project-api.md#introspection-mode), as `steps` does, with the detectors as warnings); every feature file parses; `-g`, `-m`, `-t` and the paths name something that exists | `loadProject` and `resolveLoadedProject` |
+| `parse` | the config loads and its keys are known; every event, support and step file imports (in [introspection mode](./project-api.md#introspection-mode), as `steps` does, with the detectors as warnings); every feature file parses; `-g`, `-m`, `-t` and the paths name something that exists; a selected feature on a config group or module with no node is a warning ([AM2532](./error-codes.md#am2532)) | `loadProject` and `resolveLoadedProject` |
 | `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings | [`planProject`](./project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
 | `bind` | for every bound step, the parameter types of the step's own runner convert the arguments the feature gives (every example row of an outline), exactly as a run does before it calls the handler; a transform that throws or rejects is [AM2110](./error-codes.md#am2110) | the executor's argument conversion, and the live table |
 

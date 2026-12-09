@@ -1,8 +1,9 @@
 import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertions";
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
+import type { SourceRef } from "@autometa/scopes";
 
-import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
+import { invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { checkHookOptions, checkStepOptions } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
@@ -534,11 +535,27 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
   return Object.freeze(Object.fromEntries(handles));
 }
 
+/** `file:line` of a call site, for a message: forward slashes, so a path written on Windows reads the same. */
+const whereOf = (source: SourceRef | undefined): string => {
+  if (source?.file === undefined) {
+    return "an unknown file";
+  }
+  const file = source.file.replace(/\\/gu, "/");
+  return source.line === undefined ? file : `${file}:${source.line}`;
+};
+
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
   const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;
+  // A root records the call site it was declared at. A second root from another file is refused (AM2533); the same file
+  // evaluated again (a re-import, a watch reload) replaces it, as any node does. Checked before anything is registered.
+  const source = kind === "root" ? captureCallSite() : undefined;
+  const previous = kind === "root" ? getRegistry().nodes.get("root") : undefined;
+  if (previous?.source?.file !== undefined && source?.file !== undefined && previous.source.file !== source.file) {
+    throw rootFromOtherFile(whereOf(previous.source), whereOf(source));
+  }
   const { view, schema, ...own } = readDeclaration(def, parent, path);
   const decl = makeDecl(kind, name, parent, own, schema);
-  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema });
+  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema, source });
   // A pack's steps join the node's own, before any step file adds more. Every node that lists a pack gets its own copy,
   // owned by that node: the steps run with the world of the node that attached them, so a group that overrides a fixture
   // and attaches the pack again runs the pack's steps with its own. Copies on different nodes are not twins; the nearer

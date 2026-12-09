@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AM2519, AM2523, AM2526, AM2531, ProjectError } from "../diagnostics";
+import { AM2519, AM2523, AM2526, AM2531, AM2532, ProjectError } from "../diagnostics";
 import * as publicApi from "../index";
 import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -703,5 +703,129 @@ describe("collectTreeDefinitions", () => {
     const ids = live.tree.stepDefinitions.map((definition) => definition.id);
     expect(new Set(ids).size).toBe(3);
     expect(live.nodeOf.get(ids[0] as string)).toBe("root");
+  });
+});
+
+describe("a config group or module with no node (AM2532)", () => {
+  // The config declares two groups, each with a module and (for shop) a submodule. The tree declares what each test needs.
+  const GROUPS_CONFIG = `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/*.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: {
+        shop: { root: "groups/shop", modules: ["cart", { name: "returns", submodules: ["late"] }] },
+        shipping: { root: "groups/shipping", modules: ["tracking"] },
+      },
+    },
+  },
+});
+`;
+  const SHOP_NODE = `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const returns = shop.module("returns", {});
+`;
+  const SHIPPING_FEATURE = "Feature: Parcels\n  Scenario: A parcel is tracked\n    Given the shop is open\n";
+  const SHOP_FEATURE = "Feature: Carts\n  Scenario: A cart is kept\n    Given the shop is open\n";
+  const LATE_FEATURE = "Feature: Late returns\n  Scenario: A late return is taken\n    Given the shop is open\n";
+
+  const warnings = (model: ReturnType<typeof resolveLoadedProject>) => model.diagnostics.filter((diagnostic) => diagnostic.code === AM2532);
+
+  it("warns (AM2532) when a selected feature runs on a module with no node, naming the node it runs on instead and both fixes", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "suite.ts": SUITE,
+      "groups/shipping/tracking/tracking.feature": SHIPPING_FEATURE,
+    });
+    expect([AM2532, publicApi.AM2532, pureApi.AM2532]).toEqual(["AM2532", "AM2532", "AM2532"]);
+    const found = warnings(resolveLoadedProject(await load(dir)));
+    expect(found.map((diagnostic) => [diagnostic.severity, diagnostic.node, diagnostic.uri])).toEqual([
+      ["warning", "shipping/tracking", "groups/shipping/tracking/tracking.feature"],
+    ]);
+    const message = found[0]?.message ?? "";
+    // The group has no node either, so the feature runs on the root: the nearest ancestor with one.
+    expect(message).toContain('The config declares module "shipping/tracking"');
+    expect(message).toContain('so it runs on "root" instead');
+    expect(message).toContain('root.group("shipping")');
+    expect(message).toContain('.module("tracking")');
+    expect(message).toContain("roots.steps");
+  });
+
+  it("names the group when the warning is for a group with no node", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "suite.ts": SUITE,
+      "groups/shipping/parcels.feature": SHIPPING_FEATURE,
+    });
+    const found = warnings(resolveLoadedProject(await load(dir)));
+    expect(found.map((diagnostic) => [diagnostic.node, diagnostic.message.includes('declares group "shipping"')])).toEqual([["shipping", true]]);
+    expect(found[0]?.message).toContain('root.group("shipping")');
+  });
+
+  it("falls back to the declared module for a submodule with no node, at depth three", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": SHOP_NODE,
+      "groups/shop/returns/late/late.feature": LATE_FEATURE,
+    });
+    const found = warnings(resolveLoadedProject(await load(dir)));
+    expect(found.map((diagnostic) => diagnostic.node)).toEqual(["shop/returns/late"]);
+    expect(found[0]?.message).toContain('so it runs on "shop/returns" instead');
+    expect(found[0]?.message).toContain('root.group("shop").module("returns").module("late")');
+  });
+
+  it("falls back to the declared group for a module with no node under a declared group", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": SHOP_NODE,
+      "groups/shop/cart/cart.feature": SHOP_FEATURE,
+    });
+    const found = warnings(resolveLoadedProject(await load(dir)));
+    expect(found.map((diagnostic) => diagnostic.node)).toEqual(["shop/cart"]);
+    expect(found[0]?.message).toContain('so it runs on "shop" instead');
+  });
+
+  it("does not warn when the group and module nodes a feature runs on are declared", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": SHOP_NODE,
+      "groups/shop/returns/returns.feature": LATE_FEATURE,
+      "groups/shipping/node.ts": `import { root } from "../../suite";\n\nexport const shipping = root.group("shipping", {});\nexport const tracking = shipping.module("tracking", {});\n`,
+      "groups/shipping/tracking/tracking.feature": SHIPPING_FEATURE,
+    });
+    expect(warnings(resolveLoadedProject(await load(dir)))).toEqual([]);
+  });
+
+  it("does not warn for a node with no selected feature, so a -g or -m run that skips it stays quiet", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": SHOP_NODE,
+      "groups/shop/cart/cart.feature": SHOP_FEATURE,
+      "groups/shipping/tracking/tracking.feature": SHIPPING_FEATURE,
+    });
+    const loaded = await load(dir);
+    // Without a selection both features run, and both nodes are warned about.
+    expect(warnings(resolveLoadedProject(loaded)).map((diagnostic) => diagnostic.node)).toEqual(["shop/cart", "shipping/tracking"]);
+    // `-g shop` leaves the shipping feature out, so its node is quiet; the shop node's own feature is still warned about.
+    expect(warnings(resolveLoadedProject(loaded, { groups: ["shop"] })).map((diagnostic) => diagnostic.node)).toEqual(["shop/cart"]);
+    // `-g shipping` is the other way round.
+    expect(warnings(resolveLoadedProject(loaded, { groups: ["shipping"] })).map((diagnostic) => diagnostic.node)).toEqual(["shipping/tracking"]);
+  });
+
+  it("is not raised for a project loaded without the suite tree, which has no tree nodes to compare", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG,
+      "groups/shipping/tracking/tracking.feature": SHIPPING_FEATURE,
+    });
+    const model = resolveLoadedProject(await load(dir));
+    expect(warnings(model)).toEqual([]);
   });
 });
