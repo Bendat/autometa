@@ -46,6 +46,12 @@ scopes.when("they order", () => undefined);`
     });
   });
 
+  it("records the source a library gives with a hook, instead of capturing one", () => {
+    const scopes = createScopes();
+    userFile(hooksFile, `scopes.beforeScenario("reset", () => undefined, { source: { file: "src/cafe.steps.ts", line: 36, column: 6 } });`)(scopes);
+    expect(scopes.plan().root.hooks[0]?.source).toEqual({ file: "src/cafe.steps.ts", line: 36, column: 6 });
+  });
+
   it("skips an Autometa package that is not in the path patterns", () => {
     const scopes = createScopes();
     const base = realpathSync(mkdtempSync(join(tmpdir(), "autometa-callsite-")));

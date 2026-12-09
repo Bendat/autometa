@@ -609,7 +609,7 @@ export function createHookBuilder<World>(
       handlerOrOptions as HookHandler<World> | HookOptions | undefined,
       maybeOptions as HookOptions | undefined
     );
-    const source = captureCallSite();
+    const source = options?.source ?? captureCallSite();
     return withHookOrder(composer.registerHook(type, handler, options, description, source));
   });
 }

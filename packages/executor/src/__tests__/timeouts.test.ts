@@ -5,6 +5,7 @@ import { createExecutionAdapter, createScopes, type HookContext } from "@automet
 
 import { runScenarioExecution } from "../scenario-runner";
 import { ScopeLifecycle } from "../scope-lifecycle";
+import * as executor from "../index";
 import { ExecutionTimeoutError, resolveTimeout, timeoutToMilliseconds, withTimeout } from "../timeouts";
 import { createExecution, runFirstScenario } from "./lifecycle-fixtures";
 
@@ -207,5 +208,29 @@ describe("step timeouts", () => {
 
   it("does not time out steps without a timeout", async () => {
     expect(await runStep({}, () => sleep(30))).toBeUndefined();
+  });
+});
+
+describe("ExecutionTimeoutError with a phrase", () => {
+  it("words the failure with the phrase, for a hook the suite tree runs and names in the author's words", () => {
+    const error = new ExecutionTimeoutError("hook", "beforeScenario", 100, 'Before hook "warm cache" (src/timeouts.steps.ts:36)');
+    expect(error.message).toBe('Before hook "warm cache" (src/timeouts.steps.ts:36) timed out after 100ms');
+    expect(error.subject).toBe("hook");
+    expect(error.timeoutMs).toBe(100);
+  });
+
+  it("keeps the executor's own wording without one", () => {
+    expect(new ExecutionTimeoutError("hook", 'beforeScenario "x"', 100).message).toBe('Hook beforeScenario "x" timed out after 100ms');
+    expect(new ExecutionTimeoutError("step", '"Given a"', 100).message).toBe('Step "Given a" timed out after 100ms');
+  });
+});
+
+describe("the duration grammar the executor exports", () => {
+  it("is the one parser: parseDurationString reads what a step's and a hook's timeout may be", () => {
+    expect(executor.parseDurationString("500ms")).toBe(500);
+    expect(executor.parseDurationString("30s")).toBe(30_000);
+    expect(executor.parseDurationString("2m")).toBe(120_000);
+    expect(executor.parseDurationString("1h")).toBe(3_600_000);
+    expect(() => executor.parseDurationString("30sec")).toThrow(executor.InvalidDurationError);
   });
 });

@@ -268,6 +268,8 @@ export const collectTreeDefinitions = (
   const hookInputs: HookInput[] = hookRegistrations.map((registration) => ({
     kind: registration.hook,
     node: registration.node,
+    // The hook's `name` (D-100 6.3): it is the description the model, the events and the Messages stream carry.
+    ...(registration.options.name !== undefined ? { description: registration.options.name } : {}),
     tags: registration.options.tags ? [registration.options.tags] : [],
     ...(registration.options.order !== undefined ? { order: registration.options.order } : {}),
     source: sourceRef(registration.source, root),
@@ -293,6 +295,7 @@ export const collectTreeDefinitions = (
     return {
       id,
       type: registration.hook,
+      ...(registration.options.name !== undefined ? { description: registration.options.name } : {}),
       options: {
         tags,
         ...(registration.options.order !== undefined ? { order: registration.options.order } : {}),
