@@ -198,7 +198,7 @@ Given("the queue holds these orders", { table: tableOf() }, (world) => {
     }));
 });
 
-function queue(world: Pick<World, "state">): QueuedOrder[] {
+function queue(world: World): QueuedOrder[] {
   const orders = recall(world.state, "playbookQueue");
   if (!orders) {
     throw new Error("The queue has not been filled: add a 'the queue holds these orders' step first.");

@@ -30,10 +30,8 @@ const orders = cafe.group('orders', { tableTypes: [coordinates, menuBoard], docS
 const deeper = orders.module('deeper');
 const { Given, When, Then, tableOf, docStringOf } = orders;
 
-// ---- undeclared means none (DT4): the world's members are messages, and reading one is a compile error that says so
+// ---- undeclared means none (DT4): the step's `table` and `docString` are messages, and reading one is a compile error that says so
 type W = WorldOf<typeof orders>;
-type _noTable = Assert<Equal<W['table'], NoTable>>;
-type _noDocString = Assert<Equal<W['docString'], NoDocString>>;
 type _noTableText = Assert<Equal<NoTable, 'This step declares no table: add { table: tableOf(...) } to its options'>>;
 Given('nothing is declared', ({ table, docString }) => {
   type _t = Assert<Equal<typeof table, NoTable>>;
@@ -219,3 +217,35 @@ export const orderPack = defineStepPack('order-rows', {}, ({ When: PackWhen, The
     table.hashes();
   });
 });
+
+// ---- a helper typed with the node's world takes the world of any step (the node's world carries neither member)
+type _nodeHasNoTable = Assert<Equal<'table' | 'docString' extends keyof W ? true : false, false>>;
+type _supertypeKeyed = Assert<Equal<keyof W & ('table' | 'docString'), never>>;
+declare function helper(world: W): void;
+declare function helperOfFeature(world: WorldOf<typeof deeper>): void;
+// a step that declares nothing, a table, a doc string, both, and each of them optional
+Given('helper, nothing declared', (world) => { helper(world); });
+Given('helper, a table', { table: tableOf({ drink: 'string' }) }, (world) => { helper(world); });
+Given('helper, an optional table', { table: tableOf().optional() }, (world) => { helper(world); });
+Given('helper, a doc string', { docString: docStringOf() }, (world) => { helper(world); });
+Given('helper, both', { table: tableOf(), docString: docStringOf.json(OrderSchema) }, (world) => { helper(world); });
+Given('helper, a registered table type', { table: orderLine, transpose: true }, (world) => { helper(world); });
+// a `function` handler: `this` is the same world
+Given('helper, this', { table: tableOf() }, function () { helper(this); this.table.hashes(); });
+Given('helper, this, undeclared', function () {
+  helper(this);
+  // @ts-expect-error  Property 'hashes' does not exist on type '"This step declares no table: ..."'
+  this.table.hashes();
+});
+// the helper still cannot read what the node's world lacks
+declare const helperWorld: W;
+// @ts-expect-error  Property 'table' does not exist on the node's world: a step declares it in its options
+helperWorld.table;
+// a pack's helper, a step pack's steps, and the world of another node of the tree
+const packed = defineStepPack(orders, 'helped', ({ Given: PackGiven }) => {
+  PackGiven('a pack step, undeclared', (world) => { helper(world); });
+  PackGiven('a pack step, a table', { table: tableOf() }, (world) => { helper(world); });
+  PackGiven('a pack step, a doc string', { docString: docStringOf() }, (world) => { helper(world); });
+});
+void packed;
+deeper.Given('a deeper step', { table: tableOf() }, (world) => { helperOfFeature(world); });

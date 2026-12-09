@@ -453,8 +453,6 @@ export type NoTable = 'This step declares no table: add { table: tableOf(...) } 
 export type NoDocString = 'This step declares no doc string: add { docString: docStringOf() } to its options';
 export type StepMembers<St extends StepInfo = StepInfo> = {
   readonly step: St;
-  readonly table: NoTable;
-  readonly docString: NoDocString;
 };
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
@@ -519,15 +517,15 @@ export type DocStringMember<S> = S extends DocStringSpec<infer V, infer Opt>
   ? ([V] extends [NoValue] ? DocString : ConvertedDocString<V>) | (Opt extends true ? undefined : never)
   : never;
 /**
- * The world of a step whose options are `O`: the node's world with `table` and `docString` typed by what the options
- * declare. Options that declare neither leave the world as it is, so its `table` and `docString` stay messages.
+ * The world a step's handler receives: the node's world, plus `table` and `docString` typed by what the options `O` declare.
+ * An option left out gives the message type (`NoTable`, `NoDocString`), so reading it is a compile error that says what to
+ * add. The node's own world (`World`, `WorldOf<N>`, `StepWorld<S>`) has neither member, so it is a supertype of every
+ * step's world: a helper typed with it takes the world of a step that declares a table, a doc string, both or neither.
  */
-export type WithStepData<W, O> = [keyof O & ('table' | 'docString')] extends [never]
-  ? W
-  : Flat<Omit<W, 'table' | 'docString'> & {
-      readonly table: O extends { readonly table: infer S } ? TableMember<S> : NoTable;
-      readonly docString: O extends { readonly docString: infer S } ? DocStringMember<S> : NoDocString;
-    }>;
+export type WithStepData<W, O> = Flat<W & {
+  readonly table: O extends { readonly table: infer S } ? TableMember<S> : NoTable;
+  readonly docString: O extends { readonly docString: infer S } ? DocStringMember<S> : NoDocString;
+}>;
 
 /**
  * A table type or a doc-string type must be registered on the step's node or an ancestor (D-41 5): `tableTypes: [orderLine]`.
@@ -555,7 +553,7 @@ export type CheckStepOptions<O, TableNames extends string, DocNames extends stri
  * `DocNames` are the registered table and doc-string type names the options may select.
  */
 export interface StepFn<PM, W, TableNames extends string = string, DocNames extends string = string> {
-  <const E extends string>(expression: CheckExpr<E, PM>, handler: Handler<ArgsOf<E, PM>, W>): void;
+  <const E extends string>(expression: CheckExpr<E, PM>, handler: Handler<ArgsOf<E, PM>, WithStepData<W, {}>>): void;
   <const E extends string, const O extends StepOptions>(
     expression: CheckExpr<E, PM>,
     options: O & CheckStepOptions<O, TableNames, DocNames>,
@@ -635,8 +633,6 @@ export type PackBuiltIns = {
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;
   readonly step: StepInfo;
-  readonly table: NoTable;
-  readonly docString: NoDocString;
 };
 export type PackParamsOf<R extends Requires> = BuiltIns & (R['parameterTypes'] extends readonly ParameterType[] ? NamedMap<R['parameterTypes']> : {});
 /** `state: { order: slot<Order>() }` of a pack, as the handles a step reads and writes (E2's handles). */

@@ -2,7 +2,7 @@ import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import { normalizeValue } from "../utils/json";
-import type { World, WorldWithoutData } from "../suite";
+import type { World } from "../suite";
 import { recall, type OrderErrorState } from "../world";
 import type {
   InventoryItem,
@@ -203,7 +203,7 @@ function pickOrderItemOverrides(source: Record<string, unknown>): Partial<Record
 }
 
 async function submitOrder(
-  world: WorldWithoutData,
+  world: World,
   drink: string,
   overrides: Partial<Record<OrderItemField, unknown>>,
   options: SubmitOrderOptions = {}
@@ -345,12 +345,12 @@ function isOrder(payload: unknown): payload is Order {
   return typeof candidate.ticket === "string" && Array.isArray(candidate.items);
 }
 
-function recordOrder(world: WorldWithoutData, order: Order): void {
+function recordOrder(world: World, order: Order): void {
   world.app.memory.rememberOrder(order);
   world.app.memory.setTicketAlias("latest", order.ticket);
 }
 
-function requireRecordedOrder(world: WorldWithoutData): Order {
+function requireRecordedOrder(world: World): Order {
   const order = recall(world.state, "order") ?? (isOrder(world.app.client.lastResponseBody) ? (world.app.client.lastResponseBody as Order) : undefined);
   if (!order) {
     throw new Error("No order has been recorded for the current scenario.");
@@ -358,7 +358,7 @@ function requireRecordedOrder(world: WorldWithoutData): Order {
   return order;
 }
 
-async function fetchOrder(world: WorldWithoutData, ticket: string): Promise<Order> {
+async function fetchOrder(world: World, ticket: string): Promise<Order> {
   await performRequest(world, "get", `/orders/${encodeURIComponent(ticket)}`);
   world.ensure.response.hasStatus(200);
   const order = parseOrder(world.app.client.lastResponseBody);
@@ -386,7 +386,7 @@ function parseInventory(payload: unknown): InventoryItem {
   throw new Error("Expected inventory details in the latest response body.");
 }
 
-function requireOrderError(world: WorldWithoutData): OrderErrorState {
+function requireOrderError(world: World): OrderErrorState {
   const error = world.state.lastOrderError;
   if (!error) {
     throw new Error("No order error has been recorded for the current scenario.");

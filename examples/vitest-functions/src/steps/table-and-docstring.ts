@@ -14,11 +14,11 @@ import { recall, type ScenarioState } from "../world";
 
 type NotedOrders = ScenarioState["notedOrders"];
 
-function stash(world: Pick<World, "state">, value: NotedOrders): void {
+function stash(world: World, value: NotedOrders): void {
   world.state.notedOrders = value;
 }
 
-function stashed(world: Pick<World, "state">): NotedOrders {
+function stashed(world: World): NotedOrders {
   const value = recall(world.state, "notedOrders");
   if (!value) {
     throw new Error("No orders were placed with a note in this scenario");

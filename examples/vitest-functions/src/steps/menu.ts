@@ -1,7 +1,7 @@
 import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
-import type { World, WorldWithoutData } from "../suite";
+import type { World } from "../suite";
 import { recall } from "../world";
 import { performRequest } from "../utils/http";
 import { normalizeRegion, type MenuExpectation as MenuExpectationValue } from "../utils/regions";
@@ -197,7 +197,7 @@ Then(
  * What the builder's `{menuSelection}` transformer checked from inside: the beverage must belong to the region the
  * scenario chose, and the first beverage named chooses the region when none was.
  */
-function assertRegionFits(world: WorldWithoutData, expectation: MenuExpectationValue): void {
+function assertRegionFits(world: World, expectation: MenuExpectationValue): void {
   const activeRegion = recall(world.state, "region");
   if (activeRegion && activeRegion !== expectation.region) {
     throw new Error(`Beverage ${expectation.beverage} is not available in the ${activeRegion} region`);
@@ -207,7 +207,7 @@ function assertRegionFits(world: WorldWithoutData, expectation: MenuExpectationV
   }
 }
 
-function extractMenuItems(world: WorldWithoutData): MenuItem[] {
+function extractMenuItems(world: World): MenuItem[] {
   const body = world.app.client.lastResponseBody as { items?: MenuItem[] } | MenuItem[] | undefined;
   if (Array.isArray(body)) {
     return body.map((item) => ({ ...item }));
@@ -216,7 +216,7 @@ function extractMenuItems(world: WorldWithoutData): MenuItem[] {
   return items.map((item) => ({ ...item }));
 }
 
-function ensureMenuItems(world: WorldWithoutData): MenuItem[] {
+function ensureMenuItems(world: World): MenuItem[] {
   const snapshot = recall(world.state, "menuSnapshot");
   if (!snapshot) {
     const items = extractMenuItems(world);
@@ -226,7 +226,7 @@ function ensureMenuItems(world: WorldWithoutData): MenuItem[] {
   return snapshot;
 }
 
-function findMenuItem(world: WorldWithoutData, items: MenuItem[], name: string): MenuItem {
+function findMenuItem(world: World, items: MenuItem[], name: string): MenuItem {
   return ensure(
     items.find((item) => item.name.toLowerCase() === name.toLowerCase()),
     { label: `Menu item ${name} not found` }
@@ -267,7 +267,7 @@ function buildMenuPayload(
   return payload;
 }
 
-function parseMenuItem(world: WorldWithoutData): MenuItem {
+function parseMenuItem(world: World): MenuItem {
   const body = ensure(world.app.client.lastResponseBody as MenuItem | undefined, {
     label: "Menu creation response is missing",
   })

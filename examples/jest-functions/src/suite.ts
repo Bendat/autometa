@@ -99,12 +99,6 @@ export const root = defineSuite({
 
 export type World = WorldOf<typeof root>;
 
-/**
- * The world without its step data. A step that declares a table or a doc string has a world whose `table` and
- * `docString` are typed by that declaration, not the messages `World` has, so a helper that takes the world of any step
- * takes this.
- */
-export type WorldWithoutData = Omit<World, "table" | "docString">;
 
 export const { Given, When, Then, Before, AfterStep, BeforeFeature, AfterFeature } = root;
 
