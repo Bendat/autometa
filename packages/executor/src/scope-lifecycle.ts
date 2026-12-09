@@ -59,6 +59,18 @@ interface ScopeState<World> {
   readonly dispose: () => Promise<void>;
   beforeExecuted: boolean;
   afterExecuted: boolean;
+  /**
+   * Set when the scope's Before hooks failed. The world exists (it was made for the hooks to set up), but what the hooks
+   * were to prepare is not there, so no scenario beneath the scope runs: each fails with this error, once, however many
+   * scenarios ask. The hooks are not run again.
+   */
+  beforeFailure?: ScopeFailure;
+}
+
+/** What a scope's Before hooks threw, and what they actually threw when the error is a masked copy of it. */
+interface ScopeFailure {
+  readonly error: unknown;
+  readonly thrown?: { readonly value: unknown };
 }
 
 export type StepStatus = "passed" | "failed" | "skipped";
@@ -323,8 +335,8 @@ export class ScopeLifecycle<World> {
       readonly groupStepLogging?: boolean;
     } = {}
   ): Promise<void> {
-    const parentWorld = await this.resolveParentWorldForScenario(execution);
-    const world = await this.adapter.createWorld(execution.scope, parentWorld);
+    const parent = await this.resolveParentWorldForScenario(execution);
+    const world = await this.adapter.createWorld(execution.scope, parent.world);
     const disposeWorld = createWorldDisposer(world);
     // What a step hook (BeforeStep, AfterStep) or a Before hook that failed the scenario actually threw: the hooks know it,
     // and the error that comes out of them is the one the host made safe to report.
@@ -348,6 +360,17 @@ export class ScopeLifecycle<World> {
     let failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined;
     try {
       await WorldContext.run(world, async () => {
+        // The Before hooks of a scope above this scenario failed: it fails with their error, as it would for a Before
+        // hook of its own, and nothing it would have run does.
+        if (parent.failure) {
+          if (parent.failure.thrown) {
+            noteThrown(parent.failure.thrown.value);
+          }
+          // Marked, so the scenario is reported as failed: it is still unrun otherwise, and the host and the Messages
+          // stream read the status from here.
+          execution.markFailed(parent.failure.error);
+          throw parent.failure.error;
+        }
         await this.invokeHooks(hooks.beforeScenario, {
           onThrown: noteThrown,
           world,
@@ -400,9 +423,11 @@ export class ScopeLifecycle<World> {
   private async ensureState(scope: ScopeNode<World>): Promise<ScopeState<World>> {
     let state = this.states.get(scope.id);
     if (state) {
+      if (state.beforeFailure) {
+        throw state.beforeFailure.error;
+      }
       if (!state.beforeExecuted) {
-        await this.runScopeHooks(scope, "before", state.world);
-        state.beforeExecuted = true;
+        await this.runBeforeHooks(state);
       }
       return state;
     }
@@ -423,10 +448,23 @@ export class ScopeLifecycle<World> {
 
     this.states.set(scope.id, state);
 
-    await this.runScopeHooks(scope, "before", world);
-    state.beforeExecuted = true;
+    await this.runBeforeHooks(state);
 
     return state;
+  }
+
+  /** Runs the scope's Before hooks. A failure is kept on the state, so the scope's scenarios fail with it and the hooks are not run again. */
+  private async runBeforeHooks(state: ScopeState<World>): Promise<void> {
+    let thrown: { readonly value: unknown } | undefined;
+    try {
+      await this.runScopeHooks(state.scope, "before", state.world, (value) => {
+        thrown = { value };
+      });
+    } catch (error) {
+      state.beforeFailure = { error, ...(thrown ? { thrown } : {}) };
+      throw error;
+    }
+    state.beforeExecuted = true;
   }
 
   private async teardownState(scope: ScopeNode<World>): Promise<void> {
@@ -478,16 +516,34 @@ export class ScopeLifecycle<World> {
     return parentState.world;
   }
 
+  /**
+   * The world the scenario's own is made under, and the failure of the Before hooks of a scope above it when they failed:
+   * the scenario then fails with that error before its own hooks and steps, and its After hooks still run.
+   */
   private async resolveParentWorldForScenario(
     execution: ScenarioExecution<World>
-  ): Promise<World | undefined> {
+  ): Promise<{ readonly world: World | undefined; readonly failure?: ScopeFailure }> {
     const scope = execution.scope;
     const ownState = this.states.get(scope.id);
     if (ownState) {
-      return ownState.world;
+      return { world: ownState.world };
     }
 
     const ancestors = this.adapter.getAncestors(scope.id);
+    const failed = (): { readonly world: World; readonly failure: ScopeFailure } | undefined => {
+      // The outermost scope that failed: the one the others waited for.
+      for (const candidate of ancestors) {
+        const state = this.states.get(candidate.id);
+        if (state?.beforeFailure) {
+          return { world: state.world, failure: state.beforeFailure };
+        }
+      }
+      return undefined;
+    };
+    const known = failed();
+    if (known) {
+      return known;
+    }
     for (let index = ancestors.length - 1; index >= 0; index -= 1) {
       const candidate = ancestors[index];
       if (!candidate || !this.isPersistentScope(candidate)) {
@@ -497,12 +553,21 @@ export class ScopeLifecycle<World> {
       if (!this.shouldMaterializePersistentScope(candidate)) {
         continue;
       }
-      const state = this.states.get(candidate.id) ?? (await this.ensureState(candidate));
-      if (state) {
-        return state.world;
+      try {
+        const state = this.states.get(candidate.id) ?? (await this.ensureState(candidate));
+        if (state) {
+          return { world: state.world };
+        }
+      } catch (error) {
+        // Hooks that ran now, for a host that did not run them first, failed the same way.
+        const justFailed = failed();
+        if (justFailed) {
+          return justFailed;
+        }
+        throw error;
       }
     }
-    return undefined;
+    return { world: undefined };
   }
 
   private getParentScope(scope: ScopeNode<World>): ScopeNode<World> | undefined {
@@ -541,7 +606,8 @@ export class ScopeLifecycle<World> {
   private async runScopeHooks(
     scope: ScopeNode<World>,
     phase: "before" | "after",
-    world: World
+    world: World,
+    onThrown?: (thrown: unknown) => void
   ): Promise<void> {
     const hookType = phase === "before" ? BEFORE_HOOK_TYPES[scope.kind] : AFTER_HOOK_TYPES[scope.kind];
     if (!hookType) {
@@ -557,6 +623,7 @@ export class ScopeLifecycle<World> {
       world,
       scope,
       direction: phase === "before" ? "asc" : "desc",
+      ...(onThrown ? { onThrown } : {}),
     });
   }
 
