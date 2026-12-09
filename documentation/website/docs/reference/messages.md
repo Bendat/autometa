@@ -408,7 +408,7 @@ Everything the writer writes goes through one redactor, the one in `@autometa/en
 - the un-awaited assertion that fails a step with `AM5001`, which quotes the first line of how the assertion failed;
 - a `cause`, to any depth (a cycle is followed once), and the errors of an `AggregateError`;
 - an error thrown in a `Before` or `After` hook, in a `BeforeFeature` or `AfterFeature` hook, in a process hook, in a fixture's teardown and in a `cleanup.add(...)`;
-- a thrown string, and the strings in a thrown object; and any other field an error class adds, such as the headers of an HTTP client's error.
+- a thrown string, and the strings in a thrown object; and any other field an error class adds, such as the headers of an HTTP client's error. A `message`, `cause` or similar field that is a getter, on the error or on its class, is read through the getter and masked; a getter that is not enumerable and is not one of these reporting fields is not called.
 
 A step that fails with a secret in two of its assertions, here `ensure.soft` in a node that is hard, fails with one error, and the report holds the mask:
 

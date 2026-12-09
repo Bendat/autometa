@@ -286,6 +286,40 @@ describe("a step's other failures", () => {
     expect(leaks(error)).toEqual([]);
   });
 
+  it("an error whose message and cause are getters, on the class and on the error", async () => {
+    class TillError extends Error {
+      readonly code = "AM9004";
+      constructor(private readonly token: string) {
+        super();
+        this.name = "TillError";
+      }
+      override get message(): string {
+        return `the till rejected ${this.token}`;
+      }
+    }
+    const error = await stepFailure(({ env }) => {
+      const failed = new TillError(env.TOKEN);
+      Object.defineProperty(failed, "cause", { get: () => new Error(`cause ${env.TOKEN}`), configurable: true });
+      throw failed;
+    });
+    expect(error).toBeInstanceOf(TillError);
+    expect(error.name).toBe("TillError");
+    expect(error.code).toBe("AM9004");
+    expect(error.message).toBe(`the till rejected ${MASK}`);
+    expect(leaks(error)).toEqual([]);
+  });
+
+  it("a cyclic value in an assertion, with the secret past the inspect limits", async () => {
+    const error = await stepFailure(({ env, ensure }) => {
+      const subject: unknown[] = Array.from({ length: 201 }, (_, at) => `entry ${at}`);
+      subject.push(env.TOKEN);
+      subject.push(subject);
+      ensure.soft(subject).toEqual([]);
+    });
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(leaks(error)).toEqual([]);
+  });
+
   it("a scenario skipped with a reason that holds the secret keeps its class", async () => {
     const error = await stepFailure(({ env, skip }) => skip(`skipped for ${env.TOKEN}`));
     expect(error).toBeInstanceOf(ScenarioPendingError);

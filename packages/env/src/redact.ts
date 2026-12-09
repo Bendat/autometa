@@ -227,16 +227,29 @@ const scrub = (value: unknown, walk: Walk, depth: number, asError: boolean): unk
   if (ArrayBuffer.isView(value)) {
     return scrubBytes(value);
   }
+  const mark = walk.done.size;
   walk.active.add(value);
   try {
-    const result = scrubContents(value, walk, depth, asError);
-    if (result !== value && walk.looped.has(value)) {
-      // A copy of an object that holds itself still points at the original, secret and all: say it as text instead.
-      return remember(walk, value, asText(value));
+    let result = walk.looped.has(value) ? undefined : scrubContents(value, walk, depth, asError, false);
+    if (result === undefined || (result !== value && walk.looped.has(value))) {
+      // Something led back to this object, so a copy of it made as the walk went would still point at the original, secret
+      // and all. Walk it again, with a copy that stands in for the object from the start: the way back leads to the copy.
+      forget(walk, mark);
+      result = scrubContents(value, walk, depth, asError, true);
     }
     return remember(walk, value, result);
   } finally {
     walk.active.delete(value);
+  }
+};
+
+/** Drops what the walk remembered after `mark`, which was made while a cycle was not known and may point at an original. */
+const forget = (walk: Walk, mark: number): void => {
+  let at = 0;
+  for (const key of [...walk.done.keys()]) {
+    if (at++ >= mark) {
+      walk.done.delete(key);
+    }
   }
 };
 
@@ -259,31 +272,56 @@ const scrubBytes = (view: ArrayBufferView): unknown => {
 /**
  * An array, a plain object, a Map or a Set, copied when something in it changed; any other object as text when it holds a
  * secret. Only the entries of an array that sits in an error's field (`errors`, `failures`) can be errors of their own, so
- * only those are masked in place.
+ * only those are masked in place. With `copied`, the copy exists before its entries are walked and is always returned (the
+ * object is in a cycle that holds a secret): an entry that leads back to the object finds the copy.
  */
-const scrubContents = (value: object, walk: Walk, depth: number, asError: boolean): unknown => {
+const scrubContents = (value: object, walk: Walk, depth: number, asError: boolean, copied: boolean): unknown => {
   const next = (inner: unknown, inErrors = false): unknown => scrub(inner, walk, depth + 1, inErrors);
+  const stand = <T extends object>(shell: T): T => {
+    walk.done.set(value, shell);
+    return shell;
+  };
   if (Array.isArray(value)) {
+    if (copied) {
+      const shell = stand<unknown[]>([]);
+      value.forEach((inner) => shell.push(next(inner, asError)));
+      return shell;
+    }
     const masked = value.map((inner) => next(inner, asError));
     return masked.some((inner, at) => inner !== value[at]) ? masked : value;
   }
   if (value instanceof Map) {
+    if (copied) {
+      const shell = stand(new Map<unknown, unknown>());
+      for (const [key, inner] of [...value]) {
+        shell.set(next(key), next(inner));
+      }
+      return shell;
+    }
     const kept = [...value];
     const entries = kept.map(([key, inner]) => [next(key), next(inner)] as const);
     return entries.some(([key, inner], at) => key !== kept[at]?.[0] || inner !== kept[at]?.[1]) ? new Map(entries) : value;
   }
   if (value instanceof Set) {
+    if (copied) {
+      const shell = stand(new Set<unknown>());
+      for (const inner of [...value]) {
+        shell.add(next(inner));
+      }
+      return shell;
+    }
     const kept = [...value];
     const masked = kept.map((inner) => next(inner));
     return masked.some((inner, at) => inner !== kept[at]) ? new Set(masked) : value;
   }
   if (isPlain(value) || isUserObject(value)) {
-    let copy: Record<string, unknown> | undefined;
+    // The copy has the prototype of the original, so a class instance still reads as its class.
+    const copyOfValue = (): Record<string, unknown> => Object.assign(Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>, value);
+    let copy: Record<string, unknown> | undefined = copied ? stand(copyOfValue()) : undefined;
     for (const [key, inner] of Object.entries(value)) {
       const masked = next(inner);
       if (masked !== inner) {
-        // The copy has the prototype of the original, so a class instance still reads as its class.
-        copy ??= Object.assign(Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>, value);
+        copy ??= copyOfValue();
         copy[key] = masked;
       }
     }
@@ -292,12 +330,77 @@ const scrubContents = (value: object, walk: Walk, depth: number, asError: boolea
   return asText(value);
 };
 
-/** An error that cannot be written to (frozen, or with a read-only field): a copy of it is masked instead. */
-const isReadOnly = (error: object): boolean =>
-  Object.getOwnPropertyNames(error).some((key) => {
+/**
+ * The fields of an error a reporter reads by name, which are read through a getter when one defines them, on the error or
+ * on its class (`get message()`). Any other getter on the prototype chain is left alone.
+ */
+const REPORTING_FIELDS: readonly string[] = ["message", "cause", "reason", "error", "errors", "failures", "actual", "expected", "label"];
+
+/** A field of an error the walk reads, and how it can be written back. */
+interface Field {
+  readonly key: string | symbol;
+  /** The own property it is read from; `undefined` when it is a getter of the class, which a masked value shadows. */
+  readonly own: PropertyDescriptor | undefined;
+}
+
+/** The accessor that defines `key` on the prototype chain of an error, or `undefined`. */
+const inheritedAccessor = (error: object, key: string): PropertyDescriptor | undefined => {
+  for (let prototype = Object.getPrototypeOf(error) as object | null; prototype !== null && prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype) as object | null) {
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+    if (descriptor !== undefined) {
+      return descriptor.get !== undefined ? descriptor : undefined;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * What of an error is read and masked, besides its `stack` (below): every own field that holds a value, whatever its key;
+ * the own getters a serializer would call (an enumerable one, or a reporting field); and the getters of the reporting
+ * fields on the error's class. Reading any other getter would run code of the user's that nothing asked for: a getter that
+ * is not enumerable and not a reporting field is not read by a reporter either, so it is left alone.
+ */
+const fieldsOf = (error: object): Field[] => {
+  const fields: Field[] = [];
+  const own = new Set<string | symbol>();
+  for (const key of Reflect.ownKeys(error)) {
+    own.add(key);
+    if (IDENTITY_FIELDS.has(key as string) || key === "stack") {
+      continue;
+    }
     const descriptor = Object.getOwnPropertyDescriptor(error, key);
-    return descriptor !== undefined && "value" in descriptor && descriptor.configurable !== true && descriptor.writable !== true;
-  });
+    if (descriptor === undefined) {
+      continue;
+    }
+    if ("value" in descriptor || (typeof key === "string" && (descriptor.enumerable === true || REPORTING_FIELDS.includes(key)))) {
+      fields.push({ key, own: descriptor });
+    }
+  }
+  for (const key of REPORTING_FIELDS) {
+    if (!own.has(key) && inheritedAccessor(error, key) !== undefined) {
+      fields.push({ key, own: undefined });
+    }
+  }
+  return fields;
+};
+
+/** Whether a masked value can be written back to the error itself: if not, the walk masks a copy. */
+const writable = (error: object, field: Field): boolean => {
+  const { own } = field;
+  if (own === undefined) {
+    return Object.isExtensible(error);
+  }
+  return own.configurable === true || ("value" in own && own.writable === true);
+};
+
+/** The value of a field, read the way a reporter reads it (through its getter); `undefined` when the getter throws, since nobody can read that. */
+const readField = (error: object, field: Field): unknown => {
+  try {
+    return field.own !== undefined && "value" in field.own ? field.own.value : (error as Record<string | symbol, unknown>)[field.key];
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * The text an error shows as its stack, or `undefined`. The engine keeps `stack` as an accessor of the error (not a plain
@@ -317,8 +420,8 @@ const copyOf = (error: object, stack: string | undefined): object => {
   const descriptors = Object.getOwnPropertyDescriptors(error);
   delete descriptors["stack"];
   for (const descriptor of Object.values(descriptors)) {
+    descriptor.configurable = true;
     if ("value" in descriptor) {
-      descriptor.configurable = true;
       descriptor.writable = true;
     }
   }
@@ -344,25 +447,33 @@ const setStack = (error: object, stack: string): void => {
 /**
  * Masks an error in place: every text it holds (its message and stack, the fields of an assertion, each entry of an
  * aggregate, its cause, whatever fields its class adds) and the errors in them. Its identity, class, `name` and `code`
- * are left as they are. An error that cannot be written to is copied, with the same prototype, and the copy is returned.
+ * are left as they are. A field that is a getter is read through it, and when its value holds a secret it is replaced by
+ * the masked value as a plain field (a getter that returns a string without a secret stays a getter; one that returns an
+ * object is pinned to the masked object, since it may hand out a new one on every read). An error that cannot be written to
+ * (frozen, a read-only field, a getter that cannot be redefined, a class getter on an error that takes no new field) is
+ * copied, with the same prototype, and the copy is returned.
  */
 const scrubError = (error: object, walk: Walk, depth: number): unknown => {
   const stack = stackOf(error);
-  const target = isReadOnly(error) ? copyOf(error, stack) : error;
+  const fields = fieldsOf(error);
+  const target = fields.every((field) => writable(error, field)) ? error : copyOf(error, stack);
   walk.done.set(error, target);
   walk.active.add(error);
   try {
-    for (const key of Object.getOwnPropertyNames(target)) {
-      if (IDENTITY_FIELDS.has(key) || key === "stack") {
-        continue;
-      }
-      const descriptor = Object.getOwnPropertyDescriptor(target, key);
-      if (descriptor === undefined || !("value" in descriptor)) {
-        continue;
-      }
-      const masked = scrub(descriptor.value, walk, depth + 1, ERROR_FIELDS.has(key));
-      if (masked !== descriptor.value) {
-        Object.defineProperty(target, key, { ...descriptor, value: masked });
+    for (const field of fields) {
+      const value = readField(error, field);
+      const masked = scrub(value, walk, depth + 1, typeof field.key === "string" && ERROR_FIELDS.has(field.key));
+      const { own } = field;
+      // A getter may hand out a new object each time it is read, so the masked one is pinned: it is what is read next.
+      const pinned = (own === undefined || !("value" in own)) && typeof masked === "object" && masked !== null;
+      if (masked !== value || pinned) {
+        Object.defineProperty(
+          target,
+          field.key,
+          own !== undefined && "value" in own
+            ? { ...own, value: masked, configurable: true, writable: true }
+            : { value: masked, configurable: true, writable: true, enumerable: own?.enumerable ?? false }
+        );
       }
     }
     const masked = stack === undefined ? undefined : redact(stack);
@@ -404,8 +515,12 @@ const withheld = (error: unknown): Error => {
  *   secret, and what is nested deeper than {@link MAX_DEPTH} levels (64: no real cause chain is) by a note.
  *
  * An error is masked in place, so its identity, class, `name` and `code` stay (`instanceof` works, a code such as
- * `AM5001` survives, and every holder of the error sees the masked one). Only an error that cannot be written to (a
- * frozen one) comes back as a copy with the same prototype. A thrown string is masked; an object that is not an error is
+ * `AM5001` survives, and every holder of the error sees the masked one). A `message`, `cause` or other reporting field
+ * that is a getter (on the error or on its class) is read through the getter and, when it holds a secret, replaced by the
+ * masked value as a plain field; own getters that a serializer calls (enumerable ones) are read too, and no other getter is.
+ * Only an error that cannot be written to (a frozen one, a getter that cannot be redefined) comes back as a copy with the
+ * same prototype. A value that is in a cycle and holds a secret is copied with the cycle kept; the original is never
+ * returned once a secret was found in it. A thrown string is masked; an object that is not an error is
  * masked the way a value in an error is; a number, `null` or `undefined` come back as they were. Text that is already a
  * mask stays one. This function does not throw: an error it cannot walk is replaced by one that names its class and code and
  * holds no text.
