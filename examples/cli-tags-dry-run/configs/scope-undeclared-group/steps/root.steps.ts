@@ -1,0 +1,9 @@
+import { defineSuite } from "@autometa/core";
+
+import { journal } from "./journal";
+
+export const root = defineSuite({});
+export const { Given, Then } = root;
+
+Given("the shop is open", () => journal("shop open"));
+Then("the shop shows today's opening hours", () => journal("opening hours shown"));

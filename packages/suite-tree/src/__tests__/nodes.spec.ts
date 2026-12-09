@@ -270,3 +270,51 @@ describe("step and hook registration", () => {
     expect(getRegistry().registrations).toHaveLength(0);
   });
 });
+
+describe("one root per project (AM2533)", () => {
+  it("refuses a second defineSuite() from another file, naming both call sites, as a load error (exit code 3)", () => {
+    defineSuite({});
+    const first = getRegistry().nodes.get("root");
+    if (first === undefined) throw new Error("the first root was not registered");
+    const here = first.source?.file;
+    // The root another file declared: this test pretends it came from a sibling project's suite file.
+    getRegistry().nodes.set("root", { ...first, source: { file: "/projects/sibling/suite.ts", line: 4 } } as never);
+
+    const error = failure(() => defineSuite({}));
+    expect(error.code).toBe("AM2533");
+    expect(error.exitCode).toBe(3);
+    expect(error.message).toContain("/projects/sibling/suite.ts:4");
+    expect(here).toEqual(expect.any(String));
+    // The message writes the file with forward slashes; the call site keeps the platform's own.
+    expect(error.message).toContain((here as string).replace(/\\/gu, "/"));
+    expect(error.message).toContain("A project has one root");
+    expect(error.message).toContain("loads in its own process");
+    expect(error.message).toContain("resets the registry");
+    // The root that was there stays: nothing was replaced.
+    expect(getRegistry().nodes.get("root")?.source?.file).toBe("/projects/sibling/suite.ts");
+  });
+
+  it("writes a Windows call site with forward slashes in the message", () => {
+    defineSuite({});
+    const first = getRegistry().nodes.get("root");
+    if (first === undefined) throw new Error("the first root was not registered");
+    getRegistry().nodes.set("root", { ...first, source: { file: "C:\\projects\\sibling\\suite.ts", line: 4 } } as never);
+
+    const error = failure(() => defineSuite({}));
+    expect(error.code).toBe("AM2533");
+    expect(error.message).toContain("C:/projects/sibling/suite.ts:4");
+    expect(error.message).not.toContain("\\");
+  });
+
+  it("replaces the root when the same file is evaluated again (a re-import, a watch reload), without an error", () => {
+    // Called from the test body itself, as a file's top level calls it: the call site is the same both times.
+    defineSuite({});
+    const before = getRegistry().nodes.get("root");
+    defineSuite({});
+    const after = getRegistry().nodes.get("root");
+    expect(after).toBeDefined();
+    expect(after).not.toBe(before);
+    expect(after?.source?.file).toBe(before?.source?.file);
+  });
+});
+
