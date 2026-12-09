@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { clearSecrets, registerSecrets } from "@autometa/env";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Envelope } from "@cucumber/messages";
 
-import { FEATURE_FAILURE_MEDIA_TYPE, createLiteralRedactor } from "../index.js";
+import { FEATURE_FAILURE_MEDIA_TYPE } from "../index.js";
 import { kindsOf, mapRun } from "./fixtures.js";
 
 const URI = "groups/api/login.feature";
@@ -100,10 +101,12 @@ describe("a feature that failed before its scenarios ran (D-63, issue 617)", () 
     expect(envelopes.filter((e) => e.testRunHookFinished)).toHaveLength(2);
   });
 
+  afterEach(() => clearSecrets());
+
   it("masks secrets in the message, the exception and the record", () => {
-    const envelopes = run([{ uri: URI, error: new Error("token SECRET-TOKEN was rejected") }], {
-      redact: createLiteralRedactor(["SECRET-TOKEN"]),
-    });
+    registerSecrets({ SERVICE_TOKEN: "SECRET-TOKEN" });
+    const envelopes = run([{ uri: URI, error: new Error("token SECRET-TOKEN was rejected") }]);
     expect(JSON.stringify(envelopes)).not.toContain("SECRET-TOKEN");
+    expect(JSON.stringify(envelopes)).toContain("token ‹SERVICE_TOKEN› was rejected");
   });
 });

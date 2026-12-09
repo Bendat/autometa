@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { clearSecrets, registerSecrets } from "@autometa/env";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Envelope } from "@cucumber/messages";
 
-import { FEATURE_UNREADABLE_WARNING_CODE, FINISH_FAILED_WARNING_CODE, createLiteralRedactor, parseNdjson, MemorySink, startMessagesFormatter } from "../index.js";
+import { FEATURE_UNREADABLE_WARNING_CODE, FINISH_FAILED_WARNING_CODE, parseNdjson, MemorySink, startMessagesFormatter } from "../index.js";
 import { META, mapRun } from "./fixtures.js";
 import { Clock, Script, failure, picklesOf } from "./script.js";
 
@@ -34,7 +35,10 @@ describe("pending scenarios", () => {
     expect(pending?.testStepFinished?.testStepResult.message).toBe("waiting for the menu");
   });
 
+  afterEach(() => clearSecrets());
+
   it("redacts the pending reason in the outcome attachment", () => {
+    registerSecrets({ SERVICE_TOKEN: "SECRET-TOKEN" });
     const [pickle] = picklesOf(URI, SOURCE);
     const events = new Script(pickle!)
       .featureStarted()
@@ -47,12 +51,11 @@ describe("pending scenarios", () => {
     const envelopes = mapRun({
       sources: { [URI]: SOURCE },
       events,
-      mapper: { redact: createLiteralRedactor(["SECRET-TOKEN"]) },
     });
 
     const outcome = envelopes.find((e) => e.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json");
     expect(outcome?.attachment?.body).not.toContain("SECRET-TOKEN");
-    expect(JSON.parse(outcome?.attachment?.body ?? "{}")).toEqual({ version: 1, status: "pending", reason: "needs ***" });
+    expect(JSON.parse(outcome?.attachment?.body ?? "{}")).toEqual({ version: 1, status: "pending", reason: "needs ‹SERVICE_TOKEN›" });
     expect(JSON.stringify(envelopes)).not.toContain("SECRET-TOKEN");
   });
 });

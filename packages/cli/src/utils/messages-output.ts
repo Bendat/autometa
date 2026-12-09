@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve as resolvePath } from "node:path";
 
+import { registerSecrets } from "@autometa/env";
 import { AutomationError } from "@autometa/errors";
 import type { RunnerStepsSurface, GlobalWorld } from "@autometa/runner";
 import {
   NdjsonFileSink,
-  createLiteralRedactor,
   detectMeta,
   startMessagesFormatter,
   type DefinitionCatalogue,
@@ -107,24 +107,23 @@ function looksLikeSetting(value: string): boolean {
 }
 
 /**
- * The values of environment variables that look like secrets, so the stream can mask them. A name
- * counts when it contains one of the parts above. The value is skipped when it is shorter than
- * eight characters, a boolean word or a plain number: `TOKEN_TTL=3600` or `API_KEY_ROTATION=true`
- * are settings, and masking "3600" or "true" would corrupt every line that contains them.
- * Secrets given to the redactor explicitly keep its own three-character floor.
+ * The environment variables that look like secrets, by name: `{ SERVICE_TOKEN: "..." }`. A name counts when it contains
+ * one of the parts above. The value is skipped when it is shorter than eight characters, a boolean word or a plain
+ * number: `TOKEN_TTL=3600` or `API_KEY_ROTATION=true` are settings, and masking "3600" or "true" would corrupt every
+ * line that contains them.
  */
-export function secretValuesFromEnvironment(env: Readonly<Record<string, string | undefined>>): string[] {
-  const values: string[] = [];
+export function secretsFromEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const secrets: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined || looksLikeSetting(value)) {
       continue;
     }
     const upper = name.toUpperCase();
     if (SECRET_NAME_PARTS.some((part) => upper.includes(part))) {
-      values.push(value);
+      secrets[name] = value;
     }
   }
-  return values;
+  return secrets;
 }
 
 /** Where a definition is written, or nothing when the file lies outside the project. */
@@ -232,6 +231,9 @@ export interface MessagesOutput {
 export function startMessagesOutput(options: MessagesOutputOptions): MessagesOutput | undefined {
   const path = resolvePath(options.cwd, options.spec.path);
   try {
+    // The stream masks with the env module's redactor, which already holds every `.secret()` value an env read. Variables
+    // whose names look like secrets join it here as the fallback (D-55 item 5), so the stream has one redactor, one mask.
+    registerSecrets(secretsFromEnvironment(options.env ?? process.env));
     const formatter = startMessagesFormatter({
       sink: new NdjsonFileSink(path),
       meta: detectMeta(implementationVersion()),
@@ -245,7 +247,6 @@ export function startMessagesOutput(options: MessagesOutputOptions): MessagesOut
           return undefined;
         }
       },
-      redact: createLiteralRedactor(secretValuesFromEnvironment(options.env ?? process.env)),
       onWarning: warnMessagesOutput,
     });
     return {

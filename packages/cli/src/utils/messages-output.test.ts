@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { clearSecrets, registerSecrets } from "@autometa/env";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,7 +11,7 @@ import {
   FormatOptionError,
   buildCatalogue,
   parseFormatSpecs,
-  secretValuesFromEnvironment,
+  secretsFromEnvironment,
   startMessagesOutput,
 } from "./messages-output";
 
@@ -56,10 +57,10 @@ describe("parseFormatSpecs", () => {
   });
 });
 
-describe("secretValuesFromEnvironment", () => {
+describe("secretsFromEnvironment", () => {
   it("keeps the values of variables whose names look like secrets", () => {
     expect(
-      secretValuesFromEnvironment({
+      secretsFromEnvironment({
         API_TOKEN: "tok-1234567",
         db_password: "hunter2-hunter2",
         STRIPE_API_KEY: "sk_live_abcdef123456",
@@ -67,12 +68,12 @@ describe("secretValuesFromEnvironment", () => {
         EMPTY_SECRET: "",
         UNSET_TOKEN: undefined,
       })
-    ).toEqual(["tok-1234567", "hunter2-hunter2", "sk_live_abcdef123456"]);
+    ).toEqual({ API_TOKEN: "tok-1234567", db_password: "hunter2-hunter2", STRIPE_API_KEY: "sk_live_abcdef123456" });
   });
 
   it("skips settings that only have a secret-looking name", () => {
     expect(
-      secretValuesFromEnvironment({
+      secretsFromEnvironment({
         AUTH_TOKEN_REFRESH: "false",
         API_KEY_ROTATION: "true",
         TOKEN_TTL: "3600",
@@ -83,11 +84,11 @@ describe("secretValuesFromEnvironment", () => {
         SHORT_TOKEN: "abc1234",
         FEATURE_CREDENTIALS_ENABLED: "TRUE",
       })
-    ).toEqual([]);
+    ).toEqual({});
   });
 
   it("keeps a value of exactly eight characters that is not a number or flag", () => {
-    expect(secretValuesFromEnvironment({ API_TOKEN: "abcd1234" })).toEqual(["abcd1234"]);
+    expect(secretsFromEnvironment({ API_TOKEN: "abcd1234" })).toEqual({ API_TOKEN: "abcd1234" });
   });
 });
 
@@ -161,6 +162,7 @@ describe("startMessagesOutput", () => {
   let dir: string | undefined;
   afterEach(() => {
     vi.restoreAllMocks();
+    clearSecrets();
     if (dir) {
       rmSync(dir, { recursive: true, force: true });
       dir = undefined;
@@ -272,6 +274,25 @@ describe("startMessagesOutput", () => {
     output?.finish({ success: true });
     const text = readFileSync(join(dir, "run.ndjson"), "utf8");
     expect(text).not.toContain("tok-secret-1");
-    expect(text).toContain("I sign in with token ***");
+    expect(text).toContain("I sign in with token ‹SERVICE_TOKEN›");
+    expect(text).not.toContain("***");
+  });
+
+  it("masks a .secret() value the env registered, with the same mask, not only variables with a secret-looking name", () => {
+    dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
+    writeFileSync(join(dir, "login.feature"), "Feature: Login\n\n  Scenario: Sign in\n    Given I sign in with pin hunter2-pin-value and token tok-secret-1\n");
+    registerSecrets({ SIGN_IN_PIN: "hunter2-pin-value" });
+    const output = startMessagesOutput({
+      spec: { format: "messages", path: "run.ndjson" },
+      cwd: dir,
+      projectRoot: dir,
+      features: ["login.feature"],
+      catalogue: {},
+      env: { SERVICE_TOKEN: "tok-secret-1" },
+    });
+    output?.finish({ success: true });
+    const text = readFileSync(join(dir, "run.ndjson"), "utf8");
+    expect(text).toContain("I sign in with pin ‹SIGN_IN_PIN› and token ‹SERVICE_TOKEN›");
+    expect(text).not.toMatch(/hunter2-pin-value|tok-secret-1|\*\*\*/);
   });
 });

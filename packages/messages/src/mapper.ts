@@ -22,6 +22,7 @@ import type {
   StepStartedEvent,
   TestEvent,
 } from "@autometa/events";
+import { redact } from "@autometa/env";
 import type { SimplePickle } from "@autometa/gherkin";
 
 import { loadFeature, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
@@ -32,7 +33,6 @@ import {
   type FeatureFailureRecord,
   type ScenarioOutcomeRecord,
 } from "./media-types.js";
-import type { Redactor } from "./redact.js";
 import { toDuration, toTimestamp } from "./timestamps.js";
 
 /** A step definition the project registered, for `stepDefinition` messages. */
@@ -84,8 +84,6 @@ export interface MapperOptions {
   readonly readSource: (uri: string) => string | undefined;
   /** Rewrites an absolute or host-specific path into a `uri` for definitions and hooks. */
   readonly toUri?: (path: string) => string;
-  /** Masks secrets in every string written. */
-  readonly redact?: Redactor;
   /** The `workerId` of every `testCaseStarted`, when more than one process writes. */
   readonly workerId?: string;
   /** Longest message written, in characters, for an error message. Default 16384. */
@@ -236,7 +234,8 @@ const SCENARIO_FAILURE_KEY = "hook:scenario-failure";
  */
 export class MessagesMapper {
   private readonly newId: IdGenerator.NewId;
-  private readonly redact: Redactor;
+  /** The redactor of `@autometa/env`: every secret it knows when a message is written, with its mask. */
+  private readonly redact: (text: string) => string = redact;
   private readonly maxMessageLength: number;
   private readonly maxStackLength: number;
   private readonly features = new Map<string, LoadedFeature | null>();
@@ -253,7 +252,6 @@ export class MessagesMapper {
 
   constructor(private readonly options: MapperOptions) {
     this.newId = options.newId ?? IdGenerator.uuid();
-    this.redact = options.redact ?? ((text) => text);
     this.maxMessageLength = options.maxMessageLength ?? 16_384;
     this.maxStackLength = options.maxStackLength ?? 32_768;
   }
@@ -749,10 +747,25 @@ export class MessagesMapper {
     return undefined;
   }
 
+  /**
+   * A base64 body with its secrets masked when the bytes are text. Bytes that are not valid UTF-8 (an image) cannot be
+   * searched and are written as they are, as the HTTP capture does.
+   */
+  private redactBase64(body: string): string {
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(Buffer.from(body, "base64")));
+    } catch {
+      return body;
+    }
+    const masked = this.redact(text);
+    return masked === text ? body : Buffer.from(masked, "utf8").toString("base64");
+  }
+
   private attachmentBody(event: AttachmentEvent): Pick<Attachment, "body" | "contentEncoding" | "mediaType" | "fileName"> {
     const fileName = event.fileName ?? event.name;
     return {
-      body: event.encoding === "base64" ? event.body : this.redact(event.body),
+      body: event.encoding === "base64" ? this.redactBase64(event.body) : this.redact(event.body),
       contentEncoding:
         event.encoding === "base64" ? AttachmentContentEncoding.BASE64 : AttachmentContentEncoding.IDENTITY,
       mediaType: event.mediaType,

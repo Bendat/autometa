@@ -64,7 +64,7 @@ The file is written as the run goes: everything up to `testRunStarted` before th
 | `--dry-run` | No scenario runs, so nothing is written; AM3104 warns. |
 | The file cannot be opened | AM3104 warns and the tests run without a messages file. |
 
-Environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` are masked wherever their values appear in the file, unless the value looks like a setting rather than a secret (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
+A value declared `.secret()` in any env the run read is masked wherever it appears in the file, and so are environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL`, unless the value looks like a setting rather than a secret (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
 
 ### Where a source reference points
 
@@ -123,12 +123,16 @@ The CLI does this for you (above). A tool that runs scenarios itself can start t
 
 ```ts title="scripts/run-with-messages.ts"
 import { readFileSync } from "node:fs";
+import { registerSecrets } from "@autometa/env";
 import {
   NdjsonFileSink,
-  createLiteralRedactor,
   detectMeta,
   startMessagesFormatter,
 } from "@autometa/messages";
+
+// The writer masks every secret `@autometa/env` knows. A value declared `.secret()` in an env is known once the env
+// is read; register any other value yourself, under the name its mask shows.
+registerSecrets({ API_KEY: process.env.API_KEY ?? "" });
 
 const formatter = startMessagesFormatter({
   sink: new NdjsonFileSink("reports/run.ndjson"),
@@ -141,7 +145,6 @@ const formatter = startMessagesFormatter({
     }
   },
   features: ["features/ordering.feature"], // loaded first, so the file starts with the sources
-  redact: createLiteralRedactor([process.env.API_KEY ?? ""]),
 });
 
 // ... run the scenarios; the writer listens on the event bus ...
@@ -287,7 +290,7 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 {"attachment":{"body":"{\"id\":42,\"status\":\"paid\"}","contentEncoding":"IDENTITY","mediaType":"application/json","fileName":"order","testCaseStartedId":"17","testStepId":"15","timestamp":{...}}}
 ```
 
-- Text is written as is (`IDENTITY`); binary data is base64 (`BASE64`).
+- Text is written as is (`IDENTITY`); binary data is base64 (`BASE64`). Both are [masked](#redaction) first: bytes that are text, as well as text.
 - Cucumber Messages has a `fileName` but no display name, so Autometa writes `fileName` when given and otherwise the attachment's `name`.
 - An attachment made in a step or hook carries `testStepId`. One made outside both belongs to the test case (`testCaseStartedId` only). One made in a feature or rule hook carries `testRunHookStartedId`.
 
@@ -398,9 +401,13 @@ The schema is compiled in strict mode, so a typo in a schema (an unknown keyword
 
 ## Redaction
 
-Everything the writer writes goes through the redactor you give it: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. `createLiteralRedactor` replaces every occurrence of each listed value with `***` (values shorter than three characters are ignored, and longer ones are replaced first). Base64 attachments are binary data and are written as they are, so redact those where they are made.
+Everything the writer writes goes through one redactor, the one in `@autometa/env`: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. The redactor holds every value declared `.secret()` in an env the run has read, and the values the CLI adds by name (below). It replaces each one, as written, trimmed, JSON-escaped, URL-encoded and in base64, with a mask that names the key and never the value: `‹CAFE_TOKEN›`. It is the mask `log`, errors and the HTTP capture use, so a report shows one style. A value shorter than six characters is left alone. Longer values are replaced first.
 
-**What the CLI masks.** It builds the list from environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The three-character floor above applies to values you pass to `createLiteralRedactor` yourself, which are secrets by your decision. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so pass it to the redactor explicitly when you write the stream from code.
+A base64 attachment is masked when its bytes are text: they are decoded as UTF-8, masked and written back as base64, so `attach("dump", bytes)` holding `pin=<secret>` is written with `pin=‹PIN›`. Bytes that are not text, such as an image, are written as they are, because a secret cannot be searched for inside them. The HTTP capture does the same with a binary body.
+
+The value is known once the env that declares it is read, and the writer masks when it writes a scenario, so anything a scenario reads is covered. The feature source is written when the run starts, before any scenario has read its env, so a `.secret()` value typed into a feature file is masked there only when it was registered or set in the process environment under a secret-looking name.
+
+**What the CLI masks.** `--format messages` adds the environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` to the redactor, each under its own name (`SERVICE_TOKEN` is masked as `‹SERVICE_TOKEN›`). This is the fallback for a value no env declares `.secret()`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so declare it `.secret()` in the env, or call `registerSecrets` when you write the stream from code. The redactor belongs to the process, so these values are masked in the run's errors and HTTP capture as well while the stream is on.
 
 ## Limits
 
