@@ -494,6 +494,8 @@ Given("a tab is open", ({ app, ensure }) => {
 | `"worker"` | worker (see [the hosts](#which-scope-on-which-host)) | when the host ends the worker |
 | `"run"` | run | when the host ends the run |
 
+A run-scoped fixture is the usual home for a service a run needs, such as a database or a stand-in API. [Start the services a run needs](./services-for-a-run.md) builds one that starts the services, waits for them, stops them on teardown, and takes their URLs from env.
+
 ```ts title="src/suite.ts"
 export const root = defineSuite({
   fixtures({ fixture }) {
