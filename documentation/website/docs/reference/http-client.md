@@ -327,6 +327,34 @@ AM4103: GET https://api.example.com/v1/jobs/j_1 responded 404 (Not Found); expec
 
 The error is an `HTTPError`: `error.response` holds the response, `error.expected` what was expected, `error.status` what arrived. The URL in the message is masked the way the request on the error is, so a token in a URL is not printed. An expectation that is not one (`"Creatd"`, `"6xx"`, `[]`) fails with [`AM4104`](./error-codes.md#am4104) and suggests the nearest name: `Did you mean "Created"?`.
 
+### When no response arrives: `HTTPTransportError`
+
+When a request gets no response, the call throws an `HTTPTransportError` whose message names the method, the URL and the reason, so a log line or a failed step says where the request went and why it failed:
+
+```text
+GET http://127.0.0.1:4010/v1/jobs failed: connect ECONNREFUSED
+POST https://jobs.example.com/v1/jobs failed: getaddrinfo ENOTFOUND jobs.example.com
+GET https://api.example.com/v1/jobs failed: the request was aborted
+GET https://api.example.com/v1/jobs failed: Request timed out after 5000 ms
+```
+
+Before this, every one of those read `HTTPTransportError: Failed to execute HTTP request`, with nothing to tell the cases apart. The reason comes from the system error under the failure: its code, with its syscall and host when it has them (`connect ECONNREFUSED`, `getaddrinfo ENOTFOUND <host>`). Fetch puts that error in the `cause` of its own `TypeError`, and the axios transport keeps it on its error, so both transports give the same message. An abort reads `the request was aborted`, and a timeout keeps its own message. When there is no system error, the message is the cause's own message, and when there is none of those, `the request did not complete`.
+
+The URL is masked the way the request on the error is (a `.secret()` value in the query string or the path is shown as its `‹NAME›` mask), and the `user:pass@` part of a URL is never shown. The error holds the same pieces as properties: `error.method` and `error.url` (the URL as the message shows it), `error.request`, and `error.cause`, the original error.
+
+```ts
+try {
+  await http.get();
+} catch (error) {
+  if (error instanceof HTTPTransportError) {
+    error.message; // GET http://127.0.0.1:4010/v1/jobs failed: connect ECONNREFUSED
+    error.method;  // "GET"
+    error.url;     // "http://127.0.0.1:4010/v1/jobs"
+    error.cause;   // the error the transport threw
+  }
+}
+```
+
 ## Advanced Configuration
 
 ### Retries
@@ -388,7 +416,7 @@ When `delay` is a function, its return value is used as-is and `backoff` is igno
 ```
 
 If every retry fails, the last error is thrown unchanged (for example `HTTPServerError: Server responded with status 503`
-or `HTTPTransportError: Failed to execute HTTP request`).
+or `HTTPTransportError: GET https://api.example.com/v1/jobs failed: connect ECONNREFUSED`).
 
 ### Polling
 
