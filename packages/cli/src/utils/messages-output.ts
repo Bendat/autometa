@@ -87,7 +87,7 @@ export function warnMessagesOutput(message: string): void {
 
 /** Where a definition is written, or nothing when the file lies outside the project. */
 function projectLocation(
-  source: { readonly file?: string; readonly line?: number } | undefined,
+  source: { readonly file?: string | undefined; readonly line?: number | undefined } | undefined,
   toProjectPath: (file: string) => string
 ): { uri?: string; line?: number } {
   if (source?.file === undefined) {
@@ -104,21 +104,45 @@ function projectLocation(
   return { uri, ...(source.line !== undefined ? { line: source.line } : {}) };
 }
 
+/** What the catalogue reads from a plan: its step and hook definitions. */
+interface PlanDefinitions {
+  readonly stepsById: ReadonlyMap<string, StepLike>;
+  readonly hooksById: ReadonlyMap<string, HookLike>;
+}
+
+type StepLike = {
+  readonly id: string;
+  readonly expression: string | RegExp;
+  readonly source?: { readonly file?: string | undefined; readonly line?: number | undefined } | undefined;
+};
+
+type HookLike = {
+  readonly id: string;
+  readonly type: string;
+  readonly description?: string | undefined;
+  readonly source?: { readonly file?: string | undefined; readonly line?: number | undefined } | undefined;
+};
+
 /**
- * What the project registered, from the plans of every steps environment, written relative to the
- * project root. Ids are unique, so a definition in two plans is listed once. `ids` maps each definition
- * to the id the project model gives it (the executor reports that id, not the builder's counter); a
- * definition it does not know keeps the builder's. A source reference outside the project root is left out.
+ * What the project registered, written relative to the project root. Ids are unique, so a definition
+ * in two plans is listed once. `ids` maps each definition to the id the project model gives it (the
+ * executor reports that id, not the builder's counter); a definition it does not know keeps its own.
+ * A source reference outside the project root is left out.
+ *
+ * Definitions come from two places. A builder project's are in the plans of its steps environments.
+ * A suite-tree project has none: `plans` are the feature plans the project built for the run, already
+ * carrying the model's ids and the author's call sites, and they are listed as they are.
  */
 export function buildCatalogue(
   environments: readonly RunnerStepsSurface<GlobalWorld>[],
   toProjectPath: (file: string) => string,
-  ids: ReadonlyMap<object, string> = new Map()
+  ids: ReadonlyMap<object, string> = new Map(),
+  plans: readonly PlanDefinitions[] = []
 ): DefinitionCatalogue {
   const steps = new Map<string, StepDefinitionEntry>();
   const hooks = new Map<string, HookEntry>();
-  for (const environment of environments) {
-    const plan = environment.getPlan();
+  const sources = [...environments.map((environment) => environment.getPlan() as PlanDefinitions), ...plans];
+  for (const plan of sources) {
     for (const step of plan.stepsById.values()) {
       const id = ids.get(step) ?? step.id;
       if (steps.has(id)) {

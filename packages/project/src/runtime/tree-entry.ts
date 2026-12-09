@@ -87,6 +87,9 @@ const envContextOf = (project: ProjectHandle): TreeEnvContext => {
   return context;
 };
 
+/** The id of a hook the tree executor registers for itself starts with this, followed by the hook's kind. */
+const EXECUTOR_HOOK_PREFIX = "autometa-executor:";
+
 export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const { project, uri, feature, scope, registry, loadedFiles } = input;
   const { model, index, root } = project;
@@ -163,7 +166,9 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const hookSources = new Map<object, RcSourceRef | undefined>(hooks.map((hook, position) => [built.hooks[position] as object, shown(hook.registration.source)] as const));
   const basePlan = withStableIds(environment.getPlan(), {
     step: (step) => stepIds.get(step),
-    hook: (hook) => hookIds.get(hook),
+    // A hook the author did not declare is one the executor registered for itself. It is the same hook in every feature's
+    // environment, so it keeps one id of its kind instead of the builder's counter, which differs from feature to feature.
+    hook: (hook) => hookIds.get(hook) ?? `${EXECUTOR_HOOK_PREFIX}${hook.type}`,
     stepSource: (step) => stepSources.get(step),
     hookSource: (hook) => hookSources.get(hook),
   });
