@@ -158,7 +158,7 @@ const toBeOnTheMenu = defineMatcher({
 
 A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
 
-A matcher is not named like a member of every chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`): [AM2502](./error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
+A matcher is not named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals such as `fail` and `state`; the error lists them all): [AM2502](./error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
 
 ## `current()`
 

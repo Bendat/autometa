@@ -113,7 +113,7 @@ const toEqual = defineMatcher({
 await ensure(Promise.resolve("Latte")).resolves.toEqual("latte");   // passes
 ```
 
-A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of every chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`): [AM2502](../reference/error-codes.md#am2502) when the node is declared.
+A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals, such as `fail` and `state`; the engine derives the list from the chain, and the error prints it), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`): [AM2502](../reference/error-codes.md#am2502) when the node is declared. Taking such a name would silently change what the chain does (a matcher called `fail` would replace how a failure is raised), so it is refused. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved: replacing one is allowed.
 
 ### Asynchronous matchers
 

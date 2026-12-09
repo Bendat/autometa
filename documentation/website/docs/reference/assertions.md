@@ -57,6 +57,16 @@ await (ensure.eventually(() => next(), { attempts: 5 }) as any).toBeEven();
 
 The chain types are not extended: a host that wants typed matchers adds them to the chain types itself, as the suite tree does for a node.
 
+**Names.** A matcher cannot be named like a member the engine uses itself: `not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then` (which would make a chain a promise), and the chain's internals (`fail`, `state`, ...). `extendEnsure` throws a `MatcherDefinitionError` ([AM5002](./error-codes.md#am5002)) when it is called, rather than let a matcher called `fail` quietly replace how a failure is raised. The list is read from the chain, so it cannot drift: `reservedMatcherNames()` returns it and `isReservedMatcherName(name)` asks. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved, so a host may replace one.
+
+```ts
+extendEnsure({ matchers: { fail: () => undefined } });
+// MatcherDefinitionError: AM5002: the matcher "fail" cannot be added to ensure: the name belongs to the chain ...
+extendEnsure({ matchers: { toEqual: (subject, context, expected) => { /* a case-insensitive toEqual */ } } }); // fine
+```
+
+**A soft chain that reads as a hard one.** `ensure.soft(subject)` has no `.value`. A host whose own `ensure` is soft (a suite-tree soft node's) uses `ensure.soft.readable(subject)`: the failures are collected as `ensure.soft` collects them, and `.value` is the subject as it stands, also on the chains `.not`, a matcher, `resolves` and `rejects` give back. The chain's promises are the engine's own (an un-awaited `resolves` still fails the step with AM5001).
+
 An asynchronous matcher's verdict belongs to the `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise, even for a synchronous callback: `await` it; a step that does not fails with `AM5001`). Outside a block the verdict goes to the extension's `track(verdict)` function; with none, the call throws a `TypeError` that says to use a block. In the callback of `toSatisfyAll` and `toSatisfyAny`, which need each element's verdict at once, an asynchronous matcher throws a `TypeError`. `insideAll()` says whether a block is running, for a host that collects in a scope of its own.
 
 ## Core Assertions
