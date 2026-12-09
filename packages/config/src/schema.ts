@@ -65,12 +65,27 @@ export const LoggingSchema = z
   })
   .optional();
 
+/** An environment variable name: what `reporting.redact` takes. Mirrors `ENV_NAME_PATTERN` in `@autometa/env`. */
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 export const ReporterSchema = z
   .object({
     hierarchical: z
       .object({
         bufferOutput: z.boolean().optional(),
       })
+      .optional(),
+    /**
+     * Names of environment variables whose values are masked from the start of every run (D-96 item 3). The names
+     * are committed with the config, so a literal value is refused: the message never repeats the entry.
+     */
+    redact: z
+      .array(
+        z.string().regex(ENV_NAME, {
+          message:
+            "reporting.redact takes environment variable names (letters, digits and underscores, such as CAFE_RELAY_ADDRESS), not values. Set the variable in the environment and list its name here.",
+        })
+      )
       .optional(),
   })
   .optional();

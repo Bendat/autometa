@@ -20,6 +20,8 @@ const environmentKeys = [
   "AUTOMETA_PREFLIGHT",
   "PROBE_MISSING",
   "CAFE_API_TOKEN",
+  "CAFE_RELAY_ADDRESS",
+  "CAFE_RELAY_UNSET",
 ];
 
 /**
@@ -232,5 +234,102 @@ root.Given("a step that leaks the token", () => {
     const text = printed.join("\n");
     expect(text).toContain("the till rejected ‹CAFE_API_TOKEN›");
     expect(text).not.toContain("tok-live-console-0001");
+  }, 60_000);
+
+  it("masks a variable listed in reporting.redact even though its name does not look secret (D-96 item 3)", async () => {
+    // Computed key, as above: the name has no secret-looking part, so only reporting.redact can mask it.
+    const RELAY_KEY = "CAFE_RELAY_ADDRESS";
+    process.env[RELAY_KEY] = "relay-7f3a-in-the-city";
+    scaffold({
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["src/features", "src/groups"], steps: ["src/suite.ts", "src/groups/**/node.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      hoistedFeatures: { scope: "tag", strict: true },
+      groups: { gated: { root: "src/groups/gated", modules: [] } },
+    },
+    reporting: { redact: ["CAFE_RELAY_ADDRESS", "CAFE_RELAY_UNSET"] },
+  },
+});
+`,
+      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+root.Given("a step that dials the relay", () => {
+  throw new Error("could not dial " + process.env.CAFE_RELAY_ADDRESS);
+});
+`,
+      "src/features/relay.feature": `Feature: Relay
+  Scenario: dial
+    Given a step that dials the relay
+`,
+    });
+
+    const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+    expect(summary.failed).toBe(1);
+    const text = printed.join("\n");
+    expect(text).toContain("could not dial ‹CAFE_RELAY_ADDRESS›");
+    expect(text).not.toContain("relay-7f3a-in-the-city");
+  }, 60_000);
+
+  /** A project whose one step fails with a relay address, and whose config lists that name in reporting.redact. */
+  const relayProject = (environments: boolean): Record<string, string> => {
+    const profileLine = environments ? "  environments: { ci: {} },\n" : "";
+    return {
+    "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+${profileLine}  default: {
+    runner: "vitest",
+    roots: { features: ["src/features", "src/groups"], steps: ["src/suite.ts", "src/groups/**/node.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      hoistedFeatures: { scope: "tag", strict: true },
+      groups: { gated: { root: "src/groups/gated", modules: [] } },
+    },
+    reporting: { redact: ["CAFE_RELAY_ADDRESS"] },
+  },
+});
+`,
+    "src/suite.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+root.Given("a step that dials the relay", () => {
+  throw new Error("could not dial relay-file-cli-0001");
+});
+`,
+    "src/features/relay.feature": `Feature: Relay
+  Scenario: dial
+    Given a step that dials the relay
+`,
+    };
+  };
+
+  it("masks a name set only in a .env file of the project, with no process variable (D-96 item 3)", async () => {
+    scaffold(relayProject(false));
+    writeFileSync(join(dir, ".env"), "CAFE_RELAY_ADDRESS=relay-file-cli-0001\n", "utf8");
+    const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+    expect(summary.failed).toBe(1);
+    const text = printed.join("\n");
+    expect(text).toContain("could not dial ‹CAFE_RELAY_ADDRESS›");
+    expect(text).not.toContain("relay-file-cli-0001");
+  }, 60_000);
+
+  it("masks a name set only in .env.<profile> when that profile is run with -e (D-96 item 3)", async () => {
+    scaffold(relayProject(true));
+    writeFileSync(join(dir, ".env"), "", "utf8");
+    writeFileSync(join(dir, ".env.ci"), "CAFE_RELAY_ADDRESS=relay-file-cli-0001\n", "utf8");
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", environment: "ci" });
+
+    expect(summary.failed).toBe(1);
+    const text = printed.join("\n");
+    expect(text).toContain("could not dial ‹CAFE_RELAY_ADDRESS›");
+    expect(text).not.toContain("relay-file-cli-0001");
   }, 60_000);
 });
