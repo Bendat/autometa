@@ -13,10 +13,9 @@ import type {
   StepDefinition,
   StepExpression,
 } from "@autometa/scopes";
-import type { ScenarioExecution, ScenarioOutlineExample } from "@autometa/test-builder";
+import type { ScenarioExecution } from "@autometa/test-builder";
 import type {
   SimplePickle,
-  SimpleExampleGroup,
   SimpleLocation,
   SimpleScenario,
   SimpleStep,
@@ -52,6 +51,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
@@ -245,6 +245,7 @@ export async function runScenarioExecution<World>(
           const afterStepDetails: StepHookDetails<World> = {
             ...stepDetails,
             status,
+            ...(status === "failed" ? { error: stepError } : {}),
           };
           const afterOptions: StepHookInvocationOptions<World> = {
             direction: "desc",
@@ -635,29 +636,6 @@ function extractScenarioLocation<World>(
   }
   const scenario = execution.gherkin as SimpleScenario;
   return scenario.location;
-}
-
-function isScenarioOutlineExample<World>(
-  execution: ScenarioExecution<World>
-): execution is ScenarioOutlineExample<World> {
-  return execution.type === "example";
-}
-
-function buildExampleValues(
-  group: SimpleExampleGroup,
-  index: number
-): Readonly<Record<string, string>> {
-  const values: Record<string, string> = {};
-  const headers = group.tableHeader;
-  const row = group.tableBody[index] ?? [];
-  for (let i = 0; i < headers.length; i++) {
-    const header = headers[i];
-    if (header === undefined || header.length === 0) {
-      continue;
-    }
-    values[header] = row[i] ?? "";
-  }
-  return Object.freeze(values);
 }
 
 function hasMetadata(metadata: StepRuntimeMetadata): boolean {

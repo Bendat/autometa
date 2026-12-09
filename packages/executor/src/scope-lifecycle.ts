@@ -11,6 +11,7 @@ import { getEventEmitter } from "@autometa/events";
 import type { HookDescriptor, HookKind } from "@autometa/events";
 import type { SimpleStep } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
+import { isGherkinStepError } from "@autometa/errors";
 import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
@@ -19,6 +20,8 @@ import { WorldContext } from "./async-context";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
+import { isScenarioPendingError } from "./pending";
+import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
@@ -67,19 +70,40 @@ export interface HookLifecycleTargetScopeMetadata {
 
 type ScenarioLifecycleType = ScenarioExecution<unknown>["type"];
 
+/** How a scenario stands when its After hooks run: what its Before hooks and steps did. */
+export type ScenarioOutcomeStatus = "passed" | "failed" | "skipped" | "pending";
+
+export interface ScenarioOutcome {
+  readonly status: ScenarioOutcomeStatus;
+  /** What was thrown, as it was thrown (not normalised, not redacted). Only a failed scenario has one. */
+  readonly error?: unknown;
+}
+
 export interface HookLifecycleScenarioMetadata {
   readonly id: string;
   readonly name: string;
   readonly type: ScenarioLifecycleType;
   readonly tags: readonly string[];
   readonly qualifiedName: string;
+  /** The Examples row of an outline scenario: its 0-based index in its table and its cells by header. */
+  readonly example?: ScenarioExampleInfo;
+  /** After hooks only: the outcome of the Before hooks and steps, fixed before the first After hook runs. */
+  readonly status?: ScenarioOutcomeStatus;
+  /** After hooks only: what a failed scenario threw, as thrown. */
+  readonly error?: unknown;
 }
 
 export interface HookLifecycleStepMetadata {
   readonly index: number;
+  /** As written in the feature file, with the space the parser keeps after it (`"Given "`). */
   readonly keyword?: string;
   readonly text?: string;
+  /** 1-based line in the feature file; for an outline row, the step's line in the outline. */
+  readonly line?: number;
+  /** After-step hooks only. A step that called `skip` is `"skipped"`. */
   readonly status?: StepStatus;
+  /** After-step hooks only: what a failed step threw, as thrown (before it is wrapped for the report). */
+  readonly error?: unknown;
 }
 
 export interface HookLifecycleMetadata {
@@ -97,6 +121,8 @@ export interface StepHookDetails<World> {
   readonly definition?: StepDefinition<World>;
   readonly gherkin?: SimpleStep;
   readonly status?: StepStatus;
+  /** What the step threw, when `status` is `"failed"`. */
+  readonly error?: unknown;
 }
 
 export interface StepHookInvocationOptions<World> {
@@ -189,9 +215,43 @@ interface HookInvocationParams<World> {
   readonly direction?: HookDirection;
   readonly metadata?: Record<string, unknown>;
   readonly events?: ScenarioEventContext;
+  /** Set for the After hooks of a scenario. */
+  readonly outcome?: ScenarioOutcome;
 }
 
 type HookDirection = "asc" | "desc";
+
+/**
+ * What the thrown value of a failed scenario was before the runner wrapped it for the report: a step's own error is the
+ * wrapper's cause. A failure that is not wrapped (a Before hook's, a timeout of the whole scenario) is itself.
+ */
+function thrownValueOf(error: unknown): unknown {
+  return isGherkinStepError(error) && error.cause !== undefined ? error.cause : error;
+}
+
+/** The outcome the After hooks of a scenario see: a failure the lifecycle caught, else what the runner marked. */
+function scenarioOutcomeOf<World>(
+  execution: ScenarioExecution<World>,
+  failure: { readonly error: unknown } | undefined
+): ScenarioOutcome {
+  if (failure !== undefined) {
+    // A Before hook that called `skip` ends the scenario as pending, not as a failure.
+    return isScenarioPendingError(failure.error)
+      ? { status: "pending" }
+      : { status: "failed", error: thrownValueOf(failure.error) };
+  }
+  const { result } = execution;
+  switch (result.status) {
+    case "passed":
+      return { status: "passed" };
+    case "failed":
+      return { status: "failed", error: thrownValueOf(result.error) };
+    case "skipped":
+      return { status: "skipped" };
+    default:
+      return { status: "pending" };
+  }
+}
 
 function formatSourceRef(source: { file?: string; line?: number; column?: number } | undefined): string | undefined {
   if (!source?.file) {
@@ -281,6 +341,7 @@ export class ScopeLifecycle<World> {
     };
 
     const errors: unknown[] = [];
+    let failure: { readonly error: unknown } | undefined;
     try {
       await WorldContext.run(world, async () => {
         await this.invokeHooks(hooks.beforeScenario, {
@@ -295,7 +356,10 @@ export class ScopeLifecycle<World> {
       });
     } catch (error) {
       errors.push(error);
+      failure = { error };
     } finally {
+      // Read once, before the first After hook: a later After hook sees what an earlier one saw, even when that one threw.
+      const outcome = scenarioOutcomeOf(execution, failure);
       try {
         await this.invokeHooks(hooks.afterScenario, {
           world,
@@ -304,6 +368,7 @@ export class ScopeLifecycle<World> {
           ...(options.events ? { events: options.events } : {}),
           direction: "desc",
           metadata: { result: execution.result },
+          outcome,
         });
       } catch (error) {
         errors.push(error);
@@ -638,12 +703,16 @@ export class ScopeLifecycle<World> {
     } as HookLifecycleTargetScopeMetadata;
 
     if (params.scenario) {
+      const example = scenarioExampleOf(params.scenario);
       metadata.scenario = {
         id: params.scenario.id,
         name: params.scenario.name,
         type: params.scenario.type,
         tags: params.scenario.tags,
         qualifiedName: params.scenario.qualifiedName,
+        ...(example ? { example } : {}),
+        ...(params.outcome ? { status: params.outcome.status } : {}),
+        ...(params.outcome && "error" in params.outcome ? { error: params.outcome.error } : {}),
       } as HookLifecycleScenarioMetadata;
     }
 
@@ -654,6 +723,8 @@ export class ScopeLifecycle<World> {
         status: step.status,
         keyword: step.gherkin?.keyword ?? step.definition?.keyword,
         text: step.gherkin?.text,
+        ...(step.gherkin?.location ? { line: step.gherkin.location.line } : {}),
+        ...("error" in step ? { error: step.error } : {}),
       } as HookLifecycleStepMetadata;
     }
 

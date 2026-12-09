@@ -39,7 +39,10 @@ export {
 	type HookLifecycleScenarioMetadata,
 	type HookLifecycleStepMetadata,
 	type HookLifecycleTargetScopeMetadata,
+	type ScenarioOutcome,
+	type ScenarioOutcomeStatus,
 } from "./scope-lifecycle";
+export type { ScenarioExampleInfo } from "./scenario-example";
 export { selectSuiteByMode, selectTestByMode, resolveModeFromTags } from "./modes";
 export type { ModeTagOrigin } from "./modes";
 export { createTagFilter, type TagFilter } from "./tag-filter";
