@@ -23,6 +23,7 @@ const EXPECTED_FAILURES = [
   "The scenario timeout bounds a step without a timeout of its own",
   "A step timeout longer than the scenario timeout does not extend it",
   "A hook that overruns its own timeout fails and is named",
+  "A timed-out After hook does not stop the hooks after it",
   "A step with failing soft checks runs to its end and lists every failure",
   "A hard assertion in the same step is listed after the soft failures",
   "A precondition error in the step is listed after the soft failures",
@@ -116,6 +117,31 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         ]);
       });
 
+      it("tells a step hook which step it runs for: its keyword as written, its text and its line", () => {
+        expect(journalFor(run, "Step hooks are filtered by the same tags")).toEqual([
+          "always",
+          "trace: Given a first step (line 29)",
+          "trace: And a second step (line 30)",
+          "trace: Then the trace hook ran before each of the 3 steps (line 31)",
+        ]);
+      });
+
+      it("gives a row of an outline its index in its own Examples table and its cells", () => {
+        // Both rows are the first of their table, so both are index 0.
+        expect(journalFor(run, "Example tags select hooks per example row (EU)")).toContain(
+          'example row 0: {"region":"EU","hooks":"always, eu-only"}'
+        );
+        expect(journalFor(run, "Example tags select hooks per example row (US)")).toContain(
+          'example row 0: {"region":"US","hooks":"always"}'
+        );
+        // A scenario that is not a row has no `example`, so only the two rows recorded one.
+        const rows = run.journal.filter((entry) => entry.name.startsWith("example row "));
+        expect(rows.map((entry) => entry.scope).sort()).toEqual([
+          "Example tags select hooks per example row (EU)",
+          "Example tags select hooks per example row (US)",
+        ]);
+      });
+
       it("runs an untagged hook for every scenario in every feature", () => {
         expect(scopesThatRan(run, "always").sort()).toEqual(
           run.scenarios
@@ -146,7 +172,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         }
       });
 
-      it("gives a rule hook the rule's own tags followed by its feature's", () => {
+      it("gives a rule hook the rule's own tags and its feature's", () => {
         expect(journalFor(run, BILLING_RULE)).toContain("rule tags: @billing @hook-tags");
       });
     });
@@ -158,6 +184,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: a resource is acquired",
+          "outcome: passed",
           "save screenshot",
           "release resource",
         ]);
@@ -168,6 +195,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: a resource is acquired",
+          "outcome: passed",
           "save screenshot",
           "flaky cleanup (threw)",
           "release resource",
@@ -181,6 +209,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: a resource is acquired",
+          "outcome: passed",
           "save screenshot",
           "upload report (threw)",
           "flaky cleanup (threw)",
@@ -202,6 +231,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "broken setup (threw)",
+          "outcome: failed (broken setup failed: fixture missing)",
           "save screenshot",
           "release resource",
         ]);
@@ -214,7 +244,8 @@ export function describeHookSemantics(runner: FixtureRunner): void {
           "always",
           "step: a resource is acquired",
           "flaky step cleanup (threw)",
-          "step audit",
+          "step audit: passed",
+          "outcome: failed (flaky step cleanup failed: socket closed)",
           "save screenshot",
           "release resource",
         ]);
@@ -229,6 +260,18 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(failure).toContain("handler failed: order 42 not found");
         expect(failure).toContain("cleanup after the step failed: connection reset");
         expect(failure.indexOf("handler failed")).toBeLessThan(failure.indexOf("cleanup after the step failed"));
+      });
+
+      it("tells the AfterStep hooks that the step failed, and what it threw, and the After hooks the same", () => {
+        expect(journalFor(run, "A failing AfterStep hook does not hide the step's own error")).toEqual([
+          "always",
+          "step: this step fails and its AfterStep hook fails too",
+          "cleanup after a failed step (threw)",
+          "step outcome: failed (handler failed: order 42 not found)",
+          "outcome: failed (handler failed: order 42 not found)",
+          "save screenshot",
+          "release resource",
+        ]);
       });
     });
 
@@ -326,22 +369,30 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(message).not.toContain("timed out after 5000ms");
       });
 
-      // TODO(D-67): a hook's own timeout is not built. The tree's hook options are { tags, order }, so "warm cache" is not
-      // bounded: its scenario fails on "this step should not run" instead. "flush metrics" is not bounded either, so the
-      // After-hook scenario passes; see the EXPECTED_FAILURES list above.
-      it.skip("fails a Before hook that overruns its own timeout, naming the hook and its source", () => {
+      // The failure names the hook kind and name, and the file it was written in (relative to the project, with forward
+      // slashes) with a line. The line is only checked to be there: the runners give the position in the code they
+      // transformed (types stripped, comments gone), not in the file as written.
+      const hookTimeout = (kind: string, name: string): RegExp =>
+        new RegExp(`${kind} hook "${name}" \\(src/timeouts\\.steps\\.ts:[1-9]\\d*\\) timed out after 100ms`);
+
+      it("fails a Before hook that overruns its own timeout, naming the hook and its source", () => {
         const title = "A hook that overruns its own timeout fails and is named";
-        expect(failureOf(run, title)).toMatch(
-          /Hook beforeScenario "warm cache" \(.*timeouts\.steps\.ts:\d+:\d+\) timed out after 100ms/
-        );
-        expect(journalFor(run, title)).toEqual(["always"]);
+        const message = failureOf(run, title).replace(/\\/g, "/");
+        expect(message).toMatch(hookTimeout("Before", "warm cache"));
+        // The scenario stopped at the hook, so no step ran. Its After hook still ran, and was told that the scenario failed
+        // with the timeout error.
+        const [first, outcome, ...rest] = journalFor(run, title).map((name) => name.replace(/\\/g, "/"));
+        expect(first).toBe("always");
+        expect(outcome?.startsWith("outcome: failed (")).toBe(true);
+        expect(outcome).toMatch(hookTimeout("Before", "warm cache"));
+        expect(rest).toEqual([]);
       });
 
-      it.skip("keeps running After hooks when one times out", () => {
+      it("keeps running After hooks when one times out, and fails the scenario naming it", () => {
         const title = "A timed-out After hook does not stop the hooks after it";
-        expect(failureOf(run, title)).toMatch(
-          /Hook afterScenario "flush metrics" \(.*timeouts\.steps\.ts:\d+:\d+\) timed out after 100ms/
-        );
+        expect(scenario(run, title).status).toBe("failed");
+        const message = failureOf(run, title).replace(/\\/g, "/");
+        expect(message).toMatch(hookTimeout("After", "flush metrics"));
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: the scenario carries on",

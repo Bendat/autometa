@@ -1,4 +1,4 @@
-import { record } from "./journal";
+import { messageOf, record } from "./journal";
 import { After, AfterStep, Before, Given, Then } from "./suite";
 
 // Every hook in this file is limited to @after-hooks (or to a tag of its own), so the failing ones never leak into other
@@ -8,6 +8,14 @@ import { After, AfterStep, Before, Given, Then } from "./suite";
 // After hooks (features/after-hooks.feature). After hooks run from the highest
 // order to the lowest, and all of them run even if one throws.
 // ---------------------------------------------------------------------------
+
+// An After hook is told how the scenario went: `scenario.status` ("passed" or "failed", the outcome of the Before hooks and
+// the steps) and, when it failed, `scenario.error`. It is fixed before the first After hook runs, so an After hook that
+// throws later does not change what this one saw. The highest order runs first, so this hook sees the scenario first.
+After({ name: "record outcome", tags: "@after-hooks", order: 5 }, ({ scenario }) => {
+  const error = scenario.error === undefined ? "" : ` (${messageOf(scenario.error)})`;
+  record(scenario.name, `outcome: ${scenario.status}${error}`);
+});
 
 After({ name: "save screenshot", tags: "@after-hooks", order: 4 }, ({ scenario }) => {
   record(scenario.name, "save screenshot");
@@ -50,12 +58,17 @@ AfterStep({ name: "flaky step cleanup", tags: "@after-hooks and @flaky-step-clea
   throw new Error("flaky step cleanup failed: socket closed");
 });
 
-AfterStep({ name: "step audit", tags: "@after-hooks and @flaky-step-cleanup", order: 1 }, ({ scenario }) => {
-  record(scenario.name, "step audit");
+// An AfterStep hook is told how its step went: `step.status`, and `step.error` when it threw.
+AfterStep({ name: "step audit", tags: "@after-hooks and @flaky-step-cleanup", order: 1 }, ({ scenario, step }) => {
+  record(scenario.name, `step audit: ${step.status}`);
 });
 
-// An AfterStep hook that fails after a handler that already failed: both errors are reported,
-// the handler's first.
+// An AfterStep hook runs after a step that failed too, and sees its error. When it fails as well, both errors are
+// reported, the handler's first.
+AfterStep({ name: "step outcome", tags: "@after-hooks and @failing-step-and-hook", order: 1 }, ({ scenario, step }) => {
+  record(scenario.name, `step outcome: ${step.status} (${messageOf(step.error)})`);
+});
+
 AfterStep({ name: "cleanup after a failed step", tags: "@after-hooks and @failing-step-and-hook", order: 2 }, ({ scenario }) => {
   record(scenario.name, "cleanup after a failed step", "threw");
   throw new Error("cleanup after the step failed: connection reset");

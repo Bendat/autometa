@@ -5,8 +5,8 @@ Feature: Every After hook runs, and every failure is reported
   whose `cause` lists each of them. Before hooks stay fail-fast: the first
   failure stops the scenario, but its After hooks still run.
 
-  After hooks run in reverse order: a higher `.order(n)` runs earlier. The
-  AfterScenario hooks in src/after-hooks.steps.ts, in the order they run:
+  After hooks run in reverse order: a higher `order` runs earlier. The
+  After hooks in src/after-hooks.steps.ts, in the order they run:
 
     order 4  "save screenshot"    every scenario in this feature
     order 3  "upload report"      only @broken-report, always throws

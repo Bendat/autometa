@@ -24,6 +24,9 @@ export function record(scope: string, name: string, outcome: JournalEntry["outco
   appendFileSync(file, `${JSON.stringify(entry)}\n`);
 }
 
+/** The text of what a hook or step threw, for a journal line. */
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);

@@ -23,9 +23,11 @@ export const root = defineSuite({
   },
 });
 
-export const { Given, When, Then, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature } = root;
+export const {
+  Given, When, Then, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeRule, AfterRule,
+} = root;
 
-Before({ order: 1 }, ({ state, scenario }) => {
+Before({ name: "always", order: 1 }, ({ state, scenario }) => {
   state.setupHooks = ["always"];
   state.traceCount = 0;
 });
@@ -37,7 +39,7 @@ The step and hook files import from it:
 // src/after-hooks.steps.ts
 import { After, Then } from "./suite";
 
-After({ tags: "@after-hooks", order: 1 }, ({ scenario }) => {
+After({ name: "release resource", tags: "@after-hooks", order: 1 }, ({ scenario }) => {
   record(scenario.name, "release resource");
 });
 
@@ -64,8 +66,12 @@ What the builder version of this example had, and what the tree has instead:
 | `world.scenario` | `scenario.name` in a hook or a step |
 | `world.setupHooks`, `world.traceCount` | `state` slots, set by the first `Before` hook |
 | `BeforeScenario`, `AfterScenario` | `Before`, `After` |
-| `.tags(...)`, `.order(n)`, `{ tags, order }` | `{ tags, order }` as the first argument of the hook |
-| a step with a trailing options object | options between the expression and the handler: `When("...", { timeout: 200 }, handler)` |
+| `.tags(...)`, `.order(n)`, `{ tags, order }` | `{ name, tags, order, timeout }` as the first argument of the hook |
+| `BeforeRule`, `AfterRule` | the same names, with `rule.name` and `rule.tags` on the world |
+| a hook's `timeout` | `timeout: "100ms"`: milliseconds or a duration string (`"5s"` for the builder's `{ duration: 5, unit: "s" }`) |
+| `world.runtime.currentStep` (feature, example row, step) | `feature.name`, `scenario.example` (`{ index, values }`), `step.keyword`, `step.text`, `step.line` |
+| `metadata.result`, `metadata.step.status` | `scenario.status` / `scenario.error` in `After`, `step.status` / `step.error` in `AfterStep` |
+| a step with a trailing options object | options between the expression and the handler: `When("...", { timeout: "200ms" }, handler)` |
 
 ## What this demonstrates
 
@@ -79,20 +85,24 @@ What the builder version of this example had, and what the tree has instead:
 | Rule tags are inherited by the rule's scenarios | `hook-tags.feature`: rule "Rule tags are inherited by the scenarios in the rule" | `billing` |
 | Step hooks are filtered with the scenario's tags | `hook-tags.feature`: "Step hooks are filtered by the same tags", "Step hooks do not run for scenarios without their tag" | `trace` |
 | Feature hooks are filtered with the Gherkin tags of the feature | `hook-tags.feature` (checked from the journal) | `feature: hook-tags`, `feature: never` |
-| Rule hooks are filtered with the Gherkin tags of the rule | `hook-tags.feature` (checked from the journal) | `rule: billing`, `rule: never`. **Not built yet (TODO(D-67)).** |
+| Rule hooks run once per `Rule:`, never for a scenario outside one, and are filtered with the rule's tags and its feature's | `hook-tags.feature` (checked from the journal, under `rule.name`) | `rule: always`, `rule: billing`, `rule: never`, `rule: tags` |
+| A step hook is told its step: keyword as written, text and line | `hook-tags.feature`: "Step hooks are filtered by the same tags" | `trace` |
+| A hook of a scenario outline row reads `scenario.example`: its index in its own `Examples` table and its cells | `hook-tags.feature`: "Example tags select hooks per example row" | `example row` |
 | After hooks run from the highest `order` to the lowest | `after-hooks.feature`: "Teardown runs from the highest order to the lowest" | `src/after-hooks.steps.ts` |
 | A failing After hook does not stop the After hooks after it; one failure is reported as thrown | `after-hooks.feature`: "A failing After hook does not stop the hooks after it" | `flaky cleanup` |
 | Several After hook failures are combined into one error | `after-hooks.feature`: "Several failing After hooks are reported together" | `upload report`, `flaky cleanup`, `src/hook-errors.events.ts` |
 | Before hooks stay fail-fast, but After hooks still run | `after-hooks.feature`: "A failing Before hook stops the scenario but not its teardown" | `broken setup`, `late setup` |
 | Every AfterStep hook runs when one fails | `after-hooks.feature`: "Every AfterStep hook runs when one of them fails" | `flaky step cleanup`, `step audit` |
 | Every AfterFeature hook runs when one fails | `scope-teardown.feature` | `src/scope-teardown.steps.ts` |
-| Every AfterRule hook runs when one fails, and the failure is reported against the suite | `scope-teardown.feature`. **Not built yet (TODO(D-67)).** | `rule: flaky teardown`, `rule: close connection` |
+| Every AfterRule hook runs when one fails, once per rule, between the feature's hooks | `scope-teardown.feature` | `rule: flaky teardown`, `rule: close connection` |
+| A failed AfterFeature or AfterRule hook fails the run, not a scenario | `scope-teardown.feature`: the scenarios pass, the feature's suite fails | `feature: flaky teardown` |
+| An After hook sees `scenario.status` and `scenario.error`, fixed before the first After hook runs; an AfterStep hook sees `step.status` and `step.error`, also for a step that threw | `after-hooks.feature` | `record outcome`, `step audit`, `step outcome` |
 | A step with its own `timeout` fails with an error naming the step | `timeouts.feature`: "A step that overruns its own timeout fails and is named" | `src/timeouts.steps.ts` |
 | A step inside its own timeout passes | `timeouts.feature`: "A step that finishes inside its own timeout passes" | |
 | Without a timeout of its own, only the scenario timeout (`test.timeout`) applies | `timeouts.feature`: "A step without a timeout of its own may take longer", "The scenario timeout bounds a step without a timeout of its own" | |
 | A step timeout longer than the scenario timeout does not extend it | `timeouts.feature`: "A step timeout longer than the scenario timeout does not extend it" | |
-| A hook with its own `timeout` fails with an error naming the hook and its source. **Not built yet (TODO(D-67)).** | `timeouts.feature`: "A hook that overruns its own timeout fails and is named" | `warm cache` |
-| A timed-out After hook does not stop the After hooks after it. **Not built yet (TODO(D-67)).** | `timeouts.feature`: "A timed-out After hook does not stop the hooks after it" | `flush metrics`, `close session` |
+| A hook with its own `timeout` fails with an error naming the hook (`Before hook "warm cache" (src/timeouts.steps.ts:NN) timed out after 100ms`); an After hook then sees that error in `scenario.error` | `timeouts.feature`: "A hook that overruns its own timeout fails and is named" | `warm cache`, `setup outcome` |
+| A timed-out After hook fails the scenario but does not stop the After hooks after it | `timeouts.feature`: "A timed-out After hook does not stop the hooks after it" | `flush metrics`, `close session` |
 | Soft assertions (`ensure.soft`) run to the end of the step, which then fails listing every failure in order | `soft-assertions.feature`: "A step with failing soft checks runs to its end and lists every failure" | `src/soft-assertions.steps.ts` |
 | A hard assertion in the same step is listed after the soft failures and stops the step there | `soft-assertions.feature`: "A hard assertion in the same step is listed after the soft failures" | |
 | An error that is not an assertion (a precondition) is listed last | `soft-assertions.feature`: "A precondition error in the step is listed after the soft failures" | |
@@ -112,27 +122,15 @@ Scenarios tagged `@expected-failure` fail on purpose. Running the features
 directly (`pnpm run features`) shows them as failures; the integration test
 asserts exactly how each one fails.
 
-### Gaps against the builder version (TODO(D-67))
+### What the example does not cover
 
-The suite tree does not build these yet, so the port leaves them out rather
-than working around them. The feature files are unchanged, so the scenarios
-still run.
-
-- **Rule hooks** (`BeforeRule`, `AfterRule`). The tree has no Rule node.
-  `src/hook-tags.steps.ts` and `src/after-hooks.steps.ts` say where they would
-  go. Scenarios inside a tagged rule still get the scenario hooks, because
-  their tags are inherited.
-- **A hook's own `timeout`**. The tree's hook options are `{ tags, order }`.
-  Without it, `warm cache` and `flush metrics` run to the end of their sleep,
-  so the `timeouts.feature` hook scenarios behave differently: "A hook that
-  overruns its own timeout" fails on a later step, and "A timed-out After hook"
-  passes. The integration test records both (`integration/hook-semantics.suite.ts`).
-- **A feature hook's name**. `BeforeFeature` and `AfterFeature` are not given
-  the name of their feature, so the journal records them under one scope
-  (`FEATURE_SCOPE` in `src/journal.ts`), and a teardown failure says
-  "feature teardown failed" without naming the feature.
-- **A step's timeout unit**. A step timeout is a number of milliseconds. The
-  builder's `{ duration: 5, unit: "s" }` form is written as `5000`.
+- **The standalone runner and the process hooks.** The example runs on Vitest and Jest only. A failed
+  `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook, and the summary line that names it in
+  `autometa run --standalone`, are not part of it; `examples/cli-tags-dry-run` has them.
+- **The line in a hook's timeout message.** Both runners transform the step files before they run, so the
+  `:NN` in `Before hook "warm cache" (src/timeouts.steps.ts:NN)` is the line of the transformed code, not of the
+  file as written. The integration test checks the kind, the name and the project-relative file (with `/`), and
+  that a line is there.
 
 ## Adopting it in your own suite
 
@@ -177,15 +175,48 @@ registerTestListener({
 
 and list the file under `events` in `autometa.config.ts`.
 
-Give a slow step its own budget with `timeout`, in milliseconds, as the options
-between the expression and the handler. When it overruns, it fails with an
-`ExecutionTimeoutError` naming the step. The handler is not cancelled, only
+Give a slow step its own budget with `timeout`, as the options between the
+expression and the handler: milliseconds, or a duration string such as `"200ms"`
+or `"5s"`. When it overruns, it fails with an `ExecutionTimeoutError` naming the
+step. The handler is not cancelled, only
 abandoned, and the scenario timeout from `test.timeout` still bounds the whole
 scenario.
 
 ```ts
-When("the inventory service answers after {int}ms", { timeout: 200 }, async (ms: number) => {
+When("the inventory service answers after {int}ms", { timeout: "200ms" }, async (ms: number) => {
   await sleep(ms);
+});
+```
+
+A hook takes `timeout` too, and a `name` that the failure then uses. A hook that
+overruns fails like one that threw: a `Before` hook stops the scenario, and every
+`After` hook still runs. The `After` hooks see the timeout error as
+`scenario.error`.
+
+```ts
+Before({ name: "warm cache", timeout: "100ms" }, async () => {
+  await warmCache();
+});
+// Before hook "warm cache" (src/timeouts.steps.ts:35) timed out after 100ms
+```
+
+`BeforeRule` and `AfterRule` run once for each `Rule:` and read `rule.name` and
+`rule.tags` (the rule's own tags and its feature's). `tags` on them is matched
+against those. A scenario outside a rule never meets them.
+
+```ts
+BeforeRule({ name: "open the till", tags: "@billing" }, ({ rule }) => openTill(rule.name));
+AfterRule({ name: "count the till" }, ({ rule }) => countTill(rule.name));
+```
+
+An `After` hook reads how the scenario went, and an `AfterStep` hook how its
+step went. Compare with `"passed"` rather than listing every status.
+
+```ts
+After(({ scenario }) => {
+  if (scenario.status !== "passed") {
+    saveScreenshot(scenario.name, scenario.error);
+  }
 });
 ```
 
@@ -290,9 +321,12 @@ the fixture also writes every hook and step it runs to a journal file
 (`src/journal.ts`), named by `HOOK_SEMANTICS_JOURNAL`. The test reads it back
 to check which hooks ran, and in what order.
 
+Feature and rule hooks record under `feature.name` and `rule.name`, scenario
+hooks under `scenario.name`, so the test can tell which feature or rule a hook
+ran for and in what order.
+
 `integration/hook-semantics.suite.ts` holds the assertions, shared by
-`vitest-runner.test.ts` and `jest-runner.test.ts`. The tests for the gaps above
-are skipped with a `TODO(D-67)` comment.
+`vitest-runner.test.ts` and `jest-runner.test.ts`.
 
 ## Running it
 
@@ -303,6 +337,21 @@ pnpm --filter @autometa/examples-hook-semantics run test:integration  # the inte
 pnpm --filter @autometa/examples-hook-semantics run features          # the features, through Vitest
 pnpm --filter @autometa/examples-hook-semantics run features:jest     # the features, through Jest
 ```
+
+The integration test passes on both runners:
+
+```text
+ ✓ integration/vitest-runner.test.ts  (56 tests)
+ ✓ integration/jest-runner.test.ts  (56 tests)
+ Test Files  2 passed (2)
+```
+
+`features` and `features:jest` are expected to fail: 22 of the 44 scenarios are
+tagged `@expected-failure` and fail on purpose, and the `scope-teardown.feature`
+suite fails because its `AfterFeature` and `AfterRule` hooks throw. Vitest ends
+with `Tests  22 failed | 22 passed (44)`, and Jest with `Tests:  22 failed, 22
+passed, 44 total`. The integration test is what asserts that each one fails the
+way it should.
 
 `features:jest` passes `--no-cache`. The Jest transformer bakes the resolved
 `autometa.config.ts` (step and event files, runtime config) into each

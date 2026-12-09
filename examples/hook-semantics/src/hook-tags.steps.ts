@@ -83,9 +83,10 @@ BeforeRule({ name: "rule: never", tags: "@billing and @no-rule-has-this-tag" }, 
   record(rule.name, "rule: never");
 });
 
-// The rule's tags are its own followed by its feature's, so a hook can read what it was matched against.
+// A rule's tags are its own and its feature's, so a hook can read what it was matched against. They are sorted here: which
+// of the two groups comes first is the tree's to choose.
 BeforeRule({ name: "rule: tags", tags: "@hook-tags" }, ({ rule }) => {
-  record(rule.name, `rule tags: ${rule.tags.join(" ")}`);
+  record(rule.name, `rule tags: ${[...rule.tags].sort().join(" ")}`);
 });
 
 const parseList = (value: string): string[] =>
