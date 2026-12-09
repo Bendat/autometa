@@ -55,6 +55,7 @@ import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
+import { recordThrownValue } from "./thrown-value";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
@@ -698,6 +699,8 @@ function enrichStepError(
     cause: base,
     context: buildGherkinErrorContext(metadata, base, steps) ?? {},
   });
+  // The report shows the normalised Error; the hooks are told what was actually thrown.
+  recordThrownValue(wrapped, error);
 
   if (base.stack) {
     Object.defineProperty(wrapped, "stack", {

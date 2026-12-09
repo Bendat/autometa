@@ -255,6 +255,15 @@ describe("After", () => {
     expect(seen.error).toBe(boom);
   });
 
+  it.each([
+    ["a string", "the cup broke"],
+    ["a plain object", { code: "E_CUP", detail: { where: "shelf" } }],
+  ])("is told %s a scenario threw as exactly that value, not an Error made from it", async (_label, thrown) => {
+    const seen = await after({ status: "failed", error: thrown });
+    expect(seen.status).toBe("failed");
+    expect(seen.error).toBe(thrown);
+  });
+
   it("is told a scenario that skipped itself is pending", async () => {
     expect((await after({ status: "pending" })).status).toBe("pending");
   });

@@ -11,7 +11,6 @@ import { getEventEmitter } from "@autometa/events";
 import type { HookDescriptor, HookKind } from "@autometa/events";
 import type { SimpleStep } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
-import { isGherkinStepError } from "@autometa/errors";
 import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
@@ -23,6 +22,7 @@ import { hookMatchesTags } from "./hook-tags";
 import { isScenarioPendingError } from "./pending";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
+import { thrownValueOf } from "./thrown-value";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
   "rule",
@@ -220,14 +220,6 @@ interface HookInvocationParams<World> {
 }
 
 type HookDirection = "asc" | "desc";
-
-/**
- * What the thrown value of a failed scenario was before the runner wrapped it for the report: a step's own error is the
- * wrapper's cause. A failure that is not wrapped (a Before hook's, a timeout of the whole scenario) is itself.
- */
-function thrownValueOf(error: unknown): unknown {
-  return isGherkinStepError(error) && error.cause !== undefined ? error.cause : error;
-}
 
 /** The outcome the After hooks of a scenario see: a failure the lifecycle caught, else what the runner marked. */
 function scenarioOutcomeOf<World>(

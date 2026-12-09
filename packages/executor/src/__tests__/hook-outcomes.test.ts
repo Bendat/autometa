@@ -184,6 +184,60 @@ describe("the after hooks of a scenario", () => {
     expect((seen[0]?.scenario as { error?: unknown }).error).toBe(boom);
   });
 
+  it.each([
+    ["a string", "the cup broke"],
+    ["a plain object", { code: "E_CUP", detail: { where: "shelf" } }],
+    ["null", null],
+    ["undefined", undefined],
+  ])("see %s a step threw as exactly that value, as the after-step hooks did", async (_label, thrownValue) => {
+    const afterStep: unknown[] = [];
+    const { seen, thrown } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.afterStep("record step", async (context: HookContext<unknown>) => {
+          const step = (context.metadata as HookLifecycleMetadata | undefined)?.step as { error?: unknown } | undefined;
+          afterStep.push(step !== undefined && "error" in step ? step.error : "no error key");
+        });
+        recordAfter(scopes, recorded);
+      },
+      (execution, context) => runScenarioExecution(execution, context),
+      (execution) => {
+        Object.assign(execution, {
+          steps: [handlerOf("a", () => { throw thrownValue; })],
+          gherkinSteps: [{ id: "s1", keyword: "Given ", text: "", location: { line: 3, column: 5 } }],
+        });
+      }
+    );
+    // The report still gets an Error to show; only the hooks are given the value as thrown.
+    expect(thrown).toBeInstanceOf(Error);
+    const scenario = seen[0]?.scenario as { status?: string; error?: unknown };
+    expect(scenario.status).toBe("failed");
+    expect(scenario).toHaveProperty("error");
+    expect(scenario.error).toBe(thrownValue);
+    expect(afterStep).toHaveLength(1);
+    expect(afterStep[0]).toBe(thrownValue);
+  });
+
+  it.each([
+    ["a string", "warm-up failed"],
+    ["a plain object", { code: "E_WARM" }],
+    ["null", null],
+    ["undefined", undefined],
+  ])("see %s a Before hook threw as exactly that value", async (_label, thrownValue) => {
+    const { seen } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.beforeScenario("explode", async () => {
+          throw thrownValue;
+        });
+        recordAfter(scopes, recorded);
+      },
+      async () => undefined
+    );
+    const scenario = seen[0]?.scenario as { status?: string; error?: unknown };
+    expect(scenario.status).toBe("failed");
+    expect(scenario).toHaveProperty("error");
+    expect(scenario.error).toBe(thrownValue);
+  });
+
   it("see a failed Before hook as failed, though no step ran", async () => {
     const boom = new Error("warm-up failed");
     let stepsRan = false;
