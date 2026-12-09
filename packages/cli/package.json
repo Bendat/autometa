@@ -51,6 +51,7 @@
   "dependencies": {
     "@autometa/config": "workspace:*",
     "@autometa/coordinator": "workspace:*",
+    "@autometa/env": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
@@ -85,7 +86,7 @@
     "tsconfig": "workspace:*",
     "tsup": "^7.2.0",
     "tsup-config": "workspace:*",
-    "typescript": "^4.9.5",
+    "typescript": "^5.9.3",
     "vitest": "1.4.0"
   },
   "peerDependencies": {

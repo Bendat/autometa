@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { clearSecrets, redact, registerSecrets } from "@autometa/env";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   MessagesMapper,
-  createLiteralRedactor,
   parseSourceReference,
   toTimestamp,
   type DefinitionCatalogue,
@@ -137,13 +137,15 @@ describe("a feature file that cannot be read", () => {
 });
 
 describe("redaction", () => {
+  afterEach(() => clearSecrets());
+
   it("masks secrets in the source, attachments, file names, errors and the run message", () => {
+    registerSecrets({ API_KEY: "hunter2-key" });
     const text = `Feature: Login
   Scenario: Sign in
     When I sign in with the key "hunter2-key"
 `;
     const [pickle] = picklesOf("features/login.feature", text);
-    const redact = createLiteralRedactor(["hunter2-key"]);
     const script: Script = new Script(pickle!);
     script
       .featureStarted()
@@ -158,34 +160,99 @@ describe("redaction", () => {
       sources: { "features/login.feature": text },
       events: script.events,
       success: false,
-      mapper: { redact },
     });
 
     const written = envelopes.map((e) => JSON.stringify(e)).join("\n");
     expect(written).not.toContain("hunter2-key");
-    expect(written).toContain("sign in with the key \\\"***\\\"");
+    expect(written).toContain("sign in with the key \\\"‹API_KEY›\\\"");
     const attachments = envelopes.flatMap((e) => (e.attachment ? [e.attachment] : []));
-    expect(attachments[0]).toMatchObject({ body: "Authorization: ***", fileName: "request ***" });
-    // Base64 bodies are binary data: they are written as they are.
-    expect(attachments[1]?.body).toBe("aHVudGVyMi1rZXk=");
+    expect(attachments[0]).toMatchObject({ body: "Authorization: ‹API_KEY›", fileName: "request ‹API_KEY›" });
+    // "aHVudGVyMi1rZXk=" is the key in base64, and the bytes it holds are text: masked and written as base64.
+    expect(Buffer.from(attachments[1]?.body ?? "", "base64").toString("utf8")).toBe("‹API_KEY›");
   });
 
   it("masks the text of a pickle built from the event, when the file cannot be read", () => {
+    registerSecrets({ API_KEY: "hunter2-key" });
     const [pickle] = picklesOf(URI, SOURCE.split("espresso").join("hunter2-key"));
     const envelopes = mapRun({
       sources: {},
       preload: false,
       events: passing(new Script(pickle!).featureStarted()).events,
-      mapper: { redact: createLiteralRedactor(["hunter2-key"]), onWarning: () => undefined },
+      mapper: { onWarning: () => undefined },
     });
     expect(JSON.stringify(envelopes)).not.toContain("hunter2-key");
-    expect(envelopes.find((e) => e.pickle)?.pickle?.steps[1]?.text).toBe("I order 1 ***");
+    expect(envelopes.find((e) => e.pickle)?.pickle?.steps[1]?.text).toBe("I order 1 ‹API_KEY›");
   });
 
-  it("ignores values shorter than three characters and handles overlapping secrets", () => {
-    const redact = createLiteralRedactor(["ab", "pass", "password1", ""]);
-    expect(redact("ab pass password1 x")).toBe("ab *** *** x");
-    expect(createLiteralRedactor([])("nothing to hide")).toBe("nothing to hide");
+  it("leaves a value shorter than the redactor's minimum, and masks the longer of two overlapping secrets whole", () => {
+    registerSecrets({ SHORT: "ab", LONG: "password-1234", LONGER: "password-1234-extra" });
+    expect(redact("ab password-1234 password-1234-extra x")).toBe("ab ‹LONG› ‹LONGER› x");
+  });
+});
+
+describe("the one redactor", () => {
+  afterEach(() => clearSecrets());
+
+  const run = (secretText: string) => {
+    const text = `Feature: Login
+  Scenario: Sign in
+    When I sign in
+`;
+    const [pickle] = picklesOf("features/login.feature", text);
+    const script: Script = new Script(pickle!);
+    script
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, { status: "failed", error: failure(`rejected ${secretText}`) }, () => {
+        script.attach(`pin=${secretText}`, "text/plain", { name: "pin", step: 0 });
+        script.attach(Buffer.from(`pin=${secretText}`).toString("base64"), "application/octet-stream", { encoding: "base64", step: 0 });
+        script.attach(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]).toString("base64"), "image/png", { encoding: "base64", step: 0 });
+      })
+      .scenarioCompleted({ status: "failed" });
+    return mapRun({ sources: { "features/login.feature": text }, events: script.events, success: false });
+  };
+
+  it("masks a secret the env registered, in an error and in text and bytes attachments, with the env mask", () => {
+    registerSecrets({ SIGN_IN_PIN: "hunter2-pin-value" });
+    const envelopes = run("hunter2-pin-value");
+    const written = envelopes.map((e) => JSON.stringify(e)).join("\n");
+    expect(written).not.toContain("hunter2-pin-value");
+    expect(written).not.toContain(Buffer.from("pin=hunter2-pin-value").toString("base64"));
+    expect(written).not.toContain("***");
+    const failed = envelopes.find((e) => e.testStepFinished?.testStepResult.status === "FAILED");
+    expect(failed?.testStepFinished?.testStepResult.exception?.message).toBe("rejected ‹SIGN_IN_PIN›");
+    const [text, bytes, image] = envelopes.flatMap((e) => (e.attachment ? [e.attachment] : []));
+    expect(text?.body).toBe("pin=‹SIGN_IN_PIN›");
+    expect(Buffer.from(bytes?.body ?? "", "base64").toString("utf8")).toBe("pin=‹SIGN_IN_PIN›");
+    expect(bytes?.contentEncoding).toBe("BASE64");
+    // Bytes that are not text cannot be searched, and are written as they are.
+    expect(image?.body).toBe(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]).toString("base64"));
+  });
+
+  it("masks a secret in base64 bytes that are not valid UTF-8, and keeps a byte order mark", () => {
+    registerSecrets({ SIGN_IN_PIN: "hunter2-pin-value" });
+    const text = "Feature: Login\n  Scenario: Sign in\n    When I sign in\n";
+    const [pickle] = picklesOf("features/login.feature", text);
+    const script: Script = new Script(pickle!);
+    const latin1 = Buffer.from("café pin=hunter2-pin-value", "latin1");
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("pin=hunter2-pin-value")]);
+    script
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, {}, () => {
+        script.attach(latin1.toString("base64"), "application/octet-stream", { encoding: "base64", step: 0 });
+        script.attach(bom.toString("base64"), "application/octet-stream", { encoding: "base64", step: 0 });
+      })
+      .scenarioCompleted({ status: "passed" });
+    const envelopes = mapRun({ sources: { "features/login.feature": text }, events: script.events });
+    const [first, second] = envelopes.flatMap((e) => (e.attachment ? [e.attachment] : []));
+    expect(Buffer.from(first?.body ?? "", "base64")).toEqual(Buffer.concat([Buffer.from("café pin=", "latin1"), Buffer.from("‹SIGN_IN_PIN›")]));
+    expect(Buffer.from(second?.body ?? "", "base64")).toEqual(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("pin=‹SIGN_IN_PIN›")]));
+  });
+
+  it("writes everything as it was when no secret is registered", () => {
+    const written = JSON.stringify(run("hunter2-pin-value"));
+    expect(written).toContain("hunter2-pin-value");
   });
 });
 

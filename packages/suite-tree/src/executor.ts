@@ -11,7 +11,7 @@ import {
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
-import { envOf, redact, redacting, skipReason } from "./env-runtime";
+import { envOf, redact, redactBytes, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
@@ -222,10 +222,11 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   define("attach", {
     value: (name: string, data: unknown) => {
       const plain = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
-      const text = typeof plain === "string" ? redact(plain) : plain;
+      // Bytes are searched for a secret as the text it is written in, and stay bytes; any other byte is written as it was.
+      const text = typeof plain === "string" ? redact(plain) : plain instanceof Uint8Array ? redactBytes(plain) : plain;
       const mediaType =
         data instanceof Uint8Array ? "application/octet-stream" : typeof data === "string" ? "text/plain" : "application/json";
-      invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name }).catch(() => undefined));
+      invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name: redact(name) }).catch(() => undefined));
     },
   });
   define("skip", {

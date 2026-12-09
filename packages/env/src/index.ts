@@ -12,4 +12,4 @@ export { DEFAULT_ENV_FILES, envProblem, loadEnvPool, resolveNodeEnv } from "./re
 export type { EnvPool, EnvSource, EnvSourceOptions, ResolvedNodeEnv } from "./resolve";
 export { describeRequirement, evaluateRequirement, isRequirement, requirementKeys } from "./requirements";
 export type { Requirement } from "./requirements";
-export { clearSecrets, maskOf, MIN_SECRET_LENGTH, redact, redactError, registerSecrets } from "./redact";
+export { clearSecrets, maskOf, MIN_SECRET_LENGTH, redact, redactBytes, redactError, registerSecrets } from "./redact";
