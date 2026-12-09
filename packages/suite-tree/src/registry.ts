@@ -103,6 +103,24 @@ export interface FixtureRecord {
   readonly shadowed: ReadonlySet<string>;
   /** The names in `shadowed` that the factory's text mentions: what the plan warns about (D-85). */
   readonly readsShadowed: readonly string[];
+  /** The fixtures of a narrower scope than this one that the factory's text names (D-99): what the plan warns about (AM2531). */
+  readonly readsNarrower: readonly NarrowerRead[];
+}
+
+/**
+ * A read a fixture's factory or a process hook's handler makes of a fixture of a narrower scope, as its text names it. The
+ * run refuses it with AM2513 when it happens; the plan warns about it from this (D-99). It is found from the text, so it can
+ * over-name a variable that has a fixture's name.
+ */
+export interface NarrowerRead {
+  /** The fixture the text names. */
+  readonly fixture: string;
+  /** The scope that fixture is declared in. */
+  readonly fixtureScope: Scope;
+  /** The scope of the reader: the fixture's own, or the hook's. */
+  readonly readerScope: Scope;
+  /** The reader: the fixture's name, or the hook's kind (`BeforeRun`, ...). */
+  readonly reader: string;
 }
 
 /** A fixture its node declares that a factory cannot read yet: the layer it is in, and where it will sit on the world. */
@@ -172,6 +190,8 @@ export interface HookRegistration {
   readonly options: HookOptions;
   readonly handler: (...args: any[]) => unknown;
   readonly source: SourceRef | undefined;
+  /** For a process hook (`BeforeRun`, `BeforeAll`, `AfterAll`, `AfterRun`): the narrower fixtures its text names (D-99). Empty otherwise. */
+  readonly readsNarrower: readonly NarrowerRead[];
 }
 
 export type Registration = StepRegistration | HookRegistration;

@@ -1,7 +1,7 @@
 // Fixtures, as a node declares them (E3, D-30, D-69, D-71, D-73, D-74, D-81): `fixture`, `packageFixture`, `override` and
 // `layers`, and the reading of a node's `fixtures` slot into records. Nothing here builds a fixture: that is fixture-scopes.ts.
 import { fixtureName, invalid, overrideNarrows } from "./errors";
-import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
+import type { FixtureRecord, FixtureView, LaterFixture, NarrowerRead } from "./registry";
 import { wordsIn } from "./words";
 import type {
   FactoryWorld,
@@ -244,6 +244,32 @@ const mentioned = (factory: unknown, shadowed: ReadonlySet<string>): readonly st
   return [...shadowed].filter((name) => words.has(name));
 };
 
+/**
+ * The fixtures of `view` that a function's text names at a scope narrower than `readerScope` (D-99): each is a read the run
+ * refuses with AM2513 when the reader runs. The same test the run makes (`namedFixtures` and `check` in fixture-scopes.ts),
+ * on the text, so it can over-name, as the run's own scan does.
+ */
+export const narrowerReads = (
+  source: (...args: never[]) => unknown,
+  view: FixtureView,
+  readerScope: Scope,
+  reader: string
+): readonly NarrowerRead[] => {
+  if (view.app.size === 0 && view.top.size === 0) {
+    return Object.freeze([]);
+  }
+  const words = wordsIn(source);
+  const found: NarrowerRead[] = [];
+  for (const space of [view.app, view.top]) {
+    for (const [name, record] of space) {
+      if (words.has(name) && !wideEnough(record.scope, readerScope)) {
+        found.push({ fixture: name, fixtureScope: record.scope, readerScope, reader });
+      }
+    }
+  }
+  return Object.freeze(found);
+};
+
 /** What `fixtures(kit)` is given. */
 const KIT = Object.freeze({ fixture, packageFixture, override, layers });
 
@@ -321,10 +347,12 @@ export function readFixtures(
         if (value.scope !== "inherit" && !wideEnough(value.scope, replaced.scope)) {
           throw overrideNarrows(node, name, replaced.scope, value.scope);
         }
+        const scope = value.scope === "inherit" ? replaced.scope : value.scope;
         layerRecords.push(
           Object.freeze({
-            name, space: replaced.space, scope: value.scope === "inherit" ? replaced.scope : value.scope, override: true,
+            name, space: replaced.space, scope, override: true,
             replaces: replaced, node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later, shadowed, readsShadowed: mentioned(value.factory, shadowed),
+            readsNarrower: narrowerReads(value.factory as (...args: never[]) => unknown, seen, scope, name),
           })
         );
         continue;
@@ -336,6 +364,7 @@ export function readFixtures(
         Object.freeze({
           name, space: value.space, scope: value.scope, override: false, replaces: undefined,
           node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later, shadowed, readsShadowed: mentioned(value.factory, shadowed),
+          readsNarrower: narrowerReads(value.factory as (...args: never[]) => unknown, seen, value.scope, name),
         })
       );
     }
