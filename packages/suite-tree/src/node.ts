@@ -7,6 +7,7 @@ import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, ty
 import { readPacks } from "./packs";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
+import { CHAIN_MEMBERS, ENSURE_MEMBERS } from "./world-assertions";
 import type {
   AnyNode,
   DefineSuite,
@@ -316,11 +317,17 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const inheritedMatcher = inheritedKey(parent, (n) => n.own.matchers);
   const inheritedFacet = inheritedKey(parent, (n) => n.own.facets);
   for (const name of Object.keys(matchers)) {
+    if (CHAIN_MEMBERS.includes(name)) {
+      throw invalid(`assertions.matchers: "${name}" is a member of every ensure(...) chain (${CHAIN_MEMBERS.join(", ")}); a matcher cannot take it. Pick another name.`);
+    }
     if (inheritedMatcher(name)) {
       throw invalid(`assertions.matchers: "${name}" is inherited. A matcher cannot be replaced; pick another name.`);
     }
   }
   for (const name of Object.keys(facets)) {
+    if (ENSURE_MEMBERS.includes(name)) {
+      throw invalid(`assertions.facets: "${name}" is a member of ensure itself (${ENSURE_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
+    }
     if (inheritedFacet(name)) {
       throw invalid(`assertions.facets: "${name}" is inherited. A facet cannot be replaced; pick another name.`);
     }

@@ -83,3 +83,62 @@ const softRoot = defineSuite({ assertions: { mode: 'soft' } });
 softRoot.group('inherits-soft');
 // @ts-expect-error  mode is 'hard' or 'soft'
 defineSuite({ assertions: { mode: 'sometimes' } });
+
+// ---- the world's ensure and is are the assertions package's, plus the node's matchers (D-23, D-28)
+import type { EnsureChain, EnsureStatics, Matcher } from '@autometa/assertions';
+
+moduleA.When('the whole chain is there', async ({ ensure, is }) => {
+  ensure(1).toBeGreaterThan(0);                                     // a built-in matcher the old world chain lacked
+  ensure('latte').toStartWith('la');
+  ensure(1).not.toBe(2);                                            // .not
+  ensure([1, 2]).not.toHaveLength(3);
+  await ensure(Promise.resolve(1)).resolves.toBe(1);                // resolves and rejects
+  ensure.soft(1).toBe(1);                                           // ensure.soft
+  ensure.all(() => { ensure(1).toBe(1); });                         // ensure.all
+  ensure.eventually(() => 1, { timeout: 10 });                      // ensure.eventually
+  is.objectContaining({ a: 1 });                                    // the package's matcher values
+  is.any(String);
+  // the types are the package's: a narrowing matcher narrows
+  const maybe = 'x' as string | null;
+  const narrowed = ensure(maybe).toBeDefined().value;
+  type _narrowed = Assert<Equal<typeof narrowed, string>>;
+  // the statics are the package's
+  type _all = Assert<Equal<typeof ensure.all, EnsureStatics['all']>>;
+});
+
+moduleA.When('the node matchers sit on every chain of the engine', ({ ensure, is }) => {
+  ensure(4).toBeEven();
+  ensure(3).not.toBeEven();                                         // after .not
+  ensure(4).not.not.toBeEven();
+  ensure.soft(4).toBeEven();                                        // on a soft chain
+  ensure.soft(3).not.toBeEven();
+  ensure(4).toBeEven().toBeEven();                                  // a node matcher chains with itself
+  // @ts-expect-error  toBeEven takes a number subject: not offered on a string, not even after .not
+  ensure('x').not.toBeEven();
+  // @ts-expect-error  and not on a soft chain
+  ensure.soft('x').toBeEven();
+  // @ts-expect-error  a matcher nobody declared is not there: unknown names are compile errors
+  ensure(4).toBeOdd();
+  // @ts-expect-error  nor on `not`
+  ensure(4).not.toBeOdd();
+  // matcher values are typed by the subject they accept
+  const value: Matcher<number> = is.toBeEven();
+  type _value = Assert<Equal<typeof value, Matcher<number>>>;
+  // the node's matchers are values for the package's expected types
+  ensure({ n: 4 }).toEqual({ n: is.toBeEven() });
+  // @ts-expect-error  there is no is.toBeOdd
+  is.toBeOdd();
+});
+
+// ---- WorldOf<typeof node>['ensure'] shows the node's matchers: they are in the type of the chain it returns
+type EnsureAtModule = WorldOf<typeof moduleA>['ensure'];
+declare const moduleEnsure: EnsureAtModule;
+type ChainOfNumber = ReturnType<typeof moduleEnsure<number>>;
+type _hasMatchers = Assert<Equal<'toBeEven' extends keyof ChainOfNumber ? true : false, true>>;
+type _hasBuiltIns = Assert<Equal<'toBeGreaterThan' extends keyof ChainOfNumber ? true : false, true>>;
+type _hasNot = Assert<Equal<'not' extends keyof ChainOfNumber ? true : false, true>>;
+type _keepsEngine = Assert<Equal<ChainOfNumber extends EnsureChain<number> ? true : false, true>>;
+// the root's world has the root's matchers only
+declare const rootEnsure: WorldOf<typeof rootA>['ensure'];
+type RootChainOfNumber = ReturnType<typeof rootEnsure<number>>;
+type _rootHasNoEven = Assert<Equal<'toBeEven' extends keyof RootChainOfNumber ? true : false, false>>;
