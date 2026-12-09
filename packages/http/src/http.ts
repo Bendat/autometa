@@ -3,7 +3,7 @@ import { AutomationError } from "@autometa/errors";
 import { HTTPBuilderError } from "./builder-errors";
 import { createFetchTransport } from "./fetch-transport";
 import { refuseDuringIntrospection } from "./introspection";
-import { HTTPRequest, HTTPRequestBuilder } from "./http-request";
+import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
 import { HTTPResponse, HTTPResponseBuilder } from "./http-response";
 import { MetaConfig, MetaConfigBuilder } from "./request-meta.config";
@@ -234,9 +234,11 @@ export type PathValue = string | number;
  * What `.path({ ... })` takes: a value for each placeholder the route has, and nothing else. When the route's
  * placeholders are not known (it was built from a `string`), any names are accepted and checked when the request is sent.
  */
-export type PathValues<Missing extends string, Given> = [Missing] extends [never]
+export type PathValues<Missing extends string> = string extends Missing
   ? Readonly<Record<string, PathValue>>
-  : Readonly<Record<Missing, PathValue>> & Readonly<Record<Exclude<keyof Given, Missing>, never>>;
+  : [Missing] extends [never]
+    ? Readonly<Record<string, PathValue>>
+    : Readonly<Record<Missing, PathValue>>;
 
 /**
  * Fluent HTTP client with pluggable transport, schema validation and hook support.
@@ -563,11 +565,34 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone with additional path segments.
+   * Returns a clone with additional path segments. A segment may hold `{placeholders}`, which `.path({ ... })` fills
+   * (decision D-29): `.route("v1/jobs/{jobId}").path({ jobId })`. The compiler then refuses the verb until it has.
    */
-  route(...segments: (string | number | boolean)[]) {
-    return this.derive(({ builder }) => {
+  route<P extends readonly (string | number | boolean)[]>(...segments: P): HTTP<TResult, TMissing | PathNames<P[number]>> {
+    return this.derive<TResult, TMissing | PathNames<P[number]>>(({ builder }) => {
       builder.route(...segments);
+    });
+  }
+
+  /**
+   * Fills the `{placeholders}` of the route, each value written into the URL percent-encoded (`"a b/c"` becomes `a%20b%2Fc`):
+   *
+   * ```ts
+   * const getJob = http.route("v1/admin/cities/contract-repairs/{jobId}").returns({ 200: JobResponse });   // a prefix
+   * const res = await getJob.path({ jobId }).get();
+   * ```
+   *
+   * The compiler checks the keys against the route: a missing, misspelt or extra key is an error, and the verbs are not
+   * callable until every placeholder has a value. A route built from a `string` at run time can't be checked that way, so
+   * the same mistakes fail when `.path` is called (AM4101 for a placeholder with no value, AM4102 for a key the route has no
+   * placeholder for), or when the request is sent (AM4101).
+   *
+   * The request also takes the route as its template, `/v1/admin/cities/contract-repairs/{jobId}`, which the ledger records,
+   * so exchanges are grouped by route rather than by the ids in them. It returns a new client.
+   */
+  path(values: PathValues<TMissing>): HTTP<TResult, never> {
+    return this.derive<TResult, never>(({ builder }) => {
+      builder.fillPath(values);
     });
   }
 
@@ -583,7 +608,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone tagged with the route template (such as `/orders/{id}`) for ledger recording.
+   * Returns a clone tagged with the route template (such as `/orders/{id}`) for ledger recording. `.path({ ... })` does this
+   * for a route written with `{placeholders}`, so it is for a route built some other way.
    */
   template(pathTemplate: string) {
     return this.derive(({ builder }) => {
@@ -1132,6 +1158,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     call: CallState
   ) {
     const baseBuilder = this.builder.clone().method(method);
+    refuseUnfilledPlaceholders(baseBuilder.request);
     const meta = this.meta.derive().build();
     const baseOptions = mergeOptions(meta.options, options);
     if (meta.streamResponse) {
@@ -1528,6 +1555,22 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       plugins,
       overrides && "spec" in overrides ? overrides.spec : this.spec,
       overrides?.lifetimes ?? this.lifetimes
+    );
+  }
+}
+
+/**
+ * A request with a `{placeholder}` in its route that `.path({ ... })` never filled would go to a URL with the braces in it.
+ * The compiler stops that for a route written as a literal; this is the check for one built at run time. The literal path of
+ * a `[literalPathSymbol]` call is sent as written, so it is not looked at.
+ */
+function refuseUnfilledPlaceholders(request: HTTPRequest<unknown>) {
+  const names = placeholdersIn(request.route.slice(0, routeLimit(request)));
+  if (names.length > 0) {
+    throw new HTTPBuilderError(
+      "AM4101",
+      `${names.map((name) => `{${name}}`).join(", ")} in the route ${pathOf(request.route.slice(0, routeLimit(request)))} has no value. ` +
+        `Call .path({ ${names.join(": ..., ")}: ... }) before the verb.`
     );
   }
 }

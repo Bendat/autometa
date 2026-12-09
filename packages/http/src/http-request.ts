@@ -1,3 +1,4 @@
+import { HTTPBuilderError } from "./builder-errors";
 import type {
   HTTPMethod,
   QueryParamSerializationOptions,
@@ -43,10 +44,14 @@ export class HTTPRequest<T = unknown> {
   data: T | undefined;
   queryOptions: QueryParamSerializationOptions = {};
   /**
-   * The path template this request was built from, such as `/v1/orders/{id}`. The client does not
-   * set it yet (path templates are design HC3); a request hook or plugin can. The ledger records it.
+   * The path template this request was built from, such as `/v1/orders/{id}`. `.path({ ... })` sets it from the route's
+   * `{placeholders}` (unless `.template(...)` already named one), and a request hook or plugin can. The ledger records it.
    */
   template?: string;
+  /** @internal The route segments as written, `{placeholders}` and all, once `.path({ ... })` has filled `route`. */
+  pathTemplate?: string[];
+  /** @internal `template` was derived from {@link pathTemplate}, so a route added after `.path` updates it. */
+  templateDerived?: boolean;
 
   constructor(config?: RequestConfigBasic<T>) {
     if (config) {
@@ -88,6 +93,12 @@ export class HTTPRequest<T = unknown> {
     request.queryOptions = { ...original.queryOptions };
     if (original.template !== undefined) {
       request.template = original.template;
+    }
+    if (original.pathTemplate !== undefined) {
+      request.pathTemplate = [...original.pathTemplate];
+    }
+    if (original.templateDerived) {
+      request.templateDerived = true;
     }
     return request;
   }
@@ -168,7 +179,51 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     const mapped = segments
       .map((segment) => String(segment))
       .filter((segment) => segment.length > 0);
-    this.requestInstance.route.push(...mapped);
+    const request = this.requestInstance;
+    request.route.push(...mapped);
+    if (request.pathTemplate) {
+      // `.path(...)` has run: what is added keeps its placeholders in the template, and fills in when `.path` is called again.
+      request.pathTemplate.push(...mapped);
+      refreshDerivedTemplate(request);
+    }
+    return this;
+  }
+
+  /**
+   * Fills the `{placeholders}` of the route with `values` (percent-encoded), and gives the request the route as its template.
+   * Every placeholder needs a value and every value a placeholder; a mistake is an AM4101 or AM4102 error.
+   */
+  fillPath(values: Record<string, string | number>) {
+    const request = this.requestInstance;
+    const limit = routeLimit(request);
+    const names = placeholdersIn(request.route.slice(0, limit));
+    const given = Object.keys(values);
+    const shown = pathOf(request.pathTemplate ?? request.route.slice(0, limit));
+    const unused = given.filter((name) => !names.includes(name));
+    if (unused.length > 0) {
+      const [first = ""] = unused;
+      const near = nearestName(first, names);
+      throw new HTTPBuilderError(
+        "AM4102",
+        `.path({ ... }) has ${unused.map((name) => `"${name}"`).join(", ")}, but the route ${shown} has ` +
+          (names.length > 0 ? `only ${names.map((name) => `{${name}}`).join(", ")}.` : "no {placeholders}.") +
+          (near ? ` Did you mean "${near}"?` : "")
+      );
+    }
+    const missing = names.filter((name) => values[name] === undefined || values[name] === null);
+    const empty = names.filter((name) => values[name] === "");
+    if (missing.length > 0 || empty.length > 0) {
+      const lacking = [...missing.map((name) => `{${name}} has no value`), ...empty.map((name) => `{${name}} is an empty string, which would shorten the URL`)];
+      throw new HTTPBuilderError("AM4101", `.path({ ... }): in the route ${shown}, ${lacking.join("; ")}.`);
+    }
+    if (names.length === 0) {
+      return this;
+    }
+    request.pathTemplate ??= request.route.slice(0, limit);
+    for (let index = 0; index < limit; index += 1) {
+      request.route[index] = fillSegment(request.route[index] ?? "", values);
+    }
+    refreshDerivedTemplate(request);
     return this;
   }
 
@@ -544,4 +599,74 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   }
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
+}
+
+/** A `{name}` in a route segment. */
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
+
+/** How many route segments are the route proper: the literal path of a `[literalPathSymbol]` call is written as is. */
+export function routeLimit(request: HTTPRequest<unknown>) {
+  return request.literalPathStart !== undefined && request.literalPathStart < request.route.length
+    ? request.literalPathStart
+    : request.route.length;
+}
+
+/** The `{placeholders}` of the segments, in order and without repeats. */
+export function placeholdersIn(segments: readonly string[]): string[] {
+  const names: string[] = [];
+  for (const segment of segments) {
+    for (const match of segment.matchAll(PLACEHOLDER)) {
+      const name = match[1];
+      if (name !== undefined && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+/** The segments as a path: `/v1/jobs/{jobId}`. */
+export function pathOf(segments: readonly string[]) {
+  const joined = segments.map((segment) => segment.replace(/^\/+|\/+$/g, "")).filter((segment) => segment.length > 0).join("/");
+  return `/${joined}`;
+}
+
+function fillSegment(segment: string, values: Record<string, string | number>) {
+  return segment.replace(PLACEHOLDER, (whole, name: string) => {
+    const value = values[name];
+    return value === undefined || value === null ? whole : encodeURIComponent(String(value));
+  });
+}
+
+function refreshDerivedTemplate(request: HTTPRequest<unknown>) {
+  if (request.pathTemplate && (request.template === undefined || request.templateDerived)) {
+    request.template = pathOf(request.pathTemplate);
+    request.templateDerived = true;
+  }
+}
+
+/** The name nearest `name` (within 2 edits), for "Did you mean". */
+function nearestName(name: string, candidates: readonly string[]): string | undefined {
+  let best: { candidate: string; distance: number } | undefined;
+  for (const candidate of candidates) {
+    const distance = editDistance(name.toLowerCase(), candidate.toLowerCase());
+    if (distance <= 2 && (best === undefined || distance < best.distance)) {
+      best = { candidate, distance };
+    }
+  }
+  return best?.candidate;
+}
+
+function editDistance(a: string, b: string) {
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let diagonal = row[0] ?? 0;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const above = row[j] ?? 0;
+      row[j] = Math.min(above + 1, (row[j - 1] ?? 0) + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diagonal = above;
+    }
+  }
+  return row[b.length] ?? 0;
 }
