@@ -1,28 +1,19 @@
-import type { TableRecord, TableValue } from "@autometa/gherkin";
-import { Given, Then, When } from "../suite";
+import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
-import type { World } from "../suite";
+import type { World, WorldWithoutData } from "../suite";
 import { recall } from "../world";
 import { performRequest } from "../utils/http";
 import { normalizeRegion, type MenuExpectation as MenuExpectationValue } from "../utils/regions";
-import { requireTable } from "../support/tables";
 
-class MenuExpectation {
-  name = "";
-  price = 0;
-  size = "";
-}
+/** The default menu, one row per drink: the price is a number, converted before the step runs. */
+const menuExpectations = tableOf({ name: "string", price: "float", size: "string" });
 
-type MenuFieldRow = TableRecord & {
-  readonly field: string;
-  readonly value: TableValue;
-};
+/** A drink's fields, as `field | value` rows; a value is read by the field it belongs to. */
+const menuFields = tableOf({ field: "string", value: "string" });
+type MenuFieldRow = { readonly field: string; readonly value: string };
 
-type PriceUpdateRow = TableRecord & {
-  readonly name: string;
-  readonly price: number;
-};
+const priceChanges = tableOf({ name: "string", price: "float" });
 
 When("I request the menu listing", async (world) => {
 
@@ -31,9 +22,8 @@ When("I request the menu listing", async (world) => {
   world.app.memory.rememberMenuSnapshot(items);
 });
 
-Then("the menu should include the default drinks", (world) => {
-  const table = requireTable(world, "horizontal");
-  const expectations = table.asInstances(MenuExpectation);
+Then("the menu should include the default drinks", { table: menuExpectations }, (world) => {
+  const expectations = world.table.hashes();
   const items = ensureMenuItems(world);
   for (const expectation of expectations) {
     const item = findMenuItem(world, items, expectation.name);
@@ -56,9 +46,8 @@ Then("the menu should contain at least one item", (world) => {
   }).toBeTruthy();
 });
 
-Given("I create a seasonal drink named {string}", async (name, world) => {
-  const fields = requireTable(world, "horizontal")
-    .records<MenuFieldRow>();
+Given("I create a seasonal drink named {string}", { table: menuFields }, async (name, world) => {
+  const fields = world.table.hashes();
   const payload = buildMenuPayload(name, fields);
   await performRequest(world, "post", "/menu", { body: payload });
   world.ensure.response.hasStatus(201);
@@ -125,13 +114,8 @@ Then("the menu should not include {string}", async (name, world) => {
   ).toBeFalsy();
 });
 
-Given("the following menu price changes are pending", (world) => {
-  const records = requireTable(world, "horizontal")
-    .records<PriceUpdateRow>();
-  world.state.priceUpdates = records.map((record) => ({
-    name: String(record.name),
-    price: Number(record.price),
-  }));
+Given("the following menu price changes are pending", { table: priceChanges }, (world) => {
+  world.state.priceUpdates = world.table.hashes();
 });
 
 When("I apply the bulk price update", async (world) => {
@@ -213,7 +197,7 @@ Then(
  * What the builder's `{menuSelection}` transformer checked from inside: the beverage must belong to the region the
  * scenario chose, and the first beverage named chooses the region when none was.
  */
-function assertRegionFits(world: World, expectation: MenuExpectationValue): void {
+function assertRegionFits(world: WorldWithoutData, expectation: MenuExpectationValue): void {
   const activeRegion = recall(world.state, "region");
   if (activeRegion && activeRegion !== expectation.region) {
     throw new Error(`Beverage ${expectation.beverage} is not available in the ${activeRegion} region`);
@@ -223,7 +207,7 @@ function assertRegionFits(world: World, expectation: MenuExpectationValue): void
   }
 }
 
-function extractMenuItems(world: World): MenuItem[] {
+function extractMenuItems(world: WorldWithoutData): MenuItem[] {
   const body = world.app.client.lastResponseBody as { items?: MenuItem[] } | MenuItem[] | undefined;
   if (Array.isArray(body)) {
     return body.map((item) => ({ ...item }));
@@ -232,7 +216,7 @@ function extractMenuItems(world: World): MenuItem[] {
   return items.map((item) => ({ ...item }));
 }
 
-function ensureMenuItems(world: World): MenuItem[] {
+function ensureMenuItems(world: WorldWithoutData): MenuItem[] {
   const snapshot = recall(world.state, "menuSnapshot");
   if (!snapshot) {
     const items = extractMenuItems(world);
@@ -242,7 +226,7 @@ function ensureMenuItems(world: World): MenuItem[] {
   return snapshot;
 }
 
-function findMenuItem(world: World, items: MenuItem[], name: string): MenuItem {
+function findMenuItem(world: WorldWithoutData, items: MenuItem[], name: string): MenuItem {
   return ensure(
     items.find((item) => item.name.toLowerCase() === name.toLowerCase()),
     { label: `Menu item ${name} not found` }
@@ -283,7 +267,7 @@ function buildMenuPayload(
   return payload;
 }
 
-function parseMenuItem(world: World): MenuItem {
+function parseMenuItem(world: WorldWithoutData): MenuItem {
   const body = ensure(world.app.client.lastResponseBody as MenuItem | undefined, {
     label: "Menu creation response is missing",
   })

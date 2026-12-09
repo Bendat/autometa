@@ -1,8 +1,8 @@
-import { Given, Then, When } from "../suite";
+import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import { normalizeValue } from "../utils/json";
-import type { World } from "../suite";
+import type { World, WorldWithoutData } from "../suite";
 import { recall, type OrderErrorState } from "../world";
 import type {
   InventoryItem,
@@ -12,7 +12,6 @@ import type {
   OrderItem,
   PaymentDetails,
 } from "../../../.api/src/types/domain.js";
-import { requireTable } from "../support/tables";
 
 const ORDER_ITEM_FIELDS = ["size", "shots", "milk", "sweetener"] as const;
 
@@ -32,18 +31,20 @@ interface SubmitOrderOptions {
   readonly includeLoyalty?: boolean;
 }
 
-When("I place an order for {string}", async (drink: string, world: World) => {
-  const overrides = (world.table !== undefined) ? readOrderOverrides(world) : {};
+// Order details are a vertical table: the keys are in its first column, and `transpose: true` makes them the headers.
+const ORDER_DETAILS = { table: tableOf(), transpose: true } as const;
+// ...and an order may also be placed with the details left out.
+const OPTIONAL_ORDER_DETAILS = { table: tableOf().optional(), transpose: true } as const;
+
+When("I place an order for {string}", OPTIONAL_ORDER_DETAILS, async (drink, world) => {
+  const overrides = world.table !== undefined ? readOrderOverrides(world.table) : {};
   const itemOverrides = pickOrderItemOverrides(overrides);
   await submitOrder(world, drink, itemOverrides, { includeLoyalty: false });
 });
 
-When("I place and pay for an order", async (world: World) => {
-  if (!(world.table !== undefined)) {
-    throw new Error("Order details table is required when placing and paying for an order.");
-  }
-
-  const overrides = readOrderOverrides(world);
+When("I place and pay for an order", ORDER_DETAILS, async (world) => {
+  // The table is declared required: a feature that gives none fails the step (AM2301) before this runs.
+  const overrides = readOrderOverrides(world.table);
   const drink = resolveDrink(undefined, overrides);
   const itemOverrides = pickOrderItemOverrides(overrides);
   const payment = buildPaymentDetails(overrides);
@@ -175,9 +176,8 @@ Then("the inventory for {string} is restored to {int} drinks", async (item: stri
   world.ensure.response.hasStatus(200);
 });
 
-function readOrderOverrides(world: World): Record<string, unknown> {
-  const table = requireTable(world, "vertical");
-  const record = table.getRecord(0) as Record<string, unknown>;
+function readOrderOverrides(table: { hashes(): Record<string, string>[] }): Record<string, unknown> {
+  const record: Record<string, unknown> = table.hashes()[0] ?? {};
   const normalised: Record<string, unknown> = {};
 
   for (const [rawKey, value] of Object.entries(record)) {
@@ -203,7 +203,7 @@ function pickOrderItemOverrides(source: Record<string, unknown>): Partial<Record
 }
 
 async function submitOrder(
-  world: World,
+  world: WorldWithoutData,
   drink: string,
   overrides: Partial<Record<OrderItemField, unknown>>,
   options: SubmitOrderOptions = {}
@@ -345,12 +345,12 @@ function isOrder(payload: unknown): payload is Order {
   return typeof candidate.ticket === "string" && Array.isArray(candidate.items);
 }
 
-function recordOrder(world: World, order: Order): void {
+function recordOrder(world: WorldWithoutData, order: Order): void {
   world.app.memory.rememberOrder(order);
   world.app.memory.setTicketAlias("latest", order.ticket);
 }
 
-function requireRecordedOrder(world: World): Order {
+function requireRecordedOrder(world: WorldWithoutData): Order {
   const order = recall(world.state, "order") ?? (isOrder(world.app.client.lastResponseBody) ? (world.app.client.lastResponseBody as Order) : undefined);
   if (!order) {
     throw new Error("No order has been recorded for the current scenario.");
@@ -358,7 +358,7 @@ function requireRecordedOrder(world: World): Order {
   return order;
 }
 
-async function fetchOrder(world: World, ticket: string): Promise<Order> {
+async function fetchOrder(world: WorldWithoutData, ticket: string): Promise<Order> {
   await performRequest(world, "get", `/orders/${encodeURIComponent(ticket)}`);
   world.ensure.response.hasStatus(200);
   const order = parseOrder(world.app.client.lastResponseBody);
@@ -386,7 +386,7 @@ function parseInventory(payload: unknown): InventoryItem {
   throw new Error("Expected inventory details in the latest response body.");
 }
 
-function requireOrderError(world: World): OrderErrorState {
+function requireOrderError(world: WorldWithoutData): OrderErrorState {
   const error = world.state.lastOrderError;
   if (!error) {
     throw new Error("No order error has been recorded for the current scenario.");
