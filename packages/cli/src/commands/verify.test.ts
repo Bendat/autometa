@@ -197,6 +197,16 @@ describe("verify: the parse stage", () => {
     expect(report.stages[0]).toMatchObject({ name: "parse", ok: false });
   });
 
+  it("reports an environment the config does not define as AM1005, exit 2, and blocks the later stages", async () => {
+    const root = write("parse-environment", CLEAN);
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv(), environment: "staging", allStages: true });
+
+    expect(codes(report)).toEqual(["AM1005"]);
+    expect(report.exitCode).toBe(2);
+    expect(report.diagnostics[0]?.message).toBe('Unknown environment "staging". Defined environments: default.');
+    expect(stageStates(report)).toEqual({ parse: "failed", resolve: "blocked-by:parse", bind: "blocked-by:parse" });
+  });
+
   it("names every feature that does not parse, with its line (AM2111), and still resolves the rest under --all-stages", async () => {
     const root = write("parse-gherkin", CLEAN, {
       "groups/shop/cart/broken.feature": "Feature: Broken\n\n  Scenario: Missing a step\n    Given a shopper arrives\n  Scenrio: a typo\n",
@@ -927,6 +937,15 @@ describe("registerVerifyCommand", () => {
     const selection = await run(write("command-selection", CLEAN), ["-g", "nope", "--json"]);
     expect(selection.exitCode).toBe(2);
     expect((JSON.parse(selection.stdout) as VerifyReport).diagnostics[0]?.code).toBe("AM1201");
+  });
+
+  it("exits 2 with AM1005 and no stack for an environment the config does not define", async () => {
+    const root = write("command-environment", CLEAN);
+    const { stdout, exitCode } = await run(root, ["-e", "staging"]);
+
+    expect(exitCode).toBe(2);
+    expect(stdout).toContain('AM1005 error: Unknown environment "staging". Defined environments: default.');
+    expect(stdout).not.toMatch(/^\s+at /mu);
   });
 });
 

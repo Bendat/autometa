@@ -133,8 +133,10 @@ const thrownDiagnostics = (error: unknown): { readonly diagnostics: ProjectDiagn
   const code = (error as { code?: unknown } | null | undefined)?.code;
   const exitCode = (error as { exitCode?: unknown } | null | undefined)?.exitCode;
   if (error instanceof Error && typeof code === "string" && typeof exitCode === "number") {
-    // `AM1206 error: ...` prefixes are the CLI's own; the code is carried separately.
-    const message = error.message.startsWith(`${code} error: `) ? error.message.slice(`${code} error: `.length) : error.message;
+    // `AM1206 error: ...` and `AM1005 ...` prefixes are the CLI's own; the code is carried separately.
+    const prefixes = [`${code} error: `, `${code} `];
+    const prefix = prefixes.find((candidate) => error.message.startsWith(candidate));
+    const message = prefix === undefined ? error.message : error.message.slice(prefix.length);
     return { diagnostics: [{ code: code as ProjectDiagnostic["code"], severity: "error", message }] };
   }
   return undefined;
