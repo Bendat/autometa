@@ -1,0 +1,5 @@
+---
+"@autometa/http": minor
+---
+
+Add `.raw(body)`, which sends exactly the bytes it is given: a string, an `ArrayBuffer`, a typed array or a `Buffer`, with no JSON encoding and no content type of its own (an explicit `.header("content-type", ...)` says what the bytes are). It is for sending a malformed or hand-built payload on purpose. An object is refused with AM4106, which points to `.data(...)`. Add `ensure.http.last({ method, path, operationId })` to the HTTP assertions facet, and `lastHttpResponse(filter)` as the plain query behind it: the response of the last call the running scenario made that matches the filter, matched on the method (any case), the route template or the requested path, and the operation id. The ledger keeps the response and the requested path in memory, per scenario, and writes neither into the report. A filter that is empty, matches nothing, or matches a call that got no response fails with AM4107, listing the scenario's exchanges by method, template and status, with any URL masked like the one in an `HTTPStatusError`. Putting `ensure.http` on the suite tree's `ensure` is a separate change.

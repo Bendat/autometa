@@ -1,4 +1,7 @@
+import { HTTPBuilderError } from "../builder-errors";
+import { errorView } from "../errors";
 import type { HTTPRequest } from "../http-request";
+import type { HTTPResponse } from "../http-response";
 import type { HttpSpec, HttpSpecMatch } from "../spec";
 import type { HTTPParsedContext, HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
 import { attachToCurrent, currentLedgerContext } from "./context";
@@ -24,6 +27,14 @@ function scenarioStore(): WeakMap<object, LedgerSlot[]> {
  */
 interface LedgerSlot {
   record?: HttpExchangeRecord;
+  /**
+   * What `ensure.http.last(...)` needs and a record must not hold: the response itself and the concrete path it was
+   * asked for. Both stay in memory with the scenario and are never attached to the report.
+   */
+  response?: HTTPResponse<unknown>;
+  path?: string;
+  /** The request, kept only to show the URL through the error view when a query finds nothing. */
+  request?: HTTPRequest<unknown>;
 }
 
 /**
@@ -49,6 +60,128 @@ export function scenarioExchanges(): readonly HttpExchangeRecord[] {
     }
   }
   return filled;
+}
+
+/** What `ensure.http.last(...)` and {@link lastHttpResponse} can match an exchange on. At least one key is required. */
+export interface HttpExchangeFilter {
+  /** The method, in any case: `"post"` and `"POST"` are the same. */
+  readonly method?: string;
+  /**
+   * A path: the route's template (`"/v1/jobs/{jobId}"`, as the spec or `.path(...)` gave it) or the path that was
+   * actually requested (`"/v1/jobs/42"`). A leading or trailing slash, a query and a fragment do not matter.
+   */
+  readonly path?: string;
+  /** The spec's operation id, for a call that matched an operation. */
+  readonly operationId?: string;
+}
+
+/**
+ * The response of the **last** exchange in this scenario that matches `filter`: the last call made, not the last to
+ * finish. Every key given must match. It reads the running scenario's calls, those of earlier steps and hooks as well as
+ * the current one, so a step can assert on a call another step made without the response being passed around.
+ *
+ * Throws AM4107 when the filter is empty, when no exchange matches (listing the exchanges the scenario made, by method,
+ * route template and status, and the URL through the error view), and when the match got no response (it failed first).
+ *
+ * @example
+ * const res = lastHttpResponse({ method: "POST", path: "/v1/jobs" });
+ */
+export function lastHttpResponse(filter: HttpExchangeFilter): HTTPResponse<unknown> {
+  const keys = (["method", "path", "operationId"] as const).filter((key) => filter[key] !== undefined);
+  if (keys.length === 0) {
+    throw new HTTPBuilderError(
+      "AM4107",
+      "ensure.http.last(...) needs at least one of method, path or operationId, to say which call it means."
+    );
+  }
+  const slots = filledSlots();
+  const matching = slots.filter((slot) => matchesFilter(slot, filter));
+  const last = matching[matching.length - 1];
+  if (!last?.record) {
+    throw new HTTPBuilderError("AM4107", `no HTTP exchange in this scenario matches ${describeFilter(filter)}. ${listing(slots)}`);
+  }
+  if (!last.response) {
+    const reason = last.record.error ? `it failed with ${last.record.error.type}` : "it did not get a response";
+    throw new HTTPBuilderError(
+      "AM4107",
+      `the last exchange matching ${describeFilter(filter)} (${describeSlot(last)}) has no response: ${reason}.`
+    );
+  }
+  return last.response;
+}
+
+function filledSlots(): LedgerSlot[] {
+  const pickle = currentLedgerContext()?.pickle;
+  return (pickle ? scenarioStore().get(pickle) ?? [] : []).filter((slot) => slot.record !== undefined);
+}
+
+function matchesFilter(slot: LedgerSlot, filter: HttpExchangeFilter): boolean {
+  const record = slot.record;
+  if (!record) {
+    return false;
+  }
+  if (filter.method !== undefined && record.method !== filter.method.trim().toUpperCase()) {
+    return false;
+  }
+  if (filter.operationId !== undefined && record.operationId !== filter.operationId) {
+    return false;
+  }
+  if (filter.path !== undefined) {
+    const wanted = normalisePath(filter.path);
+    const candidates = [record.template, slot.path].filter((path): path is string => path !== undefined);
+    if (!candidates.some((path) => normalisePath(path) === wanted)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** `/v1/jobs/` and `v1/jobs?x=1` are `/v1/jobs`: a leading slash is added, a trailing one, a query and a fragment dropped. */
+function normalisePath(path: string): string {
+  const bare = decoded(path.trim().split(/[?#]/)[0] ?? "");
+  const rooted = bare.startsWith("/") ? bare : `/${bare}`;
+  return rooted.length > 1 ? rooted.replace(/\/+$/, "") : rooted;
+}
+
+function decoded(path: string): string {
+  try {
+    return decodeURI(path);
+  } catch {
+    return path;
+  }
+}
+
+function describeFilter(filter: HttpExchangeFilter): string {
+  const parts = [
+    filter.method !== undefined ? `method ${filter.method.toUpperCase()}` : undefined,
+    filter.path !== undefined ? `path ${filter.path}` : undefined,
+    filter.operationId !== undefined ? `operationId ${filter.operationId}` : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return `{ ${parts.join(", ")} }`;
+}
+
+/**
+ * One exchange for a message: its method, its route template (never the concrete path unless there is no template), and
+ * the status. The URL a call went to is shown through the error view, so a secret in it is masked as it is in any
+ * other error.
+ */
+function describeSlot(slot: LedgerSlot): string {
+  const record = slot.record;
+  if (!record) {
+    return "an unfinished call";
+  }
+  const view = errorView();
+  const shown = slot.request && view ? view.request(slot.request) : slot.request;
+  const where = record.template ?? shown?.fullUrl ?? "(no path)";
+  const outcome = record.status !== undefined ? String(record.status) : record.error ? record.error.type : "no response";
+  return `${record.method} ${where} -> ${outcome}`;
+}
+
+function listing(slots: readonly LedgerSlot[]): string {
+  if (slots.length === 0) {
+    return "The scenario has recorded no exchange: the call may have been made outside a step, or by a client without the ledger (use httpClient()).";
+  }
+  return `The scenario made ${slots.length === 1 ? "this exchange" : `these ${slots.length} exchanges`}: ${slots.map(describeSlot).join("; ")}.`;
 }
 
 /**
@@ -151,6 +284,11 @@ export function ledgerPlugin(): HTTPPlugin {
           : {}),
       };
       begun.slot.record = record;
+      begun.slot.path = requestPathname(request);
+      begun.slot.request = request;
+      if (response) {
+        begun.slot.response = response;
+      }
       const { body, mediaType } = httpExchangeAttachment(record);
       await attachToCurrent(body, mediaType);
     },
@@ -170,9 +308,20 @@ function matchOperation(
   if (!spec) {
     return undefined;
   }
-  // The path the request URL has: the route segments, joined and normalised the way a URL is (dot
-  // segments resolved, `\` read as `/`, a `?` or `#` written as `%3F` or `%23`), so the matcher sees
-  // the request that was sent. The base URL's own path is not part of it.
+  const path = requestPathname(request);
+  try {
+    return spec.match(method, path);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The path the request URL has: the route segments, joined and normalised the way a URL is (dot segments resolved,
+ * `\` read as `/`, a `?` or `#` written as `%3F` or `%23`), so a matcher sees the request that was sent. The base URL's
+ * own path is not part of it.
+ */
+function requestPathname(request: HTTPRequest<unknown>): string {
   const literalPathStart = request.literalPathStart !== undefined && request.literalPathStart < request.route.length
     ? request.literalPathStart
     : undefined;
@@ -182,12 +331,7 @@ function matchOperation(
   const prefix = segments.length ? `/${segments.join("/")}` : "";
   const literalPath = literalPathStart === undefined ? undefined : `/${request.route.slice(literalPathStart).join("/")}`;
   url.pathname = literalPath === undefined ? prefix || "/" : `${prefix}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
-  const path = url.pathname;
-  try {
-    return spec.match(method, path);
-  } catch {
-    return undefined;
-  }
+  return url.pathname;
 }
 
 /**
