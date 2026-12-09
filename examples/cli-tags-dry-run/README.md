@@ -26,6 +26,8 @@ configs/
                            (integration/feature-failures.test.ts)
   outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
+  process-hooks/           a project of its own whose BeforeAll, BeforeFeature, AfterAll and a worker fixture's teardown
+                           throw when PLAYBOOK_FAIL names them (integration/process-hook-failures.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
   autometa.unknown.config.ts carries a key with no close match (experimental)
 sub/features/            a folder that makes `autometa run` from sub/ print the AM1006 warning
@@ -166,6 +168,17 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 | `pnpm autometa verify` | Every stage passes. |
 | `pnpm autometa steps -t @smoke` | No undefined step. |
 | `pnpm autometa steps -t @wip` | Reports `the customer returns a kettle` as undefined. |
+
+### A failing feature or process hook (standalone runtime, `integration/process-hook-failures.test.ts`)
+
+`configs/process-hooks` is a suite with three scenarios in two features, and a `BeforeAll`, a `BeforeFeature`, an `AfterAll` and a worker fixture whose teardown each throw when `PLAYBOOK_FAIL` names them (`BeforeAll`, `BeforeFeature`, `AfterAll` or `teardown`). Left unset, the project is green, so it never turns the example's own runs red.
+
+| Command | Expected result |
+| --- | --- |
+| `cd configs/process-hooks && pnpm autometa run --standalone` | Exit code 0. `Total: 3 | Passed: 3`. |
+| the same, with `PLAYBOOK_FAIL=BeforeAll` (or `BeforeFeature`) | Exit code 1. All three scenarios fail with the hook's error and none of their steps run (`Total: 3 | Failed: 3`). |
+| the same, with `PLAYBOOK_FAIL=AfterAll` | Exit code 1. The scenarios stay passed (`Total: 3 | Passed: 3`) and a line follows the summary: `✗ AfterAll (steps/suite.ts:30) failed: AfterAll failed: the till would not start`. |
+| the same, with `PLAYBOOK_FAIL=teardown` | Exit code 1. The scenarios stay passed and the summary adds `✗ A teardown failed: ...`, naming the fixture's cleanup. |
 
 ### Recorded bindings (Vitest and the standalone runtime, `integration/recorded-bindings.test.ts`)
 

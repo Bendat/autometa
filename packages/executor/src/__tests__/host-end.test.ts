@@ -50,4 +50,17 @@ describe("work that waits for the end of the host", () => {
     });
     await expect(runHostEnd()).rejects.toThrow(/2 things failed at the end of the run[\s\S]*pool stuck[\s\S]*lock stuck/);
   });
+
+  it("keeps each failure as the cause of the combined error, so a host can report them one by one", async () => {
+    const first = new Error("pool stuck");
+    const second = new Error("lock stuck");
+    onHostEnd(() => {
+      throw first;
+    });
+    onHostEnd(() => {
+      throw second;
+    });
+    const error = (await runHostEnd().catch((caught: unknown) => caught)) as Error;
+    expect((error as { cause?: unknown }).cause).toEqual([first, second]);
+  });
 });
