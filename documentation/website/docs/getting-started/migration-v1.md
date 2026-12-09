@@ -150,6 +150,17 @@ Given("the till holds {int} coins", (coins: number, { state }) => {
 - Put a step on the lowest node whose features use it. Steps on the root are seen by everyone.
 - The expression's parameters come first, and **the world last**. A `function` handler also has the world as `this`, as in Cucumber.js.
 - Step files do not have to follow a naming pattern. List them in `roots.steps`.
+- **`And` and `But` do not define steps.** Register the definition with `Given`, `When` or `Then`. An `And` or `But` line in a feature already tries every definition, so a definition needs no keyword of its own, and cucumber-js has no `And` or `But` definitions either. A step written `And(...)` or `But(...)` becomes the keyword that fits its meaning:
+
+  ```ts title="before: And(...) or But(...)"
+  And("the drawer is empty", (world) => { /* ... */ });
+  ```
+
+  ```ts title="v1: src/suite.ts"
+  Then("the drawer is empty", ({ app }) => { /* ... */ });
+  ```
+
+- **Class and decorator steps are not in 1.0.** `@Binding`, `@Given` and `bindingsTS()` are not part of core. Write the step as a function on a node, as above. Decorators return under the adapter contract, after 1.0; [issue 693](https://github.com/Bendat/autometa/issues/693) tracks it.
 
 ## 5. Hooks
 
@@ -170,6 +181,37 @@ AfterAll(() => { /* once per worker, after its last */ });
 `BeforeRun` and `AfterRun` run once per run. `Setup` and `Teardown` ran once for the whole process, which is closest to `BeforeRun` and `AfterRun` on the standalone runtime and to `BeforeAll` and `AfterAll` per worker on Jest and Vitest, where each feature file has a context of its own. [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
 
 v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
+
+### Outline and Examples hooks
+
+v0's `BeforeScenarioOutline`, `AfterScenarioOutline`, `BeforeExamples` and `AfterExamples` are not in v1. Use `Before` and `After`, and read the row from `scenario.example`. It is `{ index, values }` on a row of a Scenario Outline, and absent on any other scenario. Cells are strings, as written in the table:
+
+```ts title="v1: src/suite.ts"
+Before(({ scenario, app }) => {
+  if (scenario.example) {
+    // Scenario Outline with Examples | size | shots |
+    app.till.preset(scenario.example.values["size"]!, Number(scenario.example.values["shots"]));
+  }
+});
+```
+
+`After` reads `scenario.example` the same way, for tear-down of one row.
+
+For set-up that every row shares, use a feature-scoped fixture. It is built once per feature file, before its first scenario, and its cleanup runs after the last one:
+
+```ts title="v1: src/groups/till/node.ts"
+export const till = root.group("till", {
+  fixtures({ fixture }) {
+    return {
+      tillSession: fixture(async ({ cleanup }) => {
+        const session = await openSession();
+        cleanup.add("close the session", () => session.close());
+        return session;
+      }, { scope: "feature" }),
+    };
+  },
+});
+```
 
 ### What a hook can read, and how things went
 
@@ -225,6 +267,28 @@ Cells are strings: convert the ones that are not text yourself. [Authoring](auth
 
 `{int}`, `{float}`, `{word}`, `{string}` and the rest of the [built-in types](cucumber-expressions) match as before. A custom type is declared on a node with `defineParameterType`. The v0 extras (`{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}`) are not registered, and [Cucumber Expressions](cucumber-expressions#the-v0-types-defined-for-a-node) has a definition of each to paste. `{primitive}` is gone, with the reasons and the replacements there too.
 
+The `autometaParameterTypes` preset is removed, and no tree-shaped preset replaces it. Paste the `defineParameterType` definitions you use into `parameterTypes` on the node that needs them. Two pasted types:
+
+```ts title="src/suite.ts"
+import { defineParameterType, defineSuite } from "@autometa/core";
+
+const colour = defineParameterType({
+  name: "colour",
+  regexp: /red|green|blue/,
+  transformer: (text: string) => text,
+});
+
+const size = defineParameterType({
+  name: "size",
+  regexp: /small|medium|large/,
+  transformer: (text: string) => text.toUpperCase(),
+});
+
+export const root = defineSuite({ parameterTypes: [colour, size] });
+```
+
+A name is unique across the tree, so two types may not share one ([AM2502](../reference/error-codes.md#am2502)).
+
 ## 8. Run it
 
 ```bash
@@ -234,6 +298,16 @@ pnpm exec jest                       # as before, with the transformer
 ```
 
 `autometa verify` finds the undefined, ambiguous and out-of-scope steps of a migration before any scenario runs. [Verify your project](verify-your-project) and [Check your steps](check-your-steps) explain the report.
+
+### Checking that a line has a definition
+
+A v0 project sometimes asked at run time whether a line matched a definition. The tree has no run-time registry for this. The CLI reads the definitions of the whole project, and it is the check that proves the types are registered on the node. Run `steps --json` on the folder, and read the `undefined` list:
+
+```bash
+pnpm exec autometa steps --json src/groups/till | jq '[.undefined[] | {feature, line, step}]'
+```
+
+A line that no definition matches is listed under `undefined`, with [AM2101](../reference/error-codes.md#am2101). A line that matches is absent from the list. A test of a line you expect to be undefined runs the same command and asserts the AM2101 entry. The [check your steps](check-your-steps#json-for-tools) guide explains the report.
 
 A checklist:
 
@@ -253,6 +327,9 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `.withWorld(factory)` | `state: { name: slot<T>() }` on the node, read and written as `state.name` |
 | `.app(App.compositionRoot(...))` | `fixtures() { return { ... } }`, read as `app.name` |
 | `.parameterTypes([...])` and `.expressionMap<T>()` | `parameterTypes: [defineParameterType({ name, regexp, transformer })]`, with the types inferred |
+| `autometaParameterTypes` (the preset of parameter types) | Removed, with no tree-shaped preset. Paste the `defineParameterType` definitions you use, as in [Cucumber expressions](../getting-started/cucumber-expressions#define-the-types-you-need) |
+| `useForSnippets` and `preferForRegexpMatch` on a parameter type | Not options in 1.0: a definition takes `name`, `regexp` and `transformer`. Adding them after 1.0 is additive, and [issue 692](https://github.com/Bendat/autometa/issues/692) tracks it |
+| Several runners, or several roots, in one process | One root per project. A second `defineSuite()` from another file is an error (AM2533, planned; not yet in the [error codes](../reference/error-codes.md)). A second project or profile runs in its own process |
 | `.assertionPlugins({ ... })` and `ensure` from the environment | `assertions: { matchers, facets, mode }` on a node, and `ensure` from the world. See [Assertion plugins](assertion-plugins) |
 | `baseRunner.group("x")` | `root.group("x", { ... })` |
 | `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
@@ -263,7 +340,8 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `tableOf(...)` and `docStringOf(...)` | Not in the tree: read `table` and `docString` and convert in the step |
 | `world.runtime.currentStep` (feature, scenario, example row, step) and a hook's `metadata` | `feature`, `scenario` (with `example`) and `step` (with `keyword` and `line`) on the world; `step.status` and `step.error` in `AfterStep`, `scenario.status` and `scenario.error` in `After`. See [What a hook can read](#what-a-hook-can-read-and-how-things-went) |
 | `Pending("reason")` as a step | `skip("reason")` from the world |
-| `@Binding`, `@Given` and the DI decorators | Not part of core. A first-party decorator package is planned, after the foundation |
+| `@Binding`, `@Given` and the DI decorators | Not in 1.0, and not part of core. Write the step as a function on a node. Decorators return under the adapter contract, after 1.0: [issue 693](https://github.com/Bendat/autometa/issues/693) |
+| `bindingsTS()` | Not in 1.0, with the decorators it reads. See the row above |
 | `roots.app` and `roots.parameterTypes` in the config | Not needed: the node files in `roots.steps` declare them |
 | `stepsEnvironment` as the entry point of `roots.steps` | The root, each `node.ts` and each step file in `roots.steps` |
 | A step with a `tags` option | Not in the tree: a step takes `timeout` only, and registering `tags` throws [AM2502](../reference/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
