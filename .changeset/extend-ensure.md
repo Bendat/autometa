@@ -11,3 +11,5 @@ One behaviour to know: an `ensure.all` block with a synchronous callback returns
 A verdict that crashes (rejects with an error that is not an assertion failure) is rethrown by the block it belongs to, whenever it settled; a chain a view (`resolves`, `ensure.eventually`) returned is an ordinary chain, so an asynchronous matcher called on it is tracked like any other.
 
 An asynchronous custom matcher in the callback of `toSatisfyAll` or `toSatisfyAny`, which need each element's verdict before the next, throws a `TypeError` (the callback may not return a promise either), instead of every element reading as a pass.
+
+A soft chain (`ensure.soft`) that is not inside a block records an asynchronous verdict's failure into the step's collection, in the place the call had, and the host waits for it, so synchronous and asynchronous soft failures are listed together in call order. The same order holds in blocks.

@@ -125,7 +125,7 @@ function formatMessage(details: {
 /** What `ensure.eventually` needs from `ensure.ts`, which owns the hard chain. */
 export interface EventuallyHost {
   /** A hard chain over a produced value; one per attempt. */
-  chainOf(value: unknown, negated: boolean, label: string | undefined, owned?: boolean): object;
+  chainOf(value: unknown, negated: boolean, label: string | undefined, owned?: boolean, sink?: FailureSink): object;
   isChain(candidate: unknown): boolean;
   isMatcher(name: string): boolean;
   /** The verdict of an asynchronous matcher an attempt started, when it has one: the attempt waits for it. */
@@ -223,7 +223,7 @@ async function runEventually(
   );
 
   if (result.done) {
-    return collectingChain(host.chainOf(result.value, negated, options.label), {
+    return collectingChain(host.chainOf(result.value, negated, options.label, false, host.sink), {
       sink: host.sink ?? HARD_SINK,
       exposeValue: false,
       isChain: host.isChain,
@@ -250,7 +250,7 @@ async function runEventually(
   host.sink.record(error);
   // Collected, not thrown: carry on with the last value when there was one to check.
   return last.kind === "value"
-    ? collectingChain(host.chainOf(last.value, negated, options.label), {
+    ? collectingChain(host.chainOf(last.value, negated, options.label, false, host.sink), {
         sink: host.sink,
         exposeValue: false,
         isChain: host.isChain,

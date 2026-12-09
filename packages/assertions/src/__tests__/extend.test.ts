@@ -492,6 +492,46 @@ describe("extendEnsure", () => {
     });
   });
 
+  describe("ensure.soft outside a block, in a step", () => {
+    it("records asynchronous failures into the step's collection, in call order, and the host waits for them", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({ matchers: { toBeEven, toBeSoon }, track: (verdict) => tracked.push(verdict) });
+      const error = await failureOf(() =>
+        runInStepScope(async () => {
+          (hosted.soft(30) as any).toBeSoon();
+          (hosted.soft(3) as any).toBeEven();
+          (hosted.soft(40) as any).toBeSoon();
+          await Promise.all(tracked);
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures.map((failure: { error: { actual: unknown } }) => failure.error.actual)).toEqual([30, 3, 40]);
+      expect(error.failures.map((failure: { index: number }) => failure.index)).toEqual([0, 1, 2]);
+    });
+
+    it("records nothing for a passing one", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({ matchers: { toBeSoon }, track: (verdict) => tracked.push(verdict) });
+      await runInStepScope(async () => {
+        (hosted.soft(3) as any).toBeSoon();
+        await Promise.all(tracked);
+      });
+    });
+
+    it("hands a crash to the host's promise, not the collection", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({
+        matchers: { toCrash: async () => { throw new Error("the matcher broke"); } },
+        track: (verdict) => tracked.push(verdict),
+      });
+      await runInStepScope(async () => {
+        (hosted.soft(1) as any).toCrash();
+        const [settled] = await Promise.allSettled(tracked);
+        expect(settled?.status).toBe("rejected");
+      });
+    });
+  });
+
   describe("insideAll", () => {
     it("says whether an `ensure.all` block is running", async () => {
       expect(insideAll()).toBe(false);

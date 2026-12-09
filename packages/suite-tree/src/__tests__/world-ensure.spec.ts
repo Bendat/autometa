@@ -710,6 +710,65 @@ describe("a node's matchers in every view and block of the world's ensure (D-94)
     });
   });
 
+  describe("ensure.soft with an asynchronous node matcher", () => {
+    const actuals = (error: any) => error.failures.map((entry: { error: { actual: unknown } }) => entry.error.actual);
+
+    it("reports two failing asynchronous soft assertions as one aggregate with both, in call order", async () => {
+      const error = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure.soft(30).toBeSoon();
+          ensure.soft(40).toBeSoon();
+        }, declaration)
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(actuals(error)).toEqual([30, 40]);
+    });
+
+    it("lists a synchronous and an asynchronous failure together, in call order", async () => {
+      const syncFirst = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure.soft(3).toBeEven();
+          ensure.soft(30).toBeSoon();
+        }, declaration)
+      );
+      expect(actuals(syncFirst)).toEqual([3, 30]);
+      const asyncFirst = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure.soft(30).toBeSoon();
+          ensure.soft(3).toBeEven();
+        }, declaration)
+      );
+      expect(asyncFirst).toBeInstanceOf(EnsureAggregateError);
+      expect(actuals(asyncFirst)).toEqual([30, 3]);
+    });
+
+    it("records nothing for a passing asynchronous soft assertion", async () => {
+      await inStep(({ ensure }) => {
+        ensure.soft(3).toBeSoon();
+        ensure.soft(30).not.toBeSoon();
+      }, declaration);
+      const error = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure.soft(3).toBeSoon();
+          ensure.soft(30).toBeSoon();
+        }, declaration)
+      );
+      expect(error.failures).toHaveLength(1);
+    });
+
+    it("does the same in a soft node, for `ensure` and `ensure.soft`", async () => {
+      const error = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure(30).toBeSoon();
+          ensure.soft(40).toBeSoon();
+          ensure(3).toBeEven();
+        }, soft)
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(actuals(error)).toEqual([30, 40, 3]);
+    });
+  });
+
   describe("a verdict that is recorded is always reported", () => {
     const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const toBreak = defineMatcher({

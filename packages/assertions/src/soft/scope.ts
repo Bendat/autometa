@@ -18,6 +18,12 @@ export interface FailureSink {
    * or there is no scope) throws it instead, so a failure is never dropped.
    */
   record(error: EnsureError): void;
+  /**
+   * Takes a verdict that has not arrived yet, keeping its place among the failures (the order the calls were made in).
+   * The promise it returns settles once the verdict has been recorded, and rejects when the verdict ended in something
+   * that is not an assertion failure, so a host that waits on it reports that. A sink that cannot wait has no `track`.
+   */
+  track?(verdict: Promise<unknown>): Promise<void>;
 }
 
 /** A sink for code that runs outside every scope: the failure is simply thrown. */
@@ -31,7 +37,8 @@ export const HARD_SINK: FailureSink = {
  * Collects the failures of one scope: an `ensure.all` block or a step.
  */
 export class Collector implements FailureSink {
-  private readonly entries: SoftFailure[] = [];
+  /** One slot per failure, in the order they were recorded or, for an asynchronous verdict, started. */
+  private readonly slots: (PendingSoftFailure | undefined)[] = [];
   private open = true;
   /** Verdicts of asynchronous custom matchers that have started in this scope and not yet settled. */
   private readonly inflight = new Set<Promise<void>>();
@@ -39,7 +46,8 @@ export class Collector implements FailureSink {
   private crash: { readonly error: unknown } | undefined;
 
   public get failures(): readonly SoftFailure[] {
-    return this.entries;
+    const present = this.slots.filter((slot): slot is PendingSoftFailure => slot !== undefined);
+    return present.map((failure, index) => ({ ...failure, index }));
   }
 
   public get isOpen(): boolean {
@@ -58,26 +66,37 @@ export class Collector implements FailureSink {
   }
 
   public add(failure: PendingSoftFailure): void {
-    this.entries.push({ ...failure, index: this.entries.length });
+    this.slots.push(failure);
   }
 
   /**
    * Takes a verdict that has not arrived yet (an asynchronous custom matcher, see `extendEnsure`). When it fails with
-   * an assertion failure the failure is recorded here like any other; the block waits for it before it reports.
+   * an assertion failure the failure is recorded here like any other, in the place the call had; a block waits for it
+   * before it reports. The promise returned settles when the verdict has been recorded (a host that cannot drain this
+   * scope, a step, waits on it) and rejects with what a verdict crashed with.
    */
-  public track(verdict: Promise<unknown>): void {
+  public track(verdict: Promise<unknown>): Promise<void> {
+    const slot = this.slots.length;
+    this.slots.push(undefined);
+    let crashed: { readonly error: unknown } | undefined;
     const entry: Promise<void> = verdict.then(
       () => undefined,
       (error: unknown) => {
         if (error instanceof EnsureError && this.open) {
-          this.record(error);
+          this.slots[slot] = toPendingFailure(error);
           return;
         }
-        this.crash ??= { error };
+        crashed = { error };
+        this.crash ??= crashed;
       }
     );
     this.inflight.add(entry);
     void entry.then(() => this.inflight.delete(entry));
+    return entry.then(() => {
+      if (crashed) {
+        throw crashed.error;
+      }
+    });
   }
 
   public get hasPending(): boolean {

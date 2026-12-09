@@ -133,6 +133,11 @@ interface ChainOrigin {
    * (`toSatisfyAll`, `toSatisfyAny`): the name of that matcher. An asynchronous custom matcher cannot be used there.
    */
   readonly syncOnly?: string;
+  /**
+   * Where the failures of a soft chain go when it is not inside a block (the running step): an asynchronous verdict
+   * is recorded there, in the place the call had, and the host waits for it.
+   */
+  readonly sink?: FailureSink;
 }
 
 /** The verdicts a view is waiting for, until it has taken them. */
@@ -819,21 +824,23 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
     ...(owned ? { view: { open: true, verdicts: [] } } : {}),
   });
 
-  const createHardChain = <T>(value: T, options: EnsureOptions): EnsureChainImpl<T, false> =>
+  const createHardChain = <T>(value: T, options: EnsureOptions, sink?: FailureSink): EnsureChainImpl<T, false> =>
     new EnsureChainImpl<T, false>({
       value,
       negated: false,
       ...(options.label !== undefined ? { label: options.label } : {}),
       ...originOf(currentAllCollector()),
+      ...(sink ? { sink } : {}),
     });
 
   // `owned`: a chain `eventually` runs one attempt's matcher on, which waits for the verdicts of that call.
-  const hardChainOf = (value: unknown, negated: boolean, label: string | undefined, owned = false) =>
+  const hardChainOf = (value: unknown, negated: boolean, label: string | undefined, owned = false, sink?: FailureSink) =>
     new EnsureChainImpl<unknown, boolean>({
       value,
       negated,
       ...(label !== undefined ? { label } : {}),
       ...originOf(currentAllCollector(), owned),
+      ...(sink ? { sink } : {}),
     });
 
   const ensureCall = <T>(value: T, options: EnsureOptions = {}): EnsureChain<T> => {
@@ -846,12 +853,14 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
     return collectingChain(chain, { sink, exposeValue: true, isChain }) as EnsureChain<T>;
   };
 
-  const softCall = <T>(subject: T, options: EnsureOptions = {}): SoftChain<T> =>
-    collectingChain(createHardChain(subject, options), {
-      sink: softSink(),
+  const softCall = <T>(subject: T, options: EnsureOptions = {}): SoftChain<T> => {
+    const sink = softSink();
+    return collectingChain(createHardChain(subject, options, sink), {
+      sink,
       exposeValue: false,
       isChain,
     }) as SoftChain<T>;
+  };
 
   const eventuallyWith = (sink: () => FailureSink | undefined) =>
     function eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T> {
@@ -937,6 +946,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       ...(this.state.collector ? { collector: this.state.collector } : {}),
       ...(this.state.view ? { view: this.state.view } : {}),
       ...(this.state.syncOnly ? { syncOnly: this.state.syncOnly } : {}),
+      ...(this.state.sink ? { sink: this.state.sink } : {}),
     };
   }
 
@@ -972,9 +982,11 @@ class EnsureChainImpl<T, Negated extends boolean>
     if (this.state.view?.open) {
       this.state.view.verdicts.push(verdict);
     } else if (this.state.collector?.isOpen) {
-      this.state.collector.track(verdict);
+      // The block waits for it. The promise it hands back is for a host that cannot wait itself; its crash is the block's.
+      this.state.collector.track(verdict).catch(() => undefined);
     } else if (this.state.ext?.track) {
-      this.state.ext.track(verdict);
+      // A soft chain keeps its sink: the failure is recorded there when it arrives, and the host waits until it has.
+      this.state.ext.track(this.state.sink?.track ? this.state.sink.track(verdict) : verdict);
     } else {
       throw new TypeError(
         `The matcher "${name}" is asynchronous, so its verdict arrives after the call. Use it inside ensure.all(async () => ...) ` +
