@@ -1,6 +1,6 @@
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, packNeedsNotMet, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
+import { invalid, packNeedsNotMet, stepTagsRefused, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { packAttached } from "./scenario-state";
 import { registerPackSlotRefs } from "./internal";
@@ -244,6 +244,9 @@ export function defineStepPack(...args: unknown[]): unknown {
       }
       if (hasOptions && !isRecord(stepOptions)) {
         throw invalid(`${keyword}("${expression}") in the step pack "${name}": options go between the text and the handler, as an object.`);
+      }
+      if (hasOptions && isRecord(stepOptions) && "tags" in stepOptions) {
+        throw stepTagsRefused(`${keyword}("${expression}") in the step pack "${name}"`);
       }
       if (typeof handler !== "function") {
         throw invalid(`${keyword}("${expression}") in the step pack "${name}" needs a handler function as its last argument.`);

@@ -45,6 +45,14 @@ export function invalid(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2502", message);
 }
 
+/**
+ * A step was registered with `tags` (D-98). Nodes and step packs both refuse it; `where` says which step, for example
+ * `Given("a slow cup") on "shop"` or `Given("a slow cup") in the step pack "cafe"`.
+ */
+export function stepTagsRefused(where: string): SuiteTreeError {
+  return invalid(`${where}: Steps don't take tags. Put the step on the group or module it belongs to, or use a hook with \`tags\`.`);
+}
+
 
 /** A state slot is read in a scenario before anything set it (D-24). `hint` names the steps that assign it, when they could be found. */
 export function stateUnset(slot: string, owner: string, phrase: string | undefined, hint: string, ownerKind: "node" | "step pack" = "node"): SuiteTreeError {

@@ -428,7 +428,8 @@ export type CheckExpr<E extends string, M> = [UnknownNames<E, M>] extends [never
 
 export type ParamMap<S extends Spec> = BuiltIns & S['params'];
 export type Handler<Args extends unknown[], W> = (this: W, ...args: [...Args, W]) => unknown;
-export interface StepOptions { readonly timeout?: number; readonly tags?: string }
+/** Steps take a `timeout` only (D-98): a step is in the group or module it belongs to, and a hook takes `tags`. */
+export interface StepOptions { readonly timeout?: number }
 
 /** `Given`, `When`, `Then`: arguments first, the world last, `this` bound to it (E1). Options sit in the middle (D-27). */
 export interface StepFn<PM, W> {

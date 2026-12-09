@@ -93,6 +93,9 @@ Given('I have things', (a, b, c) => { void [a, b, c]; });
 Given('a slow step', { timeout: 5000 }, ({ log }) => { log('x'); });
 // @ts-expect-error  unknown option
 Given('a step with a bad option', { timeoutt: 5000 }, () => {});
+// steps take no tags (D-98): the tags of a hook are its own, and a step is in the group or module it belongs to
+// @ts-expect-error  Object literal may only specify known properties, and 'tags' does not exist in type 'StepOptions'
+Given('a step with tags', { tags: '@slow' }, () => {});
 
 // ---- hooks: the world is the only parameter; its type depends on the scope
 Before(({ state, scenario }) => { state.targetEnvironment = scenario.name; });

@@ -64,7 +64,21 @@ Then("the order is ready", function () { this.log("ready"); });
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `timeout` | `number` (ms) | the step's own timeout |
-| `tags` | `string` | a tag expression. It is accepted and recorded, but not applied yet: a step with `tags` still runs in every scenario that uses its text, whatever the scenario's tags. The `tags` option of a hook does restrict the hook |
+
+A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess property, and registering a step with `tags` from JavaScript throws [AM2502](./error-codes.md#am2502) with the message `Steps don't take tags.` To get the same effect, do one of these:
+
+- Put the step on the group or module whose features should have it. Scenarios of another group do not see the step at all:
+
+  ```ts
+  const slowPayments = root.group("checkout").module("slow-payments");
+  slowPayments.When("the order is sent", { timeout: 5000 }, async () => { /* ... */ });
+  ```
+
+- Use a hook with `tags`, which does restrict the hook to the scenarios that match:
+
+  ```ts
+  root.Before({ tags: "@slow" }, ({ log }) => log("a slow scenario"));
+  ```
 
 The handler gets **the expression's parameters in order, then the world**; `this` is the world too. A `{name}` in an expression must be a built-in (`int`, `float`, `number`, `word`, `string`, `bigdecimal`, `biginteger`, `byte`, `short`, `long`, `double`, `{}`) or a parameter type of the node or an ancestor; the types check it, and an unknown name is a compile error naming it.
 

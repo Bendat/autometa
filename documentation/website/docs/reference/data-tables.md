@@ -62,7 +62,7 @@ Autometa parses Gherkin with `@cucumber/gherkin` 43 and `@cucumber/messages` 35.
 
 ## Typed tables
 
-A step of a suite tree takes the options `timeout` and `tags`, and nothing that declares its table, so `table` is
+A step of a suite tree takes the option `timeout`, and nothing that declares its table, so `table` is
 always the grid of strings and the step converts what it needs. The samples below share the `root` above, so `app.orders` is the fixture declared there,
 and `placeAll` is its second method:
 

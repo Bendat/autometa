@@ -734,7 +734,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
       expressions[position] as string,
       handler,
-      { ...optionsOf(registration.options), ...(timeout !== undefined ? { timeout } : {}) }
+      timeout !== undefined ? { timeout } : {}
     );
   });
 
