@@ -6,12 +6,17 @@ import { createCliRuntime } from "./cli-runtime";
 import { HierarchicalReporter } from "../utils/reporter";
 
 /** Runs `register` on a standalone runtime with the default reporter and returns what it printed. */
-async function printed(register: (runtime: ReturnType<typeof createCliRuntime>["runtime"]) => void) {
+async function printed(
+  register: (
+    runtime: ReturnType<typeof createCliRuntime>["runtime"],
+    hookLogger: ReturnType<typeof createCliRuntime>["hookLogger"]
+  ) => void
+) {
   const lines: string[] = [];
-  const { runtime, execute } = createCliRuntime({
+  const { runtime, hookLogger, execute } = createCliRuntime({
     reporters: [new HierarchicalReporter((line) => lines.push(stripVTControlCharacters(line)))],
   });
-  register(runtime);
+  register(runtime, hookLogger);
   const summary = await execute();
   return { lines, summary };
 }
@@ -112,5 +117,31 @@ describe("a scenario the executor reports as skipped", () => {
 
     expect(summary.scenarios.map((scenario) => scenario.status)).toEqual(["skipped", "failed", "passed"]);
     expect(summary.success).toBe(false);
+  });
+});
+
+describe("a feature without a name", () => {
+  it("is a feature of its own, with a heading that says it has no name", async () => {
+    const { lines, summary } = await printed((runtime) => {
+      runtime.suite("", () => {
+        runtime.test("count", () => undefined);
+      });
+      runtime.suite("", () => {
+        runtime.test("count", () => {
+          throw new Error("second one failed");
+        });
+      });
+    });
+
+    expect([summary.passed, summary.failed]).toEqual([1, 1]);
+    expect(summary.scenarios.map((scenario) => scenario.path)).toEqual([[""], [""]]);
+    const outline = lines.map((line) => line.trimEnd().replace(/ \([^)]*\)$/u, ""));
+    expect(outline.slice(0, 4)).toEqual([
+      "(unnamed)",
+      "  ✓ Scenario: count",
+      "(unnamed)",
+      "  ✗ Scenario: count",
+    ]);
+    expect(outline[4]).toContain("Error: second one failed");
   });
 });

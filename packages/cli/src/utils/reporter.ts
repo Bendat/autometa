@@ -17,6 +17,9 @@ import {
   type HierarchicalLog,
 } from "./logging/hierarchical-log";
 
+/** The heading of a feature, rule or outline that has no name. */
+const UNNAMED_SUITE = "(unnamed)";
+
 type ReportNode = SuiteReportNode | TestReportNode | LogReportNode;
 
 type HookTargetKind = "feature" | "rule" | "scenario" | "scenarioOutline" | "step";
@@ -343,12 +346,13 @@ export class HierarchicalReporter implements RuntimeReporter {
   private formatSuiteHeading(node: SuiteReportNode): string {
     const keyword = this.resolveSuiteKeyword(node);
     if (!keyword) {
-      return pc.bold(node.name);
+      return pc.bold(node.name.trim().length > 0 ? node.name : UNNAMED_SUITE);
     }
 
     const prefix = this.highlightSuiteKeyword(keyword, node.kind);
     const name = node.name ? this.sanitizeSuiteName(node.name, keyword) : undefined;
-    return name && name.length > 0 ? `${prefix} ${name}` : prefix;
+    // A feature, rule or outline can have no name: say so, so its heading is not a bare keyword.
+    return `${prefix} ${name && name.length > 0 ? name : UNNAMED_SUITE}`;
   }
 
   private resolveSuiteKeyword(node: SuiteReportNode): string | undefined {

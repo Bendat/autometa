@@ -458,7 +458,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       // The synthetic root is not part of a path; every other suite is, a top-level one (a feature) included.
       const suitePath = node === root ? context.path : [...context.path, node.title];
 
-      const shouldTrack = node.title && node.title !== "(root)";
+      // Every suite but the synthetic root, whatever its title: a feature may have no name, and it is in the path.
+      const shouldTrack = node !== root;
       if (shouldTrack) {
         await dispatchSuiteStart({
           title: node.title,

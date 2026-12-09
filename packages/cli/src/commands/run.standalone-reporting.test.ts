@@ -181,4 +181,29 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
     expect(lines.join("\n")).not.toMatch(/✓ Scenario: (first|second) gated scenario/u);
     expect(lines.at(-1)).toMatch(/Total: 4 \| Passed: 1 \| Skipped: 3/u);
   }, 60_000);
+
+  it("keeps two features without a name apart, each under a heading that says so", async () => {
+    scaffold({
+      "src/features/first.feature": `Feature:
+  Scenario: count
+    Given a step that passes
+`,
+      "src/features/second.feature": `Feature:
+  Scenario: count
+    Given a step that fails
+`,
+    });
+
+    const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+    expect([summary.total, summary.passed, summary.failed]).toEqual([2, 1, 1]);
+    const lines = outline();
+    const first = lines.indexOf("Feature: (unnamed)");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(lines[first + 1]).toBe("  ✓ Scenario: count");
+    const second = lines.indexOf("Feature: (unnamed)", first + 1);
+    expect(second).toBeGreaterThan(first);
+    expect(lines[second + 1]).toBe("  ✗ Scenario: count");
+    expect(lines.slice(second).join("\n")).toContain("the apples ran out");
+  }, 60_000);
 });
