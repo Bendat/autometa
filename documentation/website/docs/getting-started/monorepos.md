@@ -249,7 +249,7 @@ With this shape, Autometa can:
 
 `modules.relativeRoots` is optional. Add it only if you want `-g/-m` to expand fixed folder patterns under each selected module (for example `relativeRoots: { features: ["**/*.feature"], steps: ["**/*.steps.ts"] }`) instead of using the features the tree places on each node.
 
-A group or module the tree declares and `modules.groups` does not list is [AM2504](../reference/error-codes.md#am2504). A module has one level: groups hold modules, and modules do not hold modules.
+A group or module the tree declares and `modules.groups` does not list is [AM2504](../reference/error-codes.md#am2504). A module can hold submodules, to any depth the config declares (see [the suite tree API](../reference/suite-tree-api.md)).
 
 ## 4) What the config and the tree must agree on
 
