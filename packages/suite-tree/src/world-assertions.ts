@@ -106,11 +106,14 @@ const isChain = (candidate: unknown): candidate is Chain =>
   typeof (candidate as Chain)["toBe"] === "function" &&
   typeof (candidate as Chain)["tap"] === "function";
 
+/** Hands a promise the world made to the step, which waits for it and fails with what it rejected with. */
+type Track = (pending: Promise<unknown>) => void;
+
 /**
  * The chain with `.value` readable. A soft chain of the package hides it (a failed check does not narrow the subject), and a
  * soft node's chain reads as the hard one does, so the value is read through `tap`, which every chain offers.
  */
-const withValue = (chain: Chain): Chain => {
+const withValue = (chain: Chain, track: Track): Chain => {
   const proxy: Chain = new Proxy(chain, {
     get(target, property) {
       if (property === "value") {
@@ -121,12 +124,12 @@ const withValue = (chain: Chain): Chain => {
         return current;
       }
       if (property === "not") {
-        return withValue(target["not"]);
+        return withValue(target["not"], track);
       }
       // `resolves` and `rejects` are views whose matchers resolve to a chain: that chain is wrapped too, so `.value` on the
       // awaited result is the resolved subject, as it is in a hard node.
       if (property === "resolves" || property === "rejects") {
-        return asyncView(Reflect.get(target, property, target) as Chain);
+        return asyncView(Reflect.get(target, property, target), track);
       }
       const member: unknown = Reflect.get(target, property, target);
       if (typeof member !== "function") {
@@ -137,7 +140,7 @@ const withValue = (chain: Chain): Chain => {
         if (result === target) {
           return proxy;
         }
-        return isChain(result) ? withValue(result) : result;
+        return isChain(result) ? withValue(result, track) : result;
       };
     },
   });
@@ -146,9 +149,10 @@ const withValue = (chain: Chain): Chain => {
 
 /**
  * The `resolves` or `rejects` view of a chain, with each matcher's promise resolving to a chain that `withValue` wraps. The
- * view's failures are collected by the engine as they are; only the chain it resolves to changes.
+ * view's failures are collected by the engine as they are; only the chain it resolves to changes. The promise is handed to
+ * `track`, so the step waits for it, and a crash in it fails the step, as an un-awaited view's would not.
  */
-const asyncView = (view: unknown): unknown => {
+const asyncView = (view: unknown, track: Track): unknown => {
   if (typeof view !== "object" || view === null) {
     return view;
   }
@@ -156,15 +160,23 @@ const asyncView = (view: unknown): unknown => {
     get(target, property) {
       const member: unknown = Reflect.get(target, property, target);
       if (property === "not") {
-        return asyncView(member);
+        return asyncView(member, track);
       }
       if (typeof member !== "function") {
         return member;
       }
-      return (...args: unknown[]) =>
-        (member as (...rest: unknown[]) => Promise<unknown>)
-          .apply(target, args)
-          .then((result) => (isChain(result) ? withValue(result) : result));
+      return (...args: unknown[]) => {
+        const result: unknown = (member as (...rest: unknown[]) => unknown).apply(target, args);
+        if (!(result instanceof Promise)) {
+          return isChain(result) ? withValue(result, track) : result;
+        }
+        const wrapped = result.then((settled) => (isChain(settled) ? withValue(settled, track) : settled));
+        // Observed on a side branch from now on, so a rejection the step has not reached yet is not unhandled; the step
+        // still sees it when it ends, through `track`.
+        wrapped.catch(() => undefined);
+        track(wrapped);
+        return wrapped;
+      };
     },
   });
 };
@@ -199,6 +211,7 @@ export const buildAssertions = (
   }
   const engine = extendEnsure({ matchers: adapted, track: (verdict) => host.track(verdict) });
 
+  const track: Track = (pending) => host.track(pending);
   const isSoft = mode === "soft";
   // The scope a chain of a soft node is made in: the block the step opened, when it is inside one (it is the innermost
   // scope and reports its own failures), else the one the invocation collects in. A hard node's chains take their sink
@@ -209,7 +222,7 @@ export const buildAssertions = (
   const soft = Object.assign(softChain, { eventually: softEventually });
   const hardChain = (subject: unknown, options?: unknown): Chain => engine(subject, options as never) as Chain;
   const ensure = Object.assign(
-    isSoft ? (subject: unknown, options?: unknown): Chain => withValue(softChain(subject, options)) : hardChain,
+    isSoft ? (subject: unknown, options?: unknown): Chain => withValue(softChain(subject, options), track) : hardChain,
     { soft, all: engine.all, eventually: isSoft ? softEventually : engine.eventually },
     facets
   );

@@ -476,3 +476,77 @@ describe(".value after a passing check is the subject, in every mode and kind", 
     }
   }
 });
+
+/**
+ * An async view (`resolves`, `rejects`) used without `await`: the step does not wait for it, the host tracks it, and no
+ * promise the world made may be left unobserved (the `afterEach` above fails on any unhandled rejection). Each case lets the
+ * step run 20 ms past the call before it ends. A forgotten `await` fails the step with `UnawaitedAssertionError` (AM5001),
+ * which names the view and its state; a matcher that crashes (not a failed check) is its cause.
+ */
+describe("an unawaited async view: the step reports it, and nothing is unhandled", () => {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const crashes = defineMatcher({
+    check: (_actual: number) => {
+      throw new TypeError("the matcher crashed");
+    },
+  });
+  const crashing = { assertions: { matchers: { toCrash: crashes } } };
+  const crashingSoft = { assertions: { mode: "soft", matchers: { toCrash: crashes } } };
+
+  const modes: readonly { readonly mode: string; readonly declaration: object; readonly crashDeclaration: object }[] = [
+    { mode: "a hard node", declaration: hard, crashDeclaration: crashing },
+    { mode: "a soft node", declaration: softNode, crashDeclaration: crashingSoft },
+  ];
+
+  for (const { mode, declaration } of modes) {
+    it(`${mode}: a failing resolves that is not awaited`, async () => {
+      const error = await failure(() =>
+        inStep(async ({ ensure }) => {
+          ensure(Promise.resolve(FIRST)).resolves.toBe(-1);
+          await pause();
+        }, declaration)
+      );
+      if (declaration === hard) {
+        expect(error?.code).toBe("AM5001");
+        expect(error.unawaited).toHaveLength(1);
+        expect(error.unawaited[0].state).toBe("failed");
+      } else {
+        expect(error).toBeInstanceOf(EnsureAggregateError);
+        expect(actualsOf(error)).toEqual([FIRST]);
+      }
+    });
+
+    it(`${mode}: a failing rejects that is not awaited`, async () => {
+      const error = await failure(() =>
+        inStep(async ({ ensure }) => {
+          ensure(Promise.resolve(FIRST)).rejects.toThrow();
+          await pause();
+        }, declaration)
+      );
+      if (declaration === hard) {
+        expect(error?.code).toBe("AM5001");
+        expect(error.unawaited[0].state).toBe("failed");
+      } else {
+        expect(error).toBeInstanceOf(EnsureAggregateError);
+      }
+    });
+  }
+
+  for (const { mode, crashDeclaration } of modes) {
+    it(`${mode}: a crash under resolves that is not awaited is the step's failure`, async () => {
+      const error = await failure(() =>
+        inStep(async ({ ensure }) => {
+          ensure(Promise.resolve(FIRST)).resolves.toCrash();
+          await pause();
+        }, crashDeclaration)
+      );
+      // The crash is the failure: either the step throws it, or the step ends with the unawaited view that crashed.
+      if (error?.code === "AM5001") {
+        expect(error.unawaited[0].failure).toBe("the matcher crashed");
+      } else {
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error.message).toBe("the matcher crashed");
+      }
+    });
+  }
+});
