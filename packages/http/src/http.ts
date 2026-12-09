@@ -613,17 +613,18 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * @deprecated Use `.returns({ 200: Schema, "4xx": Problem })` on the request, which validates the same way and types
    * the response by status (decision D-26). `sharedSchema(...)` goes away with `.schema(...)` before 1.0.
    */
-  sharedSchema(parser: SchemaParser, ...codes: StatusCode[]): this;
+  sharedSchema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<HTTPResponse<unknown>, TMissing>;
   sharedSchema(
     parser: SchemaParser,
     ...ranges: { from: StatusCode; to: StatusCode }[]
-  ): this;
+  ): HTTP<HTTPResponse<unknown>, TMissing>;
   sharedSchema(
     parser: SchemaParser,
     ...args: (StatusCode | { from: StatusCode; to: StatusCode })[]
   ) {
     this.meta.schema(parser, ...(args as never[]));
-    return this;
+    // A parser registered after `.returns(...)` is validated against, so the type the earlier call gave no longer holds.
+    return this as unknown as HTTP<HTTPResponse<unknown>, TMissing>;
   }
 
   /**
@@ -633,18 +634,19 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * is typed by the schemas, discriminated by status (decision D-26). `.schema(...)` keeps validating, and keeps
    * resolving with `HTTPResponse<unknown>`, until it is removed.
    */
-  schema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<TResult, TMissing>;
+  schema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<HTTPResponse<unknown>, TMissing>;
   schema(
     parser: SchemaParser,
     ...ranges: { from: StatusCode; to: StatusCode }[]
-  ): HTTP<TResult, TMissing>;
+  ): HTTP<HTTPResponse<unknown>, TMissing>;
   schema(
     parser: SchemaParser,
     ...args: (StatusCode | { from: StatusCode; to: StatusCode })[]
   ) {
+    // Typed as `HTTPResponse<unknown>` whatever `.returns(...)` said before it: `.schema` does not type a response.
     return this.derive(({ meta }) => {
       meta.schema(parser, ...(args as never[]));
-    });
+    }) as unknown as HTTP<HTTPResponse<unknown>, TMissing>;
   }
 
   /**

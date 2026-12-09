@@ -167,3 +167,27 @@ export function quotedKeyIsStillAKeyOfSomethingReal() {
   // @ts-expect-error "ok" is neither a status nor a class
   http.returns({ ok: CreateJob });
 }
+
+// .schema(...) after .returns(...) does not type the response: it resolves with HTTPResponse<unknown> (D-26). The
+// schema still validates at run time, so the type must not promise what the previous .returns said.
+export async function schemaAfterReturnsIsUnknown() {
+  const res = await http.returns({ 200: CreateJob }).schema(() => ({ id: 1 }), 200).get();
+  type _unknown = Assert<Equal<typeof res, HTTPResponse<unknown>>>;
+  // @ts-expect-error data is unknown: the .returns type is gone
+  res.data.jobId;
+}
+
+export async function schemaRangeAfterReturnsIsUnknown() {
+  const res = await http
+    .returns({ 200: CreateJob })
+    .schema(() => ({ id: 1 }), { from: 200, to: 299 })
+    .get();
+  type _unknown = Assert<Equal<typeof res, HTTPResponse<unknown>>>;
+}
+
+export async function sharedSchemaAfterReturnsIsUnknown() {
+  const res = await http.returns({ 200: CreateJob }).sharedSchema(() => ({ id: 1 }), 200).get();
+  type _unknown = Assert<Equal<typeof res, HTTPResponse<unknown>>>;
+  // @ts-expect-error data is unknown: the .returns type is gone
+  res.data.jobId;
+}
