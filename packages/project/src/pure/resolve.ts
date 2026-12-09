@@ -1,4 +1,4 @@
-import { AM1204, AM1205, AM2108, type ProjectDiagnostic } from "./diagnostics";
+import { AM1204, AM1205, AM2108, AM2532, type ProjectDiagnostic } from "./diagnostics";
 import { shortHash } from "./hash";
 import type {
   FeatureModel,
@@ -190,6 +190,49 @@ const declaredNodeFor = (
   };
 };
 
+/**
+ * AM2532: a config group or module that the suite tree gives no node, where a selected feature runs. Such a node is
+ * empty: its features run on the nearest ancestor that has one, with that ancestor's steps and hooks. The warning is the
+ * safety net for a node file that never loaded. Only a selected feature can trigger it, so a `-g`/`-m` run that skips a
+ * sibling's files stays quiet. One finding per node, placed on its first selected feature.
+ */
+const withoutNodeFindings = (
+  features: readonly FeatureModel[],
+  declared: ReadonlyMap<NodeId, DeclaredNode>,
+  treeNodes: ReadonlySet<NodeId>
+): ProjectDiagnostic[] => {
+  const found: ProjectDiagnostic[] = [];
+  for (const node of declared.values()) {
+    if (node.kind === "root" || treeNodes.has(node.id)) {
+      continue;
+    }
+    const runners = features.filter((feature) => feature.selected && feature.node === node.id);
+    const first = runners[0];
+    if (first === undefined) {
+      continue;
+    }
+    let fallback: NodeId | undefined = node.parent;
+    while (fallback !== undefined && !treeNodes.has(fallback)) {
+      fallback = declared.get(fallback)?.parent;
+    }
+    const runsOn = fallback ?? "root";
+    const kind = node.kind === "group" ? "group" : "module";
+    const group = node.id.split("/")[0] ?? node.id;
+    const count = runners.length === 1 ? `Feature "${first.uri}" runs` : `${runners.length} selected features run (first: "${first.uri}")`;
+    found.push({
+      code: AM2532,
+      severity: "warning",
+      message:
+        `The config declares ${kind} "${node.id}", but the suite tree has no node for it. ${count} on "${node.id}", so it runs on "${runsOn}" instead, ` +
+        `with that node's steps and hooks. Fix it by declaring the node in a node file (root.group("${group}") is enough for a group; a module is declared with .module("${node.name}") on its group's node), ` +
+        `or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).`,
+      uri: first.uri,
+      node: node.id,
+    });
+  }
+  return found;
+};
+
 /** A selection path normalised; the project root itself (`.`, `./`) is written `.`. */
 const stripPath = (value: string): string => normalizePath(value.trim()) || ".";
 
@@ -348,6 +391,11 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     const list = hooksByNode.get(hook.node) ?? [];
     list.push(hook);
     hooksByNode.set(hook.node, list);
+  }
+
+  // AM2532: needs the tree's node ids, which only a load with the suite tree gives.
+  if (input.treeNodes !== undefined) {
+    diagnostics.push(...withoutNodeFindings(features, declared, new Set(input.treeNodes)));
   }
 
   const nodes: NodeModel[] = declaredList.map((node) => {

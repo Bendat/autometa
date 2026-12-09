@@ -158,6 +158,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
 | [`AM2530`](#am2530) | warning | `@autometa/env` | emitted |
 | [`AM2531`](#am2531) | warning | `@autometa/project` | emitted |
+| [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -2370,6 +2371,30 @@ BeforeRun(({ app }) => app.till); // AM2531: a run-scoped hook reads a scenario 
 ```
 
 **Fix.** Give the fixture the scope of what it reads, or move the read out of the wider scope: a worker fixture that needs per-scenario data should be read by a step or a scenario fixture instead, which can read the scenario's fixtures. A false alarm (a variable, or a word in a string, that has a fixture's name) can be avoided by renaming the variable. The check does not change what a run does; AM2513 is still the error when the read happens.
+
+### `AM2532` {#am2532}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it; `verify --strict` exits 4 with it).
+
+**Meaning.** A selected feature runs on a config group or module (in `modules.groups`) that the suite tree gives no node. A missing node is an empty node, not an error: the feature runs on the nearest ancestor that has one, with that ancestor's steps and hooks. That is the inheritance rule. This warning is the safety net for the usual accident, a node file that never loaded, where the steps or hooks the group meant to have are silently not used. It is raised only for a feature the selection picks, so a `-g` or `-m` run that skips a sibling's files stays quiet. A node with no selected feature is not reported.
+
+**Emitted by.** `@autometa/project` (`withoutNodeFindings` in `packages/project/src/pure/resolve.ts`), for a project loaded with a suite tree, when the model is resolved against the selection.
+
+**Message.**
+
+```text
+The config declares module "shipping/tracking", but the suite tree has no node for it. Feature "groups/shipping/tracking/tracking.feature" runs on "shipping/tracking", so it runs on "root" instead, with that node's steps and hooks. Fix it by declaring the node in a node file (root.group("shipping") is enough for a group; a module is declared with .module("tracking") on its group's node), or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).
+```
+
+**Triggered by.** A group or module the config declares, that no node file declares, with a selected feature in its folder:
+
+```ts
+// autometa.config.ts: modules.groups.shipping = { root: "groups/shipping", modules: ["tracking"] }
+// No file calls root.group("shipping") or .module("tracking"), so
+// groups/shipping/tracking/tracking.feature runs on the root, and AM2532 is reported.
+```
+
+**Fix.** Declare the node. A group is declared in a node file under its folder with `root.group("shipping")`, and a module with `.module("tracking")` on its group's node. If the node file already exists and the config's `roots.steps` does not list it, list it there. A group or module with no node is fine when its features do not need the node's steps or hooks: the warning is there so that the run you meant to have is the one you get.
 
 ## AM31xx: events and listeners
 
