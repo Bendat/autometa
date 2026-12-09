@@ -194,7 +194,7 @@ export type LayerGuard<S> = S extends { readonly '~layer': infer N extends Layer
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
   | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
-  | 'table' | 'docString' | 'scenario' | 'step';
+  | 'table' | 'docString' | 'feature' | 'scenario' | 'step';
 
 export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
   : E extends (...a: any) => infer R ? Awaited<R> : never;
@@ -323,8 +323,35 @@ export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends 
 export interface Logger { (message: string): void }
 export interface Cleanup { add(label: string, fn: () => unknown): void }
 export interface Signal { readonly aborted: boolean }
-export interface ScenarioInfo { readonly name: string; readonly tags: readonly string[] }
-export interface StepInfo { readonly text: string }
+/**
+ * How a step or scenario ended, in a hook that is told (`AfterStep`, `After`). Compare with `'passed'`: the union grows
+ * as the product grows, so a `switch` that lists every member will meet a new one.
+ */
+export type Outcome = 'passed' | 'failed' | 'skipped' | 'pending';
+/** The feature file a world belongs to. `uri` is relative to the project root, with `/` separators on every platform. */
+export interface FeatureInfo { readonly name: string; readonly tags: readonly string[]; readonly uri: string }
+/** The Examples row a scenario of an outline came from. `index` counts from 0 in its Examples table; `values` are the cells by header, as written. */
+export interface ExampleInfo { readonly index: number; readonly values: Readonly<Record<string, string>> }
+export interface ScenarioInfo {
+  readonly name: string;
+  readonly tags: readonly string[];
+  /** Only a scenario that is a row of an outline has one. */
+  readonly example?: ExampleInfo;
+}
+/** `scenario` in an `After` hook: how the scenario's Before hooks and steps went. */
+export interface ScenarioResultInfo extends ScenarioInfo {
+  readonly status: Outcome;
+  /** What was thrown, as it was thrown. Present when `status` is `'failed'`. It is not redacted: anything you write out with it is. */
+  readonly error?: unknown;
+}
+/** `text` is the step's text without its keyword; `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`), `line` is its 1-based line. */
+export interface StepInfo { readonly text: string; readonly keyword: string; readonly line: number }
+/** `step` in an `AfterStep` hook: how the step went. */
+export interface StepResultInfo extends StepInfo {
+  readonly status: Outcome;
+  /** What the step threw, as it was thrown. Present when `status` is `'failed'`. It is not redacted: anything you write out with it is. */
+  readonly error?: unknown;
+}
 
 /**
  * The node's matchers as methods of a chain: each takes the matcher's arguments and returns the chain, so a check can be
@@ -385,28 +412,32 @@ export type BaseWorld<S extends Spec, Sc extends Scope> = {
   readonly ensure: Ensure<S['matchers'], S['facets']>;
   readonly is: Is<S['matchers']>;
 } & FxValues<S['top'], Sc>;
-export type ScenarioMembers<S extends Spec> = {
+/** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */
+export type FeatureMembers = { readonly feature: FeatureInfo };
+export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = {
   readonly state: StateOf<S['state']>;
-  readonly scenario: ScenarioInfo;
+  readonly scenario: Sc;
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;
 };
-export type StepMembers = {
-  readonly step: StepInfo;
+export type StepMembers<St extends StepInfo = StepInfo> = {
+  readonly step: St;
   readonly table: DataTable | undefined;
   readonly docString: string | undefined;
 };
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
-export type FactoryWorld<S extends Spec, Sc extends Scope> =
-  Flat<BaseWorld<S, Sc> & (Sc extends 'scenario' ? ScenarioMembers<S> : {}) & LayerGuard<S>>;
+export type FactoryWorld<S extends Spec, Sc extends Scope, ScInfo extends ScenarioInfo = ScenarioInfo> =
+  Flat<BaseWorld<S, Sc> & (Sc extends 'scenario' | 'feature' ? FeatureMembers : {}) & (Sc extends 'scenario' ? ScenarioMembers<S, ScInfo> : {}) & LayerGuard<S>>;
 /** The world a step handler receives, and `this` in a `function` handler (E1, D-23). */
 export type WorldOf<N extends AnyNode> = StepWorld<N['~spec']>;
-export type StepWorld<S extends Spec> = Flat<BaseWorld<S, 'scenario'> & ScenarioMembers<S> & StepMembers>;
+export type StepWorld<S extends Spec, St extends StepInfo = StepInfo> = Flat<BaseWorld<S, 'scenario'> & FeatureMembers & ScenarioMembers<S> & StepMembers<St>>;
 export type HookWorld<S extends Spec, H extends HookKind> = H extends 'BeforeRun' | 'AfterRun' ? FactoryWorld<S, 'run'>
   : H extends 'BeforeAll' | 'AfterAll' ? FactoryWorld<S, 'worker'>
   : H extends 'BeforeFeature' | 'AfterFeature' ? FactoryWorld<S, 'feature'>
-  : H extends 'BeforeStep' | 'AfterStep' ? StepWorld<S>
+  : H extends 'BeforeStep' ? StepWorld<S>
+  : H extends 'AfterStep' ? StepWorld<S, StepResultInfo>
+  : H extends 'After' ? FactoryWorld<S, 'scenario', ScenarioResultInfo>
   : FactoryWorld<S, 'scenario'>;
 
 // ============================================================== 6. steps, hooks, packs
@@ -491,6 +522,7 @@ export type PackBuiltIns = {
   readonly cleanup: Cleanup;
   readonly ensure: Ensure<{}, {}>;
   readonly is: Is<{}>;
+  readonly feature: FeatureInfo;
   readonly scenario: ScenarioInfo;
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;

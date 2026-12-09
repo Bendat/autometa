@@ -21,3 +21,4 @@ export {
   secretsFromEnvironment,
 } from "./process-secrets";
 export { clearSecrets, maskOf, MIN_SECRET_LENGTH, SHORT_SECRET_CODE, redact, redactBytes, redactError, registerSecrets } from "./redact";
+export type { RedactErrorOptions } from "./redact";

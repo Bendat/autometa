@@ -26,6 +26,7 @@ const build = (node: unknown, only?: { readonly hooksOfChain?: boolean }): Built
   const chain = chainOf(meta);
   const registrations = getRegistry().registrations;
   return createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain,
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],

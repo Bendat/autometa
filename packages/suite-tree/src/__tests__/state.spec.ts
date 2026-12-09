@@ -24,6 +24,7 @@ const build = (node: unknown): Built => {
   const meta = readNode(node) as NodeMeta;
   const registrations = getRegistry().registrations;
   return createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain: chainOf(meta),
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
@@ -529,6 +530,7 @@ describe("a step on a node outside the feature's chain (global scoping)", () => 
     const meta = readNode(two) as NodeMeta;
     const registrations = getRegistry().registrations;
     const built = createTreeEnvironment({
+      feature: { name: "Feature", tags: [], uri: "features/test.feature" },
       node: meta.path,
       chain: chainOf(meta),
       steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],

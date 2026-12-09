@@ -145,7 +145,7 @@ describe("a node's fixtures against what it inherits", () => {
   });
 
   it("refuses the names of the world's built-ins", () => {
-    for (const name of ["env", "app", "state", "log", "ensure", "cleanup", "table"]) {
+    for (const name of ["env", "app", "state", "log", "ensure", "cleanup", "table", "feature", "scenario", "step"]) {
       const error = failure(() => defineSuite(unchecked({ fixtures() { return { [name]: () => 1 }; } })));
       expect(error.code).toBe("AM2511");
       expect(error.message).toContain("built-in name of the world");

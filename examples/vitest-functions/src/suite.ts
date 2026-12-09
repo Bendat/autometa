@@ -26,7 +26,6 @@ import {
   type EnsureOptions,
   type WorldOf,
 } from "@autometa/core";
-import { tryGetAttachmentContext } from "@autometa/core/executor";
 
 import { BrewBuddyStreamManager } from "./services/stream-manager";
 import { TagRegistryService } from "./services/tag-registry.service";
@@ -136,18 +135,14 @@ Before(({ state, app, scenario, log, env }) => {
 });
 
 AfterStep(({ app, scenario, step, log, env }) => {
-  // The step's keyword is not on the tree's world (`step` holds the text only), so it is read from the step that is running.
-  const running = tryGetAttachmentContext()?.step;
-  const keyword = running?.keyword?.trim() ?? "";
-  const text = step.text;
-  const label = keyword ? `${keyword} ${text}` : text;
-  // AfterStep also runs after a step whose handler threw, and the tree's world does not yet expose how the step ended,
-  // so only what the hook knows is recorded: the scenario and the step. (The builder's AfterStep was told the status.)
-  const entry: LifecycleStepRecord = { scenario: scenario.name, step: label };
+  const label = `${step.keyword} ${step.text}`;
+  // AfterStep also runs after a step whose handler threw: `step.status` is how it ended (compared, not listed: the
+  // statuses grow), and `step.error` is what it threw.
+  const entry: LifecycleStepRecord = { scenario: scenario.name, step: label, status: step.status };
 
   app.shared.lifecycle.stepHistory.push(entry);
   if (lifecycleLogging(env)) {
-    log(`Scenario "${scenario.name}" :: ${label}`);
+    log(`Scenario "${scenario.name}" :: ${label} (${step.status})`);
   }
 });
 

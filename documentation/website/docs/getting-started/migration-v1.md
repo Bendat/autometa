@@ -171,6 +171,37 @@ AfterAll(() => { /* once per worker, after its last */ });
 
 v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
 
+### What a hook can read, and how things went
+
+A builder hook (the rc `BeforeScenario`, `AfterStep` and the others) was handed `{ world, scope, metadata, log }` and read the feature, the scenario and the step out of `metadata`, and `world.runtime.currentStep` held them inside a step. A v1 hook's world says where it is, and `AfterStep` and `After` are told how it ended:
+
+| In a builder project | In v1 |
+| --- | --- |
+| `world.runtime.currentStep.feature.name`, `.uri` | `feature.name`, `feature.tags` and `feature.uri` (relative to the project root, `/` separators), on every world of feature scope or narrower. `BeforeFeature` and `AfterFeature` have it |
+| `metadata.scenario.name`, `.tags` | `scenario.name`, `scenario.tags` |
+| `world.runtime.currentStep.example` (the name, index and values of an outline row) | `scenario.example`, `{ index, values }`: `index` counts from 0 in its `Examples` table, `values` are the cells by header as written. Only on a row of an outline |
+| `metadata.step.keyword` and `.text`, `currentStep.step.source` | `step.keyword` (as written, trimmed: `"Given"`, `"And"`, `"*"`, the language's own word, so a `string`), `step.text` and `step.line` (1-based; for an outline row, the step's line in the outline). Step packs have them too |
+| `metadata.step.status` in `AfterStep` | `step.status` (`'passed'`, `'failed'`, `'skipped'` or `'pending'`) and `step.error` in `AfterStep`. It runs after a step that failed |
+| `metadata.result` in an after-scenario hook | `scenario.status` and `scenario.error` in `After`: the outcome of the `Before` hooks and the steps, the same for every `After` hook |
+
+Compare a status with `'passed'`; do not list the others, because the list grows.
+
+```ts
+// the builder
+AfterStep(({ metadata }) => {
+  if (metadata?.step?.status === "failed") screenshot(metadata.step.text);
+});
+
+// v1
+AfterStep(async ({ step, attach, app }) => {
+  if (step.status === "failed") {
+    attach(`${step.keyword} ${step.text}.png`, await app.browser.screenshot());
+  }
+});
+```
+
+**Not carried over.** The step's index in its scenario, the step definition's source (the file and line of the `Given` call), and the outline's and the Examples table's source (their names and lines) are not on the v1 world. `scenario.example` has the row; the outline is the scenario you are in. If you used the definition's source to print where a step was defined, `autometa steps` lists every definition with its source.
+
 ## 6. Tables and doc strings
 
 A v0 step asked for an `HTable` (or another table class) by passing it after the callback. In v1 the step reads `table` from the world, a `DataTable` with `hashes()`, `rows()`, `rowsHash()` and more, and `docString` as text:
@@ -230,6 +261,7 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `BeforeFeature`, `AfterFeature`, `BeforeStep`, `AfterStep` | The same names, on a node |
 | `world.runtime.requireDataTable()` and `world.runtime.getDocstring()` | `table` and `docString` on the world |
 | `tableOf(...)` and `docStringOf(...)` | Not in the tree: read `table` and `docString` and convert in the step |
+| `world.runtime.currentStep` (feature, scenario, example row, step) and a hook's `metadata` | `feature`, `scenario` (with `example`) and `step` (with `keyword` and `line`) on the world; `step.status` and `step.error` in `AfterStep`, `scenario.status` and `scenario.error` in `After`. See [What a hook can read](#what-a-hook-can-read-and-how-things-went) |
 | `Pending("reason")` as a step | `skip("reason")` from the world |
 | `@Binding`, `@Given` and the DI decorators | Not part of core. A first-party decorator package is planned, after the foundation |
 | `roots.app` and `roots.parameterTypes` in the config | Not needed: the node files in `roots.steps` declare them |

@@ -170,7 +170,20 @@ interface Walk {
   readonly active: Set<object>;
   /** The objects a path led back to while they were being walked: a copy of one would still hold the original. */
   readonly looped: Set<object>;
+  /** Errors are copied, not written to, so no error the caller holds is changed. */
+  readonly copy: boolean;
+  /** Set when the walk found something to mask (or could not check it): without it, the value comes back as it is. */
+  changed: boolean;
 }
+
+/** Masks `text`, and notes on the walk that there was something to mask. */
+const maskText = (text: string, walk: Walk): string => {
+  const masked = redact(text);
+  if (masked !== text) {
+    walk.changed = true;
+  }
+  return masked;
+};
 
 /** An error from any realm: `instanceof Error` is false for one made outside a Jest or `vm` sandbox. */
 const isNativeError = (value: object): boolean => value instanceof Error || types.isNativeError(value);
@@ -191,9 +204,9 @@ const isUserObject = (value: object): boolean => Object.prototype.toString.call(
  * `util.inspect` writes it, masked, when that text holds a secret; the value itself when it holds none. Text is what a
  * reporter shows of such a value anyway.
  */
-const asText = (value: object): unknown => {
+const asText = (value: object, walk: Walk): unknown => {
   const text = inspect(value, { depth: 8, maxArrayLength: 200, maxStringLength: 50_000, breakLength: Infinity, getters: false });
-  const masked = redact(text);
+  const masked = maskText(text, walk);
   return masked === text ? value : masked;
 };
 
@@ -205,7 +218,7 @@ const asText = (value: object): unknown => {
  */
 const scrub = (value: unknown, walk: Walk, depth: number, asError: boolean): unknown => {
   if (typeof value === "string") {
-    return redact(value);
+    return maskText(value, walk);
   }
   if (typeof value !== "object" || value === null) {
     return value;
@@ -219,13 +232,14 @@ const scrub = (value: unknown, walk: Walk, depth: number, asError: boolean): unk
   }
   if (depth > MAX_DEPTH) {
     // Not walked, so not known to be clean: nothing a chain this long holds is a reason to risk a secret.
+    walk.changed = true;
     return TOO_DEEP;
   }
   if (isNativeError(value) || (asError && hasMessage(value))) {
     return scrubError(value, walk, depth);
   }
   if (ArrayBuffer.isView(value)) {
-    return scrubBytes(value);
+    return scrubBytes(value, walk);
   }
   const mark = walk.done.size;
   walk.active.add(value);
@@ -258,7 +272,7 @@ const remember = (walk: Walk, original: object, result: unknown): unknown => {
   return result;
 };
 
-const scrubBytes = (view: ArrayBufferView): unknown => {
+const scrubBytes = (view: ArrayBufferView, walk: Walk): unknown => {
   if (!(view instanceof Uint8Array)) {
     return view;
   }
@@ -266,6 +280,7 @@ const scrubBytes = (view: ArrayBufferView): unknown => {
   if (masked === view) {
     return view;
   }
+  walk.changed = true;
   return Buffer.isBuffer(view) ? Buffer.from(masked) : masked;
 };
 
@@ -347,7 +362,7 @@ const scrubContents = (value: object, walk: Walk, depth: number, asError: boolea
     }
     return copy ?? value;
   }
-  return asText(value);
+  return asText(value, walk);
 };
 
 /**
@@ -495,9 +510,9 @@ const scrubError = (error: object, walk: Walk, depth: number): unknown => {
   const reads = fieldsOf(error)
     .map((field) => ({ field, value: readField(error, field) }))
     .filter(({ value }) => mayChange(value));
-  const maskedStack = stack === undefined ? undefined : redact(stack);
+  const maskedStack = stack === undefined ? undefined : maskText(stack, walk);
   const stackChanges = stack !== undefined && maskedStack !== stack;
-  let copied = reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
+  let copied = walk.copy || reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
   // The stack is written before anything is walked, so that whether the error has to be copied is known when the walk
   // starts: a way back to the error, found on the way, must lead to the copy, not to an original that still holds the text.
   // A setter that takes the write and keeps the old text is found out here.
@@ -575,7 +590,7 @@ const withheld = (error: unknown): Error => {
  * mask stays one. This function does not throw: an error it cannot walk is replaced by one that names its class and code and
  * holds no text.
  */
-export const redactError = (error: unknown): unknown => {
+export const redactError = (error: unknown, options: RedactErrorOptions = {}): unknown => {
   if (typeof error === "string") {
     return redact(error);
   }
@@ -583,8 +598,22 @@ export const redactError = (error: unknown): unknown => {
     return error;
   }
   try {
-    return scrub(error, { done: new Map(), active: new Set(), looped: new Set() }, 0, true);
+    const walk: Walk = { done: new Map(), active: new Set(), looped: new Set(), copy: options.copy === true, changed: false };
+    const result = scrub(error, walk, 0, true);
+    // A copy is made only of what masking changes: an error with nothing to mask is the error itself.
+    return walk.copy && !walk.changed ? error : result;
   } catch {
     return withheld(error);
   }
 };
+
+/** How {@link redactError} treats the errors it is given. */
+export interface RedactErrorOptions {
+  /**
+   * Mask copies, not the errors themselves: when something in the value holds a secret, every error in it (the error,
+   * its causes, the errors an aggregate holds) is copied, with its prototype, and the copy is masked, so the error the
+   * caller holds is left as it was thrown. Without it an error is masked in place. A value with nothing to mask (no
+   * secret registered, or none of them in it) comes back as it is, in either mode: the same error, not a copy.
+   */
+  readonly copy?: boolean;
+}

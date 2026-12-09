@@ -248,6 +248,11 @@ export function record(registration: Registration): void {
 
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */
 export interface EnvironmentRequest {
+  /**
+   * The feature file: its name, its own tags and its uri (relative to the project root; a `\` is read as `/`). A feature
+   * fixture or `BeforeFeature` hook has no scenario to read them from, so the project always says.
+   */
+  readonly feature: { readonly name: string; readonly tags: readonly string[]; readonly uri: string };
   /** The feature's node path. */
   readonly node: string;
   /** The nodes from the root down to `node`. */

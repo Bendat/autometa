@@ -19,6 +19,7 @@ function buildSteps(node: unknown) {
   const chainPaths = new Set(chain.map((m) => m.path));
   const registrations = getRegistry().registrations.filter((entry) => chainPaths.has(entry.node));
   return createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain,
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
