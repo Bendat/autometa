@@ -59,7 +59,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -80,6 +80,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
 | [`AM1002`](#am1002) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
+| [`AM1005`](#am1005) | error | `@autometa/config` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
@@ -308,6 +309,38 @@ export default defineConfig({
 ```
 
 **Fix.** Correct the key named in the message. If the key is deliberate (for a newer version, say), leave the warning in place and do not use `--strict`. Custom entries under `roots` are valid and never reported.
+
+### `AM1005` {#am1005}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error), under every command that takes `-e` or `--environment`.
+
+**Meaning.** The command selected an environment (`-e <name>`, `--environment`, or `AUTOMETA_ENVIRONMENT`) that the config does not define. The config defines `default` and each name in `environments`; a name that is none of them stops the command before anything starts. Only `default` can be selected without an entry. The message lists the defined names, and when the name is a typo away from one of them (one or two edits, for a short name), it suggests that name.
+
+**Emitted by.** `@autometa/config` (`unknownEnvironmentError` in `packages/config/src/config.ts`), raised by `Config.resolve()`. Every command that loads the config calls it, so `run`, `verify`, `steps`, `list` and the runner adapters all report the same message. The error has no stack in the CLI output: the command prints the message and exits `2`.
+
+**Message.**
+
+```text
+AM1005 Unknown environment "staging". Defined environments: default, ci.
+AM1005 Unknown environment "stagin". Did you mean "staging"? Defined environments: default, staging.
+```
+
+`autometa run` prints the message as it is. `autometa verify` prints it as a finding, `AM1005 error: Unknown environment "staging". Defined environments: default.`, with exit code `2`.
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+  environments: { ci: { test: { tagFilter: "@smoke" } } },
+});
+```
+
+```bash
+pnpm exec autometa run -e staging; echo $?   # AM1005 Unknown environment "staging". Defined environments: default, ci., then 2
+```
+
+**Fix.** Use one of the names the message lists, or add the environment to `environments` in the config. Check the spelling of a name that comes from `AUTOMETA_ENVIRONMENT` in your CI settings. The environments are described in the [CLI reference](./cli.md#environments-profiles).
 
 ### `AM1006` {#am1006}
 

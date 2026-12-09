@@ -345,7 +345,7 @@ The API URL is not a secret, so it can live in a committed profile file. The dat
 CAFE_API_URL=https://api.ci.cafe.example
 ```
 
-The profile needs an entry in the config. `-e ci` reads `.env.ci` only when `environments.ci` exists, and without that entry the run stops at config load with `Environment "ci" is not defined`:
+The profile needs an entry in the config. `-e ci` reads `.env.ci` only when `environments.ci` exists, and without that entry the run stops at config load with [AM1005](../reference/error-codes.md#am1005), `AM1005 Unknown environment "ci". Defined environments: default.`:
 
 ```ts title="autometa.config.ts"
 import { defineConfig } from "@autometa/config";
