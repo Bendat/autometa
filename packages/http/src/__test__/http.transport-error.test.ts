@@ -181,6 +181,19 @@ describe("HTTPTransportError masks secrets", () => {
     expect(error.message).toContain("‹TOKEN›");
   });
 
+  it("masks a registered secret in the host a system error names", async () => {
+    const host = `${SECRET}.example.invalid`;
+    const dns = Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), {
+      code: "ENOTFOUND",
+      syscall: "getaddrinfo",
+      hostname: host,
+    });
+    const client = HTTP.create({ transport: failing(dns) }).url(`https://${host}`).route("jobs");
+    const error = await rejection(() => client.get());
+    expect(error.message).not.toContain(SECRET);
+    expect(error.message).toMatch(/ failed: getaddrinfo ENOTFOUND ‹TOKEN›\.example\.invalid$/);
+  });
+
   it("never shows userinfo, with a secret in the query string as well", async () => {
     const client = HTTP.create({ transport: createFetchTransport() })
       .url(`http://user:pass@${HOST}`)

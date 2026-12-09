@@ -108,7 +108,7 @@ function transportReason(cause: unknown, mask: (text: string) => string): string
     if (code !== undefined && /^[A-Z][A-Z0-9_]*$/.test(code)) {
       const call = stringProp(link, "syscall") ?? syscall;
       const host = stringProp(link, "hostname");
-      return [call, code, host].filter((part) => part !== undefined).join(" ");
+      return mask([call, code, host].filter((part) => part !== undefined).join(" "));
     }
   }
   for (const link of links) {
