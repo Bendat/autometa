@@ -290,7 +290,7 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 {"attachment":{"body":"{\"id\":42,\"status\":\"paid\"}","contentEncoding":"IDENTITY","mediaType":"application/json","fileName":"order","testCaseStartedId":"17","testStepId":"15","timestamp":{...}}}
 ```
 
-- Text is written as is (`IDENTITY`); binary data is base64 (`BASE64`). Both are [masked](#redaction) first: bytes that are text, as well as text.
+- Text is written as is (`IDENTITY`); binary data is base64 (`BASE64`). Both are [masked](#redaction) first: bytes are searched for a secret as well as text.
 - Cucumber Messages has a `fileName` but no display name, so Autometa writes `fileName` when given and otherwise the attachment's `name`.
 - An attachment made in a step or hook carries `testStepId`. One made outside both belongs to the test case (`testCaseStartedId` only). One made in a feature or rule hook carries `testRunHookStartedId`.
 
@@ -403,7 +403,7 @@ The schema is compiled in strict mode, so a typo in a schema (an unknown keyword
 
 Everything the writer writes goes through one redactor, the one in `@autometa/env`: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. The redactor holds every value declared `.secret()` in an env the run has read, and the values the CLI adds by name (below). It replaces each one, as written, trimmed, JSON-escaped, URL-encoded and in base64, with a mask that names the key and never the value: `‹CAFE_TOKEN›`. It is the mask `log`, errors and the HTTP capture use, so a report shows one style. A value shorter than six characters is left alone. Longer values are replaced first.
 
-A base64 attachment is masked when its bytes are text: they are decoded as UTF-8, masked and written back as base64, so `attach("dump", bytes)` holding `pin=<secret>` is written with `pin=‹PIN›`. Bytes that are not text, such as an image, are written as they are, because a secret cannot be searched for inside them. The HTTP capture does the same with a binary body.
+A base64 attachment is masked too. Its bytes are searched for each secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, so `attach("dump", bytes)` holding `pin=<secret>` is written with `pin=‹PIN›`. This works whether or not the bytes are valid UTF-8: a latin1 file, text with a byte order mark and an image with a readable `tEXt` chunk are all masked, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found.
 
 The value is known once the env that declares it is read, and the writer masks when it writes a scenario, so anything a scenario reads is covered. The feature source is written when the run starts, before any scenario has read its env, so a `.secret()` value typed into a feature file is masked there only when it was registered or set in the process environment under a secret-looking name.
 

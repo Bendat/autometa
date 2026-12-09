@@ -468,7 +468,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   define("attach", {
     value: (name: string, data: unknown) => {
       const plain = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
-      // Bytes that spell text are masked as text, and stay bytes; bytes that are not text (an image) are written as given.
+      // Bytes are searched for a secret as the text it is written in, and stay bytes; any other byte is written as it was.
       const text = typeof plain === "string" ? redact(plain) : plain instanceof Uint8Array ? redactBytes(plain) : plain;
       const mediaType =
         data instanceof Uint8Array ? "application/octet-stream" : typeof data === "string" ? "text/plain" : "application/json";

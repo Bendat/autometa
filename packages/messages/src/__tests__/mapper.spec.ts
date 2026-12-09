@@ -229,6 +229,27 @@ describe("the one redactor", () => {
     expect(image?.body).toBe(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]).toString("base64"));
   });
 
+  it("masks a secret in base64 bytes that are not valid UTF-8, and keeps a byte order mark", () => {
+    registerSecrets({ SIGN_IN_PIN: "hunter2-pin-value" });
+    const text = "Feature: Login\n  Scenario: Sign in\n    When I sign in\n";
+    const [pickle] = picklesOf("features/login.feature", text);
+    const script: Script = new Script(pickle!);
+    const latin1 = Buffer.from("café pin=hunter2-pin-value", "latin1");
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("pin=hunter2-pin-value")]);
+    script
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, {}, () => {
+        script.attach(latin1.toString("base64"), "application/octet-stream", { encoding: "base64", step: 0 });
+        script.attach(bom.toString("base64"), "application/octet-stream", { encoding: "base64", step: 0 });
+      })
+      .scenarioCompleted({ status: "passed" });
+    const envelopes = mapRun({ sources: { "features/login.feature": text }, events: script.events });
+    const [first, second] = envelopes.flatMap((e) => (e.attachment ? [e.attachment] : []));
+    expect(Buffer.from(first?.body ?? "", "base64")).toEqual(Buffer.concat([Buffer.from("café pin=", "latin1"), Buffer.from("‹SIGN_IN_PIN›")]));
+    expect(Buffer.from(second?.body ?? "", "base64")).toEqual(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("pin=‹SIGN_IN_PIN›")]));
+  });
+
   it("writes everything as it was when no secret is registered", () => {
     const written = JSON.stringify(run("hunter2-pin-value"));
     expect(written).toContain("hunter2-pin-value");

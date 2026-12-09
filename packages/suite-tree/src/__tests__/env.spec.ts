@@ -261,6 +261,15 @@ describe("a secret in what attach writes", () => {
     expect(JSON.stringify(event)).not.toContain(Buffer.from("pin=hunter2-pin-value").toString("base64"));
   });
 
+  it("is masked in bytes that are not valid UTF-8, such as a latin1 file", async () => {
+    const [event] = await attachmentsOf("hunter2-pin-value", ({ env, attach }: any) => {
+      attach("latin1", Uint8Array.from(Buffer.from(`café pin=${env.PIN}`, "latin1")));
+    });
+    expect(Buffer.from(event?.body ?? "", "base64").toString("base64")).toBe(
+      Buffer.from([...Buffer.from("café pin=", "latin1"), ...Buffer.from("‹PIN›")]).toString("base64")
+    );
+  });
+
   it("is masked in text and in data, as before", async () => {
     const events = await attachmentsOf("hunter2-pin-value", ({ env, attach, log }: any) => {
       attach("text", `pin=${env.PIN}`);

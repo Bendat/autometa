@@ -140,4 +140,43 @@ describe("redactBytes", () => {
     expect(redactBytes(image)).toBe(image);
     expect(redactBytes(new Uint8Array())).toEqual(new Uint8Array());
   });
+
+  /** Bytes from parts: a string is its UTF-8 bytes, a list of numbers is itself. */
+  const join = (...parts: ReadonlyArray<ArrayLike<number> | string>): Uint8Array =>
+    Uint8Array.from(parts.flatMap((part) => (typeof part === "string" ? [...bytesOf(part)] : [...Array.from(part)])));
+  const latin1 = (text: string): number[] => [...text].map((char) => char.charCodeAt(0));
+  const textOfBytes = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  const has = (bytes: Uint8Array, text: string): boolean => Buffer.from(bytes).toString("latin1").includes(Buffer.from(text).toString("latin1"));
+
+  it("masks an ASCII secret in bytes that are not valid UTF-8, and leaves the other bytes as they were", () => {
+    registerSecrets({ TOKEN: SECRET });
+    expect(redactBytes(join(latin1("café "), SECRET))).toEqual(join(latin1("café "), "‹TOKEN›"));
+    const png = join([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00], `tEXtComment\0${SECRET}`, [0xff, 0x01]);
+    const masked = redactBytes(png);
+    expect(has(masked, SECRET)).toBe(false);
+    expect(masked).toEqual(join([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00], "tEXtComment\0‹TOKEN›", [0xff, 0x01]));
+  });
+
+  it("masks a secret in the other forms the redactor covers, in bytes that are not text", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const inBase64 = Buffer.from(SECRET).toString("base64");
+    const masked = redactBytes(join([0xff, 0xfe], `t=${inBase64}&u=${encodeURIComponent(`${SECRET} x`)}`));
+    expect(has(masked, inBase64) || has(masked, SECRET)).toBe(false);
+    expect(masked).toEqual(join([0xff, 0xfe], "t=‹TOKEN›&u=‹TOKEN›%20x"));
+  });
+
+  it("masks a secret that is not ASCII, as its UTF-8 bytes, in bytes that are not valid UTF-8", () => {
+    registerSecrets({ TOKEN: "pässwörd-secret" });
+    const masked = redactBytes(join([0xff], "x pässwörd-secret y"));
+    expect(masked).toEqual(join([0xff], "x ‹TOKEN› y"));
+  });
+
+  it("keeps a UTF-8 byte order mark, whether or not the bytes hold a secret", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const bom = [0xef, 0xbb, 0xbf];
+    expect(redactBytes(join(bom, `pin=${SECRET}`))).toEqual(join(bom, "pin=‹TOKEN›"));
+    const without = join(bom, "pin=none");
+    expect(redactBytes(without)).toBe(without);
+    expect(textOfBytes(redactBytes(join(`a ${SECRET}`)))).toBe("a ‹TOKEN›");
+  });
 });

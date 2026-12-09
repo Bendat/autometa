@@ -88,32 +88,32 @@ export const redact = (text: string): string => {
   return result;
 };
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
-
-/** The text a run of bytes spells in UTF-8, or `undefined` for bytes that are not valid UTF-8. */
-const textOf = (bytes: Uint8Array): string | undefined => {
-  try {
-    return utf8.decode(bytes);
-  } catch {
-    return undefined;
-  }
-};
+/** What `redactBytes` searches in: one character per byte (latin1), so a search is a byte search and nothing is decoded. */
+const binary = (text: string): string => Buffer.from(text, "utf8").toString("latin1");
 
 /**
- * Masks secrets in bytes that are text. A secret cannot be found in an image, so bytes are searched only when they
- * decode as UTF-8: they are masked as text and written back as UTF-8 bytes. Bytes that are not text, and bytes with no
- * secret in them, come back as the same array.
+ * Masks secrets in bytes, without decoding them: each text the redactor knows (a secret as written, URL-encoded,
+ * base64 and the rest), as the UTF-8 bytes it is written in, is searched for in the bytes and replaced with the bytes
+ * of its mask. Text, text with a byte order mark or a stray byte, a latin1 file and a binary payload with a readable
+ * chunk (a PNG `tEXt` chunk) are all searched the same way, and every other byte stays as it was. Bytes without a
+ * secret come back as the same array. A secret that is not stored as one of those texts (UTF-16, compressed or
+ * encrypted data) is not found.
  */
 export const redactBytes = (bytes: Uint8Array): Uint8Array => {
-  if (redactor().variants.size === 0 || bytes.byteLength === 0) {
+  const state = redactor();
+  if (state.variants.size === 0 || bytes.byteLength === 0) {
     return bytes;
   }
-  const text = textOf(bytes);
-  if (text === undefined) {
-    return bytes;
+  state.ordered ??= [...state.variants.keys()].sort((a, b) => b.length - a.length);
+  const original = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
+  let result = original;
+  for (const variant of state.ordered) {
+    const needle = binary(variant);
+    if (result.includes(needle)) {
+      result = result.split(needle).join(binary(maskOf(state.variants.get(variant) as string)));
+    }
   }
-  const masked = redact(text);
-  return masked === text ? bytes : new TextEncoder().encode(masked);
+  return result === original ? bytes : new Uint8Array(Buffer.from(result, "latin1"));
 };
 
 const ERROR_TEXT = ["message", "stack", "reason"] as const;

@@ -22,7 +22,7 @@ import type {
   StepStartedEvent,
   TestEvent,
 } from "@autometa/events";
-import { redact } from "@autometa/env";
+import { redact, redactBytes } from "@autometa/env";
 import type { SimplePickle } from "@autometa/gherkin";
 
 import { loadFeature, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
@@ -747,19 +747,11 @@ export class MessagesMapper {
     return undefined;
   }
 
-  /**
-   * A base64 body with its secrets masked when the bytes are text. Bytes that are not valid UTF-8 (an image) cannot be
-   * searched and are written as they are, as the HTTP capture does.
-   */
+  /** A base64 body with its secrets masked, searched as bytes (`redactBytes`): the body is the same string when nothing changed. */
   private redactBase64(body: string): string {
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(Buffer.from(body, "base64")));
-    } catch {
-      return body;
-    }
-    const masked = this.redact(text);
-    return masked === text ? body : Buffer.from(masked, "utf8").toString("base64");
+    const bytes = new Uint8Array(Buffer.from(body, "base64"));
+    const masked = redactBytes(bytes);
+    return masked === bytes ? body : Buffer.from(masked).toString("base64");
   }
 
   private attachmentBody(event: AttachmentEvent): Pick<Attachment, "body" | "contentEncoding" | "mediaType" | "fileName"> {
