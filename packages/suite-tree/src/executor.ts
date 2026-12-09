@@ -16,6 +16,7 @@ import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
+import { PROCESS_HOOKS } from "./process-hooks";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import { buildAssertions } from "./world-assertions";
 import {
@@ -35,14 +36,6 @@ import type { ParameterType } from "./types";
  * runtime and the Messages stream run a tree the way they run a builder project. What differs is the world a
  * handler receives: it is built here from the node's declaration, not by a world factory the author wrote.
  */
-
-/** The hooks that run once per run or per worker (process-level), and where each runs. */
-const PROCESS_HOOKS: Readonly<Record<string, { readonly level: "run" | "worker"; readonly when: "before" | "after" }>> = {
-  BeforeRun: { level: "run", when: "before" },
-  BeforeAll: { level: "worker", when: "before" },
-  AfterAll: { level: "worker", when: "after" },
-  AfterRun: { level: "run", when: "after" },
-};
 
 /** What a world is for: the scope of the code that holds it. A worker or run world has no scenario in it. */
 type Level = "scenario" | "feature" | "worker" | "run";

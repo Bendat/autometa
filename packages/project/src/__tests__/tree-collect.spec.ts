@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AM2519, AM2523, AM2526, ProjectError } from "../diagnostics";
+import { AM2519, AM2523, AM2526, AM2531, ProjectError } from "../diagnostics";
 import * as publicApi from "../index";
 import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -348,6 +348,83 @@ export const exchanges = shop.module("exchanges", {
     expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([["warning", "shop/returns"]]);
     expect(warnings[0]?.message).toContain('The fixture "repair" of "shop/returns" seems to read "http"');
     expect(warnings[0]?.message).toContain("Move");
+  });
+
+  it("warns when a process hook's text appears to read a narrower fixture (AM2531), naming the node, the hook, the fixture and both scopes", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {
+  fixtures: ({ fixture }) => ({ till: fixture(() => "till") }),
+});
+export const { BeforeRun, BeforeAll } = shop;
+BeforeRun(({ app }) => app.till);
+BeforeAll(({ app }) => app.till);
+`,
+    });
+    const model = resolveLoadedProject(await load(dir));
+    expect([AM2531, publicApi.AM2531, pureApi.AM2531]).toEqual(["AM2531", "AM2531", "AM2531"]);
+    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531);
+    expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([
+      ["warning", "shop"],
+      ["warning", "shop"],
+    ]);
+    expect(warnings[0]?.message).toContain(
+      'The BeforeRun hook of "shop" (run-scoped) appears to read the fixture "till", which is scenario-scoped.'
+    );
+    expect(warnings[1]?.message).toContain(
+      'The BeforeAll hook of "shop" (worker-scoped) appears to read the fixture "till", which is scenario-scoped.'
+    );
+  });
+
+  it("warns when a worker fixture's text names a scenario fixture of an earlier layer (AM2531)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {
+  fixtures: ({ fixture, layers }) =>
+    layers(
+      { till: fixture(() => "till") },
+      { menu: fixture(({ app }) => "menu of " + app.till, { scope: "worker" }) }
+    ),
+});
+`,
+    });
+    const model = resolveLoadedProject(await load(dir));
+    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531);
+    expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([["warning", "shop"]]);
+    expect(warnings[0]?.message).toContain(
+      'The fixture "menu" of "shop" (worker-scoped) appears to read the fixture "till", which is scenario-scoped.'
+    );
+    expect(warnings[0]?.message).toContain("fails with AM2513 when it runs");
+  });
+
+  it("does not warn for a fixture or hook that reads a fixture of its own scope or a wider one (AM2531)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {
+  fixtures: ({ fixture, layers }) =>
+    layers(
+      { clock: fixture(() => "clock", { scope: "run" }), db: fixture(() => "db", { scope: "worker" }) },
+      {
+        cache: fixture(({ app }) => "cache of " + app.db, { scope: "worker" }),
+        order: ({ app }) => "order of " + app.cache + " at " + app.clock,
+      }
+    ),
+});
+export const { BeforeRun } = shop;
+BeforeRun(({ app }) => app.clock);
+`,
+    });
+    const model = resolveLoadedProject(await load(dir));
+    expect(model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531)).toEqual([]);
   });
 
   describe("step packs", () => {

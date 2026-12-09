@@ -3,7 +3,8 @@ import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa
 import { captureCallSite } from "@autometa/scopes";
 
 import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
-import { readFixtures } from "./fixtures";
+import { narrowerReads, readFixtures } from "./fixtures";
+import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
@@ -453,6 +454,8 @@ function hookFunction(meta: NodeMeta, hook: HookKind) {
     if (typeof handler !== "function") {
       throw invalid(`${hook}(...) on "${path}" needs a handler function as its last argument.`);
     }
+    // D-99: a process hook reads the fixtures of its node at the scope it runs in, so its text is checked for narrower ones here.
+    const processHook = PROCESS_HOOKS[hook];
     record({
       kind: "hook",
       node: path,
@@ -461,6 +464,10 @@ function hookFunction(meta: NodeMeta, hook: HookKind) {
       options: options as HookOptions,
       handler: handler as (...args: any[]) => unknown,
       source: captureCallSite(),
+      readsNarrower:
+        processHook === undefined
+          ? []
+          : narrowerReads(handler as (...args: never[]) => unknown, meta.fixtures, processHook.level, hook),
     });
   };
 }
