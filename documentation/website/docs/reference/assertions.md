@@ -8,6 +8,25 @@ The `ensure` function provides a fluent API for assertions. It is designed to be
 
 Beyond the matchers below: [collection](#collection-matchers-that-explain-themselves), [string](#string-matchers) and [date](#date-and-time-matchers) matchers say which element or value failed and why, [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block, and [`resolves`, `rejects` and `ensure.eventually`](#async-assertions-resolves-rejects-and-ensureeventually) check promises and wait for things that are not ready yet.
 
+## In the suite tree: the world's `ensure`
+
+A step or hook of a [suite tree](../getting-started/suite-tree) receives `ensure` and `is` on its world, and they are this library's, not a smaller copy: the same chain, `.not`, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`, the same `EnsureError` and the same failure text. What the world's adds is what the node declares:
+
+- **the node's matchers**, from `defineMatcher`, on every chain (`.not`, `ensure.soft(...)` and `ensure.all(...)` too) and as values on `is`, typed from the node: `WorldOf<typeof node>["ensure"]` lists them beside the built-in ones. See [Assertion plugins](../getting-started/assertion-plugins);
+- **the node's facets**, as `ensure.<facet>`;
+- **the node's mode**: `assertions: { mode: "soft" }` makes the world's `ensure` collect, and the step or hook fails at its end with the `EnsureAggregateError` of [`ensure.all`](#collecting-a-whole-block-ensureall).
+
+```ts
+Then("the till balances", ({ state, ensure, is }) => {
+  ensure(state.takings).toBeGreaterThan(0);                  // the library's matcher
+  ensure(state.refunds).not.toHaveLength(3);                 // .not, as everywhere
+  ensure(state.receipt).toMatchObject({ total: is.closeTo(4.5, 2) });
+  ensure(state.drink).toBeOnTheMenu();                       // the node's matcher
+});
+```
+
+The `ensure` and `is` that `@autometa/core` exports are the same engine without the node: use them in code that is not a step or a hook (a helper, a page object). Everything on this page applies to both.
+
 ## Core Assertions
 
 ### Equality
@@ -1237,7 +1256,8 @@ ensure.soft(1).toBe(2); // throws EnsureError now
 
 :::note Hooks
 `Before` and `After` hooks do not have a step scope, so `ensure.soft` in a hook is hard. Wrap the checks in
-`ensure.all(...)` when a hook needs to collect.
+`ensure.all(...)` when a hook needs to collect. In a [suite tree](../getting-started/suite-tree), a node declared with
+`assertions: { mode: "soft" }` collects in its hooks too: its world's `ensure` is soft there.
 :::
 
 ## Collecting a Whole Block: `ensure.all`
@@ -1347,7 +1367,8 @@ for an unexpected error that ended the scope), `matcher`, `label`, `message` and
 
 - `toBe` and `toContain` use identity, so they do not take matcher values (use `toEqual` / `toContainEqual`).
 - The world-bound `ensure` exposes `soft` and `all` next to plugin facets, unless a plugin already uses one of those
-  names.
+  names. On a suite-tree world, a facet cannot take the name `soft`, `all`, `eventually` or `not`
+  ([AM2502](./error-codes.md#am2502)).
 - Every aggregated failure includes its full diff, so a block with many failures on large objects is long. Prefer
   small, targeted subjects for soft checks.
 

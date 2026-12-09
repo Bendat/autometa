@@ -133,6 +133,21 @@ describe("the world's ensure is the assertions engine", () => {
     });
   });
 
+  it("has the table matchers, which read the step's table", async () => {
+    const table = {
+      raw: () => [["drink", "shots"], ["Latte", "2"], ["Mocha", "1"]],
+      hashes: () => [{ drink: "Latte", shots: "2" }, { drink: "Mocha", shots: "1" }],
+    };
+    await inStep(({ ensure }) => {
+      ensure([{ drink: "Latte", shots: 2 }, { drink: "Mocha", shots: 1 }]).toMatchTable(table);
+      ensure([{ drink: "Mocha", shots: 1 }, { drink: "Latte", shots: 2 }]).toMatchTableInAnyOrder(table);
+      ensure([{ drink: "Latte", shots: 3 }]).not.toMatchTable(table);
+    });
+    const error = await failure(() => inStep(({ ensure }) => ensure([{ drink: "Latte", shots: 3 }]).toMatchTable(table)));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.matcher).toBe("toMatchTable");
+  });
+
   it("fails with the assertions package's error, with its diff", async () => {
     const error = await failure(() => inStep(({ ensure }) => ensure({ a: 1, b: [1, 2] }).toEqual({ a: 1, b: [1, 3] })));
     expect(error).toBeInstanceOf(EnsureError);

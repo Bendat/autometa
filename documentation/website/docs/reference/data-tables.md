@@ -710,6 +710,9 @@ Then("the open orders are", (world) => {
   subject value (a `Date`, an object) is a difference, and the message says a table cell is text.
 - **Empty cells** are `""`: they match an empty string, not `undefined` or `null`.
 - They are ordinary matchers: `.not` works, and `ensure.soft(rows).toMatchTable(table)` collects the failure.
+- On a [suite tree](../getting-started/suite-tree) world they are there too, as the world's `ensure` is this library's:
+  `Then("the open orders are", ({ table, ensure }) => { ensure(openOrders, { label: "open orders" }).toMatchTable(table!); })`.
+  A node's soft mode collects their failures like any other.
 
 ### Rows built in code, and matcher values
 
