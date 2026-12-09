@@ -5,51 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { clearSecrets, redact, redactBytes, redactError, registerSecrets } from "../index";
+import { leaksOf } from "./reachable";
 
 const SECRET = "hunter2-hunter2";
 
-/**
- * Every string a reporter could reach from `value`, whatever the field is called: own fields (hidden and symbol-keyed
- * ones too), the getters it would call (own, and `message`, `stack` and `cause` of the prototype chain), collections and
- * bytes. It knows nothing about the redactor, so a field the redactor skips still fails the test. A getter that throws
- * is a field nobody can read.
- */
-const reachable = (value: unknown, seen = new Set<unknown>(), found: string[] = []): string[] => {
-  if (typeof value === "string") {
-    found.push(value);
-    return found;
-  }
-  if (typeof value !== "object" || value === null || seen.has(value)) {
-    return found;
-  }
-  seen.add(value);
-  const read = (key: string | symbol): void => {
-    try {
-      reachable((value as Record<string | symbol, unknown>)[key], seen, found);
-    } catch {
-      // Nobody can read what throws.
-    }
-  };
-  if (value instanceof Error) {
-    for (const key of ["message", "stack", "cause"]) read(key);
-  }
-  if (ArrayBuffer.isView(value)) {
-    found.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("latin1"));
-    return found;
-  }
-  if (value instanceof Map) {
-    for (const [key, inner] of value) {
-      reachable(key, seen, found);
-      reachable(inner, seen, found);
-    }
-  }
-  if (value instanceof Set) {
-    for (const inner of value) reachable(inner, seen, found);
-  }
-  for (const key of Reflect.ownKeys(value)) read(key);
-  return found;
-};
-const leaks = (value: unknown): string[] => reachable(value).filter((text) => text.includes(SECRET));
+const leaks = (value: unknown): string[] => leaksOf(value, SECRET);
 
 afterEach(() => clearSecrets());
 
@@ -532,5 +492,33 @@ describe("redactError on a cyclic value whose secret is out of the inspect limit
     const error = Object.assign(new Error("failed"), { actual: { left, right } });
     redactError(error);
     expect(leaks(error)).toEqual([]);
+  });
+});
+
+describe("redactError on errors that are not ordinary objects", () => {
+  it("masks the message an object reads from the error it was made from", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const derived = Object.create(new Error(`bad ${SECRET}`)) as Error;
+    const masked = redactError(derived) as Error;
+    expect(masked.message).toBe("bad ‹TOKEN›");
+    expect(leaks(masked)).toEqual([]);
+  });
+
+  it("masks a sealed error in place, keeping its message, stack and class", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const sealed = Object.seal(new TypeError(`bad ${SECRET}`));
+    const masked = redactError(sealed) as TypeError;
+    expect(masked).toBe(sealed);
+    expect(masked).toBeInstanceOf(TypeError);
+    expect(masked.message).toBe("bad ‹TOKEN›");
+    expect(masked.stack).toContain("‹TOKEN›");
+    expect(masked.stack).not.toContain(SECRET);
+    expect(Object.getOwnPropertyDescriptor(masked, "message")?.configurable).toBe(false);
+  });
+
+  it("leaves a frozen error that holds no secret as the same error", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const frozen = Object.freeze(new RangeError("nothing to hide"));
+    expect(redactError(frozen)).toBe(frozen);
   });
 });

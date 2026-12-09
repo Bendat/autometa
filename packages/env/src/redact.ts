@@ -339,16 +339,17 @@ const REPORTING_FIELDS: readonly string[] = ["message", "cause", "reason", "erro
 /** A field of an error the walk reads, and how it can be written back. */
 interface Field {
   readonly key: string | symbol;
-  /** The own property it is read from; `undefined` when it is a getter of the class, which a masked value shadows. */
-  readonly own: PropertyDescriptor | undefined;
+  /** The property it is read from: the error's own, or the one a class of its chain defines, whose value a masked own field shadows. */
+  readonly property: PropertyDescriptor;
+  readonly own: boolean;
 }
 
-/** The accessor that defines `key` on the prototype chain of an error, or `undefined`. */
-const inheritedAccessor = (error: object, key: string): PropertyDescriptor | undefined => {
+/** The property that defines `key` on the prototype chain of an error (below `Object.prototype`), or `undefined`. */
+const inheritedProperty = (error: object, key: string): PropertyDescriptor | undefined => {
   for (let prototype = Object.getPrototypeOf(error) as object | null; prototype !== null && prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype) as object | null) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
     if (descriptor !== undefined) {
-      return descriptor.get !== undefined ? descriptor : undefined;
+      return descriptor;
     }
   }
   return undefined;
@@ -356,9 +357,10 @@ const inheritedAccessor = (error: object, key: string): PropertyDescriptor | und
 
 /**
  * What of an error is read and masked, besides its `stack` (below): every own field that holds a value, whatever its key;
- * the own getters a serializer would call (an enumerable one, or a reporting field); and the getters of the reporting
- * fields on the error's class. Reading any other getter would run code of the user's that nothing asked for: a getter that
- * is not enumerable and not a reporting field is not read by a reporter either, so it is left alone.
+ * the own getters a serializer would call (an enumerable one, or a reporting field); and the reporting fields a class of
+ * its chain defines, as a getter or as a value (`Object.create(error)` has no `message` of its own, and reads the one of
+ * `error`). Reading any other getter would run code of the user's that nothing asked for: a getter that is not enumerable
+ * and not a reporting field is not read by a reporter either, so it is left alone.
  */
 const fieldsOf = (error: object): Field[] => {
   const fields: Field[] = [];
@@ -368,39 +370,42 @@ const fieldsOf = (error: object): Field[] => {
     if (IDENTITY_FIELDS.has(key as string) || key === "stack") {
       continue;
     }
-    const descriptor = Object.getOwnPropertyDescriptor(error, key);
-    if (descriptor === undefined) {
+    const property = Object.getOwnPropertyDescriptor(error, key);
+    if (property === undefined) {
       continue;
     }
-    if ("value" in descriptor || (typeof key === "string" && (descriptor.enumerable === true || REPORTING_FIELDS.includes(key)))) {
-      fields.push({ key, own: descriptor });
+    if ("value" in property || (typeof key === "string" && (property.enumerable === true || REPORTING_FIELDS.includes(key)))) {
+      fields.push({ key, property, own: true });
     }
   }
   for (const key of REPORTING_FIELDS) {
-    if (!own.has(key) && inheritedAccessor(error, key) !== undefined) {
-      fields.push({ key, own: undefined });
+    const property = own.has(key) ? undefined : inheritedProperty(error, key);
+    if (property !== undefined) {
+      fields.push({ key, property, own: false });
     }
   }
   return fields;
 };
 
 /** Whether a masked value can be written back to the error itself: if not, the walk masks a copy. */
-const writable = (error: object, field: Field): boolean => {
-  const { own } = field;
-  if (own === undefined) {
+const writable = (error: object, { property, own }: Field): boolean => {
+  if (!own) {
     return Object.isExtensible(error);
   }
-  return own.configurable === true || ("value" in own && own.writable === true);
+  return property.configurable === true || ("value" in property && property.writable === true);
 };
 
 /** The value of a field, read the way a reporter reads it (through its getter); `undefined` when the getter throws, since nobody can read that. */
-const readField = (error: object, field: Field): unknown => {
+const readField = (error: object, { key, property, own }: Field): unknown => {
   try {
-    return field.own !== undefined && "value" in field.own ? field.own.value : (error as Record<string | symbol, unknown>)[field.key];
+    return own && "value" in property ? property.value : (error as Record<string | symbol, unknown>)[key];
   } catch {
     return undefined;
   }
 };
+
+/** Whether masking a value can change it: text with a secret in it, or an object (which may hold one, or be copied). */
+const mayChange = (value: unknown): boolean => (typeof value === "string" ? redact(value) !== value : typeof value === "object" && value !== null);
 
 /**
  * The text an error shows as its stack, or `undefined`. The engine keeps `stack` as an accessor of the error (not a plain
@@ -444,41 +449,67 @@ const setStack = (error: object, stack: string): void => {
   }
 };
 
+/** Whether `stack` can be masked on the error itself: a field it lets be redefined or assigned, or a new one when it takes any. */
+const stackWritable = (error: object): boolean => {
+  const own = Object.getOwnPropertyDescriptor(error, "stack");
+  if (own === undefined) {
+    return Object.isExtensible(error);
+  }
+  return own.configurable === true || ("value" in own ? own.writable === true : own.set !== undefined);
+};
+
 /**
  * Masks an error in place: every text it holds (its message and stack, the fields of an assertion, each entry of an
  * aggregate, its cause, whatever fields its class adds) and the errors in them. Its identity, class, `name` and `code`
  * are left as they are. A field that is a getter is read through it, and when its value holds a secret it is replaced by
  * the masked value as a plain field (a getter that returns a string without a secret stays a getter; one that returns an
- * object is pinned to the masked object, since it may hand out a new one on every read). An error that cannot be written to
- * (frozen, a read-only field, a getter that cannot be redefined, a class getter on an error that takes no new field) is
- * copied, with the same prototype, and the copy is returned.
+ * object is pinned to the masked object, since it may hand out a new one on every read). A field of the error's own that
+ * holds a value keeps its flags when it is masked, so a sealed error is masked in place. An error that has to be written
+ * where it cannot be (a frozen or read-only field, a getter that cannot be redefined, a field of its class on an error that
+ * takes no new field, a stack that cannot be replaced) is copied, with the same prototype, and the copy is returned.
  */
 const scrubError = (error: object, walk: Walk, depth: number): unknown => {
   const stack = stackOf(error);
-  const fields = fieldsOf(error);
-  const target = fields.every((field) => writable(error, field)) ? error : copyOf(error, stack);
+  // Only a field that holds something that may change is written, so only one of those decides whether a copy is needed:
+  // an error that cannot be written to, and has nothing to mask, comes back as it is.
+  const reads = fieldsOf(error)
+    .map((field) => ({ field, value: readField(error, field) }))
+    .filter(({ value }) => mayChange(value));
+  const stackChanges = stack !== undefined && redact(stack) !== stack;
+  const copied = reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
+  let target = copied ? copyOf(error, stack) : error;
   walk.done.set(error, target);
   walk.active.add(error);
   try {
-    for (const field of fields) {
-      const value = readField(error, field);
+    for (const { field, value } of reads) {
       const masked = scrub(value, walk, depth + 1, typeof field.key === "string" && ERROR_FIELDS.has(field.key));
-      const { own } = field;
+      const { property } = field;
       // A getter may hand out a new object each time it is read, so the masked one is pinned: it is what is read next.
-      const pinned = (own === undefined || !("value" in own)) && typeof masked === "object" && masked !== null;
+      const pinned = !(field.own && "value" in property) && typeof masked === "object" && masked !== null;
       if (masked !== value || pinned) {
+        // A field of the error's own that holds a value keeps its flags (a sealed error's field is writable, not configurable);
+        // a getter, or a field of a class, is shadowed by a plain field.
         Object.defineProperty(
           target,
           field.key,
-          own !== undefined && "value" in own
-            ? { ...own, value: masked, configurable: true, writable: true }
-            : { value: masked, configurable: true, writable: true, enumerable: own?.enumerable ?? false }
+          field.own && "value" in property
+            ? { value: masked }
+            : { value: masked, configurable: true, writable: true, enumerable: property.enumerable ?? false }
         );
       }
     }
     const masked = stack === undefined ? undefined : redact(stack);
     if (masked !== undefined && masked !== stack) {
-      setStack(target, masked);
+      try {
+        setStack(target, masked);
+      } catch (cause) {
+        if (target !== error) {
+          throw cause;
+        }
+        // Its setter took the text and kept the old one: the copy has a stack of its own to hold the masked one.
+        target = copyOf(error, masked);
+        walk.done.set(error, target);
+      }
     }
   } finally {
     walk.active.delete(error);
@@ -518,7 +549,8 @@ const withheld = (error: unknown): Error => {
  * `AM5001` survives, and every holder of the error sees the masked one). A `message`, `cause` or other reporting field
  * that is a getter (on the error or on its class) is read through the getter and, when it holds a secret, replaced by the
  * masked value as a plain field; own getters that a serializer calls (enumerable ones) are read too, and no other getter is.
- * Only an error that cannot be written to (a frozen one, a getter that cannot be redefined) comes back as a copy with the
+ * Only an error that holds a secret where it cannot be written (a frozen one, a getter that cannot be redefined, a stack
+ * that cannot be replaced) comes back as a copy with the
  * same prototype. A value that is in a cycle and holds a secret is copied with the cycle kept; the original is never
  * returned once a secret was found in it. A thrown string is masked; an object that is not an error is
  * masked the way a value in an error is; a number, `null` or `undefined` come back as they were. Text that is already a
