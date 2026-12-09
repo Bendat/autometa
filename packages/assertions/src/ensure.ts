@@ -71,7 +71,8 @@ import {
   type EventuallyHost,
   type EventuallyOptions,
 } from "./async/eventually";
-import { createResolvesView, NOT_ASYNC_MATCHERS } from "./async/resolves";
+import { createResolvesView } from "./async/resolves";
+import { MatcherDefinitionError } from "./matcher-error";
 import { trackAsync } from "./async/tracking";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
 
@@ -760,6 +761,12 @@ export interface SoftStatics {
   <T>(subject: T, options?: EnsureOptions): SoftChain<T>;
   /** Like `ensure.eventually`, but a failure is collected into the step (or `ensure.all` block). */
   eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T>;
+  /**
+   * Like `ensure.soft(subject)`, but the chain reads as a hard one does: `.value` is the subject as it stands (also on the
+   * chains `.not`, a matcher, `resolves` and `rejects` give back). For a host whose own `ensure` is soft; the failures are
+   * collected exactly as `ensure.soft` collects them.
+   */
+  readable<T>(subject: T, options?: EnsureOptions): EnsureChain<T>;
 }
 
 export type Ensure = (<T>(value: T, options?: EnsureOptions) => EnsureChain<T>) & EnsureStatics;
@@ -774,24 +781,34 @@ function isThenable(candidate: unknown): candidate is PromiseLike<unknown> {
   );
 }
 
-const NON_MATCHERS = new Set([
-  "constructor",
-  "createContext",
-  "rewrap",
-  "buildEachLabel",
-  "fail",
-  ...NOT_ASYNC_MATCHERS,
-]);
+/** A built-in matcher is a method of the chain named `to` and a capital: `toBe`, `toMatchTable`. Nothing else on the chain is. */
+const PUBLIC_MATCHER = /^to[A-Z]/;
 
-/** A name a chain offers as a matcher. Read from the class, so a new matcher is picked up, and from the extension. */
+/** The members every object has, which a chain cannot give another meaning. */
+const OBJECT_MEMBERS = Object.getOwnPropertyNames(Object.prototype);
+
+/**
+ * The names a custom matcher cannot take, read from the chain itself so the list cannot drift from it: every member of the
+ * chain that is not a public matcher (`not`, `value`, `tap`, `each`, `resolves`, the engine's own methods, ...), the chain's
+ * one instance field, `state`, what every object has, and `then`, which would make a chain a promise. A public matcher
+ * is not here: a custom matcher may replace one.
+ */
+export function reservedMatcherNames(): readonly string[] {
+  const members = Object.getOwnPropertyNames(EnsureChainImpl.prototype).filter((name) => !PUBLIC_MATCHER.test(name));
+  return [...new Set([...members, "state", "then", ...OBJECT_MEMBERS])].sort();
+}
+
+/** Whether a custom matcher cannot be named `name`. See `reservedMatcherNames`. */
+export function isReservedMatcherName(name: string): boolean {
+  return reservedMatcherNames().includes(name);
+}
+
+/** A name a chain offers as a matcher: a public one of the class, or one the extension added. */
 function isMatcherName(name: string, ext?: EnsureExtension): boolean {
-  if (NON_MATCHERS.has(name)) {
-    return false;
-  }
   if (ext !== undefined && Object.prototype.hasOwnProperty.call(ext.matchers, name)) {
     return true;
   }
-  return typeof Object.getOwnPropertyDescriptor(EnsureChainImpl.prototype, name)?.value === "function";
+  return PUBLIC_MATCHER.test(name) && typeof Object.getOwnPropertyDescriptor(EnsureChainImpl.prototype, name)?.value === "function";
 }
 
 /**
@@ -853,14 +870,18 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
     return collectingChain(chain, { sink, exposeValue: true, isChain }) as EnsureChain<T>;
   };
 
-  const softCall = <T>(subject: T, options: EnsureOptions = {}): SoftChain<T> => {
+  const softCall = <T>(subject: T, options: EnsureOptions = {}, exposeValue = false): SoftChain<T> => {
     const sink = softSink();
     return collectingChain(createHardChain(subject, options, sink), {
       sink,
-      exposeValue: false,
+      exposeValue,
       isChain,
     }) as SoftChain<T>;
   };
+  // A soft chain that reads as the hard one does: failures are collected, and `.value` is the subject as it stands, also on
+  // the chains `not`, the matchers, `resolves` and `rejects` give back.
+  const readable = <T>(subject: T, options: EnsureOptions = {}): EnsureChain<T> =>
+    softCall(subject, options, true) as unknown as EnsureChain<T>;
 
   const eventuallyWith = (sink: () => FailureSink | undefined) =>
     function eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T> {
@@ -874,9 +895,10 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
       return createEventuallyChain(producer, options, host) as EventuallyChain<T>;
     };
 
-  const softStatics: SoftStatics = Object.assign(softCall, {
+  const softStatics: SoftStatics = Object.assign((subject: unknown, options?: EnsureOptions) => softCall(subject, options), {
     eventually: eventuallyWith(softSink),
-  });
+    readable,
+  }) as unknown as SoftStatics;
 
   return Object.assign(ensureCall, {
     soft: softStatics,
@@ -901,6 +923,18 @@ export const ensure: Ensure = createEnsure(undefined);
  * Types are not extended: a host that wants typed chains adds the matchers to the chain types itself.
  */
 export function extendEnsure(extension: EnsureExtension): Ensure {
+  const reserved = new Set(reservedMatcherNames());
+  for (const [name, matcher] of Object.entries(extension.matchers)) {
+    if (reserved.has(name)) {
+      throw new MatcherDefinitionError(
+        name,
+        "the name belongs to the chain (it is a member the engine uses itself). Pick another name; the public matchers (`toBe`, ...) may be replaced."
+      );
+    }
+    if (typeof matcher !== "function") {
+      throw new MatcherDefinitionError(name, "a matcher is a function of the subject, the context and the call's arguments.");
+    }
+  }
   return createEnsure(extension);
 }
 

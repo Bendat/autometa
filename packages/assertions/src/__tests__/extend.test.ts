@@ -9,6 +9,9 @@ import {
   ensure as baseEnsure,
   extendEnsure,
   insideAll,
+  isReservedMatcherName,
+  MatcherDefinitionError,
+  reservedMatcherNames,
   type CustomMatcher,
 } from "../index";
 
@@ -529,6 +532,47 @@ describe("extendEnsure", () => {
         const [settled] = await Promise.allSettled(tracked);
         expect(settled?.status).toBe("rejected");
       });
+    });
+  });
+
+  describe("the names a matcher cannot take", () => {
+    const refused = ["fail", "state", "runCustom", "viewChain", "takeVerdicts", "createContext", "rewrap", "origin", "constructor", "then", "not", "value", "tap", "each", "map", "pluck", "prop", "resolves", "rejects", "toString", "hasOwnProperty"];
+
+    it("are refused when the extension is made, with AM5002 and the name", () => {
+      for (const name of refused) {
+        const make = () => extendEnsure({ matchers: { [name]: () => undefined } });
+        expect(make).toThrow(MatcherDefinitionError);
+        expect(make).toThrow(new RegExp(`AM5002.*"${name}"`));
+      }
+    });
+
+    it("are not silently taken: a matcher named `fail` does not replace the engine's own failure", () => {
+      expect(() => extendEnsure({ matchers: { fail: () => undefined } })(1).toBe(2)).toThrow(/AM5002/);
+      expect(() => baseEnsure(1).toBe(2)).toThrow(EnsureError);
+    });
+
+    it("are refused for a value that is not a function", () => {
+      expect(() => extendEnsure({ matchers: { toBeNice: 5 as never } })).toThrow(/AM5002.*function/);
+    });
+
+    it("say which names are reserved, derived from the chain itself", () => {
+      expect(isReservedMatcherName("fail")).toBe(true);
+      expect(isReservedMatcherName("toBe")).toBe(false);
+      expect(isReservedMatcherName("toBeEven")).toBe(false);
+      expect(reservedMatcherNames()).toEqual(expect.arrayContaining(["not", "value", "tap", "state", "runCustom", "fail"]));
+      // A public matcher is never reserved, so overriding one stays allowed.
+      expect(reservedMatcherNames().filter((name) => /^to[A-Z]/.test(name) && !Object.getOwnPropertyNames(Object.prototype).includes(name))).toEqual([]);
+    });
+
+    it("leave the public matchers free to be replaced", () => {
+      const replaced = extendEnsure({ matchers: { toBe: () => undefined } });
+      replaced(1).toBe(2);
+    });
+
+    it("keep the engine's views to its public matchers: an internal is not offered under `resolves`", async () => {
+      expect((baseEnsure(Promise.resolve(1)).resolves as any).takeVerdicts).toBeUndefined();
+      expect((baseEnsure(Promise.resolve(1)).resolves as any).runCustom).toBeUndefined();
+      expect((baseEnsure(Promise.resolve(1)).resolves as any).createContext).toBeUndefined();
     });
   });
 
