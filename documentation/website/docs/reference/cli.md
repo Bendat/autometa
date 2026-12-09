@@ -878,7 +878,7 @@ The step files are imported in the CLI process, which Vitest, Jest and Playwrigh
 
 | Exit code | When | Example |
 | --- | --- | --- |
-| `0` | The run passed. | `pnpm exec autometa run; echo $?` prints `0` |
+| `0` | The run passed. Scenarios that were skipped (by a tag filter, a node's `requires`, `skip(reason)` or `.skip`) are not failures, so a run with only passed and skipped scenarios exits `0`. | `pnpm exec autometa run; echo $?` prints `0` |
 | `1` | Scenarios failed in the standalone runtime, or an unexpected error. | `pnpm exec autometa run --standalone` with a failing step prints `1` |
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |

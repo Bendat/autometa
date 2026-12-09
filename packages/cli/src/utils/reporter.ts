@@ -17,6 +17,9 @@ import {
   type HierarchicalLog,
 } from "./logging/hierarchical-log";
 
+/** The heading of a feature, rule or outline that has no name. */
+const UNNAMED_SUITE = "(unnamed)";
+
 type ReportNode = SuiteReportNode | TestReportNode | LogReportNode;
 
 type HookTargetKind = "feature" | "rule" | "scenario" | "scenarioOutline" | "step";
@@ -32,6 +35,8 @@ interface SuiteReportNode {
   readonly name: string;
   kind?: SuiteHierarchyKind;
   keyword?: string;
+  /** Set by `onSuiteEnd`: a later suite with the same title is another suite, not this one again. */
+  closed?: boolean;
   readonly children: ReportNode[];
 }
 
@@ -39,6 +44,8 @@ interface TestReportNode {
   readonly type: "test";
   readonly name: string;
   status?: ScenarioStatus;
+  /** Set once the scenario's result arrived: a later scenario with the same name is another scenario. */
+  completed?: boolean;
   durationMs?: number;
   error?: Error;
   reason?: string;
@@ -97,7 +104,6 @@ export class HierarchicalReporter implements RuntimeReporter {
   private readonly gherkinContextPrinter: GherkinContextPrinter;
   private readonly baselineErrorRenderer: BaselineErrorRenderer;
   private readonly scenarioErrorRenderer: ScenarioErrorRenderer;
-  private readonly testNodesByFullName = new Map<string, TestReportNode>();
   private readonly suiteMetadataCache = new Map<string, { kind?: SuiteHierarchyKind; keyword?: string }>();
   private suiteFailureCache = new WeakMap<SuiteReportNode, boolean>();
 
@@ -122,12 +128,10 @@ export class HierarchicalReporter implements RuntimeReporter {
     const parentNames = event.ancestors;
     const parentSuite = parentNames.length > 0 ? this.ensureSuitePathByNames(parentNames) : undefined;
 
-    let suiteNode: SuiteReportNode | undefined;
-    if (parentSuite) {
-      suiteNode = this.findSuite(parentSuite.children, event.title);
-    } else {
-      suiteNode = this.findSuite(this.rootSuites, event.title);
-    }
+    // A suite that is still open was started by an earlier hook log; one that has ended is another suite
+    // with the same title (two features can share a name), so it is never reused.
+    const siblings = parentSuite ? parentSuite.children : this.rootSuites;
+    let suiteNode: SuiteReportNode | undefined = this.findSuite(siblings, event.title, "open");
 
     if (!suiteNode) {
       suiteNode = {
@@ -161,18 +165,22 @@ export class HierarchicalReporter implements RuntimeReporter {
   }
 
   async onSuiteEnd(): Promise<void> {
-    this.suiteStack.pop();
+    const ended = this.suiteStack.pop();
+    if (ended) {
+      ended.node.closed = true;
+    }
   }
 
   async onTestResult(event: TestResultEvent): Promise<void> {
-    const fullName = event.result.fullName;
-    const segments = fullName.split(" › ");
+    const segments = event.result.fullName.split(" › ");
     const suiteNames = event.result.path && event.result.path.length > 0
       ? [...event.result.path]
       : segments.slice(0, -1);
     const parentSuite = this.ensureSuitePathByNames(suiteNames);
 
-    let testNode = this.testNodesByFullName.get(fullName);
+    // Hook logs of the scenario may have made its node already. Otherwise this is a new scenario, even when
+    // another scenario of the same name ran before (the same name in two features, say).
+    let testNode = this.findPendingTest(parentSuite, event.result.name);
     if (!testNode) {
       testNode = {
         type: "test",
@@ -180,9 +188,9 @@ export class HierarchicalReporter implements RuntimeReporter {
         logs: [],
       };
       parentSuite.children.push(testNode);
-      this.testNodesByFullName.set(fullName, testNode);
     }
 
+    testNode.completed = true;
     testNode.status = event.result.status;
     if (event.result.durationMs !== undefined) {
       testNode.durationMs = event.result.durationMs;
@@ -219,7 +227,7 @@ export class HierarchicalReporter implements RuntimeReporter {
     const parentSuite = this.ensureSuitePathByNames(suiteNames);
 
     if (scenarioSegment) {
-      const testNode = this.ensureTestNode(parentSuite, suiteNames, scenarioSegment, event);
+      const testNode = this.ensureTestNode(parentSuite, scenarioSegment, event);
       const offset = event.step ? 1 : 0;
       testNode.logs.push({
         type: "log",
@@ -243,7 +251,6 @@ export class HierarchicalReporter implements RuntimeReporter {
   private reset(): void {
     this.suiteStack = [];
     this.rootSuites = [];
-    this.testNodesByFullName.clear();
     this.suiteFailureCache = new WeakMap<SuiteReportNode, boolean>();
   }
 
@@ -294,7 +301,9 @@ export class HierarchicalReporter implements RuntimeReporter {
     const scenarioLabel = `${pc.bold("Scenario:")} ${coloredName}`;
     this.log.write(`${icon} ${scenarioLabel}${duration}`, depth);
 
-    if (node.status !== "passed") {
+    // Hook output is shown for a scenario that failed. A skipped scenario did not run its hooks, as a passed one has
+    // nothing wrong: nothing to look at.
+    if (node.status === "failed") {
       for (const logEntry of node.logs) {
         this.log.write(logEntry.message, depth + 1 + logEntry.offset);
       }
@@ -339,12 +348,13 @@ export class HierarchicalReporter implements RuntimeReporter {
   private formatSuiteHeading(node: SuiteReportNode): string {
     const keyword = this.resolveSuiteKeyword(node);
     if (!keyword) {
-      return pc.bold(node.name);
+      return pc.bold(node.name.trim().length > 0 ? node.name : UNNAMED_SUITE);
     }
 
     const prefix = this.highlightSuiteKeyword(keyword, node.kind);
     const name = node.name ? this.sanitizeSuiteName(node.name, keyword) : undefined;
-    return name && name.length > 0 ? `${prefix} ${name}` : prefix;
+    // A feature, rule or outline can have no name: say so, so its heading is not a bare keyword.
+    return `${prefix} ${name && name.length > 0 ? name : UNNAMED_SUITE}`;
   }
 
   private resolveSuiteKeyword(node: SuiteReportNode): string | undefined {
@@ -443,13 +453,27 @@ export class HierarchicalReporter implements RuntimeReporter {
     return currentSuite;
   }
 
-  private findSuite(children: readonly ReportNode[], name: string): SuiteReportNode | undefined {
-    for (const child of children) {
-      if (child.type === "suite" && child.name === name) {
+  /**
+   * The suite of this name among `children`. An open suite is the one running now, so it wins. With
+   * `"open"` only an open suite counts; otherwise the latest ended one is the fallback.
+   */
+  private findSuite(
+    children: readonly ReportNode[],
+    name: string,
+    only: "open" | "any" = "any"
+  ): SuiteReportNode | undefined {
+    let ended: SuiteReportNode | undefined;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (child?.type !== "suite" || child.name !== name) {
+        continue;
+      }
+      if (!child.closed) {
         return child;
       }
+      ended ??= child;
     }
-    return undefined;
+    return only === "open" ? undefined : ended;
   }
 
   private findSuiteByPath(path: readonly string[]): SuiteReportNode | undefined {
@@ -504,22 +528,31 @@ export class HierarchicalReporter implements RuntimeReporter {
     }
   }
 
+  /** The latest scenario of `suite` with this name whose result has not arrived: the one now running. */
+  private findPendingTest(suite: SuiteReportNode, name: string): TestReportNode | undefined {
+    for (let index = suite.children.length - 1; index >= 0; index -= 1) {
+      const child = suite.children[index];
+      if (child?.type === "test" && child.name === name && !child.completed) {
+        return child;
+      }
+    }
+    return undefined;
+  }
+
   private ensureTestNode(
     parentSuite: SuiteReportNode,
-    suiteNames: readonly string[],
     scenarioSegment: HookLogPathSegment,
     event: HookLogEvent
   ): TestReportNode {
-    const fullName = event.scenario?.fullName ?? [...suiteNames, scenarioSegment.name].join(" › ");
-    let node = this.testNodesByFullName.get(fullName);
+    const name = event.scenario?.name ?? scenarioSegment.name;
+    let node = this.findPendingTest(parentSuite, name);
     if (!node) {
       node = {
         type: "test",
-        name: event.scenario?.name ?? scenarioSegment.name,
+        name,
         logs: [],
       };
       parentSuite.children.push(node);
-      this.testNodesByFullName.set(fullName, node);
     }
     return node;
   }

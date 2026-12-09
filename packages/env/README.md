@@ -34,6 +34,8 @@ export const loyalty = root.group("loyalty", {
 | `loadEnvPool`, `resolveNodeEnv`, `parseDotenv`, `DEFAULT_ENV_FILES` | reading the layers (`.env`, `.env.<profile>`, `.env.local`, `.env.<profile>.local`, the process) and parsing a node's keys |
 | `evaluateRequirement`, `describeRequirement` | a requirement is a key, `{ allOf }` or `{ anyOf }` |
 | `registerSecrets`, `redact`, `redactError`, `clearSecrets` | the process-wide redactor: a value of six characters or more becomes `‹KEY›` |
+| `redactBytes(bytes)` | the same redactor on bytes: a secret in them (as written, URL-encoded, base64) is replaced with the bytes of its mask, whether or not they are valid UTF-8; the same array comes back when none is found. `registerSecrets({ PIN: "hunter2-pin" }); redactBytes(Buffer.from("pin=hunter2-pin"))` holds `pin=‹PIN›` |
+| `maskOf(key)` | the mask a key's value is replaced with: `maskOf("PIN")` is `‹PIN›` |
 
 Codes: `AM2521` (an env declaration is not valid) and `AM2524` (a node's env could not be resolved), both in the
 [error-codes reference](https://autometa.dev/docs/reference/error-codes). The guide is the "Environment" section of
