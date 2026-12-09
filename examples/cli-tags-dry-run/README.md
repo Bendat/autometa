@@ -19,7 +19,7 @@ configs/
                            recorded by the ledger (integration/http-ledger.test.ts)
   recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
-  group-without-environment/ a scoped project of its own: a billing group with a steps environment and a shipping group
+  group-without-environment/ a scoped project of its own (still on the old builder until slice 13, see below): a billing group with a steps environment and a shipping group
                            without one, so the shipping feature fails with AM2112, and a feature with @scope(returns) fails with AM2108,
                            while the others run
                            (integration/feature-failures.test.ts)
@@ -35,12 +35,52 @@ features/
   menu-wip.feature       @wip feature with deliberately broken steps (@typo, @unknown-drink,
                          @ambiguous), excluded by the config filter
 src/
-  step-definitions.ts    runner, world and hooks
+  step-definitions.ts    the root of the suite tree (defineSuite): the `cafe` fixture, the {drink} type and the hooks
   steps/*.steps.ts       step definitions (tips.steps.ts and legacy-tips.steps.ts overlap on purpose)
-  support/parameter-types.ts   custom {drink} parameter type
+  support/parameter-types.ts   custom {drink} parameter type (defineParameterType)
   support/journal.ts     records every handler and hook call when PLAYBOOK_JOURNAL is set
 integration/             the playbook tests (vitest.integration.config.ts)
 ```
+
+## Steps as a suite tree
+
+The main project and each sub-project under `configs/` (except `group-without-environment`) is written as a suite tree: one root per project, made with `defineSuite`, and step files that import `Given`, `When` and `Then` from it. The config's `roots.steps` lists the root file and the step folder, as before. This replaces the builder (`CucumberRunner.builder()...steps()`), which the tree does not have.
+
+```ts title="src/step-definitions.ts"
+import { defineSuite } from "@autometa/core";
+import { drink } from "./support/parameter-types";
+import { newCafeWorld } from "./world";
+
+export const root = defineSuite({
+  parameterTypes: [drink],
+  // What steps share: one record per scenario, with the defaults the old builder's world had.
+  fixtures() {
+    return { cafe: newCafeWorld };
+  },
+});
+
+export const { Given, When, Then, BeforeFeature, Before, After } = root;
+
+Before(({ scenario }) => journal(`scenario:${scenario.name}`));
+```
+
+```ts title="src/steps/payments.steps.ts"
+When("I pay by {word}", (method: string, { app, ensure }) => {
+  ensure(["card", "cash"].includes(method)).toStrictEqual(true);
+  app.cafe.paid = true;
+});
+```
+
+What changed from the builder:
+
+- The world is a scenario fixture holding a mutable record (`app.cafe`), not state slots: an unset slot throws when read, and the old world had defaults.
+- `ensure` comes from the step's world, not from the builder.
+- `BeforeScenario` and `AfterScenario` are `Before` and `After`; the scenario's name is `scenario.name`. A service a step opens is closed with `cleanup.add(...)` in that step (see `configs/api-coverage` and `configs/http-ledger`).
+- `And` is gone: a step is a `Given`, `When` or `Then`.
+- `{drink}` is a `defineParameterType`, and its type is inferred.
+- Each sub-project is a project of its own with its own root. `configs/recorded-bindings` shows a group: `root.group("returns")` in `groups/returns/autometa.steps.ts`, with `modules.groups` still in the config.
+
+`configs/group-without-environment` stays on the builder for now. It is the case of a group that exports no steps environment, and the tree has no such thing; it becomes a group without a node in slice 13, with a new warning. Its AM2112 and AM2108 checks in `integration/feature-failures.test.ts` are unchanged until then.
 
 Every step handler and hook appends a line to the file named by `PLAYBOOK_JOURNAL`. The tests
 read it to see exactly which scenarios ran, and to prove that a dry run ran nothing.
