@@ -1,9 +1,11 @@
 ---
-"@autometa/suite-tree": minor
+"@autometa/suite-tree": major
 "@autometa/executor": minor
-"@autometa/project": minor
+"@autometa/project": major
 ---
 
 The suite tree's world says where it is and how things went. Every world of feature scope or narrower (steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, and the factory of a feature- or scenario-scoped fixture) has `feature: { name, tags, uri }`, read-only, with `uri` relative to the project root and `/` between folders. `scenario.example` is `{ index, values }` for a row of a scenario outline (`index` counts from 0 in its `Examples` table, `values` are the cells by header as written) and is absent otherwise. `step` is `{ text, keyword, line }`: the word as written in the feature file, trimmed (`"And"`, `"*"`, or the language's own), and the 1-based line (for an outline row, the step's line in the outline); step packs have them too. `AfterStep` is told `step.status` (`'passed' | 'failed' | 'skipped' | 'pending'`; a step that called `skip` is `'pending'`) and `step.error`, the value the step threw as it was thrown, and `After` is told `scenario.status` and `scenario.error`: the outcome of the `Before` hooks and the steps, fixed before the first `After` hook runs. `status` and `error` exist only there, in the types and at run time: the union will grow, so compare with `'passed'` and do not list the others. `error` is not redacted in process; `log`, `attach` and an error a hook throws still go through the redactor. `AfterStep` already ran after a failed step; a test now covers it.
 
 `@autometa/executor` adds the same facts to the context of a hook: `metadata.step` gains `line` and, in an after-step hook, `error`; `metadata.scenario` gains `example` and, in an after-scenario hook, `status` and `error` (the thrown value, not the report's wrapper). `@autometa/project` passes the feature's name, tags and uri to the tree's executor when it builds a feature's environment, and `feature` is required on the request: the world reads the feature from nowhere else.
+
+**Breaking:** `feature` is now required on `EnvironmentRequest` (`@autometa/suite-tree`) and `TreeEnvironmentRequest` (`@autometa/project`). Code that builds a tree environment request itself must pass `feature: { name, tags, uri }`.
