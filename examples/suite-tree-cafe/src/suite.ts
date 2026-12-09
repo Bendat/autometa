@@ -152,7 +152,7 @@ Then("the ledger holds one exchange and the key is not in it", ({ env, ensure })
   ensure(JSON.stringify(exchanges).includes(env.CAFE_API_KEY)).toBe(false);
 });
 
-// The scripts set CAFE_RELAY_TOKEN (a made-up value) in the process environment, and no env declares it `.secret()`. Its
+// The runner configs set CAFE_RELAY_TOKEN (a made-up value) in the process environment, and no env declares it `.secret()`. Its
 // name looks like a secret, so the run registers it with the redactor when it starts, in this worker, whatever --format is.
 const RELAY_TOKEN_NAME = "CAFE_RELAY_TOKEN";
 Then("the cafe's relay token never appears in what the run reports", ({ ensure }) => {

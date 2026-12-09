@@ -8,10 +8,10 @@
   },
   "scripts": {
     "features": "pnpm run features:standalone && pnpm run features:vitest && pnpm run features:jest && pnpm run features:playwright",
-    "features:standalone": "CAFE_RELAY_TOKEN=relay-token-not-real-0001 node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone",
-    "features:vitest": "CAFE_RELAY_TOKEN=relay-token-not-real-0001 vitest run --config vitest.config.ts",
-    "features:jest": "CAFE_RELAY_TOKEN=relay-token-not-real-0001 jest --config jest.config.cjs --no-cache",
-    "features:playwright": "CAFE_RELAY_TOKEN=relay-token-not-real-0001 node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
+    "features:standalone": "node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone",
+    "features:vitest": "vitest run --config vitest.config.ts",
+    "features:jest": "jest --config jest.config.cjs --no-cache",
+    "features:playwright": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
