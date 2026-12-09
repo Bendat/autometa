@@ -4,6 +4,7 @@ import { captureCallSite } from "@autometa/scopes";
 
 import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
+import { checkHookOptions, checkStepOptions } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
@@ -429,6 +430,9 @@ function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
     if (hasOptions && isRecord(options) && "tags" in options) {
       throw stepTagsRefused(`${keyword}("${expression}") on "${path}"`);
     }
+    if (hasOptions && isRecord(options)) {
+      checkStepOptions(`${keyword}("${expression}") on "${path}"`, options);
+    }
     if (typeof handler !== "function") {
       throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
     }
@@ -451,11 +455,17 @@ function hookFunction(meta: NodeMeta, hook: HookKind) {
     const hasOptions = typeof optionsOrHandler !== "function";
     const options = hasOptions ? optionsOrHandler : {};
     const handler = hasOptions ? maybeHandler : optionsOrHandler;
+    if (typeof optionsOrHandler === "string") {
+      throw invalid(`${hook}("${optionsOrHandler}") on "${path}": a hook's name is an option, not a first argument. Write ${hook}({ name: "${optionsOrHandler}" }, handler).`);
+    }
     if (hasOptions && !isRecord(options)) {
       throw invalid(`${hook}(...) on "${path}": options go before the handler, as an object.`);
     }
     if (typeof handler !== "function") {
       throw invalid(`${hook}(...) on "${path}" needs a handler function as its last argument.`);
+    }
+    if (hasOptions && isRecord(options)) {
+      checkHookOptions(`${hook}(...) on "${path}"`, options);
     }
     // D-99: a process hook reads the fixtures of its node at the scope it runs in, so its text is checked for narrower ones here.
     const processHook = PROCESS_HOOKS[hook];

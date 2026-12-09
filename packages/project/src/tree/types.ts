@@ -67,7 +67,7 @@ export interface TreeStepRegistration {
   readonly owner?: unknown;
   readonly keyword: "Given" | "When" | "Then";
   readonly expression: string;
-  readonly options: { readonly timeout?: number | undefined; readonly tags?: string | undefined };
+  readonly options: { readonly timeout?: number | string | undefined; readonly tags?: string | undefined };
   readonly handler: (...args: never[]) => unknown;
   readonly source: TreeSourceRef | undefined;
   /** The step pack that registered it, when one did: a pack's steps are attached to a node with `use`, not written on it. Absent in an older suite-tree. */
@@ -79,7 +79,12 @@ export interface TreeHookRegistration {
   readonly node: string;
   readonly owner?: unknown;
   readonly hook: string;
-  readonly options: { readonly tags?: string | undefined; readonly order?: number | undefined };
+  readonly options: {
+    readonly name?: string | undefined;
+    readonly tags?: string | undefined;
+    readonly order?: number | undefined;
+    readonly timeout?: number | string | undefined;
+  };
   readonly handler: (...args: never[]) => unknown;
   readonly source: TreeSourceRef | undefined;
   /** For a process hook: the narrower fixtures its text names (D-99). Absent in an older suite-tree. */

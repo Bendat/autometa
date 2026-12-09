@@ -20,6 +20,13 @@ import type {
   SoftStatics,
   is as baseIs,
 } from '@autometa/assertions';
+import type { DurationString } from '@autometa/scopes';
+
+/**
+ * A timeout as text: `'500ms'`, `'30s'`, `'2m'` or `'1h'`. The grammar of config's `test.timeout` and of
+ * `ensure.eventually`'s `timeout`.
+ */
+export type { DurationString };
 
 // ============================================================== 1. helpers and scopes
 /** Type equality, for the checks that compare a state slot's type with the inherited one. */
@@ -459,8 +466,11 @@ export type CheckExpr<E extends string, M> = [UnknownNames<E, M>] extends [never
 
 export type ParamMap<S extends Spec> = BuiltIns & S['params'];
 export type Handler<Args extends unknown[], W> = (this: W, ...args: [...Args, W]) => unknown;
-/** Steps take a `timeout` only (D-98): a step is in the group or module it belongs to, and a hook takes `tags`. */
-export interface StepOptions { readonly timeout?: number }
+/**
+ * Steps take a `timeout` only (D-98): a step is in the group or module it belongs to, and a hook takes `tags`. The
+ * timeout is milliseconds or a duration string (`'30s'`, D-100 6.5); `{ duration, unit }` is not a form.
+ */
+export interface StepOptions { readonly timeout?: number | DurationString }
 
 /** `Given`, `When`, `Then`: arguments first, the world last, `this` bound to it (E1). Options sit in the middle (D-27). */
 export interface StepFn<PM, W> {
@@ -470,7 +480,20 @@ export interface StepFn<PM, W> {
 export type HookKind =
   | 'BeforeRun' | 'AfterRun' | 'BeforeAll' | 'AfterAll' | 'BeforeFeature' | 'AfterFeature'
   | 'Before' | 'After' | 'BeforeStep' | 'AfterStep';
-export interface HookOptions { readonly tags?: string; readonly order?: number }
+/**
+ * What a hook takes (D-100 6.2, 6.3). The name is an option, never a first argument: `Before({ name: "warm cache" }, fn)`.
+ */
+export interface HookOptions {
+  /** Names the hook in failures, timeouts, hook events, the Messages stream's `hook.name` and the report. Not empty. */
+  readonly name?: string;
+  readonly tags?: string;
+  readonly order?: number;
+  /**
+   * How long the hook may run: milliseconds, or a duration string such as `'5s'`. A hook that overruns fails as one that
+   * threw, and its `signal` aborts. Without it the hook has no limit of its own.
+   */
+  readonly timeout?: number | DurationString;
+}
 export interface HookFn<W> {
   (handler: (this: W, world: W) => unknown): void;
   (options: HookOptions, handler: (this: W, world: W) => unknown): void;
