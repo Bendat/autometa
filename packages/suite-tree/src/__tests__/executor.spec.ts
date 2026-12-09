@@ -77,14 +77,14 @@ describe("steps", () => {
     expect(steps[0]).toMatchObject({ options: { timeout: 5000, tags: [] } });
   });
 
-  it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table` and `docString`", async () => {
+  it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table` and `docString`", async () => {
     const root = defineSuite({});
     let names: string[] = [];
     root.Given("a world", function (this: object) {
       names = Object.keys(this);
     });
     await build(root).steps[0]?.handler({});
-    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "is", "log", "scenario", "signal", "skip", "state", "step", "table"]);
+    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "feature", "is", "log", "scenario", "signal", "skip", "state", "step", "table"]);
   });
 });
 
@@ -286,7 +286,7 @@ describe("the rest of the world", () => {
       seen = { scenario, step, table, docString };
     });
     await build(root).steps[0]?.handler({});
-    expect(seen).toEqual({ scenario: { name: "", tags: [] }, step: { text: "" }, table: undefined, docString: undefined });
+    expect(seen).toEqual({ scenario: { name: "", tags: [] }, step: { text: "", keyword: "", line: 0 }, table: undefined, docString: undefined });
   });
 
   it("`log` and `attach` take text, bytes and data, and do nothing outside a running step", async () => {

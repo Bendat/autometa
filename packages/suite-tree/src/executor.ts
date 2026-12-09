@@ -7,6 +7,7 @@ import {
   markScenarioPending,
   tryGetAttachmentContext,
   tryGetStepScope,
+  type HookLifecycleMetadata,
 } from "@autometa/executor";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
@@ -28,7 +29,7 @@ import {
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
-import type { ParameterType } from "./types";
+import type { ExampleInfo, FeatureInfo, Outcome, ParameterType, ScenarioInfo, StepInfo } from "./types";
 
 /**
  * Runs a tree. The collector hands over, for one feature, the steps it can see and the hooks of its nodes; this
@@ -42,6 +43,8 @@ type Level = "scenario" | "feature" | "worker" | "run";
 
 /** What the worlds of one feature's environment share: where its feature-scoped fixtures live. */
 interface Host {
+  /** The feature file the environment is for, when the host said (the project does); else it is read from the running scenario. */
+  readonly feature: FeatureInfo | undefined;
   /** Replaced when the feature runs again in the same module (a test runner that repeats a file), because an ended store is closed for good. */
   featureStore: ScopeStore;
   readonly featureRaw: object;
@@ -74,6 +77,10 @@ interface Invocation {
   /** Runs `fn` where this invocation collects the failures of a soft node's `ensure`. A hard invocation collects nothing. */
   collect: <R>(fn: () => R) => R;
   readonly attachments: Promise<unknown>[];
+  /** The hook this invocation runs, when it is a hook: only `AfterStep` and `After` are told how things went. */
+  readonly hook?: string | undefined;
+  /** What the executor told the hook about the scenario and step it runs for (its context's `metadata`). */
+  readonly meta?: HookLifecycleMetadata | undefined;
   /** Aborts when the step or hook ends. A read of `signal` after that, even a late one, sees this one. */
   readonly controller: AbortController;
   ended: boolean;
@@ -99,6 +106,25 @@ const frameOf = (raw: object): Frame => {
   }
   return frame;
 };
+
+/** The feature the running world belongs to: the host's, or, for a host that did not say, the scenario's own. */
+const featureOf = (host: Host): FeatureInfo => {
+  if (host.feature !== undefined) {
+    return host.feature;
+  }
+  const pickle = tryGetAttachmentContext()?.pickle;
+  return Object.freeze({
+    name: pickle?.feature.name ?? "",
+    tags: Object.freeze([...(pickle?.feature.tags ?? [])]),
+    uri: uriOf(pickle?.uri ?? pickle?.feature.uri ?? ""),
+  });
+};
+
+/** Relative to the project root, `/` between folders: a path written on Windows reads the same. */
+const uriOf = (uri: string): string => uri.replace(/\\/gu, "/");
+
+/** The executor says `skipped` for a step that called `skip(...)`; the tree says `pending`, and keeps `skipped` for a step that never started. */
+const stepOutcomeOf = (status: "passed" | "failed" | "skipped"): Outcome => (status === "skipped" ? "pending" : status);
 
 const matchersOf = (chain: readonly NodeMeta[]): Record<string, { check: (...args: unknown[]) => unknown }> => {
   const all: Record<string, { check: (...args: unknown[]) => unknown }> = {};
@@ -253,14 +279,53 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       }
     ),
   });
+  if (level === "feature" || level === "scenario") {
+    define("feature", { get: () => featureOf(host) });
+  }
   define("scenario", {
     get: () => {
+      const running = invocation();
       const pickle = tryGetAttachmentContext()?.pickle;
-      return { name: pickle?.name ?? runtime.currentStep?.scenario?.name ?? "", tags: [...(pickle?.tags ?? [])] };
+      const known = running.meta?.scenario;
+      const row = known?.example ?? runtime.currentStep?.example;
+      const info: Record<string, unknown> = {
+        name: pickle?.name ?? known?.name ?? runtime.currentStep?.scenario?.name ?? "",
+        tags: Object.freeze([...(pickle?.tags ?? known?.tags ?? [])]),
+      };
+      if (row !== undefined) {
+        info["example"] = Object.freeze({ index: row.index, values: Object.freeze({ ...row.values }) } satisfies ExampleInfo);
+      }
+      // Only an After hook is told how the scenario went, and it is told what the Before hooks and steps did.
+      if (running.hook === "After" && parts.shared !== true && known?.status !== undefined) {
+        info["status"] = known.status satisfies Outcome;
+        if ("error" in known) {
+          info["error"] = known.error;
+        }
+      }
+      return Object.freeze(info) as unknown as ScenarioInfo;
     },
   });
   define("step", {
-    get: () => ({ text: tryGetAttachmentContext()?.step?.text ?? runtime.currentStep?.step?.text ?? "" }),
+    get: () => {
+      const running = invocation();
+      const known = running.meta?.step;
+      const pickleStep = tryGetAttachmentContext()?.step;
+      const current = runtime.currentStep?.step;
+      const info: Record<string, unknown> = {
+        text: known?.text ?? pickleStep?.text ?? current?.text ?? "",
+        // As written in the feature file; the parser keeps the space after the word.
+        keyword: (known?.keyword ?? current?.keyword ?? pickleStep?.keyword ?? "").trim(),
+        line: known?.line ?? current?.source?.line ?? pickleStep?.location?.line ?? 0,
+      };
+      // Only an AfterStep hook is told how the step went. A step that called `skip` is pending: "skipped" is for a step that never started.
+      if (running.hook === "AfterStep" && parts.shared !== true && known?.status !== undefined) {
+        info["status"] = stepOutcomeOf(known.status);
+        if ("error" in known) {
+          info["error"] = known.error;
+        }
+      }
+      return Object.freeze(info) as unknown as StepInfo;
+    },
   });
   define("table", { get: () => runtime.getDataTable() });
   define("docString", { get: () => runtime.getDocstring() });
@@ -498,10 +563,13 @@ const mapped = new WeakSet<object>();
 const withStep = async <T>(
   raw: object,
   world: object,
-  where: { readonly node: string; readonly scope: Level; readonly soft: boolean },
+  where: { readonly node: string; readonly scope: Level; readonly soft: boolean; readonly hook?: string; readonly meta?: HookLifecycleMetadata | undefined },
   run: (invocation: Invocation) => Promise<T> | T
 ): Promise<T> => {
-  const invocation: Invocation = { raw, world, node: where.node, scope: where.scope, soft: where.soft, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false };
+  const invocation: Invocation = {
+    raw, world, node: where.node, scope: where.scope, soft: where.soft, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false,
+    hook: where.hook, meta: where.meta,
+  };
   // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
   // handler that never settles would never reach the `finally`), so the step-end finalizer ends it too: the signal
   // aborts and what the handler collected is dropped, not left for the next hook to settle.
@@ -570,11 +638,17 @@ const HOOK_NAMES: Readonly<Record<string, "beforeScenario" | "afterScenario" | "
 
 const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
 
+/** The feature the request is for, as the world reads it. A request from an older project has none. */
+const featureInfoOf = (request: EnvironmentRequest): FeatureInfo | undefined =>
+  request.feature === undefined
+    ? undefined
+    : Object.freeze({ name: request.feature.name, tags: Object.freeze([...request.feature.tags]), uri: uriOf(request.feature.uri) });
+
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
   // The feature's own fixtures live from its first scenario to its AfterFeature hooks.
-  const host: Host = { featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {}, featureChain: chain };
+  const host: Host = { feature: featureInfoOf(request), featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {}, featureChain: chain };
   // The run and worker scopes belong to the process: a feature that can use them asks the host to end them after its last test.
   const usesProcessScopes =
     chain.some((node) => node.own.fixtures.length > 0) ||
@@ -747,11 +821,11 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     }
     const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (
-      h: (context: { world: unknown }) => unknown,
+      h: (context: { world: unknown; metadata?: HookLifecycleMetadata }) => unknown,
       o?: object
     ) => object;
     return register(
-      ({ world }) =>
+      ({ world, metadata }) =>
         redacting(() => {
           // A feature that does not meet its `requires` runs none of its hooks.
           if (mayRun() !== undefined) {
@@ -759,7 +833,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
           }
           const raw = world as object;
           const tree = treeWorld(raw, nodeChain, scope, host);
-          return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft" }, (invocation) =>
+          return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft", hook: registration.hook, meta: metadata }, (invocation) =>
             runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
           );
         }),
