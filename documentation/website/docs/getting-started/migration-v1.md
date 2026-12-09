@@ -329,7 +329,7 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `.parameterTypes([...])` and `.expressionMap<T>()` | `parameterTypes: [defineParameterType({ name, regexp, transformer })]`, with the types inferred |
 | `autometaParameterTypes` (the preset of parameter types) | Removed, with no tree-shaped preset. Paste the `defineParameterType` definitions you use, as in [Cucumber expressions](../getting-started/cucumber-expressions#define-the-types-you-need) |
 | `useForSnippets` and `preferForRegexpMatch` on a parameter type | Not options in 1.0: a definition takes `name`, `regexp` and `transformer`. Adding them after 1.0 is additive, and [issue 692](https://github.com/Bendat/autometa/issues/692) tracks it |
-| Several runners, or several roots, in one process | One root per project. A second `defineSuite()` from another file is an error (AM2533, planned; not yet in the [error codes](../reference/error-codes.md)). A second project or profile runs in its own process |
+| Several runners, or several roots, in one process | One root per project. A second `defineSuite()` from another file is an error ([AM2533](../reference/error-codes.md#am2533), a load error, exit code 3). A second project or profile runs in its own process |
 | `.assertionPlugins({ ... })` and `ensure` from the environment | `assertions: { matchers, facets, mode }` on a node, and `ensure` from the world. See [Assertion plugins](assertion-plugins) |
 | `baseRunner.group("x")` | `root.group("x", { ... })` |
 | `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
