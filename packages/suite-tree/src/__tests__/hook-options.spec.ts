@@ -351,6 +351,15 @@ describe("a hook's timeout counts the work it does before its first await", () =
     expect(error.message).toMatch(/^BeforeAll hook "boot" \(.*\) timed out after 20ms$/);
   });
 
+  it("fails a hook that never awaits and finishes over its limit", async () => {
+    const root = defineSuite();
+    root.Before({ name: "all at once", timeout: 20 }, () => {
+      spin(150);
+    });
+    const error = await rejection(() => build(root).hooks[0]?.handler({ world: {} }));
+    expect(error.message).toMatch(/^Before hook "all at once" \(.*\) timed out after 20ms$/);
+  });
+
   it("does not fail a hook that is under its limit", async () => {
     const root = defineSuite();
     root.Before({ timeout: 2000 }, async () => {

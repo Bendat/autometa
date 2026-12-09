@@ -563,7 +563,11 @@ interface HookTimeout {
  */
 const overrun = <T>(start: () => Promise<T>, timeout: HookTimeout): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new ExecutionTimeoutError("hook", timeout.phrase, timeout.milliseconds, timeout.phrase)), timeout.milliseconds);
+    const timedOut = (): ExecutionTimeoutError => new ExecutionTimeoutError("hook", timeout.phrase, timeout.milliseconds, timeout.phrase);
+    // The timer alone is not enough: the event loop's clock is cached for the tick, so a hook that blocks synchronously
+    // and then awaits a short timer can have that timer fire first. The clock is read again when the work settles.
+    const began = performance.now();
+    const timer = setTimeout(() => reject(timedOut()), timeout.milliseconds);
     let work: Promise<T>;
     try {
       work = start();
@@ -575,6 +579,10 @@ const overrun = <T>(start: () => Promise<T>, timeout: HookTimeout): Promise<T> =
     work.then(
       (value) => {
         clearTimeout(timer);
+        if (performance.now() - began > timeout.milliseconds) {
+          reject(timedOut());
+          return;
+        }
         resolve(value);
       },
       (error: unknown) => {
