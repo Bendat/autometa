@@ -588,7 +588,7 @@ export interface StateHandle<T> { get(): T; set(value: T): void; has(): boolean 
 
 export interface RootNode<S extends Spec> extends NodeBase<'root', S> { readonly group: NodeFn<S, 'group'> }
 export interface GroupNode<S extends Spec> extends NodeBase<'group', S> { readonly module: NodeFn<S, 'module'> }
-export interface ModuleNode<S extends Spec> extends NodeBase<'module', S> {}
+export interface ModuleNode<S extends Spec> extends NodeBase<'module', S> { readonly module: NodeFn<S, 'module'> }
 export type AnyNode = NodeBase<NodeKind, any>;
 
 export type NodeOf<Kd extends 'group' | 'module', S extends Spec> = Kd extends 'group' ? GroupNode<S> : ModuleNode<S>;

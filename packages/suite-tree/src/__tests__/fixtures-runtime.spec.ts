@@ -583,3 +583,63 @@ describe("a factory that wraps one the user wrote", () => {
     expect((await wrapperRuns(false)).runs).toBe(2);
   });
 });
+
+describe("nested modules (D-100 6.6)", () => {
+  it("make a step, a fixture and a hook of a group and a module above visible to a submodule three levels down", async () => {
+    const log: string[] = [];
+    const root = defineSuite({});
+    const shop = (root as any).group("shop", { fixtures: () => ({ till: () => "till" }) });
+    const billing = (shop as any).module("billing", { fixtures: () => ({ ledger: ({ app }: any) => `ledger of ${app.till}` }) });
+    const refunds = (billing as any).module("refunds", {});
+    shop.Before(() => { log.push("before, on shop"); });
+    shop.Given("the shop is open", () => { log.push("open"); });
+    billing.When("a refund is asked for", ({ app }: any) => { log.push(`asked, ${app.ledger}`); });
+    refunds.Then("the refund is kept", ({ app }: any) => { log.push(`kept, ${app.ledger} at ${app.till}`); });
+    const built = build(refunds, { hooksOfChain: true });
+    const world = {};
+    for (const hook of planHooks(built).filter((entry) => entry.type === "beforeScenario")) {
+      await hook.handler({ world });
+    }
+    for (const step of built.steps) {
+      await step.handler(world);
+    }
+    expect(log).toEqual(["before, on shop", "open", "asked, ledger of till", "kept, ledger of till at till"]);
+  });
+
+  it("run a submodule's AfterAll hook first, then its module's, its group's and the root's, when a feature reports", async () => {
+    const log: string[] = [];
+    const root = defineSuite({});
+    const shop = (root as any).group("shop", {});
+    const billing = (shop as any).module("billing", {});
+    const refunds = (billing as any).module("refunds", {});
+    root.AfterAll(() => { log.push("root after"); });
+    shop.AfterAll(() => { log.push("shop after"); });
+    billing.AfterAll(() => { log.push("billing after"); });
+    refunds.AfterAll(() => { log.push("refunds after"); });
+    const feature = build(refunds, { hooksOfChain: true });
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    await endEpoch(epochOf());
+    expect(log).toEqual(["refunds after", "billing after", "shop after", "root after"]);
+  });
+
+  it("list a feature's Before hooks from the root down to the submodule, in registration order", async () => {
+    const log: string[] = [];
+    const root = defineSuite({});
+    const shop = (root as any).group("shop", {});
+    const billing = (shop as any).module("billing", {});
+    const refunds = (billing as any).module("refunds", {});
+    root.Before(() => { log.push("root"); });
+    shop.Before(() => { log.push("shop"); });
+    billing.Before(() => { log.push("billing"); });
+    refunds.Before(() => { log.push("refunds"); });
+    const built = build(refunds, { hooksOfChain: true });
+    const before = planHooks(built).filter((entry) => entry.type === "beforeScenario");
+    expect(before).toHaveLength(4);
+    for (const hook of before) {
+      await hook.handler({ world: {} });
+    }
+    expect(log).toEqual(["root", "shop", "billing", "refunds"]);
+  });
+});

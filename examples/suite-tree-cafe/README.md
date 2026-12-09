@@ -29,6 +29,7 @@ src/
     example/{node.ts, example.steps.ts, ordering.feature}     module api/example
     other/{node.ts, other.steps.ts, ordering.feature}         module api/other
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
+    orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
     bills/{node.ts, bills.steps.ts, stamp-line.ts, bills.feature}   module api/bills: an override of `http` to a route, in layers, and the stampCard pack
     tabs/{node.ts, tabs.steps.ts, tabs.feature}               module api/tabs: the worker's `db`, a scenario fixture
   groups/loyalty/
@@ -47,7 +48,7 @@ modules: {
   stepScoping: "scoped",
   hoistedFeatures: { scope: "tag", strict: true },
   groups: {
-    api: { root: "src/groups/api", modules: ["example", "other", "orders", "bills", "tabs"] },
+    api: { root: "src/groups/api", modules: ["example", "other", { name: "orders", submodules: ["refunds"] }, "bills", "tabs"] },
     loyalty: { root: "src/groups/loyalty", modules: ["gold"] },
   },
 },
@@ -87,6 +88,38 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A step pack: `defineStepPack` with `need<{ http: Http }>()` and a slot of its own, attached with `use: [stampCard]`; its steps run with the module's overridden `http` | `packs/stamp-card.ts`, `groups/api/bills/node.ts`, `a new stamp card` |
 | A pack's slot read by a step that is not the pack's, through the pack's handle, and absent from the world | `groups/api/bills/stamp-line.ts`, `the world does not hold the card` |
 | A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |
+| A submodule of a module, declared in the config's `submodules` and made with `module.module(name)`: its path is `api/orders/refunds`; it sees the steps, fixtures and hooks of every node above it, and its own step of a text its module also defines wins | `groups/api/orders/refunds/` |
+| Before hooks on the group, the module and the submodule run root first, and After hooks run deepest first, checked by an After hook that throws when the order is wrong | `refunds.steps.ts`, `orders.steps.ts`, `api.steps.ts` |
+
+## A submodule three levels down
+
+`api/orders/refunds` is a submodule of the `orders` module. The config declares it under `orders`:
+
+```ts title="autometa.config.ts"
+api: { root: "src/groups/api", modules: ["example", "other", { name: "orders", submodules: ["refunds"] }, "bills", "tabs"] },
+```
+
+and its node is made from the module, so its path is `api/orders/refunds`:
+
+```ts title="src/groups/api/orders/refunds/node.ts"
+import { orders } from "../node";
+
+export const refunds = orders.module("refunds", {});
+export const { Given, Then, Before, After } = refunds;
+```
+
+The feature in that folder sees the steps of `orders`, of `api` and of the root. Where `orders` and `refunds` define the
+same step, the submodule's runs:
+
+```ts title="src/groups/api/orders/refunds/refunds.steps.ts"
+Given("the refund policy is {word}", (policy: string) => {
+  journal.record(`policy:refunds:${policy}`);   // orders defines the same text and records `policy:orders:...`
+});
+```
+
+The hooks run root first (`root:before`, `api:before`, `orders:before`, `refunds:before`), and After hooks run deepest
+first (`refunds:after`, `orders:after`, `api:after`). The `api` group's After hook throws if a refunds scenario ended in
+any other order, so the scenario fails under every runner.
 
 ## Running it
 
