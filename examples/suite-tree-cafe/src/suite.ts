@@ -1,4 +1,5 @@
 import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, httpClient, scenarioExchanges, slot, type HTTPResponse } from "@autometa/core";
+import { redact } from "@autometa/env";
 import { openDatabase } from "./db";
 import { journal } from "./journal";
 import { startStub } from "./stub";
@@ -149,4 +150,13 @@ Then("the ledger holds one exchange and the key is not in it", ({ env, ensure })
   ensure(exchanges.length).toBe(1);
   ensure(exchanges[0]?.params.header).toEqual(["api-key"]);
   ensure(JSON.stringify(exchanges).includes(env.CAFE_API_KEY)).toBe(false);
+});
+
+// The runner configs set CAFE_RELAY_TOKEN (a made-up value) in the process environment, and no env declares it `.secret()`. Its
+// name looks like a secret, so the run registers it with the redactor when it starts, in this worker, whatever --format is.
+const RELAY_TOKEN_NAME = "CAFE_RELAY_TOKEN";
+Then("the cafe's relay token never appears in what the run reports", ({ ensure }) => {
+  const token = process.env[RELAY_TOKEN_NAME] ?? "";
+  ensure(token.length > 0).toBe(true);
+  ensure(redact(`the relay answered ${token}`)).toBe(`the relay answered ‹${RELAY_TOKEN_NAME}›`);
 });

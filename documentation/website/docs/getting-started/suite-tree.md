@@ -845,7 +845,7 @@ The mask covers every text an error carries: `message`, `stack`, `cause` (and it
 
 Log strings, not whole objects: `log(`status ${res.status}`)` and `ensure(res.status).toBe(200)` rather than passing `env`, a request or a client to `log`, to `attach` or into an assertion's `actual`. A string is always masked; an object is only masked where the list above says so.
 
-A value shorter than six characters is not masked, because it would match ordinary text. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
+Masking is always on, whatever `--format` is. A value shorter than six characters is not masked, because it would match ordinary text, and a `.secret()` key that resolves to one gives a warning at startup ([AM2530](../reference/error-codes.md#am2530)) that names the key and never the value. Process variables whose names contain `SECRET`, `TOKEN`, `PASSWORD` or the like are also masked from the start of every run (see [Redaction](../reference/messages.md#redaction)). A `.secret()` value typed into a feature file is visible in the Messages stream's copy of the source. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
 
 A fixture factory and a hook get `env` as well: a node's fixtures see the env of the node that declares them.
 

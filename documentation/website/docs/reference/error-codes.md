@@ -155,6 +155,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2527`](#am2527) | error | `@autometa/suite-tree` | emitted |
 | [`AM2528`](#am2528) | error | `@autometa/suite-tree` | emitted |
 | [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
+| [`AM2530`](#am2530) | warning | `@autometa/env` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -2275,6 +2276,30 @@ api.module("orders", { use: [pack] }); // AM2529
 ```
 
 **Fix.** Give each response slot a distinct business phrase (for example `"Submit V2 Order"`), or re-attach the existing pack instance instead of creating a second pack with the same phrase.
+
+### `AM2530` {#am2530}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** A key declared `.secret()` resolved to a value shorter than six characters. The redactor leaves a value that short alone, because it would match ordinary text (a secret of `pin` would damage every word that contains it), so the key is **not masked**: its value can appear in an error, a log line, an attachment or the Messages stream. The run carries on. The warning names the key and never the value, and it is given once per key per process. An unset or empty key is not a short secret and does not warn. Variables that are only secret-looking by name (`SERVICE_TOKEN`, with no `.secret()` in an env) are never warned about: a name is a guess, and a value under the floor is skipped silently.
+
+**Emitted by.** `@autometa/env` (`registerSecrets` in `packages/env/src/redact.ts`), as a Node process warning of type `AutometaEnvWarning` with `code` `AM2530`, the first time the env that declares the key is read.
+
+**Message.**
+
+```text
+AM2530  CAFE_PIN is declared secret but is shorter than 6 characters, so it is not masked. Use a longer value, or do not declare it secret.
+```
+
+**Triggered by.**
+
+```ts title="src/suite.ts"
+export const root = defineSuite({ env: defineEnv({ CAFE_PIN: e.string().secret() }) });
+```
+
+with `CAFE_PIN=4821` in `.env`.
+
+**Fix.** Use a value of six characters or more, or drop `.secret()` if the value is a setting rather than a credential. Do not rely on the key being masked while it is short.
 
 ## AM31xx: events and listeners
 
