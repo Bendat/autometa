@@ -11,10 +11,17 @@ export type ExecutionMode = "default" | "skip" | "only" | "failing" | "concurren
 export type TimeoutUnit = "ms" | "s" | "m" | "h";
 
 /**
- * A timeout: milliseconds, a duration string such as `'500ms'`, `'30s'`, `'2m'` or `'1h'`, or
+ * A length of time as text: a number and a unit, such as `'500ms'`, `'30s'`, `'2m'` or `'1h'`. It is the grammar of
+ * config's `test.timeout`, of `ensure.eventually`'s `timeout`, and of a step's and a hook's `timeout`. The executor's
+ * `parseDurationString` reads it.
+ */
+export type DurationString = `${number}${TimeoutUnit}`;
+
+/**
+ * A timeout: milliseconds, a {@link DurationString} such as `'500ms'`, `'30s'`, `'2m'` or `'1h'`, or
  * `{ duration, unit }`.
  */
-export type TimeoutSpec = number | `${number}${TimeoutUnit}` | { readonly duration: number; readonly unit: TimeoutUnit };
+export type TimeoutSpec = number | DurationString | { readonly duration: number; readonly unit: TimeoutUnit };
 
 export interface SourceRef {
   readonly file?: string;
@@ -205,6 +212,11 @@ export interface HookOptions {
   readonly order?: number;
   readonly mode?: ExecutionMode;
   readonly data?: Record<string, unknown>;
+  /**
+   * Where the hook was written, for a library that registers hooks on its author's behalf (the suite tree). Without
+   * it the source is the first stack frame outside Autometa's registering packages.
+   */
+  readonly source?: SourceRef;
 }
 
 export interface NormalizedStepOptions {
