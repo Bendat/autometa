@@ -1,3 +1,4 @@
+import { EnsureError } from "@autometa/assertions";
 import { redact } from "@autometa/env";
 import type { InternalStepContext } from "@autometa/suite-tree/internal";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
@@ -131,10 +132,15 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
   return rendered;
 }
 
-export class MappedCheckError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AssertionError";
+/**
+ * A failed check in a mapped HTTP step. An `EnsureError`, like every other failed assertion, so reporters,
+ * `instanceof EnsureError`, redaction and soft collection treat it the same way. The rendered text already
+ * states the expectation and the response, so `EnsureError`'s appended Expected/Received/Matcher lines are dropped.
+ */
+export class MappedCheckError extends EnsureError {
+  constructor(message: string, actual?: unknown) {
+    super({ matcher: "check", message, actual });
+    this.message = message;
   }
 }
 
@@ -166,5 +172,5 @@ export async function reportCheckFailure(
     stepCtx.fail(rendered);
     return;
   }
-  throw new MappedCheckError(rendered);
+  throw new MappedCheckError(rendered, options.response.status);
 }

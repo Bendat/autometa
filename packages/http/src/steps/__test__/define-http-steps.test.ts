@@ -1,4 +1,4 @@
-import type { StandardSchemaLike } from "@autometa/assertions";
+import { EnsureError, type StandardSchemaLike } from "@autometa/assertions";
 import { setStepDocstringInfo, setStepTable } from "@autometa/executor";
 import { defineEnv, e } from "@autometa/env";
 import { createTreeEnvironment, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry, response, type HookRegistration, type NodeMeta, type StepRegistration } from "@autometa/suite-tree";
@@ -9,7 +9,7 @@ import type { HTTPRequest } from "../../http-request";
 import type { HTTPTransport, HTTPTransportResponse } from "../../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../../types";
 import { defineHttpSteps, httpOutcomeSteps, statusCodeParam } from "../index";
-import { formatMappedCheckFailure } from "../format-failure";
+import { MappedCheckError, formatMappedCheckFailure, reportCheckFailure } from "../format-failure";
 import { HTTPResponseBuilder } from "../../http-response";
 import { HTTPRequest } from "../../http-request";
 
@@ -716,5 +716,27 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     });
     expect(longText).toContain("more characters");
     expect(longText).toContain("[object Object]");
+  });
+
+  it("throws a failed mapped check as an EnsureError with the rendered message, when there is no step context", async () => {
+    const req = new HTTPRequest({ method: "GET", baseUrl: "https://ex.test", route: ["orders"] });
+    const res = HTTPResponseBuilder.create().status(502).statusText("Bad Gateway").request(req).data("boom").build();
+    const expected = await formatMappedCheckFailure({
+      phrase: "Place Order",
+      summary: "must have status 2xx",
+      detail: "expected status 2xx, received 502 Bad Gateway",
+      response: res,
+    });
+    const thrown = await reportCheckFailure(undefined, {
+      phrase: "Place Order",
+      summary: "must have status 2xx",
+      detail: "expected status 2xx, received 502 Bad Gateway",
+      response: res,
+    }).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(MappedCheckError);
+    expect(thrown).toBeInstanceOf(EnsureError);
+    expect((thrown as EnsureError).message).toBe(expected);
+    expect((thrown as EnsureError).actual).toBe(502);
+    expect((thrown as EnsureError).matcher).toBe("check");
   });
 });
