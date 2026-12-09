@@ -608,6 +608,33 @@ A run is never shared between processes, so on a host with several processes a `
 
 `BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
 
+#### When a feature or process hook fails
+
+A failed set-up hook fails the scenarios that depend on it, and a failed tear-down hook fails the run. The hooks are `BeforeFeature`, `BeforeRun` and `BeforeAll` (set-up), and `AfterFeature`, `AfterAll` and `AfterRun` (tear-down).
+
+| Hook that threw | Scenarios | Run |
+| --- | --- | --- |
+| `BeforeFeature` | every scenario of that feature fails with the hook's error, and runs none of its own hooks or steps; the other features are not affected | fails (standalone: exit code 1) |
+| `BeforeRun`, `BeforeAll` | every scenario of every feature that needs the hook fails with the same error, and runs none of its own hooks or steps | fails |
+| `AfterFeature`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook |
+
+A failed set-up hook does not stop what ends the scenario: each scenario's own `After` hooks still run, as they do when a scenario's own `Before` hook fails, and see the scenario as failed with the hook's error. The feature's `AfterFeature` hooks, and the `AfterAll` and `AfterRun` hooks it handed to the end of the process, run too.
+
+In a standalone run (`autometa run --standalone`) a failed `AfterAll` shows as a line under the summary. The counts are the scenarios', so they still read as passed, and the exit code is 1:
+
+```text
+Environment: default | Total: 3 | Passed: 3 | Duration: 11 ms
+✗ AfterAll (src/suite.ts:7) failed: the stub service would not stop
+```
+
+A failed `BeforeAll` shows as failed scenarios, each with the hook's error, and the same exit code:
+
+```text
+Environment: default | Total: 3 | Failed: 3 | Duration: 9 ms
+```
+
+With `--format messages`, the failed scenarios are failed test cases carrying the hook's error, and `testRunFinished` has `success: false` for either kind, with a `message` naming each failed tear-down hook. Vitest and Jest report the same failures in their own way: Vitest does not run the scenarios of a feature whose set-up hook failed and fails its file; Jest fails each scenario with the hook's error.
+
 The process after-hooks end in teardown order, whichever feature reports them first: a higher `order` first, then the deeper node (a module before its group, a group before the root), then the one registered last. `AfterAll` hooks end first, then the worker's fixtures, then `AfterRun` hooks, then the run's fixtures. A hook that sets no `order` ends after those that do.
 
 A feature that a host runs again in the same module (Playwright's `--repeat-each`) gets feature-scoped fixtures of its own each time: the store of the run before ended with it, and a new one is made before the next `BeforeFeature` hooks.

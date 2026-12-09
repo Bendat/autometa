@@ -458,6 +458,11 @@ Hook tags only decide whether a hook runs. Which scenarios run is decided separa
 
 - **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase and the
   scenario's steps are skipped. The scenario's `After*` hooks still run.
+- **A failed `BeforeFeature`, `BeforeRun` or `BeforeAll` hook fails the scenarios that need it.** Every scenario of the
+  feature (for `BeforeRun` and `BeforeAll`, of every feature that needs the hook) is reported as failed with the hook's
+  error, and runs none of its own hooks or steps. Its `After*` hooks still run, as for a failed `Before` hook, and the
+  run exits non-zero. The standalone runtime (and its Messages stream) and Jest report the scenarios as failed; Vitest does not run them
+  and fails the file. See [When a feature or process hook fails](../reference/suite-tree-api.md#when-a-feature-or-process-hook-fails).
 - **After hooks always all run.** `AfterStep`, `After`, `AfterRule` and `AfterFeature` hooks each run even when an earlier hook in
   the same phase threw, so cleanup is never skipped by an unrelated failing cleanup. A hook that times out counts as a
   failure like any other.
@@ -472,7 +477,7 @@ Hook tags only decide whether a hook runs. Which scenarios run is decided separa
 | Several `After*` hooks in the same phase | `Error: Multiple errors occurred while running teardown hooks`, with the individual errors as an array on its `cause`. |
 | A step (or `Before*` hook) **and** teardown (`After` hooks or world disposal) | `Error: Multiple errors occurred during scenario execution`, with `cause` holding the step error first, then the teardown error (itself a combined error if several After hooks failed). |
 | A step handler **and** an `AfterStep` hook for that same step | The handler's error is the primary failure. The message holds both: the handler's message, then `The after-step hook also failed: <hook message>`. The step's `cause` is an array: the handler's error first, then the hook's. The hook's error no longer replaces the handler's. When the handler passes, the hook's error is reported as it is. |
-| `AfterFeature` hooks | Reported against the feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed. |
+| `AfterFeature` hooks | Reported against the feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed, and the run fails: the standalone runtime exits 1, prints a line under the summary naming the hook and its error, and writes `success: false` at the end of the Messages stream. The same goes for `AfterAll` and `AfterRun`. |
 | `BeforeRule` and `AfterRule` hooks | Reported against the rule's suite, as a feature hook's failure is against the feature's. A failing `BeforeRule` stops the later `BeforeRule` hooks of that rule; every `AfterRule` hook still runs, and so do the rule's cleanups. |
 
 Every individual hook failure is also emitted as an `error` event with `phase: "hook"` while the hooks run, so a

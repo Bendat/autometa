@@ -700,6 +700,48 @@ root.AfterAll(() => console.log("root after"));
 
 An explicit `order` is respected the same way, mirrored: `AfterAll({ order: 2 }, ...)` ends before a hook with a lower `order`, and before a hook that has none.
 
+#### When one of them throws
+
+A hook that fails does not pass quietly. In `autometa run --standalone`, the run exits with code 1 whichever hook threw.
+
+A `BeforeRun`, `BeforeAll` or `BeforeFeature` hook that throws fails every scenario that needs it, with the hook's error, and none of their steps run. The scenarios show as failed:
+
+```text
+$ pnpm exec autometa run --standalone
+Feature: The safe
+  ✗ Scenario: Open the safe (0.98 ms)
+    Error: BeforeAll failed: the till would not start
+        at failIf (steps/suite.ts:11:11)
+        …
+Feature: The till
+  ✗ Scenario: Open the till (0.16 ms)
+    Error: BeforeAll failed: the till would not start
+        …
+  ✗ Scenario: Ring up a sale (0.27 ms)
+    Error: BeforeAll failed: the till would not start
+        …
+Environment: default | Total: 3 | Failed: 3 | Duration: 9 ms
+$ echo $?
+1
+```
+
+An `AfterAll`, `AfterRun` or `AfterFeature` hook that throws, or a worker fixture whose teardown throws, comes after the scenarios, so their results stay as they were. The summary names the hook, where it was declared and what it threw, and the exit code is still 1:
+
+```text
+$ pnpm exec autometa run --standalone
+Feature: The safe
+  ✓ Scenario: Open the safe (3 ms)
+Feature: The till
+  ✓ Scenario: Open the till (0.87 ms)
+  ✓ Scenario: Ring up a sale (0.37 ms)
+Environment: default | Total: 3 | Passed: 3 | Duration: 11 ms
+✗ AfterAll (steps/suite.ts:30) failed: AfterAll failed: the till would not start
+$ echo $?
+1
+```
+
+A teardown that has no hook of its own prints a line of the form `✗ A teardown failed: cleanup "fixture "drawer"" failed: ...` instead. The [reference](../reference/suite-tree-api.md#when-a-feature-or-process-hook-fails) lists each hook and what it fails, and [`examples/cli-tags-dry-run`](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) runs all three cases as a playbook (`integration/process-hook-failures.test.ts`).
+
 ### Which scope on which host
 
 A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.

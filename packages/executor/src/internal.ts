@@ -5,3 +5,5 @@
  */
 export { createStepArgumentMatcher } from "./scenario-runner";
 export type { StepArgumentMatcher } from "./scenario-runner";
+export { reportProcessHookFailure } from "./hook-failure";
+export type { FailedProcessHook } from "./hook-failure";

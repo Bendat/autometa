@@ -36,6 +36,8 @@ export async function runHostEnd(): Promise<void> {
     throw failures[0];
   }
   if (failures.length > 1) {
-    throw new Error(`${failures.length} things failed at the end of the run:\n${failures.map((error) => `  - ${error instanceof Error ? error.message : String(error)}`).join("\n")}`);
+    const combined = new Error(`${failures.length} things failed at the end of the run:\n${failures.map((error) => `  - ${error instanceof Error ? error.message : String(error)}`).join("\n")}`);
+    Object.defineProperty(combined, "cause", { configurable: true, enumerable: false, writable: true, value: failures });
+    throw combined;
   }
 }
