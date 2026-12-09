@@ -28,16 +28,15 @@ Then("the lifecycle scenario order should equal:", (world) => {
   }
 });
 
-// The tree does not yet say how a step ended (an `AfterStep` hook runs after a failing step too), so this checks that
-// each step was seen, not how it ended.
-Then("the lifecycle should record the following steps:", (world) => {
+// The shared feature (examples/.features/http/lifecycle-hooks.feature) lists each step with the status it ended in, as
+// `AfterStep` recorded it from `step.status`.
+Then("the lifecycle should record the following step outcomes:", (world) => {
   const table = requireTable(world, "horizontal");
-  const expected = table.records<{ step: string }>();
+  const expected = table.records<{ step: string; status: string }>();
 
-  for (const { step } of expected) {
-    ensure(
-      world.app.shared.lifecycle.stepHistory.find((entry) => entry.step === step),
-      { label: `Expected lifecycle history to contain step "${step}".` }
-    ).toBeDefined();
+  for (const { step, status } of expected) {
+    const entry = world.app.shared.lifecycle.stepHistory.find((recorded) => recorded.step === step);
+    ensure(entry, { label: `Expected lifecycle history to contain step "${step}".` }).toBeDefined();
+    ensure(entry?.status, { label: `Expected step "${step}" to have ended ${status}.` }).toStrictEqual(status);
   }
 });
