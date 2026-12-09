@@ -15,9 +15,10 @@ interface Reference {
 }
 interface Envelope {
   readonly stepDefinition?: { readonly id: string; readonly pattern: { readonly source: string }; readonly sourceReference: Reference };
-  readonly hook?: { readonly id: string; readonly type: string; readonly sourceReference: Reference };
+  readonly hook?: { readonly id: string; readonly name?: string; readonly type: string; readonly sourceReference: Reference };
+  readonly testStepFinished?: { readonly testStepId: string; readonly testStepResult: { readonly status: string; readonly message?: string } };
   readonly testCase?: {
-    readonly testSteps: readonly { readonly pickleStepId?: string; readonly hookId?: string; readonly stepDefinitionIds?: readonly string[] }[];
+    readonly testSteps: readonly { readonly id: string; readonly pickleStepId?: string; readonly hookId?: string; readonly stepDefinitionIds?: readonly string[] }[];
   };
   readonly testRunHookStarted?: { readonly hookId: string };
 }
@@ -139,7 +140,8 @@ shop.Before(() => undefined);
     expect(hookAt("src/suite.ts", 7).map((h) => h.type)).toEqual(["BEFORE_TEST_RUN"]);
     expect(hookAt("src/groups/shop/node.ts", 5).map((h) => h.type)).toEqual(["BEFORE_TEST_CASE"]);
 
-    for (const { sourceReference } of [...steps, ...hooks]) {
+    // Every definition and hook of the project has a file; the executor's own hooks are named "Autometa: ..." and have none.
+    for (const { sourceReference } of [...steps, ...hooks.filter((h) => !h.name?.startsWith("Autometa: "))]) {
       expect(sourceReference.uri).toMatch(/^src\/[\w./-]+\.ts$/u);
     }
     expect(JSON.stringify(envelopes)).not.toContain(workRoot);
@@ -154,10 +156,15 @@ shop.Before(() => undefined);
     expect(steps.map((s) => s.pattern.source).sort()).toEqual(["the shop sells tea", "the till holds {int} coins", "the till is open"]);
     expect(new Set(steps.map((s) => s.id)).size).toBe(steps.length);
     const hooks = envelopes.flatMap((e) => (e.hook ? [e.hook] : []));
-    expect(hooks).toHaveLength(4);
     expect(new Set(hooks.map((h) => h.id)).size).toBe(hooks.length);
-    // Hooks the executor registers for itself (it ends a scenario's cleanups) are the project's none: no empty reference is written.
-    expect(hooks.filter((h) => h.sourceReference.uri === undefined)).toEqual([]);
+    // The hooks the executor registers for itself are listed once each, by name, with no file of the project's.
+    const own = hooks.filter((h) => h.sourceReference.uri === undefined);
+    expect(own.map((h) => [h.name, h.type, h.sourceReference]).sort()).toEqual([
+      ["Autometa: feature cleanups", "AFTER_TEST_RUN", {}],
+      ["Autometa: feature store", "BEFORE_TEST_RUN", {}],
+      ["Autometa: scenario cleanups", "AFTER_TEST_CASE", {}],
+    ]);
+    expect(hooks.filter((h) => h.sourceReference.uri !== undefined)).toHaveLength(4);
   }, 60_000);
 
   it("names every step and hook a test case runs by an id the catalogue lists", async () => {
@@ -184,5 +191,34 @@ shop.Before(() => undefined);
         expect(hookIds.has(e.testRunHookStarted.hookId), `run hook ${e.testRunHookStarted.hookId}`).toBe(true);
       }
     }
+  }, 60_000);
+
+  it("shows a cleanup that throws as a failed step of the executor's cleanup hook", async () => {
+    scaffold({
+      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+root.Given("the till is open", ({ cleanup }: any) => {
+  cleanup.add("close the till", () => {
+    throw new Error("cleanup failed");
+  });
+});
+`,
+      "src/groups/shop/node.ts": GROUP,
+      "src/features/till.feature": `Feature: Till
+  Scenario: open
+    Given the till is open
+`,
+    });
+
+    const envelopes = await run();
+
+    const hooks = new Map(envelopes.flatMap((e) => (e.hook ? [[e.hook.id, e.hook] as const] : [])));
+    const testSteps = envelopes.flatMap((e) => e.testCase?.testSteps ?? []);
+    const failed = envelopes.flatMap((e) => (e.testStepFinished?.testStepResult.status === "FAILED" ? [e.testStepFinished] : []));
+    expect(failed).toHaveLength(1);
+    const step = testSteps.find((candidate) => (candidate as { id?: string }).id === failed[0]?.testStepId) as { hookId?: string } | undefined;
+    expect(hooks.get(step?.hookId as string)?.name).toBe("Autometa: scenario cleanups");
+    expect(failed[0]?.testStepResult.message).toContain("cleanup failed");
   }, 60_000);
 });

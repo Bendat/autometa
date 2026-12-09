@@ -132,14 +132,12 @@ type HookLike = {
  * Definitions come from two places. A builder project's are in the plans of its steps environments.
  * A suite-tree project has none: `plans` are the feature plans the project built for the run, already
  * carrying the model's ids and the author's call sites, and they are listed as they are.
- * `internalHooks` are the ids of hooks the executor registered for itself; they are neither listed nor reported.
  */
 export function buildCatalogue(
   environments: readonly RunnerStepsSurface<GlobalWorld>[],
   toProjectPath: (file: string) => string,
   ids: ReadonlyMap<object, string> = new Map(),
-  plans: readonly PlanDefinitions[] = [],
-  internalHooks: readonly string[] = []
+  plans: readonly PlanDefinitions[] = []
 ): DefinitionCatalogue {
   const steps = new Map<string, StepDefinitionEntry>();
   const hooks = new Map<string, HookEntry>();
@@ -169,11 +167,7 @@ export function buildCatalogue(
       });
     }
   }
-  return {
-    steps: [...steps.values()],
-    hooks: [...hooks.values()],
-    ...(internalHooks.length > 0 ? { internalHooks } : {}),
-  };
+  return { steps: [...steps.values()], hooks: [...hooks.values()] };
 }
 
 function implementationVersion(): string {

@@ -72,11 +72,6 @@ export interface RegisteredFeatures {
    */
   readonly plans?: readonly CataloguePlan[];
   /**
-   * The ids of hooks a suite-tree feature's executor registers for itself (it ends a scenario's cleanups after its
-   * own `After` hooks, say). The project declared none of them, so the Messages stream does not list or report them.
-   */
-  readonly internalHooks?: readonly string[];
-  /**
    * The features that failed before any scenario ran (no steps environment for the node, D-63). Each is
    * already registered with the runtime as a failed scenario, so the console report and the exit code
    * show it; the Messages stream has no pickle for it, so `autometa run` hands these to it.
@@ -123,6 +118,19 @@ const featureFailureOf = (error: unknown, featureFile: string, projectRoot: stri
     };
   }
   return undefined;
+};
+
+/** What the Messages stream calls each hook the tree executor registers for itself, by the kind of hook it is. */
+const EXECUTOR_HOOK_NAMES: Readonly<Record<string, string>> = {
+  afterScenario: "Autometa: scenario cleanups",
+  beforeFeature: "Autometa: feature store",
+  afterFeature: "Autometa: feature cleanups",
+};
+
+/** The hook as the catalogue lists it: named, and with no source, since the executor's own file is not the project's. */
+const executorHook = (hook: RcHook): RcHook => {
+  const { source: _source, ...rest } = hook;
+  return { ...rest, description: EXECUTOR_HOOK_NAMES[hook.type] ?? `Autometa: ${hook.type}` };
 };
 
 /** True for a feature placed on a suite tree: its definitions come with the tree the project collected. */
@@ -274,7 +282,6 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
 
   const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
   const plans: CataloguePlan[] = [];
-  const internalHooks = new Set<string>();
   const ids = new Map<object, string>();
   const failures: FeatureFailure[] = [];
   for (const featureFile of featureFiles) {
@@ -303,11 +310,9 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       const declared = new Set(entry.definitions.hookDefinitions.map((hook) => hook.id));
       const hooksById = new Map<string, RcHook>();
       for (const [id, hook] of entry.plan.hooksById) {
-        if (declared.has(hook.id)) {
-          hooksById.set(id, hook);
-        } else {
-          internalHooks.add(hook.id);
-        }
+        // A hook the author did not declare is the executor's own (it ends a scenario's cleanups, say). It has no file of
+        // the project's, so it is listed by name, and its events are written like any hook's: a failing cleanup shows.
+        hooksById.set(id, declared.has(hook.id) ? hook : executorHook(hook));
       }
       plans.push({ stepsById: entry.plan.stepsById, hooksById });
     } else {
@@ -338,5 +343,5 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   }
 
-  return { environments: Array.from(environments), ids, failures, plans, internalHooks: Array.from(internalHooks) };
+  return { environments: Array.from(environments), ids, failures, plans };
 }

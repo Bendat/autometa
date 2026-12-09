@@ -117,12 +117,11 @@ describe("buildCatalogue for a suite tree", () => {
     });
   });
 
-  it("leaves a reference outside the project out, and passes on the hooks the executor registered for itself", () => {
+  it("leaves a reference outside the project out", () => {
     const step = { id: "s1", expression: "x", source: { file: "../packages/http/dist/index.cjs", line: 4 } };
-    expect(buildCatalogue([], (file) => file, new Map(), [plan([step], [])], ["hook-2", "hook-3"])).toEqual({
+    expect(buildCatalogue([], (file) => file, new Map(), [plan([step], [])])).toEqual({
       steps: [{ id: "s1", expression: "x" }],
       hooks: [],
-      internalHooks: ["hook-2", "hook-3"],
     });
   });
 });

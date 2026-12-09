@@ -78,7 +78,17 @@ A suite-tree project and a builder project are written the same way. Each defini
 {"testCase":{"id":"11","pickleId":"8","testSteps":[{"id":"12","hookId":"96e03defa00a"},{"id":"13","pickleStepId":"5","stepDefinitionIds":["b5a3a391f233"]}],"testRunStartedId":"10"}}
 ```
 
-A suite tree's executor also registers a few hooks of its own, such as the one that ends a scenario's cleanups after your `After` hooks. They are not your definitions and have no file of yours, so no `hook` message describes them and their events are not written. A failure in one still fails the scenario in the console report and the exit code.
+A suite tree's executor also registers a few hooks of its own. They are listed once each, by name, with an empty `sourceReference` (`{}`, which the Messages schema allows), because they have no file of yours. Their events are written like any hook's, so a cleanup that throws shows as a failed step of its hook.
+
+| `hook.name` | `hook.type` | What it does |
+| --- | --- | --- |
+| `Autometa: scenario cleanups` | `AFTER_TEST_CASE` | Runs the scenario's cleanups (`cleanup.add`, fixture teardowns) after your `After` hooks. |
+| `Autometa: feature store` | `BEFORE_TEST_RUN` | Starts the feature's own store of fixtures, before the feature's first scenario. |
+| `Autometa: feature cleanups` | `AFTER_TEST_RUN` | Runs the feature's cleanups and ends its store, after your `AfterFeature` hooks. |
+
+```text
+{"hook":{"id":"autometa-executor:afterScenario","name":"Autometa: scenario cleanups","sourceReference":{},"type":"AFTER_TEST_CASE"}}
+```
 
 ## Reading it
 
