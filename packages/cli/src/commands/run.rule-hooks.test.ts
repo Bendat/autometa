@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
 import { registerTestListener, type EventEnvelope, type HookEvent } from "@autometa/events";
+import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runFeatures } from "./run";
+import { registerRunCommand, runFeatures } from "./run";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -35,6 +36,7 @@ describe("BeforeRule and AfterRule on a suite-tree project", () => {
   let hookEvents: { type: string; kind: string; name: string | undefined; source: string | undefined; failed: boolean }[] = [];
   let stopListening: (() => void) | undefined;
   const savedCache = process.env["AUTOMETA_CACHE_DIR"];
+  const savedExitCode = process.exitCode;
 
   beforeAll(() => {
     rmSync(workRoot, { recursive: true, force: true });
@@ -48,6 +50,7 @@ describe("BeforeRule and AfterRule on a suite-tree project", () => {
     mkdirSync(dir, { recursive: true });
     process.env["AUTOMETA_CACHE_DIR"] = join(dir, ".cache");
     printed = [];
+    process.exitCode = undefined;
     hookEvents = [];
     (globalThis as Record<string, unknown>)[HELD] = { seen: [], late: [] } satisfies Held;
     for (const method of ["log", "warn", "error"] as const) {
@@ -64,6 +67,7 @@ describe("BeforeRule and AfterRule on a suite-tree project", () => {
   afterEach(() => {
     stopListening?.();
     vi.restoreAllMocks();
+    process.exitCode = savedExitCode;
     delete (globalThis as Record<string, unknown>)[HELD];
     if (savedCache === undefined) {
       delete process.env["AUTOMETA_CACHE_DIR"];
@@ -100,6 +104,15 @@ export default defineConfig({
       .filter((line) => line.trim() !== "")
       .map((line) => JSON.parse(line) as Record<string, any>);
     return { summary, messages, console: printed.join("\n") };
+  };
+
+  /** What the standalone command sets as the process exit code, through the command itself. */
+  const exitCodeOfCommand = async (): Promise<number | string | undefined> => {
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    const program = new Command().exitOverride();
+    registerRunCommand(program);
+    await program.parseAsync(["node", "autometa", "run", "--standalone"]);
+    return process.exitCode;
   };
 
   const hooksOf = (messages: Record<string, any>[]): Record<string, any>[] => messages.filter((m) => m["hook"] !== undefined).map((m) => m["hook"]);
@@ -260,7 +273,50 @@ root.AfterFeature(() => { held().seen.push("after feature"); });
       expect(hookEvents.filter((event) => event.name === "never" && event.type === "started")).toHaveLength(1);
     }, 60_000);
 
-    it.todo("fails the run with exit code 1: the standalone runtime logs a failed scope hook and goes on until PR 696 lands");
+    it("fails the run: the rule's scenarios fail with the hook's error and run none of their steps, and the other scenarios pass", async () => {
+      scaffold(failing, { cafe: CAFE });
+      const { summary, messages } = await run();
+      expect(summary).toMatchObject({ total: 4, passed: 2, failed: 2, success: false });
+      expect(summary.scenarios.map((scenario) => [scenario.name, scenario.status, scenario.error?.message])).toEqual([
+        ["loose", "passed", undefined],
+        ["sweep", "failed", "till stuck"],
+        ["brew", "failed", "till stuck"],
+        ["count", "passed", undefined],
+      ]);
+      // The loose scenario's step and the closing rule's step ran; the opening rule's two did not.
+      expect(held().seen.filter((entry) => entry === "step")).toHaveLength(2);
+      expect(messages.find((message) => message["testRunFinished"])?.["testRunFinished"].success).toBe(false);
+    }, 60_000);
+
+    it("exits 1", async () => {
+      scaffold(failing, { cafe: CAFE });
+      expect(await exitCodeOfCommand()).toBe(1);
+    }, 60_000);
+  });
+
+  describe("when an AfterRule hook fails", () => {
+    const afterFails = suite(`root.AfterRule({ name: "count the till" }, ({ rule }: any) => {
+  held().seen.push("after " + rule.name);
+  throw new Error("count wrong");
+});
+root.AfterFeature(() => { held().seen.push("after feature"); });
+`);
+
+    it("leaves the scenarios as they were, fails the run, and names the hook in a line under the summary", async () => {
+      scaffold(afterFails, { cafe: CAFE });
+      const { summary } = await run();
+      expect(summary).toMatchObject({ total: 4, passed: 4, failed: 0, success: false });
+      // Both rules ended, and the feature's own hooks ran after them.
+      expect(held().seen.filter((entry) => entry !== "step")).toEqual(["after opening", "after closing", "after feature"]);
+      const line = printed.find((entry) => entry.includes("count wrong") && entry.includes("AfterRule"));
+      expect(line).toBeDefined();
+      expect(line).toMatch(/src\/suite\.ts:\d+/u);
+    }, 60_000);
+
+    it("exits 1", async () => {
+      scaffold(afterFails, { cafe: CAFE });
+      expect(await exitCodeOfCommand()).toBe(1);
+    }, 60_000);
   });
 
   describe("when an AfterRule hook fails and a BeforeRule hook overruns", () => {
