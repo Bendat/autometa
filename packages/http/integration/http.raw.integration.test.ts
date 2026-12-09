@@ -16,8 +16,16 @@ afterEach(async () => {
 });
 
 async function echoing() {
-  server = await startLocalServer((_, res) => sendJson(res, 200, {}));
-  return { http: HTTP.create().url(server.url), received: () => server!.requests[server!.requests.length - 1]! };
+  const local = await startLocalServer((_, res) => sendJson(res, 200, {}));
+  server = local;
+  const received = () => {
+    const last = local.requests[local.requests.length - 1];
+    if (!last) {
+      throw new Error("the server received no request");
+    }
+    return last;
+  };
+  return { http: HTTP.create().url(local.url), received };
 }
 
 describe(".raw(...) over real fetch", () => {
