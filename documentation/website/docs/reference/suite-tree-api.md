@@ -35,6 +35,8 @@ const example = api.module("example", {});
 | `group.module(name, decl?)` | a module node | path `<group>/<name>`, for example `api/example` |
 | `module.module(name, decl?)` | a submodule node | path `<group>/<module>/<name>`, to any depth; the config's `submodules` declares it ([AM2504](./error-codes.md#am2504) otherwise) |
 
+A node is optional. A config group or module with no node is an empty node, not an error: its features run on the nearest ancestor that has one, with that node's steps and hooks. That is the inheritance rule. A node file that never loaded looks the same, so a selected feature on such a node is a warning, [AM2532](./error-codes.md#am2532), that names the node it runs on instead and says how to declare the node. A project has one root, declared by one `defineSuite()`. A second one from another file is [AM2533](./error-codes.md#am2533); the same file evaluated again (a re-import, or a watch reload) replaces its root.
+
 A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook functions below, `current`, and `state` (the handles of its slots). Names are unique across the tree where they name a parameter type.
 
 **Submodules.** A module declares its own submodules with `module.module(name, decl?)`, at any depth the config declares. The config lists each one under its module's `submodules`, and the features of a submodule sit in its folder. A submodule takes the steps, fixtures and hooks of every node above it, and a step on a nearer node wins, as it does for a module under its group. Hooks run by depth: `Before` from the root down, `After` the other way.
@@ -663,6 +665,8 @@ env: {
 | [AM2526](./error-codes.md#am2526) | a warning: a requirement set lists a key no env of the node declares |
 | [AM2527](./error-codes.md#am2527) | two different step packs with one name on one chain |
 | [AM2528](./error-codes.md#am2528) | a step pack attached to a node that lacks a parameter type it needs, or that is outside its anchor |
+| [AM2532](./error-codes.md#am2532) | a warning, from the project: a selected feature runs on a config group or module with no node |
+| [AM2533](./error-codes.md#am2533) | a second `defineSuite()` from another file while a root is registered (a load error, exit code 3) |
 
 ## Running a tree
 

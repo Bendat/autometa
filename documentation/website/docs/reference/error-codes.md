@@ -158,6 +158,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
 | [`AM2530`](#am2530) | warning | `@autometa/env` | emitted |
 | [`AM2531`](#am2531) | warning | `@autometa/project` | emitted |
+| [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
+| [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -1137,7 +1139,7 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
 ```
 
-What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/group-without-environment`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the two other features there pass, and the stack traces are left out):
+What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message with a stack):
 
 ```text
 Preflight: 1 error.
@@ -2370,6 +2372,56 @@ BeforeRun(({ app }) => app.till); // AM2531: a run-scoped hook reads a scenario 
 ```
 
 **Fix.** Give the fixture the scope of what it reads, or move the read out of the wider scope: a worker fixture that needs per-scenario data should be read by a step or a scenario fixture instead, which can read the scenario's fixtures. A false alarm (a variable, or a word in a string, that has a fixture's name) can be avoided by renaming the variable. The check does not change what a run does; AM2513 is still the error when the read happens.
+
+### `AM2532` {#am2532}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it; `verify --strict` exits 4 with it).
+
+**Meaning.** A selected feature runs on a config group or module (in `modules.groups`) that the suite tree gives no node. A missing node is an empty node, not an error: the feature runs on the nearest ancestor that has one, with that ancestor's steps and hooks. That is the inheritance rule. This warning is the safety net for the usual accident, a node file that never loaded, where the steps or hooks the group meant to have are silently not used. It is raised only for a feature the selection picks, so a `-g` or `-m` run that skips a sibling's files stays quiet. A node with no selected feature is not reported.
+
+**Emitted by.** `@autometa/project` (`withoutNodeFindings` in `packages/project/src/pure/resolve.ts`), for a project loaded with a suite tree, when the model is resolved against the selection.
+
+**Message.**
+
+```text
+The config declares module "shipping/tracking", but the suite tree has no node for it. Feature "groups/shipping/tracking/tracking.feature" runs on "shipping/tracking", so it runs on "root" instead, with that node's steps and hooks. Fix it by declaring the node in a node file: root.group("shipping").module("tracking"), or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).
+```
+
+**Triggered by.** A group or module the config declares, that no node file declares, with a selected feature in its folder:
+
+```ts
+// autometa.config.ts: modules.groups.shipping = { root: "groups/shipping", modules: ["tracking"] }
+// No file calls root.group("shipping") or .module("tracking"), so
+// groups/shipping/tracking/tracking.feature runs on the root, and AM2532 is reported.
+```
+
+**Fix.** Declare the node in a node file under the group's folder, as the chain from the root: `root.group("shipping")` for a group, `root.group("shipping").module("tracking")` for a module, and `root.group("shop").module("returns").module("late")` for a submodule. If the node file already exists and the config's `roots.steps` does not list it, list it there. A group or module with no node is fine when its features do not need the node's steps or hooks: the warning is there so that the run you meant to have is the one you get.
+
+### `AM2533` {#am2533}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (a load error, as [AM2503](#am2503)).
+
+**Meaning.** A second `defineSuite()` ran in this process from a file other than the one that declared the root already in the registry. A project has one root: every group and module hangs off it, and the project's step files take their `Given`, `When` and `Then` from it. A second root would replace the first without a word, and every step and hook of the first would be lost with no message. The check compares the file each root was declared in, not the line. The same file evaluated again (a re-import, a second module format, a watch reload whose lines moved) still replaces its root. Two `defineSuite()` calls in one file are not caught: the rule is "one per project", and a file-level check can follow if it is ever reported.
+
+**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. The project loader records it as its own finding (`packages/project/src/introspect.ts`), without a stack, so `autometa run` (its preflight, and `--standalone`) and `autometa verify` stop with exit code 3 and name both call sites.
+
+**Message.**
+
+```text
+AM2533 error: defineSuite() at steps/shop.steps.ts:4 would replace the root declared at steps/root.steps.ts:3, which is still registered in this process. A project has one root. A second project or profile loads in its own process, or after the host resets the registry.
+```
+
+**Triggered by.** Two files of one project each call `defineSuite()`:
+
+```ts
+// steps/root.steps.ts: the root of the project
+export const root = defineSuite({});
+
+// steps/shop.steps.ts: AM2533, a second root from another file
+export const shopRoot = defineSuite({});
+```
+
+**Fix.** Keep one `defineSuite()` per project, in the file the config's `roots.steps` lists first, and declare the rest of the tree from it with `root.group(...)` and `group.module(...)`. A second project, or a second profile of one project, loads in its own process. When one process must load both, have the host call `resetRegistry()` from `@autometa/suite-tree` before each load, as the project loader does.
 
 ## AM31xx: events and listeners
 

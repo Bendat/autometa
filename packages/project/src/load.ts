@@ -32,7 +32,7 @@ import {
 } from "./pure/core";
 import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
 import { expandRoots, expandRootsSync, stepRootPatterns, toRelative, type RootFiles } from "./roots";
-import { collectTreeDefinitions, isTreeProject, readTreeRegistry, resetTreeRegistry, withTreeRegistry } from "./tree";
+import { collectTreeDefinitions, isTreeProject, readTreeRegistry, resetTreeRegistry, withTreeRegistry, type TreeLive } from "./tree";
 import { checkUnknownKeys } from "./unknown-keys";
 
 export interface LoadProjectOptions {
@@ -520,6 +520,8 @@ const assemble = (
   const { root, configPath, resolved, configData, profile, diagnostics } = prepared;
   const fingerprints = options.fingerprints !== false;
   const hooks = live?.hooks;
+  // The suite tree's node ids, when this load read a tree (AM2532 needs them to find a node that is missing).
+  const treeNodes = (live as Partial<TreeLive> | undefined)?.tree?.nodes;
   const input: ProjectInput = {
     root,
     config: {
@@ -530,6 +532,7 @@ const assemble = (
     features: read.features,
     steps: live?.steps ?? [],
     ...(hooks ? { hooks } : {}),
+    ...(treeNodes ? { treeNodes: [...treeNodes.keys()] } : {}),
     configData,
     profile,
     definitions: options.definitions === true,
