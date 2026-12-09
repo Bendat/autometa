@@ -419,6 +419,10 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
 
   /**
    * Configures whether schema validation is required before resolving a response.
+   *
+   * @deprecated Use `.returns({ ... })`, which both validates and types the response (decision D-26). A response with a
+   * status `.returns` does not describe is the catch-all `HTTPResponse<unknown>`, and this switch goes away with
+   * `.schema(...)` before 1.0.
    */
   requireSchema(required: boolean) {
     this.meta.requireSchema(required);
@@ -605,6 +609,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
 
   /**
    * Registers schema validation for one or more status codes on the current instance.
+   *
+   * @deprecated Use `.returns({ 200: Schema, "4xx": Problem })` on the request, which validates the same way and types
+   * the response by status (decision D-26). `sharedSchema(...)` goes away with `.schema(...)` before 1.0.
    */
   sharedSchema(parser: SchemaParser, ...codes: StatusCode[]): this;
   sharedSchema(

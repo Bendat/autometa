@@ -131,7 +131,7 @@ Then("{drink} is on the menu", (name: Drink, { ensure }) => {
 
 // A call through the root's `http`: its base URL and its `api-key` header came from `env`.
 When("I ask the cafe for the price of a {drink}", async (name: string, { http, state }) => {
-  state.reply = await http.route("menu", name).get<MenuReply>();
+  state.reply = await http.route("menu", name).returns<MenuReply>().get();
 });
 
 Then("the cafe answers {int}", (price: number, { state, ensure }) => {
