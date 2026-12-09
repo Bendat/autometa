@@ -25,19 +25,28 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2527`: two different step packs with one name on a node's chain.
  * - `AM2528`: a step pack is attached to a node that lacks something it needs (the run-time form of the compile error).
  * - `AM2529`: two response slots in one node chain share a phrase (Q-94, D-90).
+ * - `AM2533`: a second `defineSuite()` from another file, while the registry holds a root (one root per project; exit code 3).
  */
 export type SuiteTreeErrorCode =
   | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533";
+
+/** The exit code of a load error (`@autometa/project`'s `LOAD_ERROR_EXIT_CODE`), which AM2533 is. */
+const LOAD_ERROR_EXIT_CODE = 3;
 
 export class SuiteTreeError extends AutomationError {
   readonly code: SuiteTreeErrorCode;
+  /** Set on an error that stops a command that loads the project: the exit code it gives (AM2533: 3). */
+  readonly exitCode?: number;
 
-  constructor(code: SuiteTreeErrorCode, message: string) {
+  constructor(code: SuiteTreeErrorCode, message: string, exitCode?: number) {
     super(`${code}  ${message}`);
     this.name = "SuiteTreeError";
     this.code = code;
+    if (exitCode !== undefined) {
+      this.exitCode = exitCode;
+    }
   }
 }
 
@@ -232,5 +241,21 @@ export function responsePhraseTaken(phrase: string, where: string, existingOwner
     "AM2529",
     `response("${phrase}") on ${where} shares a phrase with ${existingOwner}. ` +
       "Each response slot in a node chain must have a unique phrase so {response} steps identify one exchange. Pick another phrase."
+  );
+}
+
+// ---- the root (AM2533)
+
+/**
+ * A second `defineSuite()` from another file, while the registry holds the root another file declared. One root per
+ * project: a second project or profile loads in its own process, or after the host resets the registry. Both call
+ * sites are named, as `file:line`.
+ */
+export function rootFromOtherFile(first: string, second: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2533",
+    `defineSuite() at ${second} would replace the root declared at ${first}, which is still registered in this process. ` +
+      "A project has one root. A second project or profile loads in its own process, or after the host resets the registry.",
+    LOAD_ERROR_EXIT_CODE
   );
 }

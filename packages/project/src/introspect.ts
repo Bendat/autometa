@@ -21,6 +21,7 @@ import {
   AM1108,
   AM1109,
   AM1110,
+  AM2533,
   INTROSPECTION_RULES,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
@@ -549,7 +550,15 @@ const load = async (
       // The error a detector or the guard threw is already a finding. Any other failure is the file's
       // own, even after a blocked call (a module that catches an optional spawn and then throws about
       // its configuration): AM1109, or AM1110 when the loader, and not the project, is the cause.
-      if (failure !== undefined && !isIntrospectionError(failure)) {
+      if (failure !== undefined && isSecondRoot(failure)) {
+        // AM2533 is a finding of its own: the message names both call sites, and a stack would only repeat them.
+        findings.push({
+          code: AM2533,
+          severity: "error",
+          file,
+          detail: failure.message.replace(/^AM2533\s+/u, ""),
+        });
+      } else if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
         const limit = loaderLimit(failure, root);
         findings.push({
@@ -625,6 +634,9 @@ const isIntrospectionError = (error: unknown, depth = 0): boolean => {
   const code = (error as { code?: unknown }).code;
   return code === AM1108 || (typeof code === "string" && code.startsWith("AM11")) || isIntrospectionError((error as { cause?: unknown }).cause, depth + 1);
 };
+
+/** A second suite-tree root from another file (AM2533), which the tree throws while a step file loads. */
+const isSecondRoot = (error: unknown): error is Error => error instanceof Error && (error as { code?: unknown }).code === "AM2533";
 
 /** Error codes Node gives an import that the loader could not resolve or load. */
 const LOADER_CODES: ReadonlySet<string> = new Set([

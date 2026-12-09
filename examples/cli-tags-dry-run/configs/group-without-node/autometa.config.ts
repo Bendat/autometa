@@ -1,10 +1,8 @@
 import { defineConfig } from "@autometa/core/config";
 
-// A project of its own, in its own folder, with two groups under `stepScoping: "scoped"`. The billing
-// group exports a steps environment (groups/billing/autometa.steps.ts). The shipping group exports
-// none, so its feature has nowhere to run and fails with AM2112 (D-63). A third feature names a group the config
-// does not declare (@scope(returns)), so it cannot be placed and fails with AM2108. The others run.
-// Every path is relative to THIS folder.
+// A project of its own, in its own folder, with two groups under `stepScoping: "scoped"`. The root is a suite tree.
+// The billing group has a node (groups/billing/autometa.steps.ts). The shipping group has none, so its feature runs
+// on the root's steps, and `verify` warns with AM2532. Every path is relative to THIS folder.
 export default defineConfig({
   default: {
     runner: "vitest",

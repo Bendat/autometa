@@ -356,6 +356,11 @@ export type ProjectInput = {
   readonly fileHashes?: { readonly [file: RelPath]: string } | undefined;
   /** Findings from loading (an unknown config key, for example); they come first in `diagnostics`. */
   readonly diagnostics?: readonly ProjectDiagnostic[] | undefined;
+  /**
+   * The nodes the suite tree declares, by id, when the project was loaded with a tree. A config group or module that is
+   * not in it has no node, so a selected feature on it is AM2532. Without it no node is found missing.
+   */
+  readonly treeNodes?: readonly NodeId[] | undefined;
 };
 
 /** What the caller asked to run. Group and module names as given to `-g` and `-m`. */
