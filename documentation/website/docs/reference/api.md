@@ -4,160 +4,144 @@ sidebar_position: 2
 
 # API Reference
 
-## CucumberRunner
+A project is a **suite tree**: a root, groups under it and modules under those. You make the nodes with `defineSuite` and declare steps, hooks, state, fixtures, environment variables and step packs on them. This page is the map of the functions you import. [Suite tree: reference](./suite-tree-api.md) has every signature, option and error, and [Write a project as a suite tree](../getting-started/suite-tree.md) builds one from nothing.
 
-The `CucumberRunner` class is the entry point for configuring your test environment. It uses a builder pattern to compose your world, application, and assertion plugins.
+| You import | From | Use |
+| --- | --- | --- |
+| `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `fixture`, `override`, `packageFixture`, `defineEnv`, `e`, `defineStepPack`, `need`, `httpClient` and the node types | `@autometa/core` | the nodes and what they declare |
+| `defineConfig` | `@autometa/core/config` | `autometa.config.ts` |
+| `Given`, `When`, `Then`, `Before`, `After` and the other hooks, `state`, `current` | a node (`const { Given, When, Then } = root`) | the steps and hooks of that node |
+| `DtoBuilder` | `@autometa/core/dto` or `@autometa/dto-builder` | test data |
 
-### `CucumberRunner.builder()`
+## Nodes
 
-Creates a new `RunnerBuilder` instance.
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
 
-```ts
-import { CucumberRunner } from "@autometa/runner";
-
-const runner = CucumberRunner.builder();
+export const root = defineSuite();
+export const { Given, When, Then } = root;
 ```
 
-### `RunnerBuilder` Methods
+`defineSuite(declaration?)` returns the root. `root.group("api")` returns a group and `group.module("orders")` a module. Each is frozen and holds the step and hook functions of that node.
 
-#### `.withWorld(factory)`
+```ts title="src/groups/api/node.ts"
+import { root } from "../../suite";
 
-Defines the world factory used to create worlds for execution scopes.
-
-- **factory**: A function or class that returns the world object.
-- **Returns**: A new builder instance typed with the new world.
-
-```ts
-runner.withWorld(() => ({ count: 0 }));
+export const api = root.group("api");
+export const orders = api.module("orders");
+export const { Given, When, Then } = orders;
 ```
 
-Notes:
+A step on a node is visible to the features of that node and the nodes below it; the nearest node wins when two have the same text. The config's `modules.groups` says where each group's folder is (see [Monorepos](../getting-started/monorepos.md)). What a declaration can hold is in [What a declaration can hold](./suite-tree-api.md#what-a-declaration-can-hold).
 
-- A fresh **scenario world** is always created per scenario.
-- Autometa may also create **feature/rule/scenario-outline** worlds when you register hooks for those scopes (`BeforeFeature`, `BeforeRule`, `BeforeScenarioOutline`, etc.).
-- When a higher-scope world exists, the next nested scope receives it as `context.parent` in your world factory.
-
-If you want selected values copied from the parent world into the child world, opt-in via `WORLD_INHERIT_KEYS`:
+## Steps and hooks
 
 ```ts
-import { WORLD_INHERIT_KEYS } from "@autometa/runner";
+Given("a {drink} order", (drink: string, { ensure }) => { /* ... */ });
+When("the order is sent", { timeout: 5000 }, async () => { /* ... */ });
+Then("the order is ready", function () { this.log("ready"); });
 
-runner.withWorld({
-  baseUrl: "",
-  [WORLD_INHERIT_KEYS]: ["baseUrl"],
+Before({ tags: "@cafe", order: 10 }, ({ state }) => { /* ... */ });
+After(({ cleanup }) => { /* ... */ });
+```
+
+A handler gets the expression's parameters in order, then the world; `this` is the world too. `Before` hooks run lowest `order` first and `After` hooks highest first; on equal `order` `Before` runs root, group, module and `After` runs module, group, root. The hooks are `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeAll`, `AfterAll`, `BeforeRun` and `AfterRun`. See [Steps](./suite-tree-api.md#steps), [Hooks](./suite-tree-api.md#hooks) and [Hooks & Lifecycle](../architecture/hooks-lifecycle.md).
+
+## The world
+
+Every step and hook receives the world. It holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table` and `docString`, and on a node that declares them `state`, `env`, `app` and the package fixtures such as `http`. The table of members is [The world](./suite-tree-api.md#the-world).
+
+A helper that is not handed the world reads the running step's with the node's `current()`:
+
+```ts title="src/support/clock.ts"
+import { root } from "../suite";
+
+export const logNow = (): void => root.current().log("at the till");
+```
+
+## Parameter types and matchers
+
+```ts
+import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
+
+const drink = defineParameterType({
+  name: "drink",
+  regexp: /espresso|latte|cortado/,
+  transformer: (text: string) => text,
+});
+
+const toBeOnTheMenu = defineMatcher({
+  check: (actual: string) => ({ pass: ["espresso", "latte", "cortado"].includes(actual) }),
+});
+
+export const root = defineSuite({
+  parameterTypes: [drink],
+  assertions: { matchers: { toBeOnTheMenu } },
 });
 ```
 
-#### `.app(compositionRoot)`
+`{drink}` now works in the expressions of the root and every node below it, and `ensure(name).toBeOnTheMenu()` and `is.toBeOnTheMenu()` work in their steps. See [`defineParameterType`](./suite-tree-api.md#defineparametertype), [`defineMatcher`](./suite-tree-api.md#definematcher) and, for the built-in types and the opt-in preset, [Cucumber Expressions](../getting-started/cucumber-expressions.md).
 
-Registers an application composition root. This is useful for dependency injection and managing shared services.
-
-- **compositionRoot**: A class or factory function that creates your application container.
-- **Returns**: A new builder instance where the world has an `app` property.
+## State
 
 ```ts
-runner.app(CompositionRoot);
+import { defineSuite, response, slot } from "@autometa/core";
+
+export const root = defineSuite({
+  state: { placed: response<PlacedOrder>("Place Order"), tip: slot<number>() },
+});
 ```
 
-#### `.group(key)`
+A slot holds one value of a scenario and starts empty. A step reads and writes it as `state.tip`; reading it before anything set it is [AM2507](./error-codes.md#am2507). See [State](./suite-tree-api.md#state).
 
-Returns (and caches) a derived builder for a group/domain key, taken as a fork of this builder at first access. Call `.derivable()` on the base builder first for typing.
-
-- **Steps and hooks are inherited.** The group's `steps()` environment includes the steps and hooks registered at the root level of the environment it was derived from, including ones registered after the group was created. Definitions keep their source file, so `modules.stepScoping: "scoped"` visibility is unchanged, and a definition installed on both the parent and the group by the same call site is collapsed into one. The group's own steps take precedence over inherited ones that match the same text, and hooks run once. See [Monorepos](../getting-started/monorepos.md#shared-steps-and-hooks-are-inherited-by-groups).
-- `.fork()` is an isolated copy and does not inherit.
+## Fixtures
 
 ```ts
-interface BaseWorld {
-  lifecycle: string[];
-  signedInAs?: string;
-}
-
-const baseRunner = CucumberRunner.builder<BaseWorld>()
-  .withWorld<BaseWorld>(() => ({ lifecycle: [] }))
-  .derivable();
-
-// Shared: every group environment sees these.
-const root = baseRunner.steps();
-root.BeforeScenario("root setup", ({ world }) => world.lifecycle.push("root:before"));
-root.Given("I am signed in as {string}", (user: string, world) => {
-  world.signedInAs = user;
+export const cafe = root.group("cafe", {
+  fixtures({ fixture, override, layers }) {
+    return {
+      till: () => new Till(),                                     // one per scenario
+      menu: fixture(() => loadMenu(), { scope: "worker" }),       // one per worker
+    };
+  },
 });
-
-// Group: inherits the root step and hook, adds its own, overrides by text.
-const shop = baseRunner.group("shop").extendWorld<{ cart: string[] }>({ cart: [] }).steps();
-shop.BeforeScenario("shop setup", ({ world }) => world.lifecycle.push("shop:before")); // runs after "root setup"
-shop.Given("I am signed in as {string}", (user: string, world) => {
-  world.signedInAs = `shop:${user}`; // wins over the root definition in shop features
-});
-
-// Calling baseRunner.group("shop") again returns a builder over the same cached group state.
 ```
 
-Hook order between inherited and group hooks follows `order`: with equal `order`, inherited hooks run first for both
-`Before*` and `After*`; `Before*` hooks run lowest order first and `After*` hooks highest order first. A full example
-with two groups is in [Monorepos](../getting-started/monorepos.md#worked-example-one-root-two-groups).
+A fixture is a value a node builds for the steps and hooks beneath it, in the scope you give it (`run`, `worker`, `feature` or `scenario`), and tears down when the scope ends. `override(...)` replaces an inherited one, `layers(...)` lets one read another declared above it, and `packageFixture(...)` puts a fixture at the top of the world, as `httpClient` does for `http`. See [Fixtures](./suite-tree-api.md#fixtures).
 
-#### `.extendWorld(value)` / `.extendApp(app)`
-
-Compose on top of the current world or app instead of replacing it (`extendWorld` shallow-merges, extension keys win; `extendApp` runs the earlier app factory first, and the returned or registered app wins). Both preserve the assertion facets set by `.assertionPlugins(...)` / `.assertions(...)`, so you can call them in any order relative to those. `withWorld` and `app` replace the world, so they reset the facets.
-
-When `App.compositionRoot(...)` is used with `extendApp`, the composition root's own app is the result, even if an earlier `.app(...)` already registered a different one.
-
-#### `.assertionPlugins(plugins)`
-
-Registers custom assertion plugins for `ensure(...)`.
-
-- **plugins**: An object where keys are plugin names and values are plugin factories.
-- **Returns**: A new builder instance with the plugins available on `ensure`.
+## Environment variables
 
 ```ts
-runner.assertionPlugins({
-  myPlugin: (world) => (actual) => ({
-    toBeAwesome: () => console.log(actual, "is awesome"),
+import { defineEnv, defineSuite, e } from "@autometa/core";
+
+export const root = defineSuite({
+  env: defineEnv({
+    CAFE_URL: e.url().optional(),
+    CAFE_API_KEY: e.string().secret().default("demo-cafe-key"),
   }),
 });
 ```
 
-#### `.parameterTypes(definitions)`
+`world.env` is typed from the declaration. A node can make an optional key required for itself and its children, and `requires` skips the scenarios of a node whose keys the profile does not set. See [Env and requires](./suite-tree-api.md#env-and-requires).
 
-Registers Cucumber parameter types. Calls append, so you can call it more than once.
+## Step packs
 
-- **definitions**: A `ParameterTypeDefinition[]` (each entry has a `name`, a `pattern` and an optional `transform`).
-- **Returns**: A new builder instance.
+`defineStepPack(name, { requires, state }, register)` makes steps that several nodes (or several projects) share; a node lists the pack in `use`. See [Step packs](./suite-tree-api.md#step-packs), and [HTTP steps](../getting-started/http-steps.md) for the pack that ships with `@autometa/http`.
 
-```ts
-import { autometaParameterTypes } from "@autometa/cucumber-expressions";
+## Configuration
 
-runner
-  .parameterTypes([
-    {
-      name: "color",
-      pattern: /red|blue|green/,
-      transform: (value) => String(value).toUpperCase(),
-    },
-  ])
-  // The opt-in v0 preset: {boolean}, {bool}, {date}, {ordinal}, {text}.
-  .parameterTypes(autometaParameterTypes);
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["src/features", "src/groups"], steps: ["src/suite.ts", "src/groups/**/node.ts"] },
+  },
+});
 ```
 
-Type the handler arguments with `.expressionMap<{ color: string; date: Date }>()`. See
-[Cucumber Expressions](../getting-started/cucumber-expressions.md) for the built-in types and the preset.
-
-#### `.steps()`
-
-Finalizes the configuration and returns the steps environment. This object contains `Given`, `When`, `Then`, hooks, and `ensure`.
-
-```ts
-export const { Given, When, Then } = runner.steps();
-```
-
-#### `.bindingsTS()`
-
-Returns the decorator-based environment for use with TypeScript experimental decorators.
-
-```ts
-export const { Binding, Given, When, Then } = runner.bindingsTS();
-```
+See [Configuration](./configuration.md).
 
 ## DtoBuilder
 
@@ -206,40 +190,25 @@ const userBuilder = DtoBuilder.forClass(User);
 
 ## ensure
 
-The `ensure` function is the entry point for assertions. It can be extended with plugins.
+`ensure` is the entry point for assertions. A step takes it from the world, so it carries the matchers and facets of the step's node:
 
 ```ts
-import { ensure } from "./step-definitions";
-
-ensure(value).toBe(expected);
-```
-
-### Built-in Assertions
-
-(List some common assertions here if available, or link to `@autometa/assertions` docs if they exist separately)
-
-## StepRuntimeHelpers (docstrings, tables, metadata)
-
-Steps can access runtime helpers via `world.runtime`, which provides access to docstrings, tables, and step metadata.
-
-```ts
-import { Given } from "./step-definitions";
-
-Given("the request payload is defined", (world) => {
-  world.state.payload = world.runtime.consumeDocstringTransformed();
+Then("the order is ready", ({ ensure, state }) => {
+  ensure(state.order.status).toBe("ready");
 });
 ```
 
-Docstring media types (text block types) are preserved and can be transformed via `configureStepDocstrings`:
+`@autometa/core` also exports a plain `ensure` for code that has no world. The matchers are listed in [Assertions](./assertions.md).
+
+## Step data (doc strings and tables)
+
+A step that has a data table reads it from `table` on the world (a `DataTable`, or `undefined`), and one with a doc string reads `docString` (a string, or `undefined`):
 
 ```ts
-import { configureStepDocstrings } from "@autometa/runner";
-
-configureStepDocstrings({
-  transformers: {
-    json: (raw) => JSON.parse(raw),
-  },
+When("the rota is posted", ({ table, docString }) => {
+  const rows = table?.hashes() ?? [];          // [{ name: "Ada", shift: "opening" }, ...]
+  const note = docString ?? "";
 });
 ```
 
-Full reference and examples: see `documentation/website/docs/reference/step-runtime.md:1`.
+See [Data tables](./data-tables.md) and [Step runtime](./step-runtime.md).

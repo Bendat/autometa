@@ -65,6 +65,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A step's parameters come first, then the world | `Then("{drink} is on the menu", (name, { ensure }) => ...)` |
 | A parameter type declared on the root is used in a group | `the api group serves a {drink}` |
 | A matcher declared on the root, as `ensure(x).toBeOnTheMenu()` and as `is.toBeOnTheMenu()` inside `toEqual` | `groups/api/api.steps.ts` |
+| The world's `ensure` is the whole assertion library (`.not`, `toBeGreaterThan`, ...), with the node's matchers added | `groups/loyalty/loyalty.steps.ts` |
 | Two modules, one step text, no clash | `example.steps.ts`, `other.steps.ts` |
 | A module's `state`: `response<PlacedOrder>("Place Order")` and `slot<number>()`, written and read with property syntax by steps of one scenario | `groups/api/orders/node.ts`, `orders.steps.ts` |
 | A group's slot, given a default by a `Before` hook and seen by the modules below | `groups/api/node.ts`, `api.steps.ts` |
@@ -115,3 +116,7 @@ links the `autometa` bin only when the CLI was already built at install time; in
 - `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
   Playwright applies `paths`, so without the override it would load every package from `src` instead of the built
   packages a project installs.
+
+## A secret-looking process variable is masked in every worker
+
+Each runner config (`vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`) and `autometa.config.ts` sets `CAFE_RELAY_TOKEN` (a made-up value) with `??=` in the main process, before any worker starts, so the variable works on every OS and workers inherit it. No env declares it, but its name looks like a secret, so each run registers it with the redactor when it starts, in the main process and in every runner worker, whatever `--format` is. The scenario "The relay token is kept out of the report" (`features/root.feature`) checks inside the worker that the redactor masks it, on the standalone runtime, Vitest, Jest and Playwright. Without the variable the step fails, so the scenarios need the config to load first; running a runner directly works the same as through the scripts.

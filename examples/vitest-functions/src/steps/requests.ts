@@ -1,14 +1,15 @@
-import { ensure, Then, When } from "../step-definitions";
+import { Then, When } from "../suite";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import { toPathExpectations } from "../utils/assertions";
-import type { BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
 import type { HttpMethodInput } from "../utils/http";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
+import { requireTable } from "../support/tables";
 
 When(
   "I send a {httpMethod} request to {string}",
-  async (method: HttpMethodInput, route: string, world: BrewBuddyWorld) => {
-    const payload = parseOptionalDocstring(world.runtime.consumeDocstring());
+  async (method: HttpMethodInput, route: string, world: World) => {
+    const payload = parseOptionalDocstring(world.docString);
     const requestOptions = payload === undefined ? {} : { body: payload };
     try {
       await performRequest(world, method, route, requestOptions);
@@ -23,64 +24,60 @@ When(
 
 Then(
   "the response status should be {int}",
-  (status: number, _world: BrewBuddyWorld) => {
-    ensure.response.hasStatus(status);
+  (status: number, world: World) => {
+    world.ensure.response.hasStatus(status);
   }
 );
 
 Then(
   "the response status should not be {int}",
-  (status: number, _world: BrewBuddyWorld) => {
-    ensure.not.response.hasStatus(status);
+  (status: number, world: World) => {
+    world.ensure.response.hasStatusNot(status);
   }
 );
 
 Then(
   "the response header {string} should start with {string}",
-  (header: string, prefix: string, _world: BrewBuddyWorld) => {
-    ensure.response.hasHeader(header, (value) => value.startsWith(prefix));
+  (header: string, prefix: string, world: World) => {
+    world.ensure.response.hasHeader(header, (value) => value.startsWith(prefix));
   }
 );
 
 Then(
-  /^the response header "([^"]+)" should not equal "([^"]+)"$/,
-  (...args: unknown[]) => {
-    const _world = args.pop() as BrewBuddyWorld;
-    const [header, unexpected] = args as [string, string];
-    ensure.response.hasHeaderNot(header, (value) => value === unexpected);
+  "the response header {string} should not equal {string}",
+  (header: string, unexpected: string, world: World) => {
+    world.ensure.response.hasHeaderNot(header, (value) => value === unexpected);
   }
 );
 
 Then(
-  /^the response header "([^"]+)" should equal "([^"]+)"$/,
-  (...args: unknown[]) => {
-    const _world = args.pop() as BrewBuddyWorld;
-    const [header, expected] = args as [string, string];
-    ensure.response.hasHeader(header, (value) => value === expected);
+  "the response header {string} should equal {string}",
+  (header: string, expected: string, world: World) => {
+    world.ensure.response.hasHeader(header, (value) => value === expected);
   }
 );
 
 Then(
   "the response json should contain",
-  (world: BrewBuddyWorld) => {
-    const table = world.runtime.requireTable("horizontal");
+  (world: World) => {
+    const table = requireTable(world, "horizontal");
     const expectations = toPathExpectations(table.records());
-    ensure.json.contains(expectations);
+    world.ensure.json.contains(expectations);
   }
 );
 
 Then(
   "the response json should contain an array at path {string}",
-  (path: string, _world: BrewBuddyWorld) => {
-    ensure.json.array(path);
+  (path: string, world: World) => {
+    world.ensure.json.array(path);
   }
 );
 
 Then(
   "the response json should match the default menu snapshot",
-  (world: BrewBuddyWorld) => {
-    ensure.response.hasStatus(200);
-    const body = world.app.lastResponseBody as { items?: unknown[] } | unknown[];
+  (world: World) => {
+    world.ensure.response.hasStatus(200);
+    const body = world.app.client.lastResponseBody as { items?: unknown[] } | unknown[];
 
     const items = Array.isArray(body) ? body : body?.items;
 
@@ -93,15 +90,13 @@ Then(
     }
 
     const menuSnapshot = items.filter(isMenuItem) as MenuItem[];
-    world.scenario.menuSnapshot = menuSnapshot;
+    world.state.menuSnapshot = menuSnapshot;
   }
 );
 
 Then(
-  /^each recipe should include fields (.+)$/,
-  (...args: unknown[]) => {
-    const world = args.pop() as BrewBuddyWorld;
-    const [fieldsRaw] = args as [string];
+  "each recipe should include fields {}",
+  (fieldsRaw: string, world: World) => {
     const matches = Array.from(fieldsRaw.matchAll(/"([^"]+)"/g))
       .map(([, field]) => field)
       .filter((field): field is string => typeof field === "string" && field.length > 0);
@@ -110,7 +105,7 @@ Then(
       throw new Error(`Expected at least one quoted field name in: ${fieldsRaw}`);
     }
 
-    const body = world.app.lastResponseBody as { recipes?: unknown } | undefined;
+    const body = world.app.client.lastResponseBody as { recipes?: unknown } | undefined;
     if (!body || typeof body !== "object") {
       throw new Error("Expected response body to be an object containing recipes");
     }

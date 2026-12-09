@@ -1,8 +1,17 @@
 import { pollUntil } from "@autometa/assertions";
 import { AutomationError } from "@autometa/errors";
+import { HTTPBuilderError } from "./builder-errors";
+import {
+  HTTPError,
+  HTTPPollTimeoutError,
+  HTTPSchemaValidationError,
+  HTTPServerError,
+  HTTPStatusError,
+  HTTPTransportError,
+} from "./errors";
 import { createFetchTransport } from "./fetch-transport";
 import { refuseDuringIntrospection } from "./introspection";
-import { HTTPRequest, HTTPRequestBuilder } from "./http-request";
+import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
 import { HTTPResponse, HTTPResponseBuilder } from "./http-response";
 import { MetaConfig, MetaConfigBuilder } from "./request-meta.config";
@@ -16,11 +25,14 @@ import type {
 } from "./plugins";
 import type { HttpSpec } from "./spec";
 import { transformResponse } from "./transform-response";
+import { SchemaMap } from "./schema.map";
 import type { HTTPTransport } from "./transport";
+import type { Fixed, ResponsesOf, ReturnsMap } from "./responses";
 import type {
   HTTPAdditionalOptions,
   HTTPMethod,
   HTTPPollOptions,
+  HTTPPollOptionsOf,
   HTTPRetryOptions,
   QueryParamSerializationOptions,
   RequestHook,
@@ -46,104 +58,7 @@ interface CallState {
   settled: boolean;
 }
 
-/**
- * Where a package that knows about secrets (the suite tree's `httpClient`) installs how an error holds its request and
- * response: on `globalThis` under a registered symbol, so it applies to every copy of this package. Without one, an
- * error holds the request and the response as they were.
- */
-const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
-
-interface ErrorView {
-  request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
-  response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
-  cause?(cause: unknown): unknown;
-}
-
-const errorView = () => (globalThis as unknown as Record<symbol, ErrorView | undefined>)[ERROR_VIEW];
-
-export class HTTPError extends AutomationError {
-  readonly request: HTTPRequest<unknown>;
-  readonly response: HTTPResponse<unknown> | undefined;
-  readonly originalError: unknown;
-
-  constructor(
-    message: string,
-    request: HTTPRequest<unknown>,
-    response?: HTTPResponse<unknown>,
-    cause?: unknown
-  ) {
-    super(message, {
-      cause: cause instanceof Error ? cause : undefined,
-    });
-    const view = errorView();
-    this.request = view ? view.request(request) : request;
-    this.response = response && view ? view.response(response) : response;
-    this.originalError = view?.cause ? view.cause(cause) : cause;
-    this.name = this.constructor.name;
-    Object.setPrototypeOf(this, new.target.prototype);
-  }
-}
-
-export class HTTPTransportError extends HTTPError {
-  constructor(request: HTTPRequest<unknown>, cause: unknown) {
-    super("Failed to execute HTTP request", request, undefined, cause);
-    this.name = "HTTPTransportError";
-  }
-}
-
-export class HTTPSchemaValidationError extends HTTPError {
-  constructor(
-    request: HTTPRequest<unknown>,
-    response: HTTPResponse<unknown>,
-    cause: unknown
-  ) {
-    super("Response schema validation failed", request, response, cause);
-    this.name = "HTTPSchemaValidationError";
-  }
-}
-
-export class HTTPServerError extends HTTPError {
-  constructor(request: HTTPRequest<unknown>, response: HTTPResponse<unknown>) {
-    super(`Server responded with status ${response.status}`, request, response);
-    this.name = "HTTPServerError";
-  }
-}
-
-/**
- * Thrown by {@link HTTP.poll} when the `until` predicate never passed within the
- * configured `timeout` / `attempts`. The last response received is available as
- * {@link HTTPPollTimeoutError.response}.
- */
-export class HTTPPollTimeoutError extends HTTPError {
-  readonly attempts: number;
-  readonly elapsedMs: number;
-  readonly reason: "timeout" | "attempts";
-
-  constructor(
-    request: HTTPRequest<unknown>,
-    response: HTTPResponse<unknown>,
-    details: {
-      attempts: number;
-      elapsedMs: number;
-      reason: "timeout" | "attempts";
-    }
-  ) {
-    const budget =
-      details.reason === "timeout"
-        ? "the timeout was reached"
-        : "the maximum number of attempts was reached";
-    super(
-      `Polling condition was not met after ${details.attempts} attempt(s) over ${details.elapsedMs}ms: ${budget}. ` +
-        `Last response status: ${response.status}`,
-      request,
-      response
-    );
-    this.name = "HTTPPollTimeoutError";
-    this.attempts = details.attempts;
-    this.elapsedMs = details.elapsedMs;
-    this.reason = details.reason;
-  }
-}
+export { HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPServerError, HTTPStatusError, HTTPTransportError };
 
 /**
  * What {@link HTTP.create} and {@link HTTP.with} take for a client's own settings. Each is optional; `with` changes
@@ -204,9 +119,65 @@ export interface HTTPWithOptions extends HTTPClientConfig {
 export const literalPathSymbol = Symbol("http literal path");
 
 /**
- * Fluent HTTP client with pluggable transport, schema validation and hook support.
+ * The names of the `{placeholders}` in route segments, as a union: `PathNames<"v1/jobs/{jobId}">` is `"jobId"`. A segment
+ * that is not a literal (a `string`) names nothing, so a route built at run time is checked when the request is sent.
  */
-export class HTTP {
+export type PathNames<S> = S extends `${string}{${infer Name}}${infer Rest}`
+  ? (Name extends `${string}/${string}` | `${string}{${string}` | "" ? never : Name) | PathNames<Rest>
+  : never;
+
+/**
+ * What the verbs, `poll`, `stream` and `fetchWith` require of the client they are called on: every `{placeholder}` of its
+ * route filled by `.path({ ... })`. While one is not, the client has no verbs, and the compiler's message names what to
+ * do. It says nothing about the response type, so a client typed by `.returns(...)` is still assignable to a plain `HTTP`,
+ * and helpers keep taking `http: HTTP`.
+ */
+export type PathReady<Missing extends string> = string extends Missing
+  ? unknown
+  : [Missing] extends [never]
+    ? unknown
+    : { readonly "call .path({ ... }) first: the route has {placeholders} with no value yet": Missing };
+
+declare const streamedBody: unique symbol;
+
+/**
+ * What a request resolves with once it streams (`.asStream()`, `.streamResponse(true)`): the body is the transport's raw
+ * stream, never parsed and never validated, so nothing says what it holds. The marker is only in the type, to tell a
+ * streaming client from one that has not said, so that `.returns({ ... })` can refuse it; it is not a property of the
+ * response.
+ */
+export type StreamedResponse = HTTPResponse<unknown> & { readonly [streamedBody]: true };
+
+/**
+ * What `.returns({ ... })` requires of the client it is called on: that it does not stream. A streamed body is not
+ * validated, so a schema for it would be a promise nothing keeps (AM4109 when the request is sent).
+ */
+export type NotStreaming<TResult> = [TResult] extends [StreamedResponse]
+  ? { readonly "a streamed body is not validated: drop .asStream() or .returns({ ... })": TResult }
+  : unknown;
+
+/** What a path placeholder takes: it is written into the URL, percent-encoded. */
+export type PathValue = string | number;
+
+/**
+ * What `.path({ ... })` takes: a value for each placeholder the route has, and nothing else. When the route's
+ * placeholders are not known (it was built from a `string`), any names are accepted and checked when the request is sent.
+ */
+export type PathValues<Missing extends string> = string extends Missing
+  ? Readonly<Record<string, PathValue>>
+  : [Missing] extends [never]
+    ? Readonly<Record<string, PathValue>>
+    : Readonly<Record<Missing, PathValue>>;
+
+/**
+ * Fluent HTTP client with pluggable transport, schema validation and hook support.
+ *
+ * The two type parameters carry what the chain has said so far, and default to nothing said: `TResult` is what
+ * `.returns(...)` described (a request without it resolves with `HTTPResponse<unknown>`, D-29), and `TMissing` is the
+ * `{placeholders}` of the route that `.path({ ... })` has not filled yet, which makes the verbs uncallable until it has.
+ * A plain `HTTP` annotation therefore means a client with neither.
+ */
+export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPResponse<unknown>, TMissing extends string = never> {
   private static sharedPlugins: HTTPPlugin[] = [];
   private transport: HTTPTransport;
   private builder: HTTPRequestBuilder<HTTPRequest<unknown>>;
@@ -427,24 +398,28 @@ export class HTTP {
   /**
    * Returns a derived client configured for streaming responses.
    */
-  streamResponse(enabled: boolean) {
+  streamResponse(enabled: true): HTTP<StreamedResponse, TMissing>;
+  streamResponse(enabled: false): HTTP<TResult, TMissing>;
+  streamResponse(enabled: boolean): HTTP<TResult | StreamedResponse, TMissing>;
+  streamResponse(enabled: boolean): unknown {
     return this.derive(({ meta }) => {
       meta.streamResponse(enabled);
     });
   }
 
   /**
-   * Convenience helper that returns a clone configured for streaming responses.
+   * Convenience helper that returns a clone configured for streaming responses. The body is the raw stream, so it is
+   * typed `unknown` whatever `.returns(...)` said, and `.returns({ ... })` cannot be combined with it (AM4109).
    */
-  asStream() {
+  asStream(): HTTP<StreamedResponse, TMissing> {
     return this.streamResponse(true);
   }
 
   /**
    * Executes a GET request while preserving the raw response stream.
    */
-  stream<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.streamResponse(true).get<TResponse>(options);
+  stream<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>> {
+    return (this as unknown as HTTP).streamResponse(true).execute<TResponse>("GET", options);
   }
 
   /**
@@ -466,6 +441,10 @@ export class HTTP {
 
   /**
    * Configures whether schema validation is required before resolving a response.
+   *
+   * @deprecated Use `.returns({ ... })`, which both validates and types the response (decision D-26). A response with a
+   * status `.returns` does not describe is the catch-all `HTTPResponse<unknown>`, and this switch goes away with
+   * `.schema(...)` before 1.0.
    */
   requireSchema(required: boolean) {
     this.meta.requireSchema(required);
@@ -504,17 +483,53 @@ export class HTTP {
    * behaves like calling {@link get}/{@link post}/{@link patch}, respecting any
    * route/headers/body configured earlier in the chain.
    */
-  fetchWith<TResponse>(method: HTTPMethod | Lowercase<HTTPMethod>, options?: HTTPAdditionalOptions<unknown>) {
+  fetchWith(
+    this: PathReady<TMissing>,
+    method: HTTPMethod | Lowercase<HTTPMethod>,
+    options?: HTTPAdditionalOptions<unknown>
+  ): Promise<TResult>;
+  /**
+   * @deprecated The generic is a cast. Use `.returns({ 200: Schema })`, or `.returns<T>()` before the call (D-29).
+   */
+  fetchWith<TResponse>(
+    this: PathReady<TMissing>,
+    method: HTTPMethod | Lowercase<HTTPMethod>,
+    options?: HTTPAdditionalOptions<unknown>
+  ): Promise<HTTPResponse<TResponse>>;
+  fetchWith(method: HTTPMethod | Lowercase<HTTPMethod>, options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
     const normalized = String(method).trim().toUpperCase() as HTTPMethod;
-    return this.execute<TResponse>(normalized, options);
+    return this.execute(normalized, options);
   }
 
   /**
-   * Returns a clone with additional path segments.
+   * Returns a clone with additional path segments. A segment may hold `{placeholders}`, which `.path({ ... })` fills
+   * (decision D-29): `.route("v1/jobs/{jobId}").path({ jobId })`. The compiler then refuses the verb until it has.
    */
-  route(...segments: (string | number | boolean)[]) {
-    return this.derive(({ builder }) => {
+  route<P extends readonly (string | number | boolean)[]>(...segments: P): HTTP<TResult, TMissing | PathNames<P[number]>> {
+    return this.derive<TResult, TMissing | PathNames<P[number]>>(({ builder }) => {
       builder.route(...segments);
+    });
+  }
+
+  /**
+   * Fills the `{placeholders}` of the route, each value written into the URL percent-encoded (`"a b/c"` becomes `a%20b%2Fc`):
+   *
+   * ```ts
+   * const getJob = http.route("v1/admin/cities/contract-repairs/{jobId}").returns({ 200: JobResponse });   // a prefix
+   * const res = await getJob.path({ jobId }).get();
+   * ```
+   *
+   * The compiler checks the keys against the route: a missing, misspelt or extra key is an error, and the verbs are not
+   * callable until every placeholder has a value. A route built from a `string` at run time can't be checked that way, so
+   * the same mistakes fail when `.path` is called (AM4101 for a placeholder with no value, AM4102 for a key the route has no
+   * placeholder for), or when the request is sent (AM4101).
+   *
+   * The request also takes the route as its template, `/v1/admin/cities/contract-repairs/{jobId}`, which the ledger records,
+   * so exchanges are grouped by route rather than by the ids in them. It returns a new client.
+   */
+  path(values: PathValues<TMissing>): HTTP<TResult, never> {
+    return this.derive<TResult, never>(({ builder }) => {
+      builder.fillPath(values);
     });
   }
 
@@ -530,7 +545,8 @@ export class HTTP {
   }
 
   /**
-   * Returns a clone tagged with the route template (such as `/orders/{id}`) for ledger recording.
+   * Returns a clone tagged with the route template (such as `/orders/{id}`) for ledger recording. `.path({ ... })` does this
+   * for a route written with `{placeholders}`, so it is for a route built some other way.
    */
   template(pathTemplate: string) {
     return this.derive(({ builder }) => {
@@ -556,36 +572,105 @@ export class HTTP {
   }
 
   /**
-   * Registers schema validation for one or more status codes on the current instance.
+   * Types and validates the response by status (decision D-26). Each key is a status (`200`) or a status class
+   * (`"4xx"`, for every status of the class that has no schema of its own); each value is a Standard Schema, or a parser
+   * shape `.schema(...)` takes. The request resolves with a union of responses, one member per status, so
+   * `res.status === 202` narrows `res.data` to that status's schema:
+   *
+   * ```ts
+   * const res = await http.route("v1", "jobs").data(body).returns({ 202: CreateJob, "4xx": Problem }).post();
+   * if (res.status === 202) res.data.jobId;       // typed by CreateJob
+   * const job = res.expect(202).data;             // or throw, and narrow
+   * ```
+   *
+   * A body that does not match its status's schema fails the call with an `HTTPSchemaValidationError`. A status-class
+   * schema accepts an empty body without validating it (gateways send empty 401 and 403 responses); a schema written
+   * for one status still validates. A status with no schema resolves as `HTTPResponse<unknown>`.
+   *
+   * A later `.returns({ ... })` replaces the schemas of an earlier one (and any `.schema(...)` registered), so what the
+   * response is typed as is what it is validated against. It returns a new client; the one it was called on is unchanged.
    */
-  sharedSchema(parser: SchemaParser, ...codes: StatusCode[]): HTTP;
+  returns<S extends ReturnsMap>(this: NotStreaming<TResult>, schemas: S): HTTP<Fixed<ResponsesOf<S>>, TMissing>;
+  /**
+   * The one visible cast (D-29): the response is `HTTPResponse<T>`, and nothing is validated. For a quick script, or a
+   * suite on its way to `.returns({ ... })`. A request without `.returns(...)` resolves with `HTTPResponse<unknown>`.
+   *
+   * ```ts
+   * const res = await http.route("menu", name).returns<MenuReply>().get();
+   * ```
+   */
+  returns<T>(): HTTP<HTTPResponse<T>, TMissing>;
+  returns(schemas?: ReturnsMap): unknown {
+    return this.derive<HTTPResponse<unknown, number>>(({ meta }) => {
+      if (schemas === undefined) {
+        return;
+      }
+      // The map describes every response the request resolves with, so what an earlier call or `.schema(...)` registered
+      // goes: the type and the validation are the same set.
+      const described = new SchemaMap();
+      meta.schemaMap(described);
+      for (const [key, parser] of Object.entries(schemas ?? {})) {
+        if (parser === undefined) {
+          continue;
+        }
+        described.markDescribed();
+        const statusClass = /^([1-5])xx$/.exec(key);
+        if (statusClass) {
+          meta.schemaClass(parser, Number(statusClass[1]) as 1 | 2 | 3 | 4 | 5);
+          continue;
+        }
+        const status = /^\d{3}$/.test(key) ? Number(key) : 0;
+        if (status < 100 || status > 599) {
+          throw new HTTPBuilderError(
+            "AM4105",
+            `.returns({ ... }) takes a status (200) or a status class ("4xx") as each key, and "${key}" is neither.`
+          );
+        }
+        meta.schema(parser, status as StatusCode);
+      }
+    });
+  }
+
+  /**
+   * Registers schema validation for one or more status codes on the current instance.
+   *
+   * @deprecated Use `.returns({ 200: Schema, "4xx": Problem })` on the request, which validates the same way and types
+   * the response by status (decision D-26). `sharedSchema(...)` goes away with `.schema(...)` before 1.0.
+   */
+  sharedSchema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<HTTPResponse<unknown>, TMissing>;
   sharedSchema(
     parser: SchemaParser,
     ...ranges: { from: StatusCode; to: StatusCode }[]
-  ): HTTP;
+  ): HTTP<HTTPResponse<unknown>, TMissing>;
   sharedSchema(
     parser: SchemaParser,
     ...args: (StatusCode | { from: StatusCode; to: StatusCode })[]
   ) {
     this.meta.schema(parser, ...(args as never[]));
-    return this;
+    // A parser registered after `.returns(...)` is validated against, so the type the earlier call gave no longer holds.
+    return this as unknown as HTTP<HTTPResponse<unknown>, TMissing>;
   }
 
   /**
    * Returns a clone with schema validation limited to the derived instance.
+   *
+   * @deprecated Use `.returns({ 200: Schema, "4xx": Problem })`: the same validation, keyed by status, and the response
+   * is typed by the schemas, discriminated by status (decision D-26). `.schema(...)` keeps validating, and keeps
+   * resolving with `HTTPResponse<unknown>`, until it is removed.
    */
-  schema(parser: SchemaParser, ...codes: StatusCode[]): HTTP;
+  schema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<HTTPResponse<unknown>, TMissing>;
   schema(
     parser: SchemaParser,
     ...ranges: { from: StatusCode; to: StatusCode }[]
-  ): HTTP;
+  ): HTTP<HTTPResponse<unknown>, TMissing>;
   schema(
     parser: SchemaParser,
     ...args: (StatusCode | { from: StatusCode; to: StatusCode })[]
   ) {
+    // Typed as `HTTPResponse<unknown>` whatever `.returns(...)` said before it: `.schema` does not type a response.
     return this.derive(({ meta }) => {
       meta.schema(parser, ...(args as never[]));
-    });
+    }) as unknown as HTTP<HTTPResponse<unknown>, TMissing>;
   }
 
   /**
@@ -595,21 +680,21 @@ export class HTTP {
    * transformer runs. This is a convenient way to project a response into
    * a domain model while keeping type inference on the return value.
    */
-  transform<TResponse, TResult>(
-    transformer: (response: HTTPResponse<TResponse>) => TResult | Promise<TResult>
+  transform<TResponse, TOutput>(
+    transformer: (response: HTTPResponse<TResponse>) => TOutput | Promise<TOutput>
   ) {
-    return new HTTPTransformClient<TResponse, TResult>(this, transformer);
+    return new HTTPTransformClient<TResponse, TOutput>(this, transformer);
   }
 
   /**
    * Sets a shared query parameter for all future requests.
    */
-  sharedParam(name: string, value: Record<string, unknown>): HTTP;
+  sharedParam(name: string, value: Record<string, unknown>): this;
   sharedParam(
     name: string,
     value: (string | number | boolean | null | undefined)[]
-  ): HTTP;
-  sharedParam(name: string, ...value: (string | number | boolean)[]): HTTP;
+  ): this;
+  sharedParam(name: string, ...value: (string | number | boolean)[]): this;
   sharedParam(name: string, value: unknown, ...rest: unknown[]) {
     this.builder.param(name, toParamValue(value, rest));
     return this;
@@ -618,12 +703,12 @@ export class HTTP {
   /**
    * Derives a client with additional query parameters.
    */
-  param(name: string, value: Record<string, unknown>): HTTP;
+  param(name: string, value: Record<string, unknown>): HTTP<TResult, TMissing>;
   param(
     name: string,
     value: (string | number | boolean | null | undefined)[]
-  ): HTTP;
-  param(name: string, ...value: (string | number | boolean)[]): HTTP;
+  ): HTTP<TResult, TMissing>;
+  param(name: string, ...value: (string | number | boolean)[]): HTTP<TResult, TMissing>;
   param(name: string, value: unknown, ...rest: unknown[]) {
     return this.derive(({ builder }) => {
       builder.param(name, toParamValue(value, rest));
@@ -662,6 +747,30 @@ export class HTTP {
     return this.derive(({ builder }) => {
       builder.data(data);
     });
+  }
+
+  /**
+   * Derives a client that sends exactly these bytes as the request body: no JSON encoding, no content type of its own,
+   * nothing re-serialised. Use it to send a malformed or hand-built payload on purpose, for example to check how a
+   * server answers a body that is not valid JSON. An explicit `.header("content-type", ...)` says what the bytes are.
+   *
+   * Takes a string, an `ArrayBuffer`, a typed array or a `Buffer`. Anything else is refused with AM4106: an object is
+   * sent with `.data(...)`, which encodes it as JSON.
+   *
+   * @example
+   * // a truncated JSON body, sent as it is
+   * const res = await http.route("v1", "jobs").raw('{"batchSize":').returns<Problem>().post();
+   */
+  raw(body: string | ArrayBuffer | ArrayBufferView): HTTP<TResult, TMissing> {
+    if (!isRawBody(body)) {
+      throw new HTTPBuilderError(
+        "AM4106",
+        `.raw(...) sends a string or bytes exactly as given, and was passed ${describeValue(body)}. To send an object as JSON, use .data(...).`
+      );
+    }
+    return this.derive(({ builder }) => {
+      builder.raw(body);
+    }) as HTTP<TResult, TMissing>;
   }
 
   /**
@@ -778,66 +887,129 @@ export class HTTP {
   }
 
   /**
-   * Executes a GET request using the current configuration.
+   * Executes a GET request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  get<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("GET", options);
+  get(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  get<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  get(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("GET", options);
   }
 
   /**
-   * Executes a POST request using the current configuration.
+   * Executes a POST request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  post<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("POST", options);
+  post(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  post<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  post(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("POST", options);
   }
 
   /**
-   * Executes a PUT request using the current configuration.
+   * Executes a PUT request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  put<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("PUT", options);
+  put(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  put<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  put(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("PUT", options);
   }
 
   /**
-   * Executes a PATCH request using the current configuration.
+   * Executes a PATCH request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  patch<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("PATCH", options);
+  patch(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  patch<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  patch(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("PATCH", options);
   }
 
   /**
-   * Executes a DELETE request using the current configuration.
+   * Executes a DELETE request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  delete<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("DELETE", options);
+  delete(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  delete<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  delete(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("DELETE", options);
   }
 
   /**
-   * Executes a HEAD request using the current configuration.
+   * Executes a HEAD request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  head<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("HEAD", options);
+  head(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  head<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  head(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("HEAD", options);
   }
 
   /**
-   * Executes an OPTIONS request using the current configuration.
+   * Executes an OPTIONS request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  options<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("OPTIONS", options);
+  options(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  options<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  options(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("OPTIONS", options);
   }
 
   /**
-   * Executes a TRACE request using the current configuration.
+   * Executes a TRACE request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  trace<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("TRACE", options);
+  trace(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  trace<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  trace(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("TRACE", options);
   }
 
   /**
-   * Executes a CONNECT request using the current configuration.
+   * Executes a CONNECT request using the current configuration. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it.
    */
-  connect<TResponse>(options?: HTTPAdditionalOptions<unknown>) {
-    return this.execute<TResponse>("CONNECT", options);
+  connect(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  connect<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  connect(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("CONNECT", options);
   }
 
   /**
@@ -853,26 +1025,34 @@ export class HTTP {
    * request (after any configured `retry` policy) or by `until` are propagated
    * unchanged.
    *
+   * The response is typed by `.returns(...)`, and `until` is given that type, so it narrows by status:
+   *
    * @example
    * const done = await http
    *   .route("jobs", id)
-   *   .poll<{ status: string }>({
-   *     until: (res) => res.data.status !== "running",
+   *   .returns({ 200: JobResponse })
+   *   .poll({
+   *     until: (res) => res.status === 200 && res.data.status !== "running",
    *     interval: 500,
    *     timeout: 30_000,
    *   });
    */
-  async poll<TResponse>(
-    options: HTTPPollOptions<TResponse>
-  ): Promise<HTTPResponse<TResponse>> {
+  poll(this: PathReady<TMissing>, options: HTTPPollOptionsOf<TResult>): Promise<TResult>;
+  /**
+   * @deprecated The generic is a cast. Describe the response with `.returns({ 200: Schema })` (or cast visibly with
+   * `.returns<T>()`) and call `.poll({ ... })` without it (decision D-29). It keeps working until it is removed.
+   */
+  poll<TResponse>(this: PathReady<TMissing>, options: HTTPPollOptions<TResponse>): Promise<HTTPResponse<TResponse>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async poll(options: HTTPPollOptionsOf<any>): Promise<unknown> {
     const { until, timeout, attempts, interval, method = "GET", requestOptions } = options;
 
-    let last: HTTPResponse<TResponse> | undefined;
+    let last: HTTPResponse<unknown> | undefined;
     // The budget, the waits and the "never sleep past the deadline" rule are the generic
     // retry core's, shared with ensure.eventually.
-    const result = await pollUntil<HTTPResponse<TResponse>>(
+    const result = await pollUntil<HTTPResponse<unknown>>(
       async ({ attempt, elapsed }) => {
-        const response = await this.execute<TResponse>(method, requestOptions);
+        const response = await this.execute<unknown>(method, requestOptions);
         last = response;
         const done = await until(response, { attempt, elapsedMs: elapsed() });
         return done ? { done: true, value: response } : { done: false };
@@ -889,7 +1069,7 @@ export class HTTP {
     if (result.done) {
       return result.value;
     }
-    const response = last as HTTPResponse<TResponse>;
+    const response = last as HTTPResponse<unknown>;
     throw new HTTPPollTimeoutError(response.request, response, {
       attempts: result.attempts,
       elapsedMs: result.elapsedMs,
@@ -902,8 +1082,11 @@ export class HTTP {
    * refuses (AM1108). The refusal throws from the call itself, inside the import, so the loader sees it
    * even when the file never awaits the request (`void http.get()`); an async method would turn it into
    * a rejected promise nobody handles.
+   *
+   * @internal What every verb calls: `HTTPResponse<TResponse>` is the caller's to type, and this validates only what
+   * the client's schemas say.
    */
-  private execute<TResponse>(method: HTTPMethod, options?: HTTPAdditionalOptions<unknown>) {
+  execute<TResponse>(method: HTTPMethod, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>> {
     refuseDuringIntrospection(
       `Sending an HTTP ${method} request`,
       "Send requests from a hook or a step, not while a step file is imported."
@@ -943,7 +1126,15 @@ export class HTTP {
     call: CallState
   ) {
     const baseBuilder = this.builder.clone().method(method);
+    refuseUnfilledPlaceholders(baseBuilder.request);
     const meta = this.meta.derive().build();
+    if (meta.streamResponse && meta.schemas.describesResponses) {
+      throw new HTTPBuilderError(
+        "AM4109",
+        ".returns({ ... }) validates a body, and a streamed body is not read, so they cannot be combined. " +
+          "Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine)."
+      );
+    }
     const baseOptions = mergeOptions(meta.options, options);
     if (meta.streamResponse) {
       (baseOptions as Record<string, unknown>).streamResponse = true;
@@ -1311,7 +1502,7 @@ export class HTTP {
     }
   }
 
-  private derive(
+  private derive<TNextResult extends HTTPResponse<unknown, number> = TResult, TNextMissing extends string = TMissing>(
     mutate?: (state: {
       builder: HTTPRequestBuilder<HTTPRequest<unknown>>;
       meta: MetaConfigBuilder;
@@ -1322,7 +1513,7 @@ export class HTTP {
       spec?: HttpSpec | undefined;
       lifetimes?: readonly AbortSignal[];
     }
-  ) {
+  ): HTTP<TNextResult, TNextMissing> {
     const builder = this.builder.clone();
     const meta = this.meta.derive();
     const plugins = [...this.scopedPlugins];
@@ -1331,7 +1522,7 @@ export class HTTP {
       mutate({ builder, meta, plugins });
     }
 
-    return new HTTP(
+    return new HTTP<TNextResult, TNextMissing>(
       overrides?.transport ?? this.transport,
       builder,
       meta,
@@ -1339,6 +1530,22 @@ export class HTTP {
       plugins,
       overrides && "spec" in overrides ? overrides.spec : this.spec,
       overrides?.lifetimes ?? this.lifetimes
+    );
+  }
+}
+
+/**
+ * A request with a `{placeholder}` in its route that `.path({ ... })` never filled would go to a URL with the braces in it.
+ * The compiler stops that for a route written as a literal; this is the check for one built at run time. The literal path of
+ * a `[literalPathSymbol]` call is sent as written, so it is not looked at.
+ */
+function refuseUnfilledPlaceholders(request: HTTPRequest<unknown>) {
+  const names = placeholdersIn(request.route.slice(0, routeLimit(request)));
+  if (names.length > 0) {
+    throw new HTTPBuilderError(
+      "AM4101",
+      `${names.map((name) => `{${name}}`).join(", ")} in the route ${pathOf(request.route.slice(0, routeLimit(request)))} has no value. ` +
+        `Call .path({ ${names.join(": ..., ")}: ... }) before the verb.`
     );
   }
 }
@@ -1364,11 +1571,13 @@ function watchAbort(signals: readonly AbortSignal[]): { aborted: Promise<AbortSi
 }
 
 class HTTPTransformClient<TResponse, TResult> {
-  private base: HTTP;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private base: HTTP<any, any>;
   private transform: (response: HTTPResponse<TResponse>) => TResult | Promise<TResult>;
 
   constructor(
-    base: HTTP,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    base: HTTP<any, any>,
     transform: (response: HTTPResponse<TResponse>) => TResult | Promise<TResult>
   ) {
     this.base = base;
@@ -1377,57 +1586,57 @@ class HTTPTransformClient<TResponse, TResult> {
 
   fetchWith(method: HTTPMethod | Lowercase<HTTPMethod>, options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.fetchWith<TResponse>(method, options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>(String(method).trim().toUpperCase() as HTTPMethod, options).then((response) => this.transform(response));
   }
 
   get(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.get<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("GET", options).then((response) => this.transform(response));
   }
 
   post(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.post<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("POST", options).then((response) => this.transform(response));
   }
 
   put(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.put<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("PUT", options).then((response) => this.transform(response));
   }
 
   patch(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.patch<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("PATCH", options).then((response) => this.transform(response));
   }
 
   delete(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.delete<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("DELETE", options).then((response) => this.transform(response));
   }
 
   head(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.head<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("HEAD", options).then((response) => this.transform(response));
   }
 
   options(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.options<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("OPTIONS", options).then((response) => this.transform(response));
   }
 
   trace(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.trace<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("TRACE", options).then((response) => this.transform(response));
   }
 
   connect(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.connect<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.execute<TResponse>("CONNECT", options).then((response) => this.transform(response));
   }
 
   stream(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
-    return this.base.stream<TResponse>(options).then((response) => this.transform(response as HTTPResponse<TResponse>));
+    return this.base.stream<TResponse>(options).then((response) => this.transform(response));
   }
 }
 
@@ -1527,4 +1736,15 @@ function createAbortError(message = "The operation was aborted.") {
   const error = new Error(message);
   error.name = "AbortError";
   return error;
+}
+
+function isRawBody(value: unknown): value is string | ArrayBuffer | ArrayBufferView {
+  return typeof value === "string" || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+}
+
+function describeValue(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "object") return "an object";
+  return value === undefined ? "undefined" : `a ${typeof value}`;
 }

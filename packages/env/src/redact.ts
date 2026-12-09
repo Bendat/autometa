@@ -9,11 +9,33 @@ interface Redactor {
   readonly variants: Map<string, string>;
   /** The texts, longest first: one that contains another is masked whole. */
   ordered: string[] | undefined;
+  /** The keys already warned about as too short to mask, so each is named once per process. */
+  readonly warned?: Set<string>;
 }
 
 const redactor = (): Redactor => {
   const holder = globalThis as unknown as Record<symbol, Redactor | undefined>;
-  return (holder[REDACTOR] ??= { variants: new Map(), ordered: undefined });
+  const state = (holder[REDACTOR] ??= { variants: new Map(), ordered: undefined, warned: new Set() });
+  // A redactor made by an older copy of this package has no `warned`.
+  (state as { warned?: Set<string> }).warned ??= new Set();
+  return state;
+};
+
+/** The code of the warning for a declared secret that is too short to mask. */
+export const SHORT_SECRET_CODE = "AM2530";
+
+/** Says, once per key per process, that a declared secret is under the floor. The text names the key, never the value. */
+const warnShort = (state: Redactor, key: string): void => {
+  const warned = state.warned as Set<string>;
+  if (warned.has(key)) {
+    return;
+  }
+  warned.add(key);
+  process.emitWarning(
+    `${SHORT_SECRET_CODE}  ${key} is declared secret but is shorter than ${MIN_SECRET_LENGTH} characters, so it is not masked. ` +
+      `Use a longer value, or do not declare it secret.`,
+    { type: "AutometaEnvWarning", code: SHORT_SECRET_CODE }
+  );
 };
 
 /** The mask for a key: `‹CAFE_TOKEN›`. It names the key, never the value. */
@@ -46,13 +68,22 @@ const variantsOf = (value: string): string[] => {
 /**
  * Adds secrets to the process-wide redactor: `{ KEY: value }`, or `{ KEY: [text, another text] }` for a key that is
  * written one way and parsed to another. Each text is masked as written, trimmed, JSON-escaped, URL-encoded and in
- * base64, wherever `redact` is applied. A text shorter than {@link MIN_SECRET_LENGTH} is left alone.
+ * base64, wherever `redact` is applied. A text shorter than {@link MIN_SECRET_LENGTH} is left alone, and its key is
+ * named once in a warning (`AM2530`, never the value). Callers that register guesses (the name-based fallback) filter
+ * short values out first, so only a declared secret warns.
  */
 export const registerSecrets = (secrets: Readonly<Record<string, string | readonly string[]>>): void => {
   const state = redactor();
   for (const [key, given] of Object.entries(secrets)) {
     for (const value of typeof given === "string" ? [given] : given) {
-      if (typeof value !== "string" || value.trim().length < MIN_SECRET_LENGTH) {
+      if (typeof value !== "string") {
+        continue;
+      }
+      if (value.trim().length < MIN_SECRET_LENGTH) {
+        // An empty value is an unset key, not a short secret.
+        if (value.trim().length > 0) {
+          warnShort(state, key);
+        }
         continue;
       }
       for (const variant of variantsOf(value)) {
@@ -70,6 +101,7 @@ export const clearSecrets = (): void => {
   const state = redactor();
   state.variants.clear();
   state.ordered = undefined;
+  state.warned?.clear();
 };
 
 /** Replaces every registered secret in `text` with the mask of its key. Plain string search, no patterns. */

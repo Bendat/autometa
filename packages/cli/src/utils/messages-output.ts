@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve as resolvePath } from "node:path";
 
-import { registerSecrets } from "@autometa/env";
 import { AutomationError } from "@autometa/errors";
 import type { RunnerStepsSurface, GlobalWorld } from "@autometa/runner";
 import {
@@ -84,46 +83,6 @@ export function parseFormatSpecs(values: readonly string[]): readonly MessagesFo
 export function warnMessagesOutput(message: string): void {
   // eslint-disable-next-line no-console -- CLI warning
   console.warn(`${AM3104} warning: ${message}`);
-}
-
-const SECRET_NAME_PARTS = ["SECRET", "TOKEN", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "PRIVATE_KEY", "CREDENTIAL"];
-
-/** Values an environment flag or setting takes; masking them would corrupt the whole stream. */
-const FLAG_WORDS = new Set(["true", "false", "yes", "no", "on", "off", "null", "undefined", "none"]);
-
-/** The shortest environment value treated as a secret. Shorter values are settings, not tokens. */
-export const MIN_ENV_SECRET_LENGTH = 8;
-
-function looksLikeSetting(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed.length < MIN_ENV_SECRET_LENGTH) {
-    return true;
-  }
-  if (FLAG_WORDS.has(trimmed.toLowerCase())) {
-    return true;
-  }
-  // A plain number such as a time-to-live or a port.
-  return Number.isFinite(Number(trimmed));
-}
-
-/**
- * The environment variables that look like secrets, by name: `{ SERVICE_TOKEN: "..." }`. A name counts when it contains
- * one of the parts above. The value is skipped when it is shorter than eight characters, a boolean word or a plain
- * number: `TOKEN_TTL=3600` or `API_KEY_ROTATION=true` are settings, and masking "3600" or "true" would corrupt every
- * line that contains them.
- */
-export function secretsFromEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
-  const secrets: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value === undefined || looksLikeSetting(value)) {
-      continue;
-    }
-    const upper = name.toUpperCase();
-    if (SECRET_NAME_PARTS.some((part) => upper.includes(part))) {
-      secrets[name] = value;
-    }
-  }
-  return secrets;
 }
 
 /** Where a definition is written, or nothing when the file lies outside the project. */
@@ -214,7 +173,6 @@ export interface MessagesOutputOptions {
   readonly catalogue: DefinitionCatalogue;
   /** Features that failed before their scenarios ran (D-63): each is written as a failed test-run hook. */
   readonly featureFailures?: readonly FeatureFailure[];
-  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface MessagesOutput {
@@ -231,9 +189,8 @@ export interface MessagesOutput {
 export function startMessagesOutput(options: MessagesOutputOptions): MessagesOutput | undefined {
   const path = resolvePath(options.cwd, options.spec.path);
   try {
-    // The stream masks with the env module's redactor, which already holds every `.secret()` value an env read. Variables
-    // whose names look like secrets join it here as the fallback (D-55 item 5), so the stream has one redactor, one mask.
-    registerSecrets(secretsFromEnvironment(options.env ?? process.env));
+    // The stream masks with the env module's redactor. It is filled at the start of every run (D-96 item 1), not here:
+    // `.secret()` values as an env is read, secret-looking process variables when the run starts.
     const formatter = startMessagesFormatter({
       sink: new NdjsonFileSink(path),
       meta: detectMeta(implementationVersion()),

@@ -4,7 +4,7 @@ sidebar_position: 8
 
 # Assertion Plugins
 
-The `ensure(...)` a step receives can be extended with your own matchers and facets. This lets you write domain-specific assertions that are readable and reusable, and declare them on the node of the [suite tree](suite-tree) that owns them.
+The `ensure(...)` a step receives is the assertion library of `@autometa/assertions`, extended with your own matchers and facets. This lets you write domain-specific assertions that are readable and reusable, and declare them on the node of the [suite tree](suite-tree) that owns them.
 
 ## Why use them?
 
@@ -12,7 +12,19 @@ The `ensure(...)` a step receives can be extended with your own matchers and fac
 - **Reusability**: encapsulate a complex check in one place, and use it in every step below.
 - **Scope**: a matcher or facet declared on a group is available to that group and its modules, and to nobody else.
 
-What `ensure` has out of the box is small on purpose: `toBe` (`Object.is`) and `toEqual` (deep equality). Everything else on the chain is a matcher a node declared.
+There is one `ensure`. The one on the world is the library's, with every built-in matcher, plus the matchers of the node and the nodes above it, and it follows the node's [assertion mode](#soft-assertions):
+
+```ts
+Then("the bill is sensible", ({ state, ensure, is }) => {
+  ensure(state.total).toBeGreaterThan(0);                 // built in
+  ensure(state.total).not.toBe(13);                       // .not works on every matcher
+  ensure(state.items).toHaveLength({ min: 1, max: 20 });  // so do the collection, string and date matchers
+  ensure(state.bill).toMatchObject({ currency: "EUR", total: is.closeTo(4.5, 2) });
+  ensure(state.total).toBeBetween(1, 10);                 // a matcher the node declared (below)
+});
+```
+
+The [assertions reference](../reference/assertions.md) lists every built-in matcher; what is on this page is what a node adds.
 
 ## Write a matcher
 
@@ -51,7 +63,128 @@ Then("the price of a latte is sensible", ({ ensure }) => {
 });
 ```
 
-The types follow the matcher: `toBeOnTheMenu` appears where the subject is a `string`, and `ensure(5).toBeOnTheMenu()` does not compile. A failure says what it compared: `expected 30 to pass toBeBetween(1, 10)`.
+The types follow the matcher: `toBeOnTheMenu` appears where the subject is a `string`, and `ensure(5).toBeOnTheMenu()` does not compile. `WorldOf<typeof node>["ensure"]` lists the matchers of the node in autocomplete, beside the built-in ones. A failure says what it compared:
+
+```text
+expect(received).toBeBetween(1, 10)
+
+Expected value to pass toBeBetween(1, 10)
+
+Received: 30
+Matcher: toBeBetween
+```
+
+A node's matcher is a method of every chain, so `.not`, `ensure.soft(...)` and `ensure.all(...)` carry it like a built-in one:
+
+```ts
+Then("the order is not on the menu", ({ ensure }) => {
+  ensure("cappuccino").not.toBeOnTheMenu();                // passes: it is not
+  ensure.soft("mocha").not.toBeOnTheMenu();                // collected with the step's other soft checks
+});
+
+Then("the prices are sensible", ({ ensure }) => {
+  ensure.all(() => {
+    ensure(4).toBeBetween(1, 10);
+    ensure(40).toBeBetween(1, 10);                         // fails, and so does the next
+    ensure(400).toBeBetween(1, 10);
+  });                                                      // one error: "2 assertions failed", each with its own text
+});
+```
+
+A node's matcher is on every view of the chain too, so it behaves as a built-in does under `each`, `resolves`, `ensure.eventually` and the navigation methods:
+
+```ts
+Then("the numbers are sensible", async ({ ensure }) => {
+  ensure([2, 4, 6]).each((n) => n.toBeEven());                        // each element
+  ensure([{ n: 2 }, { n: 4 }]).pluck("n").toSatisfyAll((n) => n.toBeEven());
+  await ensure(fetchCount()).resolves.toBeEven();                       // the resolved value
+  await ensure(fetchCount()).resolves.not.toBeEven();
+  await ensure.eventually(() => queueLength(), { timeout: "5s" }).toBeEven();   // on every attempt
+});
+```
+
+A matcher can take the name of a built-in matcher (a project's own `toBeUUID`, or a `toEqual` that ignores case): on that node, the node's is the one that runs, for the chain, for `is` and under every view above. `rejects` has one matcher, `toThrow`, as before.
+
+```ts
+const toEqual = defineMatcher({
+  check: (actual: string, expected: string) => ({ pass: actual.toLowerCase() === expected.toLowerCase() }),
+});
+// declared on the node: assertions: { matchers: { toEqual } }
+await ensure(Promise.resolve("Latte")).resolves.toEqual("latte");   // passes
+```
+
+A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals, such as `fail` and `state`; the engine derives the list from the chain, and the error prints it), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`): [AM2502](../reference/error-codes.md#am2502) when the node is declared. Taking such a name would silently change what the chain does (a matcher called `fail` would replace how a failure is raised), so it is refused. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved: replacing one is allowed.
+
+### Asynchronous matchers
+
+A `check` may return a promise. The call returns at once, like any matcher, and the verdict belongs to where the chain's failures go:
+
+- **Inside `ensure.all`**, the block waits for it and lists a late failure with the others. A block with an `async` callback does this as it always did. A block with a synchronous callback that started an asynchronous matcher returns a promise, so `await` it (a step that does not fails with [AM5001](../reference/error-codes.md#am5001)):
+
+  ```ts
+  Then("the prices are sensible", async ({ ensure }) => {
+    await ensure.all(() => {
+      ensure(30).toBeSoon();      // fails after a tick
+      ensure(1).toBe(2);          // fails now
+    });                           // "2 assertions failed", both listed
+  });
+  ```
+
+- **Outside a block**, the step waits for the verdict before it ends and fails with it. With `ensure.soft(...)`, and in a soft node, the failure is collected with the step's other failures, in the order the calls were made, so a synchronous and an asynchronous failure are listed together:
+
+  ```ts
+  Then("the order is checked", ({ ensure }) => {
+    ensure.soft(30).toBeSoon();     // asynchronous, fails after a tick
+    ensure.soft(3).toBeEven();      // synchronous, fails now
+  });                               // "2 assertions failed": toBeSoon first, then toBeEven
+  ```
+- **Under `resolves` and `ensure.eventually`**, the call waits for it, so `await ensure(promise).resolves.toBeSoon()` rejects when the verdict is a failure.
+- **Not inside `toSatisfyAll` and `toSatisfyAny`.** Those need each element's verdict before they check the next, so an asynchronous matcher in their callback throws a `TypeError` that says so, instead of every element reading as a pass. Use a synchronous matcher there (`each` is fine: it does not combine verdicts).
+
+### Say why it failed
+
+A check that only answers `{ pass }` can only name itself when it fails. Return a `message` and the failure says why:
+
+```ts
+const MENU = ["espresso", "latte", "cortado"];
+
+const toBeOnTheMenu = defineMatcher({
+  check: (actual: string) => ({
+    pass: MENU.includes(actual),
+    message: (negated) =>
+      negated
+        ? `${actual} is on the menu (${MENU.join(", ")})`
+        : `${actual} is not on the menu (${MENU.join(", ")})`,
+  }),
+});
+```
+
+```text
+expect(received).toBeOnTheMenu()
+
+cappuccino is not on the menu (espresso, latte, cortado)
+
+Received: 'cappuccino'
+Matcher: toBeOnTheMenu
+```
+
+- `message` is a string, or a function of whether the check was negated (`ensure(x).not.<matcher>()`). The function form is for a message that says something different when the matcher was meant to fail. `message` is only read when the check fails.
+- It replaces the generic `Expected value to pass ...` line. The received value and the matcher's name stay.
+- An asynchronous `check` can return one too.
+- As a value inside `toEqual` or `toMatchObject`, a matcher that fails keeps the diff and shows its message beside it:
+
+  ```text
+  - Expected
+  + Received
+
+    Object {
+  -   "drink": is.toBeOnTheMenu() [cappuccino is not on the menu (espresso, latte, cortado)],
+  +   "drink": "cappuccino",
+      "extras": 0,
+    }
+  ```
+
+- A `message` that is neither text nor a function is [AM2502](../reference/error-codes.md#am2502).
 
 ### As a value inside `toEqual`: `is`
 
@@ -96,7 +229,19 @@ Steps of `billing` and its modules have `ensure(x).toBeAWholeAmount()` and, from
 
 ## Soft assertions
 
-By default the first failed assertion ends the step. A node declared with `mode: "soft"` collects the failures of a step and fails it at the end with all of them:
+By default the first failed assertion ends the step. Two things make it collect instead.
+
+**`ensure.soft(value)`** is one check that is collected, and **`ensure.all(() => { ... })`** is a block in which every check is. Both are on the world's `ensure`, with the node's matchers on them:
+
+```ts
+Then("the order is correct", ({ state, ensure }) => {
+  ensure.soft(state.order.status).toBe("ready");          // fails, collected
+  ensure.soft(state.order.items).toHaveLength(2);         // fails, collected
+  ensure(state.order.id).toBe("o-1");                     // hard: the step ends here, and the two above are listed with it
+});
+```
+
+**A node declared with `mode: "soft"`** makes the `ensure` of its steps and hooks collect: the step does not stop at the first failure, and fails at its end with all of them.
 
 ```ts title="src/groups/reports/node.ts"
 export const reports = root.group("reports", {
@@ -105,10 +250,46 @@ export const reports = root.group("reports", {
 ```
 
 ```text
-2 assertions failed:
-  expected 2 to be 3
-  expected {"a":1} to equal {"a":2}
+2 assertions failed
+
+1) toBe
+   ensure(received).toBe(expected)
+
+   Expected values to be strictly equal
+
+   Expected: 3
+   Received: 2
+
+2) toEqual
+   ensure(received).toEqual(expected)
+
+   Expected values to be deeply equal
+
+   Expected: {"a": 2}
+   Received: {"a": 1}
+   ...
 ```
+
+- The mode is inherited by the node's groups and modules, and a group can say `mode: "hard"` to go back.
+- A block the step opens itself is the innermost scope while it runs, in a soft node as anywhere: it throws its own `EnsureAggregateError` at its end, which the step may catch. The step's other failures are still collected for the step:
+
+  ```ts
+  Then("the till is checked", ({ ensure }) => {
+    ensure(takings).toBeGreaterThan(0);               // collected for the step
+    try {
+      ensure.all(() => {
+        ensure(open).toBe(false);                     // collected by the block
+        ensure(floatCount).toBe(3);
+      });
+    } catch (error) {
+      log.warn(String(error));                        // "2 assertions failed": the block's own
+    }
+  });                                                 // the step fails at its end only with the first check, if it failed
+  ```
+- A step that throws an error of its own after some failures was collected fails with the failures and the error, the error last. Nothing is lost.
+- It covers the node's own `ensure`, and `ensure.soft`. The `ensure` you import (below) stays hard: a `try` around it still catches its failure.
+- A soft chain has no `.value` in the library, because a failed check does not narrow the subject. On a soft node's `ensure` the chain reads like the hard one, and `.value` is the subject as it stands.
+- The error is the library's `EnsureAggregateError` however the failures were collected (`ensure.soft`, `ensure.all` or a soft node). It has `failures`, one for each, with its `matcher`, `message` and the original `error`.
 
 ## Facets: a namespace of assertions
 
@@ -136,16 +317,20 @@ Then("the till is closed", ({ ensure }) => {
 
 A facet name is declared once. A node below cannot replace an inherited facet, and picking another name is the fix.
 
-## The full `ensure` outside the world
+## The `ensure` you import
 
-The `ensure` on the world is the one above. `@autometa/core` also exports the standalone assertion library of `@autometa/assertions`, with collection, string, date and HTTP matchers, soft blocks and `eventually`. It does not know your node's matchers, and you import it by name:
+`@autometa/core` also exports `ensure` and `is` from `@autometa/assertions`, for code that is not a step or a hook: a helper, a page object, a fixture's own function. It is the same engine as the world's: the world's `ensure` is that one **plus the node's matchers and the node's mode**. Everything above works on both, and a failure is the same `EnsureError` with the same text, so `error instanceof EnsureError` holds for either.
 
 ```ts
-import { ensure as rich } from "@autometa/core";
+import { ensure } from "@autometa/core";
 
-Then("the bill stays under {int}", (limit: number, { state }) => {
-  rich(state.total).toBeLessThan(limit);
-});
+// src/support/till.ts: not a step, so there is no world to take `ensure` from
+export function expectClosed(till: { open: boolean; takings: number }): void {
+  ensure(till.open).toBe(false);
+  ensure(till.takings).toBeGreaterThanOrEqual(0);
+}
 ```
 
-The [assertions reference](../reference/assertions.md) lists every matcher of that library.
+What the imported one does not know is the node: `ensure(name).toBeOnTheMenu()` is a compile error on it, and the mode of the node a step is in does not change it. A step that wants either takes `ensure` from the world.
+
+The [assertions reference](../reference/assertions.md) lists every matcher of the library.

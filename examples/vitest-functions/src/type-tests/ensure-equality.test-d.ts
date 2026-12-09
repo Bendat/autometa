@@ -6,9 +6,8 @@
  * `@ts-expect-error` must keep failing, otherwise the unused directive is
  * itself a compile error.
  */
-import type { HTTPResponse } from "@autometa/http";
+import { ensure, type HTTPResponse } from "@autometa/core";
 
-import { ensure } from "../step-definitions";
 import type { Order } from "../../../.api/src/types/domain.js";
 
 export function equalityTypingPlaybook(

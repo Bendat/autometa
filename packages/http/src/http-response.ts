@@ -1,16 +1,38 @@
+import { HTTPStatusError } from "./errors";
 import type { HTTPRequest } from "./http-request";
+import type { StatusClass, StatusesOf } from "./responses";
+import { parseExpectation } from "./status-expectation";
 import type { StatusCode } from "./types";
+
+/** The statuses an `expect(...)` argument that narrows stands for: a code, a class, or a list of them. */
+type ExpectedStatuses<E> = E extends number
+  ? E
+  : E extends StatusClass
+    ? StatusesOf<E>
+    : E extends readonly (infer Item)[]
+      ? ExpectedStatuses<Item>
+      : never;
+
+/** The members of a response union that can have one of `Statuses`, each narrowed to those statuses. */
+type Narrowed<R, Statuses extends number> =
+  R extends HTTPResponse<infer Body, infer Status>
+    ? [Extract<Status, Statuses>] extends [never]
+      ? never
+      : HTTPResponse<Body, Extract<Status, Statuses>>
+    : never;
 
 /**
  * Immutable view of a completed HTTP response produced by {@link HTTP}.
  *
  * Use {@link HTTPResponseBuilder} to clone or modify instances in a safe way.
  */
-export class HTTPResponse<T = unknown> {
+export class HTTPResponse<T = unknown, S extends number = StatusCode> {
   /**
-   * HTTP status code returned by the remote service.
+   * HTTP status code returned by the remote service. On a response typed by `.returns({ ... })` this is the literal
+   * status (or union of statuses) the member of the response union stands for, so `if (res.status === 202)` narrows
+   * `res.data` to that status's schema.
    */
-  status!: StatusCode;
+  status!: S;
 
   /**
    * Human-readable text accompanying {@link status}.
@@ -35,8 +57,8 @@ export class HTTPResponse<T = unknown> {
   /**
    * Creates a shallow clone from an existing response instance.
    */
-  static fromRaw<T>(response: HTTPResponse<T>) {
-    const next = new HTTPResponse<T>();
+  static fromRaw<T, S extends number = StatusCode>(response: HTTPResponse<T, S>) {
+    const next = new HTTPResponse<T, S>();
     next.status = response.status;
     next.statusText = response.statusText;
     next.data = response.data;
@@ -45,20 +67,55 @@ export class HTTPResponse<T = unknown> {
     return next;
   }
 
+  /**
+   * A precondition on the status: the response itself when it has one of the statuses expected, and otherwise an
+   * `HTTPStatusError` (AM4103) that says the method, the URL and the status, with the exchange attached. It is hard: it throws
+   * at once, even among soft assertions, because the next line uses what it narrows (decision D-28 item 3). A response with
+   * the wrong status resolves like any other, so a step that never looks at the status passes; this is how it looks.
+   *
+   * It takes a status, a class, a reason name or a comparison:
+   *
+   * ```ts
+   * const job = res.expect(202).data;        // typed by the schema for 202 when the request has `.returns({ 202: Schema })`
+   * res.expect("2xx");                       // any success
+   * res.expect("Created");                   // by name, in any casing
+   * res.expect("<500");                      // anything but a server error
+   * res.expect([200, 204]);                  // any of these
+   * ```
+   *
+   * A status, a class and a list of them narrow `status` and `data`. A name or a comparison is checked when it runs, and the
+   * type is left as it was. Use `ensure(res).toHaveStatus(...)` when the status is what the step is testing.
+   */
+  expect<Self extends HTTPResponse<unknown, number>, E extends StatusCode | StatusClass | readonly (StatusCode | StatusClass)[]>(
+    this: Self,
+    expected: E
+  ): Narrowed<Self, ExpectedStatuses<E>>;
+  expect<Self extends HTTPResponse<unknown, number>>(
+    this: Self,
+    expected: string | readonly (number | string)[]
+  ): Self;
+  expect(expected: number | string | readonly (number | string)[]): unknown {
+    const parsed = parseExpectation(expected);
+    if (!parsed.matches(this.status)) {
+      throw new HTTPStatusError(this.request, this, parsed.label);
+    }
+    return this;
+  }
+
   mapData<K>(value: K): HTTPResponse<K>;
   mapData<K>(transform: (response: T) => K): HTTPResponse<K>;
   /**
    * Returns a new response with identical metadata but a transformed payload.
    *
    * @example
-   * const productResponse = await http.route("products", 1).get<Product>()
+   * const productResponse = await http.route("products", 1).returns<Product>().get()
    * const simplified = productResponse.mapData((product) => product.name)
    */
   mapData<K>(transform: K | ((response: T) => K)): HTTPResponse<K> {
     const nextValue =
       typeof transform === "function" ? (transform as (input: T) => K)(this.data) : transform;
     return new HTTPResponseBuilder()
-      .status(this.status)
+      .status(this.status as StatusCode)
       .statusText(this.statusText)
       .headers(this.headers)
       .request(this.request)

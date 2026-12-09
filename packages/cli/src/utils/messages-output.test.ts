@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { clearSecrets, registerSecrets } from "@autometa/env";
+import { clearSecrets, registerEnvironmentSecrets, registerSecrets } from "@autometa/env";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,7 +11,6 @@ import {
   FormatOptionError,
   buildCatalogue,
   parseFormatSpecs,
-  secretsFromEnvironment,
   startMessagesOutput,
 } from "./messages-output";
 
@@ -54,41 +53,6 @@ describe("parseFormatSpecs", () => {
     expect(() => parseFormatSpecs(["messages:a.ndjson", "messages:b.ndjson"])).toThrowError(
       /AM1012 error: The format "messages" is given more than once/
     );
-  });
-});
-
-describe("secretsFromEnvironment", () => {
-  it("keeps the values of variables whose names look like secrets", () => {
-    expect(
-      secretsFromEnvironment({
-        API_TOKEN: "tok-1234567",
-        db_password: "hunter2-hunter2",
-        STRIPE_API_KEY: "sk_live_abcdef123456",
-        PATH: "/usr/local/bin:/usr/bin",
-        EMPTY_SECRET: "",
-        UNSET_TOKEN: undefined,
-      })
-    ).toEqual({ API_TOKEN: "tok-1234567", db_password: "hunter2-hunter2", STRIPE_API_KEY: "sk_live_abcdef123456" });
-  });
-
-  it("skips settings that only have a secret-looking name", () => {
-    expect(
-      secretsFromEnvironment({
-        AUTH_TOKEN_REFRESH: "false",
-        API_KEY_ROTATION: "true",
-        TOKEN_TTL: "3600",
-        TOKEN_TTL_SECONDS: "1234567890",
-        PASSWORD_MIN_LENGTH: "12",
-        SECRET_MODE: "off",
-        SECRET_RATIO: "0.7500000",
-        SHORT_TOKEN: "abc1234",
-        FEATURE_CREDENTIALS_ENABLED: "TRUE",
-      })
-    ).toEqual({});
-  });
-
-  it("keeps a value of exactly eight characters that is not a number or flag", () => {
-    expect(secretsFromEnvironment({ API_TOKEN: "abcd1234" })).toEqual({ API_TOKEN: "abcd1234" });
   });
 });
 
@@ -178,7 +142,6 @@ describe("startMessagesOutput", () => {
       projectRoot: dir,
       features: ["ordering.feature"],
       catalogue: {},
-      env: {},
     });
     expect(output?.path).toBe(join(dir, "reports", "run.ndjson"));
     output?.finish({ success: true });
@@ -206,7 +169,6 @@ describe("startMessagesOutput", () => {
       features: ["login.feature"],
       catalogue: {},
       featureFailures: [{ uri: "login.feature", code: "AM2112", node: "api", error: new Error("AM2112: no steps environment") }],
-      env: {},
     });
     output?.finish({ success: false });
     const lines = readFileSync(join(dir, "run.ndjson"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
@@ -237,7 +199,6 @@ describe("startMessagesOutput", () => {
       projectRoot: dir,
       features: [],
       catalogue: {},
-      env: {},
     });
     expect(output).toBeUndefined();
     expect(existsSync(join(dir, "blocker", "run.ndjson"))).toBe(false);
@@ -247,29 +208,29 @@ describe("startMessagesOutput", () => {
   it("does not mask settings that only have a secret-looking name", () => {
     dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
     writeFileSync(join(dir, "refresh.feature"), "Feature: Refresh\n\n  Scenario: Keep the session\n    Given refresh is false and the ttl is 3600\n");
+    registerEnvironmentSecrets({ AUTH_TOKEN_REFRESH: "false", TOKEN_TTL: "3600", SERVICE_TOKEN: "tok-secret-9876" });
     const output = startMessagesOutput({
       spec: { format: "messages", path: "run.ndjson" },
       cwd: dir,
       projectRoot: dir,
       features: ["refresh.feature"],
       catalogue: {},
-      env: { AUTH_TOKEN_REFRESH: "false", TOKEN_TTL: "3600", SERVICE_TOKEN: "tok-secret-9876" },
     });
     output?.finish({ success: true });
     const text = readFileSync(join(dir, "run.ndjson"), "utf8");
     expect(text).toContain("refresh is false and the ttl is 3600");
   });
 
-  it("masks secret environment values in the source it writes", () => {
+  it("masks secret environment values in the source it writes, registered when the run started, not by the stream", () => {
     dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
     writeFileSync(join(dir, "login.feature"), "Feature: Login\n\n  Scenario: Sign in\n    Given I sign in with token tok-secret-1\n");
+    registerEnvironmentSecrets({ SERVICE_TOKEN: "tok-secret-1" });
     const output = startMessagesOutput({
       spec: { format: "messages", path: "run.ndjson" },
       cwd: dir,
       projectRoot: dir,
       features: ["login.feature"],
       catalogue: {},
-      env: { SERVICE_TOKEN: "tok-secret-1" },
     });
     output?.finish({ success: true });
     const text = readFileSync(join(dir, "run.ndjson"), "utf8");
@@ -282,13 +243,13 @@ describe("startMessagesOutput", () => {
     dir = mkdtempSync(join(tmpdir(), "autometa-messages-output-"));
     writeFileSync(join(dir, "login.feature"), "Feature: Login\n\n  Scenario: Sign in\n    Given I sign in with pin hunter2-pin-value and token tok-secret-1\n");
     registerSecrets({ SIGN_IN_PIN: "hunter2-pin-value" });
+    registerEnvironmentSecrets({ SERVICE_TOKEN: "tok-secret-1" });
     const output = startMessagesOutput({
       spec: { format: "messages", path: "run.ndjson" },
       cwd: dir,
       projectRoot: dir,
       features: ["login.feature"],
       catalogue: {},
-      env: { SERVICE_TOKEN: "tok-secret-1" },
     });
     output?.finish({ success: true });
     const text = readFileSync(join(dir, "run.ndjson"), "utf8");

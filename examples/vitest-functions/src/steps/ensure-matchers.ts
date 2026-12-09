@@ -9,7 +9,8 @@
  */
 import { HTTPError } from "@autometa/http";
 
-import { Given, Then, When, ensure } from "../step-definitions";
+import { Given, Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import { requireResponse } from "../utils/assertions";
 import {
   assertFailureShape,
@@ -17,23 +18,25 @@ import {
   captureEnsureFailureAsync,
 } from "../utils/expect-failure";
 import { performRequest } from "../utils/http";
-import type { BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
+import { recall } from "../world";
 import type { Order } from "../../../.api/src/types/domain.js";
+import { requireTable } from "../support/tables";
 
 const UNKNOWN_TICKET = "no-such-ticket";
 
-function placedOrder(world: BrewBuddyWorld): Order {
-  return ensure(world.scenario.order, { label: "placed order" }).toBeDefined().value;
+function placedOrder(world: World): Order {
+  return ensure(recall(world.state, "order"), { label: "placed order" }).toBeDefined().value;
 }
 
 Given(
   "I place an ensure playbook order for a {string} with {string} milk",
-  async (drink: string, milk: string, world: BrewBuddyWorld) => {
+  async (drink: string, milk: string, world: World) => {
     await performRequest(world, "post", "/orders", {
       body: { items: [{ name: drink, milk }] },
     });
-    ensure.response.hasStatus(201);
-    world.app.memory.rememberOrder(world.app.lastResponseBody as Order);
+    world.ensure.response.hasStatus(201);
+    world.app.memory.rememberOrder(world.app.client.lastResponseBody as Order);
   }
 );
 
@@ -41,10 +44,10 @@ Given(
 
 Then(
   "the order body partially matches a queued {string} with {string} milk",
-  (drink: string, milk: string, world: BrewBuddyWorld) => {
+  (drink: string, milk: string, world: World) => {
     // Only the listed keys are compared; id, ticket, total and timestamps are
     // ignored. Arrays are matched element by element (same length).
-    ensure(world.app.lastResponseBody).toMatchObject({
+    ensure(world.app.client.lastResponseBody).toMatchObject({
       status: "queued",
       items: [{ name: drink, milk }],
       history: [{ status: "queued" }],
@@ -54,9 +57,9 @@ Then(
 
 Then(
   "expecting the order body to be {string} fails with a diff against {string}",
-  (expected: string, actual: string, world: BrewBuddyWorld) => {
+  (expected: string, actual: string, world: World) => {
     const failure = captureEnsureFailure(() =>
-      ensure(world.app.lastResponseBody, { label: "order body" }).toMatchObject({
+      ensure(world.app.client.lastResponseBody, { label: "order body" }).toMatchObject({
         status: expected,
       })
     );
@@ -77,9 +80,9 @@ Then(
 
 // --- toHaveProperty ----------------------------------------------------------
 
-Then("the order body has these properties", (world: BrewBuddyWorld) => {
-  const rows = world.runtime.requireTable("horizontal").records();
-  const body = world.app.lastResponseBody;
+Then("the order body has these properties", (world: World) => {
+  const rows = requireTable(world, "horizontal").records();
+  const body = world.app.client.lastResponseBody;
   for (const row of rows) {
     // Dot/bracket paths reach into nested objects and arrays.
     ensure(body).toHaveProperty(String(row.path), String(row.value));
@@ -88,32 +91,32 @@ Then("the order body has these properties", (world: BrewBuddyWorld) => {
 
 Then(
   "the order body has a {string} property",
-  (path: string, world: BrewBuddyWorld) => {
+  (path: string, world: World) => {
     // Without a second argument only presence is checked.
-    ensure(world.app.lastResponseBody).toHaveProperty(path);
+    ensure(world.app.client.lastResponseBody).toHaveProperty(path);
   }
 );
 
 Then(
   "the order body has no {string} property",
-  (path: string, world: BrewBuddyWorld) => {
-    ensure(world.app.lastResponseBody).not.toHaveProperty(path);
+  (path: string, world: World) => {
+    ensure(world.app.client.lastResponseBody).not.toHaveProperty(path);
   }
 );
 
 Then(
   "the order status can be read with the key path history, 0, status",
-  (world: BrewBuddyWorld) => {
+  (world: World) => {
     // Key arrays avoid any parsing; use them for keys that contain dots.
-    ensure(world.app.lastResponseBody).toHaveProperty(["history", 0, "status"], "queued");
+    ensure(world.app.client.lastResponseBody).toHaveProperty(["history", 0, "status"], "queued");
   }
 );
 
 Then(
   "expecting {string} to be {string} fails showing the actual value {string}",
-  (path: string, expected: string, actual: string, world: BrewBuddyWorld) => {
+  (path: string, expected: string, actual: string, world: World) => {
     const failure = captureEnsureFailure(() =>
-      ensure(world.app.lastResponseBody).toHaveProperty(path, expected)
+      ensure(world.app.client.lastResponseBody).toHaveProperty(path, expected)
     );
 
     assertFailureShape(failure, {
@@ -129,9 +132,9 @@ Then(
 
 Then(
   "expecting a {string} property fails because it does not exist",
-  (path: string, world: BrewBuddyWorld) => {
+  (path: string, world: World) => {
     const failure = captureEnsureFailure(() =>
-      ensure(world.app.lastResponseBody).toHaveProperty(path)
+      ensure(world.app.client.lastResponseBody).toHaveProperty(path)
     );
 
     assertFailureShape(failure, {
@@ -145,11 +148,11 @@ Then(
 
 When(
   "fetching an unknown order rejects with an HTTPError",
-  async (world: BrewBuddyWorld) => {
+  async (world: World) => {
     // The example client throws HTTPError for any status >= 400. Passing the
     // class narrows the chain value to HTTPError, so the chain can keep going.
     const rejection = await ensure(
-      world.app.perform("get", `/orders/${UNKNOWN_TICKET}`)
+      world.app.client.perform("get", `/orders/${UNKNOWN_TICKET}`)
     ).rejects.toThrow(HTTPError);
 
     rejection.toHaveProperty("response.status", 404);
@@ -158,32 +161,32 @@ When(
 
 Then(
   "the rejection reason says {string}",
-  async (reason: string, world: BrewBuddyWorld) => {
+  async (reason: string, world: World) => {
     // A substring and a RegExp are accepted as well as an error class.
-    await ensure(world.app.perform("get", `/orders/${UNKNOWN_TICKET}`)).rejects.toThrow(
+    await ensure(world.app.client.perform("get", `/orders/${UNKNOWN_TICKET}`)).rejects.toThrow(
       "Request failed with status 404"
     );
-    await ensure(() => world.app.perform("get", `/orders/${UNKNOWN_TICKET}`)).rejects.toThrow(
+    await ensure(() => world.app.client.perform("get", `/orders/${UNKNOWN_TICKET}`)).rejects.toThrow(
       /status 4\d\d$/
     );
 
-    ensure(world.app.lastError).toBeInstanceOf(HTTPError).toMatchObject({
+    ensure(world.app.client.lastError).toBeInstanceOf(HTTPError).toMatchObject({
       response: { status: 404, data: { error: "NOT_FOUND", reason } },
     });
   }
 );
 
-Then("fetching the placed order does not reject", async (world: BrewBuddyWorld) => {
+Then("fetching the placed order does not reject", async (world: World) => {
   const { ticket } = placedOrder(world);
-  await ensure(world.app.perform("get", `/orders/${ticket}`)).not.rejects.toThrow();
+  await ensure(world.app.client.perform("get", `/orders/${ticket}`)).not.rejects.toThrow();
 });
 
 Then(
   "expecting fetching the placed order to reject fails because it resolved",
-  async (world: BrewBuddyWorld) => {
+  async (world: World) => {
     const { ticket } = placedOrder(world);
     const failure = await captureEnsureFailureAsync(() =>
-      ensure(world.app.perform("get", `/orders/${ticket}`)).rejects.toThrow(HTTPError)
+      ensure(world.app.client.perform("get", `/orders/${ticket}`)).rejects.toThrow(HTTPError)
     );
 
     assertFailureShape(failure, {
@@ -201,17 +204,17 @@ Then(
 
 Then(
   "reading the last response throws {string}",
-  (message: string, world: BrewBuddyWorld) => {
+  (message: string, world: World) => {
     // A failed request clears the recorded response, so this guard throws.
-    ensure(() => requireResponse(world)).toThrow(message);
-    ensure(() => requireResponse(world)).toThrow(/for the current scenario\.$/);
+    ensure(() => requireResponse(world.app.client)).toThrow(message);
+    ensure(() => requireResponse(world.app.client)).toThrow(/for the current scenario\.$/);
   }
 );
 
 Then(
   "expecting reading the last response to throw fails because it returned normally",
-  (world: BrewBuddyWorld) => {
-    const failure = captureEnsureFailure(() => ensure(() => requireResponse(world)).toThrow());
+  (world: World) => {
+    const failure = captureEnsureFailure(() => ensure(() => requireResponse(world.app.client)).toThrow());
 
     assertFailureShape(failure, {
       matcher: "toThrow",
@@ -227,7 +230,7 @@ Then(
 
 Then(
   "the placed order status is {string}",
-  (status: string, world: BrewBuddyWorld) => {
+  (status: string, world: World) => {
     // Order["status"] is a literal union and `status` is a plain string from
     // the step text. toBe accepts the widened primitive, so no cast is needed.
     ensure(placedOrder(world).status).toBe(status);
@@ -236,16 +239,16 @@ Then(
 
 Then(
   "the placed order status is not {string}",
-  (status: string, world: BrewBuddyWorld) => {
+  (status: string, world: World) => {
     ensure(placedOrder(world).status).not.toBe(status);
   }
 );
 
 Then(
   "the last response status is {int}",
-  (status: number, world: BrewBuddyWorld) => {
+  (status: number, world: World) => {
     // HTTPResponse#status is a numeric literal union (100..599); a plain
     // number from {int} compiles against it.
-    ensure(requireResponse(world).status).toBe(status);
+    ensure(requireResponse(world.app.client).status).toBe(status);
   }
 );

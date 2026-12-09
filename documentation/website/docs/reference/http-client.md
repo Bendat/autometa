@@ -10,7 +10,7 @@ The `@autometa/http` package provides a fluent, type-safe HTTP client designed f
 
 Think of `HTTP` as a “recursive builder”: each call produces a more specific client that carries forward everything configured so far (base URL, route segments, headers, params, retry policy, hooks, schema rules, etc).
 
-- **Derived calls** (e.g. `route`, `header`, `param`, `retry`, `schema`) return a new client and do not affect the original.
+- **Derived calls** (e.g. `route`, `path`, `header`, `param`, `retry`, `returns`, `raw`) return a new client and do not affect the original.
 - **Shared calls** (e.g. `sharedRoute`, `sharedHeader`, `sharedParams`, `sharedRetry`) mutate the current instance and affect all future derived clients.
 
 This makes it natural to create a shared “API root” once, then derive “endpoint clients” per use case:
@@ -128,6 +128,55 @@ await http.route("users", 123, "posts", 456).get();
 // Full URL: https://api.example.com/users/123/posts/456
 ```
 
+### Path parameters with `.path({ ... })`
+
+A route can name its variable parts as `{placeholders}`, the way an OpenAPI path does, and `.path({ ... })` fills them. The route then reads as the endpoint it is, and the same text is the template the [exchange ledger](#the-exchange-ledger) records, so a report groups every call to `/v1/jobs/{jobId}` together instead of listing a hundred different job ids.
+
+```ts
+const job = await http
+  .route("v1", "orgs", "{orgId}", "jobs", "{jobId}")
+  .path({ orgId: "acme", jobId: "j_1" })
+  .get();
+// GET https://api.example.com/v1/orgs/acme/jobs/j_1
+```
+
+- **Values are encoded.** A value is a string or a number, and is percent-encoded as one path segment, so `jobId: "a/b c"` is sent as `a%2Fb%20c` and cannot add a segment or reach another route.
+- **The compiler checks the names.** The placeholders are read from the route's text. A verb on a request that still has an unfilled `{placeholder}` does not compile, and the error says `call .path({ ... }) first`. A misspelt or extra key is an error on that key.
+- **Mistakes that survive the compiler are AM-coded.** A route built at run time (`http.route(...segments)`) cannot be checked by the compiler, so a placeholder with no value, or an empty string, fails with [`AM4101`](./error-codes.md#am4101), and a key the route has no placeholder for with [`AM4102`](./error-codes.md#am4102), which suggests the nearest placeholder (`Did you mean "jobId"?`). A request whose route still has a `{placeholder}` when it is sent fails with `AM4101` too, instead of going to a URL with braces in it.
+- **It is a derive.** Fill a prefix once and reuse it: `const job = http.route("v1", "jobs", "{jobId}"); job.path({ jobId: "j_1" }).get(); job.path({ jobId: "j_2" }).delete();`. The prefix itself cannot send a request.
+- **A template set by hand wins.** If you tagged the request with `.template("/orders/{id}")`, `.path` leaves it alone, and so does a `.route(...)` added after it: the template is kept as written, and is not extended with the new segments.
+
+```ts
+// A typed client keeps its placeholders in its type, so a half-filled prefix cannot be sent by mistake.
+const jobs = http.route("v1", "jobs", "{jobId}");
+await jobs.get();
+//     ^ error: call .path({ ... }) first: the route has {placeholders} with no value yet
+await jobs.path({ jobId: "j_1" }).get(); // fine
+await jobs.path({ jobID: "j_1" }).get(); // error: 'jobID' does not exist in type '{ jobId: string | number }'
+```
+
+### Sending exact bytes with `.raw(...)`
+
+`.data({ ... })` sends an object as JSON, which is right for almost every request and wrong for the one that tests how the server answers a body that is **not** JSON. `.raw(body)` sends exactly what it is given: a string, an `ArrayBuffer`, a typed array or a `Buffer`. Nothing is encoded, and no content type is added.
+
+```ts
+// A truncated body: the server should refuse it with a 400, not a 500
+const res = await http.route("v1", "jobs").raw('{"batchSize":').returns<Problem>().post();
+res.expect(400);
+
+// The same bytes, declared as what they claim to be
+await http
+  .route("v1", "jobs")
+  .header("content-type", "application/json")
+  .raw('{"batchSize": 1,}') // a trailing comma is not JSON
+  .post();
+
+// Binary content, byte for byte
+await http.route("v1", "uploads").header("content-type", "application/octet-stream").raw(new Uint8Array([0xff, 0xfe, 0x00])).put();
+```
+
+An explicit `.header("content-type", ...)` always wins; without one the request has no content type at all, which is itself something a server may reject. A string is sent as its UTF-8 bytes, not as a string, because the native `fetch` would otherwise add `Content-Type: text/plain;charset=UTF-8` to a string body; axios would add `application/x-www-form-urlencoded` to a body with no content type (a string or bytes alike), so the axios transport sends a raw body as bytes and turns that default off, and a view such as `bytes.subarray(1, 4)` is sent as exactly its bytes. A local-server integration spec checks what a server receives from the real `fetch` and the real axios. `.raw` and `.data` replace one another, so the last one on the chain is what is sent. Anything that is not text or bytes (an object, a number, `undefined`) fails with [`AM4106`](./error-codes.md#am4106), which points to `.data(...)`: `.raw` does not guess how to encode it.
+
 ## Response Handling
 
 Each method returns an `HTTPResponse` object.
@@ -154,12 +203,12 @@ type User = { id: number; name: string };
 const userName = await HTTP.create()
 	.url("https://api.example.com")
 	.route("users", 1)
-	.transform<User>((response) => response.data.name)
+	.transform<User, string>((response) => response.data.name)
 	.get();
 // userName: string (inferred)
 ```
 
-You can also combine it with schema validation:
+You can also combine it with `.returns({ ... })`, which validates the body before the transformer sees it:
 
 ```ts
 import { z } from "zod";
@@ -169,32 +218,114 @@ const UserSchema = z.object({ id: z.number(), name: z.string() });
 const userId = await HTTP.create()
 	.url("https://api.example.com")
 	.route("users", 1)
-	.schema(UserSchema, 200)
-	.transform((response) => response.data.id)
+	.returns({ 200: UserSchema })
+	.transform<{ id: number; name: string }, number>((response) => response.data.id)
 	.get();
 ```
 
-### Schema Validation
+### Typing and validating a response: `.returns`
 
-You can validate the response body against a schema for specific status codes (or ranges). In addition to `.parse(...)` (Zod-style) and `.validate(...)` schemas or plain validator functions, `SchemaMap` natively supports **synchronous Standard Schema v1** (`~standard.validate`) objects (if a Standard Schema returns a Promise, validation rejects cleanly rather than failing silently). If validation fails, it throws an `HTTPSchemaValidationError`.
+A response is `HTTPResponse<unknown>` until you say what it is. `.returns(...)` says it, in one of two ways, and each is named for what it does.
 
-For mapped business steps without per-step handlers, see [`@autometa/http/steps`](../getting-started/http-steps.md).
+**`.returns({ status: schema })` describes the responses and validates them.** Each key is a status (`200`) or a status class (`"4xx"`), each value a schema. The schema runs on every response with that status, and the type of the response is the union of what each schema parses to, **discriminated by `status`**.
 
 ```ts
 import { z } from "zod";
 
-const UserSchema = z.object({
-	id: z.number(),
-	name: z.string(),
-});
+const Job = z.object({ jobId: z.string(), state: z.enum(["queued", "running", "done"]) });
+const Problem = z.object({ title: z.string(), detail: z.string().optional() });
 
-const user = await http
-	.route("users", 1)
-	.schema(UserSchema, 200)
-	.get();
+const res = await http
+  .route("v1", "jobs", "{jobId}")
+  .path({ jobId: "j_1" })
+  .returns({ 200: Job, "4xx": Problem })
+  .get();
 
-// user.data is typed as { id: number, name: string }
+if (res.status === 200) {
+  res.data.state; // "queued" | "running" | "done"
+} else if (res.status === 404) {
+  res.data?.title; // Problem | undefined: a 4xx may have no body
+} else {
+  res.data; // unknown: a status you did not describe
+}
 ```
+
+- **A status key may be quoted.** `{ "200": Job }` and `{ 200: Job }` are the same key: the type and the validation read both as the status 200, so `{ "200": Job, "2xx": Other }` types a 200 as `Job`, as it validates it.
+- **A specific status beats its class.** `{ 200: Job, "2xx": Other }` validates a 200 with `Job` and any other 2xx with `Other`.
+- **A status you did not describe is `unknown`, and is not validated.** The type says so: the catch-all member of the union has `data: unknown`.
+- **A class schema accepts an empty body** (`204`, `404` with no content), and its `data` is `T | undefined`. A schema keyed by one status (`{ 404: Problem }`) still validates, so an empty body fails there: you said it has one.
+- **A body that fails its schema throws `HTTPSchemaValidationError`**, with the request and the response attached.
+- **Any parser works**: Zod-style (`parse`), `validate`, a plain function, or a [Standard Schema](https://standardschema.dev) v1 object. The output type is read from it.
+- **A key that is neither a status nor a class** (`{ ok: Job }`, `{ 99: Job }`) fails with [`AM4105`](./error-codes.md#am4105).
+- **The last `.returns` replaces the earlier ones.** Calling it again on a derived request does not add to the first: it describes the request from scratch, including any status described with the older `.schema(...)`. The type and the validation are therefore always one set, never two that drifted apart.
+
+```ts
+const jobs = http.route("v1", "jobs", "{jobId}");
+const read = jobs.returns({ 200: Job, "4xx": Problem });
+const readLoosely = read.returns({ 200: Job }); // 4xx are now unvalidated, and typed unknown
+```
+
+**`.returns<T>()` is a visible cast.** It says what the body will be and validates nothing. Use it where you trust the server or a schema is more than you need; the cast is on the line, so a reader and a reviewer see it.
+
+```ts
+type MenuItem = { name: string; price: number };
+
+const res = await http.route("v1", "menu", "espresso").returns<MenuItem>().get();
+res.data.price; // number: as far as the type goes, whatever the server sent
+```
+
+**The type on the verb is deprecated.** `get<MenuItem>()` (and the same on every verb, `fetchWith` and `poll`) still compiles, but is marked `@deprecated`: it looks like a check and is a cast. Write `.returns<MenuItem>().get()` instead; nothing else changes.
+
+```ts
+// before
+const res = await http.route("v1", "menu", "espresso").get<MenuItem>();
+// after
+const res = await http.route("v1", "menu", "espresso").returns<MenuItem>().get();
+```
+
+`.schema(...)`, `sharedSchema(...)` and `requireSchema(...)` are deprecated in favour of `.returns({ ... })` too, and will be removed before 1.0. They keep working: a schema from `.schema(UserSchema, 200)` validates, but does not type the response.
+
+```ts
+// before: validates, and the type is a separate claim
+const user = await http.route("users", 1).schema(UserSchema, 200).get<User>();
+// after: one description does both
+const user = await http.route("users", 1).returns({ 200: UserSchema }).get();
+```
+
+For mapped business steps without per-step handlers, see [`@autometa/http/steps`](../getting-started/http-steps.md).
+
+### Expecting a status with `res.expect(...)`
+
+A response with an unexpected status still **resolves**: a step that never looks at it passes. `res.expect(...)` is how a step looks. It is a hard precondition: it returns the response when the status is what you said, and otherwise throws an `HTTPStatusError` ([`AM4103`](./error-codes.md#am4103)) that names the method, the URL and the status.
+
+```ts
+const created = (await http.route("v1", "jobs").data({ batchSize: 10 }).returns({ 202: Job, "4xx": Problem }).post()).expect(202);
+created.data.jobId; // typed as the 202's Job: expect narrowed the union
+```
+
+It takes a status, a status class, a reason name, a comparison, or a list of these (any of which will do):
+
+| Expectation | Passes for | Narrows the type |
+| --- | --- | --- |
+| `res.expect(202)` | exactly 202 | yes |
+| `res.expect("2xx")` | any 200 to 299 | yes |
+| `res.expect([200, 404])` | a 200 or a 404 | yes |
+| `res.expect("Created")` | 201: the reason phrase, in any casing or spelling (`"not found"`, `"NotFound"`) | no |
+| `res.expect("<500")` | anything below 500; also `<=`, `>`, `>=` | no |
+| `res.expect(["2xx", 404])` | a mix of the above | no |
+
+```ts
+await http.route("v1", "jobs", "j_1").delete().then((res) => res.expect([204, 404])); // already gone is fine
+const health = (await http.route("health").get()).expect("<500"); // any answer but a server error
+```
+
+A failure reads:
+
+```text
+AM4103: GET https://api.example.com/v1/jobs/j_1 responded 404 (Not Found); expected 200.
+```
+
+The error is an `HTTPError`: `error.response` holds the response, `error.expected` what was expected, `error.status` what arrived. The URL in the message is masked the way the request on the error is, so a token in a URL is not printed. An expectation that is not one (`"Creatd"`, `"6xx"`, `[]`) fails with [`AM4104`](./error-codes.md#am4104) and suggests the nearest name: `Did you mean "Created"?`.
 
 ## Advanced Configuration
 
@@ -268,7 +399,8 @@ starting a job and waiting until it reaches a terminal state, use `poll`:
 ```ts
 const job = await http
 	.route("jobs", jobId)
-	.poll<{ status: "running" | "completed" | "failed" }>({
+	.returns<{ status: "running" | "completed" | "failed" }>()
+	.poll({
 		until: (response) => response.data.status !== "running",
 		interval: 500, // fixed wait between requests, in ms (default 1000); '500ms' works too
 		timeout: 30_000, // overall budget in ms; '30s' works too
@@ -312,9 +444,9 @@ Feature: Export a sales report
     And the export has a download link
 ```
 
-```ts title="src/steps/report-export.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, ensure, slot } from "@autometa/core";
 import { HTTP, HTTPPollTimeoutError } from "@autometa/http";
-import { Then, When, ensure } from "../step-definitions";
 
 type JobStatus = "queued" | "running" | "completed" | "failed";
 
@@ -325,29 +457,29 @@ interface ExportJob {
 	failureReason?: string;
 }
 
-// Part of your world type (see `.withWorld(...)` on the runner builder).
-interface ReportsWorld {
-	exportJob: ExportJob;
-}
+// The job is kept in a state slot, so the steps of one scenario share it.
+export const root = defineSuite({ state: { exportJob: slot<ExportJob>() } });
+export const { Then, When } = root;
 
 const TERMINAL: ReadonlySet<JobStatus> = new Set(["completed", "failed"]);
 
 const api = HTTP.create().url(process.env.REPORTS_API_URL ?? "http://localhost:4000");
 
-When("I request a sales report export", async (world: ReportsWorld) => {
-	const response = await api.route("reports", "exports").data({ report: "sales" }).post<ExportJob>();
+When("I request a sales report export", async ({ state }) => {
+	const response = await api.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
 	ensure(response.status).toBe(202);
-	world.exportJob = response.data;
+	state.exportJob = response.data;
 });
 
-Then("the export eventually completes", async (world: ReportsWorld) => {
+Then("the export eventually completes", async ({ state }) => {
 	const job = await api
-		.route("reports", "exports", world.exportJob.id)
+		.route("reports", "exports", state.exportJob.id)
 		// Each status check is a normal request: a brief 503 is retried inside the
 		// same poll attempt, with 100ms, 200ms, 400ms between retries.
 		.throwOnServerError(true)
 		.retry({ attempts: 3, delay: 100, backoff: "exponential" })
-		.poll<ExportJob>({
+		.returns<ExportJob>()
+		.poll({
 			until: ({ data }, { attempt, elapsedMs }) => {
 				console.log(`check ${attempt} after ${elapsedMs}ms: ${data.status}`);
 				if (data.status === "failed") {
@@ -361,12 +493,12 @@ Then("the export eventually completes", async (world: ReportsWorld) => {
 			timeout: 30_000,
 		});
 
-	world.exportJob = job.data;
+	state.exportJob = job.data;
 });
 
-Then("the export has a download link", (world: ReportsWorld) => {
-	ensure(world.exportJob.status).toBe("completed");
-	ensure(world.exportJob.downloadUrl).toBeDefined();
+Then("the export has a download link", ({ state }) => {
+	ensure(state.exportJob.status).toBe("completed");
+	ensure(state.exportJob.downloadUrl).toBeDefined();
 });
 ```
 
@@ -406,16 +538,17 @@ Catch it when the step should say more than the default message, for example the
 ```ts
 import { HTTPPollTimeoutError } from "@autometa/http";
 
-Then("the export completes within {int} checks", async (checks: number, world: ReportsWorld) => {
+Then("the export completes within {int} checks", async (checks: number, { state }) => {
 	try {
 		await api
-			.route("reports", "exports", world.exportJob.id)
-			.poll<ExportJob>({ until: ({ data }) => data.status === "completed", interval: 500, attempts: checks });
+			.route("reports", "exports", state.exportJob.id)
+			.returns<ExportJob>()
+			.poll({ until: ({ data }) => data.status === "completed", interval: 500, attempts: checks });
 	} catch (error) {
 		if (error instanceof HTTPPollTimeoutError) {
 			const last = error.response?.data as ExportJob | undefined;
 			throw new Error(
-				`Export ${world.exportJob.id} was still "${last?.status}" after ${error.attempts} checks (${error.elapsedMs}ms)`
+				`Export ${state.exportJob.id} was still "${last?.status}" after ${error.attempts} checks (${error.elapsedMs}ms)`
 			);
 		}
 		throw error;
@@ -513,21 +646,26 @@ In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling 
 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](./messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
 
-```ts title="src/steps/menu.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 
-const http = HTTP.create({ plugins: [ledgerPlugin()] }).url(env.MENU_URL);
+export const root = defineSuite({ state: { price: slot<{ price: number }>() } });
+export const { When } = root;
 
-When("I ask the menu service for the espresso price", async (world) => {
-  world.response = await http
+const menu = HTTP.create({ plugins: [ledgerPlugin()] }).url(process.env.MENU_URL ?? "http://localhost:4000");
+
+When("I ask the menu service for the espresso price", async ({ state }) => {
+  const reply = await menu
     .route("v1", "menu", "espresso")
     .param("size", "small")
-    .header("Authorization", `Bearer ${env.MENU_TOKEN}`)
-    .get();
+    .header("Authorization", `Bearer ${process.env.MENU_TOKEN}`)
+    .returns<{ price: number }>().get();
+  state.price = reply.data;
 });
 ```
 
-Run it with `autometa run --standalone --format messages:reports/run.ndjson` and the call appears in the stream as an attachment with media type `application/vnd.autometa.http-exchange+json`, attached to the `When` step. This is the record from a real run of the example in `examples/cli-tags-dry-run/configs/http-ledger`:
+Run it with `autometa run --standalone --format messages:reports/run.ndjson` and the call appears in the stream as an attachment with media type `application/vnd.autometa.http-exchange+json`, attached to the `When` step. This is the record of a real call:
 
 ```json
 {
@@ -569,15 +707,19 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 
 **Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](./openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code):
 
-```ts title="src/steps/cafe.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 
-const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
-const http = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(env.CAFE_URL);
+export const root = defineSuite({ state: { order: slot<{ id: number }>() } });
+export const { When } = root;
 
-When("I look up order {int}", async (id: number, world) => {
-  world.response = await http.route("v1", "orders", id).get();
+const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
+const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(process.env.CAFE_URL ?? "http://localhost:4000");
+
+When("I look up order {int}", async (id: number, { state }) => {
+  state.order = (await cafe.route("v1", "orders", id).returns<{ id: number }>().get()).data;
 });
 ```
 
@@ -669,7 +811,39 @@ Then("the menu service was asked once", () => {
 });
 ```
 
-This is the base of `ensure.http.last({ method, path })`, which will filter the same list by method, path template, operation id or response slot. Outside a run it returns an empty list.
+Outside a run it returns an empty list. It is the base of `ensure.http.last(...)`, below.
+
+**Asserting on the last call that matches.** A step often asserts on a call that an earlier step made, and passing the response between steps through the world is clutter. `ensure.http.last({ method, path, operationId })` finds it in the ledger: it is the same matchers, over the response of the **last** call of this scenario that matches the filter ("last" is the last call made, not the last to finish). The response is kept in memory with the scenario; it is not in the report's record.
+
+```ts
+When("I submit a batch", async ({ http }) => {
+  await http.route("v1", "jobs").data({ batchSize: 10 }).post();
+});
+
+Then("the batch was accepted", ({ ensure }) => {
+  ensure.http.last({ method: "POST", path: "/v1/jobs" }).toHaveStatus(202);
+});
+
+Then("a job lookup was never refused", ({ ensure }) => {
+  ensure.not.http.last({ operationId: "getJob" }).toHaveStatus(404);
+});
+```
+
+Every key given must match; at least one is required.
+
+| Key | Matches |
+| --- | --- |
+| `method` | the HTTP method, in any case: `"post"` is `"POST"` |
+| `path` | the route template (`"/v1/jobs/{jobId}"`, from `.path(...)` or the spec) **or** the path that was requested (`"/v1/jobs/j_1"`). A leading or trailing slash, a query and a fragment do not matter |
+| `operationId` | the spec's operation id, for a call the spec matched |
+
+When nothing matches, the error is [`AM4107`](./error-codes.md#am4107) and lists what the scenario did make, by method, template and status (a URL in it is masked), so a typo or a call that never happened is visible at once:
+
+```text
+AM4107: no HTTP exchange in this scenario matches { method DELETE, path /v1/jobs }. The scenario made these 2 exchanges: POST /v1/jobs -> 202; GET /v1/jobs/{jobId} -> 200.
+```
+
+The same lookup without the matchers is `lastHttpResponse(filter)`, which returns the `HTTPResponse` (or throws `AM4107`). It reads the ledger, so the client must have the ledger plugin: `httpClient()` installs it, and a client of your own needs `ledgerPlugin()`. `ensure.http` is the [HTTP facet](./assertions.md#facets-and-negation) that `httpAssertionsPlugin` from `@autometa/http` provides to `ensure`; the examples above assume it is installed. Putting it on the suite tree's own `ensure` is a separate change.
 
 **Checking the schema in your own tests.** There are two JSON Schemas. `HTTP_EXCHANGE_SCHEMA` is for **readers**: it accepts fields it does not know, so records from a newer version still parse (in a zod or Standard Schema reader, use a loose object, never a strict one). `HTTP_EXCHANGE_STRICT_SCHEMA` is the same schema with `additionalProperties: false` on every object; this package's own tests validate with it, so a field the record does not declare (a header value, a URL) fails the test. `@autometa/messages/testing` checks records against either (see [Testing a record you own](./messages.md#testing-a-record-you-own)):
 
@@ -732,6 +906,8 @@ const response = await http.asStream().get();
 // response.data is the raw stream (transport-dependent)
 ```
 
+A streamed body is never read, so it is never validated: `.returns({ ... })` and streaming cannot be combined. A streamed response is typed `unknown` whatever `.returns` said before it, `.asStream().returns({ ... })` does not compile, and a request that has both fails before it is sent with [`AM4109`](./error-codes.md#am4109). `.returns<T>()` validates nothing, so it may say what the stream is: `http.asStream().returns<Readable>().get()`.
+
 ### Transports
 
 By default, `HTTP.create()` uses a Fetch-based transport. You can swap in an Axios transport when you need Node stream semantics or want to share an existing Axios instance:
@@ -748,7 +924,7 @@ const http = HTTP.create({
 ### HTTP Logs + Autometa Events
 
 You can pair HTTP logging with Autometa test events (see [Events](./events)) to create richer reporting.
-If your runner executes scenarios concurrently, prefer storing logs on the world/app instead of a single global `activeScenarioId`.
+If your runner executes scenarios concurrently, prefer storing logs in a `state` slot or a fixture instead of a single global `activeScenarioId`.
 
 ```ts
 import { createLoggingPlugin, type HTTPLogEvent, HTTP } from "@autometa/http";

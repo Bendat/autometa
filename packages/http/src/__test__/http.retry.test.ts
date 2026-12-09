@@ -41,7 +41,7 @@ describe("HTTP retries", () => {
       .url("https://example.com")
       .retry(retryPolicy);
 
-    const response = await client.get<{ ok: boolean }>();
+    const response = await client.returns<{ ok: boolean }>().get();
     expect(response.status).toBe(200);
     expect(attempts).toBe(2);
   });
@@ -84,7 +84,7 @@ describe("HTTP retries", () => {
       .throwOnServerError(true)
       .retry(retryPolicy);
 
-    const response = await client.get<{ ok: boolean }>();
+    const response = await client.returns<{ ok: boolean }>().get();
     expect(response.status).toBe(200);
     expect(attempts).toBe(2);
   });
@@ -119,7 +119,7 @@ describe("HTTP retries", () => {
       .throwOnServerError(true)
       .retry({ attempts: 1, delay: 0 });
 
-    const response = await client.get<{ ok: boolean }>();
+    const response = await client.returns<{ ok: boolean }>().get();
     expect(response.status).toBe(200);
     expect(attempts).toBe(2);
   });

@@ -110,11 +110,11 @@ describe("HTTP.poll: waiting for an eventually-consistent resource", () => {
     const http = HTTP.create().url(api.url);
     const startedAt = performance.now();
 
-    const created = await http.route("exports").post<ExportJob>();
+    const created = await http.route("exports").returns<ExportJob>().post();
     expect(created.status).toBe(202);
 
     const seen: HTTPPollContext[] = [];
-    const done = await http.route("exports", created.data.id).poll<ExportJob>({
+    const done = await http.route("exports", created.data.id).returns<ExportJob>().poll({
       until: (response, context) => {
         seen.push(context);
         return response.data.status === "completed";
@@ -162,7 +162,7 @@ describe("HTTP.poll: waiting for an eventually-consistent resource", () => {
     });
     const http = HTTP.create().url(server.url);
 
-    const done = await http.route("exports", "exp-1").poll<ExportJob>({
+    const done = await http.route("exports", "exp-1").returns<ExportJob>().poll({
       until: async (response) => {
         if (response.data.status !== "completed") {
           return false;
@@ -170,7 +170,7 @@ describe("HTTP.poll: waiting for an eventually-consistent resource", () => {
         const file = await http
           .route("downloads", "exp-1.csv")
           .allowPlainText(true)
-          .get<string>();
+          .returns<string>().get();
         return file.status === 200;
       },
       interval: 20,
@@ -193,7 +193,7 @@ describe("HTTP.poll: waiting for an eventually-consistent resource", () => {
       .url(server.url)
       .route("search")
       .data({ query: "invoice 9" })
-      .poll<{ query: string; hits: Array<{ id: string }> }>({
+      .returns<{ query: string; hits: Array<{ id: string }> }>().poll({
         method: "POST",
         until: (response) => response.data.hits.length > 0,
         interval: 20,
@@ -216,7 +216,7 @@ describe("HTTP.poll: giving up", () => {
     const failure = await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 20,
         attempts: 3,
@@ -247,7 +247,7 @@ describe("HTTP.poll: giving up", () => {
     const error = (await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 2_000,
         timeout: 300,
@@ -276,7 +276,7 @@ describe("HTTP.poll: giving up", () => {
     const error = await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => {
           if (response.data.status === "failed") {
             throw new Error(`Export failed: ${response.data.error}`);
@@ -318,7 +318,7 @@ describe("HTTP.poll: interval timing", () => {
     await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 200,
         attempts: 10,
@@ -344,7 +344,7 @@ describe("HTTP.poll: interval timing", () => {
     await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         // Receives the attempt that was just evaluated: 50, 100, 200, ...
         interval: (attempt) => 50 * 2 ** (attempt - 1),
@@ -374,7 +374,7 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
       // 5xx responses only throw (and so only retry) with throwOnServerError.
       .throwOnServerError(true)
       .retry({ attempts: 2, delay: 25, backoff: "fixed" })
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response, context) => {
           attempts.push(context.attempt);
           return response.data.status === "completed";
@@ -398,7 +398,7 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
       .url(api.url)
       .route("exports", "exp-1")
       .retry({ attempts: 3, delay: 10 })
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => {
           statuses.push(response.status);
           return response.status === 200 && response.data.status === "completed";
@@ -421,7 +421,7 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
       .route("exports", "exp-1")
       .timeout(150)
       .retry({ attempts: 1, delay: 0 })
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 20,
         timeout: 5_000,
@@ -447,7 +447,7 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
       .route("exports", "exp-1")
       .timeout(100)
       .retry({ attempts: 1, delay: 0 })
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 20,
         timeout: 5_000,
@@ -476,7 +476,7 @@ describe("HTTP.poll: derived and shared client configuration", () => {
       .header("x-poll", "export-status")
       .throwOnServerError(true)
       .retry({ attempts: 1, delay: 10 })
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 20,
         attempts: 5,
@@ -504,7 +504,7 @@ describe("HTTP.poll: derived and shared client configuration", () => {
       .sharedThrowOnServerError(true)
       .sharedRetry({ attempts: 2, delay: 10, backoff: "fixed" });
 
-    const done = await http.route("exports", "exp-1").poll<ExportJob>({
+    const done = await http.route("exports", "exp-1").returns<ExportJob>().poll({
       until: (response) => response.data.status === "completed",
       interval: 20,
       attempts: 1,
@@ -528,7 +528,7 @@ describe("HTTP.poll: derived and shared client configuration", () => {
       // For example a short-lived token that must be refreshed during a long poll.
       .sharedHeader("authorization", () => `Bearer token-${++issued}`)
       .route("exports", "exp-1")
-      .poll<ExportJob>({
+      .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 20,
         attempts: 5,
@@ -552,7 +552,7 @@ describe("HTTP.poll: derived and shared client configuration", () => {
     const exports = HTTP.create().url(server.url).route("exports");
 
     const waitFor = (id: string) =>
-      exports.route(id).poll<ExportJob>({
+      exports.route(id).returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
         interval: 20,
         attempts: 5,

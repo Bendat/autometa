@@ -50,7 +50,7 @@ describe("HTTP.poll", () => {
     ]);
     const client = HTTP.create({ transport }).url("https://example.com").route("jobs", 7);
 
-    const response = await client.poll<Job>({
+    const response = await client.returns<Job>().poll({
       until: (res) => res.data.status !== "running",
       interval: 1,
       attempts: 10,
@@ -65,7 +65,7 @@ describe("HTTP.poll", () => {
   it("returns immediately when the first response satisfies the predicate", async () => {
     const transport = scriptedTransport([{ data: { status: "completed" } }]);
     const client = HTTP.create({ transport }).url("https://example.com");
-    const response = await client.poll<Job>({
+    const response = await client.returns<Job>().poll({
       until: (res) => res.data.status === "completed",
       attempts: 3,
     });
@@ -77,7 +77,7 @@ describe("HTTP.poll", () => {
     const transport = scriptedTransport([{ data: { status: "running" } }, { data: { status: "completed" } }]);
     const seen: number[] = [];
     const client = HTTP.create({ transport }).url("https://example.com");
-    await client.poll<Job>({
+    await client.returns<Job>().poll({
       until: async (res, context) => {
         seen.push(context.attempt);
         expect(context.elapsedMs).toBeGreaterThanOrEqual(0);
@@ -92,7 +92,7 @@ describe("HTTP.poll", () => {
   it("supports other methods and request options", async () => {
     const transport = scriptedTransport([{ data: { status: "completed" } }]);
     const client = HTTP.create({ transport }).url("https://example.com");
-    await client.poll<Job>({
+    await client.returns<Job>().poll({
       method: "POST",
       until: () => true,
       attempts: 1,
@@ -116,7 +116,7 @@ describe("HTTP.poll", () => {
       { data: { status: "completed" } },
     ]);
     const client = HTTP.create({ transport }).url("https://example.com");
-    await client.poll<Job>({
+    await client.returns<Job>().poll({
       until: (res) => res.data.status === "completed",
       interval: 250,
       attempts: 10,
@@ -138,7 +138,7 @@ describe("HTTP.poll", () => {
       { data: { status: "completed" } },
     ]);
     const client = HTTP.create({ transport }).url("https://example.com");
-    await client.poll<Job>({
+    await client.returns<Job>().poll({
       until: (res) => res.data.status === "completed",
       interval: (attempt) => attempt * 10,
       attempts: 5,
@@ -151,7 +151,7 @@ describe("HTTP.poll", () => {
     const client = HTTP.create({ transport }).url("https://example.com");
 
     const error = await client
-      .poll<Job>({ until: (res) => res.data.status === "completed", interval: 1, attempts: 3 })
+      .returns<Job>().poll({ until: (res) => res.data.status === "completed", interval: 1, attempts: 3 })
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(HTTPPollTimeoutError);
@@ -170,7 +170,7 @@ describe("HTTP.poll", () => {
     const client = HTTP.create({ transport }).url("https://example.com");
 
     const error = (await client
-      .poll<Job>({ until: () => false, interval: 10, timeout: 60 })
+      .returns<Job>().poll({ until: () => false, interval: 10, timeout: 60 })
       .catch((e: unknown) => e)) as HTTPPollTimeoutError;
 
     expect(error).toBeInstanceOf(HTTPPollTimeoutError);
@@ -207,7 +207,7 @@ describe("HTTP.poll", () => {
       { data: { status: "completed" } },
     ]);
     const client = HTTP.create({ transport }).url("https://example.com");
-    await client.poll<Job>({
+    await client.returns<Job>().poll({
       until: (res) => res.data.status === "completed",
       interval: "250ms",
       timeout: "30s",
@@ -260,7 +260,7 @@ describe("HTTP.poll", () => {
       .url("https://example.com")
       .retry({ attempts: 1, delay: 0 });
 
-    const response = await client.poll<Job>({
+    const response = await client.returns<Job>().poll({
       until: (res) => res.data.status === "completed",
       interval: 1,
       attempts: 5,

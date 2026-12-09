@@ -68,13 +68,11 @@ A value declared `.secret()` in any env the run read is masked wherever it appea
 
 ### Where a source reference points
 
-A step definition's or hook's `sourceReference` is the line in **your** step file that calls `Given(...)`, `When(...)`, `BeforeScenario(...)` and the rest, however it was registered: the global functions, a steps environment from `createRunner().steps()`, or a group environment. Autometa skips its own frames when it records the call, and for step files the CLI compiles before importing them it maps the position back through the compiled file's inline source map to your `.ts` file. That holds in whatever folder the compiled file is, including a custom `--cache-dir` or `AUTOMETA_CACHE_DIR`, and a project folder named `packages/runner` or `packages/scopes` is yours, not Autometa's. With a `builder.sourcemap` other than `inline` the reference is the compiled file. For a step registered at line 7 of `src/steps/common.ts`:
+A step definition's or hook's `sourceReference` names the file of **your** project that registered it. A `stepDefinition` or `hook` message carries it only when that file is inside the project. A suite tree's definitions are written today with an empty reference (`"sourceReference":{}`) and with the runner's own id (`step-5`), not the id of the project model; the file and line of every step are in `autometa steps`, and in the failure report of a step that fails.
 
 ```text
-{"stepDefinition":{"id":"step-10","pattern":{"source":"the menu is reset","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/common.ts","location":{"line":7}}}}
+{"stepDefinition":{"id":"step-5","pattern":{"source":"the shop is open","type":"CUCUMBER_EXPRESSION"},"sourceReference":{}}}
 ```
-
-Earlier releases recorded the registering library (`packages/scopes/dist/index.cjs`), which is outside the project, so the reference was left out. If a step is registered by a file outside the project root, the reference is still left out.
 
 ## Reading it
 
@@ -206,29 +204,29 @@ A scenario excluded by a tag filter, an `@skip` tag or skip mode is written as a
 
 ### A feature that fails before its scenarios run
 
-Some features fail before any scenario of theirs runs. The usual case: under `stepScoping: "scoped"` a group's feature needs a steps environment for that group, and the group exports none ([AM2112](./error-codes.md#am2112)). That feature has no test case, because nothing ran, so there is no scenario to hang a failure on. The console report still shows it (a failed "scenario" named by the feature file) and the exit code is `1`; `run.ndjson` shows it as a **failed `BEFORE_TEST_RUN` hook**, written right after `testRunStarted`:
+Some features fail before any scenario of theirs runs. The usual case is a feature that cannot be placed on a node ([AM2108](./error-codes.md#am2108)): its `@scope` tag names a group the config does not declare. That feature has no test case, because nothing ran, so there is no scenario to hang a failure on. The console report still shows it (a failed "scenario" named by the feature file) and the exit code is `1`; `run.ndjson` shows it as a **failed `BEFORE_TEST_RUN` hook**, written right after `testRunStarted`. This run is a project with a root, a `shop` group, and a `features/refunds.feature` that starts with `@scope(returns)`:
 
 ```text title="reports/run.ndjson (shortened)"
-{"source":{"uri":"groups/shipping/tracking/tracking.feature","data":"Feature: Parcel tracking\n...","mediaType":"text/x.cucumber.gherkin+plain"}}
-{"gherkinDocument":{"uri":"groups/shipping/tracking/tracking.feature","feature":{...}}}
-{"pickle":{"id":"159036d3-...","uri":"groups/shipping/tracking/tracking.feature","name":"A customer follows a parcel",...}}
-{"hook":{"id":"3d28f712-...","name":"Feature could not run: groups/shipping/tracking/tracking.feature","sourceReference":{"uri":"groups/shipping/tracking/tracking.feature"},"type":"BEFORE_TEST_RUN"}}
-{"testRunStarted":{"id":"51535b57-...","timestamp":{...}}}
-{"testRunHookStarted":{"id":"baa88df8-...","testRunStartedId":"51535b57-...","hookId":"3d28f712-...","timestamp":{...}}}
-{"attachment":{"body":"{\"version\":1,\"uri\":\"groups/shipping/tracking/tracking.feature\",\"code\":\"AM2112\",\"node\":\"shipping/tracking\",\"message\":\"AM2112: Autometa could not find a steps environment for this feature (node \\\"shipping/tracking\\\")...\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.feature-failure+json","testRunHookStartedId":"baa88df8-...","timestamp":{...}}}
-{"testRunHookFinished":{"testRunHookStartedId":"baa88df8-...","result":{"duration":{"seconds":0,"nanos":0},"status":"FAILED","message":"NoStepsEnvironmentError: AM2112: Autometa could not find a steps environment for this feature (node \"shipping/tracking\")...","exception":{"type":"NoStepsEnvironmentError","message":"AM2112: Autometa could not find a steps environment for this feature (node \"shipping/tracking\")...","stackTrace":"..."}},"timestamp":{...}}}
+{"source":{"uri":"features/refunds.feature","data":"@scope(returns)\nFeature: Refunds\n...","mediaType":"text/x.cucumber.gherkin+plain"}}
+{"gherkinDocument":{"uri":"features/refunds.feature","feature":{...}}}
+{"pickle":{"id":"159036d3-...","uri":"features/refunds.feature","name":"A customer is refunded",...}}
+{"hook":{"id":"0a53eb92-...","name":"Feature could not run: features/refunds.feature","sourceReference":{"uri":"features/refunds.feature"},"type":"BEFORE_TEST_RUN"}}
+{"testRunStarted":{"id":"ff3e81a8-...","timestamp":{...}}}
+{"testRunHookStarted":{"id":"264623b7-...","testRunStartedId":"ff3e81a8-...","hookId":"0a53eb92-...","timestamp":{...}}}
+{"attachment":{"body":"{\"version\":1,\"uri\":\"features/refunds.feature\",\"code\":\"AM2108\",\"node\":\"returns\",\"message\":\"AM2108 error: Feature \\\"features/refunds.feature\\\" is placed on \\\"returns\\\" by its @scope tag, but group \\\"returns\\\" is not declared in config.modules.groups.\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.feature-failure+json","testRunHookStartedId":"264623b7-...","timestamp":{...}}}
+{"testRunHookFinished":{"testRunHookStartedId":"264623b7-...","result":{"duration":{"seconds":0,"nanos":0},"status":"FAILED","message":"ProjectError: AM2108 error: Feature \"features/refunds.feature\" is placed on \"returns\" by its @scope tag, but group \"returns\" is not declared in config.modules.groups.\n    at placeFeature ...","exception":{"type":"ProjectError","message":"AM2108 error: Feature \"features/refunds.feature\" is placed on \"returns\" by its @scope tag, but group \"returns\" is not declared in config.modules.groups.","stackTrace":"..."}},"timestamp":{...}}}
 ...
-{"testRunFinished":{"success":false,"timestamp":{...},"testRunStartedId":"51535b57-..."}}
+{"testRunFinished":{"success":false,"timestamp":{...},"testRunStartedId":"ff3e81a8-..."}}
 ```
 
-The same project has two features that ran and passed, each with its `testCase`. A feature that cannot be placed ([AM2108](./error-codes.md#am2108), for example a `@scope` tag naming a group the config does not declare) is written the same way, with `code` `AM2108` and `exception.type` `ProjectError`. The failed feature's `source`, `gherkinDocument` and `pickle` are written like any other feature's, so a viewer can show the file, but it has no `testCase`, `testCaseStarted` or `testStepFinished`. `testRunFinished.success` is `false`.
+The same project has two features that ran and passed, each with its `testCase`. A feature that cannot be placed because its directory implies a group or module the config does not declare is written the same way, with the same `code`. The failed feature's `source`, `gherkinDocument` and `pickle` are written like any other feature's, so a viewer can show the file, but it has no `testCase`, `testCaseStarted` or `testStepFinished`. `testRunFinished.success` is `false`.
 
 To list the features that failed this way, read the attachment (it carries the code and the node, which the hook's name does not):
 
 ```bash
 jq -r 'select(.attachment.mediaType == "application/vnd.autometa.feature-failure+json")
   | .attachment.body | fromjson | "\(.code) \(.uri) (node \(.node))"' reports/run.ndjson
-# AM2112 groups/shipping/tracking/tracking.feature (node shipping/tracking)
+# AM2108 features/refunds.feature (node returns)
 ```
 
 The same in TypeScript, joining the failed hook to its record:
@@ -250,7 +248,7 @@ for (const { attachment } of envelopes) {
 ```
 
 ```text title="output"
-AM2112 groups/shipping/tracking/tracking.feature (node shipping/tracking)
+AM2108 features/refunds.feature (node returns)
 ```
 
 #### Why a failed hook, and what each Cucumber tool shows
@@ -335,15 +333,15 @@ await attach(body, mediaType);
 
 `status` is `skipped` or `pending`. For `skipped`, `reason` is `tag-filter`, `skip-tag` or `skip-mode`. For `pending` it is the reason given to `Pending(...)`, when there was one.
 
-**Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2112`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
+**Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2108`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
 
 ```json
 {
   "version": 1,
-  "uri": "groups/shipping/tracking/tracking.feature",
-  "code": "AM2112",
-  "node": "shipping/tracking",
-  "message": "AM2112: Autometa could not find a steps environment for this feature (node \"shipping/tracking\")..."
+  "uri": "features/refunds.feature",
+  "code": "AM2108",
+  "node": "returns",
+  "message": "AM2108 error: Feature \"features/refunds.feature\" is placed on \"returns\" by its @scope tag, but group \"returns\" is not declared in config.modules.groups."
 }
 ```
 
@@ -401,13 +399,15 @@ The schema is compiled in strict mode, so a typo in a schema (an unknown keyword
 
 ## Redaction
 
-Everything the writer writes goes through one redactor, the one in `@autometa/env`: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. The redactor holds every value declared `.secret()` in an env the run has read, and the values the CLI adds by name (below). It replaces each one, as written, trimmed, JSON-escaped, URL-encoded and in base64, with a mask that names the key and never the value: `‹CAFE_TOKEN›`. It is the mask `log`, errors and the HTTP capture use, so a report shows one style. A value shorter than six characters is left alone. Longer values are replaced first.
+Everything the writer writes goes through one redactor, the one in `@autometa/env`: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. The redactor holds every value declared `.secret()` in an env the run has read, and the values added by name (below). It replaces each one, as written, trimmed, JSON-escaped, URL-encoded and in base64, with a mask that names the key and never the value: `‹CAFE_TOKEN›`. It is the mask `log`, errors and the HTTP capture use, so a report shows one style. A value shorter than six characters is left alone, and a key declared `.secret()` with such a value is named in a startup warning ([AM2530](./error-codes.md#am2530); the warning never shows the value). Longer values are replaced first. **Masking is always on**: it does not depend on `--format`, so the console, the run's errors and the HTTP capture are masked whether or not a stream is written.
 
 A base64 attachment is masked too. Its bytes are searched for each secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, so `attach("dump", bytes)` holding `pin=<secret>` is written with `pin=‹PIN›`. This works whether or not the bytes are valid UTF-8: a latin1 file, text with a byte order mark and an image with a readable `tEXt` chunk are all masked, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found.
 
 The value is known once the env that declares it is read, and the writer masks when it writes a scenario, so anything a scenario reads is covered. The feature source is written when the run starts, before any scenario has read its env, so a `.secret()` value typed into a feature file is masked there only when it was registered or set in the process environment under a secret-looking name.
 
-**What the CLI masks.** `--format messages` adds the environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` to the redactor, each under its own name (`SERVICE_TOKEN` is masked as `‹SERVICE_TOKEN›`). This is the fallback for a value no env declares `.secret()`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so declare it `.secret()` in the env, or call `registerSecrets` when you write the stream from code. The redactor belongs to the process, so these values are masked in the run's errors and HTTP capture as well while the stream is on.
+**What is masked by name.** When every run starts, in the main process and in every worker (Vitest, Jest and Playwright as well as `--standalone`), whatever `--format` is, the redactor adds the process environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL` to the redactor, each under its own name (`SERVICE_TOKEN` is masked as `‹SERVICE_TOKEN›`). This is the fallback for a value no env declares `.secret()`. A name alone does not make a value a secret, so a value is skipped when it is shorter than eight characters, is a boolean word (`true`, `false`, `yes`, `no`, `on`, `off`, `null`, `undefined`, `none`) or is a plain number. `AUTH_TOKEN_REFRESH=false`, `API_KEY_ROTATION=true` and `TOKEN_TTL=3600` are left alone, because masking "false" or "3600" would damage every line that contains them. `SERVICE_TOKEN=tok-secret-9876` is masked. The rule is a floor: a short real secret in a variable with an unremarkable name is not found, so declare it `.secret()` in the env, or call `registerSecrets` when you write the stream from code. The redactor belongs to the process, so these values are masked in the run's errors, the console and the HTTP capture as well. A value of this kind that is under the floor is skipped without a warning: a name is only a guess, and only a declared `.secret()` is warned about.
+
+A `.secret()` value typed into a feature file is visible in the stream's copy of the source, unless it was also set in the process environment under a secret-looking name or registered: the source is written when the run starts, before any env is read. Pass secrets to steps through the env, not through the feature text.
 
 ## Limits
 

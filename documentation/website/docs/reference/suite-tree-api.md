@@ -55,7 +55,7 @@ A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook fun
 
 ```ts
 Given("a {drink} order", (drink: string, { ensure }) => { /* ... */ });
-When("the order is sent", { timeout: 5000, tags: "@slow" }, async () => { /* ... */ });
+When("the order is sent", { timeout: 5000 }, async () => { /* ... */ });
 Then("the order is ready", function () { this.log("ready"); });
 ```
 
@@ -64,7 +64,7 @@ Then("the order is ready", function () { this.log("ready"); });
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `timeout` | `number` (ms) | the step's own timeout |
-| `tags` | `string` | a tag expression, passed to the runner as the step's `tags` option, as the builder's `.tags(...)` is |
+| `tags` | `string` | a tag expression. It is accepted and recorded, but not applied yet: a step with `tags` still runs in every scenario that uses its text, whatever the scenario's tags. The `tags` option of a hook does restrict the hook |
 
 The handler gets **the expression's parameters in order, then the world**; `this` is the world too. A `{name}` in an expression must be a built-in (`int`, `float`, `number`, `word`, `string`, `bigdecimal`, `biginteger`, `byte`, `short`, `long`, `double`, `{}`) or a parameter type of the node or an ancestor; the types check it, and an unknown name is a compile error naming it.
 
@@ -90,7 +90,11 @@ Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
 After(function () { this.log("done"); });
 ```
 
-A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, as the builder's hook option: After hooks run from the highest `order` to the lowest). Among hooks of one kind, the root's run before a group's, and a group's before a module's. `cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks.
+A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, default `5`).
+
+**Hook order.** `Before` hooks run the lowest `order` first. On equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: the highest `order` first, and on equal `order` a module's run before its group's, and a group's before the root's, so teardown unwinds what setup opened. `order` applies across nodes: a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`, and a module's `After({ order: 9 }, ...)` runs before every default-order `After`. Within one node, `Before` hooks run in the order they were registered and `After` hooks in the reverse. [Hooks and lifecycle](../architecture/hooks-lifecycle.md#hook-ordering) shows the order with a complete project.
+
+`cleanup` functions run after every After hook: a scenario's after its `After` hooks, a feature's (added in `BeforeFeature` or `AfterFeature`) after its `AfterFeature` hooks.
 
 A hook registered on a node runs for the features of that node and the nodes below it.
 
@@ -100,8 +104,8 @@ A step handler and a hook handler receive the same world.
 
 | Member | Type | Notes |
 | --- | --- | --- |
-| `ensure` | `(value) => chain` | `.toBe(expected)` (`Object.is`), `.toEqual(expected)` (deep equality; arrays compare by index, so a hole in a sparse array differs from a present entry, `undefined` included; `is.<matcher>(...)` values on the expected side match anything that passes), then one function per matcher on the node and above. `ensure.<facet>` for each declared facet |
-| `is` | `{ <matcher>: (...args) => value }` | for the expected side of `toEqual` only. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
+| `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` for each declared facet. It is the same `ensure` that `@autometa/core` exports, with the node's matchers and the node's mode added |
+| `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `log(text)` | `(string) => void` | a line in the step's report |
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
@@ -113,7 +117,9 @@ A step handler and a hook handler receive the same world.
 | `docString` | `string \| undefined` | doc string of the step |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature` and `AfterFeature` |
 
-A failed assertion is an `AssertionError` whose message shows both values: `expected 2 to be 3`, `expected {"a":1} to equal {"a":2}`, `expected 3 to pass toBeEven()`. In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: it ends with `2 assertions failed:` and one line for each.
+A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:`, `Received:` and a diff. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`, `Matcher: toBeEven`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
+
+In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: the step fails at its end with an `EnsureAggregateError` (`2 assertions failed`, each failure numbered, with its own text, in `failures`). A step's own thrown error is listed last. Only the node's `ensure` is soft: the imported `ensure` stays hard. `toEqual` compares as the library does: a property that is `undefined` equals a missing one, and a hole in a sparse array equals `undefined`; use `toStrictEqual` for the strict comparison.
 
 An asynchronous matcher (`check` returns a promise) is awaited before the step ends.
 
@@ -137,7 +143,22 @@ const toBeBetween = defineMatcher({
 });
 ```
 
-`check` returns `{ pass: boolean }` or a promise of it. The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
+`check` returns `{ pass: boolean, message? }` or a promise of it (`MatcherVerdict`). The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)`, `ensure(5).not.toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
+
+`message` says why a check failed. It is text, or a function of whether the check was negated, and it replaces the generic `Expected value to pass ...` line of the failure when the check fails:
+
+```ts
+const toBeOnTheMenu = defineMatcher({
+  check: (actual: string) => ({
+    pass: MENU.includes(actual),
+    message: (negated) => `${actual} is ${negated ? "" : "not "}on the menu (${MENU.join(", ")})`,
+  }),
+});
+```
+
+A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
+
+A matcher is not named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals such as `fail` and `state`; the error lists them all): [AM2502](./error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
 
 ## `current()`
 
@@ -460,7 +481,7 @@ On Vitest, Playwright and the standalone runtime a skipped scenario is reported 
 
 ### Secrets
 
-A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process, which replaces each value (of six characters or more) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text and name, so what a report holds from a step is masked. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, whether or not the bytes are valid UTF-8. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value. The redactor reaches `message`, `stack`, `cause` (recursively), `actual`, `expected`, the failures of an aggregate and the reason of a pending scenario, whichever realm the error came from, and errors from cleanup and teardown, and the process warning of a fixture that finished after its scope ended (AM2515). It masks the value as written, trimmed, JSON-escaped, URL-encoded and base64. A secret whose default is not text is hidden too. A secret list or JSON document is also masked piece by piece (each string item or leaf, at the six-character minimum), and an aggregate's `failures[i].error` is followed. Not masked: class instances, plain objects of another realm, values nested deeper than five levels, and a `cause` object without a string `message`; log strings, not whole objects.
+A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process (masking is always on, whatever `--format` is), which replaces each value (of six characters or more; a shorter one is not masked and the key is named in the warning [AM2530](./error-codes.md#am2530)) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text and name, so what a report holds from a step is masked. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, whether or not the bytes are valid UTF-8. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value. The redactor reaches `message`, `stack`, `cause` (recursively), `actual`, `expected`, the failures of an aggregate and the reason of a pending scenario, whichever realm the error came from, and errors from cleanup and teardown, and the process warning of a fixture that finished after its scope ended (AM2515). It masks the value as written, trimmed, JSON-escaped, URL-encoded and base64. A secret whose default is not text is hidden too. A secret list or JSON document is also masked piece by piece (each string item or leaf, at the six-character minimum), and an aggregate's `failures[i].error` is followed. Not masked: class instances, plain objects of another realm, values nested deeper than five levels, and a `cause` object without a string `message`; log strings, not whole objects.
 
 ### Config
 
@@ -478,7 +499,7 @@ env: {
 | Code | When |
 | --- | --- |
 | [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, and a `use` or a pack that is not valid, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
-| [AM2503](./error-codes.md#am2503) | a project that mixes a builder and a tree |
+| [AM2503](./error-codes.md#am2503) | a project that mixes a tree with the rc builder, which is being removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
 | [AM2507](./error-codes.md#am2507) | a state slot, or a pack's slot, read before anything set it |
@@ -496,4 +517,4 @@ env: {
 
 ## Running a tree
 
-A tree runs through `featureEntry` of `@autometa/project`, as a builder project does, so every host (standalone, Vitest, Jest, Playwright) and the Messages stream run it with no adapter of its own. The executor builds, for each feature, a runner environment from the steps and hooks the feature can see, and hands the steps and hooks to the scope plan with their ids from the model. `createTreeEnvironment(request)` is exported for a host that builds environments itself.
+A tree runs through `featureEntry` of `@autometa/project`, so every host (standalone, Vitest, Jest, Playwright) and the Messages stream run it with no adapter of its own. The executor builds, for each feature, a runner environment from the steps and hooks the feature can see, and hands the steps and hooks to the scope plan with their ids from the model. `createTreeEnvironment(request)` is exported for a host that builds environments itself.

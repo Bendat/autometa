@@ -24,7 +24,7 @@ describe("HTTP streaming", () => {
 
     const client = HTTP.create({ transport }).url("https://example.com");
 
-    const streamed = await client.asStream().get<string>();
+    const streamed = await client.asStream().returns<string>().get();
     expect(streamed.data).toBe('{"value":42}');
   });
 
@@ -45,7 +45,7 @@ describe("HTTP streaming", () => {
 
     const client = HTTP.create({ transport }).url("https://example.com");
 
-    const parsed = await client.get<{ value: number }>();
+    const parsed = await client.returns<{ value: number }>().get();
     expect(parsed.data).toEqual({ value: 42 });
   });
 

@@ -10,23 +10,24 @@
  */
 import { EnsureAggregateError, is } from "@autometa/assertions";
 
-import { Then, ensure } from "../step-definitions";
+import { Then } from "../suite";
+import { ensure } from "@autometa/core";
 import { requireResponse } from "../utils/assertions";
 import {
   assertFailureShape,
   captureEnsureFailure,
   stripAnsi,
 } from "../utils/expect-failure";
-import type { BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
 
 // --- matcher values -----------------------------------------------------------
 
 Then(
   "the order body matches the queued shape described with matcher values",
-  (world: BrewBuddyWorld) => {
+  (world: World) => {
     // id, ticket, total and the timestamp change on every run. Each matcher
     // value says what the field has to look like instead of its exact value.
-    ensure(world.app.lastResponseBody, { label: "order body" }).toMatchObject({
+    ensure(world.app.client.lastResponseBody, { label: "order body" }).toMatchObject({
       id: is.stringMatching(/^[0-9a-f-]{36}$/),
       ticket: is.stringMatching(/^TCK-\d+$/),
       status: "queued",
@@ -39,10 +40,10 @@ Then(
 
 Then(
   "the order body has a Flat White line inside an array matcher",
-  (world: BrewBuddyWorld) => {
+  (world: World) => {
     // is.arrayContaining compares items by equality (as in Jest), so a partial
     // item is written is.objectContaining({ ... }). Matcher values nest freely.
-    const body = world.app.lastResponseBody as { total: number };
+    const body = world.app.client.lastResponseBody as { total: number };
     ensure(body).toMatchObject({
       items: is.arrayContaining([
         is.objectContaining({ name: "Flat White", milk: is.stringMatching(/^(oat|soy)$/) }),
@@ -55,9 +56,9 @@ Then(
 
 Then(
   "expecting a ticket that starts with {string} fails showing the matcher value",
-  (prefix: string, world: BrewBuddyWorld) => {
+  (prefix: string, world: World) => {
     const failure = captureEnsureFailure(() =>
-      ensure(world.app.lastResponseBody, { label: "order body" }).toMatchObject({
+      ensure(world.app.client.lastResponseBody, { label: "order body" }).toMatchObject({
         status: "queued",
         ticket: is.stringMatching(new RegExp(`^${prefix}`)),
         total: is.any(Number),
@@ -87,8 +88,8 @@ Then(
 
 Then(
   "the order is checked softly: status {string}, {int} item, ticket TCK-nnnn",
-  (status: string, itemCount: number, world: BrewBuddyWorld) => {
-    const order = world.app.lastResponseBody as {
+  (status: string, itemCount: number, world: World) => {
+    const order = world.app.client.lastResponseBody as {
       status: string;
       items: unknown[];
       ticket: string;
@@ -103,10 +104,10 @@ Then(
 
 Then(
   "reading the last response throws {string}, checked softly",
-  (message: string, world: BrewBuddyWorld) => {
+  (message: string, world: World) => {
     // A function subject: a soft check of a throw.
-    ensure.soft(() => requireResponse(world)).toThrow(message);
-    ensure.soft(() => requireResponse(world)).toThrow(/for the current scenario\.$/);
+    ensure.soft(() => requireResponse(world.app.client)).toThrow(message);
+    ensure.soft(() => requireResponse(world.app.client)).toThrow(/for the current scenario\.$/);
   }
 );
 
@@ -114,8 +115,8 @@ Then(
 
 Then(
   "expecting wrong status {string} and wrong item count {int} fails with both listed",
-  (status: string, itemCount: number, world: BrewBuddyWorld) => {
-    const order = world.app.lastResponseBody as { status: string; items: unknown[] };
+  (status: string, itemCount: number, world: World) => {
+    const order = world.app.client.lastResponseBody as { status: string; items: unknown[] };
     let aggregate: unknown;
     try {
       // Hard assertions inside the block are collected, and the block throws

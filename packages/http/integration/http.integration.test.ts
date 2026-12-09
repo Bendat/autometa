@@ -155,7 +155,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
     const response = await createClient()
       .url(JSON_PLACEHOLDER)
       .route("posts", 1)
-      .get<JsonPlaceholderPost>();
+      .returns<JsonPlaceholderPost>().get();
 
     expect(response.status).toBe(200);
     expect(response.data).toMatchObject({ id: 1 });
@@ -181,7 +181,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .route("comments")
       .param("postId", 1);
 
-    const response = await client.get<JsonPlaceholderComment[]>();
+    const response = await client.returns<JsonPlaceholderComment[]>().get();
 
     expect(response.status).toBe(200);
     expect(Array.isArray(response.data)).toBe(true);
@@ -203,7 +203,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .url(JSON_PLACEHOLDER)
       .route("posts")
       .data(payload)
-      .post<JsonPlaceholderPost>();
+      .returns<JsonPlaceholderPost>().post();
 
     expect([200, 201]).toContain(response.status);
     expect(response.data).toMatchObject(payload);
@@ -218,7 +218,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .param("cars", ["Saab", "Audi"])
       .param("tags", "alpha", "beta")
       .params({ optional: undefined })
-      .get<HttpBinGetResponse>();
+      .returns<HttpBinGetResponse>().get();
 
     const url = new URL(response.request.fullUrl);
     expect(url.searchParams.get("search")).toBe("widgets");
@@ -236,7 +236,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .url(HTTP_BIN)
       .route("get")
       .param("filter", { owner: "me", scope: { region: "us" } })
-      .get<HttpBinGetResponse>();
+      .returns<HttpBinGetResponse>().get();
 
     const url = new URL(response.request.fullUrl);
     expect(url.searchParams.get("filter[owner]")).toBe("me");
@@ -252,7 +252,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .url(HTTP_BIN)
       .route("get")
       .param("filter", { owner: "me", scope: { region: "us" } })
-      .get<HttpBinGetResponse>();
+      .returns<HttpBinGetResponse>().get();
 
     const url = new URL(response.request.fullUrl);
     expect(url.searchParams.get("filter.owner")).toBe("me");
@@ -269,7 +269,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .url(HTTP_BIN)
       .route("get")
       .param("filter", filter)
-      .get<HttpBinGetResponse>();
+      .returns<HttpBinGetResponse>().get();
 
     const serialized = JSON.stringify(filter);
     const url = new URL(response.request.fullUrl);
@@ -284,7 +284,7 @@ describe("HTTP integration with JSONPlaceholder", () => {
       .url(HTTP_BIN)
       .route("get")
       .param("tags", ["alpha", "beta"])
-      .get<HttpBinGetResponse>();
+      .returns<HttpBinGetResponse>().get();
 
     const url = new URL(response.request.fullUrl);
     expect(url.searchParams.getAll("tags[]")).toStrictEqual(["alpha", "beta"]);

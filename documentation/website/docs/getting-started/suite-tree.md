@@ -155,7 +155,7 @@ Given("the api group serves a {drink}", (name: string, { ensure, is }) => {
 });
 ```
 
-`is.toBeOnTheMenu()` stands, inside `toEqual`, for any value that passes the matcher. `ensure(x).toBeOnTheMenu()` checks one value directly.
+`is.toBeOnTheMenu()` stands, inside `toEqual`, for any value that passes the matcher. `ensure(x).toBeOnTheMenu()` checks one value directly, and it takes `.not`, `ensure.soft(x)` and `ensure.all(...)` like any matcher of the library (see [Assertion plugins](assertion-plugins)).
 
 ## 3. Tell the config where things are
 
@@ -416,8 +416,8 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 
 | Member | Use |
 | --- | --- |
-| `ensure(value)` | `toBe`, `toEqual`, and every matcher declared on the node or above. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them |
-| `is` | the same matchers as values for the expected side of `toEqual` |
+| `ensure(value)` | the assertion library of `@autometa/assertions` (`.not`, every built-in matcher, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`), plus every matcher and facet declared on the node or above. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them. See [Assertion plugins](assertion-plugins) |
+| `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |
@@ -845,7 +845,7 @@ The mask covers every text an error carries: `message`, `stack`, `cause` (and it
 
 Log strings, not whole objects: `log(`status ${res.status}`)` and `ensure(res.status).toBe(200)` rather than passing `env`, a request or a client to `log`, to `attach` or into an assertion's `actual`. A string is always masked; an object is only masked where the list above says so.
 
-A value shorter than six characters is not masked, because it would match ordinary text. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
+Masking is always on, whatever `--format` is. A value shorter than six characters is not masked, because it would match ordinary text, and a `.secret()` key that resolves to one gives a warning at startup ([AM2530](../reference/error-codes.md#am2530)) that names the key and never the value. Process variables whose names contain `SECRET`, `TOKEN`, `PASSWORD` or the like are also masked from the start of every run (see [Redaction](../reference/messages.md#redaction)). A `.secret()` value typed into a feature file is visible in the Messages stream's copy of the source. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
 
 A fixture factory and a hook get `env` as well: a node's fixtures see the env of the node that declares them.
 
@@ -883,11 +883,11 @@ export const { Given, When, Then } = root;
 
 ```ts title="src/menu.steps.ts"
 When("I ask the cafe for the price of a latte", async ({ http, state }) => {
-  state.reply = await http.route("menu", "latte").get<MenuReply>();
+  state.reply = await http.route("menu", "latte").returns<MenuReply>().get();
 });
 ```
 
-`http` is typed as the client, so `route`, `header`, `param` and `get` complete as usual. A header whose value is `undefined` is left out, so an optional key needs no `if`. An asynchronous options function works too: the step waits for the fixture, as it does for any [asynchronous fixture](#asynchronous-fixtures).
+`http` is typed as the client, so `route`, `header`, `param` and `get` complete as usual. `.returns<MenuReply>()` says what the body is (a visible cast that validates nothing); `.returns({ 200: MenuSchema })` validates it and types it by status, and `res.expect(200)` makes a status a precondition (see [Typing and validating a response](../reference/http-client.md#typing-and-validating-a-response-returns)). A header whose value is `undefined` is left out, so an optional key needs no `if`. An asynchronous options function works too: the step waits for the fixture, as it does for any [asynchronous fixture](#asynchronous-fixtures).
 
 The fixture is per scenario unless you give another scope, the same rule as any fixture: `httpClient(options, { scope: "worker" })` shares one client (and its connection reuse) between the scenarios of a worker. A scenario's calls are then still recorded in that scenario's ledger, but the client's cancellation is the worker's.
 
@@ -901,7 +901,7 @@ A call made through `http`, or through a client derived from it with `.with(...)
 
   ```ts
   Given("an order is placed", async ({ http, cleanup }) => {
-    const order = (await http.route("orders").post<{ id: string }>()).data;
+    const order = (await http.route("orders").returns<{ id: string }>().post()).data;
     cleanup.add("delete the order", () => http.route("orders", order.id).delete());
   });
   ```
@@ -947,7 +947,7 @@ export const api = root.group("api", {
 
 ```ts title="src/groups/api/api.steps.ts"
 Then("a regular has two stamps", async ({ app, ensure }) => {
-  const card = await app.loyaltyApi.route("cards", "regular").get<LoyaltyCard>();
+  const card = await app.loyaltyApi.route("cards", "regular").returns<LoyaltyCard>().get();
   ensure(card.data.stamps).toBe(2);
 });
 ```

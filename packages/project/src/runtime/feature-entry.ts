@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
+import { registerEnvironmentSecrets } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
 import { AM1015, AM2108, AM2112, ProjectError } from "../diagnostics";
@@ -296,6 +297,8 @@ export const featureEntry = async (
   load: (absoluteFile: string) => unknown,
   options: FeatureEntryOptions = {}
 ): Promise<FeatureEntry> => {
+  // Every host builds its feature entries in its own worker, so this is where each worker's run starts (D-96 item 1).
+  registerEnvironmentSecrets();
   const project = options.project ?? (await getProject(options));
   const placement = placeFeature(project, uriOrPath, options);
   const modules: unknown[] = [];
@@ -319,6 +322,7 @@ export const featureEntrySync = (
   load: (absoluteFile: string) => unknown,
   options: FeatureEntryOptions = {}
 ): FeatureEntry => {
+  registerEnvironmentSecrets();
   const project = options.project ?? getProjectSync(options);
   const placement = placeFeature(project, uriOrPath, options);
   const modules: unknown[] = [];

@@ -48,13 +48,19 @@ export function createAxiosTransport(
         url: request.fullUrl ?? "",
         method: request.method ?? "GET",
         headers: { ...request.headers },
-        data: request.data,
+        data: request.rawBody ? rawBytes(request.data) : request.data,
         validateStatus: () => true,
         ...restOptions,
       };
 
       if (optionHeaders) {
         config.headers = mergeHeaders(config.headers ?? {}, optionHeaders);
+      }
+
+      // `.raw(...)`: axios gives a body with no content type `application/x-www-form-urlencoded` (a string, bytes alike),
+      // and with a JSON one it encodes a string again. `false` is axios's way to say "leave the header off".
+      if (request.rawBody && !hasHeader(config.headers ?? {}, "content-type")) {
+        config.headers = { ...config.headers, "Content-Type": false };
       }
 
       if (streamResponse) {
@@ -71,6 +77,26 @@ export function createAxiosTransport(
       };
     },
   } satisfies HTTPTransport<AxiosRequestConfigLike>;
+}
+
+/**
+ * A raw body as something axios sends untouched: `Buffer`s and `ArrayBuffer`s it passes through, a string it would encode
+ * and a typed array it would reduce to its whole underlying buffer (which can be more than the view). So text becomes its
+ * UTF-8 bytes and a view becomes a copy of exactly its bytes.
+ */
+function rawBytes(data: unknown): unknown {
+  if (typeof data === "string") {
+    return typeof Buffer !== "undefined" ? Buffer.from(data, "utf8") : new TextEncoder().encode(data).buffer;
+  }
+  if (ArrayBuffer.isView(data) && !(typeof Buffer !== "undefined" && Buffer.isBuffer(data))) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer;
+  }
+  return data;
+}
+
+function hasHeader(headers: Record<string, unknown>, name: string) {
+  const lower = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === lower && headers[key] !== false);
 }
 
 function mergeHeaders(

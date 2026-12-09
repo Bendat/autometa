@@ -1,5 +1,6 @@
 import { journal } from "../../journal";
 import { scenarioExchanges } from "@autometa/core";
+import type { MenuReply } from "../../suite";
 import { Before, Given, Then, When } from "#groups/api";
 
 // Same hook kind as the root's, and one level down: it runs after the root's.
@@ -28,8 +29,8 @@ Then("the api setup ran after the root setup", ({ ensure }) => {
 
 // Two services in one scenario: the root's `http` is the cafe, `app.loyaltyApi` the loyalty service.
 When("I ask the cafe for a latte and the loyalty service for the card of {word}", async (holder: string, { http, app, state }) => {
-  state.reply = await http.route("menu", "latte").get();
-  const card = await app.loyaltyApi.route("cards", holder).get<{ holder: string; stamps: number }>();
+  state.reply = await http.route("menu", "latte").returns<MenuReply>().get();
+  const card = await app.loyaltyApi.route("cards", holder).returns<{ holder: string; stamps: number }>().get();
   state.customer = `${card.data.holder} with ${card.data.stamps} stamps`;
 });
 

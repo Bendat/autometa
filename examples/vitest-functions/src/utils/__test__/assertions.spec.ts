@@ -1,19 +1,16 @@
 import { describe, it, expect, vi } from "vitest";
 import { requireResponse, toPathExpectations, brewBuddyPlugins } from "../assertions";
-import type { BrewBuddyWorld } from "../../world";
 import type { HTTPResponse } from "@autometa/http";
 
 describe("assertions utils", () => {
   describe("requireResponse", () => {
     it("returns lastResponse if present", () => {
       const response = {} as HTTPResponse<unknown>;
-      const world = { app: { lastResponse: response } } as BrewBuddyWorld;
-      expect(requireResponse(world)).toBe(response);
+      expect(requireResponse({ lastResponse: response })).toBe(response);
     });
 
     it("throws if lastResponse is missing", () => {
-      const world = { app: { lastResponse: undefined } } as unknown as BrewBuddyWorld;
-      expect(() => requireResponse(world)).toThrow("No HTTP response recorded");
+      expect(() => requireResponse({ lastResponse: undefined })).toThrow("No HTTP response recorded");
     });
   });
 
@@ -61,10 +58,10 @@ describe("assertions utils", () => {
           }
         );
         
-        const world = { app: { lastResponseBody: { a: 1, b: "test" } } } as unknown as BrewBuddyWorld;
+        const client = { lastResponseBody: { a: 1, b: "test" } };
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const plugin = brewBuddyPlugins.json({ ensure: ensureMock as any, isNot: false });
-        const assertions = plugin(world);
+        const assertions = plugin(client);
 
         assertions.contains([{ path: "a", value: 1 }]);
 
@@ -89,10 +86,10 @@ describe("assertions utils", () => {
           }
         );
 
-        const world = { app: { lastResponseBody: { created: "2023-01-01" } } } as unknown as BrewBuddyWorld;
+        const client = { lastResponseBody: { created: "2023-01-01" } };
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const plugin = brewBuddyPlugins.json({ ensure: ensureMock as any, isNot: false });
-        const assertions = plugin(world);
+        const assertions = plugin(client);
 
         assertions.contains([{ path: "created", value: { __placeholder: "timestamp" } }]);
 

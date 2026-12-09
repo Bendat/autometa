@@ -2,7 +2,7 @@ import { Then } from "#groups/api/bills";
 import { stampLine } from "./stamp-line";
 
 Then("the bills service answers with a total of {int} at {string}", async (total: number, path: string, { http, ensure }) => {
-  const response = await http.route("total").get<{ total: number; path: string }>();
+  const response = await http.route("total").returns<{ total: number; path: string }>().get();
   ensure(response.data).toEqual({ total, path });
 });
 

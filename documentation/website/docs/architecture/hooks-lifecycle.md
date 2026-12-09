@@ -4,141 +4,205 @@ sidebar_position: 2
 
 # Hooks & Lifecycle
 
-Autometa provides a rich set of hooks to manage the lifecycle of your tests. These hooks allow you to execute code at specific points in the test execution process.
+A hook is a function you register on a node of the suite tree, to run at a fixed point of a run. A node's hooks run for the features of that node and the nodes below it. This page lists the hooks, the order they run in, the world each one receives, and what happens when one fails.
 
-## Execution Order
+## The hooks
 
-This diagram shows the execution order of Autometa hooks during a single feature run:
+| Hook | Runs | Its world |
+| --- | --- | --- |
+| `BeforeRun`, `AfterRun` | once per run (per process; see [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host)) | the run world |
+| `BeforeAll`, `AfterAll` | once per worker (per process) | the worker world |
+| `BeforeFeature`, `AfterFeature` | before the first scenario and after the last of a feature file | the feature world |
+| `Before`, `After` | before and after each scenario | the scenario world |
+| `BeforeStep`, `AfterStep` | before and after each step | the step world |
+
+A node's file destructures the hooks it needs, the way it destructures `Given`, `When` and `Then`:
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite();
+export const { Given, BeforeRun, BeforeAll, BeforeFeature, Before, BeforeStep, AfterStep, After, AfterFeature, AfterAll, AfterRun } = root;
+```
+
+Gherkin `Rule` blocks and scenario outlines have no hooks of their own. Use `Before` and `After` with a tag when something should happen for a rule's scenarios (see [Hook tags](#hook-tags-filtering)).
+
+## Execution order
+
+This diagram shows the order for one run with one feature file and two scenarios:
 
 ```mermaid
 sequenceDiagram
+  participant Run
   participant Feature
-  participant Rule
-  participant Outline as ScenarioOutline
   participant Scenario
   participant Step
 
+  Run->>Run: BeforeRun
+  Run->>Run: BeforeAll
   Feature->>Feature: BeforeFeature
-  alt Feature has Rule blocks
-    loop each Rule
-      Rule->>Rule: BeforeRule
-      Note over Rule,Scenario: Scenarios may also be Scenario Outlines
-      loop each Scenario / Example
-        Outline->>Outline: BeforeScenarioOutline (optional)
-        Scenario->>Scenario: BeforeScenario
-        loop each Step
-          Step->>Step: BeforeStep
-          Step->>Step: Step definition
-          Step->>Step: AfterStep
-        end
-        Scenario->>Scenario: AfterScenario
-        Outline->>Outline: AfterScenarioOutline (optional)
-      end
-      Rule->>Rule: AfterRule
+  loop each Scenario / Example
+    Scenario->>Scenario: Before
+    loop each Step
+      Step->>Step: BeforeStep
+      Step->>Step: Step definition
+      Step->>Step: AfterStep
     end
-  else No Rule blocks
-    loop each Scenario / Example
-      Outline->>Outline: BeforeScenarioOutline (optional)
-      Scenario->>Scenario: BeforeScenario
-      loop each Step
-        Step->>Step: BeforeStep
-        Step->>Step: Step definition
-        Step->>Step: AfterStep
-      end
-      Scenario->>Scenario: AfterScenario
-      Outline->>Outline: AfterScenarioOutline (optional)
-    end
+    Scenario->>Scenario: After
   end
   Feature->>Feature: AfterFeature
+  Run->>Run: AfterAll
+  Run->>Run: AfterRun
 ```
 
-Suite-level setup/teardown (run once per test process) is intentionally handled by your **host runner** (Vitest/Jest/Playwright) or by modules you load via `roots.support` / `roots.hooks` (see below).
+A project you can run shows it. Every hook writes its name to a file:
 
-## Hook Ordering
+```ts title="src/suite.ts"
+import { appendFileSync } from "node:fs";
+import { defineSuite } from "@autometa/core";
 
-Hook ordering is determined by:
+const trace = (label: string): void => appendFileSync("lifecycle.log", `${label}\n`);
 
-1. `order` (lower runs first for `Before*`, higher runs first for `After*`)
-2. scope depth (more nested hooks run first for `Before*`, and last for `After*`)
-3. the node the hook's file sits on: for `Before*` the root's hooks, then the group's, then the module's; for `After*` the module's, then the group's, then the root's
-4. registration order, which is the order the files loaded in: `Before*` hooks in that order, `After*` hooks in the reverse of it
+export const root = defineSuite();
+export const { Given, BeforeRun, BeforeAll, BeforeFeature, Before, BeforeStep, AfterStep, After, AfterFeature, AfterAll, AfterRun } = root;
 
-By default, hooks have an order of `5`. Teardown is the mirror image of setup: every comparison above runs the other way for `After*`, so what a `Before*` hook opened, the `After*` hooks of the same or a deeper node close first.
+BeforeRun(() => trace("BeforeRun"));
+BeforeAll(() => trace("BeforeAll"));
+BeforeFeature(() => trace("BeforeFeature"));
+Before(() => trace("Before"));
+BeforeStep(() => trace("BeforeStep"));
+AfterStep(() => trace("AfterStep"));
+After(() => trace("After"));
+AfterFeature(() => trace("AfterFeature"));
+AfterAll(() => trace("AfterAll"));
+AfterRun(() => trace("AfterRun"));
+
+Given("the till is open", () => trace("  step"));
+```
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+  },
+});
+```
+
+```gherkin title="features/till.feature"
+Feature: Till
+
+  Scenario: First
+    Given the till is open
+
+  Scenario: Second
+    Given the till is open
+```
+
+After `pnpm exec autometa run`, `lifecycle.log` reads:
+
+```text
+BeforeRun
+BeforeAll
+BeforeFeature
+Before
+BeforeStep
+  step
+AfterStep
+After
+Before
+BeforeStep
+  step
+AfterStep
+After
+AfterFeature
+AfterAll
+AfterRun
+```
+
+`BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun` belong to the host's process, not to a feature: they run once however many feature files there are. [Run-wide and worker-wide hooks](#run-wide-and-worker-wide-hooks) says what a "process" is on each host.
+
+## Hook ordering
+
+Two hooks that are due at the same point run in this order:
+
+1. **`order`.** `Before*` hooks run the lowest `order` first. `After*` hooks run the highest `order` first. The default is `5`.
+2. **The node.** On equal `order`, `Before*` hooks run root first, then the group's, then the module's. `After*` hooks run the other way round: the module's, then the group's, then the root's.
+3. **Registration.** Within one node, `Before*` hooks run in the order they were registered, which is the order the files loaded in and then the order of the calls in a file. `After*` hooks run in the reverse of it.
+
+Teardown is the mirror image of setup. Whatever a `Before*` hook opened, the `After*` hooks of the same node or a deeper one close first, so a module's teardown can still use a resource the root opened. `order` applies across nodes: a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`.
 
 ### Hooks across the root, a group and a module
 
-In a project with groups (`modules.groups` in the config), hooks of equal `order` run **root first, then group, then module** for `Before*`, and **module first, then group, then root** for `After*`. Whatever order the files happened to load in, a group's `After*` hook always runs before the root's `After*` hook closes what the root's `Before*` hook opened. Within one node, `Before*` hooks run in the order they were registered and `After*` hooks in the reverse. This is the same node rule that breaks a tie between steps ([discovery](./discovery.md)), and it holds under every runner: the standalone runtime, Vitest, Jest and Playwright. It covers `BeforeScenario`/`AfterScenario`, `BeforeStep`/`AfterStep` and `BeforeFeature`/`AfterFeature` alike. A hook belongs to the node its file sits on, as a step does: `src/steps/` is the root, `src/groups/api/hooks.steps.ts` is the `api` group and `src/groups/api/billing/steps/billing.steps.ts` is its `billing` module.
+A project with a group and a module under it. Each node has a `Before` and an `After` hook that write a line to `audit.log`:
 
-A complete project you can run. The trace helper writes each label to a file, so the order is easy to read:
-
-```ts title="support/audit.ts"
+```ts title="src/support/audit.ts"
 import { appendFileSync } from "node:fs";
 
 export const audit = (label: string): void => appendFileSync("audit.log", `${label}\n`);
 ```
 
-```ts title="steps/base-runner.ts"
-import { CucumberRunner } from "@autometa/runner";
+```ts title="src/suite.ts (the root)"
+import { defineSuite } from "@autometa/core";
+import { audit } from "./support/audit";
 
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+export const root = defineSuite();
+export const { Before, After } = root;
+
+Before(() => audit("before root"));
+After(() => audit("after root"));
 ```
 
-```ts title="steps/root.steps.ts (the root's environment and hooks)"
-import { audit } from "../support/audit";
-import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-const { BeforeScenario, AfterScenario } = stepsEnvironment;
-
-BeforeScenario("open the connection", () => audit("before root"));
-AfterScenario("close the connection", () => audit("after root"));
-```
-
-```ts title="groups/api/autometa.steps.ts (the api group's environment and hooks)"
+```ts title="src/groups/api/node.ts (the api group)"
+import { root } from "../../suite";
 import { audit } from "../../support/audit";
-import { baseRunner } from "../../steps/base-runner";
 
-export const stepsEnvironment = baseRunner.group("api").steps();
-const { BeforeScenario, AfterScenario } = stepsEnvironment;
+export const api = root.group("api");
+export const { Before, After } = api;
 
-BeforeScenario("sign in as an api admin", () => audit("before api"));
-AfterScenario("sign out", () => audit("after api"));
+Before(() => audit("before api"));
+After(() => audit("after api"));
 ```
 
-```ts title="groups/api/billing/steps/billing.steps.ts (the billing module)"
-import { audit } from "../../../../support/audit";
-import { stepsEnvironment } from "../../autometa.steps";
+```ts title="src/groups/api/billing/node.ts (the billing module)"
+import { api } from "../node";
 
-const { Given, BeforeScenario, AfterScenario } = stepsEnvironment;
+export const billing = api.module("billing");
+export const { Given, Before, After } = billing;
+```
 
-BeforeScenario("open an invoice", () => audit("before api/billing"));
-AfterScenario("void the invoice", () => audit("after api/billing"));
+```ts title="src/groups/api/billing/billing.steps.ts"
+import { audit } from "../../../support/audit";
+import { After, Before, Given } from "#groups/api/billing";
+
+Before(() => audit("before api/billing"));
+After(() => audit("after api/billing"));
 Given("an invoice is due", () => audit("step"));
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
+    runner: "vitest",
     roots: {
-      features: ["groups"],
-      // Listed module first and root last on purpose: the order the files load in does not matter.
-      steps: [
-        "groups/api/billing/steps/*.steps.ts",
-        "groups/api/*.steps.ts",
-        "steps/*.steps.ts",
-      ],
+      features: ["src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
     },
     modules: {
       stepScoping: "scoped",
-      groups: { api: { root: "groups/api", modules: ["billing"] } },
+      groups: { api: { root: "src/groups/api", modules: ["billing"] } },
     },
   },
 });
 ```
 
-```gherkin title="groups/api/billing/invoice.feature"
+`#groups/*` is a Node import alias in `package.json` (`"imports": { "#groups/*": "./src/groups/*/node.ts" }`). A step file imports its node through it, so the file does not need a relative path to `node.ts`.
+
+```gherkin title="src/groups/api/billing/invoice.feature"
 Feature: Invoices
 
   Scenario: Setup runs outside in and teardown unwinds it
@@ -157,206 +221,120 @@ After `pnpm exec autometa run`, `audit.log` reads:
 | `after api` | teardown | group |
 | `after root` | teardown | root |
 
-The module's `after` runs first and the root's last, so a group's teardown can still use a resource the root opened. The same trace comes out under Vitest, Jest, Playwright and `autometa run --standalone`; the conformance kit's `hooks/order` case checks all six hook kinds under every runner, and `hooks/teardown-unwinds-setup` checks the resource case above.
-
-### Needing the old order
-
-Before this change, `After*` hooks of equal `order` ran in the same root, group, module sequence as `Before*` hooks. If a teardown must still run root first, say so with explicit `order` values. Higher runs first for `After*`, so give the root the highest:
-
-```ts title="steps/root.steps.ts"
-AfterScenario("close the connection", () => audit("after root")).order(7);
-```
-
-```ts title="groups/api/autometa.steps.ts"
-AfterScenario("sign out", () => audit("after api")).order(6);
-```
-
-```ts title="groups/api/billing/steps/billing.steps.ts"
-AfterScenario("void the invoice", () => audit("after api/billing")).order(5);
-```
-
-`audit.log` then ends `after root`, `after api`, `after api/billing`. An explicit `order` is always compared before the node, so it means the same thing under both rules. Prefer the default: it is the order that lets a group's teardown use what the root's setup opened.
+The module's `After` runs first and the root's last, so a group's teardown can still use a resource the root opened. The order is decided by the project plan, not by the host, so the same lines come out under `autometa run --standalone` and under Vitest. It holds for `BeforeStep`/`AfterStep` and `BeforeFeature`/`AfterFeature` too. A hook belongs to the node it was registered on, whichever file the call is in.
 
 ### Setting an explicit order
 
-Give a hook an explicit `order` to place it elsewhere; `order` is compared before the node.
+Give a hook an `order` to place it elsewhere. `order` is compared before the node, so it means the same thing for every node:
 
 ```ts
-BeforeScenario("start a stub server", ({ world }) => {
-  void world;
-}).order(1);
-```
-
-You can also set `order` via the options object:
-
-```ts
-BeforeScenario(
-  "start a stub server",
-  ({ world }) => {
-    void world;
-  },
-  { order: 1 }
-);
-```
-
-## Worlds Per Scope
-
-Autometa always creates a fresh **scenario world** per scenario. It can *also* create “persistent” worlds for higher scopes, but only when needed:
-
-- **Feature world**: created when you register `BeforeFeature`/`AfterFeature` hooks.
-- **Rule world**: created when you register `BeforeRule`/`AfterRule` hooks.
-- **Scenario outline world**: created when you register `BeforeScenarioOutline`/`AfterScenarioOutline` hooks.
-
-When a persistent world exists, it becomes the `parent` world for the next nested scope (feature → rule → scenario outline → scenario).
-
-This means:
-
-- Feature hooks run with a **feature world**
-- Rule hooks run with a **rule world**
-- Scenario outline hooks run with a **scenario outline world**
-- Scenario hooks + step definitions run with a **scenario world**
-
-If you never register feature/rule/outline hooks, those worlds are never created—so scenarios run with just the scenario world.
-
-```mermaid
-flowchart TD
-  FeatureWorld["Feature world (optional)"] --> RuleWorld["Rule world (optional)"]
-  RuleWorld --> OutlineWorld["Scenario outline world (optional)"]
-  OutlineWorld --> ScenarioWorld["Scenario world (always)"]
-  FeatureWorld -. context.parent .-> RuleWorld
-  RuleWorld -. context.parent .-> OutlineWorld
-  OutlineWorld -. context.parent .-> ScenarioWorld
-```
-
-### Accessing parent worlds from a scenario
-
-Autometa does not automatically add typed `world.feature` / `world.rule` properties. Instead:
-
-- Your `.withWorld(...)` factory receives `context.parent` when a parent world exists.
-- A non-enumerable `world.ancestors` array is attached, containing the parent world and its parents (nearest-first).
-
-If you want selected values copied from the parent world into the child world, opt-in via `WORLD_INHERIT_KEYS`:
-
-```ts
-import { WORLD_INHERIT_KEYS } from "@autometa/runner";
-
-export const worldDefaults = {
-  baseUrl: "",
-  [WORLD_INHERIT_KEYS]: ["baseUrl"] as const,
-};
-```
-
-Because persistent worlds can be shared across many scenarios (including concurrent runs), treat them as read-only unless you intentionally want shared state.
-
-## Hook Arguments
-
-All hooks receive an object containing the `World` and other context information.
-
-```ts
-BeforeScenario(({ world, scope, metadata }) => {
-  console.log(`Starting scenario: ${scope.name}`);
+Before({ order: 1 }, ({ log }) => {
+  log("start the stub server");   // before every default-order Before, wherever it is declared
 });
 ```
 
-- **`world`**: The current scenario's world instance.
-- **`scope`**: Information about the current scope (feature, scenario, etc.).
-- **`metadata`**: Additional metadata about the hook execution.
+If a teardown must run root first, give the root's `After` the highest `order`:
 
-## Registering Hooks
+```ts title="src/suite.ts"
+After({ order: 7 }, () => audit("after root"));
+```
 
-Hooks come from your exported `stepsEnvironment` (typically from `src/step-definitions.ts`):
+```ts title="src/groups/api/node.ts"
+After({ order: 6 }, () => audit("after api"));
+```
+
+```ts title="src/groups/api/billing/billing.steps.ts"
+After({ order: 5 }, () => audit("after api/billing"));
+```
+
+`audit.log` then ends `after root`, `after api`, `after api/billing`. Prefer the default: it is the order that lets a group's teardown use what the root's setup opened.
+
+## What a hook receives
+
+A hook handler receives the world of its scope, as a parameter and as `this`. The scopes are the ones fixtures use (see [Scopes](../reference/suite-tree-api.md#scopes)):
+
+| Hook | World | What it holds |
+| --- | --- | --- |
+| `BeforeRun`, `AfterRun` | run | `env`, `log`, `signal`, `cleanup`, `ensure`, `is`, and `app` with the run-scoped fixtures. No `state`, no `scenario` |
+| `BeforeAll`, `AfterAll` | worker | the same, with the worker-scoped fixtures too |
+| `BeforeFeature`, `AfterFeature` | feature | the same, with the feature-scoped fixtures too. No `state` |
+| `Before`, `After` | scenario | everything above, plus `state`, `scenario`, `attach` and `skip` |
+| `BeforeStep`, `AfterStep` | step | the scenario's world, plus `step`, `table` and `docString` |
 
 ```ts
-// src/step-definitions.ts
-export const stepsEnvironment = runner.steps();
-
-export const {
-  BeforeFeature,
-  AfterFeature,
-  BeforeRule,
-  AfterRule,
-  BeforeScenarioOutline,
-  AfterScenarioOutline,
-  BeforeScenario,
-  AfterScenario,
-  BeforeStep,
-  AfterStep,
-} = stepsEnvironment;
-
-BeforeScenario(({ world }) => {
-  world.db.connect();
-});
-
-AfterScenario(({ world }) => {
-  world.db.disconnect();
+Before(({ scenario, state, log }) => {
+  log(`starting ${scenario.name}`);
+  state.customer = "a walk-in customer";
 });
 ```
 
-## Hook Tags (Filtering)
+A fresh scenario world is made for every scenario, so what a `Before` hook stores in `state` is the scenario's alone and is gone when it ends. The feature, worker and run worlds are shared by the scenarios that run under them, so treat them as read-only unless you mean to share the change. A hook's world has the fixtures its scope can read, and no wider: a `BeforeFeature` hook cannot read a scenario-scoped fixture. See [Fixtures](../reference/suite-tree-api.md#fixtures).
 
-A hook with `tags` only runs when the effective tags of the thing it is running for match. Hooks without tags run
-every time. Pass `tags` in the options object, or chain `.tags(...)`:
+## Registering hooks
 
-```ts
-BeforeScenario("seed the database", ({ world }) => {
-	world.db.seed();
-}, { tags: ["@database"] });
+A hook is registered by calling it on the node, with an optional options object first:
 
-AfterScenario("clean the database", ({ world }) => {
-	world.db.cleanup();
-}, { tags: ["@database and not @readonly"] });
+```ts title="src/groups/orders/orders.steps.ts"
+import { After, Before } from "#groups/orders";
 
-// Equivalent to passing `tags` in the options. Each call appends.
-BeforeScenario("warm the cache", ({ world }) => world.cache.warm()).tags("@cache", ["@perf"]);
+Before(({ state }) => {
+  state.customer = "a walk-in customer";
+});
 
-// Tags and order can be chained together.
-AfterScenario("upload the report", ({ world }) => world.reports.upload())
-	.tags("@reporting")
-	.order(3);
+Before({ tags: "@database", order: 1 }, async ({ app }) => {
+  await app.db.seed();
+});
+
+After(({ cleanup }) => {
+  cleanup.add("close the tab", () => { /* runs after every After hook */ });
+});
 ```
 
-**Semantics**
+The options are `tags` (a tag expression) and `order` (a number). There is no hook description and no chained `.tags(...)` or `.order(...)`.
 
-- Each entry in `tags` is a [Cucumber tag expression](https://github.com/cucumber/tag-expressions): `@a`, `not @a`,
-  `@a and not @b`, `(@a or @b) and @c`.
-- Entries are combined with **OR**: the hook runs if any entry matches. Use `and` inside a single expression when all
-  tags are required. `.tags("@admin", "@support")` runs for `@admin` **or** `@support` scenarios.
-- For scenario and step hooks (`BeforeScenario`, `AfterScenario`, `BeforeStep`, `AfterStep`) the effective tags are
-  the feature, rule, scenario or outline, and example tags merged, including tags written in the `.feature` file and
-  tags set on the scope in code.
-- For `BeforeFeature`/`AfterFeature`, `BeforeRule`/`AfterRule` and `BeforeScenarioOutline`/`AfterScenarioOutline`,
-  the hook is matched against the tags of that scope and its ancestors (a rule inherits the feature's tags).
-- Blank entries are ignored. A hook whose entries are all blank runs every time.
+## Hook tags (filtering)
+
+A hook with `tags` only runs when the effective tags of the thing it is running for match. Hooks without tags run every time. `tags` is one [Cucumber tag expression](https://github.com/cucumber/tag-expressions): `@a`, `not @a`, `@a and not @b`, `(@a or @b) and @c`. Write `or` inside the expression when any of several tags should select the hook.
+
+- For `Before`, `After`, `BeforeStep` and `AfterStep` the effective tags are the feature's, the rule's, the scenario's or outline's, and the example's, merged: the tags written in the `.feature` file, and tags set on the scope in code.
+- For `BeforeFeature` and `AfterFeature` the hook is matched against the feature's own tags.
+- A blank `tags` string runs every time.
 
 ### Worked example
 
-```ts title="src/steps/hooks.steps.ts"
-import { BeforeFeature, BeforeRule, BeforeScenario, BeforeStep, Then } from "../step-definitions";
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 
-BeforeScenario("always", ({ world }) => world.setupHooks.push("always"));
-BeforeScenario("seed", ({ world }) => world.setupHooks.push("seed")).tags("@seed");
-BeforeScenario("seed-writable", ({ world }) => world.setupHooks.push("seed-writable"), {
-	tags: ["@seed and not @readonly"],
+export const root = defineSuite({
+  state: { ran: slot<string[]>(), traced: slot<number>() },
 });
-BeforeScenario("staff", ({ world }) => world.setupHooks.push("staff")).tags("@admin", "@support");
-BeforeScenario("eu-only", ({ world }) => world.setupHooks.push("eu-only")).tags("@eu");
-BeforeScenario("billing", ({ world }) => world.setupHooks.push("billing")).tags("@billing");
+export const { Before, BeforeStep, BeforeFeature, Then } = root;
+
+Before(({ state }) => {
+  state.ran = ["always"];
+  state.traced = 0;
+});
+Before({ tags: "@seed" }, ({ state }) => state.ran.push("seed"));
+Before({ tags: "@seed and not @readonly" }, ({ state }) => state.ran.push("seed-writable"));
+Before({ tags: "@admin or @support" }, ({ state }) => state.ran.push("staff"));
+Before({ tags: "@eu" }, ({ state }) => state.ran.push("eu-only"));
+Before({ tags: "@billing" }, ({ state }) => state.ran.push("billing"));
 
 // Step hooks use the scenario's effective tags too.
-BeforeStep("trace", ({ world }) => {
-	world.traceCount += 1;
-}).tags("@trace");
+BeforeStep({ tags: "@trace" }, ({ state }) => {
+  state.traced += 1;
+});
 
-// Feature and rule hooks are matched against the feature's / rule's own tags.
-BeforeFeature("announce the feature", () => console.log("feature setup: hook-tags")).tags("@hook-tags");
-BeforeRule("load billing fixtures", () => console.log("rule setup: billing")).tags("@billing");
+// A feature hook is matched against the feature's own tags.
+BeforeFeature({ tags: "@hook-tags" }, ({ log }) => log("feature setup: hook-tags"));
 
-Then("the setup hooks that ran were {string}", (expected: string, world) => {
-	const ran = [...world.setupHooks].sort().join(", ");
-	const wanted = expected.split(",").map((entry) => entry.trim()).sort().join(", ");
-	if (ran !== wanted) {
-		throw new Error(`Expected setup hooks [${wanted}] but these ran: [${ran}]`);
-	}
+Then("the setup hooks that ran were {string}", (expected: string, { state, ensure }) => {
+  const sorted = (text: string) => text.split(",").map((entry) => entry.trim()).sort().join(", ");
+  ensure(sorted(state.ran.join(", "))).toBe(sorted(expected));
+});
+
+Then("{int} steps were traced", (count: number, { state, ensure }) => {
+  ensure(state.traced).toBe(count);
 });
 ```
 
@@ -376,7 +354,7 @@ Feature: Tag-filtered hooks
     Then the setup hooks that ran were "always, seed"
 
   @support
-  Scenario: Several tag entries mean any one of them
+  Scenario: An or expression means any one of the tags
     Then the setup hooks that ran were "always, staff"
 
   Scenario Outline: Example tags select hooks per example row (<region>)
@@ -391,6 +369,11 @@ Feature: Tag-filtered hooks
       | region | hooks  |
       | US     | always |
 
+  @trace
+  Scenario: A step hook with a tag runs before each step of the scenario
+    Then the setup hooks that ran were "always"
+    And 2 steps were traced
+
   @billing
   Rule: Rule tags are inherited by the scenarios in the rule
 
@@ -402,21 +385,19 @@ Feature: Tag-filtered hooks
       Then the setup hooks that ran were "always, billing, seed, seed-writable"
 ```
 
-Every scenario passes. `announce the feature` runs once for this feature (it is tagged `@hook-tags`), and
-`load billing fixtures` runs once, for the `@billing` rule only.
+Every scenario passes. The step hook runs before each step, the step that checks the count included, so the traced scenario's second step sees `2`. `feature setup: hook-tags` is logged once for the feature.
 
-Hook tags only decide whether a hook runs. Which scenarios run is decided separately: by `test.tagFilter` in
-`autometa.config.ts`, which can be overridden at run time with `--tags` / `-t` or the `AUTOMETA_TAGS` and
-`CUCUMBER_FILTER_TAGS` environment variables (see [CLI: Tag filtering](../reference/cli.md#tag-filtering)).
+Hook tags only decide whether a hook runs. Which scenarios run is decided separately: by `test.tagFilter` in `autometa.config.ts`, which can be overridden at run time with `--tags` / `-t` or the `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` environment variables (see [CLI: Tag filtering](../reference/cli.md#tag-filtering)).
 
-## Hook Failures
+## Hook failures
 
 - **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase and the
   scenario's steps are skipped. The scenario's `After*` hooks still run.
-- **After hooks always all run.** `AfterStep`, `AfterScenario`, `AfterScenarioOutline`, `AfterRule` and
-  `AfterFeature` hooks each run even when an earlier hook in the same phase threw, so cleanup is never skipped by an
-  unrelated failing cleanup. A hook that times out counts as a failure like any other.
-- **World disposal still runs** after the `AfterScenario` hooks, even when they failed.
+- **After hooks always all run.** `AfterStep`, `After` and `AfterFeature` hooks each run even when an earlier hook in
+  the same phase threw, so cleanup is never skipped by an unrelated failing cleanup. A hook that times out counts as a
+  failure like any other.
+- **World disposal still runs** after the `After` hooks, even when they failed. So do the scenario's `cleanup`
+  functions and its fixtures' teardowns.
 
 ### How failures are reported
 
@@ -424,9 +405,9 @@ Hook tags only decide whether a hook runs. Which scenarios run is decided separa
 | --- | --- |
 | One `After*` hook | That hook's error, as thrown. |
 | Several `After*` hooks in the same phase | `Error: Multiple errors occurred while running teardown hooks`, with the individual errors as an array on its `cause`. |
-| A step (or `Before*` hook) **and** teardown (`AfterScenario` hooks or world disposal) | `Error: Multiple errors occurred during scenario execution`, with `cause` holding the step error first, then the teardown error (itself a combined error if several After hooks failed). |
+| A step (or `Before*` hook) **and** teardown (`After` hooks or world disposal) | `Error: Multiple errors occurred during scenario execution`, with `cause` holding the step error first, then the teardown error (itself a combined error if several After hooks failed). |
 | A step handler **and** an `AfterStep` hook for that same step | The handler's error is the primary failure. The message holds both: the handler's message, then `The after-step hook also failed: <hook message>`. The step's `cause` is an array: the handler's error first, then the hook's. The hook's error no longer replaces the handler's. When the handler passes, the hook's error is reported as it is. |
-| `AfterRule` / `AfterFeature` hooks | Reported against the rule or feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed. |
+| `AfterFeature` hooks | Reported against the feature suite, not against a scenario, because they run after all of its scenarios. The scenarios themselves stay passed. |
 
 Every individual hook failure is also emitted as an `error` event with `phase: "hook"` while the hooks run, so a
 listener sees each failure on its own even when the runner only prints the combined message:
@@ -445,25 +426,33 @@ registerTestListener({
 });
 ```
 
-A worked example:
+A worked example, in a project whose root declares four `After` hooks. Each writes a line to `teardown.log` before it does its work:
 
-```ts title="src/steps/teardown.steps.ts"
+```ts title="src/suite.ts"
+import { appendFileSync } from "node:fs";
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite();
+export const { Given, After } = root;
+
+const ran = (label: string): void => appendFileSync("teardown.log", `${label}\n`);
+
 // After hooks run from the highest order to the lowest.
-AfterScenario("save screenshot", ({ world }) => world.browser.screenshot()).order(4);
+After({ order: 4 }, () => ran("save screenshot"));
 
-AfterScenario("upload report", () => {
-	throw new Error("upload report failed: storage unavailable");
-})
-	.tags("@broken-report")
-	.order(3);
+After({ order: 3, tags: "@broken-report" }, () => {
+  ran("upload report");
+  throw new Error("upload report failed: storage unavailable");
+});
 
-AfterScenario("flaky cleanup", () => {
-	throw new Error("flaky cleanup failed: database busy");
-})
-	.tags("@flaky-cleanup")
-	.order(2);
+After({ order: 2, tags: "@flaky-cleanup" }, () => {
+  ran("flaky cleanup");
+  throw new Error("flaky cleanup failed: database busy");
+});
 
-AfterScenario("release resource", ({ world }) => world.resource.release()).order(1);
+After({ order: 1 }, () => ran("release resource"));
+
+Given("a resource is acquired", () => {});
 ```
 
 ```gherkin title="features/teardown.feature"
@@ -490,106 +479,107 @@ To read the individual errors from a combined error in your own code (for exampl
 const causes = Array.isArray((error as Error).cause) ? ((error as Error).cause as Error[]) : [error];
 ```
 
-## Hook and Step Timeouts
+## Step timeouts
 
-Hooks and steps accept a `timeout` option: a number of milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`,
-`'1.5h'`), or `{ duration, unit }` with a unit of `"ms"`, `"s"`, `"m"` or `"h"`. A string that is not a duration
-(`'30sec'`) fails with an error that lists the accepted forms; it does not wait zero time.
+A step takes a `timeout` option, a number of milliseconds, between the expression and the handler. Hooks have no timeout option of their own: the scenario timeout bounds a scenario including its hooks.
 
 ```ts
-BeforeScenario("seed the database", async ({ world }) => {
-	await world.db.seed();
-}, { timeout: { duration: 10, unit: "s" } });
-
-Given("the report is generated", async (world) => {
-	await world.reports.waitForCompletion();
-}, { timeout: "5s" });
-
-// Hook options combine: tags, order and timeout.
-AfterScenario("flush metrics", async ({ world }) => {
-	await world.metrics.flush();
-}, { tags: ["@metrics"], timeout: 100, order: 2 });
+When("the report is generated", { timeout: 5000 }, async ({ app }) => {
+  await app.reports.waitForCompletion();
+});
 ```
 
-When the handler has not settled within the timeout, it fails with an `ExecutionTimeoutError` (exported from
-`@autometa/executor` and `@autometa/core/executor`) that names the step (keyword and text) or the hook (type,
-description and source file, line and column):
+When the handler has not settled within the timeout, the step fails with an `ExecutionTimeoutError` (exported from
+`@autometa/executor` and `@autometa/core/executor`) that names the step, keyword and text:
 
 ```text
 ExecutionTimeoutError: Step "When the inventory service answers after 800ms" timed out after 200ms
-ExecutionTimeoutError: Hook beforeScenario "warm cache" (/repo/src/steps/timeouts.steps.ts:42:1) timed out after 100ms
-ExecutionTimeoutError: Hook afterScenario "flush metrics" (/repo/src/steps/timeouts.steps.ts:50:1) timed out after 100ms
 ```
 
-The error also has `subject` (`"step"` or `"hook"`), `label` and `timeoutMs` properties. A hook without a description
-is named by its type alone (`Hook beforeScenario (...) timed out after 100ms`).
+The error also has `subject` (`"step"`), `label` and `timeoutMs` properties.
 
 A worked example, with the scenario timeout set to 1.5 seconds in config:
 
 ```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: { features: ["./features"], steps: ["./src/steps"] },
-		test: {
-			timeout: [1500, "ms"], // the scenario timeout: number | [value, unit] | { value, unit }
-		},
-	},
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+    test: {
+      timeout: [1500, "ms"], // the scenario timeout: number | [value, unit] | { value, unit }
+    },
+  },
 });
 ```
 
-```ts title="src/steps/timeouts.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite();
+export const { When } = root;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-When("the inventory service answers after {int}ms", (ms: number) => sleep(ms), { timeout: 200 });
+When("the inventory service answers after {int}ms", { timeout: 200 }, (ms: number) => sleep(ms));
 
 // No timeout of its own: only the scenario timeout applies.
 When("the report service answers after {int}ms", (ms: number) => sleep(ms));
 
 // Longer than the scenario timeout, so the scenario timeout fires first.
-When("the archive service answers after {int}ms", (ms: number) => sleep(ms), {
-	timeout: { duration: 5, unit: "s" },
-});
+When("the archive service answers after {int}ms", { timeout: 5000 }, (ms: number) => sleep(ms));
 ```
 
-| Step text | Result |
+| Step text | Result under Vitest |
 | --- | --- |
 | `When the inventory service answers after 20ms` | passes |
 | `When the inventory service answers after 800ms` | fails: `Step "When the inventory service answers after 800ms" timed out after 200ms` |
 | `When the report service answers after 400ms` | passes: no step timeout, and well inside the scenario timeout |
-| `When the report service answers after 3000ms` | fails with the runner's own scenario timeout (Vitest: `Test timed out in 1500ms`; Jest: `Exceeded timeout of 1500 ms for a test`) |
+| `When the report service answers after 3000ms` | fails with the runner's own scenario timeout (`Test timed out in 1500ms`) |
 | `When the archive service answers after 3000ms` | fails with the runner's scenario timeout: a step timeout cannot extend the scenario timeout |
 
 Things to know:
 
 - Handlers cannot be cancelled: a timed-out handler may keep running in the background, but its result is ignored.
-  Pass your own `AbortSignal` or client timeout when the work must actually stop.
+  Pass your own `AbortSignal` or client timeout when the work must actually stop. A step's `signal` is aborted when the step ends.
 - A timed-out **step** still ends its step scope: step-end work runs before the step is reported. A `ensure.eventually`
   the step was awaiting is stopped (it does not keep polling to its own budget), and soft failures collected so far
   and un-awaited assertions are reported. The `ExecutionTimeoutError` stays the step's error; anything the step-end
-  work reports is attached as its `cause`. Hooks have no step scope, so a timed-out hook is only abandoned.
-- A timed-out `After*` hook is treated like any other After hook failure: the remaining After hooks still run.
-- Hook and step timeouts apply on top of the scenario timeout (`test.timeout` in config, or the scenario's own
-  `timeout`), which still bounds the whole scenario including its hooks. Without a hook or step `timeout`, only the
+  work reports is attached as its `cause`.
+- A step timeout applies on top of the scenario timeout (`test.timeout` in config, or the scenario's own
+  `timeout`), which still bounds the whole scenario including its hooks. Without a step `timeout`, only the
   scenario timeout applies.
 - A timeout of `0` or less means "no timeout".
 
-## Global Hooks
+## Run-wide and worker-wide hooks
 
-Autometa does not provide a runner-agnostic `BeforeAll`/`AfterAll` hook surface from `stepsEnvironment`. For “run once” setup, use one of these patterns:
+`BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` are the hooks for work that must happen once, not once per scenario: starting a stub service, opening a pool, writing a summary. Declare them on any node; their worlds hold the run-scoped and worker-scoped [fixtures](../reference/suite-tree-api.md#fixtures), so most setup is better written as a fixture whose teardown (`cleanup.add`) closes what the factory opened.
 
-- **Host runner setup**: use the runner’s native mechanism (Vitest setup files, Jest `globalSetup`, Playwright `globalSetup`) when you need true once-per-process semantics.
-- **Root modules**: for side-effect imports that must happen before steps, put them in `roots.support` (or `roots.hooks`) so the CLI/loader imports them before `roots.steps`.
+```ts title="src/suite.ts"
+export const { BeforeAll, AfterAll } = root;
+
+BeforeAll(({ log }) => log("the worker has started"));
+AfterAll(({ log }) => log("the worker is ending"));
+```
+
+What a "run" and a "worker" are depends on the host (the standalone runtime is one process; Vitest and Jest give each test file its own; Playwright has worker processes). The table is in the suite tree reference, [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host). A node whose `requires` the profile does not meet does not run these hooks either.
+
+For side-effect imports that must happen before any steps register, put the module in `roots.support` (it loads before `roots.steps`, for every feature, under every runner):
 
 ```ts title="autometa.config.ts (side-effect module)"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
+    runner: "vitest",
     roots: {
+      features: ["features"],
       support: ["./src/support/setup.ts"],
-      steps: ["./src/steps", "./src/step-definitions.ts"],
+      steps: ["./src/suite.ts"],
     },
   },
 });
 ```
+
+If you need something that the host runner provides (Vitest's `globalSetup`, Jest's `globalSetup`, Playwright's `globalSetup`), use it directly: Autometa does not wrap it.

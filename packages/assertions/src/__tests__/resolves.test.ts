@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EnsureAggregateError, EnsureError, ensure, is } from "../index";
+import { EnsureAggregateError, EnsureError, ensure, is, isReservedMatcherName } from "../index";
 
 const resolved = <T>(value: T) => Promise.resolve(value);
 
@@ -175,7 +175,6 @@ describe("ensure(promise).resolves", () => {
   it("offers every matcher the synchronous chain has", () => {
     const view = ensure(resolved(1)).resolves as unknown as Record<string, unknown>;
     const chain = ensure(1) as unknown as Record<string, unknown>;
-    const skip = new Set(["not", "tap", "map", "each", "pluck", "prop", "rejects", "resolves", "value"]);
     const matchers = new Set<string>();
     for (
       let proto: object | null = Object.getPrototypeOf(chain);
@@ -184,13 +183,12 @@ describe("ensure(promise).resolves", () => {
     ) {
       for (const name of Object.getOwnPropertyNames(proto)) {
         const descriptor = Object.getOwnPropertyDescriptor(proto, name);
-        if (typeof descriptor?.value === "function" && !skip.has(name)) {
+        // What is not reserved is a public matcher: the engine derives the reserved names from the chain, so a new internal
+        // member cannot leak into the view, and a new matcher is offered without a list to update.
+        if (typeof descriptor?.value === "function" && !isReservedMatcherName(name)) {
           matchers.add(name);
         }
       }
-    }
-    for (const internal of ["constructor", "createContext", "rewrap", "buildEachLabel", "fail"]) {
-      matchers.delete(internal);
     }
     expect(matchers.size).toBeGreaterThan(25);
     const missing = [...matchers].filter((name) => typeof view[name] !== "function");
