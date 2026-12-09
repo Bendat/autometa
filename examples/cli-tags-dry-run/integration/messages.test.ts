@@ -19,7 +19,7 @@ interface Envelope {
   gherkinDocument?: { uri: string };
   pickle?: { id: string; uri: string; name: string; steps: { id: string; text: string }[] };
   stepDefinition?: { id: string; pattern: { source: string }; sourceReference?: { uri: string; location?: { line: number } } };
-  hook?: { id: string; type: string; sourceReference?: { uri: string; location?: { line: number } } };
+  hook?: { id: string; type: string; name?: string; sourceReference?: { uri?: string; location?: { line: number } } };
   testRunStarted?: { id: string };
   testCase?: { id: string; pickleId: string; testSteps: { id: string; pickleStepId?: string; hookId?: string; stepDefinitionIds?: string[] }[] };
   testCaseStarted?: { id: string; testCaseId: string; attempt: number };
@@ -127,7 +127,8 @@ describe("autometa run --format messages (standalone)", () => {
     // The CLI compiles the step files into a cache bundle; the references are the user's own files, not the bundle's.
     const references = envelopes.flatMap((e) => [
       ...(e.stepDefinition?.sourceReference ? [{ kind: "step", label: e.stepDefinition.pattern.source, ...e.stepDefinition.sourceReference }] : []),
-      ...(e.hook?.sourceReference ? [{ kind: "hook", label: e.hook.type, ...e.hook.sourceReference }] : []),
+      // The executor's own hooks (scenario cleanups, the feature store) are named "Autometa: ..." and have no source of the user's.
+      ...(e.hook?.sourceReference && !e.hook.name?.startsWith("Autometa: ") ? [{ kind: "hook", label: e.hook.type, ...e.hook.sourceReference }] : []),
     ]);
     expect(references.filter((reference) => reference.kind === "step").length).toBeGreaterThan(5);
     expect(references.filter((reference) => reference.kind === "hook").length).toBeGreaterThan(0);
