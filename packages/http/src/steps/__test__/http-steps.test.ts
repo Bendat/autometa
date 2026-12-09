@@ -392,7 +392,7 @@ describe("Tier 1 technical httpSteps", () => {
     setStepDocstringInfo(raw, { content: '{"secret":"drop"}' });
     await stepByExpr(steps, "the request body is:").handler(raw);
     clearStepDocstring(raw);
-    await expect(stepByExpr(steps, "I POST {word}").handler(raw, "/explode")).rejects.toThrowError(/Failed to execute HTTP request/);
+    await expect(stepByExpr(steps, "I POST {word}").handler(raw, "/explode")).rejects.toThrowError(/POST https:\/\/soft\.test\/explode failed: /);
 
     await stepByExpr(steps, "the header {string} is {string}").handler(raw, "authorization", "Bearer #(env.SECRET_HEADER)");
     await stepByExpr(steps, "I GET {word}").handler(raw, "/status");

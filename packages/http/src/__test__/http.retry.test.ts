@@ -203,7 +203,7 @@ describe("HTTP retries", () => {
       .url("https://example.com")
       .retry({ attempts: 2, delay: 0 });
 
-    await expect(client.get()).rejects.toThrow("Failed to execute HTTP request");
+    await expect(client.get()).rejects.toThrow("GET https://example.com/ failed: fail");
     expect(attempts).toBe(3); // Initial + 2 retries
   });
 });

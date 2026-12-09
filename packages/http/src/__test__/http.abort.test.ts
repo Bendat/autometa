@@ -115,7 +115,7 @@ describe("HTTP abort signals", () => {
     if (resolveTransport) {
       resolveTransport();
     }
-    await expect(requestPromise).rejects.toThrow("Failed to execute HTTP request");
+    await expect(requestPromise).rejects.toThrow("GET https://example.com/ failed: ");
   });
 
   it("handles pre-aborted signal in combination", async () => {
@@ -140,6 +140,6 @@ describe("HTTP abort signals", () => {
       .url("https://example.com")
       .timeout(1000);
 
-    await expect(client.get({ signal: userController.signal })).rejects.toThrow("Failed to execute HTTP request");
+    await expect(client.get({ signal: userController.signal })).rejects.toThrow("GET https://example.com/ failed: ");
   });
 });
