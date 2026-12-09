@@ -12,7 +12,7 @@ import {
   type ProjectDiagnostic,
   type StepId,
 } from "../pure/core";
-import { createFeatureScopePlan, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcSourceRef, type RcStep } from "../rc";
+import { createFeatureScopePlan, toProjectPath, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcSourceRef, type RcStep } from "../rc";
 import { collectTreeDefinitions, type TreeHook, type TreeLive, type TreeStep } from "../tree/collect";
 import type { TreeEnvContext, TreeRegistry } from "../tree/types";
 import { bind, type LiveStep } from "./bind";
@@ -152,6 +152,8 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
     chain,
     steps: steps.map((step) => step.registration),
     hooks: hooks.map((hook) => hook.registration),
+    // A hook's failure and its events name where the author wrote it: relative to the project, as `feature.uri` is.
+    fileOf: (file) => toProjectPath(root, file),
   });
   const environment = built.environment as unknown as RcEnvironment;
 
