@@ -253,7 +253,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     const request = this.requestInstance;
     request.template = pathTemplate;
     // A template named by hand is not derived from the route, so a route added after it leaves it alone.
-    request.templateDerived = undefined;
+    delete request.templateDerived;
     return this;
   }
 
