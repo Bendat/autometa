@@ -55,6 +55,31 @@ describe("redactError with copy", () => {
     expect(redactError(null, { copy: true })).toBeNull();
   });
 
+  it("returns the error itself, with its causes, when a secret is registered but none is in it", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const cause = new Error("ENOENT: open 'missing.json'");
+    const error = Object.assign(new Error("could not read the file"), { cause, detail: { path: "missing.json" } });
+    const masked = redactError(error, { copy: true });
+    expect(masked).toBe(error);
+    expect((masked as typeof error).cause).toBe(cause);
+  });
+
+  it("copies when only a cause, a field or the stack of the error holds the secret", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const viaCause = Object.assign(new Error("clean"), { cause: new Error(`inner ${SECRET}`) });
+    const viaField = Object.assign(new Error("clean"), { detail: { token: SECRET } });
+    const viaStack = new Error("clean");
+    viaStack.stack = `Error: clean\n    at ${SECRET}`;
+    for (const error of [viaCause, viaField, viaStack]) {
+      const masked = redactError(error, { copy: true });
+      expect(masked).not.toBe(error);
+      expect(leaksOf(masked, SECRET)).toEqual([]);
+    }
+    expect((viaCause.cause as Error).message).toContain(SECRET);
+    expect(viaField.detail.token).toBe(SECRET);
+    expect(viaStack.stack).toContain(SECRET);
+  });
+
   it("still masks in place without it", () => {
     registerSecrets({ TOKEN: SECRET });
     const error = new Error(`bad ${SECRET}`);
