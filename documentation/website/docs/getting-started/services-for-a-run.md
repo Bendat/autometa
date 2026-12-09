@@ -259,9 +259,24 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { GenericContainer, Wait } from "testcontainers";
 import type { StartedServices } from "./compose";
 
+interface Stoppable {
+  stop(): Promise<unknown>;
+}
+
+const isRejected = (result: PromiseSettledResult<unknown>): result is PromiseRejectedResult => result.status === "rejected";
+
+/** Stops every container, even when one fails, then throws one error naming every failure so the run's cleanup reports it. */
+const stopAll = async (containers: readonly Stoppable[]): Promise<void> => {
+  const results = await Promise.allSettled(containers.map((container) => container.stop()));
+  const failures = results.filter(isRejected).map((result) => result.reason as unknown);
+  if (failures.length > 0) {
+    throw new AggregateError(failures, `${failures.length} of ${containers.length} containers did not stop`);
+  }
+};
+
 /** Starts a PostgreSQL container and a stand-in API beside it. If either fails, the one that started is stopped. */
 export const startWithTestcontainers = async (): Promise<StartedServices> => {
-  const started: Array<{ stop: () => Promise<unknown> }> = [];
+  const started: Stoppable[] = [];
   try {
     const db = await new PostgreSqlContainer("postgres:16").start();
     started.push(db);
@@ -275,18 +290,17 @@ export const startWithTestcontainers = async (): Promise<StartedServices> => {
     return {
       dbUrl: db.getConnectionUri(),
       apiUrl: `http://${api.getHost()}:${api.getMappedPort(8080)}`,
-      stop: async () => {
-        await Promise.allSettled(started.map((container) => container.stop()));
-      },
+      stop: () => stopAll(started),
     };
   } catch (error) {
-    await Promise.allSettled(started.map((container) => container.stop()));
+    // The start failed: stop what did start, but report the start's error, not a teardown one.
+    await stopAll(started).catch(() => undefined);
     throw error;
   }
 };
 ```
 
-To use it, change the one import in `src/suite.ts` from `./services/compose` to `./services/containers`. Nothing else changes, because both files return the same `StartedServices`. Check the names against the testcontainers version you install; the wait strategy and the container classes have moved between major versions.
+To use it, change the one import in `src/suite.ts` from `./services/compose` to `./services/containers`. Nothing else changes, because both files return the same `StartedServices`. A teardown that fails is not hidden: `stopAll` still tries every container, then throws, so the fixture's `cleanup` reports it and the run does not look clean while a container is left running. Check the names against the testcontainers version you install; the wait strategy and the container classes have moved between major versions.
 
 ## 5. Read the URL in a step
 
