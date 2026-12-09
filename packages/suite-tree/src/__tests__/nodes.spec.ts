@@ -285,7 +285,8 @@ describe("one root per project (AM2533)", () => {
     expect(error.exitCode).toBe(3);
     expect(error.message).toContain("/projects/sibling/suite.ts:4");
     expect(here).toEqual(expect.any(String));
-    expect(error.message).toContain(here as string);
+    // The message writes the file with forward slashes; the call site keeps the platform's own.
+    expect(error.message).toContain((here as string).replace(/\\/gu, "/"));
     expect(error.message).toContain("A project has one root");
     expect(error.message).toContain("loads in its own process");
     expect(error.message).toContain("resets the registry");
