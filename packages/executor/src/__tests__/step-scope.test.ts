@@ -232,3 +232,111 @@ describe("runInStepScope with a timeout", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
 });
+
+describe("mapStepError", () => {
+  const mask = (error: unknown): unknown => {
+    if (error instanceof Error) {
+      error.message = error.message.replace("secret", "‹KEY›");
+    }
+    return error;
+  };
+
+  it("maps the error the handler fails with, and returns the mapper's result", async () => {
+    const failure = new Error("a secret");
+    await expect(
+      runInStepScope(async () => {
+        tryGetStepScope()?.mapStepError(mask);
+        throw failure;
+      })
+    ).rejects.toBe(failure);
+    expect(failure.message).toBe("a ‹KEY›");
+    await expect(
+      runInStepScope(async () => {
+        tryGetStepScope()?.mapStepError(() => "replaced");
+        throw new Error("x");
+      })
+    ).rejects.toBe("replaced");
+  });
+
+  it("maps the error a finalizer makes after the handler returned, which no wrapper of the handler can see", async () => {
+    const made = new Error("collected a secret");
+    await expect(
+      runInStepScope(async () => {
+        const scope = tryGetStepScope();
+        scope?.mapStepError(mask);
+        scope?.onStepEnd(() => made);
+      })
+    ).rejects.toBe(made);
+    expect(made.message).toBe("collected a ‹KEY›");
+  });
+
+  it("maps a finalizer that throws, and the error of a step that timed out, cause included", async () => {
+    const thrown = new Error("thrown secret");
+    await expect(
+      runInStepScope(async () => {
+        const scope = tryGetStepScope();
+        scope?.mapStepError(mask);
+        scope?.onStepEnd(() => {
+          throw thrown;
+        });
+      })
+    ).rejects.toBe(thrown);
+    expect(thrown.message).toBe("thrown ‹KEY›");
+
+    const timeout = new Error("timed out");
+    const cause = new Error("finalizer secret");
+    const seen: unknown[] = [];
+    await expect(
+      runInStepScope(
+        async () => {
+          const scope = tryGetStepScope();
+          scope?.mapStepError((error) => {
+            seen.push(error);
+            mask((error as { cause?: unknown }).cause);
+            return error;
+          });
+          scope?.onStepEnd(() => cause);
+          await new Promise(() => undefined);
+        },
+        { milliseconds: 10, createError: () => timeout }
+      )
+    ).rejects.toBe(timeout);
+    expect(seen).toEqual([timeout]);
+    expect((timeout as { cause?: unknown }).cause).toBe(cause);
+    expect(cause.message).toBe("finalizer ‹KEY›");
+  });
+
+  it("runs the mappers in the order they were registered, and skips one that throws", async () => {
+    const order: string[] = [];
+    await expect(
+      runInStepScope(async () => {
+        const scope = tryGetStepScope();
+        scope?.mapStepError((error) => {
+          order.push("first");
+          return `${String(error)}+first`;
+        });
+        scope?.mapStepError(() => {
+          order.push("broken");
+          throw new Error("a mapper that fails");
+        });
+        scope?.mapStepError((error) => {
+          order.push("last");
+          return `${String(error)}+last`;
+        });
+        throw "start";
+      })
+    ).rejects.toBe("start+first+last");
+    expect(order).toEqual(["first", "broken", "last"]);
+  });
+
+  it("does not run for a step that succeeds", async () => {
+    const mapper = vi.fn((error: unknown) => error);
+    await expect(
+      runInStepScope(async () => {
+        tryGetStepScope()?.mapStepError(mapper);
+        return "fine";
+      })
+    ).resolves.toBe("fine");
+    expect(mapper).not.toHaveBeenCalled();
+  });
+});

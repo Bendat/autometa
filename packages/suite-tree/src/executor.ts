@@ -11,7 +11,7 @@ import {
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
-import { envOf, redact, redactBytes, redacting, skipReason } from "./env-runtime";
+import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
@@ -492,6 +492,9 @@ const openCollection = (): { readonly run: <R>(fn: () => R) => R; finish(outcome
   };
 };
 
+/** The step scopes that already hand their error to the redactor: a step that runs several invocations asks once. */
+const mapped = new WeakSet<object>();
+
 const withStep = async <T>(
   raw: object,
   world: object,
@@ -509,12 +512,20 @@ const withStep = async <T>(
     invocation.ended = true;
     invocation.controller.abort();
   };
-  tryGetStepScope()?.onStepEnd(() => {
+  const stepScope = tryGetStepScope();
+  stepScope?.onStepEnd(() => {
     if (!invocation.ended) {
       discard(invocation);
     }
     end();
   });
+  // What the step's finalizers make when the handler has returned (the aggregate of an `ensure.soft` in a hard node, the
+  // `AM5001` of an assertion nobody awaited) is made after `redacting` has done with the handler: the step's own error
+  // door is the scope, which hands the error that leaves the step to this.
+  if (stepScope !== undefined && !mapped.has(stepScope)) {
+    mapped.add(stepScope);
+    stepScope.mapStepError(redactOutcome);
+  }
   try {
     return await invocations.run(invocation, async () => {
       // A soft node's `ensure` collects its failures here, not into the step's scope: the invocation fails with all of
@@ -706,20 +717,19 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const steps = request.steps.map((registration: StepRegistration, position) => {
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
-    const handler = (...received: unknown[]): unknown => {
-      const reason = redacting(mayRun);
-      if (reason !== undefined) {
-        markScenarioPending(reason);
-      }
-      const raw = received[received.length - 1] as object;
-      const parameters = received.slice(0, -1);
-      const world = treeWorld(raw, nodeChain, "scenario", host);
-      return redacting(() =>
-        withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
+    const handler = (...received: unknown[]): unknown =>
+      redacting(() => {
+        const reason = mayRun();
+        if (reason !== undefined) {
+          markScenarioPending(reason);
+        }
+        const raw = received[received.length - 1] as object;
+        const parameters = received.slice(0, -1);
+        const world = treeWorld(raw, nodeChain, "scenario", host);
+        return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
           runHandler(world, invocation, registration.handler, () => registration.handler.apply(world, [...parameters, world]))
-        )
-      );
-    };
+        );
+      });
     const timeout = registration.options.timeout;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
       expressions[position] as string,
@@ -741,19 +751,18 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       o?: object
     ) => object;
     return register(
-      ({ world }) => {
-        // A feature that does not meet its `requires` runs none of its hooks.
-        if (redacting(mayRun) !== undefined) {
-          return undefined;
-        }
-        const raw = world as object;
-        const tree = treeWorld(raw, nodeChain, scope, host);
-        return redacting(() =>
-          withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft" }, (invocation) =>
+      ({ world }) =>
+        redacting(() => {
+          // A feature that does not meet its `requires` runs none of its hooks.
+          if (mayRun() !== undefined) {
+            return undefined;
+          }
+          const raw = world as object;
+          const tree = treeWorld(raw, nodeChain, scope, host);
+          return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft" }, (invocation) =>
             runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
-          )
-        );
-      },
+          );
+        }),
       {
         ...optionsOf(registration.options),
         ...(registration.options.order !== undefined ? { order: registration.options.order } : {}),
@@ -800,39 +809,47 @@ const registerProcessHook = (
   const options = { ...optionsOf(registration.options), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
   // A hook of a node whose `requires` the profile does not meet is not run, and neither is its end: the node's features
   // are skipped before anything it sets up could start. A hook of a node above it, whose own `requires` are met, still runs.
-  const gated = (): boolean => redacting(() => skipReason(nodeChain)) !== undefined;
+  const gated = (): boolean => skipReason(nodeChain) !== undefined;
   if (when === "before") {
     // Once per process: a later feature waits for the same outcome, so a failed set-up fails every feature that needs it.
-    return (surface["beforeFeature"] as unknown as (h: () => unknown, o: object) => object)(() => {
-      if (gated()) {
-        return undefined;
-      }
-      const epoch = epochOf();
-      let started = epoch.before.get(registration);
-      if (started === undefined) {
-        started = run();
-        started.catch(() => undefined);
-        epoch.before.set(registration, started);
-      }
-      return started;
-    }, options);
+    return (surface["beforeFeature"] as unknown as (h: () => unknown, o: object) => object)(
+      () =>
+        redacting(() => {
+          if (gated()) {
+            return undefined;
+          }
+          const epoch = epochOf();
+          let started = epoch.before.get(registration);
+          if (started === undefined) {
+            started = run();
+            started.catch(() => undefined);
+            epoch.before.set(registration, started);
+          }
+          return started;
+        }),
+      options
+    );
   }
   // The hook ends with the process's scope, after the last feature: the feature only reports that it is owed.
-  return (surface["afterFeature"] as unknown as (h: () => unknown, o: object) => object)(() => {
-    if (gated()) {
-      return;
-    }
-    const epoch = epochOf();
-    if (!epoch.after.has(registration)) {
-      epoch.after.set(registration, {
-        level,
-        run,
-        order: registration.options.order ?? Number.MIN_SAFE_INTEGER,
-        depth: nodeChain.length,
-        sequence: getRegistry().registrations.indexOf(registration),
-      });
-    }
-  }, options);
+  return (surface["afterFeature"] as unknown as (h: () => unknown, o: object) => object)(
+    () =>
+      redacting(() => {
+        if (gated()) {
+          return;
+        }
+        const epoch = epochOf();
+        if (!epoch.after.has(registration)) {
+          epoch.after.set(registration, {
+            level,
+            run,
+            order: registration.options.order ?? Number.MIN_SAFE_INTEGER,
+            depth: nodeChain.length,
+            sequence: getRegistry().registrations.indexOf(registration),
+          });
+        }
+      }),
+    options
+  );
 };
 
 const coordinate = (environment: object, options: Record<string, unknown>): unknown =>

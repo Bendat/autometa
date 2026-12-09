@@ -19,6 +19,11 @@ export interface StepOutcome {
 export type StepFinalizer = (outcome: StepOutcome) => unknown | Promise<unknown>;
 
 /**
+ * Turns the error a step fails with into the one that leaves the step. See {@link StepScope.mapStepError}.
+ */
+export type StepErrorMapper = (error: unknown) => unknown;
+
+/**
  * The per-step context the executor installs around each step handler. Libraries that
  * want to do something when the step ends (for example `@autometa/assertions` collecting
  * soft failures) register a finalizer. It is generic: the executor knows nothing about
@@ -27,6 +32,13 @@ export type StepFinalizer = (outcome: StepOutcome) => unknown | Promise<unknown>
 export interface StepScope {
   /** Register work to run when the current step ends. Finalizers run in registration order. */
   onStepEnd(finalizer: StepFinalizer): void;
+  /**
+   * Register a function the error of this step passes through on its way out, whatever made it: the handler, or a
+   * finalizer (a finalizer's error is made after the handler has returned, so nothing the handler wraps sees it).
+   * The result is what the step fails with. Mappers run in registration order, on the one error the step ends with,
+   * once the finalizers are done. A mapper that throws is ignored and its input goes on.
+   */
+  mapStepError(mapper: StepErrorMapper): void;
 }
 
 const STEP_SCOPE_KEY = "__AUTOMETA_EXECUTOR_STEP_SCOPE__";
@@ -95,6 +107,7 @@ export async function runInStepScope<T>(
   timeout?: StepScopeTimeout
 ): Promise<T> {
   const finalizers: StepFinalizer[] = [];
+  const mappers: StepErrorMapper[] = [];
   let ended = false;
   const scope: StepScope = {
     onStepEnd(finalizer) {
@@ -103,7 +116,19 @@ export async function runInStepScope<T>(
       }
       finalizers.push(finalizer);
     },
+    mapStepError(mapper) {
+      mappers.push(mapper);
+    },
   };
+  /** The error the step leaves with: what it failed with, after every mapper. */
+  const leaving = (error: unknown): unknown =>
+    mappers.reduce<unknown>((current, mapper) => {
+      try {
+        return mapper(current);
+      } catch {
+        return current;
+      }
+    }, error);
 
   let outcome: StepOutcome;
   let result: T | undefined;
@@ -166,13 +191,13 @@ export async function runInStepScope<T>(
       unlinkCause(failure.error, timeoutError);
       (timeoutError as { cause?: unknown }).cause = failure.error;
     }
-    throw timeoutError;
+    throw leaving(timeoutError);
   }
   if (failure) {
-    throw failure.error;
+    throw leaving(failure.error);
   }
   if (outcome.threw) {
-    throw outcome.error;
+    throw leaving(outcome.error);
   }
   return result as T;
 }

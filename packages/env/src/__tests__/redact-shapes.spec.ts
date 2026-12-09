@@ -1,4 +1,8 @@
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, it } from "vitest";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { clearSecrets, redact, redactBytes, redactError, registerSecrets } from "../index";
 
@@ -37,17 +41,34 @@ describe("redactError on the shapes an error can take", () => {
     expect((error as unknown as { expected: string[] }).expected).toEqual(["‹TOKEN›", "other"]);
   });
 
-  it("leaves a class instance and a value that holds no secret as the same object", () => {
+  it("leaves a value that holds no secret as the same object, and copies a class instance that does, keeping its class", () => {
     registerSecrets({ TOKEN: SECRET });
     class Holder {
-      readonly text = SECRET;
+      constructor(readonly text: string) {}
     }
-    const holder = new Holder();
-    const error = Object.assign(new Error("failed"), { actual: holder, expected: ["fine"] });
+    const holding = new Holder(SECRET);
+    const clean = new Holder("fine");
+    const error = Object.assign(new Error("failed"), { actual: holding, expected: ["fine"], extra: clean });
     const expected = (error as unknown as { expected: string[] }).expected;
     redactError(error);
-    expect((error as unknown as { actual: unknown }).actual).toBe(holder);
+    const actual = (error as unknown as { actual: Holder }).actual;
+    expect(actual).toBeInstanceOf(Holder);
+    expect(actual.text).toBe("‹TOKEN›");
+    // The value the test still holds is not changed.
+    expect(holding.text).toBe(SECRET);
     expect((error as unknown as { expected: unknown }).expected).toBe(expected);
+    expect((error as unknown as { extra: unknown }).extra).toBe(clean);
+  });
+
+  it("replaces a value it cannot copy (a URL, a stream) by its masked text when it holds a secret, and keeps it when it holds none", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const withSecret = new URL(`https://user:${SECRET}@cafe.example/`);
+    const without = new URL("https://cafe.example/");
+    const error = Object.assign(new Error("failed"), { actual: withSecret, expected: without });
+    redactError(error);
+    expect(String((error as unknown as { actual: unknown }).actual)).toContain("‹TOKEN›");
+    expect(String((error as unknown as { actual: unknown }).actual)).not.toContain(SECRET);
+    expect((error as unknown as { expected: unknown }).expected).toBe(without);
   });
 
   it("stops at a depth no assertion value reaches", () => {
@@ -75,10 +96,106 @@ describe("redactError on the shapes an error can take", () => {
     expect((stringCause as unknown as { cause: string }).cause).toBe("text ‹TOKEN›");
   });
 
-  it("keeps the text of a frozen error and does not throw", () => {
+  it("masks a frozen error in a copy that has its prototype, name and code, and leaves the frozen one as it was", () => {
     registerSecrets({ TOKEN: SECRET });
-    const frozen = Object.freeze(new Error(`frozen ${SECRET}`));
-    expect(() => redactError(frozen)).not.toThrow();
+    class Frozen extends RangeError {
+      readonly code = "AM9000";
+    }
+    const frozen = Object.freeze(new Frozen(`frozen ${SECRET}`));
+    const masked = redactError(frozen) as Frozen;
+    expect(masked).not.toBe(frozen);
+    expect(masked).toBeInstanceOf(Frozen);
+    expect(masked.name).toBe("RangeError");
+    expect(masked.code).toBe("AM9000");
+    expect(masked.message).toBe("frozen ‹TOKEN›");
+    expect(masked.stack).not.toContain(SECRET);
+    expect(masked.stack).toContain("‹TOKEN›");
+  });
+
+  it("keeps the same error, and the same cause, when it can be written to", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const cause = new Error(`inner ${SECRET}`);
+    const error = Object.assign(new Error(`outer ${SECRET}`), { cause });
+    expect(redactError(error)).toBe(error);
+    expect(error.cause).toBe(cause);
+    expect(cause.message).toBe("inner ‹TOKEN›");
+  });
+
+  it("does not mask a mask again, and leaves text without a secret exactly as it was", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const error = new Error("already ‹TOKEN› and plain text");
+    redactError(error);
+    redactError(error);
+    expect(error.message).toBe("already ‹TOKEN› and plain text");
+    expect(redactError("‹TOKEN›")).toBe("‹TOKEN›");
+  });
+
+  it("walks a cycle through plain objects, a Map and an array once, and copies nothing that still points at the original", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const loop: Record<string, unknown> = { text: SECRET };
+    loop["self"] = loop;
+    const map = new Map<string, unknown>([["k", SECRET]]);
+    map.set("map", map);
+    const list: unknown[] = [SECRET];
+    list.push(list);
+    const error = Object.assign(new Error("cyclic"), { actual: loop, expected: map, extra: list });
+    expect(() => redactError(error)).not.toThrow();
+    for (const field of ["actual", "expected", "extra"] as const) {
+      const text = inspect((error as unknown as Record<string, unknown>)[field], { depth: 6 });
+      expect(text).not.toContain(SECRET);
+    }
+  });
+
+  it("masks every field an error has, whatever it is called, and the lists in them", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const error = Object.assign(new Error("failed"), {
+      label: `token ${SECRET}`,
+      unawaited: [{ matcher: "rejects.toThrow", failure: `Expected ${SECRET}` }],
+      config: { headers: { authorization: `Bearer ${SECRET}` }, timeout: 10 },
+      bytes: Buffer.from(`pin=${SECRET}`),
+    }) as Error & Record<string, any>;
+    redactError(error);
+    expect(error.label).toBe("token ‹TOKEN›");
+    expect(error.unawaited).toEqual([{ matcher: "rejects.toThrow", failure: "Expected ‹TOKEN›" }]);
+    expect(error.config).toEqual({ headers: { authorization: "Bearer ‹TOKEN›" }, timeout: 10 });
+    expect(Buffer.isBuffer(error.bytes)).toBe(true);
+    expect(error.bytes.toString()).toBe("pin=‹TOKEN›");
+  });
+
+  it("does not mask the name or the code of an error, so its class and its AM code survive", () => {
+    registerSecrets({ CODE: "AM5001" });
+    const error = Object.assign(new Error("AM5001: something"), { code: "AM5001" });
+    redactError(error);
+    expect(error.message).toBe("‹CODE›: something");
+    expect((error as unknown as { code: string }).code).toBe("AM5001");
+    expect(error.name).toBe("Error");
+  });
+
+  it("does not hold a long chain of causes against the stack, and does not throw on an error that cannot be read", () => {
+    registerSecrets({ TOKEN: SECRET });
+    let chain = new Error(`leaf ${SECRET}`);
+    for (let level = 0; level < 5000; level += 1) {
+      chain = Object.assign(new Error(`level ${level}`), { cause: chain });
+    }
+    expect(() => redactError(chain)).not.toThrow();
+    let link: unknown = chain;
+    let seen = 0;
+    while (link instanceof Error) {
+      expect(link.message).not.toContain(SECRET);
+      link = (link as { cause?: unknown }).cause;
+      seen += 1;
+    }
+    // Past the depth the walk goes to, what is left is a note, not the errors of a chain nobody checked.
+    expect(link).toBe("[nested too deeply to be checked for secrets]");
+    expect(seen).toBeLessThan(5000);
+    const hostile = new Proxy(new Error("proxy"), {
+      ownKeys: () => {
+        throw new Error("no keys for you");
+      },
+    });
+    const stand = redactError(hostile) as Error;
+    expect(stand).toBeInstanceOf(Error);
+    expect(stand.message).toContain("withheld");
   });
 
   it("masks the reason of a pending scenario, and an error from another realm that has only the shape", () => {

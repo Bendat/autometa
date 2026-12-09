@@ -1,3 +1,5 @@
+import { inspect, types } from "node:util";
+
 /** Where the redactor lives: on `globalThis` under a registered symbol, so two copies of this package share one. */
 const REDACTOR = Symbol.for("@autometa/env/redactor");
 
@@ -148,106 +150,276 @@ export const redactBytes = (bytes: Uint8Array): Uint8Array => {
   return result === original ? bytes : new Uint8Array(Buffer.from(result, "latin1"));
 };
 
-const ERROR_TEXT = ["message", "stack", "reason"] as const;
-const ERROR_LISTS = ["errors", "failures"] as const;
-const ERROR_NESTED = ["cause", "error"] as const;
-const ERROR_VALUES = ["actual", "expected"] as const;
+/** Fields that say what an error is, not what it holds: they are never rewritten, so its class, name and code survive. */
+const IDENTITY_FIELDS: ReadonlySet<string> = new Set(["name", "code"]);
 
-/** A value shaped like an error, from any realm: `instanceof Error` is false for an error made outside a Jest or `vm` sandbox. */
-const isErrorLike = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && typeof (value as { message?: unknown }).message === "string";
+/** Fields whose values are errors (or lists of them) in their own right: an object with a `message` there is masked in place. */
+const ERROR_FIELDS: ReadonlySet<string> = new Set(["cause", "error", "errors", "failures"]);
 
-/** A copy of a value with every string in it masked, or the value itself when nothing in it changed. */
-const maskValue = (value: unknown, depth = 0): unknown => {
+/** How deep errors and values nest before the rest is judged as text instead (a chain this long is not a real one). */
+const MAX_DEPTH = 64;
+
+/** What stands for a value nested deeper than {@link MAX_DEPTH}. */
+const TOO_DEEP = "[nested too deeply to be checked for secrets]";
+
+/** What one call remembers: where each object went, so a cycle is visited once and every path to it sees the same result. */
+interface Walk {
+  /** An object to what stands for it now: itself when it is masked in place, a copy when it is not. */
+  readonly done: Map<object, unknown>;
+  /** The objects being walked right now, to notice a path that leads back to one. */
+  readonly active: Set<object>;
+  /** The objects a path led back to while they were being walked: a copy of one would still hold the original. */
+  readonly looped: Set<object>;
+}
+
+/** An error from any realm: `instanceof Error` is false for one made outside a Jest or `vm` sandbox. */
+const isNativeError = (value: object): boolean => value instanceof Error || types.isNativeError(value);
+
+/** A value that is an error by its shape: an object that has text for a `message`. */
+const hasMessage = (value: object): boolean => typeof (value as { message?: unknown }).message === "string";
+
+const isPlain = (value: object): boolean => {
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+
+/** An instance of a class the user wrote: a plain bag of fields behind a prototype, with no internal slots a copy would lose (a `URL`, a `Date`, a stream). */
+const isUserObject = (value: object): boolean => Object.prototype.toString.call(value) === "[object Object]" && !isPlain(value);
+
+/**
+ * What stands for a value this walk cannot take apart (an instance of a class, a value too deep): its text, as
+ * `util.inspect` writes it, masked, when that text holds a secret; the value itself when it holds none. Text is what a
+ * reporter shows of such a value anyway.
+ */
+const asText = (value: object): unknown => {
+  const text = inspect(value, { depth: 8, maxArrayLength: 200, maxStringLength: 50_000, breakLength: Infinity, getters: false });
+  const masked = redact(text);
+  return masked === text ? value : masked;
+};
+
+/**
+ * The same walk for everything an error holds, so a field nobody listed is masked too (`unawaited`, `label`, an HTTP
+ * client's `config`, a field a user's error class adds). A string is masked; an error is masked in place; any other
+ * object is copied when a secret is in it and shared when none is, so a value the test still holds (the subject of a
+ * failed assertion) is never changed.
+ */
+const scrub = (value: unknown, walk: Walk, depth: number, asError: boolean): unknown => {
   if (typeof value === "string") {
     return redact(value);
   }
-  if (depth > 5 || typeof value !== "object" || value === null) {
+  if (typeof value !== "object" || value === null) {
     return value;
   }
-  const prototype = Object.getPrototypeOf(value);
+  if (walk.done.has(value)) {
+    return walk.done.get(value);
+  }
+  if (walk.active.has(value)) {
+    walk.looped.add(value);
+    return value;
+  }
+  if (depth > MAX_DEPTH) {
+    // Not walked, so not known to be clean: nothing a chain this long holds is a reason to risk a secret.
+    return TOO_DEEP;
+  }
+  if (isNativeError(value) || (asError && hasMessage(value))) {
+    return scrubError(value, walk, depth);
+  }
+  if (ArrayBuffer.isView(value)) {
+    return scrubBytes(value);
+  }
+  walk.active.add(value);
+  try {
+    const result = scrubContents(value, walk, depth, asError);
+    if (result !== value && walk.looped.has(value)) {
+      // A copy of an object that holds itself still points at the original, secret and all: say it as text instead.
+      return remember(walk, value, asText(value));
+    }
+    return remember(walk, value, result);
+  } finally {
+    walk.active.delete(value);
+  }
+};
+
+const remember = (walk: Walk, original: object, result: unknown): unknown => {
+  walk.done.set(original, result);
+  return result;
+};
+
+const scrubBytes = (view: ArrayBufferView): unknown => {
+  if (!(view instanceof Uint8Array)) {
+    return view;
+  }
+  const masked = redactBytes(view);
+  if (masked === view) {
+    return view;
+  }
+  return Buffer.isBuffer(view) ? Buffer.from(masked) : masked;
+};
+
+/**
+ * An array, a plain object, a Map or a Set, copied when something in it changed; any other object as text when it holds a
+ * secret. Only the entries of an array that sits in an error's field (`errors`, `failures`) can be errors of their own, so
+ * only those are masked in place.
+ */
+const scrubContents = (value: object, walk: Walk, depth: number, asError: boolean): unknown => {
+  const next = (inner: unknown, inErrors = false): unknown => scrub(inner, walk, depth + 1, inErrors);
   if (Array.isArray(value)) {
-    const masked = value.map((inner) => maskValue(inner, depth + 1));
+    const masked = value.map((inner) => next(inner, asError));
     return masked.some((inner, at) => inner !== value[at]) ? masked : value;
   }
-  if (prototype === Object.prototype || prototype === null) {
+  if (value instanceof Map) {
+    const kept = [...value];
+    const entries = kept.map(([key, inner]) => [next(key), next(inner)] as const);
+    return entries.some(([key, inner], at) => key !== kept[at]?.[0] || inner !== kept[at]?.[1]) ? new Map(entries) : value;
+  }
+  if (value instanceof Set) {
+    const kept = [...value];
+    const masked = kept.map((inner) => next(inner));
+    return masked.some((inner, at) => inner !== kept[at]) ? new Set(masked) : value;
+  }
+  if (isPlain(value) || isUserObject(value)) {
     let copy: Record<string, unknown> | undefined;
     for (const [key, inner] of Object.entries(value)) {
-      const masked = maskValue(inner, depth + 1);
+      const masked = next(inner);
       if (masked !== inner) {
-        copy ??= { ...(value as Record<string, unknown>) };
+        // The copy has the prototype of the original, so a class instance still reads as its class.
+        copy ??= Object.assign(Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>, value);
         copy[key] = masked;
       }
     }
     return copy ?? value;
   }
-  return value;
+  return asText(value);
 };
 
-const setField = (target: Record<string, unknown>, field: string, value: unknown): void => {
+/** An error that cannot be written to (frozen, or with a read-only field): a copy of it is masked instead. */
+const isReadOnly = (error: object): boolean =>
+  Object.getOwnPropertyNames(error).some((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(error, key);
+    return descriptor !== undefined && "value" in descriptor && descriptor.configurable !== true && descriptor.writable !== true;
+  });
+
+/**
+ * The text an error shows as its stack, or `undefined`. The engine keeps `stack` as an accessor of the error (not a plain
+ * field) and builds it once, so it is read and written by name, apart from the fields the walk goes through.
+ */
+const stackOf = (error: object): string | undefined => {
   try {
-    Object.defineProperty(target, field, { value, configurable: true, writable: true, enumerable: Object.prototype.propertyIsEnumerable.call(target, field) });
+    const stack = (error as { stack?: unknown }).stack;
+    return typeof stack === "string" ? stack : undefined;
   } catch {
-    // A frozen error keeps its text; the caller still has the masked copy it prints.
+    return undefined;
   }
 };
 
-const maskError = (error: Record<string, unknown>, seen: Set<object>): void => {
-  if (seen.has(error)) {
-    return;
-  }
-  seen.add(error);
-  for (const field of ERROR_TEXT) {
-    const text = error[field];
-    if (typeof text === "string") {
-      const masked = redact(text);
-      if (masked !== text) {
-        setField(error, field, masked);
-      }
+/** A copy of an error with its prototype and fields, open to writes: the stack is a field of the copy, as text. */
+const copyOf = (error: object, stack: string | undefined): object => {
+  const descriptors = Object.getOwnPropertyDescriptors(error);
+  delete descriptors["stack"];
+  for (const descriptor of Object.values(descriptors)) {
+    if ("value" in descriptor) {
+      descriptor.configurable = true;
+      descriptor.writable = true;
     }
   }
-  for (const field of ERROR_VALUES) {
-    if (field in error) {
-      const masked = maskValue(error[field]);
-      if (masked !== error[field]) {
-        setField(error, field, masked);
-      }
-    }
+  const copy = Object.create(Object.getPrototypeOf(error), descriptors) as object;
+  if (stack !== undefined) {
+    Object.defineProperty(copy, "stack", { value: stack, configurable: true, writable: true, enumerable: false });
   }
-  for (const field of ERROR_LISTS) {
-    const list = error[field];
-    if (Array.isArray(list)) {
-      for (const inner of list) {
-        if (isErrorLike(inner)) {
-          maskError(inner, seen);
-        }
-      }
-    }
+  return copy;
+};
+
+/** Writes the masked stack: as a field when the error lets it be redefined, through its setter when it does not. */
+const setStack = (error: object, stack: string): void => {
+  try {
+    Object.defineProperty(error, "stack", { value: stack, configurable: true, writable: true, enumerable: false });
+  } catch {
+    (error as { stack?: unknown }).stack = stack;
   }
-  // `cause` is the error that led to this one; `error` is the original a collected failure keeps (an `ensure.soft` or
-  // `ensure.all` aggregate holds each `EnsureError` there, with its own `actual` and `expected`).
-  for (const field of ERROR_NESTED) {
-    const nested = error[field];
-    if (typeof nested === "string") {
-      setField(error, field, redact(nested));
-    } else if (isErrorLike(nested)) {
-      maskError(nested, seen);
-    }
+  if (stackOf(error) !== stack) {
+    throw new Error("the stack of an error could not be masked");
   }
 };
 
 /**
- * Masks secrets in an error in place, and returns it: its message, stack, `reason` (a pending scenario's), the
- * `actual` and `expected` values of a failed assertion, the entries of an aggregate (`errors`, `failures`) and its
- * `cause`, all the way down. Anything that is not an error comes back as it was: a thrown string is masked.
+ * Masks an error in place: every text it holds (its message and stack, the fields of an assertion, each entry of an
+ * aggregate, its cause, whatever fields its class adds) and the errors in them. Its identity, class, `name` and `code`
+ * are left as they are. An error that cannot be written to is copied, with the same prototype, and the copy is returned.
+ */
+const scrubError = (error: object, walk: Walk, depth: number): unknown => {
+  const stack = stackOf(error);
+  const target = isReadOnly(error) ? copyOf(error, stack) : error;
+  walk.done.set(error, target);
+  walk.active.add(error);
+  try {
+    for (const key of Object.getOwnPropertyNames(target)) {
+      if (IDENTITY_FIELDS.has(key) || key === "stack") {
+        continue;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(target, key);
+      if (descriptor === undefined || !("value" in descriptor)) {
+        continue;
+      }
+      const masked = scrub(descriptor.value, walk, depth + 1, ERROR_FIELDS.has(key));
+      if (masked !== descriptor.value) {
+        Object.defineProperty(target, key, { ...descriptor, value: masked });
+      }
+    }
+    const masked = stack === undefined ? undefined : redact(stack);
+    if (masked !== undefined && masked !== stack) {
+      setStack(target, masked);
+    }
+  } finally {
+    walk.active.delete(error);
+  }
+  return target;
+};
+
+/** What stands in for an error the walk could not finish with: it names the class and the code, and holds nothing else. */
+const withheld = (error: unknown): Error => {
+  const stand = new Error("The error was withheld: it could not be checked for secrets.");
+  try {
+    const { name, code } = error as { name?: unknown; code?: unknown };
+    if (typeof name === "string") {
+      stand.name = redact(name);
+    }
+    if (typeof code === "string") {
+      (stand as { code?: string }).code = code;
+    }
+  } catch {
+    // An error that cannot even be asked its name stays a plain one.
+  }
+  return stand;
+};
+
+/**
+ * Masks the secrets in whatever was thrown, and returns it. This is the one rule for an error that leaves a step, a hook
+ * or a cleanup, so it covers every part of one a reporter, a log or a message could print:
+ *
+ * - its message and stack, its `cause` (to any depth, a cycle included) and the errors an aggregate holds (`errors`,
+ *   `failures`, and the `error` each failure keeps), `actual`, `expected`, `label`, `reason` and any other field;
+ * - values inside those fields: arrays, plain objects, instances of a user's classes, maps, sets and bytes are masked
+ *   (copied when a secret is in them, a copy of an instance keeps its prototype, so the value a test still holds is not
+ *   changed); a value that cannot be copied (a `URL`, a stream) is replaced by its text, masked, when that text holds a
+ *   secret, and what is nested deeper than {@link MAX_DEPTH} levels (64: no real cause chain is) by a note.
+ *
+ * An error is masked in place, so its identity, class, `name` and `code` stay (`instanceof` works, a code such as
+ * `AM5001` survives, and every holder of the error sees the masked one). Only an error that cannot be written to (a
+ * frozen one) comes back as a copy with the same prototype. A thrown string is masked; an object that is not an error is
+ * masked the way a value in an error is; a number, `null` or `undefined` come back as they were. Text that is already a
+ * mask stays one. This function does not throw: an error it cannot walk is replaced by one that names its class and code and
+ * holds no text.
  */
 export const redactError = (error: unknown): unknown => {
   if (typeof error === "string") {
     return redact(error);
   }
-  if (!isErrorLike(error) || redactor().variants.size === 0) {
+  if (typeof error !== "object" || error === null || redactor().variants.size === 0) {
     return error;
   }
-  maskError(error, new Set());
-  return error;
+  try {
+    return scrub(error, { done: new Map(), active: new Set(), looped: new Set() }, 0, true);
+  } catch {
+    return withheld(error);
+  }
 };
