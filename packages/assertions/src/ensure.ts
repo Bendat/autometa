@@ -65,7 +65,7 @@ import { assertTableMatches } from "./matchers/table";
 import { assertToBeTypeOf } from "./matchers/type-of";
 import type { DeepPartialExpected, Matcher } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
-import { all, hardSink, softSink, type FailureSink } from "./soft/scope";
+import { all, currentAllCollector, hardSink, softSink, type Collector, type FailureSink } from "./soft/scope";
 import {
   createEventuallyChain,
   type EventuallyHost,
@@ -86,6 +86,45 @@ export interface EnsureEachOptions<T> {
 export interface EnsureTapContext<Negated extends boolean> {
   readonly isNot: Negated;
   readonly label?: string;
+}
+
+/** What a custom matcher is told besides the subject: whether the chain is negated, and its label. */
+export interface CustomMatcherContext {
+  readonly isNot: boolean;
+  readonly label?: string;
+}
+
+/**
+ * A matcher added with `extendEnsure`. It receives the subject, the context and the call's arguments, and fails by
+ * throwing an `EnsureError` (what a built-in matcher does). It honours `context.isNot` itself: the chain does not invert
+ * its verdict. It may return a promise, for a verdict that is not ready yet.
+ */
+export type CustomMatcher = (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  subject: any,
+  context: CustomMatcherContext,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ...args: any[]
+) => void | PromiseLike<unknown>;
+
+/** What `extendEnsure` takes. */
+export interface EnsureExtension {
+  /** Matchers added to every chain. A matcher with the name of a built-in replaces it. */
+  readonly matchers: Readonly<Record<string, CustomMatcher>>;
+  /**
+   * Where the verdict of an asynchronous matcher goes when it started outside every `ensure.all` block: the host
+   * waits for it (a step waits before it ends). Without it, such a matcher outside a block is an error.
+   */
+  readonly track?: (verdict: Promise<unknown>) => void;
+}
+
+/** What a chain carries to the chains it makes (`not`, `map`, `each`, `pluck`, `prop`, `resolves`, `eventually`). */
+interface ChainOrigin {
+  readonly ext?: EnsureExtension;
+  /** The `ensure.all` block the chain was made in: the verdict of an asynchronous matcher belongs to it. */
+  readonly collector?: Collector;
+  /** Made for a view (`resolves`, `eventually`), which waits for an asynchronous verdict itself. */
+  readonly viaView?: boolean;
 }
 
 type EnsureTypeOf =
@@ -706,41 +745,15 @@ export interface SoftStatics {
 
 export type Ensure = (<T>(value: T, options?: EnsureOptions) => EnsureChain<T>) & EnsureStatics;
 
-function createHardChain<T>(value: T, options: EnsureOptions): EnsureChainImpl<T, false> {
-  const state = {
-    value,
-    negated: false as const,
-    ...(options.label !== undefined ? { label: options.label } : {}),
-  } satisfies MatcherState<T> & { negated: false };
-  return new EnsureChainImpl<T, false>(state);
-}
-
 const isChain = (candidate: unknown): boolean => candidate instanceof EnsureChainImpl;
 
-function ensureCall<T>(value: T, options: EnsureOptions = {}): EnsureChain<T> {
-  const chain = createHardChain(value, options);
-  const sink = hardSink();
-  if (!sink) {
-    return chain;
-  }
-  // Inside ensure.all(...): hard assertions are collected too.
-  return collectingChain(chain, { sink, exposeValue: true, isChain }) as EnsureChain<T>;
+function isThenable(candidate: unknown): candidate is PromiseLike<unknown> {
+  return (
+    (typeof candidate === "object" || typeof candidate === "function") &&
+    candidate !== null &&
+    typeof (candidate as { then?: unknown }).then === "function"
+  );
 }
-
-function softCall<T>(subject: T, options: EnsureOptions = {}): SoftChain<T> {
-  return collectingChain(createHardChain(subject, options), {
-    sink: softSink(),
-    exposeValue: false,
-    isChain,
-  }) as SoftChain<T>;
-}
-
-const hardChainOf = (value: unknown, negated: boolean, label: string | undefined) =>
-  new EnsureChainImpl<unknown, boolean>({
-    value,
-    negated,
-    ...(label !== undefined ? { label } : {}),
-  });
 
 const NON_MATCHERS = new Set([
   "constructor",
@@ -751,38 +764,121 @@ const NON_MATCHERS = new Set([
   ...NOT_ASYNC_MATCHERS,
 ]);
 
-/** A name a chain offers as a matcher. Read from the class, so a new matcher is picked up. */
-function isMatcherName(name: string): boolean {
+/** A name a chain offers as a matcher. Read from the class, so a new matcher is picked up, and from the extension. */
+function isMatcherName(name: string, ext?: EnsureExtension): boolean {
   if (NON_MATCHERS.has(name)) {
     return false;
+  }
+  if (ext !== undefined && Object.prototype.hasOwnProperty.call(ext.matchers, name)) {
+    return true;
   }
   return typeof Object.getOwnPropertyDescriptor(EnsureChainImpl.prototype, name)?.value === "function";
 }
 
-function eventuallyWith(sink: () => FailureSink | undefined) {
-  return function eventually<T>(
-    producer: EventuallyProducer<T>,
-    options: EventuallyOptions
-  ): EventuallyChain<T> {
-    const host: EventuallyHost = {
-      chainOf: hardChainOf,
-      isChain,
-      isMatcher: isMatcherName,
-      sink: sink(),
-    };
-    return createEventuallyChain(producer, options, host) as EventuallyChain<T>;
-  };
+/**
+ * `ensure.all`. A block whose callback is synchronous returns a promise only when an asynchronous custom matcher started in
+ * it, and that promise is tracked like `resolves` is: a step in which it was not awaited fails (`AM5001`).
+ */
+function block<R>(callback: () => Promise<R>): Promise<R>;
+function block<R>(callback: () => R): R;
+function block<R>(callback: () => R | Promise<R>): R | Promise<R> {
+  let callbackIsAsync = false;
+  const result = all(() => {
+    const returned = callback();
+    callbackIsAsync = isThenable(returned);
+    return returned;
+  });
+  if (!callbackIsAsync && isThenable(result)) {
+    return trackAsync("ensure.all", () => Promise.resolve(result), block);
+  }
+  return result;
 }
 
-const softStatics: SoftStatics = Object.assign(softCall, {
-  eventually: eventuallyWith(softSink),
-});
+/**
+ * The `ensure` of one extension (or of none). Every chain it makes, and every chain those make, carries the extension's
+ * matchers, so they are there under `.not`, `each`, `resolves` and `eventually` as the built-ins are.
+ */
+function createEnsure(ext: EnsureExtension | undefined): Ensure {
+  const originOf = (collector: Collector | undefined, viaView = false): ChainOrigin => ({
+    ...(ext ? { ext } : {}),
+    ...(collector ? { collector } : {}),
+    ...(viaView ? { viaView } : {}),
+  });
 
-export const ensure: Ensure = Object.assign(ensureCall, {
-  soft: softStatics,
-  eventually: eventuallyWith(hardSink),
-  all,
-});
+  const createHardChain = <T>(value: T, options: EnsureOptions): EnsureChainImpl<T, false> =>
+    new EnsureChainImpl<T, false>({
+      value,
+      negated: false,
+      ...(options.label !== undefined ? { label: options.label } : {}),
+      ...originOf(currentAllCollector()),
+    });
+
+  const hardChainOf = (value: unknown, negated: boolean, label: string | undefined) =>
+    new EnsureChainImpl<unknown, boolean>({
+      value,
+      negated,
+      ...(label !== undefined ? { label } : {}),
+      ...originOf(currentAllCollector(), true),
+    });
+
+  const ensureCall = <T>(value: T, options: EnsureOptions = {}): EnsureChain<T> => {
+    const chain = createHardChain(value, options);
+    const sink = hardSink();
+    if (!sink) {
+      return chain;
+    }
+    // Inside ensure.all(...): hard assertions are collected too.
+    return collectingChain(chain, { sink, exposeValue: true, isChain }) as EnsureChain<T>;
+  };
+
+  const softCall = <T>(subject: T, options: EnsureOptions = {}): SoftChain<T> =>
+    collectingChain(createHardChain(subject, options), {
+      sink: softSink(),
+      exposeValue: false,
+      isChain,
+    }) as SoftChain<T>;
+
+  const eventuallyWith = (sink: () => FailureSink | undefined) =>
+    function eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T> {
+      const host: EventuallyHost = {
+        chainOf: hardChainOf,
+        isChain,
+        isMatcher: (name) => isMatcherName(name, ext),
+        settled: (chain) => (chain instanceof EnsureChainImpl ? chain.takeVerdicts() : undefined),
+        sink: sink(),
+      };
+      return createEventuallyChain(producer, options, host) as EventuallyChain<T>;
+    };
+
+  const softStatics: SoftStatics = Object.assign(softCall, {
+    eventually: eventuallyWith(softSink),
+  });
+
+  return Object.assign(ensureCall, {
+    soft: softStatics,
+    eventually: eventuallyWith(hardSink),
+    all: block,
+  });
+}
+
+export const ensure: Ensure = createEnsure(undefined);
+
+/**
+ * An `ensure` whose chains have more matchers: the hook for a host with matchers of its own (a project's, a suite tree
+ * node's). The matchers are on every chain the returned `ensure` makes, `.not`, `ensure.soft`, `ensure.all`,
+ * `each`, `map`, `pluck`, `prop`, `resolves` and `eventually` included, and a matcher with the name of a built-in replaces
+ * it everywhere, so a project's own `toEqual` is the one `resolves.toEqual` runs.
+ *
+ * A matcher is a function of the subject, the context (`isNot`, `label`) and the call's arguments. It fails by throwing an
+ * `EnsureError`, and honours `isNot` itself. It may be asynchronous (return a promise): the verdict then belongs to the
+ * `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise), or, outside a
+ * block, to the host's `track`. Under `resolves` and `eventually` the verdict is awaited like the matcher's own call.
+ *
+ * Types are not extended: a host that wants typed chains adds the matchers to the chain types itself.
+ */
+export function extendEnsure(extension: EnsureExtension): Ensure {
+  return createEnsure(extension);
+}
 
 /** A chain typed as what the matcher that just passed proved its subject to be. */
 function narrowed<U, Negated extends boolean>(chain: unknown): EnsureChainInternal<U, Negated> {
@@ -790,21 +886,92 @@ function narrowed<U, Negated extends boolean>(chain: unknown): EnsureChainIntern
 }
 
 /** Makes the hard chain a `toSatisfyAll` callback gets: the element, labelled with its place. */
-function elementChainsOf(label: string | undefined) {
+function elementChainsOf(label: string | undefined, origin: ChainOrigin) {
   return (element: unknown, index: number): object =>
     new EnsureChainImpl<unknown, false>({
       value: element,
       negated: false,
       label: `${label ?? "received"}[${index}]`,
+      ...origin,
     });
 }
 
 class EnsureChainImpl<T, Negated extends boolean>
   implements EnsureChainInternal<T, Negated> {
-  private readonly state: MatcherState<T> & { negated: Negated };
+  private readonly state: MatcherState<T> & { negated: Negated } & ChainOrigin;
+  /** The verdicts of asynchronous matchers a view has yet to wait for. */
+  private verdicts: Promise<unknown>[] = [];
 
-  constructor(state: MatcherState<T> & { negated: Negated }) {
+  constructor(state: MatcherState<T> & { negated: Negated } & ChainOrigin) {
     this.state = state;
+    if (state.ext) {
+      for (const [name, matcher] of Object.entries(state.ext.matchers)) {
+        // An own property, so a matcher with a built-in's name is the one this chain runs.
+        Object.defineProperty(this, name, {
+          value: (...args: unknown[]) => this.runCustom(name, matcher, args),
+          enumerable: false,
+          configurable: true,
+          writable: true,
+        });
+      }
+    }
+  }
+
+  /** What a chain hands to the chains it makes. */
+  private get origin(): ChainOrigin {
+    return {
+      ...(this.state.ext ? { ext: this.state.ext } : {}),
+      ...(this.state.collector ? { collector: this.state.collector } : {}),
+      ...(this.state.viaView ? { viaView: this.state.viaView } : {}),
+    };
+  }
+
+  /** A hard chain over `value` that waits for asynchronous verdicts itself, for `resolves`. */
+  private viewChain(value: unknown, negated: boolean): EnsureChainImpl<unknown, boolean> {
+    return new EnsureChainImpl<unknown, boolean>({
+      value,
+      negated,
+      ...(this.state.label !== undefined ? { label: this.state.label } : {}),
+      ...this.origin,
+      viaView: true,
+    });
+  }
+
+  private runCustom(name: string, matcher: CustomMatcher, args: readonly unknown[]): this {
+    const outcome = matcher(
+      this.state.value,
+      { isNot: this.state.negated, ...(this.state.label !== undefined ? { label: this.state.label } : {}) },
+      ...args
+    );
+    if (!isThenable(outcome)) {
+      return this;
+    }
+    const verdict = Promise.resolve(outcome);
+    // Observed now, so a failure that nobody has reached yet is not an unhandled rejection; whoever waits still sees it.
+    verdict.catch(() => undefined);
+    if (this.state.viaView) {
+      this.verdicts.push(verdict);
+    } else if (this.state.collector) {
+      this.state.collector.track(verdict);
+    } else if (this.state.ext?.track) {
+      this.state.ext.track(verdict);
+    } else {
+      throw new TypeError(
+        `The matcher "${name}" is asynchronous, so its verdict arrives after the call. Use it inside ensure.all(async () => ...) ` +
+          "(which waits for it), or give extendEnsure a `track` function."
+      );
+    }
+    return this;
+  }
+
+  /** The verdicts of asynchronous matchers started on this chain, to wait for, or `undefined` when there are none. */
+  public takeVerdicts(): Promise<unknown> | undefined {
+    if (this.verdicts.length === 0) {
+      return undefined;
+    }
+    const pending = this.verdicts;
+    this.verdicts = [];
+    return Promise.all(pending);
   }
 
   public get value(): T {
@@ -817,6 +984,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       value: this.state.value,
       negated: toggled,
       ...(this.state.label !== undefined ? { label: this.state.label } : {}),
+      ...this.origin,
     };
     return new EnsureChainImpl<T, Toggle<Negated>>(
       nextState as MatcherState<T> & { negated: Toggle<Negated> }
@@ -860,6 +1028,7 @@ class EnsureChainImpl<T, Negated extends boolean>
         : chain.state.label !== undefined
           ? { label: chain.state.label }
           : {}),
+      ...chain.origin,
     };
     return new EnsureChainImpl<U[], Negated>(
       nextState as MatcherState<U[]> & { negated: Negated }
@@ -889,6 +1058,7 @@ class EnsureChainImpl<T, Negated extends boolean>
         value: element,
         negated: chain.state.negated,
         ...(elementLabel !== undefined ? { label: elementLabel } : {}),
+        ...chain.origin,
       };
       fn(
         new EnsureChainImpl<Arr[number], Negated>(
@@ -938,6 +1108,7 @@ class EnsureChainImpl<T, Negated extends boolean>
         : chain.state.label !== undefined
           ? { label: chain.state.label }
           : {}),
+      ...chain.origin,
     };
     return new EnsureChainImpl<Array<Arr[number][K]>, Negated>(
       nextState as MatcherState<Array<Arr[number][K]>> & { negated: Negated }
@@ -967,6 +1138,7 @@ class EnsureChainImpl<T, Negated extends boolean>
         : chain.state.label !== undefined
           ? { label: chain.state.label }
           : {}),
+      ...chain.origin,
     };
     return new EnsureChainImpl<Obj[K], Negated>(
       nextState as MatcherState<Obj[K]> & { negated: Negated }
@@ -1194,8 +1366,9 @@ class EnsureChainImpl<T, Negated extends boolean>
     return createResolvesView({
       subject: this.state.value,
       negated: this.state.negated,
-      chainOf: (value, negated) => hardChainOf(value, negated, this.state.label),
-      isMatcher: isMatcherName,
+      chainOf: (value, negated) => this.viewChain(value, negated),
+      isMatcher: (name) => isMatcherName(name, this.state.ext),
+      settled: (chain) => (chain instanceof EnsureChainImpl ? chain.takeVerdicts() : undefined),
       fail: (matcher, details) => this.fail(matcher, details),
     }) as ResolvesOf<T, Negated, false>;
   }
@@ -1276,14 +1449,14 @@ class EnsureChainImpl<T, Negated extends boolean>
   public toSatisfyAll(
     check: SatisfyCheck<ElementOf<T>>
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
-    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label));
+    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin));
     return narrowed(this);
   }
 
   public toSatisfyAny(
     check: SatisfyAnyCheck<ElementOf<T>>
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
-    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label));
+    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin));
     return narrowed(this);
   }
 
@@ -1427,6 +1600,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       value,
       negated: this.state.negated,
       ...(this.state.label !== undefined ? { label: this.state.label } : {}),
+      ...this.origin,
     };
     return new EnsureChainImpl<U, Negated>(
       nextState as MatcherState<U> & { negated: Negated }

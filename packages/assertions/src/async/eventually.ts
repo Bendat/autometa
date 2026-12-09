@@ -128,6 +128,8 @@ export interface EventuallyHost {
   chainOf(value: unknown, negated: boolean, label: string | undefined): object;
   isChain(candidate: unknown): boolean;
   isMatcher(name: string): boolean;
+  /** The verdict of an asynchronous matcher an attempt started, when it has one: the attempt waits for it. */
+  settled?(chain: object): Promise<unknown> | undefined;
   /**
    * Where a final failure goes: an `ensure.soft` sink, an enclosing `ensure.all`'s collector,
    * or nothing (then the failure is thrown).
@@ -200,6 +202,7 @@ async function runEventually(
       const chain = host.chainOf(value, negated, options.label) as Record<string, unknown>;
       try {
         const next = (chain[name] as (...a: unknown[]) => unknown).apply(chain, args);
+        await host.settled?.(chain);
         return { done: true, value: host.isChain(next) ? (next as { value: unknown }).value : value };
       } catch (error) {
         if (error instanceof EnsureError) {

@@ -1,0 +1,302 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { afterEach, describe, expect, it } from "vitest";
+
+import { runInStepScope } from "../../../executor/src/step-scope";
+import {
+  EnsureAggregateError,
+  EnsureError,
+  UnawaitedAssertionError,
+  ensure as baseEnsure,
+  extendEnsure,
+  insideAll,
+  type CustomMatcher,
+} from "../index";
+
+/**
+ * `extendEnsure` is the hook for matchers a host owns: they are on every chain the returned `ensure` makes, as the built-ins
+ * are, and one with a built-in's name replaces it.
+ */
+
+const fail = (matcher: string, message: string, actual?: unknown): never => {
+  throw new EnsureError({ matcher, message, actual });
+};
+
+/** `toBeEven`, honouring `.not` itself (the chain does not invert a custom verdict). */
+const toBeEven: CustomMatcher = (subject: number, { isNot, label }) => {
+  const even = subject % 2 === 0;
+  if (even === isNot) {
+    fail("toBeEven", `${label ?? "received"} ${subject} is ${isNot ? "" : "not "}even`, subject);
+  }
+};
+
+/** A `toEqual` that ignores case, so a view that ran the built-in would not notice a difference of case. */
+const toEqual: CustomMatcher = (subject: string, { isNot }, expected: string) => {
+  const same = String(subject).toLowerCase() === String(expected).toLowerCase();
+  if (same === isNot) {
+    fail("toEqual", `${subject} ${isNot ? "equals" : "is not"} ${expected}, ignoring case`, subject);
+  }
+};
+
+/** An asynchronous verdict: the number is below ten, known after a tick. */
+const toBeSoon: CustomMatcher = async (subject: number, { isNot }) => {
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  if (subject < 10 === isNot) {
+    fail("toBeSoon", `${subject} is ${isNot ? "" : "not "}soon`, subject);
+  }
+};
+
+const extended = extendEnsure({ matchers: { toBeEven, toEqual, toBeSoon } });
+
+const failureOf = async (run: () => unknown): Promise<any> => {
+  try {
+    await run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a failure");
+};
+
+const unhandled: unknown[] = [];
+const onUnhandled = (reason: unknown) => unhandled.push(reason);
+process.on("unhandledRejection", onUnhandled);
+afterEach(() => {
+  expect(unhandled).toEqual([]);
+  unhandled.length = 0;
+});
+
+describe("extendEnsure", () => {
+  describe("a plain chain", () => {
+    it("has the matcher, with the built-ins still there", () => {
+      extended(4).toBeEven();
+      extended(4).toBeGreaterThan(3).toBeEven();
+      expect(() => extended(3).toBeEven()).toThrow(EnsureError);
+    });
+
+    it("tells the matcher whether the chain is negated and how it is labelled", async () => {
+      extended(3).not.toBeEven();
+      extended(3).not.not.not.toBeEven();
+      const error = await failureOf(() => extended(3, { label: "the count" }).toBeEven());
+      expect(error.message).toContain("the count 3 is not even");
+      expect((await failureOf(() => extended(4).not.toBeEven())).message).toContain("received 4 is even");
+    });
+
+    it("replaces a built-in of the same name, and leaves the base `ensure` alone", () => {
+      extended("a").toEqual("A");
+      expect(() => baseEnsure("a").toEqual("A")).toThrow(EnsureError);
+      expect(() => extended("a").toEqual("b")).toThrow(/ignoring case/);
+    });
+
+    it("does not touch the base `ensure`: it has no such matcher", () => {
+      expect((baseEnsure(2) as unknown as Record<string, unknown>).toBeEven).toBeUndefined();
+    });
+
+    it("gives a failure that is not an assertion failure back as it is", () => {
+      const broken = extendEnsure({ matchers: { toBeBroken: () => { throw new RangeError("a mistake in the matcher"); } } });
+      expect(() => (broken(1) as any).toBeBroken()).toThrow(RangeError);
+    });
+  });
+
+  describe("chains made from a chain", () => {
+    it("carry the matcher: each, map, pluck, prop, toSatisfyAll and the labels", async () => {
+      extended([2, 4]).each((n: any) => n.toBeEven());
+      (extended([1, 2]).map((n) => n * 2) as any).each((n: any) => n.toBeEven());
+      (extended([{ n: 2 }]).pluck("n") as any).each((n: any) => n.toBeEven());
+      (extended({ n: 2 }).prop("n") as any).toBeEven();
+      extended([2, 4]).toSatisfyAll((n: any) => n.toBeEven());
+      extended(["a"]).each((word: any) => word.toEqual("A"));
+      const error = await failureOf(() => extended([2, 3], { label: "numbers" }).each((n: any) => n.toBeEven(), {}));
+      expect(error.message).toContain("numbers (index 1) 3 is not even");
+    });
+
+    it("carry it through `.not` at every step of a navigation", () => {
+      extended([1, 3]).each((n: any) => n.not.toBeEven());
+      (extended({ n: 3 }).prop("n") as any).not.toBeEven();
+    });
+  });
+
+  describe("resolves and rejects", () => {
+    it("run the matcher on the resolved value, with a built-in's name shadowed too", async () => {
+      await extended(Promise.resolve("a")).resolves.toEqual("A");
+      await (extended(Promise.resolve(4)).resolves as any).toBeEven();
+      await (extended(Promise.resolve(3)).resolves as any).not.toBeEven();
+      await (extended(Promise.resolve(3)).not.resolves as any).toBeEven();
+      await (extended(Promise.resolve(2)).resolves as any).toBeGreaterThan(1);
+      expect(baseEnsure(Promise.resolve("a")).resolves.toEqual("A")).rejects.toBeInstanceOf(EnsureError);
+    });
+
+    it("fail like the matcher does, with `resolves.` in front of the matcher", async () => {
+      const error = await failureOf(() => (extended(Promise.resolve(3)).resolves as any).toBeEven());
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.message).toContain("received 3 is not even");
+    });
+
+    it("leave `rejects.toThrow` as it is", async () => {
+      await extended(Promise.reject(new Error("closed"))).rejects.toThrow("closed");
+      expect(await failureOf(() => extended(Promise.resolve(1)).rejects.toThrow())).toBeInstanceOf(EnsureError);
+    });
+
+    it("are collected by a soft chain, which carries on with the resolved value", async () => {
+      const error = await failureOf(() =>
+        extendEnsure({ matchers: { toBeEven } }).all(async () => {
+          await (extended.soft(Promise.resolve(3)).resolves as any).toBeEven();
+          await (extended.soft(Promise.resolve(5)).resolves as any).toBeEven();
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+    });
+
+    it("wait for an asynchronous verdict", async () => {
+      await (extended(Promise.resolve(3)).resolves as any).toBeSoon();
+      const error = await failureOf(() => (extended(Promise.resolve(30)).resolves as any).toBeSoon());
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.message).toContain("30 is not soon");
+      await (extended(Promise.resolve(30)).resolves as any).not.toBeSoon();
+    });
+  });
+
+  describe("eventually", () => {
+    it("runs the matcher on each attempt, shadowing included", async () => {
+      await (extended.eventually(() => "a", { attempts: 1 }) as any).toEqual("A");
+      let tries = 0;
+      await (extended.eventually(() => (tries += 1), { attempts: 5, interval: 1 }) as any).toBeEven();
+      expect(tries).toBe(2);
+      await (extended.eventually(() => 3, { attempts: 1 }) as any).not.toBeEven();
+      const error = await failureOf(() => (extended.eventually(() => 3, { attempts: 2, interval: 1 }) as any).toBeEven());
+      expect(error.message).toContain("received 3 is not even");
+    });
+
+    it("waits for an asynchronous verdict on every attempt", async () => {
+      let value = 30;
+      await (extended.eventually(() => { const current = value; value = 1; return current; }, { attempts: 3, interval: 1 }) as any).toBeSoon();
+      expect(value).toBe(1);
+      expect(await failureOf(() => (extended.eventually(() => 30, { attempts: 2, interval: 1 }) as any).toBeSoon())).toBeInstanceOf(EnsureError);
+    });
+
+    it("has a soft form that collects the final failure", async () => {
+      const error = await failureOf(() =>
+        extended.all(async () => {
+          await (extended.soft.eventually(() => 3, { attempts: 1 }) as any).toBeEven();
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+    });
+  });
+
+  describe("ensure.soft and ensure.all", () => {
+    it("collect the matcher's failure like a built-in's", async () => {
+      const error = await failureOf(() =>
+        extended.all(() => {
+          (extended.soft(3) as any).toBeEven();
+          extended(5).toBeEven();
+          extended(1).toBe(2);
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures.map((failure: { matcher: string }) => failure.matcher)).toEqual(["toBeEven", "toBeEven", "toBe"]);
+    });
+
+    it("keep an `ensure.all` block that nobody asked to wait: it returns its value", () => {
+      expect(extended.all(() => { extended(2).toBeEven(); return "ok"; })).toBe("ok");
+      expect(baseEnsure.all(() => "plain")).toBe("plain");
+    });
+  });
+
+  describe("an asynchronous matcher", () => {
+    it("is waited for by an async block, and its failure is listed with the others", async () => {
+      const error = await failureOf(() =>
+        extended.all(async () => {
+          extended(30).toBeSoon();
+          extended(1).toBe(2);
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures.map((failure: { matcher: string }) => failure.matcher).sort()).toEqual(["toBe", "toBeSoon"]);
+    });
+
+    it("makes a block with a synchronous callback return a promise", async () => {
+      const result = extended.all(() => {
+        extended(3).toBeSoon();
+        return "ok";
+      });
+      expect(result).toBeInstanceOf(Promise);
+      expect(await result).toBe("ok");
+      const error = await failureOf(() => extended.all(() => { extended(30).toBeSoon(); }));
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(1);
+    });
+
+    it("is held by the block it started in, so a nested block's late failure joins the outer one", async () => {
+      const error = await failureOf(() =>
+        extended.all(async () => {
+          await extended.all(async () => { extended(30).toBeSoon(); });
+          extended(5).toBeEven();
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+    });
+
+    it("lets a passing verdict through, and a negated one fail", async () => {
+      await extended.all(async () => { extended(3).toBeSoon(); extended(30).not.toBeSoon(); });
+      const error = await failureOf(() => extended.all(async () => { extended(3).not.toBeSoon(); }));
+      expect(error.failures[0].error.message).toContain("3 is soon");
+    });
+
+    it("rethrows an error that is not an assertion failure, instead of dropping it", async () => {
+      const crashing = extendEnsure({ matchers: { toCrash: async () => { throw new TypeError("not an assertion"); } } });
+      const error = await failureOf(() => crashing.all(async () => { (crashing(1) as any).toCrash(); }));
+      expect(error).toBeInstanceOf(TypeError);
+    });
+
+    it("is waited for when the callback itself throws an assertion failure", async () => {
+      const error = await failureOf(() =>
+        extended.all(async () => {
+          extended(30).toBeSoon();
+          throw new EnsureError({ matcher: "custom", message: "the callback failed" });
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+    });
+
+    it("outside any block goes to `track`, which the host waits on", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({ matchers: { toBeSoon }, track: (verdict) => tracked.push(verdict) });
+      (hosted(3) as any).toBeSoon();
+      (hosted(30) as any).toBeSoon();
+      const settled = await Promise.allSettled(tracked);
+      expect(settled.map((outcome) => outcome.status)).toEqual(["fulfilled", "rejected"]);
+    });
+
+    it("outside any block and without `track` is an error that names the fix", () => {
+      const error = (() => { try { (extended(3) as any).toBeSoon(); } catch (thrown) { return thrown as Error; } return undefined; })();
+      expect(error).toBeInstanceOf(TypeError);
+      expect(error?.message).toContain("ensure.all");
+    });
+
+    it("fails a step that does not await the promise of a block it made asynchronous (AM5001)", async () => {
+      const error = await failureOf(() =>
+        runInStepScope(async () => {
+          extended.all(() => { extended(3).toBeSoon(); });
+        })
+      );
+      expect(error).toBeInstanceOf(UnawaitedAssertionError);
+    });
+
+    it("does not fail a step that awaited it", async () => {
+      await runInStepScope(async () => {
+        await extended.all(() => { extended(3).toBeSoon(); });
+      });
+    });
+  });
+
+  describe("insideAll", () => {
+    it("says whether an `ensure.all` block is running", async () => {
+      expect(insideAll()).toBe(false);
+      baseEnsure.all(() => { expect(insideAll()).toBe(true); });
+      await baseEnsure.all(async () => { await Promise.resolve(); expect(insideAll()).toBe(true); });
+      expect(insideAll()).toBe(false);
+    });
+  });
+});

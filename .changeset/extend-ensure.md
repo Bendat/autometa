@@ -1,0 +1,9 @@
+---
+"@autometa/assertions": minor
+---
+
+feat(assertions): `extendEnsure(extension)` adds matchers to `ensure`, and `insideAll()` says whether an `ensure.all` block is running. The extension's matchers are methods of every chain the returned `ensure` makes: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually` (with its soft form) carry them as built-ins do, and a matcher with a built-in's name replaces it in all of them. A matcher is `(subject, { isNot, label }, ...args) => void | Promise`, fails by throwing an `EnsureError` and honours `isNot` itself. Types are not extended (the host adds them).
+
+A matcher may be asynchronous. Its verdict belongs to the `ensure.all` block the chain was made in, and the block waits for it before it reports, so a failure that arrives late is listed with the rest. Under `resolves` and `eventually` the call waits for it. Outside a block it goes to the extension's `track` function, or, with none, the call throws a `TypeError` that names the fix. Additive: nothing changes for code that does not call `extendEnsure`.
+
+One behaviour to know: an `ensure.all` block with a synchronous callback returns a promise (instead of its value) only when an asynchronous custom matcher started in it. That promise is tracked like `resolves` is, so a step that does not await it fails with `AM5001`.

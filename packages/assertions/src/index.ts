@@ -1,6 +1,10 @@
 export { EnsureError } from "./assertion-error";
 export {
   ensure,
+  extendEnsure,
+  type CustomMatcher,
+  type CustomMatcherContext,
+  type EnsureExtension,
   type Ensure,
   type EnsureChain,
   type EnsureEachOptions,
@@ -59,6 +63,7 @@ export {
   type Matcher,
   type StandardSchemaLike,
 } from "./is";
+export { insideAll } from "./soft/scope";
 export {
   EnsureAggregateError,
   type SoftFailure,
