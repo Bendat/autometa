@@ -14,7 +14,7 @@ import { readPack } from "../packs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const KINDS = ["Before", "After", "BeforeStep", "AfterStep", "BeforeFeature", "AfterFeature", "BeforeAll", "AfterAll", "BeforeRun", "AfterRun"] as const;
+const KINDS = ["Before", "After", "BeforeStep", "AfterStep", "BeforeFeature", "AfterFeature", "BeforeRule", "AfterRule", "BeforeAll", "AfterAll", "BeforeRun", "AfterRun"] as const;
 const PROCESS = ["BeforeAll", "AfterAll", "BeforeRun", "AfterRun"] as const;
 
 interface Built {
@@ -222,7 +222,7 @@ describe("a hook that overruns its timeout", () => {
     expect(error.message).toBe(`Before hook (${placeOf(0)}) timed out after 20ms`);
   });
 
-  it.each(["Before", "After", "BeforeStep", "AfterStep", "BeforeFeature", "AfterFeature"] as const)("uses the tree's own word for %s, not the executor's", async (kind) => {
+  it.each(["Before", "After", "BeforeStep", "AfterStep", "BeforeFeature", "AfterFeature", "BeforeRule", "AfterRule"] as const)("uses the tree's own word for %s, not the executor's", async (kind) => {
     const root = defineSuite();
     (root as any)[kind]({ name: "slow", timeout: 20 }, () => sleep(300));
     const error = await rejection(() => build(root).hooks[0]?.handler({ world: WORLD() }));

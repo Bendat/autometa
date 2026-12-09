@@ -201,7 +201,7 @@ export type LayerGuard<S> = S extends { readonly '~layer': infer N extends Layer
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
   | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
-  | 'table' | 'docString' | 'feature' | 'scenario' | 'step';
+  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step';
 
 export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
   : E extends (...a: any) => infer R ? Awaited<R> : never;
@@ -337,6 +337,8 @@ export interface Signal { readonly aborted: boolean }
 export type Outcome = 'passed' | 'failed' | 'skipped' | 'pending';
 /** The feature file a world belongs to. `uri` is relative to the project root, with `/` separators on every platform. */
 export interface FeatureInfo { readonly name: string; readonly tags: readonly string[]; readonly uri: string }
+/** The `Rule:` a `BeforeRule` or `AfterRule` hook runs for. `tags` are the rule's effective tags: its own and its feature's. */
+export interface RuleInfo { readonly name: string; readonly tags: readonly string[] }
 /** The Examples row a scenario of an outline came from. `index` counts from 0 in its Examples table; `values` are the cells by header, as written. */
 export interface ExampleInfo { readonly index: number; readonly values: Readonly<Record<string, string>> }
 export interface ScenarioInfo {
@@ -421,6 +423,8 @@ export type BaseWorld<S extends Spec, Sc extends Scope> = {
 } & FxValues<S['top'], Sc>;
 /** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */
 export type FeatureMembers = { readonly feature: FeatureInfo };
+/** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
+export type RuleMembers = { readonly rule: RuleInfo };
 export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = {
   readonly state: StateOf<S['state']>;
   readonly scenario: Sc;
@@ -442,6 +446,7 @@ export type StepWorld<S extends Spec, St extends StepInfo = StepInfo> = Flat<Bas
 export type HookWorld<S extends Spec, H extends HookKind> = H extends 'BeforeRun' | 'AfterRun' ? FactoryWorld<S, 'run'>
   : H extends 'BeforeAll' | 'AfterAll' ? FactoryWorld<S, 'worker'>
   : H extends 'BeforeFeature' | 'AfterFeature' ? FactoryWorld<S, 'feature'>
+  : H extends 'BeforeRule' | 'AfterRule' ? Flat<FactoryWorld<S, 'feature'> & RuleMembers>
   : H extends 'BeforeStep' ? StepWorld<S>
   : H extends 'AfterStep' ? StepWorld<S, StepResultInfo>
   : H extends 'After' ? FactoryWorld<S, 'scenario', ScenarioResultInfo>
@@ -478,7 +483,7 @@ export interface StepFn<PM, W> {
   <const E extends string>(expression: CheckExpr<E, PM>, options: StepOptions, handler: Handler<ArgsOf<E, PM>, W>): void;
 }
 export type HookKind =
-  | 'BeforeRun' | 'AfterRun' | 'BeforeAll' | 'AfterAll' | 'BeforeFeature' | 'AfterFeature'
+  | 'BeforeRun' | 'AfterRun' | 'BeforeAll' | 'AfterAll' | 'BeforeFeature' | 'AfterFeature' | 'BeforeRule' | 'AfterRule'
   | 'Before' | 'After' | 'BeforeStep' | 'AfterStep';
 /**
  * What a hook takes (D-100 6.2, 6.3). The name is an option, never a first argument: `Before({ name: "warm cache" }, fn)`.
@@ -600,6 +605,8 @@ export interface NodeBase<K extends NodeKind, S extends Spec> {
   readonly AfterAll: HookFn<HookWorld<S, 'AfterAll'>>;
   readonly BeforeFeature: HookFn<HookWorld<S, 'BeforeFeature'>>;
   readonly AfterFeature: HookFn<HookWorld<S, 'AfterFeature'>>;
+  readonly BeforeRule: HookFn<HookWorld<S, 'BeforeRule'>>;
+  readonly AfterRule: HookFn<HookWorld<S, 'AfterRule'>>;
   readonly BeforeRun: HookFn<HookWorld<S, 'BeforeRun'>>;
   readonly AfterRun: HookFn<HookWorld<S, 'AfterRun'>>;
   /** E4, the D-15 experiment: the running step's world, for helpers. Throws outside a step. */

@@ -125,6 +125,7 @@ const EXECUTOR_HOOK_NAMES: Readonly<Record<string, string>> = {
   afterScenario: "Autometa: scenario cleanups",
   beforeFeature: "Autometa: feature store",
   afterFeature: "Autometa: feature cleanups",
+  afterRule: "Autometa: rule cleanups",
 };
 
 /** The hook as the catalogue lists it: named, and with no source, since the executor's own file is not the project's. */

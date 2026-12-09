@@ -1,6 +1,6 @@
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, packNeedsNotMet, stepTagsRefused, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
+import { FEATURE_LEVEL_HOOKS, invalid, packNeedsNotMet, stepTagsRefused, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { checkStepOptions } from "./options";
 import { packAttached } from "./scenario-state";
@@ -128,7 +128,7 @@ function handlesOf(
         throw stateUnavailable(`${label} was called outside a running step or hook. Call it from a step or hook of a node that has the step pack "${meta.name}" in use, or of a node below one.`);
       }
       if (current.state === undefined) {
-        throw stateUnavailable(`${label} was called in a BeforeFeature or AfterFeature hook. State belongs to one scenario: use Before and After.`);
+        throw stateUnavailable(`${label} was called in a ${FEATURE_LEVEL_HOOKS} hook. State belongs to one scenario: use Before and After.`);
       }
       if (!packAttached(getRegistry().nodes.get(current.node), meta)) {
         throw stateUnavailable(

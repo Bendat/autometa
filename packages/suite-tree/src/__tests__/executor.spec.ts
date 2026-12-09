@@ -338,6 +338,8 @@ describe("hooks", () => {
     root.AfterStep(() => undefined);
     root.BeforeFeature(() => undefined);
     root.AfterFeature(() => undefined);
+    root.BeforeRule(() => undefined);
+    root.AfterRule(() => undefined);
     const { hooks } = build(root);
     expect(hooks.map((hook) => (hook as unknown as { type: string }).type)).toEqual([
       "beforeScenario",
@@ -346,6 +348,8 @@ describe("hooks", () => {
       "afterStep",
       "beforeFeature",
       "afterFeature",
+      "beforeRule",
+      "afterRule",
     ]);
     expect(hooks[0]).toMatchObject({ options: { tags: ["@fast"], order: 3 } });
   });

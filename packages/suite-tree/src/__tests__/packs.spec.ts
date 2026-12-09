@@ -486,7 +486,7 @@ describe("a pack's private state (D-83)", () => {
     const { hooks } = build(root);
     const error = await failureOf(() => hooks[0]?.handler({ world: {} }));
     expect(error.code).toBe("AM2510");
-    expect(error.message).toContain("BeforeFeature or AfterFeature");
+    expect(error.message).toContain("BeforeFeature, AfterFeature, BeforeRule or AfterRule");
   });
 
   it("works in a hook of a node that has the pack", async () => {

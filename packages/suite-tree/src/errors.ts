@@ -90,6 +90,9 @@ export function stateConflict(slot: string, node: string, owner: string, was: st
   );
 }
 
+/** The hooks that run for a feature file or a rule, where no scenario holds state: how the messages about them say so. */
+export const FEATURE_LEVEL_HOOKS = "BeforeFeature, AfterFeature, BeforeRule or AfterRule";
+
 /** State was reached where no scenario holds it. */
 export function stateUnavailable(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2510", message);
