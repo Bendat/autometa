@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
 
@@ -85,6 +85,54 @@ describe("secrets from the environment, at the start of a worker's run (D-96 ite
     clearProjectCache();
     featureEntrySync("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
     expect(redact("boom tok-live-worker-0002")).toBe("boom ‹CAFE_SERVICE_TOKEN›");
+  });
+});
+
+/**
+ * A copy of a materialized project whose config lists `names` in `reporting.redact` (the config is written with the
+ * default block's first line, which the groups projects share).
+ */
+const withRedactNames = (name: string, copy: string, names: readonly string[]): string => {
+  const dir = join(base, copy);
+  cpSync(materialize(name), dir, { recursive: true });
+  const configPath = join(dir, "autometa.config.ts");
+  const text = readFileSync(configPath, "utf8");
+  expect(text).toContain("default: {");
+  writeFileSync(
+    configPath,
+    text.replace("default: {", `default: {\n    reporting: { redact: ${JSON.stringify(names)} },`)
+  );
+  return dir;
+};
+
+describe("reporting.redact in a worker (D-96 item 3)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    clearSecrets();
+    clearProjectCache();
+  });
+
+  it("featureEntry registers the names the resolved config lists, though the name does not look secret", async () => {
+    vi.stubEnv("CAFE_RELAY_ADDRESS", "relay-worker-value-0001");
+    const dir = withRedactNames("scope/scoped-groups", "worker-redact-async", ["CAFE_RELAY_ADDRESS"]);
+    expect(redact("boom relay-worker-value-0001")).toBe("boom relay-worker-value-0001");
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(redact("boom relay-worker-value-0001")).toBe("boom ‹CAFE_RELAY_ADDRESS›");
+  });
+
+  it("featureEntrySync does the same for the synchronous hosts", () => {
+    vi.stubEnv("CAFE_RELAY_ADDRESS", "relay-worker-value-0002");
+    const dir = withRedactNames("scope/scoped-groups", "worker-redact-sync", ["CAFE_RELAY_ADDRESS"]);
+    clearProjectCache();
+    featureEntrySync("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(redact("boom relay-worker-value-0002")).toBe("boom ‹CAFE_RELAY_ADDRESS›");
+  });
+
+  it("registers nothing for a config that lists no names", async () => {
+    vi.stubEnv("CAFE_RELAY_ADDRESS", "relay-worker-value-0003");
+    const dir = materialize("scope/scoped-groups");
+    await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(redact("boom relay-worker-value-0003")).toBe("boom relay-worker-value-0003");
   });
 });
 

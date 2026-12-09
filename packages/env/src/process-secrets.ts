@@ -49,3 +49,31 @@ export const secretsFromEnvironment = (env: Readonly<Record<string, string | und
 export const registerEnvironmentSecrets = (env: Readonly<Record<string, string | undefined>> = process.env): void => {
   registerSecrets(secretsFromEnvironment(env));
 };
+
+/** The shape of an entry in `reporting.redact`: an environment variable name, never a value. */
+export const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Registers the values of the named environment variables with the redactor, each under its own name, so a value shows
+ * as `‹NAME›` (D-96 item 3, `reporting.redact`). A name that is not set, or is empty, is ignored silently. A value under
+ * the floor is named in the AM2530 warning, as a declared secret is. A name that is not a variable name is refused by
+ * throwing, and the message never repeats the entry: it may be a value someone pasted into config by mistake.
+ */
+export const registerNamedSecrets = (
+  names: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env
+): void => {
+  const secrets: Record<string, string> = {};
+  for (const name of new Set(names)) {
+    if (!ENV_NAME_PATTERN.test(name)) {
+      throw new TypeError(
+        "reporting.redact takes environment variable names (letters, digits and underscores, such as CAFE_RELAY_ADDRESS), not values. The entry is not shown."
+      );
+    }
+    const value = env[name];
+    if (value !== undefined) {
+      secrets[name] = value;
+    }
+  }
+  registerSecrets(secrets);
+};

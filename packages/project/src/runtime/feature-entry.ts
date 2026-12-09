@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { registerEnvironmentSecrets } from "@autometa/env";
+import { registerEnvironmentSecrets, registerNamedSecrets } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
 import { AM1015, AM2108, AM2112, ProjectError } from "../diagnostics";
@@ -277,6 +277,16 @@ const finishEntry = (
 };
 
 /**
+ * Registers the variables the resolved config lists in `reporting.redact` (D-96 item 3). The worker reads the names from
+ * the project it resolved, which carries the config the run uses (the manifest or this process's resolution), so a
+ * worker masks what the main process masks without a second channel.
+ */
+const registerRedactedNames = (project: ProjectHandle): void => {
+  const config = project.model.config.data as { reporting?: { redact?: readonly string[] } } | undefined;
+  registerNamedSecrets(config?.reporting?.redact ?? []);
+};
+
+/**
  * Everything between a feature file and the host: reads the project (`getProject`), places the
  * feature on its node, imports the files that node can see with the host's own `load` (so the host's
  * transforms, caches and watch mode apply), collects what they registered, checks it against the
@@ -300,6 +310,7 @@ export const featureEntry = async (
   // Every host builds its feature entries in its own worker, so this is where each worker's run starts (D-96 item 1).
   registerEnvironmentSecrets();
   const project = options.project ?? (await getProject(options));
+  registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
   const modules: unknown[] = [];
   for (const file of placement.loadedFiles) {
@@ -324,6 +335,7 @@ export const featureEntrySync = (
 ): FeatureEntry => {
   registerEnvironmentSecrets();
   const project = options.project ?? getProjectSync(options);
+  registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
   const modules: unknown[] = [];
   for (const file of placement.loadedFiles) {

@@ -1,7 +1,7 @@
 import { resolve as resolvePath } from "node:path";
 
 import { Command } from "commander";
-import { registerEnvironmentSecrets } from "@autometa/env";
+import { registerEnvironmentSecrets, registerNamedSecrets } from "@autometa/env";
 import type { LoggingConfig } from "@autometa/config";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
@@ -302,6 +302,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     ...(options.tags ? { tags: options.tags } : {}),
   });
   const executorConfig = resolved.config;
+  // The variables the config lists in reporting.redact (D-96 item 3). The names come from config, so they register here, once it is loaded.
+  registerNamedSecrets(executorConfig.reporting?.redact ?? []);
 
   // AM1206: an expression that does not parse stops the run here, whatever runner follows, with
   // exit code 2. The source is `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config.
