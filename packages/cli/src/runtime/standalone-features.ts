@@ -14,6 +14,7 @@ import {
   type ProjectHandle,
   type ProjectModel,
 } from "@autometa/project/runtime";
+import type { RcHook, RcStep } from "@autometa/project/rc";
 
 import { compileModules } from "../compiler/module-compiler";
 import { importUrl } from "../loaders/import-url";
@@ -64,11 +65,24 @@ export interface RegisteredFeatures {
    */
   readonly ids?: ReadonlyMap<object, string>;
   /**
+   * The plan of each feature on a suite tree. A tree registers no builder environments of its own: the
+   * executor builds one per feature node, and the project hands the run a copy of its plan whose steps and
+   * hooks carry the model's ids and the author's call sites (`withStableIds`). Those copies are what the
+   * executor runs and reports, so the catalogue reads them. A builder project leaves this empty.
+   */
+  readonly plans?: readonly CataloguePlan[];
+  /**
    * The features that failed before any scenario ran (no steps environment for the node, D-63). Each is
    * already registered with the runtime as a failed scenario, so the console report and the exit code
    * show it; the Messages stream has no pickle for it, so `autometa run` hands these to it.
    */
   readonly failures?: readonly FeatureFailure[];
+}
+
+/** The steps and hooks of one plan, as the Messages catalogue reads them. */
+export interface CataloguePlan {
+  readonly stepsById: ReadonlyMap<string, RcStep>;
+  readonly hooksById: ReadonlyMap<string, RcHook>;
 }
 
 /**
@@ -105,6 +119,22 @@ const featureFailureOf = (error: unknown, featureFile: string, projectRoot: stri
   }
   return undefined;
 };
+
+/** What the Messages stream calls each hook the tree executor registers for itself, by the kind of hook it is. */
+const EXECUTOR_HOOK_NAMES: Readonly<Record<string, string>> = {
+  afterScenario: "Autometa: scenario cleanups",
+  beforeFeature: "Autometa: feature store",
+  afterFeature: "Autometa: feature cleanups",
+};
+
+/** The hook as the catalogue lists it: named, and with no source, since the executor's own file is not the project's. */
+const executorHook = (hook: RcHook): RcHook => {
+  const { source: _source, ...rest } = hook;
+  return { ...rest, description: EXECUTOR_HOOK_NAMES[hook.type] ?? `Autometa: ${hook.type}` };
+};
+
+/** True for a feature placed on a suite tree: its definitions come with the tree the project collected. */
+const isTreeEntry = (entry: FeatureEntry): boolean => "tree" in entry.definitions;
 
 /** The model as a static one: no definitions to check against, and so no recorded bindings. */
 const withoutDefinitions = (model: ProjectModel): ProjectModel => {
@@ -251,6 +281,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   };
 
   const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
+  const plans: CataloguePlan[] = [];
   const ids = new Map<object, string>();
   const failures: FeatureFailure[] = [];
   for (const featureFile of featureFiles) {
@@ -273,10 +304,23 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       continue;
     }
     const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
-    for (const exported of entry.definitions.allEnvironments) {
-      environments.add(exported as unknown as RunnerStepsSurface<GlobalWorld>);
+    if (isTreeEntry(entry)) {
+      // The tree's environment is rebuilt for each feature and holds the executor's own counter ids and
+      // call sites; the entry's plan is the one the run executes, so that is what the catalogue lists.
+      const declared = new Set(entry.definitions.hookDefinitions.map((hook) => hook.id));
+      const hooksById = new Map<string, RcHook>();
+      for (const [id, hook] of entry.plan.hooksById) {
+        // A hook the author did not declare is the executor's own (it ends a scenario's cleanups, say). It has no file of
+        // the project's, so it is listed by name, and its events are written like any hook's: a failing cleanup shows.
+        hooksById.set(id, declared.has(hook.id) ? hook : executorHook(hook));
+      }
+      plans.push({ stepsById: entry.plan.stepsById, hooksById });
+    } else {
+      for (const exported of entry.definitions.allEnvironments) {
+        environments.add(exported as unknown as RunnerStepsSurface<GlobalWorld>);
+      }
+      environments.add(environment);
     }
-    environments.add(environment);
     for (const [definition, id] of entry.definitions.idOf) {
       ids.set(definition, id);
     }
@@ -299,5 +343,5 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   }
 
-  return { environments: Array.from(environments), ids, failures };
+  return { environments: Array.from(environments), ids, failures, plans };
 }
