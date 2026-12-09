@@ -30,14 +30,27 @@ const outputAfter = (marker: string, section = ""): string => {
 
 const scratch = join(packageDir, ".conformance", "preflight-docs");
 let root: string;
+/** A title that appears twice is a file the guide rewrites: its later block is the fix, applied by the test that needs it. */
+const rewrites = new Map<string, string>();
+
+const write = (path: string, content: string): void => {
+  const target = join(root, ...path.split("/"));
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, `${content}\n`, "utf8");
+};
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
   root = mkdtempSync(join(scratch, "guide-"));
+  const written = new Set<string>();
   for (const match of guide.matchAll(/```\w+ title="([^"]+)"\n([\s\S]*?)\n```/gu)) {
-    const target = join(root, ...(match[1] as string).split("/"));
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, `${match[2]}\n`, "utf8");
+    const path = match[1] as string;
+    if (written.has(path)) {
+      rewrites.set(path, match[2] as string);
+      continue;
+    }
+    written.add(path);
+    write(path, match[2] as string);
   }
 });
 
@@ -119,8 +132,9 @@ describe("the preflight guide's examples are the real thing", () => {
   });
 
   it("loads the fixed version without a finding", async () => {
-    const dir = join(root, "payments");
-    rmSync(join(dir, "steps", "payments.steps.ts"));
+    const fixed = rewrites.get("payments/src/suite.ts");
+    if (fixed === undefined) throw new Error("the guide no longer rewrites payments/src/suite.ts");
+    write("payments/src/suite.ts", fixed);
     const { printed, error } = await preflightOf("payments");
     expect(error).toBeUndefined();
     expect(printed).toBe("");

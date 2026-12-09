@@ -61,28 +61,31 @@ describe("the steps guide's example is the real thing", () => {
   });
 
   it("prints what the guide shows for one group", async () => {
-    const report = await stepsProject({ cwd: root, env: cleanEnv(), groups: ["shop"] });
-    expect(formatStepsText(report)).toBe(`${outputAfter("pnpm exec autometa steps -g shop\n```")}`);
+    const report = await stepsProject({ cwd: root, env: cleanEnv(), groups: ["counter"] });
+    expect(formatStepsText(report)).toBe(`${outputAfter("pnpm exec autometa steps -g counter\n```")}`);
   });
 
   it("prints the JSON the guide shows for a folder", async () => {
-    const report = await stepsProject({ cwd: root, env: cleanEnv(), paths: ["groups/shop/cart"] });
-    expect(`${JSON.stringify(report, null, 2)}\n`).toBe(`${outputAfter("pnpm exec autometa steps --json groups/shop/cart\n```")}`);
+    const report = await stepsProject({ cwd: root, env: cleanEnv(), paths: ["src/groups/counter/tabs"] });
+    expect(`${JSON.stringify(report, null, 2)}\n`).toBe(`${outputAfter("pnpm exec autometa steps --json src/groups/counter/tabs\n```")}`);
   });
 
   it("runs the other commands the guide lists", async () => {
     const env = cleanEnv();
     expect((await stepsProject({ cwd: root, env, tags: "@smoke" })).counts.scenarios).toBe(1);
-    expect((await stepsProject({ cwd: root, env, paths: ["groups/admin-api"] })).counts.undefined).toBe(1);
-    expect((await stepsProject({ cwd: root, env, modules: ["admin-api/contract-repair"] })).counts.undefined).toBe(1);
+    expect((await stepsProject({ cwd: root, env, paths: ["src/groups/back-office"] })).counts.undefined).toBe(1);
+    expect((await stepsProject({ cwd: root, env, modules: ["back-office/stock-take"] })).counts.undefined).toBe(1);
   });
 
   it("keeps the command lines in the guide", () => {
     for (const line of [
       "pnpm exec autometa steps\n",
-      "pnpm exec autometa steps -g shop\n",
+      "pnpm exec autometa steps -g counter\n",
+      "pnpm exec autometa steps -t @smoke\n",
+      "pnpm exec autometa steps src/groups/back-office\n",
+      "pnpm exec autometa steps -m back-office/stock-take\n",
       "pnpm exec autometa steps --strict\n",
-      "pnpm exec autometa steps --json groups/shop/cart\n",
+      "pnpm exec autometa steps --json src/groups/counter/tabs\n",
     ]) {
       expect(guide).toContain(line);
     }
