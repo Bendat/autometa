@@ -732,7 +732,7 @@ const stepFinding = (
     };
   }
 
-  // Out of scope: a sibling module of the same group is the case the move-step fix is for (AM2104).
+  // Out of scope: a sibling module under the same parent (a group or a module) is the case the move-step fix is for (AM2104).
   const parent = model.nodes.find((entry) => entry.id === node)?.parent;
   const sibling =
     parent !== undefined &&
@@ -748,7 +748,7 @@ const stepFinding = (
       `"${written}" (${uri}:${use.line}) is defined, but not where a feature on ${nodeName(node)} can see it:\n` +
       `${describe(candidates)}\n` +
       (sibling
-        ? "Move the definition up to the parent group or the root, or export it from there."
+        ? "Move the definition up to the shared parent or the root, or export it from there."
         : "Move the definition up to a node this feature's node is under, or put the feature under the node that defines it."),
     ...location,
     candidates,

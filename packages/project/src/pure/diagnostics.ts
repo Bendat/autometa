@@ -33,7 +33,7 @@
  * - `AM2101`: a step in a scenario has no definition (undefined step).
  * - `AM2102`: a step matches more than one definition on the same node (ambiguous step).
  * - `AM2103`: a step matches a definition that is not in scope for the node its feature runs on.
- * - `AM2104`: the same, where the definition is in a sibling module of the same group.
+ * - `AM2104`: the same, where the definition is in a sibling module under the same parent (a group or a module).
  * - `AM2105`: a step file's folder implies one node, but its steps are registered on another node's environment.
  * - `AM2106`: a Cucumber expression that does not compile.
  * - `AM2107`: two definitions with the same expression on one node.
