@@ -166,6 +166,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4105`](#am4105) | error | `@autometa/http` | emitted |
 | [`AM4106`](#am4106) | error | `@autometa/http` | emitted |
 | [`AM4107`](#am4107) | error | `@autometa/http` | emitted |
+| [`AM4108`](#am4108) | error | `@autometa/http` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -2539,6 +2540,28 @@ ensure.http.last({ method: "DELETE", path: "/v1/jobs" }).toHaveStatus(204);
 ```
 
 **Fix.** Check the filter against the list in the message: a path matches the route template (`/v1/jobs/{jobId}`) or the path that was requested (`/v1/jobs/j_1`), a method in any case. If the list is empty, the call was made outside the scenario's steps or by a client without the ledger: use `httpClient()` (or add `ledgerPlugin()`). If the call failed, the error it threw is the thing to look at.
+
+### `AM4108` {#am4108}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A `{placeholder}` of the route, filled by `.path({ ... })`, would make a whole URL segment `.` or `..` (or the same with `%2e` for a dot, in either case). A URL resolves those segments before it is sent, so the request would reach the parent path, not the one written. Encoding the value does not help: `encodeURIComponent` leaves a dot as it is, and an encoded `%2e` is decoded to a dot by the URL. The check looks at the route segment as it is written, so `jobs/{id}` is checked as `jobs` and `{id}`, and `a.b`, `..a` and `v1.2` are not dot segments and are sent.
+
+**Emitted by.** `@autometa/http` (`HTTPRequestBuilder.fillPath` and `dotSegmentFrom` in `packages/http/src/http-request.ts`).
+
+**Message.**
+
+```text
+AM4108: .path({ ... }) in the route /v1/jobs/{jobId} would make the URL segment "..", which a URL resolves to a parent path. Give the placeholder a value that is not "." or "..".
+```
+
+**Triggered by.**
+
+```ts
+await http.route("v1", "jobs", "{jobId}").path({ jobId: ".." }).get();
+```
+
+**Fix.** Give the placeholder a value that is an identifier, not a dot segment. If the value comes from input you do not control, check it where it is read: a value of `.` or `..` is never a valid id in a path, so reject it there rather than sending it.
 
 ## AM43xx: HTTP operation routing
 

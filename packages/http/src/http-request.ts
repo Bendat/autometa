@@ -220,6 +220,16 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     if (names.length === 0) {
       return this;
     }
+    for (const segment of request.route.slice(0, limit)) {
+      const dot = dotSegmentFrom(segment, values);
+      if (dot !== undefined) {
+        throw new HTTPBuilderError(
+          "AM4108",
+          `.path({ ... }) in the route ${shown} would make the URL segment "${dot}", which a URL resolves to a parent path. ` +
+            `Give the placeholder a value that is not "." or "..".`
+        );
+      }
+    }
     request.pathTemplate ??= request.route.slice(0, limit);
     for (let index = 0; index < limit; index += 1) {
       request.route[index] = fillSegment(request.route[index] ?? "", values);
@@ -630,6 +640,27 @@ export function placeholdersIn(segments: readonly string[]): string[] {
 export function pathOf(segments: readonly string[]) {
   const joined = segments.map((segment) => segment.replace(/^\/+|\/+$/g, "")).filter((segment) => segment.length > 0).join("/");
   return `/${joined}`;
+}
+
+/** A dot segment as a URL reads it: `.` or `..`, with `%2e` in either case standing for a dot. Bounded, so it is linear. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/**
+ * The first piece of a route segment that the substitution makes a dot segment, or `undefined`. The pieces are split on
+ * the `/` written in the route, so `jobs/{id}` is checked as `jobs` and `{id}`; the value itself is not split (it is
+ * encoded, so its `/` cannot start a segment).
+ */
+function dotSegmentFrom(segment: string, values: Record<string, string | number>): string | undefined {
+  for (const piece of segment.split("/")) {
+    const filled = piece.replace(PLACEHOLDER, (whole, name: string) => {
+      const value = values[name];
+      return value === undefined || value === null ? whole : String(value);
+    });
+    if (filled !== piece && DOT_SEGMENT.test(filled)) {
+      return filled;
+    }
+  }
+  return undefined;
 }
 
 function fillSegment(segment: string, values: Record<string, string | number>) {

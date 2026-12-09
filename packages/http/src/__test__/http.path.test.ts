@@ -134,3 +134,31 @@ describe("HTTP.path({ ... }): route templates with {placeholders} (D-29 item 3)"
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("HTTP.path({ ... }) refuses a value that makes a dot segment (AM4108)", () => {
+  it.each([".", "..", "%2e%2e", "%2E", ".%2e", "%2E%2e"])("rejects %j, which a URL would resolve to a parent path", (value) => {
+    const { http, sent } = recording();
+    const error = caught(() => http.route("v1/jobs/{jobId}").path({ jobId: value }));
+    expect(error).toBeInstanceOf(HTTPBuilderError);
+    expect(error).toMatchObject({ code: "AM4108" });
+    expect(error?.message).toContain(`"${value}"`);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("rejects a dot segment that a route makes of a placeholder with a slash in its segment", async () => {
+    const { http, sent } = recording();
+    expect(caught(() => http.route("jobs/{id}").path({ id: ".." }))).toMatchObject({ code: "AM4108" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("rejects a dot segment that two placeholders in one segment make together", () => {
+    const { http } = recording();
+    expect(caught(() => http.route("{a}{b}").path({ a: ".", b: "." }))).toMatchObject({ code: "AM4108" });
+  });
+
+  it.each(["a.b", "..a", "v1.2", "a..", "..."])("allows %j, which is not a dot segment", async (value) => {
+    const { http, sent } = recording();
+    await http.route("v1/jobs/{jobId}").path({ jobId: value }).get();
+    expect(sent[0]?.fullUrl).toBe(`https://example.test/api/v1/jobs/${value}`);
+  });
+});
