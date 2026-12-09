@@ -1,6 +1,14 @@
 import { pollUntil } from "@autometa/assertions";
 import { AutomationError } from "@autometa/errors";
 import { HTTPBuilderError } from "./builder-errors";
+import {
+  HTTPError,
+  HTTPPollTimeoutError,
+  HTTPSchemaValidationError,
+  HTTPServerError,
+  HTTPStatusError,
+  HTTPTransportError,
+} from "./errors";
 import { createFetchTransport } from "./fetch-transport";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
@@ -50,104 +58,7 @@ interface CallState {
   settled: boolean;
 }
 
-/**
- * Where a package that knows about secrets (the suite tree's `httpClient`) installs how an error holds its request and
- * response: on `globalThis` under a registered symbol, so it applies to every copy of this package. Without one, an
- * error holds the request and the response as they were.
- */
-const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
-
-interface ErrorView {
-  request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
-  response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
-  cause?(cause: unknown): unknown;
-}
-
-const errorView = () => (globalThis as unknown as Record<symbol, ErrorView | undefined>)[ERROR_VIEW];
-
-export class HTTPError extends AutomationError {
-  readonly request: HTTPRequest<unknown>;
-  readonly response: HTTPResponse<unknown> | undefined;
-  readonly originalError: unknown;
-
-  constructor(
-    message: string,
-    request: HTTPRequest<unknown>,
-    response?: HTTPResponse<unknown>,
-    cause?: unknown
-  ) {
-    super(message, {
-      cause: cause instanceof Error ? cause : undefined,
-    });
-    const view = errorView();
-    this.request = view ? view.request(request) : request;
-    this.response = response && view ? view.response(response) : response;
-    this.originalError = view?.cause ? view.cause(cause) : cause;
-    this.name = this.constructor.name;
-    Object.setPrototypeOf(this, new.target.prototype);
-  }
-}
-
-export class HTTPTransportError extends HTTPError {
-  constructor(request: HTTPRequest<unknown>, cause: unknown) {
-    super("Failed to execute HTTP request", request, undefined, cause);
-    this.name = "HTTPTransportError";
-  }
-}
-
-export class HTTPSchemaValidationError extends HTTPError {
-  constructor(
-    request: HTTPRequest<unknown>,
-    response: HTTPResponse<unknown>,
-    cause: unknown
-  ) {
-    super("Response schema validation failed", request, response, cause);
-    this.name = "HTTPSchemaValidationError";
-  }
-}
-
-export class HTTPServerError extends HTTPError {
-  constructor(request: HTTPRequest<unknown>, response: HTTPResponse<unknown>) {
-    super(`Server responded with status ${response.status}`, request, response);
-    this.name = "HTTPServerError";
-  }
-}
-
-/**
- * Thrown by {@link HTTP.poll} when the `until` predicate never passed within the
- * configured `timeout` / `attempts`. The last response received is available as
- * {@link HTTPPollTimeoutError.response}.
- */
-export class HTTPPollTimeoutError extends HTTPError {
-  readonly attempts: number;
-  readonly elapsedMs: number;
-  readonly reason: "timeout" | "attempts";
-
-  constructor(
-    request: HTTPRequest<unknown>,
-    response: HTTPResponse<unknown>,
-    details: {
-      attempts: number;
-      elapsedMs: number;
-      reason: "timeout" | "attempts";
-    }
-  ) {
-    const budget =
-      details.reason === "timeout"
-        ? "the timeout was reached"
-        : "the maximum number of attempts was reached";
-    super(
-      `Polling condition was not met after ${details.attempts} attempt(s) over ${details.elapsedMs}ms: ${budget}. ` +
-        `Last response status: ${response.status}`,
-      request,
-      response
-    );
-    this.name = "HTTPPollTimeoutError";
-    this.attempts = details.attempts;
-    this.elapsedMs = details.elapsedMs;
-    this.reason = details.reason;
-  }
-}
+export { HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPServerError, HTTPStatusError, HTTPTransportError };
 
 /**
  * What {@link HTTP.create} and {@link HTTP.with} take for a client's own settings. Each is optional; `with` changes

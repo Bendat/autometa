@@ -7,12 +7,14 @@ export {
 	HTTPTransportError,
 	HTTPSchemaValidationError,
 	HTTPPollTimeoutError,
+	HTTPStatusError,
 	type PathNames,
 	type PathReady,
 	type PathValue,
 	type PathValues,
 } from "./http";
 export { HTTPBuilderError, type HTTPBuilderErrorCode } from "./builder-errors";
+export type { ExpectedStatus } from "./status-expectation";
 export type {
 	ResponsesOf,
 	ReturnsMap,
