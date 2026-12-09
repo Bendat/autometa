@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -423,9 +423,44 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `skip(reason)` | ends the scenario as pending |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
-| `scenario`, `step` | the scenario's name and tags, the step's text |
+| `feature` | the feature file: `name`, its own `tags` and its `uri` (relative to the project root, `/` between folders). Not on a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` world |
+| `scenario`, `step` | the scenario's `name` and `tags`, and `example` (`{ index, values }`) when it is a row of an outline; the step's `text`, its `keyword` as written in the feature file (`"And"`, `"*"`) and its `line`. `AfterStep` also tells `step.status` and `step.error`, `After` tells `scenario.status` and `scenario.error`: see [Where a world is, and how things went](../reference/suite-tree-api.md#where-a-world-is-and-how-things-went) |
 | `table`, `docString` | the step's data table (`DataTable \| undefined`) and doc string (`string \| undefined`), typed directly on the world without casting |
 | `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature` and `AfterFeature` |
+
+### Know where you are, and how it went
+
+The world says which feature, which row of an outline and which step it is running, and two hooks are told how things ended. All of it is read-only.
+
+```ts title="src/suite.ts"
+export const { Before, After, AfterStep } = root;
+
+// Take a screenshot when a step fails, named for the step.
+AfterStep(async ({ step, attach, app }) => {
+  if (step.status === "failed") {
+    attach(`${step.keyword} ${step.text} (line ${step.line}).png`, await app.browser.screenshot());
+  }
+});
+
+// Say how a scenario ended, and which row of an outline it was.
+After(({ scenario, feature, log }) => {
+  const row = scenario.example ? ` (row ${scenario.example.index}: ${JSON.stringify(scenario.example.values)})` : "";
+  log(`${feature.uri} :: ${scenario.name}${row} ended ${scenario.status}`);
+  if (scenario.status === "failed") {
+    log(String(scenario.error));
+  }
+});
+```
+
+`status` is `'passed'`, `'failed'`, `'pending'` (a step called `skip`) or `'skipped'`, and the list can grow: compare with `'passed'` (`status !== "passed"`), do not list every value. `AfterStep` runs after a failed step too, so it can look at what went wrong. `error` is the value that was thrown, as it was thrown, and it is not redacted: the text you `log` or `attach` from it is. `status` is only on `step` in `AfterStep` and on `scenario` in `After`. A step that never starts, because an earlier one failed, has no hook run for it.
+
+A feature fixture can use `feature` too, for one folder per feature file:
+
+```ts title="src/suite.ts"
+fixtures: () => ({
+  artifacts: fixture(({ feature }) => `artifacts/${feature.uri.replace(/\.feature$/u, "")}`, { scope: "feature" }),
+}),
+```
 
 ### Clean up what a feature opened
 
@@ -1075,7 +1110,7 @@ export const greeting = defineStepPack("greeting", {}, ({ Given, Then }) => {
 });
 ```
 
-The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, `table`, `docString`), and nothing else.
+The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `feature`, `scenario`, `attach`, `skip`, `step`, `table`, `docString`), and nothing else. `step` has the `keyword` and `line` there too.
 
 A pack holds steps only. Hooks and fixtures belong to nodes.
 
