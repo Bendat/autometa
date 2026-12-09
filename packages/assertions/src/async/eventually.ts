@@ -125,9 +125,11 @@ function formatMessage(details: {
 /** What `ensure.eventually` needs from `ensure.ts`, which owns the hard chain. */
 export interface EventuallyHost {
   /** A hard chain over a produced value; one per attempt. */
-  chainOf(value: unknown, negated: boolean, label: string | undefined): object;
+  chainOf(value: unknown, negated: boolean, label: string | undefined, owned?: boolean, sink?: FailureSink): object;
   isChain(candidate: unknown): boolean;
   isMatcher(name: string): boolean;
+  /** The verdict of an asynchronous matcher an attempt started, when it has one: the attempt waits for it. */
+  settled?(chain: object): Promise<unknown> | undefined;
   /**
    * Where a final failure goes: an `ensure.soft` sink, an enclosing `ensure.all`'s collector,
    * or nothing (then the failure is thrown).
@@ -197,9 +199,11 @@ async function runEventually(
         return { done: false };
       }
 
-      const chain = host.chainOf(value, negated, options.label) as Record<string, unknown>;
+      // `owned`: the attempt waits for the verdict of the matcher it runs; the chains returned afterwards are ordinary.
+      const chain = host.chainOf(value, negated, options.label, true) as Record<string, unknown>;
       try {
         const next = (chain[name] as (...a: unknown[]) => unknown).apply(chain, args);
+        await host.settled?.(chain);
         return { done: true, value: host.isChain(next) ? (next as { value: unknown }).value : value };
       } catch (error) {
         if (error instanceof EnsureError) {
@@ -219,7 +223,7 @@ async function runEventually(
   );
 
   if (result.done) {
-    return collectingChain(host.chainOf(result.value, negated, options.label), {
+    return collectingChain(host.chainOf(result.value, negated, options.label, false, host.sink), {
       sink: host.sink ?? HARD_SINK,
       exposeValue: false,
       isChain: host.isChain,
@@ -246,7 +250,7 @@ async function runEventually(
   host.sink.record(error);
   // Collected, not thrown: carry on with the last value when there was one to check.
   return last.kind === "value"
-    ? collectingChain(host.chainOf(last.value, negated, options.label), {
+    ? collectingChain(host.chainOf(last.value, negated, options.label, false, host.sink), {
         sink: host.sink,
         exposeValue: false,
         isChain: host.isChain,

@@ -155,7 +155,7 @@ Given("the api group serves a {drink}", (name: string, { ensure, is }) => {
 });
 ```
 
-`is.toBeOnTheMenu()` stands, inside `toEqual`, for any value that passes the matcher. `ensure(x).toBeOnTheMenu()` checks one value directly.
+`is.toBeOnTheMenu()` stands, inside `toEqual`, for any value that passes the matcher. `ensure(x).toBeOnTheMenu()` checks one value directly, and it takes `.not`, `ensure.soft(x)` and `ensure.all(...)` like any matcher of the library (see [Assertion plugins](assertion-plugins)).
 
 ## 3. Tell the config where things are
 
@@ -416,8 +416,8 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 
 | Member | Use |
 | --- | --- |
-| `ensure(value)` | `toBe`, `toEqual`, and every matcher declared on the node or above. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them |
-| `is` | the same matchers as values for the expected side of `toEqual` |
+| `ensure(value)` | the assertion library of `@autometa/assertions` (`.not`, every built-in matcher, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`), plus every matcher and facet declared on the node or above. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them. See [Assertion plugins](assertion-plugins) |
+| `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |

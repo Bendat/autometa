@@ -2644,6 +2644,9 @@ importers:
 
   packages/suite-tree:
     dependencies:
+      '@autometa/assertions':
+        specifier: workspace:*
+        version: link:../assertions
       '@autometa/env':
         specifier: workspace:*
         version: link:../env
@@ -2663,9 +2666,6 @@ importers:
         specifier: workspace:*
         version: link:../scopes
     devDependencies:
-      '@autometa/assertions':
-        specifier: workspace:*
-        version: link:../assertions
       '@autometa/events':
         specifier: workspace:*
         version: link:../events

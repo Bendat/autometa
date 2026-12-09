@@ -104,8 +104,8 @@ A step handler and a hook handler receive the same world.
 
 | Member | Type | Notes |
 | --- | --- | --- |
-| `ensure` | `(value) => chain` | `.toBe(expected)` (`Object.is`), `.toEqual(expected)` (deep equality; arrays compare by index, so a hole in a sparse array differs from a present entry, `undefined` included; `is.<matcher>(...)` values on the expected side match anything that passes), then one function per matcher on the node and above. `ensure.<facet>` for each declared facet |
-| `is` | `{ <matcher>: (...args) => value }` | for the expected side of `toEqual` only. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
+| `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` for each declared facet. It is the same `ensure` that `@autometa/core` exports, with the node's matchers and the node's mode added |
+| `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `log(text)` | `(string) => void` | a line in the step's report |
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
@@ -117,7 +117,9 @@ A step handler and a hook handler receive the same world.
 | `docString` | `string \| undefined` | doc string of the step |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature` and `AfterFeature` |
 
-A failed assertion is an `AssertionError` whose message shows both values: `expected 2 to be 3`, `expected {"a":1} to equal {"a":2}`, `expected 3 to pass toBeEven()`. In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: it ends with `2 assertions failed:` and one line for each.
+A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:`, `Received:` and a diff. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`, `Matcher: toBeEven`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
+
+In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: the step fails at its end with an `EnsureAggregateError` (`2 assertions failed`, each failure numbered, with its own text, in `failures`). A step's own thrown error is listed last. Only the node's `ensure` is soft: the imported `ensure` stays hard. `toEqual` compares as the library does: a property that is `undefined` equals a missing one, and a hole in a sparse array equals `undefined`; use `toStrictEqual` for the strict comparison.
 
 An asynchronous matcher (`check` returns a promise) is awaited before the step ends.
 
@@ -141,7 +143,22 @@ const toBeBetween = defineMatcher({
 });
 ```
 
-`check` returns `{ pass: boolean }` or a promise of it. The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
+`check` returns `{ pass: boolean, message? }` or a promise of it (`MatcherVerdict`). The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)`, `ensure(5).not.toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
+
+`message` says why a check failed. It is text, or a function of whether the check was negated, and it replaces the generic `Expected value to pass ...` line of the failure when the check fails:
+
+```ts
+const toBeOnTheMenu = defineMatcher({
+  check: (actual: string) => ({
+    pass: MENU.includes(actual),
+    message: (negated) => `${actual} is ${negated ? "" : "not "}on the menu (${MENU.join(", ")})`,
+  }),
+});
+```
+
+A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
+
+A matcher is not named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals such as `fail` and `state`; the error lists them all): [AM2502](./error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
 
 ## `current()`
 

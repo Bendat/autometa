@@ -198,6 +198,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
+| [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 
 ## Descriptive codes
 
@@ -1554,7 +1555,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`), a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -3245,7 +3246,7 @@ Then my "Place Ordr" request succeeded
 
 **Status:** emitted. **Severity:** error. **Exit code:** 1 (the step fails).
 
-**Meaning.** An async assertion (`resolves`, `rejects` or `eventually`) was created but not awaited. It could not fail the step, so the step fails for it instead of passing silently.
+**Meaning.** An async assertion (`resolves`, `rejects` or `eventually`, or an `ensure.all` block that returns a promise because an asynchronous custom matcher started in it) was created but not awaited. It could not fail the step, so the step fails for it instead of passing silently.
 
 **Emitted by.** `@autometa/assertions` (the code is `UNAWAITED_ASSERTION_CODE`, `packages/assertions/src/async/tracking.ts:8`, carried by `UnawaitedAssertionError` at `:26`).
 
@@ -3264,6 +3265,30 @@ Then("the repair is recorded", async () => {
 ```
 
 **Fix.** Await it: `await ensure(...).eventually.toMatchObject(...)`. See [Async assertions](./assertions.md).
+
+### `AM5002` {#am5002}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 when it is thrown while a project file loads.
+
+**Meaning.** A matcher given to `extendEnsure` cannot be added to `ensure`: its name belongs to the chain (a member the engine uses itself, such as `not`, `value`, `tap`, `resolves`, `then`, or an internal such as `fail` or `state`), or it is not a function. It is refused when the extension is made, so a matcher that would quietly change what the chain does never runs. A suite-tree node that declares such a name fails earlier, with [AM2502](#am2502).
+
+**Emitted by.** `@autometa/assertions` (`MatcherDefinitionError`, code `INVALID_MATCHER_CODE`, `packages/assertions/src/matcher-error.ts`).
+
+**Message.**
+
+```text
+MatcherDefinitionError: AM5002: the matcher "fail" cannot be added to ensure: the name belongs to the chain (it is a member the engine uses itself). Pick another name; the public matchers (`toBe`, ...) may be replaced.
+```
+
+**Triggered by.**
+
+```ts
+import { extendEnsure } from "@autometa/assertions";
+
+extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
+```
+
+**Fix.** Pick another name. A built-in matcher (`toBe`, `toEqual`, ...) may be replaced; the names that cannot be taken are `reservedMatcherNames()`.
 
 ## Descriptive codes, in detail
 

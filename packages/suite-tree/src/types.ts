@@ -9,6 +9,18 @@
 //   6. step functions, hooks, step packs
 //   7. the node and the registration functions
 //   8. what the collector reads from a node (decl), for the project model
+import type {
+  EnsureChain,
+  EnsureNegatedChain,
+  EnsureOptions,
+  EnsureStatics,
+  Matcher,
+  SoftChain,
+  SoftNegatedChain,
+  SoftStatics,
+  is as baseIs,
+} from '@autometa/assertions';
+
 // ============================================================== 1. helpers and scopes
 /** Type equality, for the checks that compare a state slot's type with the inherited one. */
 export type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -314,13 +326,40 @@ export interface Signal { readonly aborted: boolean }
 export interface ScenarioInfo { readonly name: string; readonly tags: readonly string[] }
 export interface StepInfo { readonly text: string }
 
-export type CoreChain<T> = { toBe(expected: T): void; toEqual(expected: unknown): void };
-/** A matcher is on the chain only where the whole subject fits (assertions AS2): a union is checked as one, not member by member. */
-export type Chain<T, M> = CoreChain<T> & {
-  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => void : never;
+/**
+ * The node's matchers as methods of a chain: each takes the matcher's arguments and returns the chain, so a check can be
+ * followed by another. A matcher is on the chain only where the whole subject fits (assertions AS2): a union is checked
+ * as one, not member by member. A node typed `any` (the constraint of `AnyNode`) has no particular matchers.
+ */
+type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {} : {
+  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A>
+    ? (...args: A) => Chain<T, M, Negated, Soft> : never;
 };
-export type Ensure<M, Fa> = (<T>(subject: T) => Chain<T, M>) & Fa;
-export type Is<M> = { readonly [K in keyof M]: M[K] extends MatcherDef<any, infer A> ? (...args: A) => unknown : never };
+type Toggle<Negated extends boolean> = Negated extends true ? false : true;
+/** The chain of `@autometa/assertions` for a subject: hard or soft (`ensure.soft`), negated or not. */
+type EngineChain<T, Negated extends boolean, Soft extends boolean> = Soft extends true
+  ? (Negated extends true ? SoftNegatedChain<T> : SoftChain<T>)
+  : (Negated extends true ? EnsureNegatedChain<T> : EnsureChain<T>);
+/**
+ * The chain `world.ensure(subject)` returns: the one of `@autometa/assertions` (every built-in matcher, `.not`, `resolves`,
+ * `rejects`, `.each`) with the node's matchers added to it, also after `.not`. A matcher the node declared comes first in a
+ * chain: after a built-in matcher the chain is the assertions package's own.
+ */
+export type Chain<T, M, Negated extends boolean = false, Soft extends boolean = false> =
+  EngineChain<T, Negated, Soft> & NodeMatchers<T, M, Negated, Soft> & { readonly not: Chain<T, M, Toggle<Negated>, Soft> };
+/**
+ * The world's `ensure`: the assertions package's, with the node's matchers on its chains and its facets beside `soft`,
+ * `all` and `eventually`.
+ */
+export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T, M>) & {
+  readonly soft: (<T>(subject: T, options?: EnsureOptions) => Chain<T, M, false, true>) & { readonly eventually: SoftStatics['eventually'] };
+  readonly all: EnsureStatics['all'];
+  readonly eventually: EnsureStatics['eventually'];
+} & Fa;
+/** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */
+export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
+  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A> ? (...args: A) => Matcher<Sub> : never;
+});
 
 /** The state as a step reads and writes it: property syntax (D-24). */
 export type StateOf<St> = { -readonly [K in keyof St]: St[K] } & { has(key: keyof St & string): boolean };
