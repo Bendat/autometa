@@ -68,11 +68,17 @@ A value declared `.secret()` in any env the run read is masked wherever it appea
 
 ### Where a source reference points
 
-A step definition's or hook's `sourceReference` names the file of **your** project that registered it. A `stepDefinition` or `hook` message carries it only when that file is inside the project. A suite tree's definitions are written today with an empty reference (`"sourceReference":{}`) and with the runner's own id (`step-5`), not the id of the project model; the file and line of every step are in `autometa steps`, and in the failure report of a step that fails.
+A step definition's or hook's `sourceReference` names the file of **your** project that registered it, relative to the project root and written with `/` on every platform, and the line the definition starts on. A `stepDefinition` or `hook` message carries it only when that file is inside the project: a step an installed package registered (a library's own step pack, say) has no file of yours to point at, and is written with an empty reference.
+
+A suite-tree project and a builder project are written the same way. Each definition is listed once, under the id the project model gives it. The `stepDefinitionIds` of a test step and the `hookId` of a hook step name these ids, so a reader can follow a step to its definition.
 
 ```text
-{"stepDefinition":{"id":"step-5","pattern":{"source":"the shop is open","type":"CUCUMBER_EXPRESSION"},"sourceReference":{}}}
+{"stepDefinition":{"id":"b5a3a391f233","pattern":{"source":"the till holds {int} coins","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/suite.ts","location":{"line":8}}}}
+{"hook":{"id":"96e03defa00a","sourceReference":{"uri":"src/suite.ts","location":{"line":5}},"type":"BEFORE_TEST_CASE"}}
+{"testCase":{"id":"11","pickleId":"8","testSteps":[{"id":"12","hookId":"96e03defa00a"},{"id":"13","pickleStepId":"5","stepDefinitionIds":["b5a3a391f233"]}],"testRunStartedId":"10"}}
 ```
+
+A suite tree's executor also registers a few hooks of its own, such as the one that ends a scenario's cleanups after your `After` hooks. They are not your definitions and have no file of yours, so no `hook` message describes them and their events are not written. A failure in one still fails the scenario in the console report and the exit code.
 
 ## Reading it
 
