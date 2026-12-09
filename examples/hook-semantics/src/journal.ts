@@ -8,19 +8,12 @@ import { appendFileSync } from "node:fs";
  * file and reads it back after the run. Without the variable (for example `pnpm run features`) nothing is written.
  */
 export interface JournalEntry {
-  /** Name of the scope the event belongs to: a scenario, or the feature scope (see FEATURE_SCOPE). */
+  /** Name of the scope the event belongs to: a scenario, a rule (`rule.name`) or a feature (`feature.name`). */
   readonly scope: string;
   /** Name of the hook or step, as the fixture labels it. */
   readonly name: string;
   readonly outcome: "ran" | "threw";
 }
-
-/**
- * The scope of a feature-level hook. The suite tree's feature hooks (`BeforeFeature`, `AfterFeature`) are given no name
- * of the feature they run for, so their events cannot say which feature they were. TODO(D-67): use the feature's name
- * once the tree gives it to a feature hook.
- */
-export const FEATURE_SCOPE = "feature";
 
 export function record(scope: string, name: string, outcome: JournalEntry["outcome"] = "ran"): void {
   const file = process.env.HOOK_SEMANTICS_JOURNAL;

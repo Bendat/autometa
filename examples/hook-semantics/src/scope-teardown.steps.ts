@@ -1,19 +1,25 @@
-import { FEATURE_SCOPE, record } from "./journal";
-import { AfterFeature } from "./suite";
+import { record } from "./journal";
+import { AfterFeature, AfterRule } from "./suite";
 
-// Feature teardown (features/scope-teardown.feature). The failing hook has the higher order, so it runs first; the hook
-// after it must still run.
+// Feature and rule teardown (features/scope-teardown.feature). In each pair the failing hook has the higher order, so it
+// runs first; the hook after it must still run. An AfterFeature or AfterRule hook runs once its scenarios are done, so
+// its failure belongs to no scenario: the runner reports it against the feature's suite. The journal's scope is the
+// feature's name or the rule's, and the message names the one it failed for.
 
-// TODO(D-67): the feature's name is not given to a feature hook, so the message cannot name the feature the way the
-// builder's message did. The journal's scope is FEATURE_SCOPE for the same reason (see journal.ts).
-AfterFeature({ tags: "@scope-teardown", order: 2 }, () => {
-  record(FEATURE_SCOPE, "feature: flaky teardown", "threw");
-  throw new Error("feature teardown failed");
+AfterRule({ name: "rule: flaky teardown", tags: "@scope-teardown", order: 2 }, ({ rule }) => {
+  record(rule.name, "rule: flaky teardown", "threw");
+  throw new Error(`rule teardown failed for "${rule.name}"`);
 });
 
-AfterFeature({ tags: "@scope-teardown", order: 1 }, () => {
-  record(FEATURE_SCOPE, "feature: close connection");
+AfterRule({ name: "rule: close connection", tags: "@scope-teardown", order: 1 }, ({ rule }) => {
+  record(rule.name, "rule: close connection");
 });
 
-// TODO(D-67): features/scope-teardown.feature also has "rule: flaky teardown" and "rule: close connection" (AfterRule
-// hooks). The suite tree has no Rule node, so they are not registered.
+AfterFeature({ name: "feature: flaky teardown", tags: "@scope-teardown", order: 2 }, ({ feature }) => {
+  record(feature.name, "feature: flaky teardown", "threw");
+  throw new Error(`feature teardown failed for "${feature.name}"`);
+});
+
+AfterFeature({ name: "feature: close connection", tags: "@scope-teardown", order: 1 }, ({ feature }) => {
+  record(feature.name, "feature: close connection");
+});

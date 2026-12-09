@@ -1,5 +1,5 @@
-import { FEATURE_SCOPE, record } from "./journal";
-import { Before, BeforeFeature, BeforeStep, Given, Then } from "./suite";
+import { record } from "./journal";
+import { Before, BeforeFeature, BeforeRule, BeforeStep, Given, Then } from "./suite";
 
 // ---------------------------------------------------------------------------
 // Scenario hooks filtered by tags (features/hook-tags.feature)
@@ -7,61 +7,86 @@ import { Before, BeforeFeature, BeforeStep, Given, Then } from "./suite";
 
 // A tag expression: the scenario must carry the tag. Tags are inherited from a Rule and from an Examples row, so
 // these hooks match the scenarios of a tagged rule or of an example row that carries the tag.
-Before({ tags: "@seed" }, ({ state, scenario }) => {
+Before({ name: "seed", tags: "@seed" }, ({ state, scenario }) => {
   state.setupHooks = [...state.setupHooks, "seed"];
   record(scenario.name, "seed");
 });
 
 // A tag expression that combines two tags.
-Before({ tags: "@seed and not @readonly" }, ({ state, scenario }) => {
+Before({ name: "seed-writable", tags: "@seed and not @readonly" }, ({ state, scenario }) => {
   state.setupHooks = [...state.setupHooks, "seed-writable"];
   record(scenario.name, "seed-writable");
 });
 
 // Several alternatives are OR-ed: this runs for @admin or @support scenarios.
-Before({ tags: "@admin or @support" }, ({ state, scenario }) => {
+Before({ name: "staff", tags: "@admin or @support" }, ({ state, scenario }) => {
   state.setupHooks = [...state.setupHooks, "staff"];
   record(scenario.name, "staff");
 });
 
 // Matches a tag that only one Examples block carries.
-Before({ tags: "@eu" }, ({ state, scenario }) => {
+Before({ name: "eu-only", tags: "@eu" }, ({ state, scenario }) => {
   state.setupHooks = [...state.setupHooks, "eu-only"];
   record(scenario.name, "eu-only");
 });
 
 // Matches a tag declared on a Rule; scenarios inside the rule inherit it.
-Before({ tags: "@billing" }, ({ state, scenario }) => {
+Before({ name: "billing", tags: "@billing" }, ({ state, scenario }) => {
   state.setupHooks = [...state.setupHooks, "billing"];
   record(scenario.name, "billing");
 });
 
-// Step hooks use the scenario's effective tags too.
-BeforeStep({ tags: "@trace" }, ({ state }) => {
+// Step hooks use the scenario's effective tags too. The step the hook runs for is on the world: its keyword as written in
+// the feature file, its text and its line.
+BeforeStep({ name: "trace", tags: "@trace" }, ({ state, scenario, step }) => {
   state.traceCount += 1;
+  record(scenario.name, `trace: ${step.keyword} ${step.text} (line ${step.line})`);
+});
+
+// A row of a scenario outline has `scenario.example`: its index in its own Examples table, and its cells by header. A
+// scenario that is not a row has no `example`, so this untagged hook records nothing for it.
+Before({ name: "example row" }, ({ scenario }) => {
+  if (scenario.example) {
+    record(scenario.name, `example row ${scenario.example.index}: ${JSON.stringify(scenario.example.values)}`);
+  }
 });
 
 // ---------------------------------------------------------------------------
-// Feature hooks filtered by tags (features/hook-tags.feature). They run once per feature file, before any scenario
-// exists, so the integration test checks them through the journal. The journal's scope is FEATURE_SCOPE for now: see
-// journal.ts.
+// Feature and rule hooks filtered by tags (features/hook-tags.feature). A feature hook runs once per feature file and a
+// rule hook once per Rule, both before any of their scenarios, so the integration test checks them through the journal.
+// The journal's scope is the feature's name (`feature.name`) or the rule's (`rule.name`).
 // ---------------------------------------------------------------------------
 
-BeforeFeature(() => {
-  record(FEATURE_SCOPE, "feature: always");
+BeforeFeature({ name: "feature: always" }, ({ feature }) => {
+  record(feature.name, "feature: always");
 });
 
-BeforeFeature({ tags: "@hook-tags" }, () => {
-  record(FEATURE_SCOPE, "feature: hook-tags");
+BeforeFeature({ name: "feature: hook-tags", tags: "@hook-tags" }, ({ feature }) => {
+  record(feature.name, "feature: hook-tags");
 });
 
-BeforeFeature({ tags: "@no-feature-has-this-tag" }, () => {
-  record(FEATURE_SCOPE, "feature: never");
+BeforeFeature({ name: "feature: never", tags: "@no-feature-has-this-tag" }, ({ feature }) => {
+  record(feature.name, "feature: never");
 });
 
-// TODO(D-67): the rule hooks of features/hook-tags.feature are not built. The suite tree has no Rule node, so there is
-// no BeforeRule to register "rule: billing" (tags @billing) or "rule: never" (tags @billing and @no-rule-has-this-tag) on.
-// Scenarios inside a tagged rule still get the scenario hooks above, because their tags are inherited.
+// A rule hook without tags runs once for each Rule of every feature, and never for a scenario outside a rule.
+BeforeRule({ name: "rule: always" }, ({ rule }) => {
+  record(rule.name, "rule: always");
+});
+
+// The tags of a rule hook are matched against the rule's tags and its feature's: "@billing" is declared on the Rule.
+BeforeRule({ name: "rule: billing", tags: "@billing" }, ({ rule }) => {
+  record(rule.name, "rule: billing");
+});
+
+BeforeRule({ name: "rule: never", tags: "@billing and @no-rule-has-this-tag" }, ({ rule }) => {
+  record(rule.name, "rule: never");
+});
+
+// The rule's tags are its own followed by its feature's, so a hook can read what it was matched against.
+BeforeRule({ name: "rule: tags", tags: "@hook-tags" }, ({ rule }) => {
+  record(rule.name, `rule tags: ${rule.tags.join(" ")}`);
+});
 
 const parseList = (value: string): string[] =>
   value

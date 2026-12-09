@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { FEATURE_SCOPE } from "../src/journal";
 import {
   errorEvents,
   failureOf,
@@ -44,10 +43,19 @@ const RUNNER_TIMEOUT_MESSAGE: Record<FixtureRunner, RegExp> = {
   jest: /Exceeded timeout of 1500 ms for a test/,
 };
 
-// The suite tree does not give a feature hook the name of its feature (TODO(D-67), see src/journal.ts), so the journal
-// records every feature hook under FEATURE_SCOPE and these tests count the runs instead of naming the feature.
-const featureHookRuns = (run: FixtureRun, name: string): number =>
-  run.journal.filter((entry) => entry.scope === FEATURE_SCOPE && entry.name === name).length;
+// The feature files, by the name a feature hook is given (`feature.name`), and the rules of the two that have any.
+const FEATURES = [
+  "Every After hook runs, and every failure is reported",
+  "Async assertions wait for the system, and a forgotten await is caught",
+  "Tag-filtered hooks",
+  "Feature and rule teardown keeps going after a failure",
+  "Soft assertions fail the step at its end, and list every failure",
+  "Per-step and per-hook timeouts",
+];
+const HOOK_TAGS_FEATURE = "Tag-filtered hooks";
+const SCOPE_TEARDOWN_FEATURE = "Feature and rule teardown keeps going after a failure";
+const BILLING_RULE = "Rule tags are inherited by the scenarios in the rule";
+const TEARDOWN_RULES = ["Rule teardown", "Another rule"];
 
 /**
  * Runs the fixture features once through `runner` and checks what users can
@@ -116,19 +124,30 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         );
       });
 
-      it("filters feature hooks by the feature's Gherkin tags", () => {
-        // One feature carries @hook-tags; the six feature files each run the untagged hook once.
-        expect(featureHookRuns(run, "feature: hook-tags")).toBe(1);
-        expect(featureHookRuns(run, "feature: always")).toBe(6);
-        expect(featureHookRuns(run, "feature: never")).toBe(0);
+      it("filters feature hooks by the feature's Gherkin tags, once per feature file", () => {
+        // Each feature file runs the untagged hook once, for its own feature; only one feature carries @hook-tags.
+        expect(scopesThatRan(run, "feature: always").sort()).toEqual([...FEATURES].sort());
+        for (const feature of FEATURES) {
+          expect(journalFor(run, feature).filter((name) => name === "feature: always")).toHaveLength(1);
+        }
+        expect(scopesThatRan(run, "feature: hook-tags")).toEqual([HOOK_TAGS_FEATURE]);
+        expect(scopesThatRan(run, "feature: never")).toEqual([]);
       });
 
-      // TODO(D-67): BeforeRule is not built; the tree has no Rule node. Scenario hooks of a tagged rule still match (above).
-      it.skip("filters rule hooks by the rule's Gherkin tags", () => {
-        expect(scopesThatRan(run, "rule: billing")).toEqual([
-          "Rule tags are inherited by the scenarios in the rule",
-        ]);
+      it("filters rule hooks by the rule's tags, once per rule and never for a scenario outside a rule", () => {
+        // "rule: billing" asks for @billing, which only the Rule declares; its two scenarios share one run of the hook.
+        expect(journalFor(run, BILLING_RULE).filter((name) => name === "rule: billing")).toHaveLength(1);
+        expect(scopesThatRan(run, "rule: billing")).toEqual([BILLING_RULE]);
         expect(scopesThatRan(run, "rule: never")).toEqual([]);
+        // The untagged rule hook runs for each of the three rules, and for no scenario outside them.
+        expect(scopesThatRan(run, "rule: always").sort()).toEqual([BILLING_RULE, ...TEARDOWN_RULES].sort());
+        for (const rule of [BILLING_RULE, ...TEARDOWN_RULES]) {
+          expect(journalFor(run, rule).filter((name) => name === "rule: always")).toHaveLength(1);
+        }
+      });
+
+      it("gives a rule hook the rule's own tags followed by its feature's", () => {
+        expect(journalFor(run, BILLING_RULE)).toContain("rule tags: @billing @hook-tags");
       });
     });
 
@@ -214,10 +233,10 @@ export function describeHookSemantics(runner: FixtureRunner): void {
     });
 
     describe("feature and rule teardown (features/scope-teardown.feature)", () => {
-      // TODO(D-67): AfterRule is not built; the tree has no Rule node.
-      it.skip("runs every AfterRule hook for each rule when one throws", () => {
-        for (const rule of ["Rule teardown", "Another rule"]) {
+      it("runs every AfterRule hook for each rule when one throws", () => {
+        for (const rule of TEARDOWN_RULES) {
           expect(journalFor(run, rule)).toEqual([
+            "rule: always",
             "rule: flaky teardown (threw)",
             "rule: close connection",
           ]);
@@ -225,11 +244,31 @@ export function describeHookSemantics(runner: FixtureRunner): void {
       });
 
       it("runs every AfterFeature hook when one throws", () => {
-        // The feature scope is shared by every feature file (TODO(D-67), see src/journal.ts), and the files run in parallel,
-        // so this counts each teardown hook once rather than checking the order between them.
-        const feature = journalFor(run, FEATURE_SCOPE);
-        expect(feature.filter((name) => name === "feature: flaky teardown (threw)")).toHaveLength(1);
-        expect(feature.filter((name) => name === "feature: close connection")).toHaveLength(1);
+        expect(journalFor(run, SCOPE_TEARDOWN_FEATURE)).toEqual([
+          "feature: always",
+          "feature: flaky teardown (threw)",
+          "feature: close connection",
+        ]);
+      });
+
+      it("runs a feature's hooks around its rules' hooks and its scenarios", () => {
+        // One feature file runs its scenarios, rules and hooks in sequence, so the journal of that file is in order.
+        // Scenario titles are left out; each rule is torn down before the next one is set up.
+        const scopes = new Set([SCOPE_TEARDOWN_FEATURE, ...TEARDOWN_RULES]);
+        const hooks = run.journal
+          .filter((entry) => scopes.has(entry.scope))
+          .map((entry) => `${entry.scope}: ${entry.name}`);
+        expect(hooks).toEqual([
+          `${SCOPE_TEARDOWN_FEATURE}: feature: always`,
+          "Rule teardown: rule: always",
+          "Rule teardown: rule: flaky teardown",
+          "Rule teardown: rule: close connection",
+          "Another rule: rule: always",
+          "Another rule: rule: flaky teardown",
+          "Another rule: rule: close connection",
+          `${SCOPE_TEARDOWN_FEATURE}: feature: flaky teardown`,
+          `${SCOPE_TEARDOWN_FEATURE}: feature: close connection`,
+        ]);
       });
 
       it("reports the teardown failures against the suite, not the scenarios", () => {
@@ -242,8 +281,11 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(suite?.status).toBe("failed");
 
         const reported = `${run.output}\n${suite?.message ?? ""}`;
-        // TODO(D-67): the feature's name is not given to a feature hook, so the message does not name the feature.
-        expect(reported).toContain("feature teardown failed");
+        expect(reported).toContain(`feature teardown failed for "${SCOPE_TEARDOWN_FEATURE}"`);
+        // Both rules' failures are reported, each naming its rule.
+        for (const rule of TEARDOWN_RULES) {
+          expect(reported).toContain(`rule teardown failed for "${rule}"`);
+        }
       });
     });
 

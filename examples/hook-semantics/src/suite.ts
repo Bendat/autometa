@@ -10,8 +10,11 @@
  * | `world.setupHooks`, `traceCount`   | `state` slots, set by the first `Before` hook                  |
  * | `.order(n)` / `.tags(...)`         | `{ order, tags }` as the first argument of the hook            |
  * | `BeforeScenario` / `AfterScenario` | `Before` / `After`                                             |
- * | `BeforeRule` / `AfterRule`         | not built yet (see `TODO(D-67)` in `src/after-hooks.steps.ts`) |
- * | a hook's `timeout`                 | not built yet (see `TODO(D-67)` in `src/timeouts.steps.ts`)   |
+ * | `BeforeRule` / `AfterRule`         | the same names, with `rule.name` and `rule.tags` on the world  |
+ * | a hook's `timeout`                 | `{ timeout: "100ms" }` (milliseconds or a duration string)     |
+ * | a hook's description               | `{ name: "warm cache" }`, named in the failure of a hook       |
+ * | the feature, the outline row       | `feature.name`, `scenario.example`, `step.keyword` and `line`  |
+ * | the outcome of a scenario or step  | `scenario.status` and `step.status` with `error`               |
  */
 import { defineSuite, slot } from "@autometa/core";
 
@@ -25,11 +28,23 @@ export const root = defineSuite({
   },
 });
 
-export const { Given, When, Then, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature } = root;
+export const {
+  Given,
+  When,
+  Then,
+  Before,
+  After,
+  BeforeStep,
+  AfterStep,
+  BeforeFeature,
+  AfterFeature,
+  BeforeRule,
+  AfterRule,
+} = root;
 
 // An untagged hook runs for every scenario in every feature. `order: 1` makes it the first Before hook, so every later
 // hook and step can read `state` (the slots start empty, and this hook fills them in).
-Before({ order: 1 }, ({ state, scenario }) => {
+Before({ name: "always", order: 1 }, ({ state, scenario }) => {
   state.setupHooks = ["always"];
   state.traceCount = 0;
   record(scenario.name, "always");

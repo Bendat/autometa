@@ -9,21 +9,21 @@ import { After, AfterStep, Before, Given, Then } from "./suite";
 // order to the lowest, and all of them run even if one throws.
 // ---------------------------------------------------------------------------
 
-After({ tags: "@after-hooks", order: 4 }, ({ scenario }) => {
+After({ name: "save screenshot", tags: "@after-hooks", order: 4 }, ({ scenario }) => {
   record(scenario.name, "save screenshot");
 });
 
-After({ tags: "@after-hooks and @broken-report", order: 3 }, ({ scenario }) => {
+After({ name: "upload report", tags: "@after-hooks and @broken-report", order: 3 }, ({ scenario }) => {
   record(scenario.name, "upload report", "threw");
   throw new Error("upload report failed: storage unavailable");
 });
 
-After({ tags: "@after-hooks and @flaky-cleanup", order: 2 }, ({ scenario }) => {
+After({ name: "flaky cleanup", tags: "@after-hooks and @flaky-cleanup", order: 2 }, ({ scenario }) => {
   record(scenario.name, "flaky cleanup", "threw");
   throw new Error("flaky cleanup failed: database busy");
 });
 
-After({ tags: "@after-hooks", order: 1 }, ({ scenario }) => {
+After({ name: "release resource", tags: "@after-hooks", order: 1 }, ({ scenario }) => {
   record(scenario.name, "release resource");
 });
 
@@ -32,12 +32,12 @@ After({ tags: "@after-hooks", order: 1 }, ({ scenario }) => {
 // highest, so "late setup" would run after "broken setup" if setup went on.
 // ---------------------------------------------------------------------------
 
-Before({ tags: "@after-hooks and @broken-setup", order: 2 }, ({ scenario }) => {
+Before({ name: "broken setup", tags: "@after-hooks and @broken-setup", order: 2 }, ({ scenario }) => {
   record(scenario.name, "broken setup", "threw");
   throw new Error("broken setup failed: fixture missing");
 });
 
-Before({ tags: "@after-hooks and @broken-setup", order: 3 }, ({ scenario }) => {
+Before({ name: "late setup", tags: "@after-hooks and @broken-setup", order: 3 }, ({ scenario }) => {
   record(scenario.name, "late setup");
 });
 
@@ -45,18 +45,18 @@ Before({ tags: "@after-hooks and @broken-setup", order: 3 }, ({ scenario }) => {
 // AfterStep hooks follow the same rule as After hooks.
 // ---------------------------------------------------------------------------
 
-AfterStep({ tags: "@after-hooks and @flaky-step-cleanup", order: 2 }, ({ scenario }) => {
+AfterStep({ name: "flaky step cleanup", tags: "@after-hooks and @flaky-step-cleanup", order: 2 }, ({ scenario }) => {
   record(scenario.name, "flaky step cleanup", "threw");
   throw new Error("flaky step cleanup failed: socket closed");
 });
 
-AfterStep({ tags: "@after-hooks and @flaky-step-cleanup", order: 1 }, ({ scenario }) => {
+AfterStep({ name: "step audit", tags: "@after-hooks and @flaky-step-cleanup", order: 1 }, ({ scenario }) => {
   record(scenario.name, "step audit");
 });
 
 // An AfterStep hook that fails after a handler that already failed: both errors are reported,
 // the handler's first.
-AfterStep({ tags: "@after-hooks and @failing-step-and-hook", order: 2 }, ({ scenario }) => {
+AfterStep({ name: "cleanup after a failed step", tags: "@after-hooks and @failing-step-and-hook", order: 2 }, ({ scenario }) => {
   record(scenario.name, "cleanup after a failed step", "threw");
   throw new Error("cleanup after the step failed: connection reset");
 });
@@ -78,9 +78,3 @@ Then("this step is never reached", ({ scenario }) => {
   record(scenario.name, "step: this step is never reached");
   throw new Error("This step should not run");
 });
-
-// ---------------------------------------------------------------------------
-// TODO(D-67): the rule teardown of features/scope-teardown.feature is not built. The suite tree has no Rule node, so
-// there is no AfterRule to register "rule: flaky teardown" (order 2) or "rule: close connection" (order 1) on. The
-// feature teardown in src/scope-teardown.steps.ts is the part that is built.
-// ---------------------------------------------------------------------------
