@@ -114,8 +114,7 @@ describe("createCliRuntime suite hooks", () => {
     expect(calls).toEqual(["before", "runs", "after"]);
   });
 
-  it("logs a failing hook and carries on, so the tests and afterAll still run", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("fails the tests of a suite whose beforeAll hook threw with its error, and still runs afterAll", async () => {
     const calls: string[] = [];
     const { runtime, execute } = createCliRuntime({ reporters: [] });
 
@@ -125,13 +124,41 @@ describe("createCliRuntime suite hooks", () => {
       });
       runtime.afterAll(() => void calls.push("after"));
       runtime.test("one", () => void calls.push("one"));
+      runtime.suite("rule", () => {
+        runtime.test("two", () => void calls.push("two"));
+      });
+    });
+    runtime.suite("other feature", () => {
+      runtime.test("three", () => void calls.push("three"));
     });
 
-    await execute();
+    const summary = await execute();
 
-    expect(calls).toEqual(["one", "after"]);
-    expect(error).toHaveBeenCalledTimes(1);
-    error.mockRestore();
+    // The handlers still run, so the executor can report each scenario and fail it itself; one that returns is failed here.
+    expect(calls).toEqual(["one", "two", "after", "three"]);
+    expect(summary).toMatchObject({ total: 3, passed: 1, failed: 2, success: false });
+    expect(summary.scenarios.map((scenario) => [scenario.name, scenario.status, scenario.error?.message])).toEqual([
+      ["one", "failed", "setup failed"],
+      ["two", "failed", "setup failed"],
+      ["three", "passed", undefined],
+    ]);
+  });
+
+  it("keeps the error a test threw itself when its suite was not set up", async () => {
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+
+    runtime.suite("feature", () => {
+      runtime.beforeAll(() => {
+        throw new Error("setup failed");
+      });
+      runtime.test("one", () => {
+        throw new Error("the scenario's own error");
+      });
+    });
+
+    const summary = await execute();
+
+    expect(summary.scenarios.map((scenario) => scenario.error?.message)).toEqual(["the scenario's own error"]);
   });
 });
 
