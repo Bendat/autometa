@@ -47,6 +47,7 @@
  * - `AM2526`: a requirement set a node names lists a key that no env of the node or above declares (a warning).
  * - `AM2531`: a fixture or a process hook appears to read a fixture of a narrower scope (a warning; the read is `AM2513` when it runs).
  * - `AM2532`: a selected feature runs on a config group or module that the suite tree gives no node (a warning; its steps and hooks are the nearest declared node's).
+ * - `AM2533`: a second `defineSuite()` from another file while the suite tree holds a root (a load error, exit code 3; the message names both call sites).
  * - `AM2506`: a feature cannot run because the loaded suite tree has no executor (`ProjectError`, a load error).
  */
 export const AM1001 = "AM1001";
@@ -87,6 +88,7 @@ export const AM2523 = "AM2523";
 export const AM2526 = "AM2526";
 export const AM2531 = "AM2531";
 export const AM2532 = "AM2532";
+export const AM2533 = "AM2533";
 
 export type ProjectDiagnosticCode =
   | typeof AM1001
@@ -126,7 +128,8 @@ export type ProjectDiagnosticCode =
   | typeof AM2523
   | typeof AM2526
   | typeof AM2531
-  | typeof AM2532;
+  | typeof AM2532
+  | typeof AM2533;
 
 /** `info` is a finding that never fails a command (AM2109). */
 export type DiagnosticSeverity = "error" | "warning" | "info";
@@ -198,6 +201,10 @@ export const INTROSPECTION_RULES: Readonly<Record<string, { readonly summary: st
   AM1109: {
     summary: "A project file threw while Autometa was loading it",
     fix: "Fix the error the stack shows.",
+  },
+  AM2533: {
+    summary: "A step file declared a second suite-tree root, from another file",
+    fix: "One root per project: declare the root once, and take the rest of the tree from it (root.group(...), or a step pack). A second project or profile loads in its own process.",
   },
   AM1110: {
     summary: "Autometa's loader could not import a project file the test runner may be able to",
