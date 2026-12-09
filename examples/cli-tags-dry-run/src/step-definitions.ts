@@ -1,35 +1,21 @@
-import { CucumberRunner } from "@autometa/core/runner";
-import type { HookLifecycleMetadata } from "@autometa/core/executor";
+import { defineSuite } from "@autometa/core";
 
 import { journal } from "./support/journal";
-import { cafeParameterTypes, type Drink } from "./support/parameter-types";
-import { cafeWorldDefaults, type CafeWorld } from "./world";
+import { drink } from "./support/parameter-types";
+import { newCafeWorld } from "./world";
 
-// Types the values custom parameter types produce, so `{drink}` arrives as a Drink.
-interface CafeExpressionTypes extends Record<string, unknown> {
-  readonly drink: Drink;
-}
+/**
+ * The root of the suite tree. `cafe` is a scenario fixture: each scenario gets its own record, with the defaults the
+ * old builder's world had, so a step reads `app.cafe.open` without a slot having to be set first.
+ */
+export const root = defineSuite({
+  parameterTypes: [drink],
+  fixtures() {
+    return { cafe: newCafeWorld };
+  },
+});
 
-const runner = CucumberRunner.builder()
-  .expressionMap<CafeExpressionTypes>()
-  .withWorld<CafeWorld>(cafeWorldDefaults)
-  .parameterTypes(cafeParameterTypes);
-
-export const stepsEnvironment = runner.steps();
-
-export const {
-  Given,
-  When,
-  Then,
-  And,
-  BeforeFeature,
-  AfterFeature,
-  BeforeScenario,
-  AfterScenario,
-  BeforeStep,
-  AfterStep,
-  ensure,
-} = stepsEnvironment;
+export const { Given, When, Then, BeforeFeature, AfterFeature, Before, After, BeforeStep, AfterStep } = root;
 
 // Every hook writes to the journal. A dry run must leave the journal empty.
 BeforeFeature(() => {
@@ -40,12 +26,11 @@ AfterFeature(() => {
   journal("hook:AfterFeature");
 });
 
-BeforeScenario(({ scope, metadata }) => {
-  const details = (metadata ?? {}) as HookLifecycleMetadata;
-  journal(`scenario:${details.scenario?.name ?? scope.name}`);
+Before(({ scenario }) => {
+  journal(`scenario:${scenario.name}`);
 });
 
-AfterScenario(() => {
+After(() => {
   journal("hook:AfterScenario");
 });
 

@@ -1,9 +1,9 @@
-import { CucumberRunner } from "@autometa/runner";
+import { defineSuite } from "@autometa/core";
 
 import { journal } from "./journal";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { When } = stepsEnvironment;
+export const root = defineSuite({});
+export const { When } = root;
 
 When("the customer returns a coffee machine", () => journal("returned: coffee machine"));
 When("the customer returns a grinder", () => journal("returned: grinder"));
