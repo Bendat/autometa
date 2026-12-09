@@ -16,6 +16,8 @@ export interface NodeMeta {
   readonly fixtures: FixtureView;
   /** Every env variable this node sees: its parent's, and its own added or refined. Declarations only, never values. */
   readonly env: SchemaValue;
+  /** Where a root was declared (`defineSuite()`'s call site). Only a root has one. */
+  readonly source?: SourceRef | undefined;
   /** Only what this node registers itself; the parent's are reached through `parent`. */
   readonly own: {
     readonly parameterTypes: readonly ParameterType[];
@@ -213,7 +215,7 @@ export interface SuiteTreeRegistry {
   envContext?: EnvContext;
   /** The state of the step or hook that is running now, or `undefined` outside one. `node.state.x.get()` reads it. */
   currentState?: () => CurrentState | undefined;
-  /** Latest wins: a node file imported twice replaces the node declared at the same path. */
+  /** The same node file imported twice replaces the node it declared at the same path (a second root from another file is AM2533). */
   readonly nodes: Map<string, NodeMeta>;
   /** In registration order, one per call. A host that loads the project again resets the registry first. */
   registrations: Registration[];

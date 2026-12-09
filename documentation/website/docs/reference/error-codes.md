@@ -159,6 +159,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2530`](#am2530) | warning | `@autometa/env` | emitted |
 | [`AM2531`](#am2531) | warning | `@autometa/project` | emitted |
 | [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
+| [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -2395,6 +2396,32 @@ The config declares module "shipping/tracking", but the suite tree has no node f
 ```
 
 **Fix.** Declare the node. A group is declared in a node file under its folder with `root.group("shipping")`, and a module with `.module("tracking")` on its group's node. If the node file already exists and the config's `roots.steps` does not list it, list it there. A group or module with no node is fine when its features do not need the node's steps or hooks: the warning is there so that the run you meant to have is the one you get.
+
+### `AM2533` {#am2533}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (a load error, as [AM2503](#am2503)).
+
+**Meaning.** A second `defineSuite()` ran in this process from a file other than the one that declared the root already in the registry. A project has one root: every group and module hangs off it, and the project's step files take their `Given`, `When` and `Then` from it. A second root would replace the first without a word, and every step and hook of the first would be lost with no message. The check compares the file each root was declared in, not the line. The same file evaluated again (a re-import, a second module format, a watch reload whose lines moved) still replaces its root. Two `defineSuite()` calls in one file are not caught: the rule is "one per project", and a file-level check can follow if it is ever reported.
+
+**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. A project's loader reports it as a load error, so `autometa run` and `autometa verify` stop with exit code 3.
+
+**Message.**
+
+```text
+AM2533 error: defineSuite() at steps/shop.steps.ts:4 would replace the root declared at steps/root.steps.ts:3, which is still registered in this process. A project has one root. A second project or profile loads in its own process, or after the host resets the registry.
+```
+
+**Triggered by.** Two files of one project each call `defineSuite()`:
+
+```ts
+// steps/root.steps.ts: the root of the project
+export const root = defineSuite({});
+
+// steps/shop.steps.ts: AM2533, a second root from another file
+export const shopRoot = defineSuite({});
+```
+
+**Fix.** Keep one `defineSuite()` per project, in the file the config's `roots.steps` lists first, and declare the rest of the tree from it with `root.group(...)` and `group.module(...)`. A second project, or a second profile of one project, loads in its own process. When one process must load both, have the host call `resetRegistry()` from `@autometa/suite-tree` before each load, as the project loader does.
 
 ## AM31xx: events and listeners
 

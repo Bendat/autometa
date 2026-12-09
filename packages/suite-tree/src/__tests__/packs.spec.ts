@@ -290,9 +290,12 @@ describe("use", () => {
     const error = failure(() => bare.group("shop", { use: [pack] as never }));
     expect(error.code).toBe("AM2528");
     expect(error.message).toContain('the step pack "status" needs the parameter type {statusCode}, which this node does not provide');
+    resetRegistry();
     expect(() => defineSuite({ parameterTypes: [statusCode], use: [pack] })).not.toThrow();
+    resetRegistry();
     expect(() => defineSuite({ parameterTypes: [statusCode] }).group("shop", { use: [pack] })).not.toThrow();
     const several = defineStepPack("several", { requires: { parameterTypes: [statusCode, defineParameterType({ name: "size", regexp: /S|M/, transformer: (s) => s })] } }, () => undefined);
+    resetRegistry();
     expect(failure(() => defineSuite({ use: [several] as never })).message).toContain("{statusCode}, {size}");
   });
 
@@ -635,15 +638,18 @@ describe("a pack's private state (D-83)", () => {
     const packA = defineStepPack("pack-a", { state: { order: response("Place Order") } }, () => undefined);
     const packB = defineStepPack("pack-b", { state: { order: response("Place Order") } }, () => undefined);
 
+    resetRegistry();
     const vsNode = failure(() => defineSuite({ state: { order: response("Place Order") }, use: [packA] }));
     expect(vsNode.code).toBe("AM2529");
 
+    resetRegistry();
     const vsAncestorPack = failure(() => {
       const root = defineSuite({ use: [packA] });
       root.group("child", { use: [packB] });
     });
     expect(vsAncestorPack.code).toBe("AM2529");
 
+    resetRegistry();
     const vsChildNode = failure(() => {
       const root = defineSuite({ use: [packA] });
       root.group("child", { state: { placed: response("Place Order") } });
@@ -651,6 +657,7 @@ describe("a pack's private state (D-83)", () => {
     expect(vsChildNode.code).toBe("AM2529");
 
     // Re-attaching the same pack on a descendant (D-88) does not collide with itself.
+    resetRegistry();
     expect(() => {
       const root = defineSuite({ use: [packA] });
       root.group("child", { use: [packA] });
