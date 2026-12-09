@@ -115,3 +115,7 @@ links the `autometa` bin only when the CLI was already built at install time; in
 - `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
   Playwright applies `paths`, so without the override it would load every package from `src` instead of the built
   packages a project installs.
+
+## A secret-looking process variable is masked in every worker
+
+The `features:*` scripts set `CAFE_RELAY_TOKEN` (a made-up value) in the process environment. No env declares it, but its name looks like a secret, so each run registers it with the redactor when it starts, in the main process and in every runner worker, whatever `--format` is. The scenario "The relay token is kept out of the report" (`features/root.feature`) checks inside the worker that the redactor masks it, on the standalone runtime, Vitest, Jest and Playwright. Without the variable the step fails, so run the scenarios through the scripts.
