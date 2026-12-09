@@ -100,6 +100,32 @@ describe("buildCatalogue", () => {
   });
 });
 
+describe("buildCatalogue for a suite tree", () => {
+  const toProjectPath = (file: string) => file.replace("/repo/", "");
+  const plan = (steps: { id: string }[], hooks: { id: string }[]) => ({
+    stepsById: new Map(steps.map((step) => [step.id, step])) as never,
+    hooksById: new Map(hooks.map((hook) => [hook.id, hook])) as never,
+  });
+
+  it("lists what the feature plans carry, once each, with the project-relative reference the plan records", () => {
+    const step = { id: "3f9a1c0b7d21", expression: "I order {int} espresso", source: { file: "/repo/src/suite.ts", line: 8 } };
+    const hook = { id: "a41c88e02f6d", type: "beforeScenario", source: { file: "/repo/src/suite.ts", line: 12 } };
+    // Two features share the same definitions: the plans hold the same ids.
+    expect(buildCatalogue([], toProjectPath, new Map(), [plan([step], [hook]), plan([{ ...step }], [{ ...hook }])])).toEqual({
+      steps: [{ id: "3f9a1c0b7d21", expression: "I order {int} espresso", uri: "src/suite.ts", line: 8 }],
+      hooks: [{ id: "a41c88e02f6d", kind: "beforeScenario", uri: "src/suite.ts", line: 12 }],
+    });
+  });
+
+  it("leaves a reference outside the project out", () => {
+    const step = { id: "s1", expression: "x", source: { file: "../packages/http/dist/index.cjs", line: 4 } };
+    expect(buildCatalogue([], (file) => file, new Map(), [plan([step], [])])).toEqual({
+      steps: [{ id: "s1", expression: "x" }],
+      hooks: [],
+    });
+  });
+});
+
 describe("buildCatalogue on Windows paths", () => {
   const environment = (step: unknown) =>
     ({ getPlan: () => ({ stepsById: new Map([["s1", step]]), hooksById: new Map() }) }) as never;
