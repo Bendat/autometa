@@ -871,11 +871,11 @@ export const { Given, When, Then } = root;
 
 ```ts title="src/menu.steps.ts"
 When("I ask the cafe for the price of a latte", async ({ http, state }) => {
-  state.reply = await http.route("menu", "latte").get<MenuReply>();
+  state.reply = await http.route("menu", "latte").returns<MenuReply>().get();
 });
 ```
 
-`http` is typed as the client, so `route`, `header`, `param` and `get` complete as usual. A header whose value is `undefined` is left out, so an optional key needs no `if`. An asynchronous options function works too: the step waits for the fixture, as it does for any [asynchronous fixture](#asynchronous-fixtures).
+`http` is typed as the client, so `route`, `header`, `param` and `get` complete as usual. `.returns<MenuReply>()` says what the body is (a visible cast that validates nothing); `.returns({ 200: MenuSchema })` validates it and types it by status, and `res.expect(200)` makes a status a precondition (see [Typing and validating a response](../reference/http-client.md#typing-and-validating-a-response-returns)). A header whose value is `undefined` is left out, so an optional key needs no `if`. An asynchronous options function works too: the step waits for the fixture, as it does for any [asynchronous fixture](#asynchronous-fixtures).
 
 The fixture is per scenario unless you give another scope, the same rule as any fixture: `httpClient(options, { scope: "worker" })` shares one client (and its connection reuse) between the scenarios of a worker. A scenario's calls are then still recorded in that scenario's ledger, but the client's cancellation is the worker's.
 
@@ -889,7 +889,7 @@ A call made through `http`, or through a client derived from it with `.with(...)
 
   ```ts
   Given("an order is placed", async ({ http, cleanup }) => {
-    const order = (await http.route("orders").post<{ id: string }>()).data;
+    const order = (await http.route("orders").returns<{ id: string }>().post()).data;
     cleanup.add("delete the order", () => http.route("orders", order.id).delete());
   });
   ```
@@ -935,7 +935,7 @@ export const api = root.group("api", {
 
 ```ts title="src/groups/api/api.steps.ts"
 Then("a regular has two stamps", async ({ app, ensure }) => {
-  const card = await app.loyaltyApi.route("cards", "regular").get<LoyaltyCard>();
+  const card = await app.loyaltyApi.route("cards", "regular").returns<LoyaltyCard>().get();
   ensure(card.data.stamps).toBe(2);
 });
 ```

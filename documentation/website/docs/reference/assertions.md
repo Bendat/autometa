@@ -1701,7 +1701,7 @@ producer is not a single HTTP call:
 
 ```ts
 // the response comes back, so you can read it afterwards
-const done = await http.route('jobs', jobId).poll<Job>({
+const done = await http.route('jobs', jobId).returns<Job>().poll({
   until: (res) => res.data.status !== 'running',
   timeout: '30s',
   interval: '500ms',
@@ -1753,6 +1753,13 @@ ensure.not.http(response).toHaveStatus(500);
 
 // Chain-level negation still works too:
 ensure.http(response).not.toHaveHeader("content-type", "text/plain");
+```
+
+The HTTP facet also reads the [exchange ledger](./http-client.md#the-exchange-ledger): `ensure.http.last({ method, path, operationId })` runs the same matchers over the response of the last call of the running scenario that matches the filter, so a step can assert on a call another step made.
+
+```ts
+ensure.http.last({ method: "POST", path: "/v1/jobs" }).toHaveStatus(202);
+ensure.not.http.last({ operationId: "getJob" }).toHaveStatus(404);
 ```
 
 :::info Requirement
