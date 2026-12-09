@@ -255,6 +255,90 @@ kiosk.Given("a kiosk is idle", () => {});
     expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual(["the shop is open"]);
   });
 
+  describe("nested modules (D-100 6.6)", () => {
+    // Three levels: shop, shop/billing, shop/billing/refunds. The config declares the submodule under billing.
+    const NESTED = CONFIG.replace('modules: ["cart"]', 'modules: ["cart", { name: "billing", submodules: [{ name: "refunds" }] }]');
+    const NODES = `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const billing = shop.module("billing", {});
+export const refunds = billing.module("refunds", {});
+`;
+
+    it("accepts a submodule three levels down that the config declares, and places a feature on it with the steps above it", async () => {
+      const dir = project({
+        "autometa.config.ts": NESTED,
+        "suite.ts": `${SUITE}Given("the shop is open", () => {});\n`,
+        "groups/shop/node.ts": NODES,
+        "groups/shop/billing/refunds/steps.ts": `import { refunds } from "../../node";\n\nrefunds.Then("the refund is recorded", () => {});\n`,
+        "groups/shop/billing/refunds/refund.feature": `Feature: Refunds
+  Scenario: A refund
+    Given the shop is open
+    Then the refund is recorded
+`,
+      });
+      const loaded = await load(dir);
+      const model = resolveLoadedProject(loaded);
+      expect(model.diagnostics).toEqual([]);
+      expect(Object.values(model.steps).map((step) => [step.node, step.expression.source])).toEqual([
+        ["root", "the shop is open"],
+        ["shop/billing/refunds", "the refund is recorded"],
+      ]);
+      const plan = planProject(model, { live: loaded.live });
+      const scenario = plan.scenarios.find((entry) => entry.uri === "groups/shop/billing/refunds/refund.feature");
+      expect(scenario?.steps.map((step) => step.status)).toEqual(["bound", "bound"]);
+      expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    });
+
+    it("runs the nearer of two steps with one text: a feature on the submodule gets its own, one on the module gets the module's", async () => {
+      const dir = project({
+        "autometa.config.ts": NESTED,
+        "suite.ts": SUITE,
+        "groups/shop/node.ts": NODES,
+        "groups/shop/billing/steps.ts": `import { billing } from "../node";\n\nbilling.Then("the amount is shown", () => {});\n`,
+        "groups/shop/billing/refunds/steps.ts": `import { refunds } from "../../node";\n\nrefunds.Then("the amount is shown", () => {});\n`,
+        "groups/shop/billing/refunds/refund.feature": `Feature: Refunds
+  Scenario: A refund
+    Then the amount is shown
+`,
+        "groups/shop/billing/bill.feature": `Feature: Bills
+  Scenario: A bill
+    Then the amount is shown
+`,
+      });
+      const loaded = await load(dir);
+      const model = resolveLoadedProject(loaded);
+      expect(model.diagnostics).toEqual([]);
+      const plan = planProject(model, { live: loaded.live });
+      const nodeOfStep = (uri: string) => {
+        const step = plan.scenarios.find((entry) => entry.uri === uri)?.steps[0];
+        expect(step?.status).toBe("bound");
+        return model.steps[(step as { step: string }).step]?.node;
+      };
+      expect(nodeOfStep("groups/shop/billing/refunds/refund.feature")).toBe("shop/billing/refunds");
+      expect(nodeOfStep("groups/shop/billing/bill.feature")).toBe("shop/billing");
+      const refund = plan.scenarios.find((entry) => entry.uri === "groups/shop/billing/refunds/refund.feature")?.steps[0];
+      expect(refund).toMatchObject({ status: "bound", shadows: [expect.any(String)] });
+      expect(plan.diagnostics.filter((diagnostic) => diagnostic.code === "AM2102")).toEqual([]);
+    });
+
+    it("reports a submodule three levels down the config does not declare (AM2504), with its full path, and leaves its steps out", async () => {
+      const dir = project({
+        "autometa.config.ts": CONFIG.replace('modules: ["cart"]', 'modules: ["cart", { name: "billing", submodules: [{ name: "returns" }] }]'),
+        "suite.ts": SUITE,
+        "groups/shop/node.ts": NODES,
+        "groups/shop/billing/refunds/steps.ts": `import { refunds } from "../../node";\n\nrefunds.Then("the refund is recorded", () => {});\n`,
+      });
+      const loaded = await load(dir);
+      const model = resolveLoadedProject(loaded);
+      expect(model.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.node])).toEqual([
+        ["AM2504", "error", "shop/billing/refunds"],
+      ]);
+      expect(model.diagnostics[0]?.message).toContain('"shop/billing/refunds"');
+      expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual([]);
+    });
+  });
+
   it("reports a requires that names a requirement set the config lacks (AM2523), and accepts a list of keys and a defined set", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG.replace('    modules: {', '    env: { requirements: { open: "SHOP_OPEN" } },\n    modules: {').replace('modules: ["cart"]', 'modules: ["cart", "returns"]'),

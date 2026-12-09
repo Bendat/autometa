@@ -299,7 +299,7 @@ plan.scenarios[0]?.steps.map((entry) => `${entry.line} ${entry.status}`);
 ```text
 AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
   - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
-Move the definition up to the parent group or the root, or export it from there.
+Move the definition up to the shared parent or the root, or export it from there.
 
 AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
 
@@ -395,7 +395,7 @@ The rules are the ones a run uses, so a plan that binds a step is a run that fin
 | [AM2101](./error-codes.md#am2101) | error | a step with no definition |
 | [AM2102](./error-codes.md#am2102) | error | a step that two definitions on one node match |
 | [AM2103](./error-codes.md#am2103) | error | a step defined only on a node the feature cannot see |
-| [AM2104](./error-codes.md#am2104) | error | the same, where the definition is in a sibling module of the same group |
+| [AM2104](./error-codes.md#am2104) | error | the same, where the definition is in a sibling module under the same parent (a group or a module) |
 | [AM2105](./error-codes.md#am2105) | warning | a step file whose folder implies one node but whose steps are registered on another's environment (needs `live`). Only the rc builder can raise it: a tree step belongs to the node it was registered on |
 | [AM2106](./error-codes.md#am2106) | warning | a Cucumber expression that does not compile |
 | [AM2107](./error-codes.md#am2107) | warning | two definitions with the same expression on one node |

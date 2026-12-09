@@ -16,4 +16,4 @@ export const orders = api.module("orders", {
     failure: slot<SuiteTreeError>(),
   },
 });
-export const { Given, When, Then, state } = orders;
+export const { Given, When, Then, Before, After, state } = orders;
