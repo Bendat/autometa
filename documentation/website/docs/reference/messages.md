@@ -401,6 +401,50 @@ The schema is compiled in strict mode, so a typo in a schema (an unknown keyword
 
 Everything the writer writes goes through one redactor, the one in `@autometa/env`: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. The redactor holds every value declared `.secret()` in an env the run has read, and the values added by name (below). It replaces each one, as written, trimmed, JSON-escaped, URL-encoded and in base64, with a mask that names the key and never the value: `‹CAFE_TOKEN›`. It is the mask `log`, errors and the HTTP capture use, so a report shows one style. A value shorter than six characters is left alone, and a key declared `.secret()` with such a value is named in a startup warning ([AM2530](./error-codes.md#am2530); the warning never shows the value). Longer values are replaced first. **Masking is always on**: it does not depend on `--format`, so the console, the run's errors and the HTTP capture are masked whether or not a stream is written.
 
+**Errors.** An error is masked on the way out of a step, a hook or a cleanup, and it is one rule for all of them: the error keeps its class, its `name` and its `code` (`instanceof EnsureError` still works and `AM5001` is still `AM5001`), and every text it holds is masked, in the console, in the Messages stream and in what a runner's reporter receives. That covers:
+
+- an assertion's failure: its `message` and `stack`, the `actual` and `expected` values (copied with the secret masked, so a value the step still holds is not changed), and the `label`;
+- the failures an assertion block collects: `ensure.all(...)`, a soft node, and `ensure.soft(...)` in a hard node, which is thrown when the step ends, after the handler has returned. Each failure's message and the error it keeps are masked, and so is the error the step also failed with, when it did;
+- the un-awaited assertion that fails a step with `AM5001`, which quotes the first line of how the assertion failed;
+- a `cause`, to any depth (a cycle is followed once), and the errors of an `AggregateError`;
+- an error thrown in a `Before` or `After` hook, in a `BeforeFeature` or `AfterFeature` hook, in a process hook, in a fixture's teardown and in a `cleanup.add(...)`;
+- a thrown string, and the strings in a thrown object; and any other field an error class adds, such as the headers of an HTTP client's error.
+
+A step that fails with a secret in two of its assertions, here `ensure.soft` in a node that is hard, fails with one error, and the report holds the mask:
+
+```ts
+root.Given("the till accepts the token", ({ env, ensure }) => {
+  ensure.soft(env.CAFE_TILL_TOKEN).toBe("another token");
+  ensure.soft({ authorization: `Bearer ${env.CAFE_TILL_TOKEN}` }).toEqual({ authorization: "Bearer none" });
+});
+```
+
+```text
+2 assertions failed
+
+1) toBe
+   ensure(received).toBe(expected)
+
+   Expected values to be strictly equal
+
+   Expected: "another token"
+   Received: "‹CAFE_TILL_TOKEN›"
+
+   - Expected
+   + Received
+
+   - another token
+   + ‹CAFE_TILL_TOKEN›
+
+   Matcher: toBe
+
+2) toEqual
+   ...
+   Received: {"authorization": "Bearer ‹CAFE_TILL_TOKEN›"}
+```
+
+The `actual` of the first failure, and the one the reporter's diff is made from, is the string `‹CAFE_TILL_TOKEN›` as well. Text that holds no secret is not changed, and a mask is never masked again. An error that cannot be written to (a frozen one) is replaced by a copy with the same prototype, name and code. A value that cannot be copied (a `URL`, a stream) is replaced by its text when that holds a secret, and what is nested more than 64 levels deep (no real chain of causes is) by a note that it was not checked. An error the redactor cannot walk at all (a proxy that throws) is replaced by one that names the class and the code and holds no message, so a secret is never let through for the sake of the detail.
+
 A base64 attachment is masked too. Its bytes are searched for each secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, so `attach("dump", bytes)` holding `pin=<secret>` is written with `pin=‹PIN›`. This works whether or not the bytes are valid UTF-8: a latin1 file, text with a byte order mark and an image with a readable `tEXt` chunk are all masked, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found.
 
 The value is known once the env that declares it is read, and the writer masks when it writes a scenario, so anything a scenario reads is covered. The feature source is written when the run starts, before any scenario has read its env, so a `.secret()` value typed into a feature file is masked there only when it was registered or set in the process environment under a secret-looking name.
