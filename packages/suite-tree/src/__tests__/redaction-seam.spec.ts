@@ -380,17 +380,24 @@ describe("a step's other failures", () => {
     expect(leaks(error)).toEqual([]);
   });
 
-  it("a large aggregate, in time", async () => {
-    const started = performance.now();
-    const error = await stepFailure(({ env, ensure }) => {
-      for (let index = 0; index < 3000; index += 1) {
-        ensure.soft({ index, token: env.TOKEN }).toEqual({ index, token: "other" });
-      }
-    });
-    expect(error).toBeInstanceOf(EnsureAggregateError);
-    expect(error.failures).toHaveLength(3000);
-    expect(leaks(error)).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(15_000);
+  it("a large aggregate, in time that grows linearly with its size", async () => {
+    const timed = async (count: number) => {
+      const started = performance.now();
+      const error = await stepFailure(({ env, ensure }) => {
+        for (let index = 0; index < count; index += 1) {
+          ensure.soft({ index, token: env.TOKEN }).toEqual({ index, token: "other" });
+        }
+      });
+      return { error, milliseconds: performance.now() - started };
+    };
+    const small = await timed(300);
+    const large = await timed(3000);
+    expect(large.error).toBeInstanceOf(EnsureAggregateError);
+    expect(large.error.failures).toHaveLength(3000);
+    expect(leaks(large.error)).toEqual([]);
+    // Ten times the failures should cost about ten times the time; quadratic work would cost about a hundred. A ratio
+    // rather than a wall-clock budget, so a slow runner or coverage instrumentation (about 40 times slower) doesn't fail it.
+    expect(large.milliseconds / Math.max(small.milliseconds, 5)).toBeLessThan(40);
   });
 });
 
