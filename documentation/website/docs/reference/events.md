@@ -97,7 +97,9 @@ Special cases:
   `error`. These events are emitted after the `step.completed` of the step that caused them, so a reporter can show
   every step of every scenario. A failing Background step skips every scenario step.
 - **Pending steps.** A `Pending(...)` step and the steps after it are reported as `skipped`, with no error; the
-  scenario is reported as `pending`, not `failed`.
+  scenario is reported as `pending`, not `failed`. The events and the Messages stream keep that word. The standalone
+  runtime's console report shows the scenario as skipped, with the reason, and counts it under `Skipped` (the same for
+  `skip(reason)` and an unmet `requires`), as Vitest and Playwright show it.
 - **Arguments that cannot be converted.** If a parameter type's `transform` throws, `step.started` is still emitted
   (with `args: []`), followed by a failed `step.completed` carrying the transform's error. The handler never runs.
 - **Undefined steps.** A step with no matching definition fails at run time like any other step: `step.started`

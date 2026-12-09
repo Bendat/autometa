@@ -454,7 +454,7 @@ A scenario whose node, or any node above it, does not meet its `requires` is **s
 
 A node's process hooks (`BeforeRun`, `BeforeAll`, `AfterAll`, `AfterRun`) are gated by its own `requires` and those of the nodes above it: they do not run, and neither does the `After` half of one that did not start. A hook declared on an ancestor that is not gated still runs. A key of a requirement set (at any depth of nested `allOf` and `anyOf`) that no env of the node declares is looked up in the files and the process, and the plan warns with [AM2526](./error-codes.md#am2526).
 
-On Vitest and Playwright a skipped scenario is reported as skipped. Jest cannot skip a test that is running, so it shows a pass; the scenario events say skipped.
+On Vitest, Playwright and the standalone runtime a skipped scenario is reported as skipped, with its reason; the standalone summary counts it under `Skipped` and a run with only passed and skipped scenarios exits `0`. Jest cannot skip a test that is running, so it shows a pass; the scenario events say skipped. `skip(reason)` in a step is reported the same way.
 
 ### Secrets
 
