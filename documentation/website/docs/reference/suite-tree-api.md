@@ -33,10 +33,29 @@ const example = api.module("example", {});
 | `defineSuite(decl?)` | the root node | one per project. Its path is `root` |
 | `root.group(name, decl?)` | a group node | path `<name>`, for example `api` |
 | `group.module(name, decl?)` | a module node | path `<group>/<name>`, for example `api/example` |
+| `module.module(name, decl?)` | a submodule node | path `<group>/<module>/<name>`, to any depth; the config's `submodules` declares it ([AM2504](./error-codes.md#am2504) otherwise) |
 
 A node is optional. A config group or module with no node is an empty node, not an error: its features run on the nearest ancestor that has one, with that node's steps and hooks. That is the inheritance rule. A node file that never loaded looks the same, so a selected feature on such a node is a warning, [AM2532](./error-codes.md#am2532), that names the node it runs on instead and says how to declare the node. A project has one root, declared by one `defineSuite()`. A second one from another file is [AM2533](./error-codes.md#am2533); the same file evaluated again (a re-import, or a watch reload) replaces its root.
 
 A node is frozen. It holds `kind`, `name`, `path`, `decl`, the step and hook functions below, `current`, and `state` (the handles of its slots). Names are unique across the tree where they name a parameter type.
+
+**Submodules.** A module declares its own submodules with `module.module(name, decl?)`, at any depth the config declares. The config lists each one under its module's `submodules`, and the features of a submodule sit in its folder. A submodule takes the steps, fixtures and hooks of every node above it, and a step on a nearer node wins, as it does for a module under its group. Hooks run by depth: `Before` from the root down, `After` the other way.
+
+```ts title="autometa.config.ts"
+groups: { shop: { root: "src/groups/shop", modules: [{ name: "billing", submodules: ["refunds"] }] } }
+```
+
+```ts title="src/groups/shop/node.ts"
+export const shop = root.group("shop", {});
+export const billing = shop.module("billing", {});
+export const refunds = billing.module("refunds", {});   // path shop/billing/refunds
+```
+
+```ts title="src/groups/shop/billing/refunds/steps.ts"
+import { refunds } from "../../node";
+
+refunds.Then("the refund is recorded", () => {});
+```
 
 ### What a declaration can hold
 

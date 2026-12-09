@@ -52,7 +52,22 @@ describe("defineSuite, group and module", () => {
     expect(Object.keys(root)).toContain("group");
     expect(Object.keys(root)).not.toContain("module");
     expect("group" in root.group("a")).toBe(false);
-    expect("module" in root.group("a").module("b")).toBe(false);
+    expect("module" in root.group("a").module("b")).toBe(true);
+    expect("group" in root.group("a").module("b")).toBe(false);
+  });
+
+  it("let a module declare a submodule, to any depth, with its path, name and parent", () => {
+    const root = defineSuite();
+    const billing = root.group("shop").module("billing");
+    const refunds = billing.module("refunds");
+    const partial = refunds.module("partial");
+    expect(refunds.kind).toBe("module");
+    expect([refunds.name, refunds.path]).toEqual(["refunds", "shop/billing/refunds"]);
+    expect([partial.name, partial.path]).toEqual(["partial", "shop/billing/refunds/partial"]);
+    expect(refunds.decl.parent).toBe("shop/billing");
+    expect(partial.decl.parent).toBe("shop/billing/refunds");
+    expect(readNode(partial)?.parent?.path).toBe("shop/billing/refunds");
+    expect(getRegistry().nodes.get("shop/billing/refunds")).toBe(readNode(refunds));
   });
 
   it("can be read by a collector, also from another copy of the package", () => {

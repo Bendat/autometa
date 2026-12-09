@@ -1045,7 +1045,7 @@ Move the definition up to a node this feature's node is under, or put the featur
 
 **Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module of the feature's own module (a module of the same group). The fix is to move the step up, which the message says.
+**Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module under the same parent as the feature's module (a group, or a module at any depth). The fix is to move the step up, which the message says.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
@@ -1054,12 +1054,12 @@ Move the definition up to a node this feature's node is under, or put the featur
 ```text
 AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
   - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
-Move the definition up to the parent group or the root, or export it from there.
+Move the definition up to the shared parent or the root, or export it from there.
 ```
 
 **Triggered by.** A feature in module `contract-repair` using a step defined in module `invoices` of the same group.
 
-**Fix.** Move the definition to the parent group's folder (or the root's), so both modules see it.
+**Fix.** Move the definition to the shared parent's folder (the group's, or the module's above both), or the root's, so both modules see it.
 
 ### `AM2105` {#am2105}
 

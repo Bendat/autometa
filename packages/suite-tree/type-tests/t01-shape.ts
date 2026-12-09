@@ -25,6 +25,15 @@ adminApi.group('x');
 // @ts-expect-error  the root has no .module (modules hang off a group)
 root.module('x');
 
+// ---- a module declares submodules, to any depth: group -> module -> submodule -> submodule
+const refundsModule = contractRepairModule.module('refunds');
+type _nested = Assert<Equal<typeof refundsModule.kind, 'module'>>;
+const partialModule = refundsModule.module('partial');
+type _nestedDeeper = Assert<Equal<typeof partialModule.kind, 'module'>>;
+partialModule.module('line-items');
+// @ts-expect-error  a step's world has no .module: only a node declares modules
+contractRepairModule.Given('a step that tries to declare a module', ({ module }) => { void module; });
+
 // ---- immutable: nothing on a node can be reassigned, and there is no method that mutates one afterwards
 // @ts-expect-error  readonly
 adminApi.name = 'other';

@@ -566,9 +566,10 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
       checkName("root.group", groupName);
       return child("group", groupName, meta, groupDef);
     };
-  } else if (kind === "group") {
+  } else if (kind === "group" || kind === "module") {
+    // A module declares submodules as a group does: the path is `<group>/<module>/<submodule>`, to any depth the config declares.
     node["module"] = (moduleName: unknown, moduleDef?: unknown) => {
-      checkName("group.module", moduleName);
+      checkName(`${kind}.module`, moduleName);
       return child("module", moduleName, meta, moduleDef);
     };
   }
