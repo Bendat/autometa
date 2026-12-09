@@ -20,6 +20,12 @@ export type StepFinalizer = (outcome: StepOutcome) => unknown | Promise<unknown>
 
 /**
  * Turns the error a step fails with into the one that leaves the step. See {@link StepScope.mapStepError}.
+ *
+ * A mapper that throws fails closed: the step leaves with a replacement error, not with the error the mapper was
+ * given, because a mapper is how a secret is kept out of what leaves the step, and the error it could not prepare may
+ * hold one. The replacement says "The step failed, and its error could not be prepared for reporting." and keeps the
+ * original's `name` and `code` when they can be read without throwing; it has no `cause`, stack text or other field of
+ * the original.
  */
 export type StepErrorMapper = (error: unknown) => unknown;
 
@@ -36,7 +42,7 @@ export interface StepScope {
    * Register a function the error of this step passes through on its way out, whatever made it: the handler, or a
    * finalizer (a finalizer's error is made after the handler has returned, so nothing the handler wraps sees it).
    * The result is what the step fails with. Mappers run in registration order, on the one error the step ends with,
-   * once the finalizers are done. A mapper that throws is ignored and its input goes on.
+   * once the finalizers are done. A mapper that throws fails closed: see {@link StepErrorMapper}.
    */
   mapStepError(mapper: StepErrorMapper): void;
 }
@@ -83,6 +89,33 @@ function unlinkCause(error: unknown, target: unknown): void {
   }
 }
 
+/** The message of the error a step leaves with when a mapper could not prepare its error. */
+export const UNPREPARED_STEP_ERROR_MESSAGE = "The step failed, and its error could not be prepared for reporting.";
+
+/** Reads a field of a value that may be hostile: a string, or `undefined` when it is not one or reading it throws. */
+function readText(value: unknown, field: "name" | "code"): string | undefined {
+  try {
+    const text = (value as Record<string, unknown> | null | undefined)?.[field];
+    return typeof text === "string" ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The error a step leaves with when a mapper threw: the original's name and code, a fixed message and nothing else of it. */
+function unpreparedError(original: unknown): Error {
+  const replacement = new Error(UNPREPARED_STEP_ERROR_MESSAGE);
+  const name = readText(original, "name");
+  const code = readText(original, "code");
+  if (name !== undefined) {
+    replacement.name = name;
+  }
+  if (code !== undefined) {
+    (replacement as { code?: string }).code = code;
+  }
+  return replacement;
+}
+
 /** Optional step time limit for {@link runInStepScope}. */
 export interface StepScopeTimeout {
   /** Milliseconds the handler may run before the step is abandoned. */
@@ -120,15 +153,18 @@ export async function runInStepScope<T>(
       mappers.push(mapper);
     },
   };
-  /** The error the step leaves with: what it failed with, after every mapper. */
-  const leaving = (error: unknown): unknown =>
-    mappers.reduce<unknown>((current, mapper) => {
+  /** The error the step leaves with: what it failed with, after every mapper. A mapper that throws ends the chain with a replacement. */
+  const leaving = (error: unknown): unknown => {
+    let current = error;
+    for (const mapper of mappers) {
       try {
-        return mapper(current);
+        current = mapper(current);
       } catch {
-        return current;
+        return unpreparedError(current);
       }
-    }, error);
+    }
+    return current;
+  };
 
   let outcome: StepOutcome;
   let result: T | undefined;

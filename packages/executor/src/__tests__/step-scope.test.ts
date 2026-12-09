@@ -306,7 +306,7 @@ describe("mapStepError", () => {
     expect(cause.message).toBe("finalizer ‹KEY›");
   });
 
-  it("runs the mappers in the order they were registered, and skips one that throws", async () => {
+  it("runs the mappers in the order they were registered", async () => {
     const order: string[] = [];
     await expect(
       runInStepScope(async () => {
@@ -315,10 +315,6 @@ describe("mapStepError", () => {
           order.push("first");
           return `${String(error)}+first`;
         });
-        scope?.mapStepError(() => {
-          order.push("broken");
-          throw new Error("a mapper that fails");
-        });
         scope?.mapStepError((error) => {
           order.push("last");
           return `${String(error)}+last`;
@@ -326,7 +322,99 @@ describe("mapStepError", () => {
         throw "start";
       })
     ).rejects.toBe("start+first+last");
-    expect(order).toEqual(["first", "broken", "last"]);
+    expect(order).toEqual(["first", "last"]);
+  });
+
+  it("fails closed when a mapper throws: a replacement with the name and code, a fixed message, and nothing else of the original", async () => {
+    class TillError extends Error {
+      readonly code = "AM9001";
+      constructor(message: string) {
+        super(message);
+        this.name = "TillError";
+        (this as { cause?: unknown }).cause = new Error("a secret cause");
+        (this as { detail?: string }).detail = "a secret field";
+      }
+    }
+    const later = vi.fn((error: unknown) => error);
+    const error = await runInStepScope(async () => {
+      const scope = tryGetStepScope();
+      scope?.mapStepError(() => {
+        throw new Error("the mapper failed");
+      });
+      scope?.mapStepError(later);
+      throw new TillError("a secret message");
+    }).then(
+      () => undefined,
+      (caught: unknown) => caught as Error & { code?: string; detail?: string },
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(TillError);
+    expect(error?.name).toBe("TillError");
+    expect(error?.code).toBe("AM9001");
+    expect(error?.message).toBe("The step failed, and its error could not be prepared for reporting.");
+    expect((error as { cause?: unknown }).cause).toBeUndefined();
+    expect(error?.detail).toBeUndefined();
+    const everything = [error?.message, error?.stack, JSON.stringify(Object.getOwnPropertyNames(error))].join("\n");
+    expect(everything).not.toContain("secret");
+    // The mappers after the one that failed do not see the original.
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for a step that timed out, and for an error a finalizer made", async () => {
+    const timeout = Object.assign(new Error("timed out with a secret"), { code: "AM4001" });
+    const afterTimeout = await runInStepScope(
+      async () => {
+        tryGetStepScope()?.mapStepError(() => {
+          throw new Error("no");
+        });
+        await new Promise(() => undefined);
+      },
+      { milliseconds: 10, createError: () => timeout }
+    ).catch((caught: unknown) => caught as Error & { code?: string });
+    expect(afterTimeout).not.toBe(timeout);
+    expect(afterTimeout.code).toBe("AM4001");
+    expect(afterTimeout.message).not.toContain("secret");
+
+    const afterFinalizer = await runInStepScope(async () => {
+      const scope = tryGetStepScope();
+      scope?.mapStepError(() => {
+        throw new Error("no");
+      });
+      scope?.onStepEnd(() => new TypeError("finalizer secret"));
+    }).catch((caught: unknown) => caught as Error);
+    expect(afterFinalizer.name).toBe("TypeError");
+    expect(afterFinalizer.message).not.toContain("secret");
+  });
+
+  it("still gives a replacement when reading the original's name or code throws, and for a thrown value that is not an error", async () => {
+    const hostile = new Proxy(new Error("hostile secret"), {
+      get: (target, key) => {
+        if (key === "name" || key === "code") {
+          throw new Error("no name for you");
+        }
+        return Reflect.get(target, key);
+      },
+    });
+    const error = await runInStepScope(async () => {
+      tryGetStepScope()?.mapStepError(() => {
+        throw new Error("no");
+      });
+      throw hostile;
+    }).catch((caught: unknown) => caught as Error & { code?: string });
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBe(hostile);
+    expect(error.name).toBe("Error");
+    expect(error.code).toBeUndefined();
+    expect(error.message).toBe("The step failed, and its error could not be prepared for reporting.");
+
+    const fromString = await runInStepScope(async () => {
+      tryGetStepScope()?.mapStepError(() => {
+        throw new Error("no");
+      });
+      throw "a secret string";
+    }).catch((caught: unknown) => caught as Error);
+    expect(fromString).toBeInstanceOf(Error);
+    expect(fromString.message).not.toContain("secret");
   });
 
   it("does not run for a step that succeeds", async () => {
