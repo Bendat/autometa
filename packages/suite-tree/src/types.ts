@@ -194,7 +194,7 @@ export type LayerGuard<S> = S extends { readonly '~layer': infer N extends Layer
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
   | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
-  | 'table' | 'docString' | 'scenario' | 'step';
+  | 'table' | 'docString' | 'feature' | 'scenario' | 'step';
 
 export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
   : E extends (...a: any) => infer R ? Awaited<R> : never;
