@@ -5,7 +5,7 @@ export default defineConfig({
     runner: "vitest",
     roots: {
       features: ["./features"],
-      steps: ["./steps"],
+      steps: ["./steps/suite.ts", "./steps/checkout.steps.ts"],
     },
     // Excluded scenarios are reported as skipped (see features/skipped.feature).
     test: { tagFilter: "not @wip and not @skip" },
