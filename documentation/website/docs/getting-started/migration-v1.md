@@ -171,6 +171,37 @@ AfterAll(() => { /* once per worker, after its last */ });
 
 v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
 
+### What a hook can read, and how things went
+
+A builder hook (the rc `BeforeScenario`, `AfterStep` and the others) was handed `{ world, scope, metadata, log }` and read the feature, the scenario and the step out of `metadata`, and `world.runtime.currentStep` held them inside a step. A v1 hook's world says where it is, and `AfterStep` and `After` are told how it ended:
+
+| In a builder project | In v1 |
+| --- | --- |
+| `world.runtime.currentStep.feature.name`, `.uri` | `feature.name`, `feature.tags` and `feature.uri` (relative to the project root, `/` separators), on every world of feature scope or narrower. `BeforeFeature` and `AfterFeature` have it |
+| `metadata.scenario.name`, `.tags` | `scenario.name`, `scenario.tags` |
+| `world.runtime.currentStep.example` (the name, index and values of an outline row) | `scenario.example`, `{ index, values }`: `index` counts from 0 in its `Examples` table, `values` are the cells by header as written. Only on a row of an outline |
+| `metadata.step.keyword` and `.text`, `currentStep.step.source` | `step.keyword` (as written, trimmed: `"Given"`, `"And"`, `"*"`, the language's own word, so a `string`), `step.text` and `step.line` (1-based; for an outline row, the step's line in the outline). Step packs have them too |
+| `metadata.step.status` in `AfterStep` | `step.status` (`'passed'`, `'failed'`, `'skipped'` or `'pending'`) and `step.error` in `AfterStep`. It runs after a step that failed |
+| `metadata.result` in an after-scenario hook | `scenario.status` and `scenario.error` in `After`: the outcome of the `Before` hooks and the steps, the same for every `After` hook |
+
+Compare a status with `'passed'`; do not list the others, because the list grows.
+
+```ts
+// the builder
+AfterStep(({ metadata }) => {
+  if (metadata?.step?.status === "failed") screenshot(metadata.step.text);
+});
+
+// v1
+AfterStep(async ({ step, attach, app }) => {
+  if (step.status === "failed") {
+    attach(`${step.keyword} ${step.text}.png`, await app.browser.screenshot());
+  }
+});
+```
+
+**Not carried over.** The step's index in its scenario, the step definition's source (the file and line of the `Given` call), and the outline's and the Examples table's source (their names and lines) are not on the v1 world. `scenario.example` has the row; the outline is the scenario you are in. If you used the definition's source to print where a step was defined, `autometa steps` lists every definition with its source.
+
 ## 6. Tables and doc strings
 
 A v0 step asked for an `HTable` (or another table class) by passing it after the callback. In v1 the step reads `table` from the world, a `DataTable` with `hashes()`, `rows()`, `rowsHash()` and more, and `docString` as text:
@@ -228,11 +259,17 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |
 | `BeforeScenario` and `AfterScenario` | `Before` and `After` |
 | `BeforeFeature`, `AfterFeature`, `BeforeStep`, `AfterStep` | The same names, on a node |
+| `BeforeRule` and `AfterRule` | The same names, on a node. They run once for each `Rule:` of a feature file, after `BeforeFeature` and before `AfterFeature`, and never for a scenario outside a rule. The world is the feature's plus `rule` (`name` and `tags`), with no `state` and no `scenario`. See [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule) |
+| `BeforeScenario("warm cache", fn)`: a hook's name as its first argument | `Before({ name: "warm cache" }, fn)`. The name is an option: a string first is refused ([AM2502](../reference/error-codes.md#am2502)), and a failure names the hook as `Before hook "warm cache" (file:line)` |
+| `BeforeScenario("flush", fn, { timeout: 5000 })` and a hook's `timeout` as `{ duration: 5, unit: "s" }` or `[5, "s"]` | `After({ name: "flush", timeout: "5s" }, fn)`. `timeout` is milliseconds or a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1h'`) on every hook; the object and tuple forms are refused ([AM2502](../reference/error-codes.md#am2502)): write `'5s'` or `5000` |
+| A step with `timeout: { duration: 5, unit: "s" }` (or a tuple) | `{ timeout: "5s" }` or `{ timeout: 5000 }`. A step's `timeout` takes milliseconds or a duration string, and zero, a negative number or a malformed string such as `'30sec'` is refused when the step is registered |
 | `world.runtime.requireDataTable()` and `world.runtime.getDocstring()` | `table` and `docString` on the world |
 | `tableOf(...)` and `docStringOf(...)` | Not in the tree: read `table` and `docString` and convert in the step |
+| `world.runtime.currentStep` (feature, scenario, example row, step) and a hook's `metadata` | `feature`, `scenario` (with `example`) and `step` (with `keyword` and `line`) on the world; `step.status` and `step.error` in `AfterStep`, `scenario.status` and `scenario.error` in `After`. See [What a hook can read](#what-a-hook-can-read-and-how-things-went) |
 | `Pending("reason")` as a step | `skip("reason")` from the world |
 | `@Binding`, `@Given` and the DI decorators | Not part of core. A first-party decorator package is planned, after the foundation |
 | `roots.app` and `roots.parameterTypes` in the config | Not needed: the node files in `roots.steps` declare them |
 | `stepsEnvironment` as the entry point of `roots.steps` | The root, each `node.ts` and each step file in `roots.steps` |
+| A step with a `tags` option | Not in the tree: a step takes `timeout` only, and registering `tags` throws [AM2502](../reference/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.

@@ -52,7 +52,22 @@ describe("defineSuite, group and module", () => {
     expect(Object.keys(root)).toContain("group");
     expect(Object.keys(root)).not.toContain("module");
     expect("group" in root.group("a")).toBe(false);
-    expect("module" in root.group("a").module("b")).toBe(false);
+    expect("module" in root.group("a").module("b")).toBe(true);
+    expect("group" in root.group("a").module("b")).toBe(false);
+  });
+
+  it("let a module declare a submodule, to any depth, with its path, name and parent", () => {
+    const root = defineSuite();
+    const billing = root.group("shop").module("billing");
+    const refunds = billing.module("refunds");
+    const partial = refunds.module("partial");
+    expect(refunds.kind).toBe("module");
+    expect([refunds.name, refunds.path]).toEqual(["refunds", "shop/billing/refunds"]);
+    expect([partial.name, partial.path]).toEqual(["partial", "shop/billing/refunds/partial"]);
+    expect(refunds.decl.parent).toBe("shop/billing");
+    expect(partial.decl.parent).toBe("shop/billing/refunds");
+    expect(readNode(partial)?.parent?.path).toBe("shop/billing/refunds");
+    expect(getRegistry().nodes.get("shop/billing/refunds")).toBe(readNode(refunds));
   });
 
   it("can be read by a collector, also from another copy of the package", () => {
@@ -185,6 +200,20 @@ describe("step and hook registration", () => {
     expect(given?.source?.file).toEqual(expect.any(String));
   });
 
+  it("refuse a step with tags, with the invalid-declaration code and the message that says where tags go (D-98)", () => {
+    const node = defineSuite().group("shop");
+    const error = failure(() => (node as unknown as { Given(e: string, o: object, h: () => void): void }).Given("a slow cup", { tags: "@slow" }, () => undefined));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain('Given("a slow cup") on "shop": Steps don\'t take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.');
+    expect(getRegistry().registrations).toHaveLength(0);
+  });
+
+  it("still take a hook's tags", () => {
+    const node = defineSuite().group("shop");
+    node.Before({ tags: "@slow" }, () => undefined);
+    expect(getRegistry().registrations).toHaveLength(1);
+  });
+
   it("binds by destructuring, the way a step file does", () => {
     const { Given, Then } = defineSuite().group("shop");
     Given("a till", () => undefined);
@@ -241,3 +270,51 @@ describe("step and hook registration", () => {
     expect(getRegistry().registrations).toHaveLength(0);
   });
 });
+
+describe("one root per project (AM2533)", () => {
+  it("refuses a second defineSuite() from another file, naming both call sites, as a load error (exit code 3)", () => {
+    defineSuite({});
+    const first = getRegistry().nodes.get("root");
+    if (first === undefined) throw new Error("the first root was not registered");
+    const here = first.source?.file;
+    // The root another file declared: this test pretends it came from a sibling project's suite file.
+    getRegistry().nodes.set("root", { ...first, source: { file: "/projects/sibling/suite.ts", line: 4 } } as never);
+
+    const error = failure(() => defineSuite({}));
+    expect(error.code).toBe("AM2533");
+    expect(error.exitCode).toBe(3);
+    expect(error.message).toContain("/projects/sibling/suite.ts:4");
+    expect(here).toEqual(expect.any(String));
+    // The message writes the file with forward slashes; the call site keeps the platform's own.
+    expect(error.message).toContain((here as string).replace(/\\/gu, "/"));
+    expect(error.message).toContain("A project has one root");
+    expect(error.message).toContain("loads in its own process");
+    expect(error.message).toContain("resets the registry");
+    // The root that was there stays: nothing was replaced.
+    expect(getRegistry().nodes.get("root")?.source?.file).toBe("/projects/sibling/suite.ts");
+  });
+
+  it("writes a Windows call site with forward slashes in the message", () => {
+    defineSuite({});
+    const first = getRegistry().nodes.get("root");
+    if (first === undefined) throw new Error("the first root was not registered");
+    getRegistry().nodes.set("root", { ...first, source: { file: "C:\\projects\\sibling\\suite.ts", line: 4 } } as never);
+
+    const error = failure(() => defineSuite({}));
+    expect(error.code).toBe("AM2533");
+    expect(error.message).toContain("C:/projects/sibling/suite.ts:4");
+    expect(error.message).not.toContain("\\");
+  });
+
+  it("replaces the root when the same file is evaluated again (a re-import, a watch reload), without an error", () => {
+    // Called from the test body itself, as a file's top level calls it: the call site is the same both times.
+    defineSuite({});
+    const before = getRegistry().nodes.get("root");
+    defineSuite({});
+    const after = getRegistry().nodes.get("root");
+    expect(after).toBeDefined();
+    expect(after).not.toBe(before);
+    expect(after?.source?.file).toBe(before?.source?.file);
+  });
+});
+

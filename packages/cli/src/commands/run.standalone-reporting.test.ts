@@ -332,4 +332,61 @@ root.Given("a step that dials the relay", () => {
     expect(text).toContain("could not dial ‹CAFE_RELAY_ADDRESS›");
     expect(text).not.toContain("relay-file-cli-0001");
   }, 60_000);
+
+  it("runs a feature's Before hooks from the root down to a submodule three levels down, and its After hooks the other way (D-100 6.6)", async () => {
+    const note = `(globalThis as unknown as { journal: string[] }).journal.push`;
+    const hooksFor = (label: string, nodeName: string) =>
+      `${nodeName}.Before(() => { ${note}("${label} before"); });\n${nodeName}.After(() => { ${note}("${label} after"); });\n`;
+    scaffold({
+      // The scaffold's gated group is left out of this project: it has nothing to do with the hooks.
+      "src/groups/gated/node.ts": "export {};\n",
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["src/features", "src/groups"], steps: ["src/suite.ts", "src/groups/**/node.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { shop: { root: "src/groups/shop", modules: [{ name: "billing", submodules: ["refunds"] }] } },
+    },
+  },
+});
+`,
+      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+export const { Given, Before, After } = root;
+root.Given("the shop is open", () => undefined);
+${hooksFor("root", "root")}`,
+      "src/groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const billing = shop.module("billing", {});
+export const refunds = billing.module("refunds", {});
+${hooksFor("shop", "shop")}${hooksFor("billing", "billing")}${hooksFor("refunds", "refunds")}`,
+      "src/groups/shop/billing/refunds/refund.feature": `Feature: Refunds
+  Scenario: A refund
+    Given the shop is open
+`,
+    });
+    (globalThis as unknown as { journal: string[] }).journal = [];
+    try {
+      const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+      expect([summary.total, summary.passed]).toEqual([1, 1]);
+      const journal = (globalThis as unknown as { journal: string[] }).journal;
+      expect(journal).toEqual([
+        "root before",
+        "shop before",
+        "billing before",
+        "refunds before",
+        "refunds after",
+        "billing after",
+        "shop after",
+        "root after",
+      ]);
+    } finally {
+      delete (globalThis as unknown as { journal?: string[] }).journal;
+    }
+  }, 60_000);
 });

@@ -197,6 +197,15 @@ describe("stepsProject", () => {
     await expect(stepsProject({ cwd: root, env: cleanEnv(), tags: "@a and" })).rejects.toMatchObject({ exitCode: 2 });
   });
 
+  it("is a config error (AM1005, exit 2) for an environment the config does not define", async () => {
+    const root = write("environment-error");
+    await expect(stepsProject({ cwd: root, env: cleanEnv(), environment: "staging" })).rejects.toMatchObject({
+      code: "AM1005",
+      exitCode: 2,
+      message: 'AM1005 Unknown environment "staging". Defined environments: default.',
+    });
+  });
+
   it("is a load error (AM1109, exit 3) when a step file throws while it loads", async () => {
     const root = write("load-error", { "groups/shop/cart/steps/cart.steps.ts": `throw new Error("boom while loading");\n` });
     await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
@@ -431,6 +440,13 @@ describe("autometa steps (the command)", () => {
     out = "";
     await run("-c", config, "--strict");
     expect(process.exitCode).toBe(4);
+  });
+
+  it("exits 2 with AM1005 and no stack for an environment the config does not define", async () => {
+    const root = write("environment-command");
+    await run("-c", join(root, "autometa.config.ts"), "-e", "staging");
+    expect(process.exitCode).toBe(2);
+    expect(errors).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
   });
 
   it("prints JSON with --json", async () => {

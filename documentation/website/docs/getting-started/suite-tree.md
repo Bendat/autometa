@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -377,7 +377,7 @@ Then("the receipt reads {string}", (line: string, { ensure }) => {
 });
 ```
 
-The handles work in a step or hook of the node or a node below it. Outside a running step, in a `BeforeFeature` or `AfterFeature` hook, or from a node that does not see the slot, they throw [AM2510](../reference/error-codes.md#am2510).
+The handles work in a step or hook of the node or a node below it. Outside a running step, in a `BeforeFeature`, `AfterFeature`, `BeforeRule` or `AfterRule` hook, or from a node that does not see the slot, they throw [AM2510](../reference/error-codes.md#am2510).
 
 ### A step that expects a failure
 
@@ -422,10 +422,46 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
 | `skip(reason)` | ends the scenario as pending |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
-| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)). Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
-| `scenario`, `step` | the scenario's name and tags, the step's text |
+| `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)); in `BeforeRule` and `AfterRule`, after the rule's last scenario and its `AfterRule` hooks. Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
+| `feature` | the feature file: `name`, its own `tags` and its `uri` (relative to the project root, `/` between folders). Not on a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` world |
+| `rule` | the rule a `BeforeRule` or `AfterRule` hook runs for: `name`, and `tags` (its own and its feature's). On those two hooks' worlds only: see [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule) |
+| `scenario`, `step` | the scenario's `name` and `tags`, and `example` (`{ index, values }`) when it is a row of an outline; the step's `text`, its `keyword` as written in the feature file (`"And"`, `"*"`) and its `line`. `AfterStep` also tells `step.status` and `step.error`, `After` tells `scenario.status` and `scenario.error`: see [Where a world is, and how things went](../reference/suite-tree-api.md#where-a-world-is-and-how-things-went) |
 | `table`, `docString` | the step's data table (`DataTable \| undefined`) and doc string (`string \| undefined`), typed directly on the world without casting |
-| `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature` and `AfterFeature` |
+| `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
+
+### Know where you are, and how it went
+
+The world says which feature, which row of an outline and which step it is running, and two hooks are told how things ended. All of it is read-only.
+
+```ts title="src/suite.ts"
+export const { Before, After, AfterStep } = root;
+
+// Take a screenshot when a step fails, named for the step.
+AfterStep(async ({ step, attach, app }) => {
+  if (step.status === "failed") {
+    attach(`${step.keyword} ${step.text} (line ${step.line}).png`, await app.browser.screenshot());
+  }
+});
+
+// Say how a scenario ended, and which row of an outline it was.
+After(({ scenario, feature, log }) => {
+  const row = scenario.example ? ` (row ${scenario.example.index}: ${JSON.stringify(scenario.example.values)})` : "";
+  log(`${feature.uri} :: ${scenario.name}${row} ended ${scenario.status}`);
+  if (scenario.status === "failed") {
+    log(String(scenario.error));
+  }
+});
+```
+
+`status` is `'passed'`, `'failed'`, `'pending'` (a step called `skip`) or `'skipped'`, and the list can grow: compare with `'passed'` (`status !== "passed"`), do not list every value. `AfterStep` runs after a failed step too, so it can look at what went wrong. `error` is the value that was thrown, as it was thrown, and it is not redacted: the text you `log` or `attach` from it is. `status` is only on `step` in `AfterStep` and on `scenario` in `After`. A step that never starts, because an earlier one failed, has no hook run for it.
+
+A feature fixture can use `feature` too, for one folder per feature file:
+
+```ts title="src/suite.ts"
+fixtures: () => ({
+  artifacts: fixture(({ feature }) => `artifacts/${feature.uri.replace(/\.feature$/u, "")}`, { scope: "feature" }),
+}),
+```
 
 ### Clean up what a feature opened
 
@@ -451,6 +487,8 @@ AfterFeature(() => {
 ```
 
 The cleanup runs once, after the feature's last scenario and every `AfterFeature` hook. As with a scenario's, cleanups run last added first, all of them run, and the ones that failed are reported together (as a failure of the feature's `AfterFeature` hooks). A cleanup that a scenario adds (`cleanup.add` in a step or in `Before`) belongs to that scenario and runs after it.
+
+The same goes for a `Rule:`: a cleanup added in `BeforeRule` or `AfterRule` runs once, after the rule's last scenario and every `AfterRule` hook, before the next rule's `BeforeRule`. See [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule).
 
 `current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws.
 
@@ -662,6 +700,48 @@ root.AfterAll(() => console.log("root after"));
 
 An explicit `order` is respected the same way, mirrored: `AfterAll({ order: 2 }, ...)` ends before a hook with a lower `order`, and before a hook that has none.
 
+#### When one of them throws
+
+A hook that fails does not pass quietly. In `autometa run --standalone`, the run exits with code 1 whichever hook threw.
+
+A `BeforeRun`, `BeforeAll`, `BeforeFeature` or `BeforeRule` hook that throws fails every scenario that needs it (a `BeforeRule`'s are the scenarios of its rule), with the hook's error, and none of their steps run. The scenarios show as failed:
+
+```text
+$ pnpm exec autometa run --standalone
+Feature: The safe
+  ✗ Scenario: Open the safe (0.98 ms)
+    Error: BeforeAll failed: the till would not start
+        at failIf (steps/suite.ts:11:11)
+        …
+Feature: The till
+  ✗ Scenario: Open the till (0.16 ms)
+    Error: BeforeAll failed: the till would not start
+        …
+  ✗ Scenario: Ring up a sale (0.27 ms)
+    Error: BeforeAll failed: the till would not start
+        …
+Environment: default | Total: 3 | Failed: 3 | Duration: 9 ms
+$ echo $?
+1
+```
+
+An `AfterAll`, `AfterRun`, `AfterFeature` or `AfterRule` hook that throws, or a worker fixture whose teardown throws, comes after the scenarios, so their results stay as they were. The summary names the hook, where it was declared and what it threw, and the exit code is still 1:
+
+```text
+$ pnpm exec autometa run --standalone
+Feature: The safe
+  ✓ Scenario: Open the safe (3 ms)
+Feature: The till
+  ✓ Scenario: Open the till (0.87 ms)
+  ✓ Scenario: Ring up a sale (0.37 ms)
+Environment: default | Total: 3 | Passed: 3 | Duration: 11 ms
+✗ AfterAll (steps/suite.ts:30) failed: AfterAll failed: the till would not start
+$ echo $?
+1
+```
+
+A teardown that has no hook of its own prints a line of the form `✗ A teardown failed: cleanup "fixture "drawer"" failed: ...` instead. The [reference](../reference/suite-tree-api.md#when-a-feature-or-process-hook-fails) lists each hook and what it fails, and [`examples/cli-tags-dry-run`](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) runs all three cases as a playbook (`integration/process-hook-failures.test.ts`).
+
 ### Which scope on which host
 
 A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.
@@ -836,7 +916,7 @@ Given("the till is unlocked", ({ env, log }) => {
 });
 ```
 
-The mask covers every text an error carries: `message`, `stack`, `cause` (and its own causes), the `actual` and `expected` of a failed assertion, each failure of an aggregate together with the original error it keeps (an `ensure.all` or `ensure.soft` block), and the reason of a pending scenario. It also covers errors thrown while a scenario cleans up and while a feature tears down, and an error from another copy of the package or a worker. The value is masked as written, trimmed, JSON-escaped, URL-encoded and base64-encoded. A schema issue never repeats the value: a `.secret()` key that fails its schema reports where the schema objected, not the text it read. A secret whose default is not text (a JSON object, a list) is hidden and masked as well. A secret that is a list (`e.list(e.string()).secret()`) or a JSON document (`e.json().secret()`) is masked as a whole and **piece by piece**: each string item of the list, and each string inside the document, is masked on its own, so `log(env.TOKENS[0])` or `` `bad key ${env.CFG.apiKey}` `` shows `‹TOKENS›` and `‹CFG›`. A piece shorter than six characters stays readable.
+The mask covers every text an error carries, and it is one rule for every error that leaves a step, a hook or a cleanup: `message`, `stack`, `cause` (and its own causes, a cycle included), the `actual`, `expected` and `label` of a failed assertion, each failure of an aggregate together with the original error it keeps (an `ensure.all` block, a soft node, and `ensure.soft` in a hard node, which fails the step when it ends), the `AM5001` of an assertion nobody awaited, the strings of a thrown object, the reason of a pending scenario and any other field an error class adds. It also covers errors thrown while a scenario cleans up and while a feature tears down, and an error from another copy of the package or a worker. The error keeps its class, name and code. See [Redaction](../reference/messages.md#redaction) for an example of a masked soft failure. The value is masked as written, trimmed, JSON-escaped, URL-encoded and base64-encoded. A schema issue never repeats the value: a `.secret()` key that fails its schema reports where the schema objected, not the text it read. A secret whose default is not text (a JSON object, a list) is hidden and masked as well. A secret that is a list (`e.list(e.string()).secret()`) or a JSON document (`e.json().secret()`) is masked as a whole and **piece by piece**: each string item of the list, and each string inside the document, is masked on its own, so `log(env.TOKENS[0])` or `` `bad key ${env.CFG.apiKey}` `` shows `‹TOKENS›` and `‹CFG›`. A piece shorter than six characters stays readable.
 
 **What the mask does not reach.** It walks errors and a few well-known fields, and it stays that shallow on purpose. These are **not** masked:
 
@@ -1075,7 +1155,7 @@ export const greeting = defineStepPack("greeting", {}, ({ Given, Then }) => {
 });
 ```
 
-The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, `table`, `docString`), and nothing else.
+The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `feature`, `scenario`, `attach`, `skip`, `step`, `table`, `docString`), and nothing else. `step` has the `keyword` and `line` there too.
 
 A pack holds steps only. Hooks and fixtures belong to nodes.
 

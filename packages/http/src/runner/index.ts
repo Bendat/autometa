@@ -12,7 +12,7 @@ import { ledgerPlugin } from "../ledger/ledger";
 import type { HTTPPlugin } from "../plugins";
 import type { HTTPTransport } from "../transport";
 import { capturePlugin, type CaptureOptions } from "./capture";
-import { maskCause, maskRequest, maskResponse } from "./redaction";
+import { maskCause, maskRequest, maskResponse, maskText } from "./redaction";
 
 export { capturePlugin, type CaptureOptions } from "./capture";
 
@@ -41,6 +41,7 @@ const installErrorView = (): void => {
     request: maskRequest,
     response: maskResponse,
     cause: maskCause,
+    text: maskText,
   };
 };
 

@@ -33,6 +33,7 @@ const build = (node: unknown, only?: { steps?: StepRegistration[]; hooks?: HookR
   const meta = metaOf(node);
   const registrations = getRegistry().registrations;
   const result = createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain: chainOf(meta),
     steps: only?.steps ?? (registrations.filter((entry) => entry.kind === "step") as StepRegistration[]),
@@ -70,21 +71,21 @@ describe("steps", () => {
     expect(self).toBe(seen[2]);
   });
 
-  it("carry their options: tags as an expression, timeout as it is", () => {
+  it("carry their timeout as it is, and no tags (steps do not take tags, D-98)", () => {
     const root = defineSuite({});
-    root.Given("a slow cup", { timeout: 5000, tags: "@slow" }, () => undefined);
+    root.Given("a slow cup", { timeout: 5000 }, () => undefined);
     const { steps } = build(root);
-    expect(steps[0]).toMatchObject({ options: { tags: ["@slow"], timeout: 5000 } });
+    expect(steps[0]).toMatchObject({ options: { timeout: 5000, tags: [] } });
   });
 
-  it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table` and `docString`", async () => {
+  it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table` and `docString`", async () => {
     const root = defineSuite({});
     let names: string[] = [];
     root.Given("a world", function (this: object) {
       names = Object.keys(this);
     });
     await build(root).steps[0]?.handler({});
-    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "is", "log", "scenario", "signal", "skip", "state", "step", "table"]);
+    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "feature", "is", "log", "scenario", "signal", "skip", "state", "step", "table"]);
   });
 });
 
@@ -286,7 +287,7 @@ describe("the rest of the world", () => {
       seen = { scenario, step, table, docString };
     });
     await build(root).steps[0]?.handler({});
-    expect(seen).toEqual({ scenario: { name: "", tags: [] }, step: { text: "" }, table: undefined, docString: undefined });
+    expect(seen).toEqual({ scenario: { name: "", tags: [] }, step: { text: "", keyword: "", line: 0 }, table: undefined, docString: undefined });
   });
 
   it("`log` and `attach` take text, bytes and data, and do nothing outside a running step", async () => {
@@ -337,6 +338,8 @@ describe("hooks", () => {
     root.AfterStep(() => undefined);
     root.BeforeFeature(() => undefined);
     root.AfterFeature(() => undefined);
+    root.BeforeRule(() => undefined);
+    root.AfterRule(() => undefined);
     const { hooks } = build(root);
     expect(hooks.map((hook) => (hook as unknown as { type: string }).type)).toEqual([
       "beforeScenario",
@@ -345,6 +348,8 @@ describe("hooks", () => {
       "afterStep",
       "beforeFeature",
       "afterFeature",
+      "beforeRule",
+      "afterRule",
     ]);
     expect(hooks[0]).toMatchObject({ options: { tags: ["@fast"], order: 3 } });
   });
@@ -365,7 +370,7 @@ describe("the registry", () => {
     const root = defineSuite({});
     root.Given("a cup", () => undefined);
     const meta = metaOf(root);
-    const built = getRegistry().executor?.createEnvironment({ node: "root", chain: [meta], steps: getRegistry().registrations as StepRegistration[], hooks: [] });
+    const built = getRegistry().executor?.createEnvironment({ feature: { name: "Feature", tags: [], uri: "features/test.feature" }, node: "root", chain: [meta], steps: getRegistry().registrations as StepRegistration[], hooks: [] });
     expect(built?.steps).toHaveLength(1);
     expect(typeof (built?.environment as { coordinateFeature?: unknown }).coordinateFeature).toBe("function");
   });
@@ -625,6 +630,7 @@ describe("a step on a node outside the feature's chain (global scoping): paramet
   const request = (feature: unknown) => {
     const meta = metaOf(feature);
     return {
+      feature: { name: "Feature", tags: [], uri: "features/test.feature" },
       node: meta.path,
       chain: chainOf(meta),
       steps: getRegistry().registrations.filter((entry) => entry.kind === "step") as StepRegistration[],

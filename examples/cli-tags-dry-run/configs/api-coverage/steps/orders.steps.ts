@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { CucumberRunner } from "@autometa/core/runner";
+import { defineSuite } from "@autometa/core";
 import { HTTP, ledgerPlugin, type HTTPResponse } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 
+/** What a scenario's steps share: the one record the `cafe` fixture builds afresh for every scenario. */
 interface CafeWorld {
   server: Server | undefined;
   baseUrl: string;
@@ -15,10 +16,14 @@ interface CafeWorld {
   response: HTTPResponse<unknown> | undefined;
 }
 
-const worldDefaults: CafeWorld = { server: undefined, baseUrl: "", kitchenClosed: false, orderId: "", response: undefined };
+const newCafeWorld = (): CafeWorld => ({ server: undefined, baseUrl: "", kitchenClosed: false, orderId: "", response: undefined });
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld<CafeWorld>(worldDefaults).steps();
-const { Given, When, Then, AfterScenario, ensure } = stepsEnvironment;
+export const root = defineSuite({
+  fixtures() {
+    return { cafe: newCafeWorld };
+  },
+});
+const { Given, When, Then } = root;
 
 // The spec is read once, when the first step needs it. Its path is relative to the folder the
 // command runs in (the example's root), like the paths the CLI is given.
@@ -48,7 +53,8 @@ function send(response: ServerResponse, status: number, body?: unknown) {
   response.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
 }
 
-Given("the cafe service is running", async (world: CafeWorld) => {
+Given("the cafe service is running", async ({ app, cleanup }) => {
+  const world = app.cafe;
   const orders = new Map<string, { id: string; item: string }>();
   const server = createServer(async (request, response) => {
     const path = (request.url ?? "").split("?")[0] ?? "";
@@ -76,52 +82,54 @@ Given("the cafe service is running", async (world: CafeWorld) => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   world.server = server;
   world.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // Closes the service, so a scenario never leaves a listener behind.
+  cleanup.add("close the cafe service", async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
 });
 
-Given("the kitchen is closed", (world: CafeWorld) => {
-  world.kitchenClosed = true;
+Given("the kitchen is closed", ({ app }) => {
+  app.cafe.kitchenClosed = true;
 });
 
 // A call in a Given is setup: it counts as exercising the operation, like any other call.
-Given("an order for {string} was placed", async (item: string, world: CafeWorld) => {
+Given("an order for {string} was placed", async (item: string, { app }) => {
+  const world = app.cafe;
   const placed = await (await cafe(world)).route("orders").data({ item }).post();
   world.orderId = (placed.data as { id: string }).id;
 });
 
-When("I list the orders", async (world: CafeWorld) => {
+When("I list the orders", async ({ app }) => {
+  const world = app.cafe;
   world.response = await (await cafe(world)).route("orders").get();
 });
 
-When("I place an order for {string}", async (item: string, world: CafeWorld) => {
+When("I place an order for {string}", async (item: string, { app }) => {
+  const world = app.cafe;
   world.response = await (await cafe(world)).route("orders").data({ item }).post();
 });
 
-When("I place an order without an item", async (world: CafeWorld) => {
+When("I place an order without an item", async ({ app }) => {
+  const world = app.cafe;
   world.response = await (await cafe(world)).route("orders").data({}).post();
 });
 
-When("I read the order", async (world: CafeWorld) => {
+When("I read the order", async ({ app }) => {
+  const world = app.cafe;
   world.response = await (await cafe(world)).route("orders", world.orderId).get();
 });
 
-When("I read order {string}", async (id: string, world: CafeWorld) => {
+When("I read order {string}", async (id: string, { app }) => {
+  const world = app.cafe;
   world.response = await (await cafe(world)).route("orders", id).get();
 });
 
-When("I read the audit trail", async (world: CafeWorld) => {
+When("I read the audit trail", async ({ app }) => {
+  const world = app.cafe;
   world.response = await (await cafe(world)).route("admin", "audit").get();
 });
 
-Then("the cafe answered with status {int}", (status: number, world: CafeWorld) => {
-  ensure(world.response?.status).toBe(status);
-});
-
-// Closes the service, so a scenario never leaves a listener behind.
-AfterScenario(async ({ world }) => {
-  const server = world.server;
-  if (!server) {
-    return;
-  }
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+Then("the cafe answered with status {int}", (status: number, { app, ensure }) => {
+  ensure(app.cafe.response?.status).toBe(status);
 });

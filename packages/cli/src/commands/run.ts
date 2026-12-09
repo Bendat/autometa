@@ -1,4 +1,4 @@
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 
 import { Command } from "commander";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
@@ -27,7 +27,7 @@ import {
 import { expandFilePatterns } from "../utils/glob";
 import { registerFeatures } from "../runtime/standalone-features";
 import { loadExecutorConfig } from "../loaders/config";
-import { formatSummary } from "../utils/formatter";
+import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeReporter } from "../utils/reporter";
@@ -631,7 +631,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     );
   }
 
-  const { environments: stepsEnvironments, ids: definitionIds, failures: featureFailures } = await registerFeatures({
+  const { environments: stepsEnvironments, ids: definitionIds, plans: featurePlans, failures: featureFailures } = await registerFeatures({
     cwd,
     projectRoot,
     cacheDir,
@@ -661,22 +661,48 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
           cwd,
           projectRoot,
           features: featureFiles.map((file) => toRelative(projectRoot, file)),
-          catalogue: buildCatalogue(stepsEnvironments, (file) => toRelative(projectRoot, file), definitionIds),
+          catalogue: buildCatalogue(stepsEnvironments, (file) => toRelative(projectRoot, file), definitionIds, featurePlans),
           ...(featureFailures && featureFailures.length > 0 ? { featureFailures } : {}),
         })
       : undefined;
 
-  let summary: RuntimeSummary;
+  let executed: RuntimeSummary;
   try {
-    summary = await execute();
+    executed = await execute();
   } catch (error) {
     messagesOutput?.finish({ success: false });
     throw error;
   }
-  messagesOutput?.finish({ success: summary.success });
+  // The call sites of the hooks that failed are absolute where the executor wrote them; people read them from the project root.
+  const summary = withProjectRelativeHooks(executed, projectRoot);
+  // A run that fails only because an After hook did has no failed scenario to say so: the end of the stream says it.
+  const hookFailureMessage = (summary.hookFailures ?? [])
+    .map((failure) => `${describeHookFailure(failure)} failed: ${failure.error.message}`)
+    .join("\n");
+  messagesOutput?.finish({ success: summary.success, ...(hookFailureMessage ? { message: hookFailureMessage } : {}) });
   logSummary(summary, resolved.environment, summaryFormatter);
 
   return summary;
+}
+
+/** `file:line:column` of a hook as the executor reports it, as `file:line` from the project root, with forward slashes. */
+function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string): RuntimeSummary {
+  if (!summary.hookFailures) {
+    return summary;
+  }
+  return {
+    ...summary,
+    hookFailures: summary.hookFailures.map((failure) => {
+      const located = failure.source ? /^(.*?):(\d+)(?::\d+)?$/u.exec(failure.source) : null;
+      if (!failure.source) {
+        return failure;
+      }
+      const file = located ? (located[1] as string) : failure.source;
+      const shown = isAbsolute(file) ? toRelative(projectRoot, file) : file.replace(/\\/gu, "/");
+      const where = located ? `${shown}:${located[2]}` : shown;
+      return { ...failure, source: where };
+    }),
+  };
 }
 
 function logSummary(
@@ -686,6 +712,11 @@ function logSummary(
 ): void {
   // eslint-disable-next-line no-console -- CLI summary output
   console.log(formatter(summary, { environment }));
+  // After the summary line, whatever formatter wrote it: a failed hook is not in the counts.
+  for (const line of formatHookFailures(summary)) {
+    // eslint-disable-next-line no-console -- CLI summary output
+    console.log(line);
+  }
 }
 
 function configureHttpLogging(logging: LoggingConfig | undefined): void {

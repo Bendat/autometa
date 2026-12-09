@@ -13,3 +13,19 @@ export const journal = {
   },
   entries: (): readonly string[] => [...entries],
 };
+
+/**
+ * What the rule hooks did, in order. A rule hook has no scenario to keep state in, so the hooks of the rules example
+ * write here; the feature's `BeforeFeature` hook empties it.
+ */
+const ruleEntries: string[] = [];
+
+export const ruleJournal = {
+  record: (entry: string): void => {
+    ruleEntries.push(entry);
+  },
+  clear: (): void => {
+    ruleEntries.length = 0;
+  },
+  entries: (): readonly string[] => [...ruleEntries],
+};

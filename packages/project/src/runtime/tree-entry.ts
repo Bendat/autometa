@@ -12,7 +12,7 @@ import {
   type ProjectDiagnostic,
   type StepId,
 } from "../pure/core";
-import { createFeatureScopePlan, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcSourceRef, type RcStep } from "../rc";
+import { createFeatureScopePlan, toProjectPath, withStableIds, type LiveDefinitions, type RcEnvironment, type RcHook, type RcSourceRef, type RcStep } from "../rc";
 import { collectTreeDefinitions, type TreeHook, type TreeLive, type TreeStep } from "../tree/collect";
 import type { TreeEnvContext, TreeRegistry } from "../tree/types";
 import { bind, type LiveStep } from "./bind";
@@ -87,6 +87,9 @@ const envContextOf = (project: ProjectHandle): TreeEnvContext => {
   return context;
 };
 
+/** The id of a hook the tree executor registers for itself starts with this, followed by the hook's kind. */
+const EXECUTOR_HOOK_PREFIX = "autometa-executor:";
+
 export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const { project, uri, feature, scope, registry, loadedFiles } = input;
   const { model, index, root } = project;
@@ -144,10 +147,13 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const hooks: TreeHook[] = live.tree.hookDefinitions.filter((hook) => isVisible(scopeOfNode(hook.node), scope));
 
   const built = executor.createEnvironment({
+    feature: { name: feature.name, tags: [...feature.tags], uri },
     node: nodeId,
     chain,
     steps: steps.map((step) => step.registration),
     hooks: hooks.map((hook) => hook.registration),
+    // A hook's failure and its events name where the author wrote it: relative to the project, as `feature.uri` is.
+    fileOf: (file) => toProjectPath(root, file),
   });
   const environment = built.environment as unknown as RcEnvironment;
 
@@ -162,7 +168,9 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const hookSources = new Map<object, RcSourceRef | undefined>(hooks.map((hook, position) => [built.hooks[position] as object, shown(hook.registration.source)] as const));
   const basePlan = withStableIds(environment.getPlan(), {
     step: (step) => stepIds.get(step),
-    hook: (hook) => hookIds.get(hook),
+    // A hook the author did not declare is one the executor registered for itself. It is the same hook in every feature's
+    // environment, so it keeps one id of its kind instead of the builder's counter, which differs from feature to feature.
+    hook: (hook) => hookIds.get(hook) ?? `${EXECUTOR_HOOK_PREFIX}${hook.type}`,
     stepSource: (step) => stepSources.get(step),
     hookSource: (hook) => hookSources.get(hook),
   });

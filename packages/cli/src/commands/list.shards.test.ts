@@ -183,6 +183,14 @@ describe("autometa list --by feature / --shards", () => {
     expect(out).toEqual([]);
   });
 
+  it("exits 2 with AM1005 and no stack for an environment the config does not define", async () => {
+    await run("--json", "-e", "staging");
+
+    expect(process.exitCode).toBe(2);
+    expect(err).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
+    expect(out).toEqual([]);
+  });
+
   it("rejects --shards with --by group, and --by group or module outside a matrix", async () => {
     await run("--format", "github-matrix", "--shards", "2", "--by", "group");
     expect(process.exitCode).toBe(2);

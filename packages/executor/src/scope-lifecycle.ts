@@ -19,7 +19,11 @@ import { WorldContext } from "./async-context";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
+import { isScenarioPendingError } from "./pending";
+import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
+import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
+import { recordedThrownValue, thrownValueOf } from "./thrown-value";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
   "rule",
@@ -55,6 +59,18 @@ interface ScopeState<World> {
   readonly dispose: () => Promise<void>;
   beforeExecuted: boolean;
   afterExecuted: boolean;
+  /**
+   * Set when the scope's Before hooks failed. The world exists (it was made for the hooks to set up), but what the hooks
+   * were to prepare is not there, so no scenario beneath the scope runs: each fails with this error, once, however many
+   * scenarios ask. The hooks are not run again.
+   */
+  beforeFailure?: ScopeFailure;
+}
+
+/** What a scope's Before hooks threw, and what they actually threw when the error is a masked copy of it. */
+interface ScopeFailure {
+  readonly error: unknown;
+  readonly thrown?: { readonly value: unknown };
 }
 
 export type StepStatus = "passed" | "failed" | "skipped";
@@ -63,9 +79,23 @@ export interface HookLifecycleTargetScopeMetadata {
   readonly id: string;
   readonly kind: ScopeKind;
   readonly name?: string;
+  /**
+   * A rule scope only: the tags its hooks' `tags` option is matched against, the rule's own and those of the scopes
+   * above it (its feature's).
+   */
+  readonly tags?: readonly string[];
 }
 
 type ScenarioLifecycleType = ScenarioExecution<unknown>["type"];
+
+/** How a scenario stands when its After hooks run: what its Before hooks and steps did. */
+export type ScenarioOutcomeStatus = "passed" | "failed" | "skipped" | "pending";
+
+export interface ScenarioOutcome {
+  readonly status: ScenarioOutcomeStatus;
+  /** What was thrown, as it was thrown (not normalised, not redacted). Only a failed scenario has one. */
+  readonly error?: unknown;
+}
 
 export interface HookLifecycleScenarioMetadata {
   readonly id: string;
@@ -73,13 +103,25 @@ export interface HookLifecycleScenarioMetadata {
   readonly type: ScenarioLifecycleType;
   readonly tags: readonly string[];
   readonly qualifiedName: string;
+  /** The Examples row of an outline scenario: its 0-based index in its table and its cells by header. */
+  readonly example?: ScenarioExampleInfo;
+  /** After hooks only: the outcome of the Before hooks and steps, fixed before the first After hook runs. */
+  readonly status?: ScenarioOutcomeStatus;
+  /** After hooks only: what a failed scenario threw, as thrown. */
+  readonly error?: unknown;
 }
 
 export interface HookLifecycleStepMetadata {
   readonly index: number;
+  /** As written in the feature file, with the space the parser keeps after it (`"Given "`). */
   readonly keyword?: string;
   readonly text?: string;
+  /** 1-based line in the feature file; for an outline row, the step's line in the outline. */
+  readonly line?: number;
+  /** After-step hooks only. A step that called `skip` is `"skipped"`. */
   readonly status?: StepStatus;
+  /** After-step hooks only: what a failed step threw, as thrown (before it is wrapped for the report). */
+  readonly error?: unknown;
 }
 
 export interface HookLifecycleMetadata {
@@ -97,6 +139,8 @@ export interface StepHookDetails<World> {
   readonly definition?: StepDefinition<World>;
   readonly gherkin?: SimpleStep;
   readonly status?: StepStatus;
+  /** What the step threw, when `status` is `"failed"`. */
+  readonly error?: unknown;
 }
 
 export interface StepHookInvocationOptions<World> {
@@ -189,11 +233,42 @@ interface HookInvocationParams<World> {
   readonly direction?: HookDirection;
   readonly metadata?: Record<string, unknown>;
   readonly events?: ScenarioEventContext;
+  /** Set for the After hooks of a scenario. */
+  readonly outcome?: ScenarioOutcome;
+  /**
+   * Told what a hook that fails the invocation actually threw, which is not the error the invocation throws when the host
+   * made that one safe to report (a masked copy).
+   */
+  readonly onThrown?: (thrown: unknown) => void;
 }
 
 type HookDirection = "asc" | "desc";
 
-function formatSourceRef(source: { file?: string; line?: number; column?: number } | undefined): string | undefined {
+/** The outcome the After hooks of a scenario see: a failure the lifecycle caught, else what the runner marked. */
+function scenarioOutcomeOf<World>(
+  execution: ScenarioExecution<World>,
+  failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined
+): ScenarioOutcome {
+  if (failure !== undefined) {
+    // A Before hook that called `skip` ends the scenario as pending, not as a failure.
+    return isScenarioPendingError(failure.error)
+      ? { status: "pending" }
+      : { status: "failed", error: failure.thrown !== undefined ? failure.thrown.value : thrownValueOf(failure.error) };
+  }
+  const { result } = execution;
+  switch (result.status) {
+    case "passed":
+      return { status: "passed" };
+    case "failed":
+      return { status: "failed", error: thrownValueOf(result.error) };
+    case "skipped":
+      return { status: "skipped" };
+    default:
+      return { status: "pending" };
+  }
+}
+
+export function formatSourceRef(source: { file?: string; line?: number; column?: number } | undefined): string | undefined {
   if (!source?.file) {
     return undefined;
   }
@@ -265,10 +340,16 @@ export class ScopeLifecycle<World> {
       readonly groupStepLogging?: boolean;
     } = {}
   ): Promise<void> {
-    const parentWorld = await this.resolveParentWorldForScenario(execution);
-    const world = await this.adapter.createWorld(execution.scope, parentWorld);
+    const parent = await this.resolveParentWorldForScenario(execution);
+    const world = await this.adapter.createWorld(execution.scope, parent.world);
     const disposeWorld = createWorldDisposer(world);
-    const invokeHooks = this.createHookInvoker(execution, world, options.events);
+    // What a step hook (BeforeStep, AfterStep) or a Before hook that failed the scenario actually threw: the hooks know it,
+    // and the error that comes out of them is the one the host made safe to report.
+    let hookThrown: { readonly value: unknown } | undefined;
+    const noteThrown = (thrown: unknown): void => {
+      hookThrown = { value: thrown };
+    };
+    const invokeHooks = this.createHookInvoker(execution, world, options.events, noteThrown);
 
     const scenarioContext: ScenarioRunContext<World> = {
       world,
@@ -281,9 +362,22 @@ export class ScopeLifecycle<World> {
     };
 
     const errors: unknown[] = [];
+    let failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined;
     try {
       await WorldContext.run(world, async () => {
+        // The Before hooks of a scope above this scenario failed: it fails with their error, as it would for a Before
+        // hook of its own, and nothing it would have run does.
+        if (parent.failure) {
+          if (parent.failure.thrown) {
+            noteThrown(parent.failure.thrown.value);
+          }
+          // Marked, so the scenario is reported as failed: it is still unrun otherwise, and the host and the Messages
+          // stream read the status from here.
+          execution.markFailed(parent.failure.error);
+          throw parent.failure.error;
+        }
         await this.invokeHooks(hooks.beforeScenario, {
+          onThrown: noteThrown,
           world,
           scope: execution.scope,
           scenario: execution,
@@ -295,7 +389,12 @@ export class ScopeLifecycle<World> {
       });
     } catch (error) {
       errors.push(error);
+      // A step's own failure carries what it threw with it; a hook's is what the hook told us.
+      const thrown = recordedThrownValue(error) ?? hookThrown;
+      failure = { error, ...(thrown !== undefined ? { thrown } : {}) };
     } finally {
+      // Read once, before the first After hook: a later After hook sees what an earlier one saw, even when that one threw.
+      const outcome = scenarioOutcomeOf(execution, failure);
       try {
         await this.invokeHooks(hooks.afterScenario, {
           world,
@@ -304,6 +403,7 @@ export class ScopeLifecycle<World> {
           ...(options.events ? { events: options.events } : {}),
           direction: "desc",
           metadata: { result: execution.result },
+          outcome,
         });
       } catch (error) {
         errors.push(error);
@@ -328,9 +428,11 @@ export class ScopeLifecycle<World> {
   private async ensureState(scope: ScopeNode<World>): Promise<ScopeState<World>> {
     let state = this.states.get(scope.id);
     if (state) {
+      if (state.beforeFailure) {
+        throw state.beforeFailure.error;
+      }
       if (!state.beforeExecuted) {
-        await this.runScopeHooks(scope, "before", state.world);
-        state.beforeExecuted = true;
+        await this.runBeforeHooks(state);
       }
       return state;
     }
@@ -351,10 +453,23 @@ export class ScopeLifecycle<World> {
 
     this.states.set(scope.id, state);
 
-    await this.runScopeHooks(scope, "before", world);
-    state.beforeExecuted = true;
+    await this.runBeforeHooks(state);
 
     return state;
+  }
+
+  /** Runs the scope's Before hooks. A failure is kept on the state, so the scope's scenarios fail with it and the hooks are not run again. */
+  private async runBeforeHooks(state: ScopeState<World>): Promise<void> {
+    let thrown: { readonly value: unknown } | undefined;
+    try {
+      await this.runScopeHooks(state.scope, "before", state.world, (value) => {
+        thrown = { value };
+      });
+    } catch (error) {
+      state.beforeFailure = { error, ...(thrown ? { thrown } : {}) };
+      throw error;
+    }
+    state.beforeExecuted = true;
   }
 
   private async teardownState(scope: ScopeNode<World>): Promise<void> {
@@ -406,16 +521,34 @@ export class ScopeLifecycle<World> {
     return parentState.world;
   }
 
+  /**
+   * The world the scenario's own is made under, and the failure of the Before hooks of a scope above it when they failed:
+   * the scenario then fails with that error before its own hooks and steps, and its After hooks still run.
+   */
   private async resolveParentWorldForScenario(
     execution: ScenarioExecution<World>
-  ): Promise<World | undefined> {
+  ): Promise<{ readonly world: World | undefined; readonly failure?: ScopeFailure }> {
     const scope = execution.scope;
     const ownState = this.states.get(scope.id);
     if (ownState) {
-      return ownState.world;
+      return { world: ownState.world };
     }
 
     const ancestors = this.adapter.getAncestors(scope.id);
+    const failed = (): { readonly world: World; readonly failure: ScopeFailure } | undefined => {
+      // The outermost scope that failed: the one the others waited for.
+      for (const candidate of ancestors) {
+        const state = this.states.get(candidate.id);
+        if (state?.beforeFailure) {
+          return { world: state.world, failure: state.beforeFailure };
+        }
+      }
+      return undefined;
+    };
+    const known = failed();
+    if (known) {
+      return known;
+    }
     for (let index = ancestors.length - 1; index >= 0; index -= 1) {
       const candidate = ancestors[index];
       if (!candidate || !this.isPersistentScope(candidate)) {
@@ -425,12 +558,21 @@ export class ScopeLifecycle<World> {
       if (!this.shouldMaterializePersistentScope(candidate)) {
         continue;
       }
-      const state = this.states.get(candidate.id) ?? (await this.ensureState(candidate));
-      if (state) {
-        return state.world;
+      try {
+        const state = this.states.get(candidate.id) ?? (await this.ensureState(candidate));
+        if (state) {
+          return { world: state.world };
+        }
+      } catch (error) {
+        // Hooks that ran now, for a host that did not run them first, failed the same way.
+        const justFailed = failed();
+        if (justFailed) {
+          return justFailed;
+        }
+        throw error;
       }
     }
-    return undefined;
+    return { world: undefined };
   }
 
   private getParentScope(scope: ScopeNode<World>): ScopeNode<World> | undefined {
@@ -469,7 +611,8 @@ export class ScopeLifecycle<World> {
   private async runScopeHooks(
     scope: ScopeNode<World>,
     phase: "before" | "after",
-    world: World
+    world: World,
+    onThrown?: (thrown: unknown) => void
   ): Promise<void> {
     const hookType = phase === "before" ? BEFORE_HOOK_TYPES[scope.kind] : AFTER_HOOK_TYPES[scope.kind];
     if (!hookType) {
@@ -485,13 +628,15 @@ export class ScopeLifecycle<World> {
       world,
       scope,
       direction: phase === "before" ? "asc" : "desc",
+      ...(onThrown ? { onThrown } : {}),
     });
   }
 
   private createHookInvoker(
     execution: ScenarioExecution<World>,
     world: World,
-    events?: ScenarioEventContext
+    events?: ScenarioEventContext,
+    onThrown?: (thrown: unknown) => void
   ): HookInvoker<World> {
     return async (hooks, options) => {
       const params: HookInvocationParams<World> = {
@@ -502,6 +647,7 @@ export class ScopeLifecycle<World> {
         ...(options.direction ? { direction: options.direction } : {}),
         ...(options.step ? { step: options.step } : {}),
         ...(options.metadata ? { metadata: options.metadata } : {}),
+        ...(onThrown ? { onThrown } : {}),
       };
 
       await this.invokeHooks(hooks, params);
@@ -522,6 +668,7 @@ export class ScopeLifecycle<World> {
     // Teardown hooks must all run even if one fails, so errors are collected
     // and thrown together afterwards. Setup hooks stay fail-fast.
     const teardownErrors: unknown[] = [];
+    const teardownThrown: unknown[] = [];
 
     for (const entry of sorted) {
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
@@ -567,6 +714,7 @@ export class ScopeLifecycle<World> {
       });
       // Measured when the handler settles, before any `onError` listener runs.
       let hookDurationMs: number | undefined;
+      const hookRelay = createThrownRelay();
       try {
         // eslint-disable-next-line no-await-in-loop
         const hookLabel = describeHook(entry.hook, source);
@@ -574,7 +722,7 @@ export class ScopeLifecycle<World> {
           "hook",
           hookLabel,
           timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
-          () => attachmentScope.run(() => entry.hook.handler(context))
+          () => runWithThrownRelay(hookRelay, () => attachmentScope.run(() => entry.hook.handler(context)))
         );
         hookDurationMs = performance.now() - hookStartedAt;
       } catch (error) {
@@ -591,9 +739,13 @@ export class ScopeLifecycle<World> {
           metadata: { hook: hookDescriptor, hookId: entry.hook.id },
         });
         if (!isTeardownHook(entry.hook.type)) {
+          const thrown = hookRelay.thrownFor(error);
+          params.onThrown?.(thrown !== undefined ? thrown.value : error);
           throw error;
         }
         teardownErrors.push(error);
+        const thrown = hookRelay.thrownFor(error);
+        teardownThrown.push(thrown !== undefined ? thrown.value : error);
       } finally {
         attachmentScope.close();
         await eventEmitter.hookCompleted({
@@ -609,6 +761,7 @@ export class ScopeLifecycle<World> {
     }
 
     if (teardownErrors.length === 1) {
+      params.onThrown?.(teardownThrown[0]);
       throw teardownErrors[0];
     }
 
@@ -635,15 +788,22 @@ export class ScopeLifecycle<World> {
       id: params.scope.id,
       kind: params.scope.kind,
       name: params.scope.name,
+      ...(params.scope.kind === "rule"
+        ? { tags: this.resolveScopeTags(this.buildChain(params.scope)) }
+        : {}),
     } as HookLifecycleTargetScopeMetadata;
 
     if (params.scenario) {
+      const example = scenarioExampleOf(params.scenario);
       metadata.scenario = {
         id: params.scenario.id,
         name: params.scenario.name,
         type: params.scenario.type,
         tags: params.scenario.tags,
         qualifiedName: params.scenario.qualifiedName,
+        ...(example ? { example } : {}),
+        ...(params.outcome ? { status: params.outcome.status } : {}),
+        ...(params.outcome && "error" in params.outcome ? { error: params.outcome.error } : {}),
       } as HookLifecycleScenarioMetadata;
     }
 
@@ -654,6 +814,8 @@ export class ScopeLifecycle<World> {
         status: step.status,
         keyword: step.gherkin?.keyword ?? step.definition?.keyword,
         text: step.gherkin?.text,
+        ...(step.gherkin?.location ? { line: step.gherkin.location.line } : {}),
+        ...("error" in step ? { error: step.error } : {}),
       } as HookLifecycleStepMetadata;
     }
 

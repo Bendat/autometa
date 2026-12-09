@@ -59,7 +59,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -80,6 +80,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1001`](#am1001) | error | `@autometa/project` | emitted |
 | [`AM1002`](#am1002) | error | `@autometa/project` | emitted |
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
+| [`AM1005`](#am1005) | error | `@autometa/config` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
@@ -157,6 +158,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
 | [`AM2530`](#am2530) | warning | `@autometa/env` | emitted |
 | [`AM2531`](#am2531) | warning | `@autometa/project` | emitted |
+| [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
+| [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -308,6 +311,38 @@ export default defineConfig({
 ```
 
 **Fix.** Correct the key named in the message. If the key is deliberate (for a newer version, say), leave the warning in place and do not use `--strict`. Custom entries under `roots` are valid and never reported.
+
+### `AM1005` {#am1005}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error), under every command that takes `-e` or `--environment`.
+
+**Meaning.** The command selected an environment (`-e <name>`, `--environment`, or `AUTOMETA_ENVIRONMENT`) that the config does not define. The config defines `default` and each name in `environments`; a name that is none of them stops the command before anything starts. Only `default` can be selected without an entry. The message lists the defined names, and when the name is a typo away from one of them (one or two edits, for a short name), it suggests that name.
+
+**Emitted by.** `@autometa/config` (`unknownEnvironmentError` in `packages/config/src/config.ts`), raised by `Config.resolve()`. Every command that loads the config calls it, so `run`, `verify`, `steps`, `list` and the runner adapters all report the same message. The error has no stack in the CLI output: the command prints the message and exits `2`.
+
+**Message.**
+
+```text
+AM1005 Unknown environment "staging". Defined environments: default, ci.
+AM1005 Unknown environment "stagin". Did you mean "staging"? Defined environments: default, staging.
+```
+
+`autometa run` prints the message as it is. `autometa verify` prints it as a finding, `AM1005 error: Unknown environment "staging". Defined environments: default.`, with exit code `2`.
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+  environments: { ci: { test: { tagFilter: "@smoke" } } },
+});
+```
+
+```bash
+pnpm exec autometa run -e staging; echo $?   # AM1005 Unknown environment "staging". Defined environments: default, ci., then 2
+```
+
+**Fix.** Use one of the names the message lists, or add the environment to `environments` in the config. Check the spelling of a name that comes from `AUTOMETA_ENVIRONMENT` in your CI settings. The environments are described in the [CLI reference](./cli.md#environments-profiles).
 
 ### `AM1006` {#am1006}
 
@@ -1010,7 +1045,7 @@ Move the definition up to a node this feature's node is under, or put the featur
 
 **Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module of the feature's own module (a module of the same group). The fix is to move the step up, which the message says.
+**Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module under the same parent as the feature's module (a group, or a module at any depth). The fix is to move the step up, which the message says.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
 
@@ -1019,12 +1054,12 @@ Move the definition up to a node this feature's node is under, or put the featur
 ```text
 AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
   - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
-Move the definition up to the parent group or the root, or export it from there.
+Move the definition up to the shared parent or the root, or export it from there.
 ```
 
 **Triggered by.** A feature in module `contract-repair` using a step defined in module `invoices` of the same group.
 
-**Fix.** Move the definition to the parent group's folder (or the root's), so both modules see it.
+**Fix.** Move the definition to the shared parent's folder (the group's, or the module's above both), or the root's, so both modules see it.
 
 ### `AM2105` {#am2105}
 
@@ -1104,7 +1139,7 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
 ```
 
-What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/group-without-environment`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the two other features there pass, and the stack traces are left out):
+What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message with a stack):
 
 ```text
 Preflight: 1 error.
@@ -1267,7 +1302,7 @@ Given("the service is up", () => {});
 
 ## AM23xx: step data (tables and doc strings)
 
-Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. A suite-tree step cannot declare a table or doc string yet (its options are `timeout` and `tags`), so only a step of the rc builder, which is being removed, can raise the `AM23xx` codes below; the examples show the declaration the rc builder takes. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf`. These errors come from `@autometa/gherkin` and are raised when the step runs, before its handler. The same codes are reserved for the plan-time version of each check. `AM2302` is not assigned. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. A suite-tree step cannot declare a table or doc string yet (its only option is `timeout`), so only a step of the rc builder, which is being removed, can raise the `AM23xx` codes below; the examples show the declaration the rc builder takes. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
 
 ### `AM2301` {#am2301}
 
@@ -1556,7 +1591,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`), a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`), a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs, a step registered with `tags` (steps take no tags, D-98), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1741,7 +1776,7 @@ export const orders = api.module("orders", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature` or `AfterFeature` hook (they run once per feature file), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`, which reads only: `set` is on the `state` of the register callback) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. A cleanup that a step or a scenario hook registered with `cleanup.add` runs with the node and the scenario of the registering step restored, so it reads state through `world.state` and through a handle; a callback a step or a cleanup leaves behind, once that step or cleanup is over, does not. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
+**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature`, `AfterFeature`, `BeforeRule` or `AfterRule` hook (they run once per feature file or per rule), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`, which reads only: `set` is on the `state` of the register callback) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. A cleanup that a step or a scenario hook registered with `cleanup.add` runs with the node and the scenario of the registering step restored, so it reads state through `world.state` and through a handle; a callback a step or a cleanup leaves behind, once that step or cleanup is over, does not. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1765,7 +1800,7 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `scenario`, `step`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
+**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureName` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -2337,6 +2372,56 @@ BeforeRun(({ app }) => app.till); // AM2531: a run-scoped hook reads a scenario 
 ```
 
 **Fix.** Give the fixture the scope of what it reads, or move the read out of the wider scope: a worker fixture that needs per-scenario data should be read by a step or a scenario fixture instead, which can read the scenario's fixtures. A false alarm (a variable, or a word in a string, that has a fixture's name) can be avoided by renaming the variable. The check does not change what a run does; AM2513 is still the error when the read happens.
+
+### `AM2532` {#am2532}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it; `verify --strict` exits 4 with it).
+
+**Meaning.** A selected feature runs on a config group or module (in `modules.groups`) that the suite tree gives no node. A missing node is an empty node, not an error: the feature runs on the nearest ancestor that has one, with that ancestor's steps and hooks. That is the inheritance rule. This warning is the safety net for the usual accident, a node file that never loaded, where the steps or hooks the group meant to have are silently not used. It is raised only for a feature the selection picks, so a `-g` or `-m` run that skips a sibling's files stays quiet. A node with no selected feature is not reported.
+
+**Emitted by.** `@autometa/project` (`withoutNodeFindings` in `packages/project/src/pure/resolve.ts`), for a project loaded with a suite tree, when the model is resolved against the selection.
+
+**Message.**
+
+```text
+The config declares module "shipping/tracking", but the suite tree has no node for it. Feature "groups/shipping/tracking/tracking.feature" runs on "shipping/tracking", so it runs on "root" instead, with that node's steps and hooks. Fix it by declaring the node in a node file: root.group("shipping").module("tracking"), or, if its node file exists and was not loaded, by listing that file in roots.steps (or modules.relativeRoots.steps).
+```
+
+**Triggered by.** A group or module the config declares, that no node file declares, with a selected feature in its folder:
+
+```ts
+// autometa.config.ts: modules.groups.shipping = { root: "groups/shipping", modules: ["tracking"] }
+// No file calls root.group("shipping") or .module("tracking"), so
+// groups/shipping/tracking/tracking.feature runs on the root, and AM2532 is reported.
+```
+
+**Fix.** Declare the node in a node file under the group's folder, as the chain from the root: `root.group("shipping")` for a group, `root.group("shipping").module("tracking")` for a module, and `root.group("shop").module("returns").module("late")` for a submodule. If the node file already exists and the config's `roots.steps` does not list it, list it there. A group or module with no node is fine when its features do not need the node's steps or hooks: the warning is there so that the run you meant to have is the one you get.
+
+### `AM2533` {#am2533}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (a load error, as [AM2503](#am2503)).
+
+**Meaning.** A second `defineSuite()` ran in this process from a file other than the one that declared the root already in the registry. A project has one root: every group and module hangs off it, and the project's step files take their `Given`, `When` and `Then` from it. A second root would replace the first without a word, and every step and hook of the first would be lost with no message. The check compares the file each root was declared in, not the line. The same file evaluated again (a re-import, a second module format, a watch reload whose lines moved) still replaces its root. Two `defineSuite()` calls in one file are not caught: the rule is "one per project", and a file-level check can follow if it is ever reported.
+
+**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. The project loader records it as its own finding (`packages/project/src/introspect.ts`), without a stack, so `autometa run` (its preflight, and `--standalone`) and `autometa verify` stop with exit code 3 and name both call sites.
+
+**Message.**
+
+```text
+AM2533 error: defineSuite() at steps/shop.steps.ts:4 would replace the root declared at steps/root.steps.ts:3, which is still registered in this process. A project has one root. A second project or profile loads in its own process, or after the host resets the registry.
+```
+
+**Triggered by.** Two files of one project each call `defineSuite()`:
+
+```ts
+// steps/root.steps.ts: the root of the project
+export const root = defineSuite({});
+
+// steps/shop.steps.ts: AM2533, a second root from another file
+export const shopRoot = defineSuite({});
+```
+
+**Fix.** Keep one `defineSuite()` per project, in the file the config's `roots.steps` lists first, and declare the rest of the tree from it with `root.group(...)` and `group.module(...)`. A second project, or a second profile of one project, loads in its own process. When one process must load both, have the host call `resetRegistry()` from `@autometa/suite-tree` before each load, as the project loader does.
 
 ## AM31xx: events and listeners
 

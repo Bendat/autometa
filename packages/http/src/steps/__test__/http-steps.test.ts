@@ -32,6 +32,7 @@ function buildEnv(node: unknown) {
   const chainPaths = new Set(chain.map((m) => m.path));
   const registrations = getRegistry().registrations.filter((entry) => chainPaths.has(entry.node));
   return createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain,
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
@@ -392,7 +393,7 @@ describe("Tier 1 technical httpSteps", () => {
     setStepDocstringInfo(raw, { content: '{"secret":"drop"}' });
     await stepByExpr(steps, "the request body is:").handler(raw);
     clearStepDocstring(raw);
-    await expect(stepByExpr(steps, "I POST {word}").handler(raw, "/explode")).rejects.toThrowError(/Failed to execute HTTP request/);
+    await expect(stepByExpr(steps, "I POST {word}").handler(raw, "/explode")).rejects.toThrowError(/POST https:\/\/soft\.test\/explode failed: /);
 
     await stepByExpr(steps, "the header {string} is {string}").handler(raw, "authorization", "Bearer #(env.SECRET_HEADER)");
     await stepByExpr(steps, "I GET {word}").handler(raw, "/status");

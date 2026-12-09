@@ -3,6 +3,7 @@ export {
   chooseTimeout,
   ExecutionTimeoutError,
   InvalidDurationError,
+  parseDurationString,
 } from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export {
@@ -39,7 +40,10 @@ export {
 	type HookLifecycleScenarioMetadata,
 	type HookLifecycleStepMetadata,
 	type HookLifecycleTargetScopeMetadata,
+	type ScenarioOutcome,
+	type ScenarioOutcomeStatus,
 } from "./scope-lifecycle";
+export type { ScenarioExampleInfo } from "./scenario-example";
 export { selectSuiteByMode, selectTestByMode, resolveModeFromTags } from "./modes";
 export type { ModeTagOrigin } from "./modes";
 export { createTagFilter, type TagFilter } from "./tag-filter";
@@ -90,10 +94,12 @@ export { tryGetWorld, getWorld } from "./async-context";
 export {
 	runInStepScope,
 	tryGetStepScope,
+	type StepErrorMapper,
 	type StepFinalizer,
 	type StepOutcome,
 	type StepScope,
 } from "./step-scope";
+export { reportThrown } from "./thrown-relay";
 export * from "./types";
 
 export default {};

@@ -34,7 +34,7 @@ When("a customer orders {int} {drink}", async (quantity: number, name: string, {
 ```
 
 - The handler gets **the expression's parameters in order, then the world**. `{int}` becomes `quantity`, `{drink}` becomes `name`, and the world is last.
-- The world holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString` and, on a node that declares them, `state`, `env`, `app` and the package fixtures. The full table is [What a step's world holds](suite-tree#what-a-steps-world-holds).
+- The world holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString` and, on a node that declares them, `state`, `env`, `app` and the package fixtures. The full table is [What a step's world holds](suite-tree#what-a-steps-world-holds).
 - A step registers when its file is imported, which is why the file has to be listed under `roots.steps`.
 - A step on a node is visible to the features of that node and the nodes below it. The nearest node wins when two have the same text.
 - A step is `Given`, `When` or `Then`. Gherkin's `And` and `But` take the keyword of the step before them.
@@ -42,16 +42,16 @@ When("a customer orders {int} {drink}", async (quantity: number, name: string, {
 A step takes options between the expression and the handler:
 
 ```ts
-When("the order is sent", { timeout: 5000, tags: "@slow" }, async () => {
+When("the order is sent", { timeout: 5000 }, async () => {
   /* ... */
 });
 ```
 
-`timeout` is the step's own timeout in milliseconds and `tags` is a tag expression. A hook takes `tags` and `order` the same way (`Before({ tags: "@cafe and not @closed", order: 10 }, ...)`). The [reference](../reference/suite-tree-api.md#steps) lists them.
+`timeout` is the step's own timeout in milliseconds, and it is the only option a step takes. A step takes no `tags`: to have a step only in some scenarios, put it on the group or module whose features use it. A hook takes `tags` and `order` (`Before({ tags: "@cafe and not @closed", order: 10 }, ...)`). The [reference](../reference/suite-tree-api.md#steps) lists them.
 
 ### Hooks
 
-`Before`, `After`, `BeforeStep` and `AfterStep` run around each scenario and step, and `BeforeFeature` and `AfterFeature` around a feature file. `BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. A hook on a node runs for that node's features and the nodes below it. `Before` hooks run lowest `order` first (the default is `5`), and on equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: highest `order` first, and on equal `order` a module's before its group's, and a group's before the root's. `order` applies across nodes, so a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`. [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group) works through an example.
+`Before`, `After`, `BeforeStep` and `AfterStep` run around each scenario and step, and `BeforeFeature` and `AfterFeature` around a feature file, and `BeforeRule` and `AfterRule` around each `Rule:` in it. `BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. A hook on a node runs for that node's features and the nodes below it. `Before` hooks run lowest `order` first (the default is `5`), and on equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: highest `order` first, and on equal `order` a module's before its group's, and a group's before the root's. `order` applies across nodes, so a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`. [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group) works through an example.
 
 A node's file destructures the hooks its step files use (`export const { Given, Before, After } = counter;`), and a step file imports them through the alias:
 
@@ -338,15 +338,21 @@ The description reads "Orders are placed at the counter." and "Payment happens a
 
 ### Step metadata and pickle context
 
-A step knows which scenario it belongs to and which text it matched. Both are on the world:
+A step knows which feature and scenario it belongs to, and which step it is. All of it is on the world, read-only:
 
 ```ts title="src/suite.ts"
-Then("the telemetry is logged", ({ scenario, step, log }) => {
-  log(`${scenario.name} (${scenario.tags.join(" ")}): ${step.text}`);
+Then("the telemetry is logged", ({ feature, scenario, step, log }) => {
+  log(`${feature.uri}: ${scenario.name} (${scenario.tags.join(" ")}): ${step.keyword} ${step.text} (line ${step.line})`);
 });
 ```
 
-`scenario` is `{ name, tags }` and `step` is `{ text }`. Outside a running scenario they are empty (`{ name: "", tags: [] }` and `{ text: "" }`).
+- `feature` is `{ name, tags, uri }`: the feature's name, its own tags, and its file relative to the project root with `/` between folders.
+- `scenario` is `{ name, tags }`, plus `example` (`{ index, values }`, the row of an outline, `index` counting from 0 in its `Examples` table) when the scenario is a row of a scenario outline.
+- `step` is `{ text, keyword, line }`: the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the language's own word) and its 1-based line (for an outline row, its line in the outline).
+
+Outside a running scenario `scenario` and `step` are empty (`{ name: "", tags: [] }` and `{ text: "", keyword: "", line: 0 }`).
+
+The hooks that run after something are told how it went: `AfterStep` has `step.status` and `step.error`, and `After` has `scenario.status` and `scenario.error`. See [Know where you are, and how it went](suite-tree#know-where-you-are-and-how-it-went).
 
 For a full view of compiled scenarios (including background steps), Autometa generates **pickles**. The `@autometa/gherkin` package exposes `SimplePickle` structures that include `feature`, `scenario`, and `steps` with location metadata:
 

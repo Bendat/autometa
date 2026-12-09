@@ -18,7 +18,7 @@ src/
   packs/stamp-card.ts         a step pack: steps that need `http`, and a slot of its own
   till.ts                     a stand-in for the till the orders module prices with
   stub.ts, db.ts              the stand-in services (a cafe API and a loyalty service) and the database the fixtures build
-  journal.ts                  what the scenario did so far, for the ordering examples
+  journal.ts                  what the scenario did so far, for the ordering examples; and what the rule hooks did
   features/
     root.feature              features of the root
     hoisted-tag.feature       @scope(api:example): a feature outside the module's folder
@@ -26,9 +26,10 @@ src/
     node.ts                   the group "api"
     api.steps.ts              its steps and its Before hook
     api.feature
-    example/{node.ts, example.steps.ts, ordering.feature}     module api/example
+    example/{node.ts, example.steps.ts, ordering.feature, rules.feature}     module api/example: rule hooks too
     other/{node.ts, other.steps.ts, ordering.feature}         module api/other
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
+    orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
     bills/{node.ts, bills.steps.ts, stamp-line.ts, bills.feature}   module api/bills: an override of `http` to a route, in layers, and the stampCard pack
     tabs/{node.ts, tabs.steps.ts, tabs.feature}               module api/tabs: the worker's `db`, a scenario fixture
   groups/loyalty/
@@ -47,7 +48,7 @@ modules: {
   stepScoping: "scoped",
   hoistedFeatures: { scope: "tag", strict: true },
   groups: {
-    api: { root: "src/groups/api", modules: ["example", "other", "orders", "bills", "tabs"] },
+    api: { root: "src/groups/api", modules: ["example", "other", { name: "orders", submodules: ["refunds"] }, "bills", "tabs"] },
     loyalty: { root: "src/groups/loyalty", modules: ["gold"] },
   },
 },
@@ -87,6 +88,38 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A step pack: `defineStepPack` with `need<{ http: Http }>()` and a slot of its own, attached with `use: [stampCard]`; its steps run with the module's overridden `http` | `packs/stamp-card.ts`, `groups/api/bills/node.ts`, `a new stamp card` |
 | A pack's slot read by a step that is not the pack's, through the pack's handle, and absent from the world | `groups/api/bills/stamp-line.ts`, `the world does not hold the card` |
 | A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |
+| A submodule of a module, declared in the config's `submodules` and made with `module.module(name)`: its path is `api/orders/refunds`; it sees the steps, fixtures and hooks of every node above it, and its own step of a text its module also defines wins | `groups/api/orders/refunds/` |
+| Before hooks on the group, the module and the submodule run root first, and After hooks run deepest first, checked by an After hook that throws when the order is wrong | `refunds.steps.ts`, `orders.steps.ts`, `api.steps.ts` |
+
+## A submodule three levels down
+
+`api/orders/refunds` is a submodule of the `orders` module. The config declares it under `orders`:
+
+```ts title="autometa.config.ts"
+api: { root: "src/groups/api", modules: ["example", "other", { name: "orders", submodules: ["refunds"] }, "bills", "tabs"] },
+```
+
+and its node is made from the module, so its path is `api/orders/refunds`:
+
+```ts title="src/groups/api/orders/refunds/node.ts"
+import { orders } from "../node";
+
+export const refunds = orders.module("refunds", {});
+export const { Given, Then, Before, After } = refunds;
+```
+
+The feature in that folder sees the steps of `orders`, of `api` and of the root. Where `orders` and `refunds` define the
+same step, the submodule's runs:
+
+```ts title="src/groups/api/orders/refunds/refunds.steps.ts"
+Given("the refund policy is {word}", (policy: string) => {
+  journal.record(`policy:refunds:${policy}`);   // orders defines the same text and records `policy:orders:...`
+});
+```
+
+The hooks run root first (`root:before`, `api:before`, `orders:before`, `refunds:before`), and After hooks run deepest
+first (`refunds:after`, `orders:after`, `api:after`). The `api` group's After hook throws if a refunds scenario ended in
+any other order, so the scenario fails under every runner.
 
 ## Running it
 
@@ -112,6 +145,7 @@ links the `autometa` bin only when the CLI was already built at install time; in
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
 - Try it: `CAFE_GOLD_CARD=gold-0001 pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone` runs the gold scenario instead of skipping it.
+- `rules.feature` has two `Rule:` blocks and a scenario outside both. `BeforeRule` and `AfterRule` are written on the `api` group and on the `example` module: they run once for each rule, the group's `BeforeRule` first and the module's `AfterRule` first, and never for the scenario outside a rule. The module's `@late` hook runs only for the rule tagged `@late`. A rule hook has no scenario, so it writes to `ruleJournal`, and an `AfterFeature` hook checks the whole sequence.
 - `journal.ts` records which hook ran first, for the ordering scenarios. What the orders scenarios share lives in slots.
 - `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
   Playwright applies `paths`, so without the override it would load every package from `src` instead of the built

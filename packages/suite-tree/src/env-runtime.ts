@@ -1,5 +1,6 @@
 // What the tree does with env at run time: resolve a node's variables once per process, hand a step its typed `env`,
 // redact secrets, and decide whether a scenario's `requires` is met.
+import { reportThrown } from "@autometa/executor";
 import {
   envProblem,
   evaluateRequirement,
@@ -135,17 +136,35 @@ export const skipReason = (chain: readonly NodeMeta[]): string | undefined => {
   return undefined;
 };
 
-/** Masks secrets in an error on its way out of a step, a hook or a fixture. */
+/**
+ * The one rule for an error that leaves a step, a hook or a cleanup: {@link redactError}, from `@autometa/env`. It masks
+ * every registered secret in whatever was thrown (message, stack, `cause`, an aggregate's entries, the fields of an
+ * assertion), keeps the error's class, name and code, and does not throw. The executor applies it at two doors, and every
+ * error leaves through one of them: {@link redacting}, around what the tree runs (a step, a hook, a cleanup, a process
+ * hook, the requirements check), and the step scope's error mapper, around what a step's finalizers make after the handler
+ * has returned (the aggregate of `ensure.soft` in a hard node, `AM5001`).
+ *
+ * It masks a copy, so the error that was thrown is left as it was thrown: the hooks that run after a step are told that
+ * value (`step.error`, `scenario.error`), unmasked and in process, and the executor is told where to find it
+ * ({@link reportThrown}). What leaves the step for a report, the console or a message is the masked copy.
+ */
+export const redactOutcome = (error: unknown): unknown => {
+  const masked = redactError(error, { copy: true });
+  reportThrown(error, masked);
+  return masked;
+};
+
+/** Runs `run`, and masks secrets in the error it throws or the promise it returns rejects with ({@link redactOutcome}). */
 export const redacting = <T>(run: () => T): T => {
   try {
     const out = run();
     return typeof (out as { then?: unknown } | null)?.then === "function"
       ? ((out as unknown as Promise<unknown>).then(undefined, (error: unknown) => {
-          throw redactError(error);
+          throw redactOutcome(error);
         }) as T)
       : out;
   } catch (error) {
-    throw redactError(error);
+    throw redactOutcome(error);
   }
 };
 

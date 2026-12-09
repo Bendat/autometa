@@ -68,10 +68,27 @@ A value declared `.secret()` in any env the run read is masked wherever it appea
 
 ### Where a source reference points
 
-A step definition's or hook's `sourceReference` names the file of **your** project that registered it. A `stepDefinition` or `hook` message carries it only when that file is inside the project. A suite tree's definitions are written today with an empty reference (`"sourceReference":{}`) and with the runner's own id (`step-5`), not the id of the project model; the file and line of every step are in `autometa steps`, and in the failure report of a step that fails.
+A step definition's or hook's `sourceReference` names the file of **your** project that registered it, relative to the project root and written with `/` on every platform, and the line the definition starts on. A `stepDefinition` or `hook` message carries it only when that file is inside the project: a step an installed package registered (a library's own step pack, say) has no file of yours to point at, and is written with an empty reference.
+
+A suite-tree project and a builder project are written the same way. Each definition is listed once, under the id the project model gives it. The `stepDefinitionIds` of a test step and the `hookId` of a hook step name these ids, so a reader can follow a step to its definition.
 
 ```text
-{"stepDefinition":{"id":"step-5","pattern":{"source":"the shop is open","type":"CUCUMBER_EXPRESSION"},"sourceReference":{}}}
+{"stepDefinition":{"id":"b5a3a391f233","pattern":{"source":"the till holds {int} coins","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/suite.ts","location":{"line":8}}}}
+{"hook":{"id":"96e03defa00a","sourceReference":{"uri":"src/suite.ts","location":{"line":5}},"type":"BEFORE_TEST_CASE"}}
+{"testCase":{"id":"11","pickleId":"8","testSteps":[{"id":"12","hookId":"96e03defa00a"},{"id":"13","pickleStepId":"5","stepDefinitionIds":["b5a3a391f233"]}],"testRunStartedId":"10"}}
+```
+
+A suite tree's executor also registers a few hooks of its own. They are listed once each, by name, with an empty `sourceReference` (`{}`, which the Messages schema allows), because they have no file of yours. Their events are written like any hook's, so a cleanup that throws shows as a failed step of its hook.
+
+| `hook.name` | `hook.type` | What it does |
+| --- | --- | --- |
+| `Autometa: scenario cleanups` | `AFTER_TEST_CASE` | Runs the scenario's cleanups (`cleanup.add`, fixture teardowns) after your `After` hooks. |
+| `Autometa: feature store` | `BEFORE_TEST_RUN` | Starts the feature's own store of fixtures, before the feature's first scenario. |
+| `Autometa: feature cleanups` | `AFTER_TEST_RUN` | Runs the feature's cleanups and ends its store, after your `AfterFeature` hooks. |
+| `Autometa: rule cleanups` | `AFTER_TEST_RUN` | Runs a rule's cleanups (`cleanup.add` in `BeforeRule` or `AfterRule`), after your `AfterRule` hooks. Listed only for a feature that has a rule hook. |
+
+```text
+{"hook":{"id":"autometa-executor:afterScenario","name":"Autometa: scenario cleanups","sourceReference":{},"type":"AFTER_TEST_CASE"}}
 ```
 
 ## Reading it
@@ -400,6 +417,50 @@ The schema is compiled in strict mode, so a typo in a schema (an unknown keyword
 ## Redaction
 
 Everything the writer writes goes through one redactor, the one in `@autometa/env`: attachment bodies and names, error messages and stack traces, the run's message and the feature source. A secret typed into a feature file is masked in the source, the Gherkin document and the pickle alike, and the reason of a pending scenario is masked in the outcome attachment as well as in the step's message. The redactor holds every value declared `.secret()` in an env the run has read, and the values added by name (below). It replaces each one, as written, trimmed, JSON-escaped, URL-encoded and in base64, with a mask that names the key and never the value: `‹CAFE_TOKEN›`. It is the mask `log`, errors and the HTTP capture use, so a report shows one style. A value shorter than six characters is left alone, and a key declared `.secret()` with such a value is named in a startup warning ([AM2530](./error-codes.md#am2530); the warning never shows the value). Longer values are replaced first. **Masking is always on**: it does not depend on `--format`, so the console, the run's errors and the HTTP capture are masked whether or not a stream is written.
+
+**Errors.** An error is masked on the way out of a step, a hook or a cleanup, and it is one rule for all of them: the error keeps its class, its `name` and its `code` (`instanceof EnsureError` still works and `AM5001` is still `AM5001`), and every text it holds is masked, in the console, in the Messages stream and in what a runner's reporter receives. That covers:
+
+- an assertion's failure: its `message` and `stack`, the `actual` and `expected` values (copied with the secret masked, so a value the step still holds is not changed), and the `label`;
+- the failures an assertion block collects: `ensure.all(...)`, a soft node, and `ensure.soft(...)` in a hard node, which is thrown when the step ends, after the handler has returned. Each failure's message and the error it keeps are masked, and so is the error the step also failed with, when it did;
+- the un-awaited assertion that fails a step with `AM5001`, which quotes the first line of how the assertion failed;
+- a `cause`, to any depth (a cycle is followed once), and the errors of an `AggregateError`;
+- an error thrown in a `Before` or `After` hook, in a `BeforeFeature` or `AfterFeature` hook, in a process hook, in a fixture's teardown and in a `cleanup.add(...)`;
+- a thrown string, and the strings in a thrown object; and any other field an error class adds, such as the headers of an HTTP client's error. A `message`, `cause` or similar field that is a getter, on the error or on its class, is read through the getter and masked; a getter that is not enumerable and is not one of these reporting fields is not called.
+
+A step that fails with a secret in two of its assertions, here `ensure.soft` in a node that is hard, fails with one error, and the report holds the mask:
+
+```ts
+root.Given("the till accepts the token", ({ env, ensure }) => {
+  ensure.soft(env.CAFE_TILL_TOKEN).toBe("another token");
+  ensure.soft({ authorization: `Bearer ${env.CAFE_TILL_TOKEN}` }).toEqual({ authorization: "Bearer none" });
+});
+```
+
+```text
+2 assertions failed
+
+1) toBe
+   ensure(received).toBe(expected)
+
+   Expected values to be strictly equal
+
+   Expected: "another token"
+   Received: "‹CAFE_TILL_TOKEN›"
+
+   - Expected
+   + Received
+
+   - another token
+   + ‹CAFE_TILL_TOKEN›
+
+   Matcher: toBe
+
+2) toEqual
+   ...
+   Received: {"authorization": "Bearer ‹CAFE_TILL_TOKEN›"}
+```
+
+The `actual` of the first failure, and the one the reporter's diff is made from, is the string `‹CAFE_TILL_TOKEN›` as well. Text that holds no secret is not changed, and a mask is never masked again. An error is masked in place, a sealed one too (its fields keep their flags). Only an error that holds a secret where it cannot be written (a frozen one, a getter that cannot be redefined) is replaced by a copy with the same prototype, name and code; a frozen error with nothing to mask is returned as it is. The same holds for a field the error reads from its class or from the error it was made from. A value that cannot be copied (a `URL`, a stream) is replaced by its text when that holds a secret, and what is nested more than 64 levels deep (no real chain of causes is) by a note that it was not checked. An error the redactor cannot walk at all (a proxy that throws) is replaced by one that names the class and the code and holds no message, so a secret is never let through for the sake of the detail.
 
 A base64 attachment is masked too. Its bytes are searched for each secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, so `attach("dump", bytes)` holding `pin=<secret>` is written with `pin=‹PIN›`. This works whether or not the bytes are valid UTF-8: a latin1 file, text with a byte order mark and an image with a readable `tEXt` chunk are all masked, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found.
 

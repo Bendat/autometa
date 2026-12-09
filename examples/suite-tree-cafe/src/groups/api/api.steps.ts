@@ -1,7 +1,7 @@
-import { journal } from "../../journal";
+import { journal, ruleJournal } from "../../journal";
 import { scenarioExchanges } from "@autometa/core";
 import type { MenuReply } from "../../suite";
-import { Before, Given, Then, When } from "#groups/api";
+import { After, AfterRule, Before, BeforeRule, Given, Then, When } from "#groups/api";
 
 // Same hook kind as the root's, and one level down: it runs after the root's.
 Before(() => {
@@ -11,6 +11,26 @@ Before(() => {
 // A default for the group's state slot: every scenario below the group starts with a customer, and a step may change it.
 Before(({ state }) => {
   state.customer = "a walk-in customer";
+});
+
+// Ends after the orders module's and the refunds submodule's After hooks, which the teardown runs first, deepest first. For
+// a scenario of the refunds submodule the last three entries must say so; the check throws, and the scenario fails, if not.
+After(({ ensure }) => {
+  journal.record("api:after");
+  if (journal.entries().includes("refunds:before")) {
+    ensure(journal.entries().slice(-3)).toEqual(["refunds:after", "orders:after", "api:after"]);
+  }
+});
+
+// Rule hooks of the group: they run for every feature below the group that has a `Rule:`, once for each rule, around the
+// rule's scenarios. The group's run after the root's before the rule, and the module's own hooks run after the group's.
+// After the rule the order turns round: the module's first, the group's last.
+BeforeRule(({ rule }) => {
+  ruleJournal.record(`api before ${rule.name}`);
+});
+
+AfterRule(({ rule }) => {
+  ruleJournal.record(`api after ${rule.name}`);
 });
 
 Given("the api group steps are loaded", () => {

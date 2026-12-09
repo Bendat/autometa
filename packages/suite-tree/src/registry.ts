@@ -16,6 +16,8 @@ export interface NodeMeta {
   readonly fixtures: FixtureView;
   /** Every env variable this node sees: its parent's, and its own added or refined. Declarations only, never values. */
   readonly env: SchemaValue;
+  /** Where a root was declared (`defineSuite()`'s call site). Only a root has one. */
+  readonly source?: SourceRef | undefined;
   /** Only what this node registers itself; the parent's are reached through `parent`. */
   readonly own: {
     readonly parameterTypes: readonly ParameterType[];
@@ -213,7 +215,7 @@ export interface SuiteTreeRegistry {
   envContext?: EnvContext;
   /** The state of the step or hook that is running now, or `undefined` outside one. `node.state.x.get()` reads it. */
   currentState?: () => CurrentState | undefined;
-  /** Latest wins: a node file imported twice replaces the node declared at the same path. */
+  /** The same node file imported twice replaces the node it declared at the same path (a second root from another file is AM2533). */
   readonly nodes: Map<string, NodeMeta>;
   /** In registration order, one per call. A host that loads the project again resets the registry first. */
   registrations: Registration[];
@@ -248,6 +250,11 @@ export function record(registration: Registration): void {
 
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */
 export interface EnvironmentRequest {
+  /**
+   * The feature file: its name, its own tags and its uri (relative to the project root; a `\` is read as `/`). A feature
+   * fixture or `BeforeFeature` hook has no scenario to read them from, so the project always says.
+   */
+  readonly feature: { readonly name: string; readonly tags: readonly string[]; readonly uri: string };
   /** The feature's node path. */
   readonly node: string;
   /** The nodes from the root down to `node`. */
@@ -256,6 +263,12 @@ export interface EnvironmentRequest {
   readonly steps: readonly StepRegistration[];
   /** The hooks of the nodes in `chain`, in registration order. */
   readonly hooks: readonly HookRegistration[];
+  /**
+   * How a source file is shown to people: relative to the project root, with `/`. A hook's failure and its events name
+   * the author's line this way. The project says (it already does for `feature.uri`); without it the file is shown as
+   * the call site gave it, with `/` for `\`.
+   */
+  readonly fileOf?: (file: string) => string;
 }
 
 /** The environment, and the plan's definition made for each registration, in the request's order. */

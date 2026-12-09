@@ -1,9 +1,11 @@
-import { And, Then, ensure, type BackofficeWorld } from "../../autometa.steps";
+import { orders } from "../../node";
 
-And("the orders module is discoverable", function (this: BackofficeWorld) {
-  this.state["backoffice:orders:seen"] = true;
+const { Given, Then } = orders;
+
+Given("the orders module is discoverable", ({ state }) => {
+  state.ordersSeen = true;
 });
 
-Then("the orders module steps should run", function (this: BackofficeWorld) {
-  ensure(this.state["backoffice:orders:seen"]).toStrictEqual(true);
+Then("the orders module steps should run", ({ state, ensure }) => {
+  ensure(state.ordersSeen).toStrictEqual(true);
 });

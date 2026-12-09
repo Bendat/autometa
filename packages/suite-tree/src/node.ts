@@ -1,9 +1,11 @@
 import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertions";
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
+import type { SourceRef } from "@autometa/scopes";
 
-import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
+import { FEATURE_LEVEL_HOOKS, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
+import { checkHookOptions, checkStepOptions } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
@@ -40,7 +42,7 @@ const SLOTS = ["env", "state", "fixtures", "parameterTypes", "tableTypes", "docS
 const ASSERTION_KEYS = ["matchers", "facets", "mode"];
 const HOOKS: readonly HookKind[] = [
   "Before", "After", "BeforeStep", "AfterStep", "BeforeAll", "AfterAll",
-  "BeforeFeature", "AfterFeature", "BeforeRun", "AfterRun",
+  "BeforeFeature", "AfterFeature", "BeforeRule", "AfterRule", "BeforeRun", "AfterRun",
 ];
 
 /** What a node of this package carries, or `undefined` for anything else. */
@@ -426,6 +428,12 @@ function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
     if (hasOptions && !isRecord(options)) {
       throw invalid(`${keyword}("${expression}") on "${path}": options go between the text and the handler, as an object.`);
     }
+    if (hasOptions && isRecord(options) && "tags" in options) {
+      throw stepTagsRefused(`${keyword}("${expression}") on "${path}"`);
+    }
+    if (hasOptions && isRecord(options)) {
+      checkStepOptions(`${keyword}("${expression}") on "${path}"`, options);
+    }
     if (typeof handler !== "function") {
       throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
     }
@@ -448,11 +456,17 @@ function hookFunction(meta: NodeMeta, hook: HookKind) {
     const hasOptions = typeof optionsOrHandler !== "function";
     const options = hasOptions ? optionsOrHandler : {};
     const handler = hasOptions ? maybeHandler : optionsOrHandler;
+    if (typeof optionsOrHandler === "string") {
+      throw invalid(`${hook}("${optionsOrHandler}") on "${path}": a hook's name is an option, not a first argument. Write ${hook}({ name: "${optionsOrHandler}" }, handler).`);
+    }
     if (hasOptions && !isRecord(options)) {
       throw invalid(`${hook}(...) on "${path}": options go before the handler, as an object.`);
     }
     if (typeof handler !== "function") {
       throw invalid(`${hook}(...) on "${path}" needs a handler function as its last argument.`);
+    }
+    if (hasOptions && isRecord(options)) {
+      checkHookOptions(`${hook}(...) on "${path}"`, options);
     }
     // D-99: a process hook reads the fixtures of its node at the scope it runs in, so its text is checked for narrower ones here.
     const processHook = PROCESS_HOOKS[hook];
@@ -502,7 +516,7 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
         throw stateUnavailable(`${label} was called outside a running step or hook. Call it from a step or a hook of "${slot.owner.path}" or a node below it.`);
       }
       if (current.state === undefined) {
-        throw stateUnavailable(`${label} was called in a BeforeFeature or AfterFeature hook. State belongs to one scenario: use Before and After.`);
+        throw stateUnavailable(`${label} was called in a ${FEATURE_LEVEL_HOOKS} hook. State belongs to one scenario: use Before and After.`);
       }
       if (!seesSlot(current.node, slot.owner)) {
         throw stateUnavailable(`${label}: "${name}" is declared on "${slot.owner.path}", and the running step belongs to "${current.node}". Only that node and the nodes below it see the slot.`);
@@ -521,11 +535,27 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
   return Object.freeze(Object.fromEntries(handles));
 }
 
+/** `file:line` of a call site, for a message: forward slashes, so a path written on Windows reads the same. */
+const whereOf = (source: SourceRef | undefined): string => {
+  if (source?.file === undefined) {
+    return "an unknown file";
+  }
+  const file = source.file.replace(/\\/gu, "/");
+  return source.line === undefined ? file : `${file}:${source.line}`;
+};
+
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
   const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;
+  // A root records the call site it was declared at. A second root from another file is refused (AM2533); the same file
+  // evaluated again (a re-import, a watch reload) replaces it, as any node does. Checked before anything is registered.
+  const source = kind === "root" ? captureCallSite() : undefined;
+  const previous = kind === "root" ? getRegistry().nodes.get("root") : undefined;
+  if (previous?.source?.file !== undefined && source?.file !== undefined && previous.source.file !== source.file) {
+    throw rootFromOtherFile(whereOf(previous.source), whereOf(source));
+  }
   const { view, schema, ...own } = readDeclaration(def, parent, path);
   const decl = makeDecl(kind, name, parent, own, schema);
-  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema });
+  const meta: NodeMeta = Object.freeze({ kind, name, path, parent, decl, own, fixtures: view, env: schema, source });
   // A pack's steps join the node's own, before any step file adds more. Every node that lists a pack gets its own copy,
   // owned by that node: the steps run with the world of the node that attached them, so a group that overrides a fixture
   // and attaches the pack again runs the pack's steps with its own. Copies on different nodes are not twins; the nearer
@@ -551,9 +581,10 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
       checkName("root.group", groupName);
       return child("group", groupName, meta, groupDef);
     };
-  } else if (kind === "group") {
+  } else if (kind === "group" || kind === "module") {
+    // A module declares submodules as a group does: the path is `<group>/<module>/<submodule>`, to any depth the config declares.
     node["module"] = (moduleName: unknown, moduleDef?: unknown) => {
-      checkName("group.module", moduleName);
+      checkName(`${kind}.module`, moduleName);
       return child("module", moduleName, meta, moduleDef);
     };
   }

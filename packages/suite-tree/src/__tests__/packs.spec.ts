@@ -50,7 +50,7 @@ const build = (node: unknown): Built => {
     (entry): entry is StepRegistration => entry.kind === "step" && paths.has(entry.node) && entry.owner === registry.nodes.get(entry.node)
   );
   const hooks = registry.registrations.filter((entry): entry is HookRegistration => entry.kind === "hook" && paths.has(entry.node));
-  const built = createTreeEnvironment({ node: meta.path, chain, steps, hooks }) as unknown as Omit<Built, "registrations">;
+  const built = createTreeEnvironment({ feature: { name: "Feature", tags: [], uri: "features/test.feature" }, node: meta.path, chain, steps, hooks }) as unknown as Omit<Built, "registrations">;
   return { ...built, registrations: steps };
 };
 
@@ -141,6 +141,16 @@ describe("defineStepPack", () => {
       late = When as never;
     });
     expect(failure(() => late?.("a late step", () => undefined)).message).toContain("after its register function returned");
+  });
+
+  it("refuses a pack step with tags, as a node does (AM2502, D-98)", () => {
+    const tagged = (({ Given }: { Given: (e: string, o: object, h: () => void) => void }) =>
+      Given("a slow cup", { tags: "@slow" }, () => undefined)) as never;
+    const error = failure(() => defineStepPack("cafe", {}, tagged));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain(
+      'Given("a slow cup") in the step pack "cafe": Steps don\'t take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.'
+    );
   });
 
   it("refuses a register function that returns a promise (AM2502), and keeps its late steps from surfacing", async () => {
@@ -280,9 +290,12 @@ describe("use", () => {
     const error = failure(() => bare.group("shop", { use: [pack] as never }));
     expect(error.code).toBe("AM2528");
     expect(error.message).toContain('the step pack "status" needs the parameter type {statusCode}, which this node does not provide');
+    resetRegistry();
     expect(() => defineSuite({ parameterTypes: [statusCode], use: [pack] })).not.toThrow();
+    resetRegistry();
     expect(() => defineSuite({ parameterTypes: [statusCode] }).group("shop", { use: [pack] })).not.toThrow();
     const several = defineStepPack("several", { requires: { parameterTypes: [statusCode, defineParameterType({ name: "size", regexp: /S|M/, transformer: (s) => s })] } }, () => undefined);
+    resetRegistry();
     expect(failure(() => defineSuite({ use: [several] as never })).message).toContain("{statusCode}, {size}");
   });
 
@@ -473,7 +486,7 @@ describe("a pack's private state (D-83)", () => {
     const { hooks } = build(root);
     const error = await failureOf(() => hooks[0]?.handler({ world: {} }));
     expect(error.code).toBe("AM2510");
-    expect(error.message).toContain("BeforeFeature or AfterFeature");
+    expect(error.message).toContain("BeforeFeature, AfterFeature, BeforeRule or AfterRule");
   });
 
   it("works in a hook of a node that has the pack", async () => {
@@ -625,15 +638,18 @@ describe("a pack's private state (D-83)", () => {
     const packA = defineStepPack("pack-a", { state: { order: response("Place Order") } }, () => undefined);
     const packB = defineStepPack("pack-b", { state: { order: response("Place Order") } }, () => undefined);
 
+    resetRegistry();
     const vsNode = failure(() => defineSuite({ state: { order: response("Place Order") }, use: [packA] }));
     expect(vsNode.code).toBe("AM2529");
 
+    resetRegistry();
     const vsAncestorPack = failure(() => {
       const root = defineSuite({ use: [packA] });
       root.group("child", { use: [packB] });
     });
     expect(vsAncestorPack.code).toBe("AM2529");
 
+    resetRegistry();
     const vsChildNode = failure(() => {
       const root = defineSuite({ use: [packA] });
       root.group("child", { state: { placed: response("Place Order") } });
@@ -641,6 +657,7 @@ describe("a pack's private state (D-83)", () => {
     expect(vsChildNode.code).toBe("AM2529");
 
     // Re-attaching the same pack on a descendant (D-88) does not collide with itself.
+    resetRegistry();
     expect(() => {
       const root = defineSuite({ use: [packA] });
       root.group("child", { use: [packA] });

@@ -1,4 +1,5 @@
 import { runInStepScope } from "@autometa/executor";
+import { registerTestListener, resetEventBus, type HookDescriptor } from "@autometa/events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -26,6 +27,7 @@ const build = (node: unknown, only?: { readonly hooksOfChain?: boolean }): Built
   const chain = chainOf(meta);
   const registrations = getRegistry().registrations;
   return createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain,
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
@@ -323,6 +325,58 @@ describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
     expect(calls).toBe(1);
   });
 
+  it.each([["AfterAll", "afterAll"], ["AfterRun", "afterRun"]] as const)(
+    "tells the listeners which hook failed when an %s hook throws at the end of the process",
+    async (name, kind) => {
+      resetEventBus();
+      const heard: { readonly error: unknown; readonly hook: HookDescriptor | undefined }[] = [];
+      const stop = registerTestListener({
+        onError({ event }) {
+          heard.push({ error: event.error, hook: event.metadata?.["hook"] as HookDescriptor | undefined });
+        },
+      });
+      try {
+        const root = defineSuite({});
+        const thrown = new Error("the till stuck");
+        if (name === "AfterAll") {
+          root.AfterAll(() => { throw thrown; });
+        } else {
+          root.AfterRun(() => { throw thrown; });
+        }
+        const feature = build(root);
+        for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+          await hook.handler({ world: {} });
+        }
+        await expect(endCurrentEpoch()).rejects.toBe(thrown);
+        expect(heard).toHaveLength(1);
+        expect(heard[0]?.error).toBe(thrown);
+        expect(heard[0]?.hook?.kind).toBe(kind);
+        // Where the hook is written, as the call that declared it (the CLI's own specs check the file).
+        expect(heard[0]?.hook?.source).toMatch(/:\d+:\d+$/u);
+      } finally {
+        stop();
+      }
+    }
+  );
+
+  it("keeps each failure of the end of the process as the cause of the one error it throws", async () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ db: fixture(({ cleanup }: any) => { cleanup.add("db", () => { throw new Error("db stuck"); }); return "db"; }, { scope: "worker" }) }) } as never);
+    const first = new Error("all failed");
+    root.Given("a db", ({ app }: any) => { void app.db; });
+    root.AfterAll(() => { throw first; });
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    const error = await failure(() => endCurrentEpoch());
+    expect(error.message).toContain("2 things failed at the end of the run");
+    const causes = (error as unknown as { cause: Error[] }).cause;
+    expect(causes[0]).toBe(first);
+    expect(causes[1]?.message).toContain('fixture "db"');
+    expect(causes[1]?.message).toContain("db stuck");
+  });
+
   it("have no scenario state (AM2510), and a scenario fixture is out of reach (AM2513)", async () => {
     const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
     root.BeforeAll((world: any) => void world.state);
@@ -580,5 +634,65 @@ describe("a factory that wraps one the user wrote", () => {
 
   it("does not, when the wrapper does not list it: the text of the wrapper names nothing, and the first run finds nothing ready", async () => {
     expect((await wrapperRuns(false)).runs).toBe(2);
+  });
+});
+
+describe("nested modules (D-100 6.6)", () => {
+  it("make a step, a fixture and a hook of a group and a module above visible to a submodule three levels down", async () => {
+    const log: string[] = [];
+    const root = defineSuite({});
+    const shop = (root as any).group("shop", { fixtures: () => ({ till: () => "till" }) });
+    const billing = (shop as any).module("billing", { fixtures: () => ({ ledger: ({ app }: any) => `ledger of ${app.till}` }) });
+    const refunds = (billing as any).module("refunds", {});
+    shop.Before(() => { log.push("before, on shop"); });
+    shop.Given("the shop is open", () => { log.push("open"); });
+    billing.When("a refund is asked for", ({ app }: any) => { log.push(`asked, ${app.ledger}`); });
+    refunds.Then("the refund is kept", ({ app }: any) => { log.push(`kept, ${app.ledger} at ${app.till}`); });
+    const built = build(refunds, { hooksOfChain: true });
+    const world = {};
+    for (const hook of planHooks(built).filter((entry) => entry.type === "beforeScenario")) {
+      await hook.handler({ world });
+    }
+    for (const step of built.steps) {
+      await step.handler(world);
+    }
+    expect(log).toEqual(["before, on shop", "open", "asked, ledger of till", "kept, ledger of till at till"]);
+  });
+
+  it("run a submodule's AfterAll hook first, then its module's, its group's and the root's, when a feature reports", async () => {
+    const log: string[] = [];
+    const root = defineSuite({});
+    const shop = (root as any).group("shop", {});
+    const billing = (shop as any).module("billing", {});
+    const refunds = (billing as any).module("refunds", {});
+    root.AfterAll(() => { log.push("root after"); });
+    shop.AfterAll(() => { log.push("shop after"); });
+    billing.AfterAll(() => { log.push("billing after"); });
+    refunds.AfterAll(() => { log.push("refunds after"); });
+    const feature = build(refunds, { hooksOfChain: true });
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    await endEpoch(epochOf());
+    expect(log).toEqual(["refunds after", "billing after", "shop after", "root after"]);
+  });
+
+  it("list a feature's Before hooks from the root down to the submodule, in registration order", async () => {
+    const log: string[] = [];
+    const root = defineSuite({});
+    const shop = (root as any).group("shop", {});
+    const billing = (shop as any).module("billing", {});
+    const refunds = (billing as any).module("refunds", {});
+    root.Before(() => { log.push("root"); });
+    shop.Before(() => { log.push("shop"); });
+    billing.Before(() => { log.push("billing"); });
+    refunds.Before(() => { log.push("refunds"); });
+    const built = build(refunds, { hooksOfChain: true });
+    const before = planHooks(built).filter((entry) => entry.type === "beforeScenario");
+    expect(before).toHaveLength(4);
+    for (const hook of before) {
+      await hook.handler({ world: {} });
+    }
+    expect(log).toEqual(["root", "shop", "billing", "refunds"]);
   });
 });
