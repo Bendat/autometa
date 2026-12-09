@@ -7,9 +7,11 @@ export default defineConfig({
     runner: "vitest",
     roots: {
       features: ["src/features/**/*.feature"],
+      // The root, then each group and module node, then the step files. A node is imported before the steps that use it.
       steps: [
-        "src/autometa/root.steps.ts",
-        "src/groups/**/autometa.steps.ts",
+        "src/suite.ts",
+        "src/groups/**/node.ts",
+        "src/groups/**/*.steps.ts",
       ],
     },
     modules: {
@@ -17,9 +19,6 @@ export default defineConfig({
       hoistedFeatures: {
         scope: hoistedScope,
         strict: true,
-      },
-      relativeRoots: {
-        steps: ["steps/**/*.steps.ts"],
       },
       groups: {
         api: {
