@@ -291,6 +291,34 @@ describe("the after hooks of a scenario", () => {
     expect((thrown as Error).message).not.toContain("secret");
   });
 
+  it("see the step's own value when an after-step hook failed too, and the report names both", async () => {
+    const stepError = { code: "E_CUP", detail: "the cup broke" };
+    const hookError = new Error("the after-step hook broke");
+    const afterStep: unknown[] = [];
+    const { seen, thrown } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.afterStep("fail", async (context: HookContext<unknown>) => {
+          afterStep.push(((context.metadata as HookLifecycleMetadata | undefined)?.step as { error?: unknown }).error);
+          throw hookError;
+        });
+        recordAfter(scopes, recorded);
+      },
+      (execution, context) => runScenarioExecution(execution, context),
+      (execution) => {
+        Object.assign(execution, {
+          steps: [handlerOf("a", () => { throw stepError; })],
+          gherkinSteps: [{ id: "s1", keyword: "Given ", text: "", location: { line: 3, column: 5 } }],
+        });
+      }
+    );
+    expect(afterStep).toHaveLength(1);
+    expect(afterStep[0]).toBe(stepError);
+    expect((seen[0]?.scenario as { error?: unknown }).error).toBe(stepError);
+    const report = thrown as Error & { cause?: unknown };
+    expect(String(report.message)).toContain("[object Object]");
+    expect(JSON.stringify(report, Object.getOwnPropertyNames(report)) + String(report.stack)).toContain("the after-step hook broke");
+  });
+
   it("see what a Before hook threw, not the error a host made of it for the report", async () => {
     const raw = new Error("warm-up failed for a secret");
     const masked = new Error("warm-up failed for ‹TOKEN›");

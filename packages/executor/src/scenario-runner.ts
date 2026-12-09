@@ -240,7 +240,7 @@ export async function runScenarioExecution<World>(
             createStepSummary(remainingMetadata, remainingStep, "skipped")
           );
         }
-        throw enrichStepError(error, metadata, stepSummaries, stepError);
+        throw enrichStepError(error, metadata, stepSummaries, { value: stepError });
       } finally {
         stepEnded = true;
         attachmentScope.close();
@@ -268,7 +268,9 @@ export async function runScenarioExecution<World>(
               throw enrichStepError(
                 combineStepAndHookErrors(reportedError, hookError),
                 metadata,
-                stepSummaries
+                stepSummaries,
+                // The report shows both failures; the hooks that follow are told what the step itself threw.
+                { value: stepError }
               );
             }
             throw hookError;
@@ -695,7 +697,7 @@ function enrichStepError(
   error: unknown,
   metadata: StepRuntimeMetadata | undefined,
   steps?: readonly GherkinStepSummary[],
-  thrown: unknown = error
+  thrown: { readonly value: unknown } = { value: error }
 ): Error {
   const base = error instanceof Error ? error : new Error(String(error));
 
@@ -708,7 +710,7 @@ function enrichStepError(
     context: buildGherkinErrorContext(metadata, base, steps) ?? {},
   });
   // The report shows the normalised Error; the hooks are told what was actually thrown.
-  recordThrownValue(wrapped, thrown);
+  recordThrownValue(wrapped, thrown.value);
 
   if (base.stack) {
     Object.defineProperty(wrapped, "stack", {
