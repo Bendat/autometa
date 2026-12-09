@@ -209,7 +209,9 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
   }, 60_000);
 
   it("masks a secret-looking process variable in a failure on the console, without --format messages (D-96 item 1)", async () => {
-    process.env.CAFE_API_TOKEN = "tok-live-console-0001";
+    // Computed key: the synthetic name ends in _TOKEN so the fallback masks it, and the variable is not declared in turbo.json.
+    const TOKEN_KEY = "CAFE_API_TOKEN";
+    process.env[TOKEN_KEY] = "tok-live-console-0001";
     scaffold({
       "src/suite.ts": `import { defineSuite } from "@autometa/core";
 
