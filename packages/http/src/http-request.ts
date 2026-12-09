@@ -461,6 +461,27 @@ function cloneParams(
   }, {});
 }
 
+/**
+ * `value` without its leading and trailing `/`. A loop, not a regex: `/^\/+|\/+$/` takes time quadratic in a long run of
+ * `/` that is not at the end, which a route segment from the caller can be.
+ */
+function trimSlashes(value: string) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === SLASH) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === SLASH) end -= 1;
+  return value.slice(start, end);
+}
+
+/** `value` without its trailing `/`, as `trimSlashes` does for both ends (linear, for the same reason). */
+function trimTrailingSlashes(value: string) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === SLASH) end -= 1;
+  return value.slice(0, end);
+}
+
+const SLASH = 0x2f;
+
 function buildFullUrl(
   baseUrl: string | undefined,
   route: string[],
@@ -471,33 +492,33 @@ function buildFullUrl(
   const pathSegments = route
     .map((segment) => String(segment))
     .filter((segment) => segment.length > 0)
-    .map((segment) => segment.replace(/^\/+|\/+$/g, ""));
+    .map((segment) => trimSlashes(segment));
 
   const query = buildQueryString(params, options);
 
   if (baseUrl && /^https?:\/\//i.test(baseUrl)) {
     const url = new URL(baseUrl);
     if (pathSegments.length > 0) {
-      const basePath = url.pathname.replace(/^\/+|\/+$/g, "");
+      const basePath = trimSlashes(url.pathname);
       const combined = [basePath, ...pathSegments].filter(Boolean).join("/");
       url.pathname = `/${combined}`;
     }
     if (literalPath !== undefined) {
-      const prefix = url.pathname.replace(/\/+$/g, "");
+      const prefix = trimTrailingSlashes(url.pathname);
       url.pathname = `${prefix}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
     }
     url.search = query ? `?${query}` : "";
     return url.toString();
   }
 
-  const trimmedBase = (baseUrl ?? "").replace(/\/+$/g, "");
+  const trimmedBase = trimTrailingSlashes(baseUrl ?? "");
   const joinedPath = pathSegments.join("/");
   let path = [trimmedBase, joinedPath]
     .filter((segment) => segment && segment.length > 0)
     .join(trimmedBase && joinedPath ? "/" : "");
 
   if (literalPath !== undefined) {
-    path = `${path.replace(/\/+$/g, "")}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
+    path = `${trimTrailingSlashes(path)}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
   }
 
   if (!path && !query) {
@@ -638,7 +659,7 @@ export function placeholdersIn(segments: readonly string[]): string[] {
 
 /** The segments as a path: `/v1/jobs/{jobId}`. */
 export function pathOf(segments: readonly string[]) {
-  const joined = segments.map((segment) => segment.replace(/^\/+|\/+$/g, "")).filter((segment) => segment.length > 0).join("/");
+  const joined = segments.map((segment) => trimSlashes(segment)).filter((segment) => segment.length > 0).join("/");
   return `/${joined}`;
 }
 

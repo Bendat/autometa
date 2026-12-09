@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HTTPBuilderError } from "../builder-errors";
 import { HTTP, literalPathSymbol } from "../http";
+import { pathOf } from "../http-request";
 import type { HTTPRequest } from "../http-request";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../types";
@@ -160,5 +161,39 @@ describe("HTTP.path({ ... }) refuses a value that makes a dot segment (AM4108)",
     const { http, sent } = recording();
     await http.route("v1/jobs/{jobId}").path({ jobId: value }).get();
     expect(sent[0]?.fullUrl).toBe(`https://example.test/api/v1/jobs/${value}`);
+  });
+});
+
+describe("long runs of / stay linear (CodeQL js/polynomial-redos)", () => {
+  const LONG = "/".repeat(100_000);
+
+  it("pathOf trims a long run of / from the ends of a segment and keeps one in the middle", () => {
+    expect(pathOf([`${LONG}jobs${LONG}`])).toBe("/jobs");
+    expect(pathOf([`a${LONG}b`])).toBe(`/a${LONG}b`);
+    expect(pathOf([LONG])).toBe("/");
+  });
+
+  it("builds the URL from a route segment with a long run of / at each end, and keeps a run in the middle", async () => {
+    const { http, sent } = recording();
+    await http.route(`${LONG}jobs${LONG}`).get();
+    expect(sent[0]?.fullUrl).toBe("https://example.test/api/jobs");
+    await http.route(`a${LONG}b`).get();
+    expect(sent[1]?.fullUrl).toBe(`https://example.test/api/a${LONG}b`);
+  });
+
+  it("trims a long run of / from the base URL's path, as the route is joined to it", async () => {
+    const sent: HTTPRequest<unknown>[] = [];
+    const transport: HTTPTransport = {
+      async send<TRequest, TResponse>(
+        request: HTTPRequest<TRequest>,
+        _options: HTTPAdditionalOptions<Record<string, unknown>>
+      ): Promise<HTTPTransportResponse<TResponse>> {
+        sent.push(request as HTTPRequest<unknown>);
+        return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} as TResponse };
+      },
+    };
+    const http = HTTP.create({ transport, baseUrl: `https://example.test${LONG}api${LONG}` });
+    await http.route("jobs").get();
+    expect(sent[0]?.fullUrl).toBe("https://example.test/api/jobs");
   });
 });
