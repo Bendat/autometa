@@ -12,5 +12,12 @@ export { DEFAULT_ENV_FILES, envProblem, loadEnvPool, resolveNodeEnv } from "./re
 export type { EnvPool, EnvSource, EnvSourceOptions, ResolvedNodeEnv } from "./resolve";
 export { describeRequirement, evaluateRequirement, isRequirement, requirementKeys } from "./requirements";
 export type { Requirement } from "./requirements";
-export { MIN_ENV_SECRET_LENGTH, registerEnvironmentSecrets, secretsFromEnvironment } from "./process-secrets";
+export {
+  ENV_NAME_PATTERN,
+  MIN_ENV_SECRET_LENGTH,
+  registerEnvironmentSecrets,
+  registerNamedSecrets,
+  registerPoolSecrets,
+  secretsFromEnvironment,
+} from "./process-secrets";
 export { clearSecrets, maskOf, MIN_SECRET_LENGTH, SHORT_SECRET_CODE, redact, redactBytes, redactError, registerSecrets } from "./redact";

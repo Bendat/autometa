@@ -847,7 +847,16 @@ The mask covers every text an error carries, and it is one rule for every error 
 
 Log strings, not whole objects: `log(`status ${res.status}`)` and `ensure(res.status).toBe(200)` rather than passing `env`, a request or a client to `log`, to `attach` or into an assertion's `actual`. A string is always masked; an object is only masked where the list above says so.
 
-Masking is always on, whatever `--format` is. A value shorter than six characters is not masked, because it would match ordinary text, and a `.secret()` key that resolves to one gives a warning at startup ([AM2530](../reference/error-codes.md#am2530)) that names the key and never the value. Process variables whose names contain `SECRET`, `TOKEN`, `PASSWORD` or the like are also masked from the start of every run (see [Redaction](../reference/messages.md#redaction)). A `.secret()` value typed into a feature file is visible in the Messages stream's copy of the source. Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
+Masking is always on, whatever `--format` is. A value shorter than six characters is not masked, because it would match ordinary text, and a `.secret()` key that resolves to one gives a warning at startup ([AM2530](../reference/error-codes.md#am2530)) that names the key and never the value. Process variables whose names contain `SECRET`, `TOKEN`, `PASSWORD` or the like are also masked from the start of every run (see [Redaction](../reference/messages.md#redaction)). A `.secret()` value typed into a feature file is visible in the Messages stream's copy of the source, and it is accepted as is: the value is already in git, and every run-time output is masked. A lint for it may come after 1.0.
+
+A variable whose name does not look secret, such as `CAFE_RELAY_ADDRESS`, is masked when you list its name in `reporting.redact` in the config. The value may come from the process environment or from the run's `.env` files, as an `env` key does. Use it for a value that is not declared in an env with `.secret()`, for example a value read by a helper that no suite declares. List the name, never the value: the config is committed. See [`reporting.redact`](../reference/configuration.md#reportingredact) for the examples, the 6-character floor and unset names.
+
+```ts
+// autometa.config.ts: masks the relay's address in every run's output, whatever the report format
+export default defineConfig({
+  default: { /* runner, roots, ... */ reporting: { redact: ["CAFE_RELAY_ADDRESS"] } },
+});
+``` Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
 
 A fixture factory and a hook get `env` as well: a node's fixtures see the env of the node that declares them.
 
