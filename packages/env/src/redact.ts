@@ -170,6 +170,8 @@ interface Walk {
   readonly active: Set<object>;
   /** The objects a path led back to while they were being walked: a copy of one would still hold the original. */
   readonly looped: Set<object>;
+  /** Every error is copied, whether or not it holds a secret, so no error the caller holds is written to. */
+  readonly copy: boolean;
 }
 
 /** An error from any realm: `instanceof Error` is false for one made outside a Jest or `vm` sandbox. */
@@ -497,7 +499,7 @@ const scrubError = (error: object, walk: Walk, depth: number): unknown => {
     .filter(({ value }) => mayChange(value));
   const maskedStack = stack === undefined ? undefined : redact(stack);
   const stackChanges = stack !== undefined && maskedStack !== stack;
-  let copied = reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
+  let copied = walk.copy || reads.some(({ field }) => !writable(error, field)) || (stackChanges && !stackWritable(error));
   // The stack is written before anything is walked, so that whether the error has to be copied is known when the walk
   // starts: a way back to the error, found on the way, must lead to the copy, not to an original that still holds the text.
   // A setter that takes the write and keeps the old text is found out here.
@@ -575,7 +577,7 @@ const withheld = (error: unknown): Error => {
  * mask stays one. This function does not throw: an error it cannot walk is replaced by one that names its class and code and
  * holds no text.
  */
-export const redactError = (error: unknown): unknown => {
+export const redactError = (error: unknown, options: RedactErrorOptions = {}): unknown => {
   if (typeof error === "string") {
     return redact(error);
   }
@@ -583,8 +585,18 @@ export const redactError = (error: unknown): unknown => {
     return error;
   }
   try {
-    return scrub(error, { done: new Map(), active: new Set(), looped: new Set() }, 0, true);
+    return scrub(error, { done: new Map(), active: new Set(), looped: new Set(), copy: options.copy === true }, 0, true);
   } catch {
     return withheld(error);
   }
 };
+
+/** How {@link redactError} treats the errors it is given. */
+export interface RedactErrorOptions {
+  /**
+   * Mask copies, not the errors themselves: every error in the value (the error, its causes, the errors an aggregate
+   * holds) is copied, with its prototype, and the copy is masked, so the error the caller holds is left as it was thrown.
+   * Without it an error is masked in place. With no secret registered the value comes back as it is, in either mode.
+   */
+  readonly copy?: boolean;
+}

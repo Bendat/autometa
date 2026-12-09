@@ -22,6 +22,7 @@ import { hookMatchesTags } from "./hook-tags";
 import { isScenarioPendingError } from "./pending";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
+import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
 import { thrownValueOf } from "./thrown-value";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
   "feature",
@@ -217,6 +218,11 @@ interface HookInvocationParams<World> {
   readonly events?: ScenarioEventContext;
   /** Set for the After hooks of a scenario. */
   readonly outcome?: ScenarioOutcome;
+  /**
+   * Told what a hook that fails the invocation actually threw, which is not the error the invocation throws when the host
+   * made that one safe to report (a masked copy).
+   */
+  readonly onThrown?: (thrown: unknown) => void;
 }
 
 type HookDirection = "asc" | "desc";
@@ -224,13 +230,13 @@ type HookDirection = "asc" | "desc";
 /** The outcome the After hooks of a scenario see: a failure the lifecycle caught, else what the runner marked. */
 function scenarioOutcomeOf<World>(
   execution: ScenarioExecution<World>,
-  failure: { readonly error: unknown } | undefined
+  failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined
 ): ScenarioOutcome {
   if (failure !== undefined) {
     // A Before hook that called `skip` ends the scenario as pending, not as a failure.
     return isScenarioPendingError(failure.error)
       ? { status: "pending" }
-      : { status: "failed", error: thrownValueOf(failure.error) };
+      : { status: "failed", error: failure.thrown !== undefined ? failure.thrown.value : thrownValueOf(failure.error) };
   }
   const { result } = execution;
   switch (result.status) {
@@ -333,10 +339,15 @@ export class ScopeLifecycle<World> {
     };
 
     const errors: unknown[] = [];
-    let failure: { readonly error: unknown } | undefined;
+    let failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined;
+    // What a failed Before hook threw, which is not the error the invocation throws when the host masked that one.
+    let beforeThrown: { readonly value: unknown } | undefined;
     try {
       await WorldContext.run(world, async () => {
         await this.invokeHooks(hooks.beforeScenario, {
+          onThrown: (thrown) => {
+            beforeThrown = { value: thrown };
+          },
           world,
           scope: execution.scope,
           scenario: execution,
@@ -348,7 +359,7 @@ export class ScopeLifecycle<World> {
       });
     } catch (error) {
       errors.push(error);
-      failure = { error };
+      failure = { error, ...(beforeThrown !== undefined ? { thrown: beforeThrown } : {}) };
     } finally {
       // Read once, before the first After hook: a later After hook sees what an earlier one saw, even when that one threw.
       const outcome = scenarioOutcomeOf(execution, failure);
@@ -624,6 +635,7 @@ export class ScopeLifecycle<World> {
       });
       // Measured when the handler settles, before any `onError` listener runs.
       let hookDurationMs: number | undefined;
+      const hookRelay = createThrownRelay();
       try {
         // eslint-disable-next-line no-await-in-loop
         const hookLabel = describeHook(entry.hook, source);
@@ -631,7 +643,7 @@ export class ScopeLifecycle<World> {
           "hook",
           hookLabel,
           timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
-          () => attachmentScope.run(() => entry.hook.handler(context))
+          () => runWithThrownRelay(hookRelay, () => attachmentScope.run(() => entry.hook.handler(context)))
         );
         hookDurationMs = performance.now() - hookStartedAt;
       } catch (error) {
@@ -648,6 +660,8 @@ export class ScopeLifecycle<World> {
           metadata: { hook: hookDescriptor, hookId: entry.hook.id },
         });
         if (!isTeardownHook(entry.hook.type)) {
+          const thrown = hookRelay.thrownFor(error);
+          params.onThrown?.(thrown !== undefined ? thrown.value : error);
           throw error;
         }
         teardownErrors.push(error);

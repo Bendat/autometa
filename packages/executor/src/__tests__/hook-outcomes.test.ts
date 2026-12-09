@@ -7,6 +7,7 @@ import type { ScopeNode, ScenarioSummary, StepDefinition } from "@autometa/scope
 
 import { markScenarioPending } from "../pending";
 import { runScenarioExecution } from "../scenario-runner";
+import { reportThrown } from "../thrown-relay";
 import { ScopeLifecycle, type HookLifecycleMetadata, type ScenarioRunContext } from "../scope-lifecycle";
 import { createExecution } from "./lifecycle-fixtures";
 
@@ -255,6 +256,56 @@ describe("the after hooks of a scenario", () => {
     expect(stepsRan).toBe(false);
     expect(seen[0]?.scenario).toMatchObject({ status: "failed" });
     expect((seen[0]?.scenario as { error?: unknown }).error).toBe(boom);
+  });
+
+  it.each([
+    ["an Error", new Error("the cup broke for a secret"), new Error("the cup broke for ‹TOKEN›")],
+    ["a string", "the cup broke for a secret", "the cup broke for ‹TOKEN›"],
+  ])("see what a step threw, not the %s a host made of it for the report", async (_label, raw, masked) => {
+    const afterStep: unknown[] = [];
+    const { seen, thrown } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.afterStep("record step", async (context: HookContext<unknown>) => {
+          afterStep.push(((context.metadata as HookLifecycleMetadata | undefined)?.step as { error?: unknown }).error);
+        });
+        recordAfter(scopes, recorded);
+      },
+      (execution, context) => runScenarioExecution(execution, context),
+      (execution) => {
+        Object.assign(execution, {
+          steps: [
+            handlerOf("a", () => {
+              // What a host does at the door of a step: it masks, and tells the executor what was thrown.
+              reportThrown(raw, masked);
+              throw masked;
+            }),
+          ],
+          gherkinSteps: [{ id: "s1", keyword: "Given ", text: "", location: { line: 3, column: 5 } }],
+        });
+      }
+    );
+    expect((seen[0]?.scenario as { error?: unknown }).error).toBe(raw);
+    expect(afterStep).toEqual([raw]);
+    // The report is made of the masked error.
+    expect((thrown as Error).message).toBe("the cup broke for ‹TOKEN›");
+    expect((thrown as Error).message).not.toContain("secret");
+  });
+
+  it("see what a Before hook threw, not the error a host made of it for the report", async () => {
+    const raw = new Error("warm-up failed for a secret");
+    const masked = new Error("warm-up failed for ‹TOKEN›");
+    const { seen, thrown } = await lifecycleOf(
+      (scopes, recorded) => {
+        scopes.beforeScenario("explode", async () => {
+          reportThrown(raw, masked);
+          throw masked;
+        });
+        recordAfter(scopes, recorded);
+      },
+      async () => undefined
+    );
+    expect((seen[0]?.scenario as { error?: unknown }).error).toBe(raw);
+    expect(thrown).toBe(masked);
   });
 
   it("see a scenario that skipped itself as pending", async () => {

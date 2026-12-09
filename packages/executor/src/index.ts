@@ -98,6 +98,7 @@ export {
 	type StepOutcome,
 	type StepScope,
 } from "./step-scope";
+export { reportThrown } from "./thrown-relay";
 export * from "./types";
 
 export default {};
