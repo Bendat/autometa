@@ -123,6 +123,11 @@ const withValue = (chain: Chain): Chain => {
       if (property === "not") {
         return withValue(target["not"]);
       }
+      // `resolves` and `rejects` are views whose matchers resolve to a chain: that chain is wrapped too, so `.value` on the
+      // awaited result is the resolved subject, as it is in a hard node.
+      if (property === "resolves" || property === "rejects") {
+        return asyncView(Reflect.get(target, property, target) as Chain);
+      }
       const member: unknown = Reflect.get(target, property, target);
       if (typeof member !== "function") {
         return member;
@@ -137,6 +142,31 @@ const withValue = (chain: Chain): Chain => {
     },
   });
   return proxy;
+};
+
+/**
+ * The `resolves` or `rejects` view of a chain, with each matcher's promise resolving to a chain that `withValue` wraps. The
+ * view's failures are collected by the engine as they are; only the chain it resolves to changes.
+ */
+const asyncView = (view: unknown): unknown => {
+  if (typeof view !== "object" || view === null) {
+    return view;
+  }
+  return new Proxy(view, {
+    get(target, property) {
+      const member: unknown = Reflect.get(target, property, target);
+      if (property === "not") {
+        return asyncView(member);
+      }
+      if (typeof member !== "function") {
+        return member;
+      }
+      return (...args: unknown[]) =>
+        (member as (...rest: unknown[]) => Promise<unknown>)
+          .apply(target, args)
+          .then((result) => (isChain(result) ? withValue(result) : result));
+    },
+  });
 };
 
 export const buildAssertions = (

@@ -385,3 +385,94 @@ describe("a facet", () => {
     expect(actualsOf(error)).toEqual([FIRST, SECOND]);
   });
 });
+
+/**
+ * `.value` after a passing check: every mode, every kind that returns a chain with a `.value` by design. The value read is
+ * the subject, awaited where the kind is asynchronous (`resolves` gives the resolved value). `ensure.eventually` and the
+ * engine's `ensure.soft` have no `.value` by design (documented in `reference/assertions.md`), so they are not read here.
+ */
+const PASSING = 4;
+interface Reading {
+  readonly name: string;
+  readonly sync: boolean;
+  readonly read: (api: Api, subject: number) => unknown;
+}
+const readings: readonly Reading[] = [
+  { name: "built-in", sync: true, read: (api, subject) => api.check(subject).toBe(subject).value },
+  { name: "custom", sync: true, read: (api, subject) => api.check(subject).toBeEven().value },
+  { name: "async custom", sync: true, read: (api, subject) => api.check(subject).toBeSoon().value },
+  {
+    name: "resolves",
+    sync: false,
+    read: async (api, subject) => (await api.check(Promise.resolve(subject)).resolves.toBe(subject)).value,
+  },
+];
+
+const apiOf = (ensure: any): Api => ({
+  check: ensure,
+  eventually: (producer: () => unknown) => ensure.eventually(producer, { attempts: 1 }),
+});
+
+const valueModes: readonly {
+  readonly mode: string;
+  readonly declaration: object;
+  /** Whether the mode runs its block without `await`, so only synchronous readings can run in it. */
+  readonly syncBlock?: boolean;
+  readonly body: (ensure: any, reading: Reading, seen: unknown[]) => Promise<void>;
+}[] = [
+  {
+    mode: "a hard node",
+    declaration: hard,
+    body: async (ensure, reading, seen) => {
+      seen.push(await reading.read(apiOf(ensure), PASSING));
+    },
+  },
+  {
+    mode: "a soft node",
+    declaration: softNode,
+    body: async (ensure, reading, seen) => {
+      seen.push(await reading.read(apiOf(ensure), PASSING));
+    },
+  },
+  {
+    mode: "an ensure.all block, async callback",
+    declaration: hard,
+    body: async (ensure, reading, seen) => {
+      await ensure.all(async () => {
+        seen.push(await reading.read(apiOf(ensure), PASSING));
+      });
+    },
+  },
+  {
+    mode: "an ensure.all block, async callback, in a soft node",
+    declaration: softNode,
+    body: async (ensure, reading, seen) => {
+      await ensure.all(async () => {
+        seen.push(await reading.read(apiOf(ensure), PASSING));
+      });
+    },
+  },
+  {
+    mode: "an ensure.all block, synchronous callback",
+    declaration: hard,
+    syncBlock: true,
+    body: async (ensure, reading, seen) => {
+      await ensure.all(() => {
+        seen.push(reading.read(apiOf(ensure), PASSING));
+      });
+    },
+  },
+];
+
+describe(".value after a passing check is the subject, in every mode and kind", () => {
+  for (const { mode, declaration, syncBlock, body } of valueModes) {
+    for (const reading of readings.filter((candidate) => !syncBlock || candidate.sync)) {
+      it(`${mode}: ${reading.name}`, async () => {
+        const seen: unknown[] = [];
+        const error = await failure(() => inStep(({ ensure }) => body(ensure, reading, seen), declaration));
+        expect(error).toBeUndefined();
+        expect(seen).toEqual([PASSING]);
+      });
+    }
+  }
+});
