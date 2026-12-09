@@ -34,6 +34,7 @@ export default defineConfig({
 		logging?: { http?: boolean; groupSteps?: boolean };
 		reporting?: {
 			hierarchical?: { bufferOutput?: boolean };
+			redact?: string[]; // environment variable names, never values
 		};
 		// OpenAPI specs to generate typed code from (`autometa generate openapi`)
 		openapi?: {
@@ -64,11 +65,50 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `logging.http` | Enables structured HTTP logging from `@autometa/http`. |
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
 | `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
+| `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [Redacting named variables](#reportingredact). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
 | `env.requirements.<name>` | A requirement a suite tree's node can name with `requires: "<name>"`: a key (`"CAFE_KEY"`), `{ allOf: [keys] }` or `{ anyOf: [keys] }`. See [Env and requires](./suite-tree-api.md#env-and-requires). |
 | `env.onMissing` | `"skip"` (the default) or `"fail"`: what a scenario does when its node's `requires` is not met. Set it per profile, for example `environments.ci.env.onMissing`. |
+
+### reporting.redact
+
+`reporting.redact` lists the **names** of environment variables whose values Autometa masks wherever it prints them: in an error, a log line, an attachment and the Messages stream. It is for a value whose name does not look like a secret. A variable named `SERVICE_TOKEN` or `DB_PASSWORD` is already masked by its name (see [Redaction](./messages.md#redaction)); a variable such as `CAFE_RELAY_ADDRESS` is not, so list it:
+
+```ts
+// autometa.config.ts
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: {
+      // Names of variables to mask. Each value is read from the environment when the run starts.
+      redact: ["CAFE_RELAY_ADDRESS", "CAFE_PARTNER_HOOK_URL"],
+    },
+  },
+  environments: {
+    ci: {
+      // A profile adds names to the default's list; it never removes one.
+      reporting: { redact: ["CAFE_CI_RUNNER_HOST"] },
+    },
+  },
+});
+```
+
+With that config and `CAFE_RELAY_ADDRESS=relay-7f3a-in-the-city` in the environment, a step that fails with `could not dial relay-7f3a-in-the-city` prints `could not dial ‹CAFE_RELAY_ADDRESS›`.
+
+What to know before you use it:
+
+- **Names, not values.** Each entry must look like a variable name: letters, digits and underscores, not starting with a digit (`/^[A-Za-z_][A-Za-z0-9_]*$/`). The config is committed to git, so a literal value would be committed with it. An entry such as `"my secret value"` fails config validation, and the error says the entry is a name, not a value, without repeating what you wrote. Set the secret in the environment (or in an env file the run loads) and list only its name.
+- **Unset or empty names are ignored.** A name the environment does not set, or sets to an empty string, is skipped with no warning. A variable that is only missing on one machine (a developer laptop without `CAFE_CI_RUNNER_HOST`) does not fail the run.
+- **The 6-character floor.** A value shorter than six characters is not masked, because it would match ordinary text. The run names the variable in a startup warning ([AM2530](./error-codes.md#am2530)), which never shows the value. Use a longer value, or do not list the name.
+- **Profiles add names.** An environment's `reporting.redact` is added to the default's list, duplicates removed. A profile cannot turn off masking for a name the default lists.
+- **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, and the standalone runtime does the same in its process, so a failure inside a worker is masked too.
+
+`reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
 
 ## Root load order (CLI)
 
