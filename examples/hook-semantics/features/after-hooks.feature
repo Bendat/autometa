@@ -8,6 +8,7 @@ Feature: Every After hook runs, and every failure is reported
   After hooks run in reverse order: a higher `order` runs earlier. The
   After hooks in src/after-hooks.steps.ts, in the order they run:
 
+    order 5  "record outcome"     every scenario in this feature, reads its status
     order 4  "save screenshot"    every scenario in this feature
     order 3  "upload report"      only @broken-report, always throws
     order 2  "flaky cleanup"      only @flaky-cleanup, always throws
