@@ -95,16 +95,51 @@ export class Config {
           (name) => name !== "default"
         ),
       ];
-      const options = available.length
-        ? available.join(", ")
-        : "(define environments to extend the default profile)";
-      throw new AutomationError(
-        `Environment "${environment}" is not defined. Available environments: ${options}`
-      );
+      throw unknownEnvironmentError(environment, available);
     }
     return environment;
   }
 }
+
+/** The code of an environment name that the config does not define (`-e staging` with no `environments.staging`). */
+export const UNKNOWN_ENVIRONMENT_CODE = "AM1005";
+
+/**
+ * The error for an environment name the config does not define: `AM1005`, exit code 2. It names the
+ * defined environments, and the closest one when a name is a typo away from it.
+ */
+export const unknownEnvironmentError = (environment: string, available: readonly string[]): AutomationError => {
+  const closest = available
+    .map((name) => ({ name, distance: editDistance(environment, name) }))
+    .sort((a, b) => a.distance - b.distance)[0];
+  const hint =
+    closest !== undefined && closest.distance <= Math.max(1, Math.floor(environment.length / 3))
+      ? ` Did you mean "${closest.name}"?`
+      : "";
+  return Object.assign(
+    new AutomationError(
+      `${UNKNOWN_ENVIRONMENT_CODE} Unknown environment "${environment}".${hint} Defined environments: ${available.join(", ")}.`
+    ),
+    { code: UNKNOWN_ENVIRONMENT_CODE, exitCode: 2 }
+  );
+};
+
+/** Levenshtein distance, for the "did you mean" hint. */
+const editDistance = (a: string, b: string): number => {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(
+        (row[j] ?? 0) + 1,
+        (next[j - 1] ?? 0) + 1,
+        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    row = next;
+  }
+  return row[b.length] ?? 0;
+};
 
 export const defineConfig = (input: ConfigDefinitionInput): Config => {
   const selector = new EnvironmentSelector();

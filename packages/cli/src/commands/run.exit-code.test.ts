@@ -65,6 +65,20 @@ describe("autometa run exit codes", () => {
     ]);
   });
 
+  it("exits 2 and prints AM1005 without a stack for an environment the config does not define", async () => {
+    const config = defineConfig({
+      default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+    } as never);
+    loadExecutorConfigMock.mockImplementation(async () => {
+      // The real error from Config.resolve, as the loader raises it for `-e staging`.
+      config.resolve({ environment: "staging" });
+      throw new Error("unreachable");
+    });
+    await run("-e", "staging");
+    expect(process.exitCode).toBe(2);
+    expect(errors).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
+  });
+
   it("exits 1 and prints the stack for any other error", async () => {
     loadExecutorConfigMock.mockRejectedValue(new Error("boom"));
     await run();
