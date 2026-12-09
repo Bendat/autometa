@@ -2426,6 +2426,9 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../env
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
