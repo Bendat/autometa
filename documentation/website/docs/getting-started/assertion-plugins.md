@@ -132,6 +132,7 @@ A `check` may return a promise. The call returns at once, like any matcher, and 
 
 - **Outside a block**, the step waits for the verdict before it ends and fails with it. In a soft node it is collected with the step's other failures.
 - **Under `resolves` and `ensure.eventually`**, the call waits for it, so `await ensure(promise).resolves.toBeSoon()` rejects when the verdict is a failure.
+- **Not inside `toSatisfyAll` and `toSatisfyAny`.** Those need each element's verdict before they check the next, so an asynchronous matcher in their callback throws a `TypeError` that says so, instead of every element reading as a pass. Use a synchronous matcher there (`each` is fine: it does not combine verdicts).
 
 ### Say why it failed
 

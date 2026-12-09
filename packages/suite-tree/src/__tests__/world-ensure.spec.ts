@@ -687,6 +687,29 @@ describe("a node's matchers in every view and block of the world's ensure (D-94)
     });
   });
 
+  describe("a callback that is checked synchronously (toSatisfyAny, toSatisfyAll)", () => {
+    it("takes a node's synchronous matcher and combines the verdicts", async () => {
+      await inStep(({ ensure }) => {
+        ensure([1, 2]).toSatisfyAny((n: any) => n.toBeEven());
+        ensure([2, 4]).toSatisfyAll((n: any) => n.toBeEven());
+      }, declaration);
+    });
+
+    it("rejects a node's asynchronous matcher there, in a hard node, a soft node and a block", async () => {
+      for (const declared of [declaration, soft]) {
+        const direct = await failure(() => inStep(({ ensure }) => ensure([1, 2]).toSatisfyAny((n: any) => n.toBeSoon()), declared));
+        expect(direct).toBeInstanceOf(TypeError);
+        expect(direct.message).toContain("toSatisfyAny");
+        const inBlock = await failure(() =>
+          inStep(async ({ ensure }) => {
+            await ensure.all(() => ensure([1, 2]).toSatisfyAll((n: any) => n.toBeSoon()));
+          }, declared)
+        );
+        expect(inBlock).toBeInstanceOf(TypeError);
+      }
+    });
+  });
+
   describe("a verdict that is recorded is always reported", () => {
     const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const toBreak = defineMatcher({

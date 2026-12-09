@@ -449,6 +449,49 @@ describe("extendEnsure", () => {
     });
   });
 
+  describe("a callback that is checked synchronously (toSatisfyAll, toSatisfyAny)", () => {
+    // `2` satisfies the check, `1` does not: a verdict that is not known when the element is checked would read `1` as a pass.
+    it("runs a synchronous custom matcher on each element, and combines the verdicts", () => {
+      extended([1, 2]).toSatisfyAny((n: any) => n.toBeEven());
+      extended([2, 4]).toSatisfyAll((n: any) => n.toBeEven());
+      expect(() => extended([1, 3]).toSatisfyAny((n: any) => n.toBeEven())).toThrow(EnsureError);
+      expect(() => extended([2, 3]).toSatisfyAll((n: any) => n.toBeEven())).toThrow(EnsureError);
+      extended([1, 3]).not.toSatisfyAny((n: any) => n.toBeEven());
+    });
+
+    it("rejects an asynchronous custom matcher in the callback, outside a block", () => {
+      for (const run of [
+        () => extended([1, 2]).toSatisfyAny((n: any) => n.toBeSoon()),
+        () => extended([1, 2]).toSatisfyAll((n: any) => n.toBeSoon()),
+        () => extended([1, 2]).not.toSatisfyAny((n: any) => n.toBeSoon()),
+      ]) {
+        expect(run).toThrow(TypeError);
+        expect(run).toThrow(/is asynchronous/);
+      }
+    });
+
+    it("rejects it inside a block, where it would have been recorded against the block", async () => {
+      const error = await failureOf(() => extended.all(() => extended([1, 2]).toSatisfyAny((n: any) => n.toBeSoon())));
+      expect(error).toBeInstanceOf(TypeError);
+      const inAsync = await failureOf(() => extended.all(async () => extended([1, 2]).toSatisfyAny((n: any) => n.toBeSoon())));
+      expect(inAsync).toBeInstanceOf(TypeError);
+      expect(inAsync.message).toContain("toSatisfyAny");
+      const soft = await failureOf(() => extended.all(() => (extended.soft([1, 2]) as any).toSatisfyAll((n: any) => n.toBeSoon())));
+      expect(soft).toBeInstanceOf(TypeError);
+    });
+
+    it("rejects it through `.not`, `prop` and `pluck` inside the callback too", () => {
+      expect(() => extended([{ n: 1 }]).toSatisfyAll((row: any) => row.prop("n").not.toBeSoon())).toThrow(TypeError);
+      expect(() => extended([[1]]).toSatisfyAll((row: any) => row.each((n: any) => n.toBeSoon()))).toThrow(TypeError);
+    });
+
+    it("still allows an asynchronous matcher in an `each` callback, which does not combine verdicts", async () => {
+      const error = await failureOf(() => extended.all(async () => extended([1, 30]).each((n: any) => n.toBeSoon())));
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(1);
+    });
+  });
+
   describe("insideAll", () => {
     it("says whether an `ensure.all` block is running", async () => {
       expect(insideAll()).toBe(false);

@@ -128,6 +128,11 @@ interface ChainOrigin {
    * verdicts of that call itself. Once it has, the owner is closed, and the chain (and the ones made from it) is ordinary.
    */
   readonly view?: ViewOwner;
+  /**
+   * Set on the chains a callback is given by a matcher that needs each element's verdict before it goes on to the next
+   * (`toSatisfyAll`, `toSatisfyAny`): the name of that matcher. An asynchronous custom matcher cannot be used there.
+   */
+  readonly syncOnly?: string;
 }
 
 /** The verdicts a view is waiting for, until it has taken them. */
@@ -896,13 +901,14 @@ function narrowed<U, Negated extends boolean>(chain: unknown): EnsureChainIntern
 }
 
 /** Makes the hard chain a `toSatisfyAll` callback gets: the element, labelled with its place. */
-function elementChainsOf(label: string | undefined, origin: ChainOrigin) {
+function elementChainsOf(label: string | undefined, origin: ChainOrigin, matcher: string) {
   return (element: unknown, index: number): object =>
     new EnsureChainImpl<unknown, false>({
       value: element,
       negated: false,
       label: `${label ?? "received"}[${index}]`,
       ...origin,
+      syncOnly: matcher,
     });
 }
 
@@ -930,6 +936,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       ...(this.state.ext ? { ext: this.state.ext } : {}),
       ...(this.state.collector ? { collector: this.state.collector } : {}),
       ...(this.state.view ? { view: this.state.view } : {}),
+      ...(this.state.syncOnly ? { syncOnly: this.state.syncOnly } : {}),
     };
   }
 
@@ -956,6 +963,12 @@ class EnsureChainImpl<T, Negated extends boolean>
     const verdict = Promise.resolve(outcome);
     // Observed now, so a failure that nobody has reached yet is not an unhandled rejection; whoever waits still sees it.
     verdict.catch(() => undefined);
+    if (this.state.syncOnly !== undefined) {
+      throw new TypeError(
+        `${this.state.syncOnly}: the matcher "${name}" is asynchronous, so its verdict is not known when each element is checked. ` +
+          "Use a synchronous matcher in the callback."
+      );
+    }
     if (this.state.view?.open) {
       this.state.view.verdicts.push(verdict);
     } else if (this.state.collector?.isOpen) {
@@ -1460,14 +1473,14 @@ class EnsureChainImpl<T, Negated extends boolean>
   public toSatisfyAll(
     check: SatisfyCheck<ElementOf<T>>
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
-    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin));
+    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin, "toSatisfyAll"));
     return narrowed(this);
   }
 
   public toSatisfyAny(
     check: SatisfyAnyCheck<ElementOf<T>>
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
-    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin));
+    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin, "toSatisfyAny"));
     return narrowed(this);
   }
 
