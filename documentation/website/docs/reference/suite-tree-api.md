@@ -610,13 +610,14 @@ A run is never shared between processes, so on a host with several processes a `
 
 #### When a feature or process hook fails
 
-A failed set-up hook fails the scenarios that depend on it, and a failed tear-down hook fails the run. The hooks are `BeforeFeature`, `BeforeRun` and `BeforeAll` (set-up), and `AfterFeature`, `AfterAll` and `AfterRun` (tear-down).
+A failed set-up hook fails the scenarios that depend on it, and a failed tear-down hook fails the run. The hooks are `BeforeFeature`, `BeforeRule`, `BeforeRun` and `BeforeAll` (set-up), and `AfterFeature`, `AfterRule`, `AfterAll` and `AfterRun` (tear-down).
 
 | Hook that threw | Scenarios | Run |
 | --- | --- | --- |
 | `BeforeFeature` | every scenario of that feature fails with the hook's error, and runs none of its own hooks or steps; the other features are not affected | fails (standalone: exit code 1) |
+| `BeforeRule` | every scenario of that rule fails with the hook's error, and runs none of its own hooks or steps; the feature's other scenarios and its other rules are not affected | fails (standalone: exit code 1) |
 | `BeforeRun`, `BeforeAll` | every scenario of every feature that needs the hook fails with the same error, and runs none of its own hooks or steps | fails |
-| `AfterFeature`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook |
+| `AfterFeature`, `AfterRule`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook |
 
 A failed set-up hook does not stop what ends the scenario: each scenario's own `After` hooks still run, as they do when a scenario's own `Before` hook fails, and see the scenario as failed with the hook's error. The feature's `AfterFeature` hooks, and the `AfterAll` and `AfterRun` hooks it handed to the end of the process, run too.
 

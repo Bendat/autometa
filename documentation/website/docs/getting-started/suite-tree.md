@@ -704,7 +704,7 @@ An explicit `order` is respected the same way, mirrored: `AfterAll({ order: 2 },
 
 A hook that fails does not pass quietly. In `autometa run --standalone`, the run exits with code 1 whichever hook threw.
 
-A `BeforeRun`, `BeforeAll` or `BeforeFeature` hook that throws fails every scenario that needs it, with the hook's error, and none of their steps run. The scenarios show as failed:
+A `BeforeRun`, `BeforeAll`, `BeforeFeature` or `BeforeRule` hook that throws fails every scenario that needs it (a `BeforeRule`'s are the scenarios of its rule), with the hook's error, and none of their steps run. The scenarios show as failed:
 
 ```text
 $ pnpm exec autometa run --standalone
@@ -725,7 +725,7 @@ $ echo $?
 1
 ```
 
-An `AfterAll`, `AfterRun` or `AfterFeature` hook that throws, or a worker fixture whose teardown throws, comes after the scenarios, so their results stay as they were. The summary names the hook, where it was declared and what it threw, and the exit code is still 1:
+An `AfterAll`, `AfterRun`, `AfterFeature` or `AfterRule` hook that throws, or a worker fixture whose teardown throws, comes after the scenarios, so their results stay as they were. The summary names the hook, where it was declared and what it threw, and the exit code is still 1:
 
 ```text
 $ pnpm exec autometa run --standalone
