@@ -906,6 +906,8 @@ const response = await http.asStream().get();
 // response.data is the raw stream (transport-dependent)
 ```
 
+A streamed body is never read, so it is never validated: `.returns({ ... })` and streaming cannot be combined. A streamed response is typed `unknown` whatever `.returns` said before it, `.asStream().returns({ ... })` does not compile, and a request that has both fails before it is sent with [`AM4109`](./error-codes.md#am4109). `.returns<T>()` validates nothing, so it may say what the stream is: `http.asStream().returns<Readable>().get()`.
+
 ### Transports
 
 By default, `HTTP.create()` uses a Fetch-based transport. You can swap in an Axios transport when you need Node stream semantics or want to share an existing Axios instance:

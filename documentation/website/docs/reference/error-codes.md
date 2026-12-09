@@ -168,6 +168,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4106`](#am4106) | error | `@autometa/http` | emitted |
 | [`AM4107`](#am4107) | error | `@autometa/http` | emitted |
 | [`AM4108`](#am4108) | error | `@autometa/http` | emitted |
+| [`AM4109`](#am4109) | error | `@autometa/http` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -2590,6 +2591,28 @@ await http.route("v1", "jobs", "{jobId}").path({ jobId: ".." }).get();
 ```
 
 **Fix.** Give the placeholder a value that is an identifier, not a dot segment. If the value comes from input you do not control, check it where it is read: a value of `.` or `..` is never a valid id in a path, so reject it there rather than sending it.
+
+### `AM4109` {#am4109}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A request has a `.returns({ ... })` map and is streaming (`.asStream()`, `.streamResponse(true)`, `sharedStreamResponse(true)` or the `stream()` verb). `.returns({ ... })` says what a body is and validates it; a streamed body is the transport's raw stream, which is never read, so it is never validated, and the schemas would be a promise nothing keeps. The request is refused before anything is sent. In TypeScript, `.asStream().returns({ ... })` does not compile either, and a streamed response is typed `unknown` whatever `.returns` said before it. `.returns<T>()` is not refused: it validates nothing, so it may say what a stream is.
+
+**Emitted by.** `@autometa/http` (`HTTP.dispatchAttempts` in `packages/http/src/http.ts`).
+
+**Message.**
+
+```text
+AM4109: .returns({ ... }) validates a body, and a streamed body is not read, so they cannot be combined. Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine).
+```
+
+**Triggered by.**
+
+```ts
+await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().get();
+```
+
+**Fix.** To read the stream, drop `.returns({ ... })` (or use `.returns<Readable>()` to say what it is). To validate the body, drop `.asStream()`; to do both, read the stream yourself and validate what you read.
 
 ## AM43xx: HTTP operation routing
 
