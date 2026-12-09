@@ -186,6 +186,15 @@ Feature: Browse
 Environment: default | Total: 2 | Passed: 2 | Duration: 11 ms
 ```
 
+The exit code is 1 when a scenario fails and also when a feature or process hook (`BeforeAll`, `AfterAll` and the rest) throws, or a worker fixture's teardown does. A failed set-up hook fails the scenarios that need it. A failed tear-down hook leaves them passed and adds a line under the summary:
+
+```text
+Environment: default | Total: 3 | Passed: 3 | Duration: 9 ms
+✗ AfterAll (steps/suite.ts:30) failed: AfterAll failed: the till would not start
+```
+
+See [When one of them throws](suite-tree.md#when-one-of-them-throws).
+
 You can also point the runtime at a manifest, as the other runners do:
 
 ```bash
