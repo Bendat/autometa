@@ -70,11 +70,11 @@ describe("steps", () => {
     expect(self).toBe(seen[2]);
   });
 
-  it("carry their options: tags as an expression, timeout as it is", () => {
+  it("carry their timeout as it is, and no tags (steps do not take tags, D-98)", () => {
     const root = defineSuite({});
-    root.Given("a slow cup", { timeout: 5000, tags: "@slow" }, () => undefined);
+    root.Given("a slow cup", { timeout: 5000 }, () => undefined);
     const { steps } = build(root);
-    expect(steps[0]).toMatchObject({ options: { tags: ["@slow"], timeout: 5000 } });
+    expect(steps[0]).toMatchObject({ options: { timeout: 5000, tags: [] } });
   });
 
   it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table` and `docString`", async () => {

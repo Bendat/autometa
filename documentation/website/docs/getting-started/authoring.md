@@ -42,12 +42,12 @@ When("a customer orders {int} {drink}", async (quantity: number, name: string, {
 A step takes options between the expression and the handler:
 
 ```ts
-When("the order is sent", { timeout: 5000, tags: "@slow" }, async () => {
+When("the order is sent", { timeout: 5000 }, async () => {
   /* ... */
 });
 ```
 
-`timeout` is the step's own timeout in milliseconds and `tags` is a tag expression. A hook takes `tags` and `order` the same way (`Before({ tags: "@cafe and not @closed", order: 10 }, ...)`). The [reference](../reference/suite-tree-api.md#steps) lists them.
+`timeout` is the step's own timeout in milliseconds, and it is the only option a step takes. A step takes no `tags`: to have a step only in some scenarios, put it on the group or module whose features use it. A hook takes `tags` and `order` (`Before({ tags: "@cafe and not @closed", order: 10 }, ...)`). The [reference](../reference/suite-tree-api.md#steps) lists them.
 
 ### Hooks
 

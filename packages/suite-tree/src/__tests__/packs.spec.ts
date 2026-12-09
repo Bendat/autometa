@@ -143,6 +143,16 @@ describe("defineStepPack", () => {
     expect(failure(() => late?.("a late step", () => undefined)).message).toContain("after its register function returned");
   });
 
+  it("refuses a pack step with tags, as a node does (AM2502, D-98)", () => {
+    const tagged = (({ Given }: { Given: (e: string, o: object, h: () => void) => void }) =>
+      Given("a slow cup", { tags: "@slow" }, () => undefined)) as never;
+    const error = failure(() => defineStepPack("cafe", {}, tagged));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain(
+      'Given("a slow cup") in the step pack "cafe": Steps don\'t take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.'
+    );
+  });
+
   it("refuses a register function that returns a promise (AM2502), and keeps its late steps from surfacing", async () => {
     const rejections: unknown[] = [];
     const seen = (reason: unknown) => rejections.push(reason);
