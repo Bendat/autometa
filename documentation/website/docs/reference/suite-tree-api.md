@@ -82,7 +82,11 @@ Then("the order is ready", function () { this.log("ready"); });
 
 | Option | Type | Meaning |
 | --- | --- | --- |
-| `timeout` | `number` (ms) | the step's own timeout |
+| `timeout` | `number \| DurationString` | the step's own timeout: milliseconds, or a [duration string](#timeouts-and-duration-strings) such as `'30s'` |
+
+```ts
+When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => { /* ... */ });
+```
 
 A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess property, and registering a step with `tags` from JavaScript throws [AM2502](./error-codes.md#am2502) with the message `Steps don't take tags.` To get the same effect, do one of these:
 
@@ -123,7 +127,59 @@ Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
 After(function () { this.log("done"); });
 ```
 
-A hook takes the world (also as `this`); [what is on it, per hook](#where-a-world-is-and-how-things-went) depends on the hook. Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, default `5`).
+A hook takes the world (also as `this`); [what is on it, per hook](#where-a-world-is-and-how-things-went) depends on the hook.
+
+### Hook options
+
+Every hook, of all the kinds in the table above, takes the same options: `{ name?, tags?, order?, timeout? }`. The options go before the handler. A hook's name is an option too, never a first argument: `Before("warm cache", fn)` is not accepted.
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `name` | `string`, not empty | names the hook in its failures and timeouts, in the hook events, in the Messages stream (`hook.name`) and in the report. Without one, a failure names the hook's kind and where it was written |
+| `tags` | `string` | a tag expression: the hook runs only for the scenarios it matches |
+| `order` | `number` | where the hook runs among the others (default `5`); see Hook order below |
+| `timeout` | `number \| DurationString` | how long the hook may run, in milliseconds or as a [duration string](#timeouts-and-duration-strings). A hook with no `timeout` has no limit of its own |
+
+```ts
+// A named hook that warms a cache before each scenario, and gives up after ten seconds.
+root.Before({ name: "warm cache", timeout: "10s" }, async ({ app }) => {
+  await app.cache.warm();
+});
+
+// An After hook that must finish in five seconds. If it does not, the scenario fails, and every other After hook still runs.
+root.After({ name: "flush metrics", timeout: "5s" }, async ({ app }) => {
+  await app.metrics.flush();
+});
+
+// A hook that is restricted to some scenarios and runs first.
+root.Before({ tags: "@cafe and not @closed", order: 1 }, ({ log }) => log("the cafe is open"));
+```
+
+A name, a `timeout` that is not above zero, a malformed string, or a `{ duration, unit }` object is refused when the hook is registered, with [AM2502](./error-codes.md#am2502), and the message says how to write it. The name must be a string with something in it. TypeScript rejects the same things at compile time: `{ name: 42 }`, `{ timeout: "30sec" }`, `{ timeout: { duration: 5, unit: "s" } }` and `Before("warm cache", fn)` do not compile.
+
+**A hook that overruns.** A hook that has not finished when its `timeout` is up fails **exactly as a hook that threw**. The hook's `signal` aborts (the code the hook started goes on running, because JavaScript cannot cancel it, but it finds its `signal` aborted). Which hooks run next is the same rule as for a hook that threw: after a failed `Before`, `BeforeStep` or `BeforeFeature` the later hooks of that kind do not run, and every `After`, `AfterStep` and `AfterFeature` hook still runs. A `BeforeAll`, `BeforeRun`, `AfterAll` or `AfterRun` that overruns fails the process's set-up or end the way one that threw does; a later feature that waits for the same set-up sees the same failure, and the hook's time counts from when it started, not from when each feature meets it. After a timed-out `Before`, `After` sees `scenario.status` of `'failed'` and the timeout error in `scenario.error`, as it does after a `Before` that threw. All ten kinds take `timeout`, the process hooks too; none accepts it and ignores it.
+
+The failure names the hook in the words of the tree, with the author's line:
+
+```
+Before hook "warm cache" (src/cafe.steps.ts:36:6) timed out after 100ms
+After hook (src/cafe.steps.ts:52:6) timed out after 5000ms
+```
+
+The same name is the hook's description in the executor's hook events, and the `name` of its `hook` message in the Messages stream; a hook with no name has no `name` there. The error a hook threw is not wrapped, so `scenario.error` and `step.error` are what it threw; the hook's name and place identify it in the events and the stream.
+
+### Timeouts and duration strings
+
+A step's and a hook's `timeout` take one form: **milliseconds, or a string with a unit**: `'500ms'`, `'30s'`, `'2m'`, `'1h'` (`'1.5h'` too). It is the form of the config's `test.timeout` and of `ensure.eventually`'s `timeout`, and the type is exported as `DurationString` (`import type { DurationString } from "@autometa/core"`).
+
+| Write | Meaning |
+| --- | --- |
+| `timeout: 5000`, `timeout: "5s"` | five seconds |
+| `timeout: "250ms"` | 250 milliseconds |
+| `timeout: "2m"`, `timeout: "1h"` | two minutes, one hour |
+| `timeout: "30sec"` | refused: `sec` is not a unit |
+| `timeout: 0`, `timeout: -5`, `timeout: "0s"` | refused: a timeout is above zero |
+| `timeout: { duration: 5, unit: "s" }` | refused. The object form is not accepted: write `'5s'` or `5000` |
 
 **Hook order.** `Before` hooks run the lowest `order` first. On equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: the highest `order` first, and on equal `order` a module's run before its group's, and a group's before the root's, so teardown unwinds what setup opened. `order` applies across nodes: a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`, and a module's `After({ order: 9 }, ...)` runs before every default-order `After`. Within one node, `Before` hooks run in the order they were registered and `After` hooks in the reverse. [Hooks and lifecycle](../architecture/hooks-lifecycle.md#hook-ordering) shows the order with a complete project.
 
