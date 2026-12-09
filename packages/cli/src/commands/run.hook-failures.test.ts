@@ -354,6 +354,80 @@ root.${kind}(({ env }: any) => {
     60_000
   );
 
+  describe("a worker fixture whose teardown throws", () => {
+    /** One worker fixture, read by the step, whose teardown throws; `after` adds a hook of its own to it. */
+    const suiteWithFixture = (teardown: string, after = ""): string => `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({
+  fixtures: ({ fixture }: any) => ({
+    till: fixture(({ cleanup }: any) => {
+      cleanup.add("till", () => { ${teardown} });
+      return "till";
+    }, { scope: "worker" }),
+  }),
+} as never);
+root.Given("the till is open", ({ app }: any) => { void app.till; });
+${after}
+`;
+    const lines = (output: string): string[] => output.split("\n").filter((line) => line.startsWith("✗"));
+
+    it("is listed beside an AfterAll hook that also threw, and both reach the end of the Messages stream", async () => {
+      scaffold(suiteWithFixture(`throw new Error("the till would not close");`, throwing("AfterAll")));
+
+      const { summary, console: output, messages } = await run();
+
+      expect(summary).toMatchObject({ total: 3, passed: 3, failed: 0, success: false });
+      const shown = lines(output);
+      expect(shown).toHaveLength(2);
+      expect(shown.filter((line) => line.includes("AfterAll") && line.includes(BOOM))).toHaveLength(1);
+      expect(shown.filter((line) => line.includes("the till would not close") && !line.includes("AfterAll"))).toHaveLength(1);
+      const message = messages.find((entry) => entry.testRunFinished)?.testRunFinished?.message ?? "";
+      expect(message).toContain(BOOM);
+      expect(message).toContain("the till would not close");
+      expect(await exitCodeOfCommand()).toBe(1);
+    }, 60_000);
+
+    it("fails the run on its own, with one line", async () => {
+      scaffold(suiteWithFixture(`throw new Error("the till would not close");`));
+
+      const { summary, console: output, messages } = await run();
+
+      expect(summary).toMatchObject({ total: 3, passed: 3, failed: 0, success: false });
+      const shown = lines(output);
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).toContain('cleanup "till" failed: the till would not close');
+      expect(messages.find((entry) => entry.testRunFinished)?.testRunFinished).toMatchObject({ success: false });
+      expect(messages.find((entry) => entry.testRunFinished)?.testRunFinished?.message).toContain("the till would not close");
+      expect(await exitCodeOfCommand()).toBe(1);
+    }, 60_000);
+
+    it("masks a secret in the error, in the summary and in the Messages stream", async () => {
+      process.env[TOKEN_KEY] = SECRET;
+      scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+
+export const root = defineSuite({
+  env: defineEnv({ ${TOKEN_KEY}: e.string().secret() }),
+  fixtures: ({ fixture }: any) => ({
+    till: fixture(({ cleanup, env }: any) => {
+      cleanup.add("till", () => { throw new Error(\`the till refused \${env.${TOKEN_KEY}}\`); });
+      return "till";
+    }, { scope: "worker" }),
+  }),
+} as never);
+root.Given("the till is open", ({ app }: any) => { void app.till; });
+`);
+
+      const { summary, console: output, messages } = await run();
+
+      expect(summary.success).toBe(false);
+      expect(output).toContain(MASK);
+      expect(output).not.toContain(SECRET);
+      const text = JSON.stringify(messages);
+      expect(text).toContain(MASK);
+      expect(text).not.toContain(SECRET);
+    }, 60_000);
+  });
+
   describe("a builder project", () => {
     const BUILDER_STEPS = (hook: string): string => `import { CucumberRunner } from "@autometa/runner";
 

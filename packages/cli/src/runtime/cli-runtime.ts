@@ -103,6 +103,15 @@ interface ExecutionContext {
 
 const asError = (value: unknown): Error => (value instanceof Error ? value : new Error(String(value)));
 
+/**
+ * The failures an error stands for: the errors it combines (its `cause`, when that is a list, as for the end of the
+ * run and for several teardown hooks), each in turn, or the error itself.
+ */
+const failuresOf = (error: unknown): unknown[] => {
+  const causes = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
+  return Array.isArray(causes) && causes.length > 0 ? causes.flatMap(failuresOf) : [error];
+};
+
 /** `afterFeature` as the author writes it: `AfterFeature`. */
 const hookKindName = (kind: string): string => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 
@@ -564,17 +573,20 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
 
     /**
      * Runs the `afterAll` hooks in registration order, all of them. A failing one fails the run: the scenarios keep their
-     * results, and the failure is listed in the summary. The executor has reported which hook it was (see the listener
-     * above); when a failure comes with no such report, the error is all there is to name.
+     * results, and each failure is listed in the summary. The executor has reported which hook failed (see the listener
+     * above), and the error that reaches here is that hook's own, or a combination of failures: a hook and the teardown of
+     * a fixture that ended with it, say. What was reported is not listed twice; every other error in it is listed as it is.
      */
     async function invokeTeardownHooks(hooks: readonly HookHandler[]): Promise<void> {
       for (const hook of hooks) {
-        const reported = hookFailures.length;
         try {
           await hook();
         } catch (error) {
-          if (hookFailures.length === reported) {
-            hookFailures.push({ error: asError(error) });
+          const reported = new Set<unknown>(hookFailures.map((failure) => failure.error));
+          for (const failure of failuresOf(error)) {
+            if (!reported.has(failure)) {
+              hookFailures.push({ error: asError(failure) });
+            }
           }
         }
       }

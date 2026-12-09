@@ -205,6 +205,34 @@ describe("createCliRuntime suite hooks", () => {
     expect(summary.success).toBe(false);
   });
 
+  it("lists every error of a combined failure, but the hook the executor reported only once", async () => {
+    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const hookError = new Error("hook failed");
+    const teardownError = new Error('cleanup "till" failed: stuck');
+
+    runtime.suite("feature", () => {
+      runtime.afterAll(async () => {
+        await getEventEmitter().errorRaised({
+          error: hookError,
+          phase: "hook",
+          metadata: { hook: { kind: "afterAll", source: "/project/src/suite.ts:7:3" } },
+        });
+        const combined = new Error("2 things failed at the end of the run");
+        Object.defineProperty(combined, "cause", { value: [hookError, teardownError] });
+        throw combined;
+      });
+      runtime.test("one", () => undefined);
+    });
+
+    const summary = await execute();
+
+    expect(summary.success).toBe(false);
+    expect(summary.hookFailures).toEqual([
+      { kind: "AfterAll", source: "/project/src/suite.ts:7:3", error: hookError },
+      { error: teardownError },
+    ]);
+  });
+
   it("does not fail the run for a scenario's own After hook, which the scenario reports", async () => {
     const { runtime, execute } = createCliRuntime({ reporters: [] });
 

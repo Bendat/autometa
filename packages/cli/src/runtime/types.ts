@@ -15,7 +15,7 @@ export interface ScenarioReport {
  * No scenario owns it, so the scenarios keep their results and the run fails.
  */
 export interface HookFailure {
-  /** The hook's kind as the author writes it: `AfterFeature`, `AfterAll`, `AfterRun`. Absent when the failure carried no hook with it. */
+  /** The hook's kind as the author writes it: `AfterFeature`, `AfterAll`, `AfterRun`. Absent when the failure carried no hook with it (the teardown of a fixture that ended with the process, say). */
   readonly kind?: string;
   /** The name the author gave the hook, when it has one. */
   readonly name?: string;

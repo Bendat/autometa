@@ -34,7 +34,7 @@ describe("the lines for After hooks that failed", () => {
     expect(stripVTControlCharacters(line ?? "")).toBe("✗ AfterRun (src/suite.ts:9) failed: two things\n    failed: one\n    and two");
   });
 
-  it("says only that a hook failed when the failure carried no hook", () => {
-    expect(describeHookFailure({ error: new Error("x") })).toBe("An After hook");
+  it("says only that a teardown failed when the failure carried no hook", () => {
+    expect(describeHookFailure({ error: new Error("x") })).toBe("A teardown");
   });
 });

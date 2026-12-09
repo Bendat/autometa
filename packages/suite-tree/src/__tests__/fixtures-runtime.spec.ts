@@ -359,6 +359,24 @@ describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
     }
   );
 
+  it("keeps each failure of the end of the process as the cause of the one error it throws", async () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ db: fixture(({ cleanup }: any) => { cleanup.add("db", () => { throw new Error("db stuck"); }); return "db"; }, { scope: "worker" }) }) } as never);
+    const first = new Error("all failed");
+    root.Given("a db", ({ app }: any) => { void app.db; });
+    root.AfterAll(() => { throw first; });
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    const error = await failure(() => endCurrentEpoch());
+    expect(error.message).toContain("2 things failed at the end of the run");
+    const causes = (error as unknown as { cause: Error[] }).cause;
+    expect(causes[0]).toBe(first);
+    expect(causes[1]?.message).toContain('fixture "db"');
+    expect(causes[1]?.message).toContain("db stuck");
+  });
+
   it("have no scenario state (AM2510), and a scenario fixture is out of reach (AM2513)", async () => {
     const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
     root.BeforeAll((world: any) => void world.state);
