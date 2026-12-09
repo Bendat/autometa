@@ -24,4 +24,4 @@ export const api = root.group("api", {
     };
   },
 });
-export const { Given, When, Then, Before, After } = api;
+export const { Given, When, Then, Before, After, BeforeRule, AfterRule } = api;
