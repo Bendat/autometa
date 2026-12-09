@@ -17,16 +17,20 @@ This page covers the first slice: **operations and statuses**. What is and is no
 
 Give the client the spec and the [ledger plugin](./http-client.md#the-exchange-ledger):
 
-```ts title="src/steps/cafe.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 
+export const root = defineSuite({ state: { placed: slot<{ id: number }>() } });
+export const { When } = root;
+
 const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
 
-const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(`${env.CAFE_URL}/v1`);
+const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(`${process.env.CAFE_URL}/v1`);
 
-When("I place an order for {string}", async (item: string, world) => {
-  world.response = await cafe.route("orders").data({ item }).post();
+When("I place an order for {string}", async (item: string, { state }) => {
+  state.placed = (await cafe.route("orders").data({ item }).post<{ id: number }>()).data;
 });
 ```
 
@@ -79,7 +83,7 @@ The full option list, exit codes and errors are in the [CLI reference](./cli.md#
 
 ## 4. Read the Markdown
 
-This is the file written by the command above, from the example in `examples/cli-tags-dry-run/configs/api-coverage` (seven scenarios against a small cafe service; one operation is never called, one call is not in the spec, and one status is not declared):
+This is a file written by the command above for a run of seven scenarios against a small cafe service (one operation is never called, one call is not in the spec, and one status is not declared):
 
 ```md
 ## API coverage: cafe

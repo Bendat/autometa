@@ -312,9 +312,9 @@ Feature: Export a sales report
     And the export has a download link
 ```
 
-```ts title="src/steps/report-export.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, ensure, slot } from "@autometa/core";
 import { HTTP, HTTPPollTimeoutError } from "@autometa/http";
-import { Then, When, ensure } from "../step-definitions";
 
 type JobStatus = "queued" | "running" | "completed" | "failed";
 
@@ -325,24 +325,23 @@ interface ExportJob {
 	failureReason?: string;
 }
 
-// Part of your world type (see `.withWorld(...)` on the runner builder).
-interface ReportsWorld {
-	exportJob: ExportJob;
-}
+// The job is kept in a state slot, so the steps of one scenario share it.
+export const root = defineSuite({ state: { exportJob: slot<ExportJob>() } });
+export const { Then, When } = root;
 
 const TERMINAL: ReadonlySet<JobStatus> = new Set(["completed", "failed"]);
 
 const api = HTTP.create().url(process.env.REPORTS_API_URL ?? "http://localhost:4000");
 
-When("I request a sales report export", async (world: ReportsWorld) => {
+When("I request a sales report export", async ({ state }) => {
 	const response = await api.route("reports", "exports").data({ report: "sales" }).post<ExportJob>();
 	ensure(response.status).toBe(202);
-	world.exportJob = response.data;
+	state.exportJob = response.data;
 });
 
-Then("the export eventually completes", async (world: ReportsWorld) => {
+Then("the export eventually completes", async ({ state }) => {
 	const job = await api
-		.route("reports", "exports", world.exportJob.id)
+		.route("reports", "exports", state.exportJob.id)
 		// Each status check is a normal request: a brief 503 is retried inside the
 		// same poll attempt, with 100ms, 200ms, 400ms between retries.
 		.throwOnServerError(true)
@@ -361,12 +360,12 @@ Then("the export eventually completes", async (world: ReportsWorld) => {
 			timeout: 30_000,
 		});
 
-	world.exportJob = job.data;
+	state.exportJob = job.data;
 });
 
-Then("the export has a download link", (world: ReportsWorld) => {
-	ensure(world.exportJob.status).toBe("completed");
-	ensure(world.exportJob.downloadUrl).toBeDefined();
+Then("the export has a download link", ({ state }) => {
+	ensure(state.exportJob.status).toBe("completed");
+	ensure(state.exportJob.downloadUrl).toBeDefined();
 });
 ```
 
@@ -406,16 +405,16 @@ Catch it when the step should say more than the default message, for example the
 ```ts
 import { HTTPPollTimeoutError } from "@autometa/http";
 
-Then("the export completes within {int} checks", async (checks: number, world: ReportsWorld) => {
+Then("the export completes within {int} checks", async (checks: number, { state }) => {
 	try {
 		await api
-			.route("reports", "exports", world.exportJob.id)
+			.route("reports", "exports", state.exportJob.id)
 			.poll<ExportJob>({ until: ({ data }) => data.status === "completed", interval: 500, attempts: checks });
 	} catch (error) {
 		if (error instanceof HTTPPollTimeoutError) {
 			const last = error.response?.data as ExportJob | undefined;
 			throw new Error(
-				`Export ${world.exportJob.id} was still "${last?.status}" after ${error.attempts} checks (${error.elapsedMs}ms)`
+				`Export ${state.exportJob.id} was still "${last?.status}" after ${error.attempts} checks (${error.elapsedMs}ms)`
 			);
 		}
 		throw error;
@@ -513,21 +512,26 @@ In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling 
 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](./messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
 
-```ts title="src/steps/menu.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 
-const http = HTTP.create({ plugins: [ledgerPlugin()] }).url(env.MENU_URL);
+export const root = defineSuite({ state: { price: slot<{ price: number }>() } });
+export const { When } = root;
 
-When("I ask the menu service for the espresso price", async (world) => {
-  world.response = await http
+const menu = HTTP.create({ plugins: [ledgerPlugin()] }).url(process.env.MENU_URL ?? "http://localhost:4000");
+
+When("I ask the menu service for the espresso price", async ({ state }) => {
+  const reply = await menu
     .route("v1", "menu", "espresso")
     .param("size", "small")
-    .header("Authorization", `Bearer ${env.MENU_TOKEN}`)
-    .get();
+    .header("Authorization", `Bearer ${process.env.MENU_TOKEN}`)
+    .get<{ price: number }>();
+  state.price = reply.data;
 });
 ```
 
-Run it with `autometa run --standalone --format messages:reports/run.ndjson` and the call appears in the stream as an attachment with media type `application/vnd.autometa.http-exchange+json`, attached to the `When` step. This is the record from a real run of the example in `examples/cli-tags-dry-run/configs/http-ledger`:
+Run it with `autometa run --standalone --format messages:reports/run.ndjson` and the call appears in the stream as an attachment with media type `application/vnd.autometa.http-exchange+json`, attached to the `When` step. This is the record of a real call:
 
 ```json
 {
@@ -569,15 +573,19 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 
 **Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](./openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code):
 
-```ts title="src/steps/cafe.steps.ts"
+```ts title="src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 
-const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
-const http = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(env.CAFE_URL);
+export const root = defineSuite({ state: { order: slot<{ id: number }>() } });
+export const { When } = root;
 
-When("I look up order {int}", async (id: number, world) => {
-  world.response = await http.route("v1", "orders", id).get();
+const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
+const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(process.env.CAFE_URL ?? "http://localhost:4000");
+
+When("I look up order {int}", async (id: number, { state }) => {
+  state.order = (await cafe.route("v1", "orders", id).get<{ id: number }>()).data;
 });
 ```
 
@@ -748,7 +756,7 @@ const http = HTTP.create({
 ### HTTP Logs + Autometa Events
 
 You can pair HTTP logging with Autometa test events (see [Events](./events)) to create richer reporting.
-If your runner executes scenarios concurrently, prefer storing logs on the world/app instead of a single global `activeScenarioId`.
+If your runner executes scenarios concurrently, prefer storing logs in a `state` slot or a fixture instead of a single global `activeScenarioId`.
 
 ```ts
 import { createLoggingPlugin, type HTTPLogEvent, HTTP } from "@autometa/http";

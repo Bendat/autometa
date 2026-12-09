@@ -7,7 +7,7 @@ sidebar_position: 4
 When a project has groups and modules, Autometa has to answer three questions for every feature file: **which node does it belong to**, **which steps can it use**, and **is it selected by `-g`, `-m`, `--tags` or a path**. This page states the rules in plain words and shows the answers on a small project. The rules live in one place, `@autometa/project/pure`, which the CLI's standalone runtime uses. See the [project API reference](../reference/project-api.md) for the functions.
 
 :::note Where the rules apply today
-`autometa run --standalone`, the Vitest plugin, the Jest transformer and the Playwright loader all use these rules, through `featureEntry` in `@autometa/project/runtime`: a feature has the same node, the same step files and the same visible steps under every one of them. Each moved from its own copy of the rules in turn, and each keeps its earlier code behind a temporary opt-out for one minor release: see [Running without the CLI](./running-without-the-cli.md) for [Vitest](./running-without-the-cli.md#vitest), [Jest](./running-without-the-cli.md#jest), [Playwright](./running-without-the-cli.md#playwright) and [the standalone runtime](./running-without-the-cli.md#the-standalone-runtime).
+`autometa run --standalone`, the Vitest plugin, the Jest transformer and the Playwright loader all use these rules, through `featureEntry` in `@autometa/project/runtime`: a feature has the same node, the same node files and the same visible steps under every one of them. Each moved from its own copy of the rules in turn, and each keeps its earlier code behind a temporary opt-out for one minor release: see [Running without the CLI](./running-without-the-cli.md) for [Vitest](./running-without-the-cli.md#vitest), [Jest](./running-without-the-cli.md#jest), [Playwright](./running-without-the-cli.md#playwright) and [the standalone runtime](./running-without-the-cli.md#the-standalone-runtime).
 :::
 
 ## The words
@@ -21,11 +21,11 @@ When a project has groups and modules, Autometa has to answer three questions fo
 
 ## The rules
 
-1. **A file belongs to a node by its folder.** A file belongs to the deepest declared module under its group's root. If it is under a group's root but in no declared module, it belongs to the group. Anywhere else, it belongs to the root. A built-in (`node:`) module belongs to the root.
+1. **A file belongs to a node by its folder.** In a suite tree the steps of a node are declared in its node file (`const { Given } = orders`), and the file's folder says which node that is. A file belongs to the deepest declared module under its group's root. If it is under a group's root but in no declared module, it belongs to the group. Anywhere else, it belongs to the root. A built-in (`node:`) module belongs to the root.
 2. **A feature is placed by the same rule on its path.** If that gives the root, and `modules.hoistedFeatures.scope` is `"directory"`, the first folder below a features root names the group and the folders after it name the module. A folder that names a group or module the config does not declare is an error (AM2108, which fails that feature and no other) while `hoistedFeatures.strict` is on, which is the default. In `"tag"` mode, the default, a feature outside every group stays on the root unless it carries a `@scope` tag.
 3. **A `@scope` tag overrides the path.** `@scope(admin-api)`, `@scope(admin-api:contract-repair)`, and the `:` and `=` spellings (`@scope:admin-api`, `@scope=admin-api/contract-repair`) place the feature on that node. `@scope(<group>)` on a feature that is already inside that group keeps the module its path gave: a tag naming only the group never moves a feature up from its module.
 4. **Visibility.** With `modules.stepScoping: "scoped"` and at least one group declared, a feature on the root sees root steps only; a feature on a group sees root steps and that group's; a feature on a module sees root steps, its group's, and the steps of every module on its path. Without it (`"global"`, the default), every feature sees every step.
-5. **Ranking.** Candidates are tried module first, then group, then root; a deeper module before a shallower one. Steps of the same rank are tried in the order they were registered.
+5. **Ranking.** Candidates are tried module first, then group, then root; a deeper module before a shallower one. Steps of the same rank are tried in the order they were declared.
 
 Each feature records which of these decided its node (`path`, `hoisted-directory`, `scope-tag` or `root`), so a tool can say why.
 
@@ -36,22 +36,22 @@ autometa.config.ts
 features/
   audit.feature                 @scope(admin-api)
 src/
-  steps/common.steps.ts         "the service is up"
+  suite.ts                      root: "the service is up"
   groups/
     admin-api/
-      auth.steps.ts             "an admin signs in"
+      node.ts                   group: "an admin signs in"
       contract-repair/
+        node.ts                 module: "a contract needs repair"
         repair.feature
-        repair.steps.ts         "a contract needs repair"
     shop/
-      cart/cart.steps.ts        "a shopper adds {int} items"
+      cart/node.ts              module: "a shopper adds {int} items"
 ```
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
   default: {
     runner: "vitest",
-    roots: { features: ["features", "src/groups"], steps: ["src/**/*.steps.ts"] },
+    roots: { features: ["features", "src/groups"], steps: ["src/suite.ts", "src/groups/**/node.ts"] },
     modules: {
       stepScoping: "scoped",
       groups: {
@@ -73,12 +73,12 @@ src/groups/admin-api/contract-repair/repair.feature runs on module "admin-api/co
   Step scoping is on: it sees steps from its own node and the nodes above it.
 
 Steps it sees, in the order they are tried (3):
-  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/repair.steps.ts:1)
-  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/auth.steps.ts:1)
-  Given "the service is up"  [root]  (src/steps/common.steps.ts:1)
+  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/node.ts:3)
+  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/node.ts:3)
+  Given "the service is up"  [root]  (src/suite.ts:3)
 
 Steps it does not see (1):
-  Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/cart.steps.ts:1)
+  Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/node.ts:3)
     Defined on "shop/cart", which a feature on "admin-api/contract-repair" does not see.
 ```
 
@@ -97,13 +97,13 @@ features/audit.feature runs on group "admin-api".
   Step scoping is on: it sees steps from its own node and the nodes above it.
 
 Steps it sees, in the order they are tried (2):
-  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/auth.steps.ts:1)
-  Given "the service is up"  [root]  (src/steps/common.steps.ts:1)
+  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/node.ts:3)
+  Given "the service is up"  [root]  (src/suite.ts:3)
 
 Steps it does not see (2):
-  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/repair.steps.ts:1)
+  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/node.ts:3)
     Defined on "admin-api/contract-repair", which a feature on "admin-api" does not see.
-  Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/cart.steps.ts:1)
+  Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/node.ts:3)
     Defined on "shop/cart", which a feature on "admin-api" does not see.
 ```
 
@@ -123,7 +123,7 @@ Declare the group, move the feature, or set `hoistedFeatures.strict` to `false` 
 
 ## Which definition wins when two match
 
-A normal run uses the first matching definition from the list above. Two definitions of the same rank that match the same text are tried in registration order: the order the step files are loaded, then the order of the calls inside each file. This is the order the steps are listed in the output above.
+A normal run uses the first matching definition from the list above. Two definitions of the same rank that match the same text are tried in registration order: the order the files are loaded, then the order of the calls inside each file. This is the order the steps are listed in the output above.
 
 Before this release, equal-rank definitions were ordered by comparing their internal ids (`step-9`, `step-10`) as text, which puts `step-10` before `step-9`, so which of two overlapping definitions ran could change when an unrelated step was added elsewhere. Only projects where two definitions of the same rank match the same step text can see a difference. `autometa run --dry-run` lists every such overlap as an ambiguous step.
 
