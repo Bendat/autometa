@@ -55,7 +55,7 @@ export interface TreeFixture {
   readonly layer: number;
   /** Names its own layer overrides that its factory's text mentions (D-85). */
   readonly readsShadowed: readonly string[];
-  /** Its scope, the factory it was declared with, and the fixtures that factory can read (AM2530). Absent in an older suite-tree. */
+  /** Its scope, the factory it was declared with, and the fixtures that factory can read (AM2531). Absent in an older suite-tree. */
   readonly scope?: TreeScope | undefined;
   readonly factory?: ((...args: never[]) => unknown) | undefined;
   readonly view?: TreeFixtureView | undefined;

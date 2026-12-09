@@ -154,7 +154,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2527`](#am2527) | error | `@autometa/suite-tree` | emitted |
 | [`AM2528`](#am2528) | error | `@autometa/suite-tree` | emitted |
 | [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
-| [`AM2530`](#am2530) | warning | `@autometa/project` | emitted |
+| [`AM2531`](#am2531) | warning | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -2265,7 +2265,7 @@ api.module("orders", { use: [pack] }); // AM2529
 
 **Fix.** Give each response slot a distinct business phrase (for example `"Submit V2 Order"`), or re-attach the existing pack instance instead of creating a second pack with the same phrase.
 
-### `AM2530` {#am2530}
+### `AM2531` {#am2531}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
 
@@ -2290,11 +2290,11 @@ export const shop = root.group("shop", {
   fixtures: ({ fixture, layers }) =>
     layers(
       { till: fixture(() => "till") },
-      { menu: fixture(({ app }) => "menu of " + app.till, { scope: "worker" }) }, // AM2530: "till" is scenario-scoped
+      { menu: fixture(({ app }) => "menu of " + app.till, { scope: "worker" }) }, // AM2531: "till" is scenario-scoped
     ),
 });
 export const { BeforeRun } = shop;
-BeforeRun(({ app }) => app.till); // AM2530: a run-scoped hook reads a scenario fixture
+BeforeRun(({ app }) => app.till); // AM2531: a run-scoped hook reads a scenario fixture
 ```
 
 **Fix.** Give the fixture the scope of what it reads, or move the read out of the wider scope: a worker fixture that needs per-scenario data should be read by a step or a scenario fixture instead, which can read the scenario's fixtures. A false alarm (a variable, or a word in a string, that has a fixture's name) can be avoided by renaming the variable. The check does not change what a run does; AM2513 is still the error when the read happens.

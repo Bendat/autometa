@@ -1,6 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import { AM2504, AM2519, AM2523, AM2526, AM2530, type ProjectDiagnostic } from "../pure/diagnostics";
+import { AM2504, AM2519, AM2523, AM2526, AM2531, type ProjectDiagnostic } from "../pure/diagnostics";
 import {
   deriveHookIds,
   deriveStepIds,
@@ -283,11 +283,11 @@ export const collectTreeDefinitions = (
             node: id,
           });
         }
-        // AM2530 (D-99): the text of a fixture's factory names a fixture it can see that is narrower than the fixture itself.
+        // AM2531 (D-99): the text of a fixture's factory names a fixture it can see that is narrower than the fixture itself.
         if (fixture.factory !== undefined && fixture.view !== undefined && fixture.scope !== undefined) {
           for (const read of narrowerReads(fixture.factory, fixture.view, fixture.scope)) {
             diagnostics.push({
-              code: AM2530,
+              code: AM2531,
               severity: "warning",
               message:
                 `The fixture "${fixture.name}" of "${id}" (${fixture.scope}-scoped) appears to read the fixture "${read.name}", which is ${read.scope}-scoped. ` +
@@ -327,7 +327,7 @@ export const collectTreeDefinitions = (
     }
   }
 
-  // AM2530 (D-99): a process hook reads the fixtures of its node in the scope the hook runs in, as the run checks it (AM2513).
+  // AM2531 (D-99): a process hook reads the fixtures of its node in the scope the hook runs in, as the run checks it (AM2513).
   for (const registration of hookRegistrations) {
     const scope = HOOK_SCOPE[registration.hook];
     const view = nodes.get(registration.node)?.fixtures;
@@ -336,7 +336,7 @@ export const collectTreeDefinitions = (
     }
     for (const read of narrowerReads(registration.handler, view, scope)) {
       diagnostics.push({
-        code: AM2530,
+        code: AM2531,
         severity: "warning",
         message:
           `The ${registration.hook} hook of "${registration.node}" (${scope}-scoped) appears to read the fixture "${read.name}", which is ${read.scope}-scoped. ` +

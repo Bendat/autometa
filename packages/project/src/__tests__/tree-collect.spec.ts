@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AM2519, AM2523, AM2526, AM2530, ProjectError } from "../diagnostics";
+import { AM2519, AM2523, AM2526, AM2531, ProjectError } from "../diagnostics";
 import * as publicApi from "../index";
 import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -350,7 +350,7 @@ export const exchanges = shop.module("exchanges", {
     expect(warnings[0]?.message).toContain("Move");
   });
 
-  it("warns when a process hook's text appears to read a narrower fixture (AM2530), naming the node, the hook, the fixture and both scopes", async () => {
+  it("warns when a process hook's text appears to read a narrower fixture (AM2531), naming the node, the hook, the fixture and both scopes", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG,
       "suite.ts": SUITE,
@@ -365,8 +365,8 @@ BeforeAll(({ app }) => app.till);
 `,
     });
     const model = resolveLoadedProject(await load(dir));
-    expect([AM2530, publicApi.AM2530, pureApi.AM2530]).toEqual(["AM2530", "AM2530", "AM2530"]);
-    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2530);
+    expect([AM2531, publicApi.AM2531, pureApi.AM2531]).toEqual(["AM2531", "AM2531", "AM2531"]);
+    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531);
     expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([
       ["warning", "shop"],
       ["warning", "shop"],
@@ -379,7 +379,7 @@ BeforeAll(({ app }) => app.till);
     );
   });
 
-  it("warns when a worker fixture's text names a scenario fixture of an earlier layer (AM2530)", async () => {
+  it("warns when a worker fixture's text names a scenario fixture of an earlier layer (AM2531)", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG,
       "suite.ts": SUITE,
@@ -395,7 +395,7 @@ export const shop = root.group("shop", {
 `,
     });
     const model = resolveLoadedProject(await load(dir));
-    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2530);
+    const warnings = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531);
     expect(warnings.map((diagnostic) => [diagnostic.severity, diagnostic.node])).toEqual([["warning", "shop"]]);
     expect(warnings[0]?.message).toContain(
       'The fixture "menu" of "shop" (worker-scoped) appears to read the fixture "till", which is scenario-scoped.'
@@ -403,7 +403,7 @@ export const shop = root.group("shop", {
     expect(warnings[0]?.message).toContain("fails with AM2513 when it runs");
   });
 
-  it("does not warn for a fixture or hook that reads a fixture of its own scope or a wider one (AM2530)", async () => {
+  it("does not warn for a fixture or hook that reads a fixture of its own scope or a wider one (AM2531)", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG,
       "suite.ts": SUITE,
@@ -424,7 +424,7 @@ BeforeRun(({ app }) => app.clock);
 `,
     });
     const model = resolveLoadedProject(await load(dir));
-    expect(model.diagnostics.filter((diagnostic) => diagnostic.code === AM2530)).toEqual([]);
+    expect(model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531)).toEqual([]);
   });
 
   describe("step packs", () => {
