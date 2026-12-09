@@ -557,12 +557,21 @@ interface HookTimeout {
 }
 
 /**
- * Fails with the hook's timeout when `work` has not settled in time, as a hook that threw would fail. The hook's own
+ * Fails with the hook's timeout when the work has not settled in time, as a hook that threw would fail. The hook's own
  * code cannot be cancelled: its result is abandoned, and its invocation ends (its `signal` aborts) in `withStep`'s finally.
+ * The timer starts before the work does, so the part of the hook that runs before its first `await` counts too.
  */
-const overrun = <T>(work: Promise<T>, timeout: HookTimeout): Promise<T> =>
+const overrun = <T>(start: () => Promise<T>, timeout: HookTimeout): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new ExecutionTimeoutError("hook", timeout.phrase, timeout.milliseconds, timeout.phrase)), timeout.milliseconds);
+    let work: Promise<T>;
+    try {
+      work = start();
+    } catch (error) {
+      clearTimeout(timer);
+      reject(error);
+      return;
+    }
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -610,7 +619,7 @@ const withStep = async <T>(
     stepScope.mapStepError(redactOutcome);
   }
   try {
-    const work = invocations.run(invocation, async () => {
+    const start = (): Promise<T> => invocations.run(invocation, async () => {
       // A soft node's `ensure` collects its failures here, not into the step's scope: the invocation fails with all of
       // them when it ends, from inside the redaction that wraps it, the handler's own error listed last when it threw.
       const collection = invocation.soft ? openCollection() : undefined;
@@ -631,7 +640,7 @@ const withStep = async <T>(
       await collection?.finish();
       return value;
     });
-    return await (where.timeout === undefined ? work : overrun(work, where.timeout));
+    return await (where.timeout === undefined ? start() : overrun(start, where.timeout));
   } catch (error) {
     discard(invocation);
     throw error;

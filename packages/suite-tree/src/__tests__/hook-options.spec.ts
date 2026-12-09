@@ -322,6 +322,45 @@ describe("where a hook's failure says it was written", () => {
   });
 });
 
+describe("a hook's timeout counts the work it does before its first await", () => {
+  /** Busy-waits, far past the limit, so a slow machine only makes it later. */
+  const spin = (milliseconds: number): void => {
+    const until = Date.now() + milliseconds;
+    while (Date.now() < until) {
+      // Waiting, synchronously.
+    }
+  };
+
+  it("fails as timed out when the synchronous part alone is over the limit", async () => {
+    const root = defineSuite();
+    root.Before({ name: "slow start", timeout: 20 }, async () => {
+      spin(150);
+      await sleep(10);
+    });
+    const error = await rejection(() => build(root).hooks[0]?.handler({ world: {} }));
+    expect(error.message).toMatch(/^Before hook "slow start" \(.*\) timed out after 20ms$/);
+  });
+
+  it("does the same for a process hook", async () => {
+    const root = defineSuite();
+    root.BeforeAll({ name: "boot", timeout: 20 }, async () => {
+      spin(150);
+      await sleep(10);
+    });
+    const error = await rejection(() => build(root).hooks[0]?.handler({ world: {} }));
+    expect(error.message).toMatch(/^BeforeAll hook "boot" \(.*\) timed out after 20ms$/);
+  });
+
+  it("does not fail a hook that is under its limit", async () => {
+    const root = defineSuite();
+    root.Before({ timeout: 2000 }, async () => {
+      spin(30);
+      await sleep(10);
+    });
+    await expect(Promise.resolve(build(root).hooks[0]?.handler({ world: {} }))).resolves.toBeUndefined();
+  });
+});
+
 describe("a process hook's timeout", () => {
   it("is honoured by BeforeAll: the set-up fails with the hook named, and a later feature waiting for it sees the same failure", async () => {
     const root = defineSuite();
