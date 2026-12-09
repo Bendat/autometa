@@ -387,6 +387,35 @@ describe("run-level behaviour", () => {
     expect(envelopes.find((e) => e.testCase)?.testCase?.testSteps[0]?.hookId).toBe(hook?.id);
   });
 
+  it("writes no hook message and no events for a hook the catalogue names as the executor's own", () => {
+    const [pickle] = picklesOf(URI, SOURCE);
+    const script = new Script(pickle!).featureStarted().scenarioStarted();
+    const hookEvent = (type: "hook.started" | "hook.completed", hookId: string, id: string) => ({
+      type,
+      hook: { kind: "afterScenario" as const, feature: pickle!.feature, scenario: pickle!.scenario, pickle: pickle! },
+      feature: pickle!.feature,
+      scenario: pickle!.scenario,
+      pickle: pickle!,
+      metadata: { hookId },
+      id,
+      timestamp: script.clock.tick(),
+    });
+    script.step(0).step(1);
+    script.events.push(hookEvent("hook.started", "hook-2", "a"), hookEvent("hook.completed", "hook-2", "b"));
+    script.scenarioCompleted({ status: "passed" });
+
+    const envelopes = mapRun({
+      sources: { [URI]: SOURCE },
+      events: script.events,
+      catalogue: { internalHooks: ["hook-2"] },
+    });
+
+    expect(envelopes.filter((e) => e.hook)).toEqual([]);
+    const testSteps = envelopes.find((e) => e.testCase)?.testCase?.testSteps ?? [];
+    expect(testSteps.filter((step) => step.hookId !== undefined)).toEqual([]);
+    expect(testSteps).toHaveLength(2);
+  });
+
   it("rewrites definition and hook paths with toUri", () => {
     const catalogue: DefinitionCatalogue = {
       steps: [{ id: "d", expression: "x", uri: "/work/project/src/steps.ts", line: 3 }],

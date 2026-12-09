@@ -74,6 +74,12 @@ export interface ParameterTypeEntry {
 export interface DefinitionCatalogue {
   readonly steps?: readonly StepDefinitionEntry[];
   readonly hooks?: readonly HookEntry[];
+  /**
+   * Ids of hooks the executor registered for its own bookkeeping (a suite tree's cleanups, say), not the
+   * project. They have no source of the project's, so no `hook` message describes them and the events of
+   * these hooks are not written. A hook is only ever listed here by its id; it is never matched by kind.
+   */
+  readonly internalHooks?: readonly string[];
   readonly parameterTypes?: readonly ParameterTypeEntry[];
 }
 
@@ -243,6 +249,8 @@ export class MessagesMapper {
   private readonly bindings = new Map<string, Binding>();
   private readonly runs = new Map<string, ScenarioRun>();
   private readonly knownHooks = new Map<string, HookRole>();
+  /** Hooks the executor registered for itself: their events are not part of the stream. */
+  private readonly internalHooks = new Set<string>();
   private readonly hookKeys = new Map<string, string>();
   private readonly openRunHooks: OpenRunHook[] = [];
   private readonly emittedStepDefinitions = new Set<string>();
@@ -262,6 +270,9 @@ export class MessagesMapper {
       out.push(...this.addFeature(uri));
     }
     const catalogue = options.catalogue;
+    for (const id of catalogue?.internalHooks ?? []) {
+      this.internalHooks.add(id);
+    }
     for (const definition of catalogue?.steps ?? []) {
       this.emittedStepDefinitions.add(definition.id);
       out.push({
@@ -610,7 +621,15 @@ export class MessagesMapper {
     ];
   }
 
+  private isInternalHook(event: { readonly metadata?: { readonly hookId?: unknown } }): boolean {
+    const hookId = event.metadata?.hookId;
+    return typeof hookId === "string" && this.internalHooks.has(hookId);
+  }
+
   private onHookStarted(event: HookEvent): Envelope[] {
+    if (this.isInternalHook(event)) {
+      return [];
+    }
     const { role, hookId, pickle } = this.describeHook(event);
     const out = this.ensureHook(event, hookId, role);
     if (!pickle) {
@@ -643,6 +662,9 @@ export class MessagesMapper {
   }
 
   private onHookCompleted(event: HookEvent): Envelope[] {
+    if (this.isInternalHook(event)) {
+      return [];
+    }
     const { hookId, role, pickle } = this.describeHook(event);
     const metadata = event.metadata;
     if (!pickle) {
@@ -690,6 +712,9 @@ export class MessagesMapper {
   // Attachments
 
   private onAttachment(event: AttachmentEvent): Envelope[] {
+    if (this.isInternalHook(event)) {
+      return [];
+    }
     const attachment: ItemAttachment = { event };
     const hookId = typeof event.metadata?.hookId === "string" ? event.metadata.hookId : undefined;
     if (event.hook && !event.pickle) {
