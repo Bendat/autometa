@@ -717,6 +717,30 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
+   * Derives a client that sends exactly these bytes as the request body: no JSON encoding, no content type of its own,
+   * nothing re-serialised. Use it to send a malformed or hand-built payload on purpose, for example to check how a
+   * server answers a body that is not valid JSON. An explicit `.header("content-type", ...)` says what the bytes are.
+   *
+   * Takes a string, an `ArrayBuffer`, a typed array or a `Buffer`. Anything else is refused with AM4106: an object is
+   * sent with `.data(...)`, which encodes it as JSON.
+   *
+   * @example
+   * // a truncated JSON body, sent as it is
+   * const res = await http.route("v1", "jobs").raw('{"batchSize":').returns<Problem>().post();
+   */
+  raw(body: string | ArrayBuffer | ArrayBufferView): HTTP<TResult, TMissing> {
+    if (!isRawBody(body)) {
+      throw new HTTPBuilderError(
+        "AM4106",
+        `.raw(...) sends a string or bytes exactly as given, and was passed ${describeValue(body)}. To send an object as JSON, use .data(...).`
+      );
+    }
+    return this.derive(({ builder }) => {
+      builder.data(body);
+    }) as HTTP<TResult, TMissing>;
+  }
+
+  /**
    * Registers a header that will be resolved for every request on this instance.
    */
   sharedHeader(
@@ -1672,4 +1696,15 @@ function createAbortError(message = "The operation was aborted.") {
   const error = new Error(message);
   error.name = "AbortError";
   return error;
+}
+
+function isRawBody(value: unknown): value is string | ArrayBuffer | ArrayBufferView {
+  return typeof value === "string" || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+}
+
+function describeValue(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "object") return "an object";
+  return value === undefined ? "undefined" : `a ${typeof value}`;
 }
