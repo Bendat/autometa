@@ -45,7 +45,7 @@ as `app.name`, with the scopes `run`, `worker`, `feature` and `scenario`, create
 their scope), and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
 Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
 `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); the hooks are `Before`,
-`After`, `BeforeStep`, `AfterStep`, `BeforeFeature` and `AfterFeature`, and, per process, `BeforeRun`, `BeforeAll`,
+`After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule`, and, per process, `BeforeRun`, `BeforeAll`,
 `AfterAll` and `AfterRun`. The worker and run scopes end through `onHostEnd` of `@autometa/executor`, which a feature
 registers when it can use them.
 

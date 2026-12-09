@@ -79,6 +79,11 @@ export interface HookLifecycleTargetScopeMetadata {
   readonly id: string;
   readonly kind: ScopeKind;
   readonly name?: string;
+  /**
+   * A rule scope only: the tags its hooks' `tags` option is matched against, the rule's own and those of the scopes
+   * above it (its feature's).
+   */
+  readonly tags?: readonly string[];
 }
 
 type ScenarioLifecycleType = ScenarioExecution<unknown>["type"];
@@ -783,6 +788,9 @@ export class ScopeLifecycle<World> {
       id: params.scope.id,
       kind: params.scope.kind,
       name: params.scope.name,
+      ...(params.scope.kind === "rule"
+        ? { tags: this.resolveScopeTags(this.buildChain(params.scope)) }
+        : {}),
     } as HookLifecycleTargetScopeMetadata;
 
     if (params.scenario) {

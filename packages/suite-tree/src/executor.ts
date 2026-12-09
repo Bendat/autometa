@@ -15,7 +15,7 @@ import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
-import { endedBeforeReady, invalid, stateUnavailable } from "./errors";
+import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
@@ -32,7 +32,7 @@ import {
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
-import type { ExampleInfo, FeatureInfo, Outcome, ParameterType, ScenarioInfo, StepInfo } from "./types";
+import type { ExampleInfo, FeatureInfo, Outcome, ParameterType, RuleInfo, ScenarioInfo, StepInfo } from "./types";
 
 /**
  * Runs a tree. The collector hands over, for one feature, the steps it can see and the hooks of its nodes; this
@@ -135,7 +135,7 @@ const facetsOf = (chain: readonly NodeMeta[]): Record<string, object> => {
 const modeOf = (chain: readonly NodeMeta[]): "hard" | "soft" => chain[chain.length - 1]?.own.assertionMode ?? "hard";
 
 /** The world a step or a hook receives, for one node's chain, over the runner's own world `raw`. */
-const treeWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host): object => {
+const treeWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, rule?: RuleInfo): object => {
   const nodePath = chain[chain.length - 1]?.path ?? "root";
   let byNode = worlds.get(raw);
   if (!byNode) {
@@ -146,7 +146,7 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: 
   if (known) {
     return known;
   }
-  const world = buildWorld(raw, chain, level, host, {});
+  const world = buildWorld(raw, chain, level, host, rule === undefined ? {} : { rule });
   byNode.set(nodePath, world);
   return world;
 };
@@ -159,6 +159,8 @@ interface FactoryParts {
   readonly shared?: true;
   /** A factory's `signal` is its scope's: it aborts when the scope ends, not when the step that read the fixture ends. */
   readonly signal?: AbortSignal;
+  /** The rule a `BeforeRule` or `AfterRule` hook runs for: only the world of those hooks has `rule`. */
+  readonly rule?: RuleInfo;
 }
 
 /** What `prepare` needs to wait for the fixtures a handler names. */
@@ -214,7 +216,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     get: (): never => {
       throw stateUnavailable(
         level === "feature"
-          ? `state was read in a BeforeFeature or AfterFeature hook of "${nodePath}". State belongs to one scenario: use Before and After.`
+          ? `state was read in a ${FEATURE_LEVEL_HOOKS} hook of "${nodePath}". State belongs to one scenario: use Before and After.`
           : `state was read where no scenario runs, in a ${level}-scoped hook or fixture of "${nodePath}". State belongs to one scenario: read it from a step, or from a Before and After hook.`
       );
     },
@@ -271,6 +273,9 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   });
   if (level === "feature" || level === "scenario") {
     define("feature", { value: host.feature });
+  }
+  if (parts.rule !== undefined) {
+    define("rule", { value: parts.rule });
   }
   define("scenario", {
     get: () => {
@@ -692,13 +697,15 @@ const timeoutOf = (registration: HookRegistration, place: Place | undefined): Ho
 const hookCall = <H>(registration: HookRegistration, handler: H, options: object): [H, object] | [string, H, object] =>
   registration.options.name !== undefined ? [registration.options.name, handler, options] : [handler, options];
 
-const HOOK_NAMES: Readonly<Record<string, "beforeScenario" | "afterScenario" | "beforeStep" | "afterStep" | "beforeFeature" | "afterFeature">> = {
+const HOOK_NAMES: Readonly<Record<string, "beforeScenario" | "afterScenario" | "beforeStep" | "afterStep" | "beforeFeature" | "afterFeature" | "beforeRule" | "afterRule">> = {
   Before: "beforeScenario",
   After: "afterScenario",
   BeforeStep: "beforeStep",
   AfterStep: "afterStep",
   BeforeFeature: "beforeFeature",
   AfterFeature: "afterFeature",
+  BeforeRule: "beforeRule",
+  AfterRule: "afterRule",
 };
 
 const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
@@ -706,6 +713,10 @@ const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
 /** The feature the request is for, as the world reads it: frozen, with `/` between the folders of its uri. */
 const featureInfoOf = (request: EnvironmentRequest): FeatureInfo =>
   Object.freeze({ name: request.feature.name, tags: Object.freeze([...request.feature.tags]), uri: uriOf(request.feature.uri) });
+
+/** The rule a rule hook runs for, as the executor names it: the rule's name, and the tags its hooks' `tags` option is matched against. */
+const ruleOf = (metadata: HookLifecycleMetadata | undefined): RuleInfo =>
+  Object.freeze({ name: metadata?.targetScope?.name ?? "", tags: Object.freeze([...(metadata?.targetScope?.tags ?? [])]) });
 
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
@@ -851,6 +862,13 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     { order: Number.MIN_SAFE_INTEGER }
   );
 
+  // A rule's world lives from its BeforeRule hooks to its AfterRule hooks: what it collected runs after the rule's last
+  // scenario and the author's AfterRule hooks, as a feature's does. Registered only when a rule hook exists, so a feature
+  // without one keeps its rules as the runner makes them, with no world of their own.
+  if (request.hooks.some((hook) => hook.hook === "BeforeRule" || hook.hook === "AfterRule")) {
+    environment.afterRule(async ({ world }) => redacting(() => runCleanups(world as object)), { order: Number.MIN_SAFE_INTEGER });
+  }
+
   const steps = request.steps.map((registration: StepRegistration, position) => {
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
@@ -883,7 +901,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     if (processHook !== undefined) {
       return registerProcessHook(surface, host, registration, nodeChain, processHook, place);
     }
-    const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
+    const isRuleHook = registration.hook === "BeforeRule" || registration.hook === "AfterRule";
+    const scope = isRuleHook || registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (...args: unknown[]) => object;
     const handler = ({ world, metadata }: { world: unknown; metadata?: HookLifecycleMetadata }) =>
       redacting(() => {
@@ -892,7 +911,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
           return undefined;
         }
         const raw = world as object;
-        const tree = treeWorld(raw, nodeChain, scope, host);
+        const tree = treeWorld(raw, nodeChain, scope, host, isRuleHook ? ruleOf(metadata) : undefined);
         const timeout = timeoutOf(registration, place);
         return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft", hook: registration.hook, meta: metadata, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
           runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))

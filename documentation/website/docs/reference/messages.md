@@ -85,6 +85,7 @@ A suite tree's executor also registers a few hooks of its own. They are listed o
 | `Autometa: scenario cleanups` | `AFTER_TEST_CASE` | Runs the scenario's cleanups (`cleanup.add`, fixture teardowns) after your `After` hooks. |
 | `Autometa: feature store` | `BEFORE_TEST_RUN` | Starts the feature's own store of fixtures, before the feature's first scenario. |
 | `Autometa: feature cleanups` | `AFTER_TEST_RUN` | Runs the feature's cleanups and ends its store, after your `AfterFeature` hooks. |
+| `Autometa: rule cleanups` | `AFTER_TEST_RUN` | Runs a rule's cleanups (`cleanup.add` in `BeforeRule` or `AfterRule`), after your `AfterRule` hooks. Listed only for a feature that has a rule hook. |
 
 ```text
 {"hook":{"id":"autometa-executor:afterScenario","name":"Autometa: scenario cleanups","sourceReference":{},"type":"AFTER_TEST_CASE"}}

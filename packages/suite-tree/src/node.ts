@@ -3,7 +3,7 @@ import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa
 import { captureCallSite } from "@autometa/scopes";
 import type { SourceRef } from "@autometa/scopes";
 
-import { invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
+import { FEATURE_LEVEL_HOOKS, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { checkHookOptions, checkStepOptions } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
@@ -42,7 +42,7 @@ const SLOTS = ["env", "state", "fixtures", "parameterTypes", "tableTypes", "docS
 const ASSERTION_KEYS = ["matchers", "facets", "mode"];
 const HOOKS: readonly HookKind[] = [
   "Before", "After", "BeforeStep", "AfterStep", "BeforeAll", "AfterAll",
-  "BeforeFeature", "AfterFeature", "BeforeRun", "AfterRun",
+  "BeforeFeature", "AfterFeature", "BeforeRule", "AfterRule", "BeforeRun", "AfterRun",
 ];
 
 /** What a node of this package carries, or `undefined` for anything else. */
@@ -516,7 +516,7 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
         throw stateUnavailable(`${label} was called outside a running step or hook. Call it from a step or a hook of "${slot.owner.path}" or a node below it.`);
       }
       if (current.state === undefined) {
-        throw stateUnavailable(`${label} was called in a BeforeFeature or AfterFeature hook. State belongs to one scenario: use Before and After.`);
+        throw stateUnavailable(`${label} was called in a ${FEATURE_LEVEL_HOOKS} hook. State belongs to one scenario: use Before and After.`);
       }
       if (!seesSlot(current.node, slot.owner)) {
         throw stateUnavailable(`${label}: "${name}" is declared on "${slot.owner.path}", and the running step belongs to "${current.node}". Only that node and the nodes below it see the slot.`);

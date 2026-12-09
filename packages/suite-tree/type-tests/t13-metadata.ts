@@ -3,10 +3,10 @@
 // of an outline; a step has `text`, `keyword` and `line`; and only `AfterStep` is told how its step ended and only `After`
 // how its scenario ended: `status` and `error` are not on the step or the scenario of any other world.
 import type { Assert, Equal } from './schema';
-import { defineSuite, type EnvironmentRequest, type ExampleInfo, type FeatureInfo, type Outcome, type WorldOf } from '@autometa/suite-tree';
+import { defineSuite, type EnvironmentRequest, type ExampleInfo, type FeatureInfo, type Outcome, type RuleInfo, type WorldOf } from '@autometa/suite-tree';
 
 const cafe = defineSuite();
-const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeAll, BeforeRun } = cafe;
+const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeRule, AfterRule, BeforeAll, BeforeRun } = cafe;
 
 type W = WorldOf<typeof cafe>;
 
@@ -99,6 +99,42 @@ AfterFeature((world) => {
   void world.feature.uri;
   // @ts-expect-error  a feature hook has no scenario
   void world.scenario;
+});
+
+// ---- a rule hook: the feature and the rule, and neither a scenario nor an outcome
+type _rule = Assert<Equal<RuleInfo, { readonly name: string; readonly tags: readonly string[] }>>;
+BeforeRule(({ feature, rule }) => {
+  type _f = Assert<Equal<typeof feature, FeatureInfo>>;
+  type _r = Assert<Equal<typeof rule, RuleInfo>>;
+  type _name = Assert<Equal<typeof rule.name, string>>;
+  type _tags = Assert<Equal<typeof rule.tags, readonly string[]>>;
+});
+AfterRule((world) => {
+  void world.feature.uri;
+  void world.rule.name;
+  // @ts-expect-error  a rule hook has no scenario
+  void world.scenario;
+  // @ts-expect-error  nor state
+  void world.state;
+  // @ts-expect-error  nor a step
+  void world.step;
+});
+// ---- the rule is on a rule hook's world and nowhere else: scenario and step worlds, and the feature's, have none
+BeforeFeature((world) => {
+  // @ts-expect-error  a feature hook has no rule
+  void world.rule;
+});
+Before((world) => {
+  // @ts-expect-error  a scenario hook has no rule
+  void world.rule;
+});
+Given('a world', (world) => {
+  // @ts-expect-error  nor does a step
+  void world.rule;
+});
+BeforeAll((world) => {
+  // @ts-expect-error  nor a worker hook
+  void world.rule;
 });
 
 // ---- a worker or run hook has no feature

@@ -100,6 +100,21 @@ g.BeforeRun(({ app }) => {
   void n;
 });
 g.BeforeFeature(({ app }) => { app.perFeature; app.perWorker; });
+// a rule hook runs at feature scope: feature fixtures and wider (there is no rule scope), never scenario ones
+g.BeforeRule(({ app }) => { app.perFeature; app.perWorker; app.perRun; });
+g.AfterRule(({ app }) => { app.perFeature; });
+g.BeforeRule(({ app }) => {
+  // @ts-expect-error  perScenario is a scenario fixture: not available in a rule hook
+  const n: number = app.perScenario;
+  void n;
+});
+g.AfterRule(({ app }) => {
+  // @ts-expect-error  nor in AfterRule
+  const n: number = app.perScenario;
+  void n;
+});
+// @ts-expect-error  state exists only in a scenario: a rule hook has none
+g.BeforeRule(({ state }) => { void state; });
 g.Before(({ app, state }) => { app.perScenario; void state; });
 
 // ---- override keeps the inherited scope unless it names a wider one

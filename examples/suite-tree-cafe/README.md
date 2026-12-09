@@ -18,7 +18,7 @@ src/
   packs/stamp-card.ts         a step pack: steps that need `http`, and a slot of its own
   till.ts                     a stand-in for the till the orders module prices with
   stub.ts, db.ts              the stand-in services (a cafe API and a loyalty service) and the database the fixtures build
-  journal.ts                  what the scenario did so far, for the ordering examples
+  journal.ts                  what the scenario did so far, for the ordering examples; and what the rule hooks did
   features/
     root.feature              features of the root
     hoisted-tag.feature       @scope(api:example): a feature outside the module's folder
@@ -26,7 +26,7 @@ src/
     node.ts                   the group "api"
     api.steps.ts              its steps and its Before hook
     api.feature
-    example/{node.ts, example.steps.ts, ordering.feature}     module api/example
+    example/{node.ts, example.steps.ts, ordering.feature, rules.feature}     module api/example: rule hooks too
     other/{node.ts, other.steps.ts, ordering.feature}         module api/other
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
     orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
@@ -145,6 +145,7 @@ links the `autometa` bin only when the CLI was already built at install time; in
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
 - Try it: `CAFE_GOLD_CARD=gold-0001 pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone` runs the gold scenario instead of skipping it.
+- `rules.feature` has two `Rule:` blocks and a scenario outside both. `BeforeRule` and `AfterRule` are written on the `api` group and on the `example` module: they run once for each rule, the group's `BeforeRule` first and the module's `AfterRule` first, and never for the scenario outside a rule. The module's `@late` hook runs only for the rule tagged `@late`. A rule hook has no scenario, so it writes to `ruleJournal`, and an `AfterFeature` hook checks the whole sequence.
 - `journal.ts` records which hook ran first, for the ordering scenarios. What the orders scenarios share lives in slots.
 - `tsconfig.json` sets `"paths": {}`. The repository's shared tsconfig maps `@autometa/*` to package sources, and
   Playwright applies `paths`, so without the override it would load every package from `src` instead of the built

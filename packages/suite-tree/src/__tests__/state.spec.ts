@@ -428,16 +428,19 @@ describe("the handles of a node: node.state.x", () => {
   });
 });
 
-describe("hooks that run once per feature file have no scenario", () => {
-  it("world.state throws AM2510 in BeforeFeature and AfterFeature", async () => {
+describe("hooks that run once per feature file or rule have no scenario", () => {
+  it("world.state throws AM2510 in BeforeFeature, AfterFeature, BeforeRule and AfterRule, naming all four", async () => {
     const root = defineSuite({ state: { order: slot<number>() } });
     root.BeforeFeature(({ state }: any) => state);
     root.AfterFeature((world: any) => world.state);
+    root.BeforeRule((world: any) => world.state);
+    root.AfterRule(({ state }: any) => state);
     const built = build(root);
+    expect(built.hooks).toHaveLength(4);
     for (const hook of built.hooks) {
       const error = await failureOf(() => hook.handler({ world: {} }));
       expect(error.code).toBe("AM2510");
-      expect(error.message).toContain("BeforeFeature or AfterFeature hook");
+      expect(error.message).toContain("BeforeFeature, AfterFeature, BeforeRule or AfterRule hook");
     }
   });
 
@@ -447,6 +450,14 @@ describe("hooks that run once per feature file have no scenario", () => {
     const error = await failureOf(() => build(root).hooks[0]?.handler({ world: {} }));
     expect(error.code).toBe("AM2510");
     expect(error.message).toContain("State belongs to one scenario");
+  });
+
+  it("a handle throws AM2510 in a rule hook, naming the rule hooks", async () => {
+    const root = defineSuite({ state: { order: slot<number>() } });
+    root.BeforeRule(() => root.state.order.set(1));
+    const error = await failureOf(() => build(root).hooks[0]?.handler({ world: {} }));
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain("BeforeFeature, AfterFeature, BeforeRule or AfterRule hook");
   });
 });
 

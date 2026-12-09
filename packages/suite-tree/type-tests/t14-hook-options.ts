@@ -4,7 +4,7 @@ import type { Assert, Equal } from './schema';
 import { defineSuite, type DurationString, type HookOptions, type StepOptions } from '@autometa/suite-tree';
 
 const cafe = defineSuite();
-const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeAll, AfterAll, BeforeRun, AfterRun } = cafe;
+const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeRule, AfterRule, BeforeAll, AfterAll, BeforeRun, AfterRun } = cafe;
 
 // ---- the shapes
 type _hook = Assert<Equal<HookOptions, { readonly name?: string; readonly tags?: string; readonly order?: number; readonly timeout?: number | DurationString }>>;
@@ -18,6 +18,8 @@ BeforeStep({ name: 'tick', timeout: '500ms' }, () => {});
 AfterStep({ name: 'tock', timeout: '1h' }, () => {});
 BeforeFeature({ name: 'seed', timeout: '2m' }, () => {});
 AfterFeature({ name: 'sweep', timeout: '30s' }, () => {});
+BeforeRule({ name: 'open the till', timeout: '10s', tags: '@till', order: 2 }, () => {});
+AfterRule({ name: 'count the till', timeout: 5000 }, () => {});
 BeforeAll({ name: 'boot', timeout: '30s' }, () => {});
 AfterAll({ name: 'stop', timeout: 5000 }, () => {});
 BeforeRun({ name: 'prepare', timeout: '1m' }, () => {});

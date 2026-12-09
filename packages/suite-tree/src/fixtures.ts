@@ -22,7 +22,7 @@ export const wideEnough = (fixture: Scope, reader: Scope): boolean => RANK[fixtu
 
 /** Names the world already uses (E1). Kept in step with `Reserved` in the types. */
 const RESERVED = new Set([
-  "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "feature", "scenario", "step",
+  "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "feature", "rule", "scenario", "step",
 ]);
 
 /**
