@@ -1,31 +1,19 @@
-import { record, targetOf } from "./journal";
-import { AfterFeature, AfterRule } from "./runner";
+import { FEATURE_SCOPE, record } from "./journal";
+import { AfterFeature } from "./suite";
 
-// Feature and rule teardown (features/scope-teardown.feature). The failing hook
-// has the higher order, so it runs first; the hook after it must still run.
+// Feature teardown (features/scope-teardown.feature). The failing hook has the higher order, so it runs first; the hook
+// after it must still run.
 
-AfterRule("rule: flaky teardown", (context) => {
-  record(targetOf(context), "rule: flaky teardown", "threw");
-  throw new Error(`rule teardown failed for "${targetOf(context)}"`);
-})
-  .tags("@scope-teardown")
-  .order(2);
+// TODO(D-67): the feature's name is not given to a feature hook, so the message cannot name the feature the way the
+// builder's message did. The journal's scope is FEATURE_SCOPE for the same reason (see journal.ts).
+AfterFeature({ tags: "@scope-teardown", order: 2 }, () => {
+  record(FEATURE_SCOPE, "feature: flaky teardown", "threw");
+  throw new Error("feature teardown failed");
+});
 
-AfterRule("rule: close connection", (context) => {
-  record(targetOf(context), "rule: close connection");
-})
-  .tags("@scope-teardown")
-  .order(1);
+AfterFeature({ tags: "@scope-teardown", order: 1 }, () => {
+  record(FEATURE_SCOPE, "feature: close connection");
+});
 
-AfterFeature("feature: flaky teardown", (context) => {
-  record(targetOf(context), "feature: flaky teardown", "threw");
-  throw new Error(`feature teardown failed for "${targetOf(context)}"`);
-})
-  .tags("@scope-teardown")
-  .order(2);
-
-AfterFeature("feature: close connection", (context) => {
-  record(targetOf(context), "feature: close connection");
-})
-  .tags("@scope-teardown")
-  .order(1);
+// TODO(D-67): features/scope-teardown.feature also has "rule: flaky teardown" and "rule: close connection" (AfterRule
+// hooks). The suite tree has no Rule node, so they are not registered.
