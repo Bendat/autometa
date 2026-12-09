@@ -121,4 +121,43 @@ describe("SchemaMap", () => {
       /must be synchronous/
     );
   });
+
+  describe("status classes", () => {
+    const strict = (data: unknown) => {
+      if (typeof data === "object" && data !== null && "title" in data) return data;
+      throw new Error("no title");
+    };
+
+    it("validates a status of the class that has no schema of its own", () => {
+      const map = new SchemaMap();
+      map.registerClass(strict, 4);
+      expect(map.validate(404 as StatusCode, { title: "x" }, false)).toEqual({ title: "x" });
+      expect(() => map.validate(404 as StatusCode, { nope: 1 }, false)).toThrow("no title");
+      expect(map.validate(500 as StatusCode, { nope: 1 }, false)).toEqual({ nope: 1 });
+    });
+
+    it("lets the schema of the status win over its class", () => {
+      const map = new SchemaMap();
+      map.registerClass(strict, 4);
+      map.registerStatus((data) => ({ specific: data }), 404 as StatusCode);
+      expect(map.validate(404 as StatusCode, 1, false)).toEqual({ specific: 1 });
+    });
+
+    it("accepts an empty body under a class schema, but not under the status's own", () => {
+      const map = new SchemaMap();
+      map.registerClass(strict, 4);
+      map.registerStatus(strict, 404 as StatusCode);
+      expect(map.validate(401 as StatusCode, undefined, false)).toBeUndefined();
+      expect(map.validate(401 as StatusCode, null, false)).toBeNull();
+      expect(() => map.validate(404 as StatusCode, undefined, false)).toThrow("no title");
+    });
+
+    it("counts a class schema when a schema is required, and survives derive()", () => {
+      const map = new SchemaMap();
+      map.registerClass(strict, 4);
+      const derived = map.derive();
+      expect(derived.getParser(418 as StatusCode, true)).toBe(strict);
+      expect(() => derived.getParser(500 as StatusCode, true)).toThrow(/No schema parser/);
+    });
+  });
 });

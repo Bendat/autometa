@@ -6,11 +6,13 @@ import type { StatusCode } from "./types";
  *
  * Use {@link HTTPResponseBuilder} to clone or modify instances in a safe way.
  */
-export class HTTPResponse<T = unknown> {
+export class HTTPResponse<T = unknown, S extends number = StatusCode> {
   /**
-   * HTTP status code returned by the remote service.
+   * HTTP status code returned by the remote service. On a response typed by `.returns({ ... })` this is the literal
+   * status (or union of statuses) the member of the response union stands for, so `if (res.status === 202)` narrows
+   * `res.data` to that status's schema.
    */
-  status!: StatusCode;
+  status!: S;
 
   /**
    * Human-readable text accompanying {@link status}.
@@ -35,8 +37,8 @@ export class HTTPResponse<T = unknown> {
   /**
    * Creates a shallow clone from an existing response instance.
    */
-  static fromRaw<T>(response: HTTPResponse<T>) {
-    const next = new HTTPResponse<T>();
+  static fromRaw<T, S extends number = StatusCode>(response: HTTPResponse<T, S>) {
+    const next = new HTTPResponse<T, S>();
     next.status = response.status;
     next.statusText = response.statusText;
     next.data = response.data;
@@ -58,7 +60,7 @@ export class HTTPResponse<T = unknown> {
     const nextValue =
       typeof transform === "function" ? (transform as (input: T) => K)(this.data) : transform;
     return new HTTPResponseBuilder()
-      .status(this.status)
+      .status(this.status as StatusCode)
       .statusText(this.statusText)
       .headers(this.headers)
       .request(this.request)

@@ -7,7 +7,19 @@ export {
 	HTTPTransportError,
 	HTTPSchemaValidationError,
 	HTTPPollTimeoutError,
+	type PathNames,
+	type PathReady,
+	type PathValue,
+	type PathValues,
 } from "./http";
+export { HTTPBuilderError, type HTTPBuilderErrorCode } from "./builder-errors";
+export type {
+	ResponsesOf,
+	ReturnsMap,
+	SchemaOutput,
+	StatusClass,
+	StatusesOf,
+} from "./responses";
 export {
 	HTTPRequest,
 	HTTPRequestBuilder,
@@ -89,6 +101,7 @@ export type {
 	HTTPRetryBackoff,
 	HTTPPollOptions,
 	HTTPPollContext,
+	HTTPPollOptionsOf,
 	HTTPRetryPredicate,
 	HTTPRetryContext,
 } from "./types";

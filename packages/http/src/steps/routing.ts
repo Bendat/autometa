@@ -178,6 +178,13 @@ export interface NamedClient {
   readonly client: HTTP;
 }
 
+/**
+ * `instanceof HTTP` narrows to `HTTP<any, any>`, which is not a plain `HTTP`: `any` is not assignable to `never`, the
+ * state of a client with no `{placeholders}` left to fill. A client of this package is one; say so.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const plain = (client: HTTP<any, any>) => client as unknown as HTTP;
+
 async function resolveFromWorld(
   world: Record<string, unknown>,
   ctx: InternalStepContext | undefined,
@@ -223,7 +230,7 @@ export async function discoverCandidateClients(
         locOpt
       );
     }
-    return [{ name, client: value }];
+    return [{ name, client: plain(value) }];
   }
 
   if (options.explicitClients && options.explicitClients.length > 0) {
@@ -237,7 +244,7 @@ export async function discoverCandidateClients(
           locOpt
         );
       }
-      resolved.push({ name, client: value });
+      resolved.push({ name, client: plain(value) });
     }
     return resolved;
   }
@@ -245,7 +252,7 @@ export async function discoverCandidateClients(
   const leafFixtures = ctx?.chain[ctx.chain.length - 1]?.fixtures;
   if (!leafFixtures) {
     const httpVal = world["http"];
-    return httpVal instanceof HTTP ? [{ name: "http", client: httpVal }] : [];
+    return httpVal instanceof HTTP ? [{ name: "http", client: plain(httpVal) }] : [];
   }
 
   // Only inspect fixtures created via `httpClient(...)` (or overrides of one) — never resolve unmarked app fixtures.
@@ -268,7 +275,7 @@ export async function discoverCandidateClients(
   for (const candidate of candidates) {
     const value = await resolveFromWorld(world, ctx, candidate.name, candidate.space);
     if (value instanceof HTTP) {
-      resolved.push({ name: candidate.name, client: value });
+      resolved.push({ name: candidate.name, client: plain(value) });
     }
   }
   return resolved;

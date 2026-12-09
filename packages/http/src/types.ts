@@ -9,7 +9,7 @@ type Enumerate<
   ? Acc[number]
   : Enumerate<N, [...Acc, Acc["length"]]>;
 
-type IntRange<From extends number, To extends number> =
+export type IntRange<From extends number, To extends number> =
   | Exclude<Enumerate<To>, Enumerate<From>>
   | From;
 
@@ -130,6 +130,14 @@ export interface HTTPPollOptions<TResponse = unknown> {
    */
   requestOptions?: HTTPAdditionalOptions<unknown>;
 }
+
+/**
+ * What {@link HTTP.poll} takes on a request whose response type is known: the same options, with `until` given that
+ * response type (the union `.returns({ ... })` describes) instead of `HTTPResponse<TResponse>`.
+ */
+export type HTTPPollOptionsOf<TResult> = Omit<HTTPPollOptions, "until"> & {
+  until: (response: TResult, context: HTTPPollContext) => boolean | Promise<boolean>;
+};
 
 export type QueryParamPrimitive = string | number | boolean | null | undefined;
 export type QueryParamValue =
