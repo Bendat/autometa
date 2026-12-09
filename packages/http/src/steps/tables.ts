@@ -21,6 +21,15 @@ export interface ParseTableContext {
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
 }
 
+/** The doc string a step declared, as the world has it: its content, and the content type written after the opening quotes. */
+export function docStringOnWorld(world: Record<string, unknown>): { readonly content: string; readonly mediaType?: string } | undefined {
+  const declared = world["docString"] as { readonly content?: unknown; readonly contentType?: unknown } | undefined;
+  if (declared === undefined || typeof declared.content !== "string") {
+    return undefined;
+  }
+  return typeof declared.contentType === "string" ? { content: declared.content, mediaType: declared.contentType } : { content: declared.content };
+}
+
 export function extractRawTable(table: unknown): readonly (readonly string[])[] | undefined {
   if (table === undefined || table === null) {
     return undefined;
