@@ -525,9 +525,14 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
   return Object.freeze(Object.fromEntries(handles));
 }
 
-/** `file:line` of a call site, for a message. */
-const whereOf = (source: SourceRef | undefined): string =>
-  source?.file === undefined ? "an unknown file" : source.line === undefined ? source.file : `${source.file}:${source.line}`;
+/** `file:line` of a call site, for a message: forward slashes, so a path written on Windows reads the same. */
+const whereOf = (source: SourceRef | undefined): string => {
+  if (source?.file === undefined) {
+    return "an unknown file";
+  }
+  const file = source.file.replace(/\\/gu, "/");
+  return source.line === undefined ? file : `${file}:${source.line}`;
+};
 
 function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, def: unknown): AnyNode {
   const path = parent === undefined ? "root" : parent.kind === "root" ? name : `${parent.path}/${name}`;

@@ -293,6 +293,18 @@ describe("one root per project (AM2533)", () => {
     expect(getRegistry().nodes.get("root")?.source?.file).toBe("/projects/sibling/suite.ts");
   });
 
+  it("writes a Windows call site with forward slashes in the message", () => {
+    defineSuite({});
+    const first = getRegistry().nodes.get("root");
+    if (first === undefined) throw new Error("the first root was not registered");
+    getRegistry().nodes.set("root", { ...first, source: { file: "C:\\projects\\sibling\\suite.ts", line: 4 } } as never);
+
+    const error = failure(() => defineSuite({}));
+    expect(error.code).toBe("AM2533");
+    expect(error.message).toContain("C:/projects/sibling/suite.ts:4");
+    expect(error.message).not.toContain("\\");
+  });
+
   it("replaces the root when the same file is evaluated again (a re-import, a watch reload), without an error", () => {
     // Called from the test body itself, as a file's top level calls it: the call site is the same both times.
     defineSuite({});
