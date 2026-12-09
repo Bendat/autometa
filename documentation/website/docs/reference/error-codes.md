@@ -154,6 +154,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2527`](#am2527) | error | `@autometa/suite-tree` | emitted |
 | [`AM2528`](#am2528) | error | `@autometa/suite-tree` | emitted |
 | [`AM2529`](#am2529) | error | `@autometa/suite-tree` | emitted |
+| [`AM2530`](#am2530) | warning | `@autometa/project` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -2263,6 +2264,40 @@ api.module("orders", { use: [pack] }); // AM2529
 ```
 
 **Fix.** Give each response slot a distinct business phrase (for example `"Submit V2 Order"`), or re-attach the existing pack instance instead of creating a second pack with the same phrase.
+
+### `AM2530` {#am2530}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** When the project is planned, a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll` or `AfterAll`), names a fixture of a narrower scope than the scope it runs in. A factory or hook reads only fixtures of its own scope or a wider one (D-69), so the run refuses that read with [AM2513](#am2513) when it happens, which is when the first feature that reads it starts. This is the plan-time form of AM2513, and a warning rather than an error (D-99): the plan reads the text of the factory or hook, as the run does to find the fixtures it waits for, so it can warn about a variable, or a word in a string, that merely has a fixture's name. The run-time error is exact. A read the text does not show (through a helper, or a cast) is not warned about, and is found when it runs.
+
+**Emitted by.** `@autometa/project` (`collectTreeDefinitions` in `packages/project/src/tree/collect.ts`), as a `ProjectDiagnostic`.
+
+**Message.**
+
+```text
+The fixture "menu" of "shop" (worker-scoped) appears to read the fixture "till", which is scenario-scoped. A worker-scoped fixture can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.
+```
+
+```text
+The BeforeRun hook of "shop" (run-scoped) appears to read the fixture "till", which is scenario-scoped. A run-scoped hook can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.
+```
+
+**Triggered by.** A worker-scoped (or run- or feature-scoped) fixture whose factory names a scenario fixture it can see, or a process hook that names a fixture narrower than the hook's scope:
+
+```ts
+export const shop = root.group("shop", {
+  fixtures: ({ fixture, layers }) =>
+    layers(
+      { till: fixture(() => "till") },
+      { menu: fixture(({ app }) => "menu of " + app.till, { scope: "worker" }) }, // AM2530: "till" is scenario-scoped
+    ),
+});
+export const { BeforeRun } = shop;
+BeforeRun(({ app }) => app.till); // AM2530: a run-scoped hook reads a scenario fixture
+```
+
+**Fix.** Give the fixture the scope of what it reads, or move the read out of the wider scope: a worker fixture that needs per-scenario data should be read by a step or a scenario fixture instead, which can read the scenario's fixtures. A false alarm (a variable, or a word in a string, that has a fixture's name) can be avoided by renaming the variable. The check does not change what a run does; AM2513 is still the error when the read happens.
 
 ## AM31xx: events and listeners
 
