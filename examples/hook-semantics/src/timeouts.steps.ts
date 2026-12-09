@@ -1,4 +1,4 @@
-import { record, sleep } from "./journal";
+import { messageOf, record, sleep } from "./journal";
 import { After, Before, Then, When } from "./suite";
 
 // ---------------------------------------------------------------------------
@@ -6,7 +6,7 @@ import { After, Before, Then, When } from "./suite";
 // ---------------------------------------------------------------------------
 
 // Fails with: Step "When the inventory service answers after 800ms" timed out after 200ms
-When("the inventory service answers after {int}ms", { timeout: 200 }, async (ms: number) => {
+When("the inventory service answers after {int}ms", { timeout: "200ms" }, async (ms: number) => {
   await sleep(ms);
 });
 
@@ -15,9 +15,9 @@ When("the report service answers after {int}ms", async (ms: number) => {
   await sleep(ms);
 });
 
-// A step timeout longer than the scenario timeout, so the scenario timeout fires first. The suite tree takes a step's
-// timeout in milliseconds only; the builder's `{ duration, unit }` form (five seconds) is written as 5000 here.
-When("the archive service answers after {int}ms", { timeout: 5000 }, async (ms: number) => {
+// A step timeout longer than the scenario timeout, so the scenario timeout fires first. A timeout is milliseconds or a
+// duration string; the builder's `{ duration: 5, unit: "s" }` is written "5s".
+When("the archive service answers after {int}ms", { timeout: "5s" }, async (ms: number) => {
   await sleep(ms);
 });
 
@@ -29,20 +29,24 @@ Then("the scenario carries on", ({ scenario }) => {
 // Hooks with their own timeout
 // ---------------------------------------------------------------------------
 
-// TODO(D-67): a hook's own timeout is not built. The suite tree's hook options are { tags, order } only, so these hooks
-// run to the end of their sleep, and features/timeouts.feature's hook scenarios pass. Restore `timeout: 100` when the
-// tree takes it: "warm cache" (Before, 400ms sleep, tags "@timeouts and @slow-setup") and "flush metrics" (After, 400ms
-// sleep, order 2, tags "@timeouts and @slow-teardown").
-Before({ tags: "@timeouts and @slow-setup" }, async () => {
+// A hook takes the same `timeout` as a step. When it overruns, it fails like a hook that threw, with an error that names it
+// and where it was written: `Before hook "warm cache" (src/timeouts.steps.ts:NN) timed out after 100ms`.
+Before({ name: "warm cache", tags: "@timeouts and @slow-setup", timeout: "100ms" }, async () => {
   await sleep(400);
 });
 
-After({ tags: "@timeouts and @slow-teardown", order: 2 }, async ({ scenario }) => {
+// A Before hook that timed out fails the scenario like one that threw: an After hook sees status "failed" and the timeout
+// error as `scenario.error`.
+After({ name: "setup outcome", tags: "@timeouts and @slow-setup" }, ({ scenario }) => {
+  record(scenario.name, `outcome: ${scenario.status} (${messageOf(scenario.error)})`);
+});
+
+After({ name: "flush metrics", tags: "@timeouts and @slow-teardown", order: 2, timeout: "100ms" }, async ({ scenario }) => {
   record(scenario.name, "flush metrics");
   await sleep(400);
 });
 
-// Runs after "flush metrics" (lower order) even though that hook timed out in the builder.
-After({ tags: "@timeouts and @slow-teardown", order: 1 }, ({ scenario }) => {
+// Runs after "flush metrics" (lower order) even though that hook timed out.
+After({ name: "close session", tags: "@timeouts and @slow-teardown", order: 1 }, ({ scenario }) => {
   record(scenario.name, "close session");
 });
