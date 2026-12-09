@@ -15,9 +15,10 @@ export type StatusesOf<C extends StatusClass> = {
 
 /**
  * What `.returns({ ... })` takes: a schema per status, and a schema per status class for every status of the class that
- * has none of its own. A schema is a Standard Schema, or any of the parser shapes `.schema(...)` takes.
+ * has none of its own. A status may be written as a number or as a string (`200` or `"200"`: they are the same key at run
+ * time, and the same status in the types). A schema is a Standard Schema, or any of the parser shapes `.schema(...)` takes.
  */
-export type ReturnsMap = { readonly [K in StatusCode | StatusClass]?: SchemaParser };
+export type ReturnsMap = { readonly [K in StatusCode | `${StatusCode}` | StatusClass]?: SchemaParser };
 
 /**
  * What a schema gives back: the `value` a Standard Schema validates to, or what `parse(...)`, `validate(...)` or the
@@ -35,8 +36,14 @@ export type SchemaOutput<P> = P extends {
         ? T
         : unknown;
 
-type SpecificKeys<M> = Extract<keyof M, StatusCode>;
+/** A key as the status it names: `200` and `"200"` are 200; anything else is nothing. */
+type StatusOfKey<K> = K extends number ? K : K extends `${infer N extends number}` ? N : never;
+
+type SpecificKeys<M> = Extract<StatusOfKey<keyof M>, StatusCode>;
 type ClassKeys<M> = Extract<keyof M, StatusClass>;
+
+/** The schema written for status `K`, whether its key is `200` or `"200"`. */
+type SchemaFor<M, K> = K extends keyof M ? M[K] : `${K & number}` extends keyof M ? M[`${K & number}`] : never;
 
 /** A response union member, or nothing when its status set is empty. */
 type Member<T, S extends number> = [S] extends [never] ? never : HTTPResponse<T, S>;
@@ -48,7 +55,7 @@ type Member<T, S extends number> = [S] extends [never] ? never : HTTPResponse<T,
  * status. Discriminated by `status`, so `if (res.status === 202)` narrows `res.data`.
  */
 export type ResponsesOf<M> =
-  | { [K in SpecificKeys<M>]: HTTPResponse<SchemaOutput<M[K]>, K> }[SpecificKeys<M>]
+  | { [K in SpecificKeys<M>]: HTTPResponse<SchemaOutput<SchemaFor<M, K>>, K> }[SpecificKeys<M>]
   | { [C in ClassKeys<M>]: Member<SchemaOutput<M[C]> | undefined, Exclude<StatusesOf<C>, SpecificKeys<M>>> }[ClassKeys<M>]
   | Member<unknown, Exclude<StatusCode, SpecificKeys<M> | StatusesOf<ClassKeys<M>>>>;
 

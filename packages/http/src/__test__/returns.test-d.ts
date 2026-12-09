@@ -122,3 +122,48 @@ export async function classBodyIsOptional() {
 http.returns({ 99: CreateJob });
 // @ts-expect-error neither is "6xx"
 http.returns({ "6xx": CreateJob });
+
+// 7. A quoted status key is a status, the same as the number: "200" is 200 (the runtime reads both).
+export async function quotedStatus() {
+  const res = await http.returns({ "200": CreateJob }).get();
+  if (res.status === 200) {
+    const _jobId: string = res.data.jobId;
+    type _s = Assert<Equal<typeof res.status, 200>>;
+  }
+  // @ts-expect-error 200 is the only status with a typed body
+  const _wrong: string = res.status === 201 ? res.data.jobId : "";
+}
+
+export async function quotedStatusWithItsClass() {
+  const res = await http.returns({ "200": CreateJob, "2xx": ErrorBody }).get();
+  if (res.status === 200) {
+    // a 200 is Job: the class schema is for the other 2xx
+    const _jobId: string = res.data.jobId;
+    // @ts-expect-error not the class schema's body
+    res.data.title;
+  } else if (res.status === 204) {
+    const _title: string | undefined = res.data?.title;
+  }
+}
+
+export async function quotedAndNumericMixed() {
+  const res = await http.returns({ 200: CreateJob, "404": ErrorBody }).get();
+  if (res.status === 200) {
+    const _jobId: string = res.data.jobId;
+  } else if (res.status === 404) {
+    const _title: string = res.data.title;
+  }
+  const _ok: typeof res = res;
+}
+
+export async function quotedKeyIsNarrowedByExpect() {
+  const res = (await http.returns({ "200": CreateJob, "4xx": ErrorBody }).get()).expect(200);
+  const _jobId: string = res.data.jobId;
+}
+
+export function quotedKeyIsStillAKeyOfSomethingReal() {
+  // @ts-expect-error "20" is not a status
+  http.returns({ "20": CreateJob });
+  // @ts-expect-error "ok" is neither a status nor a class
+  http.returns({ ok: CreateJob });
+}

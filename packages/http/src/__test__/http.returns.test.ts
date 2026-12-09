@@ -83,6 +83,17 @@ describe("HTTP.returns({ ... })", () => {
     expect(res.data).toEqual({ name: "gone" });
   });
 
+  it("reads a quoted status key as the status: \"200\" wins over \"2xx\", as 200 does (what the types say)", async () => {
+    const reply = { status: 200, data: { name: "ok" } };
+    const quoted = await scripted(reply).returns({ "200": named, "2xx": problem }).get();
+    const numeric = await scripted(reply).returns({ 200: named, "2xx": problem }).get();
+    expect(quoted.data).toEqual({ name: "ok" });
+    expect(numeric.data).toEqual(quoted.data);
+    // the class still covers the other 2xx
+    const other = await scripted({ status: 202, data: { title: "queued" } }).returns({ "200": named, "2xx": problem }).get();
+    expect(other.data).toEqual({ title: "queued" });
+  });
+
   it("accepts an empty body under a status-class schema, without validating it (D-29)", async () => {
     for (const data of [undefined, null, ""]) {
       const http = scripted({ status: 401, data });
