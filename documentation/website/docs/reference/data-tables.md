@@ -19,13 +19,32 @@ When I place these orders
 ```ts title="src/suite.ts"
 import { defineSuite } from "@autometa/core";
 
-export const root = defineSuite();
+interface Order { drink: string; size: string; shots: number }
+
+/** An in-memory order book, new for each scenario. */
+class OrderBook {
+  private readonly placed: Order[] = [];
+
+  place(order: Order): void {
+    this.placed.push(order);
+  }
+
+  placeAll(orders: Order[]): void {
+    for (const order of orders) this.place(order);
+  }
+}
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return { orders: fixture(() => new OrderBook()) };
+  },
+});
 export const { When } = root;
 
 When("I place these orders", async ({ table, app }) => {
   for (const order of table?.hashes() ?? []) {
     // { drink: "Flat White", size: "M", shots: "2" }
-    await app.orders.place({ ...order, shots: Number(order.shots) });
+    await app.orders.place({ drink: order.drink as string, size: order.size as string, shots: Number(order.shots) });
   }
 });
 ```
@@ -44,7 +63,8 @@ Autometa parses Gherkin with `@cucumber/gherkin` 43 and `@cucumber/messages` 35.
 ## Typed tables
 
 A step of a suite tree takes the options `timeout` and `tags`, and nothing that declares its table, so `table` is
-always the grid of strings and the step converts what it needs:
+always the grid of strings and the step converts what it needs. The samples below share the `root` above, so `app.orders` is the fixture declared there,
+and `placeAll` is its second method:
 
 ```ts
 When("I place these orders", async ({ table, app }) => {
