@@ -73,7 +73,7 @@ A scenario matches using its own tags plus every tag it inherits:
 
 #### Worked example
 
-These feature files come from the `examples/cli-tags-dry-run` project in the repository:
+These feature files are from a small coffee-bar project. Every step in them has a definition on the root of the project's suite tree, except the ones in `features/menu-wip.feature`, which are there to be undefined or ambiguous:
 
 ```gherkin title="features/orders.feature"
 @orders
@@ -170,7 +170,7 @@ export default defineConfig({
     runner: "vitest",
     roots: {
       features: ["features"],
-      steps: ["./src/steps", "./src/step-definitions.ts"],
+      steps: ["./src/suite.ts", "./src/steps"],
     },
     test: {
       tagFilter: "not @wip",
@@ -306,7 +306,7 @@ It loads your configuration, step definition files, custom parameter types and f
 It does **not**:
 
 - call any step handler
-- run any hook (`BeforeFeature`, `BeforeRule`, `BeforeScenarioOutline`, `BeforeScenario`, `BeforeStep` or their `After...` counterparts)
+- run any hook (`BeforeRun`, `BeforeAll`, `BeforeFeature`, `Before`, `BeforeStep` or their `After...` counterparts)
 - create worlds or resolve injected services
 - emit lifecycle events, so event listeners and reporters built on events see nothing
 - call parameter type `transform` functions. Only the pattern has to match, so a transform that throws is only caught by a real run.
@@ -545,13 +545,12 @@ autometa run -e ci --dry-run              # resolve every step with the ci step 
 
 When using Jest, the transformer cache key includes `AUTOMETA_ENVIRONMENT`, so switching profiles does not reuse features compiled for another one.
 
-The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) defines `smoke` and `payments` profiles and checks `-e` and `AUTOMETA_ENVIRONMENT` against Vitest in its integration tests.
 
 ### Groups & Modules
 
 Autometa can model monorepo-style suites using **groups** (e.g. apps) and **modules** (e.g. use-cases/bounded contexts).
 
-- **Groups** model top-level areas (for example `modules.groups` on a suite tree, or legacy `CucumberRunner.builder().group("...")`). A group without submodules can set `modules: []` or omit `modules`.
+- **Groups** model top-level areas (`modules.groups` in the config, and `root.group("...")` in the suite tree). A group without submodules can set `modules: []` or omit `modules`.
 - **Modules** belong to a group (`modules: ["orders"]` or nested submodules). Targeted runs via `-g` / `-m` work directly from `modules.groups` (and optionally expand roots via `modules.relativeRoots`).
   - See [Getting Started → Monorepos](../getting-started/monorepos.md) and [Suite tree](../getting-started/suite-tree.md) for recommended layouts.
 
@@ -831,7 +830,7 @@ $ autometa run     # in a folder with no config above it
 AM1001 error: No Autometa config file found, starting from "/tmp/empty" and searching up 3 folders (to "/"). Expected autometa.config.{ts,mts,cts,js,mjs,cjs} or autometa.<name>.config.{ts,mts,cts,js,mjs,cjs}. Pass a file with -c/--config or AUTOMETA_CONFIG.
 ```
 
-The [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) runs each of these against the built CLI in `integration/project-discovery.test.ts`.
+An integration test in the repository runs each of these against the built CLI.
 
 ### The preflight
 
@@ -923,7 +922,7 @@ Error: ORDERS_API_URL is not set
 3
 ```
 
-Both configs are in the [cli-tags-dry-run example](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) and `integration/exit-codes.test.ts` runs them against the built CLI. A script can tell a broken environment (3) from a settings mistake (1).
+An integration test in the repository runs both configs against the built CLI. A script can tell a broken environment (3) from a settings mistake (1).
 
 When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit code is passed through unchanged, so `autometa run` exits the way `vitest run` would: `1` for failed tests. A runner stopped by a signal gives `128` plus the signal number (`130` for Ctrl+C). The CLI no longer reports success for a runner that was killed. In CI, check for non-zero rather than for exactly `1`.
 
@@ -1386,7 +1385,7 @@ An unknown group or module is an error ([AM1201](./error-codes.md#am1201) to [AM
 | Ambiguous | [AM2102](./error-codes.md#am2102) | a step that two or more definitions on the same node match; a run takes the first |
 | Out of scope | [AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104) | a definition matches, but on a node the feature does not see; AM2104 when it is in a sibling module |
 | Unused | [AM2109](./error-codes.md#am2109) | a definition on a selected node that no scenario of the project uses |
-| Warnings | [AM2105](./error-codes.md#am2105), [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | a step file registered on another group's environment, an expression that does not compile, a definition written twice; each names the file and line of the definition |
+| Warnings | [AM2105](./error-codes.md#am2105), [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | a step file registered on another group's environment (only the rc builder can raise this), an expression that does not compile, a definition written twice; each names the file and line of the definition |
 | Loading warnings | [AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105) | a step, support or event file connected, read an environment variable, started a process, wrote a file or left a timer running while it was imported. Printed as in the preflight, one block per code with the files under it. They are warnings until 1.0, so `--strict` exits `4` |
 | Not checked | none | a file that was stopped half-way (a blocked connect, say) may define steps nobody saw, so an undefined step under the nodes it feeds is left out. The text report lists the file under **Not checked** and JSON has it in `unchecked` |
 
@@ -1472,7 +1471,7 @@ A feature glob that matches no file selects nothing (the report says so, [AM1205
 #### A step file that does something on import
 
 ```ts title="src/steps/orders.steps.ts"
-import { Given } from "./runner";
+import { Given } from "../suite";
 
 // Wrong: this runs when the file is imported, on every `autometa steps` and every run.
 export const baseUrl = process.env.ORDERS_URL;
