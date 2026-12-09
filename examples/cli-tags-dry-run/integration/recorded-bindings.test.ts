@@ -24,7 +24,7 @@ const PROJECT = "configs/recorded-bindings";
 const FEATURE = "groups/returns/late-returns/refunds.feature";
 
 interface Manifest {
-  steps: Record<string, { id: string; keyword: string; expression: { source: string } }>;
+  steps: Record<string, { id: string; keyword: string; node: string; expression: { source: string } }>;
   bindings: Record<string, Record<string, { step: string | null }>>;
 }
 
@@ -71,12 +71,13 @@ describe("recorded bindings, end to end", () => {
 
     const [, whenLine] = linesOf(manifest);
     expect(linesOf(manifest)).toHaveLength(3);
-    expect(manifest.bindings[FEATURE]?.[whenLine as string]).toEqual({
-      step: idOf(manifest, "When", "the customer asks for a refund"),
-    });
-    // Two definitions of the sentence exist, and the plan bound this feature to its own group's (the one that is not the root's).
+    // Two definitions of the sentence exist: the root's, and the one on the group's node.
     const refunds = Object.values(manifest.steps).filter((step) => step.expression.source === "the customer asks for a refund");
     expect(refunds).toHaveLength(2);
+    const groupDefinition = refunds.find((step) => step.node !== "root");
+    expect(groupDefinition).toBeDefined();
+    // The plan bound this feature to its own group's (the one that is not the root's).
+    expect(manifest.bindings[FEATURE]?.[whenLine as string]).toEqual({ step: groupDefinition?.id });
     expect(journal).toEqual(["order placed", "express refund policy", "refund checked"]);
   });
 
