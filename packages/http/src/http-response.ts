@@ -108,7 +108,7 @@ export class HTTPResponse<T = unknown, S extends number = StatusCode> {
    * Returns a new response with identical metadata but a transformed payload.
    *
    * @example
-   * const productResponse = await http.route("products", 1).get<Product>()
+   * const productResponse = await http.route("products", 1).returns<Product>().get()
    * const simplified = productResponse.mapData((product) => product.name)
    */
   mapData<K>(transform: K | ((response: T) => K)): HTTPResponse<K> {

@@ -73,7 +73,7 @@ describe("httpClient(...) in a suite tree, as the compiler sees it", () => {
         "root.When('a root step', async ({ http }) => {",
         "  const client: HTTP = http;",
         "  const same: HttpClient = client;",
-        "  const reply = await http.route('v1', 'menu').get<{ price: number }>();",
+        "  const reply = await http.route('v1', 'menu').returns<{ price: number }>().get();",
         "  const price: number = reply.data.price;",
         "  void same; void price;",
         "});",
