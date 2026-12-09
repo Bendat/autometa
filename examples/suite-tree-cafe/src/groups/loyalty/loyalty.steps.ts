@@ -13,9 +13,22 @@ Then("the loyalty key is read by name and never listed", ({ env, ensure }) => {
   ensure(JSON.stringify(env)).not.toContain(env.CAFE_LOYALTY_KEY);
 });
 
+/**
+ * What a 200 from the loyalty service must look like. `.returns({ 200: loyaltyCard })` runs it on every 200 body and
+ * types `res.data` by what it returns: a card that is not one fails the step instead of failing a later assertion.
+ */
+function loyaltyCard(body: unknown): LoyaltyCard {
+  const card = body as Partial<LoyaltyCard> | null;
+  if (typeof card?.holder !== "string" || typeof card.stamps !== "number") {
+    throw new Error(`the loyalty service answered a card with no holder and stamps: ${JSON.stringify(body)}`);
+  }
+  return card as LoyaltyCard;
+}
+
 // The group's `http` is the loyalty service's client (see node.ts): its base URL and its key header came from `env`.
+// `.expect(200)` is a precondition: any other status throws, and narrows `data` to the card.
 When("I look up the card of {word}", async (holder: string, { http, state }) => {
-  const card = await http.route("cards", holder).get<LoyaltyCard>();
+  const card = (await http.route("cards", holder).returns({ 200: loyaltyCard }).get()).expect(200);
   state.card = card.data;
 });
 

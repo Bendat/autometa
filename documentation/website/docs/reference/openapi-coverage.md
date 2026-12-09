@@ -30,7 +30,7 @@ const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
 const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(`${process.env.CAFE_URL}/v1`);
 
 When("I place an order for {string}", async (item: string, { state }) => {
-  state.placed = (await cafe.route("orders").data({ item }).post<{ id: number }>()).data;
+  state.placed = (await cafe.route("orders").data({ item }).returns<{ id: number }>().post()).data;
 });
 ```
 

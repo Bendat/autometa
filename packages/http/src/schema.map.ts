@@ -1,24 +1,47 @@
 import type { SchemaParser, StatusCode } from "./types";
 
+/** A status class by its first digit: `4` is `"4xx"`. */
+type ClassDigit = 1 | 2 | 3 | 4 | 5;
+
 export class SchemaMap {
   private map: Map<StatusCode, SchemaParser>;
+  /** Schemas for a whole status class (`4` is `4xx`), used for a status of the class that has no schema of its own. */
+  private classes: Map<ClassDigit, SchemaParser>;
+  private described = false;
 
   constructor(map?: Map<StatusCode, SchemaParser> | SchemaMap) {
     if (map instanceof SchemaMap) {
       this.map = new Map(map.map);
+      this.classes = new Map(map.classes);
+      this.described = map.described;
       return;
     }
     this.map = map ? new Map(map) : new Map();
+    this.classes = new Map();
   }
 
   derive() {
-    return new SchemaMap(this.map);
+    return new SchemaMap(this);
+  }
+
+  /** `.returns({ ... })` filled this map: it describes the responses of a request, which a streamed body cannot be checked against. */
+  markDescribed() {
+    this.described = true;
+  }
+
+  get describesResponses() {
+    return this.described;
   }
 
   registerStatus(parser: SchemaParser, ...codes: StatusCode[]) {
     codes.forEach((code) => {
       this.map.set(code, parser);
     });
+  }
+
+  /** Registers `parser` for every status of the class that has no schema of its own (`4` is `"4xx"`). */
+  registerClass(parser: SchemaParser, digit: ClassDigit) {
+    this.classes.set(digit, parser);
   }
 
   registerRange(parser: SchemaParser, from: StatusCode, to: StatusCode) {
@@ -32,11 +55,17 @@ export class SchemaMap {
     if (!parser) {
       return data;
     }
+    // A status-class schema accepts an empty body without validating it: gateways send empty 401 and 403 responses (D-29).
+    // The body is `undefined` then, whether the transport sent `null` or nothing, which is what `.returns` types it as.
+    // A schema written for this status exactly still validates, whatever the body is.
+    if (!this.map.has(status) && isEmptyBody(data)) {
+      return undefined;
+    }
     return runSchemaParser(parser, data, `status ${status}`);
   }
 
   getParser(status: StatusCode, requireSchema: boolean) {
-    const parser = this.map.get(status);
+    const parser = this.map.get(status) ?? this.classes.get(Math.floor(status / 100) as ClassDigit);
     if (!parser && requireSchema) {
       throw new Error(
         `No schema parser registered for status code ${status} while requireSchema is true.`
@@ -48,6 +77,11 @@ export class SchemaMap {
   toObject() {
     return Object.fromEntries(this.map) as Record<StatusCode, SchemaParser>;
   }
+}
+
+/** No body: nothing arrived, or what arrived is empty text. */
+function isEmptyBody(data: unknown) {
+  return data === undefined || data === null || data === "";
 }
 
 export function runSchemaParser(parser: SchemaParser, data: unknown, contextLabel = "response"): unknown {

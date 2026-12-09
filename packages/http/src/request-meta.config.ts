@@ -92,6 +92,12 @@ export class MetaConfigBuilder {
     return this;
   }
 
+  /** Registers `parser` for every status of a class (`4` is `"4xx"`) that has no schema of its own. */
+  schemaClass(parser: SchemaParser, digit: 1 | 2 | 3 | 4 | 5) {
+    this.schemaMapValue.registerClass(parser, digit);
+    return this;
+  }
+
   requireSchema(value: boolean) {
     this.requireSchemaValue = value;
     return this;

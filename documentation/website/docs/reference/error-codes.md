@@ -39,6 +39,7 @@ A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
 | `AM4xxx` | HTTP |
+| `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
 | `AM44xx` | OpenAPI specs: loading, validation and code generation |
 | `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
@@ -159,6 +160,15 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
+| [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
+| [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
+| [`AM4103`](#am4103) | error | `@autometa/http` | emitted |
+| [`AM4104`](#am4104) | error | `@autometa/http` | emitted |
+| [`AM4105`](#am4105) | error | `@autometa/http` | emitted |
+| [`AM4106`](#am4106) | error | `@autometa/http` | emitted |
+| [`AM4107`](#am4107) | error | `@autometa/http` | emitted |
+| [`AM4108`](#am4108) | error | `@autometa/http` | emitted |
+| [`AM4109`](#am4109) | error | `@autometa/http` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -2400,6 +2410,209 @@ table.rowsHash();   // the table has 3 columns
 ```
 
 **Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`. Use `rowsHash()` only on a two-column key/value table.
+
+## AM41xx: HTTP request building
+
+The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, carries `AM4103` too. See [Typing and validating a response](./http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
+
+### `AM4101` {#am4101}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A route has a `{placeholder}` that has no value: `.path({ ... })` left it out, gave it `undefined` or `null`, or gave it an empty string (which would silently shorten the URL), or a request whose route still has a `{placeholder}` was sent, which only a route built at run time can do (a literal route is stopped by the compiler).
+
+**Emitted by.** `@autometa/http` (`HTTP.path` through `HTTPRequestBuilder.fillPath` in `packages/http/src/http-request.ts`, and the check made when a request is sent in `packages/http/src/http.ts`).
+
+**Message.**
+
+```text
+AM4101: .path({ ... }): in the route /v1/orgs/{orgId}/jobs/{jobId}, {orgId} has no value.
+```
+
+**Triggered by.**
+
+```ts
+await http.route("v1", "orgs", "{orgId}", "jobs", "{jobId}").path({ jobId: "j_1" }).get();
+```
+
+**Fix.** Give every `{placeholder}` of the route a value: `.path({ orgId: "acme", jobId: "j_1" })`. A value that may be empty is a mistake to catch here, so check it where it is read. For a route built at run time, call `.path(...)` before the verb.
+
+### `AM4102` {#am4102}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `.path({ ... })` was given a name the route has no `{placeholder}` for. The message lists the placeholders the route does have and suggests the nearest name.
+
+**Emitted by.** `@autometa/http` (`HTTPRequestBuilder.fillPath` in `packages/http/src/http-request.ts`).
+
+**Message.**
+
+```text
+AM4102: .path({ ... }) has "jobID", but the route /v1/jobs/{jobId} has only {jobId}. Did you mean "jobId"?
+```
+
+**Triggered by.**
+
+```ts
+await http.route("v1", "jobs", "{jobId}").path({ jobID: "j_1" }).get();
+```
+
+**Fix.** Rename the key to the placeholder, or write the placeholder into the route. In TypeScript the compiler reports the same mistake when the route is a literal.
+
+### `AM4103` {#am4103}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `res.expect(...)` was given a status, class or list that the response's status does not meet. `res.expect` is a hard precondition, so it throws; a response that is never `expect`ed still resolves, whatever its status. The error is an `HTTPStatusError`, an `HTTPError`: it holds the request and the response, redacted as any `HTTPError` is, and has `expected` and `status`.
+
+**Emitted by.** `@autometa/http` (`HTTPResponse.expect`, `HTTPStatusError` in `packages/http/src/errors.ts`).
+
+**Message.**
+
+```text
+AM4103: GET https://api.example.test/v1/jobs/j_1 responded 404 (Not Found); expected 200.
+```
+
+**Triggered by.**
+
+```ts
+const res = await http.route("v1", "jobs", "j_1").get();
+res.expect(200);
+```
+
+**Fix.** Find out why the server answered with that status (the response is on the error: `error.response`). If the status is a legitimate answer, say so: `res.expect([200, 404])` or `res.expect("<500")`. The URL in the message is masked the way the request on the error is, so a secret in it is not printed.
+
+### `AM4104` {#am4104}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `res.expect(...)` was given something that is not an expectation: a number that is not a status, a class that does not exist (`"6xx"`), a name that is not a reason phrase, a comparison that does not parse, or an empty list. A name that is nearly a reason phrase suggests it.
+
+**Emitted by.** `@autometa/http` (`parseExpectation` in `packages/http/src/status-expectation.ts`).
+
+**Message.**
+
+```text
+AM4104: res.expect(...) was given "Creatd", which is not a status, a class ("2xx"), a name or a comparison ("<500"). Did you mean "Created"?
+```
+
+**Triggered by.**
+
+```ts
+res.expect("Creatd");
+```
+
+**Fix.** Write the expectation as a status (`201`), a class (`"2xx"`), a reason name (`"Created"`), a comparison (`"<500"`, `">=200"`) or a list of these.
+
+### `AM4105` {#am4105}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `.returns({ ... })` has a key that is neither a status (`200`) nor a status class (`"4xx"`). The classes are `"1xx"` to `"5xx"`; a status is three digits from 100 to 599.
+
+**Emitted by.** `@autometa/http` (`HTTP.returns` in `packages/http/src/http.ts`).
+
+**Message.**
+
+```text
+AM4105: .returns({ ... }) takes a status (200) or a status class ("4xx") as each key, and "ok" is neither.
+```
+
+**Triggered by.**
+
+```ts
+http.returns({ ok: Menu });
+```
+
+**Fix.** Key each schema by a status or a class: `.returns({ 200: Menu, "4xx": Problem })`. To describe every response with one type and no validation, use `.returns<Menu>()`.
+
+### `AM4106` {#am4106}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `.raw(...)` was given something other than a string or bytes. It sends exactly what it is given, so it does not choose how to encode an object. The message says what it was given and points to `.data(...)`, which sends an object as JSON.
+
+**Emitted by.** `@autometa/http` (`HTTP.raw` in `packages/http/src/http.ts`).
+
+**Message.**
+
+```text
+AM4106: .raw(...) sends a string or bytes exactly as given, and was passed an object. To send an object as JSON, use .data(...).
+```
+
+**Triggered by.**
+
+```ts
+http.route("v1", "jobs").raw({ batchSize: 1 });
+```
+
+**Fix.** To send an object, use `.data({ batchSize: 1 })`. To send a payload that is wrong on purpose, pass the text: `.raw('{"batchSize":')`; bytes are an `ArrayBuffer`, a typed array or a `Buffer`.
+
+### `AM4107` {#am4107}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `ensure.http.last({ method, path, operationId })` (or `lastHttpResponse(filter)`) could not give a response: the filter has no key, no exchange of the running scenario matches it, or the last one that matches got no response because the call failed first. The message lists the scenario's exchanges, by method, route template and status, so a misspelt path or a call that was never made is visible. A URL in the list is masked the way the request on an `HTTPError` is.
+
+**Emitted by.** `@autometa/http` (`lastHttpResponse` in `packages/http/src/ledger/ledger.ts`).
+
+**Message.**
+
+```text
+AM4107: no HTTP exchange in this scenario matches { method DELETE, path /v1/jobs }. The scenario made this exchange: GET /v1/jobs/{jobId} -> 201.
+```
+
+**Triggered by.**
+
+```ts
+ensure.http.last({ method: "DELETE", path: "/v1/jobs" }).toHaveStatus(204);
+```
+
+**Fix.** Check the filter against the list in the message: a path matches the route template (`/v1/jobs/{jobId}`) or the path that was requested (`/v1/jobs/j_1`), a method in any case. If the list is empty, the call was made outside the scenario's steps or by a client without the ledger: use `httpClient()` (or add `ledgerPlugin()`). If the call failed, the error it threw is the thing to look at.
+
+### `AM4108` {#am4108}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A `{placeholder}` of the route, filled by `.path({ ... })`, would make a whole URL segment `.` or `..` (or the same with `%2e` for a dot, in either case). A URL resolves those segments before it is sent, so the request would reach the parent path, not the one written. Encoding the value does not help: `encodeURIComponent` leaves a dot as it is, and an encoded `%2e` is decoded to a dot by the URL. The check looks at the route segment as it is written, so `jobs/{id}` is checked as `jobs` and `{id}`, and `a.b`, `..a` and `v1.2` are not dot segments and are sent.
+
+**Emitted by.** `@autometa/http` (`HTTPRequestBuilder.fillPath` and `dotSegmentFrom` in `packages/http/src/http-request.ts`).
+
+**Message.**
+
+```text
+AM4108: .path({ ... }) in the route /v1/jobs/{jobId} would make the URL segment "..", which a URL resolves to a parent path. Give the placeholder a value that is not "." or "..".
+```
+
+**Triggered by.**
+
+```ts
+await http.route("v1", "jobs", "{jobId}").path({ jobId: ".." }).get();
+```
+
+**Fix.** Give the placeholder a value that is an identifier, not a dot segment. If the value comes from input you do not control, check it where it is read: a value of `.` or `..` is never a valid id in a path, so reject it there rather than sending it.
+
+### `AM4109` {#am4109}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A request has a `.returns({ ... })` map and is streaming (`.asStream()`, `.streamResponse(true)`, `sharedStreamResponse(true)` or the `stream()` verb). `.returns({ ... })` says what a body is and validates it; a streamed body is the transport's raw stream, which is never read, so it is never validated, and the schemas would be a promise nothing keeps. The request is refused before anything is sent. In TypeScript, `.asStream().returns({ ... })` does not compile either, and a streamed response is typed `unknown` whatever `.returns` said before it. `.returns<T>()` is not refused: it validates nothing, so it may say what a stream is.
+
+**Emitted by.** `@autometa/http` (`HTTP.dispatchAttempts` in `packages/http/src/http.ts`).
+
+**Message.**
+
+```text
+AM4109: .returns({ ... }) validates a body, and a streamed body is not read, so they cannot be combined. Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine).
+```
+
+**Triggered by.**
+
+```ts
+await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().get();
+```
+
+**Fix.** To read the stream, drop `.returns({ ... })` (or use `.returns<Readable>()` to say what it is). To validate the body, drop `.asStream()`; to do both, read the stream yourself and validate what you read.
 
 ## AM43xx: HTTP operation routing
 

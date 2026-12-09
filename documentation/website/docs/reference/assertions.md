@@ -1752,7 +1752,7 @@ producer is not a single HTTP call:
 
 ```ts
 // the response comes back, so you can read it afterwards
-const done = await http.route('jobs', jobId).poll<Job>({
+const done = await http.route('jobs', jobId).returns<Job>().poll({
   until: (res) => res.data.status !== 'running',
   timeout: '30s',
   interval: '500ms',
@@ -1790,6 +1790,13 @@ ensure(array).not.toHaveLength(0);
 ### Facets and negation
 
 A facet declared on a suite-tree node (`assertions: { facets: { ... } }`) is a plain object on the world's `ensure`: `ensure.till.isClosed(till)`. Its methods throw to fail, and `ensure.not` does not turn them around. Write the opposite as a method of its own (`isOpen`). `ensure(value).not...` on the chain works as shown above. A facet that follows `ensure.not.<facet>` negation is a plugin of the rc builder, which is being removed.
+
+The HTTP facet that `httpAssertionsPlugin` from `@autometa/http` provides (`ensure.http(response)`, `ensure.not.http(response)`) also reads the [exchange ledger](./http-client.md#the-exchange-ledger): `ensure.http.last({ method, path, operationId })` runs the same matchers over the response of the last call of the running scenario that matches the filter, so a step can assert on a call another step made. Putting `ensure.http` on the suite tree's own `ensure` is a separate change.
+
+```ts
+ensure.http.last({ method: "POST", path: "/v1/jobs" }).toHaveStatus(202);
+ensure.not.http.last({ operationId: "getJob" }).toHaveStatus(404);
+```
 
 ## Custom Messages (Labels)
 

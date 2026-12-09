@@ -1,3 +1,5 @@
+import { HTTPBuilderError } from "./builder-errors";
+import { nearest } from "./suggest";
 import type {
   HTTPMethod,
   QueryParamSerializationOptions,
@@ -43,10 +45,19 @@ export class HTTPRequest<T = unknown> {
   data: T | undefined;
   queryOptions: QueryParamSerializationOptions = {};
   /**
-   * The path template this request was built from, such as `/v1/orders/{id}`. The client does not
-   * set it yet (path templates are design HC3); a request hook or plugin can. The ledger records it.
+   * The path template this request was built from, such as `/v1/orders/{id}`. `.path({ ... })` sets it from the route's
+   * `{placeholders}` (unless `.template(...)` already named one), and a request hook or plugin can. The ledger records it.
    */
   template?: string;
+  /** @internal The route segments as written, `{placeholders}` and all, once `.path({ ... })` has filled `route`. */
+  pathTemplate?: string[];
+  /** @internal `template` was derived from {@link pathTemplate}, so a route added after `.path` updates it. */
+  templateDerived?: boolean;
+  /**
+   * @internal `data` was set with `.raw(...)`: send it as bytes, exactly. A string is not handed to the transport as a
+   * string, because `fetch` gives a string body a `text/plain` content type of its own.
+   */
+  rawBody?: boolean;
 
   constructor(config?: RequestConfigBasic<T>) {
     if (config) {
@@ -85,9 +96,18 @@ export class HTTPRequest<T = unknown> {
     if (original.literalPathStart !== undefined) request.literalPathStart = original.literalPathStart;
     request.method = original.method;
     request.data = original.data;
+    if (original.rawBody) {
+      request.rawBody = true;
+    }
     request.queryOptions = { ...original.queryOptions };
     if (original.template !== undefined) {
       request.template = original.template;
+    }
+    if (original.pathTemplate !== undefined) {
+      request.pathTemplate = [...original.pathTemplate];
+    }
+    if (original.templateDerived) {
+      request.templateDerived = true;
     }
     return request;
   }
@@ -168,7 +188,61 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     const mapped = segments
       .map((segment) => String(segment))
       .filter((segment) => segment.length > 0);
-    this.requestInstance.route.push(...mapped);
+    const request = this.requestInstance;
+    request.route.push(...mapped);
+    if (request.pathTemplate) {
+      // `.path(...)` has run: what is added keeps its placeholders in the template, and fills in when `.path` is called again.
+      request.pathTemplate.push(...mapped);
+      refreshDerivedTemplate(request);
+    }
+    return this;
+  }
+
+  /**
+   * Fills the `{placeholders}` of the route with `values` (percent-encoded), and gives the request the route as its template.
+   * Every placeholder needs a value and every value a placeholder; a mistake is an AM4101 or AM4102 error.
+   */
+  fillPath(values: Record<string, string | number>) {
+    const request = this.requestInstance;
+    const limit = routeLimit(request);
+    const names = placeholdersIn(request.route.slice(0, limit));
+    const given = Object.keys(values);
+    const shown = pathOf(request.pathTemplate ?? request.route.slice(0, limit));
+    const unused = given.filter((name) => !names.includes(name));
+    if (unused.length > 0) {
+      const [first = ""] = unused;
+      const near = nearest(first, names);
+      throw new HTTPBuilderError(
+        "AM4102",
+        `.path({ ... }) has ${unused.map((name) => `"${name}"`).join(", ")}, but the route ${shown} has ` +
+          (names.length > 0 ? `only ${names.map((name) => `{${name}}`).join(", ")}.` : "no {placeholders}.") +
+          (near ? ` Did you mean "${near}"?` : "")
+      );
+    }
+    const missing = names.filter((name) => values[name] === undefined || values[name] === null);
+    const empty = names.filter((name) => values[name] === "");
+    if (missing.length > 0 || empty.length > 0) {
+      const lacking = [...missing.map((name) => `{${name}} has no value`), ...empty.map((name) => `{${name}} is an empty string, which would shorten the URL`)];
+      throw new HTTPBuilderError("AM4101", `.path({ ... }): in the route ${shown}, ${lacking.join("; ")}.`);
+    }
+    if (names.length === 0) {
+      return this;
+    }
+    for (const segment of request.route.slice(0, limit)) {
+      const dot = dotSegmentFrom(segment, values);
+      if (dot !== undefined) {
+        throw new HTTPBuilderError(
+          "AM4108",
+          `.path({ ... }) in the route ${shown} would make the URL segment "${dot}", which a URL resolves to a parent path. ` +
+            `Give the placeholder a value that is not "." or "..".`
+        );
+      }
+    }
+    request.pathTemplate ??= request.route.slice(0, limit);
+    for (let index = 0; index < limit; index += 1) {
+      request.route[index] = fillSegment(request.route[index] ?? "", values);
+    }
+    refreshDerivedTemplate(request);
     return this;
   }
 
@@ -176,7 +250,10 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    * Records the route path template (for example `/orders/{id}`) for the exchange ledger.
    */
   template(pathTemplate: string) {
-    this.requestInstance.template = pathTemplate;
+    const request = this.requestInstance;
+    request.template = pathTemplate;
+    // A template named by hand is not derived from the route, so a route added after it leaves it alone.
+    delete request.templateDerived;
     return this;
   }
 
@@ -263,11 +340,21 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    * Sets the request body payload. Passing `undefined` removes the body.
    */
   data<K>(data: K | undefined) {
+    delete this.requestInstance.rawBody;
     if (data === undefined) {
       delete this.requestInstance.data;
       return this;
     }
     this.requestInstance.data = data;
+    return this;
+  }
+
+  /**
+   * Sets the request body to be sent exactly as given (see `HTTP.raw`). The last of `.data` and `.raw` wins.
+   */
+  raw(body: string | ArrayBuffer | ArrayBufferView) {
+    this.requestInstance.data = body;
+    this.requestInstance.rawBody = true;
     return this;
   }
 
@@ -395,6 +482,27 @@ function cloneParams(
   }, {});
 }
 
+/**
+ * `value` without its leading and trailing `/`. A loop, not a regex: `/^\/+|\/+$/` takes time quadratic in a long run of
+ * `/` that is not at the end, which a route segment from the caller can be.
+ */
+function trimSlashes(value: string) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === SLASH) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === SLASH) end -= 1;
+  return value.slice(start, end);
+}
+
+/** `value` without its trailing `/`, as `trimSlashes` does for both ends (linear, for the same reason). */
+function trimTrailingSlashes(value: string) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === SLASH) end -= 1;
+  return value.slice(0, end);
+}
+
+const SLASH = 0x2f;
+
 function buildFullUrl(
   baseUrl: string | undefined,
   route: string[],
@@ -405,33 +513,33 @@ function buildFullUrl(
   const pathSegments = route
     .map((segment) => String(segment))
     .filter((segment) => segment.length > 0)
-    .map((segment) => segment.replace(/^\/+|\/+$/g, ""));
+    .map((segment) => trimSlashes(segment));
 
   const query = buildQueryString(params, options);
 
   if (baseUrl && /^https?:\/\//i.test(baseUrl)) {
     const url = new URL(baseUrl);
     if (pathSegments.length > 0) {
-      const basePath = url.pathname.replace(/^\/+|\/+$/g, "");
+      const basePath = trimSlashes(url.pathname);
       const combined = [basePath, ...pathSegments].filter(Boolean).join("/");
       url.pathname = `/${combined}`;
     }
     if (literalPath !== undefined) {
-      const prefix = url.pathname.replace(/\/+$/g, "");
+      const prefix = trimTrailingSlashes(url.pathname);
       url.pathname = `${prefix}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
     }
     url.search = query ? `?${query}` : "";
     return url.toString();
   }
 
-  const trimmedBase = (baseUrl ?? "").replace(/\/+$/g, "");
+  const trimmedBase = trimTrailingSlashes(baseUrl ?? "");
   const joinedPath = pathSegments.join("/");
   let path = [trimmedBase, joinedPath]
     .filter((segment) => segment && segment.length > 0)
     .join(trimmedBase && joinedPath ? "/" : "");
 
   if (literalPath !== undefined) {
-    path = `${path.replace(/\/+$/g, "")}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
+    path = `${trimTrailingSlashes(path)}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
   }
 
   if (!path && !query) {
@@ -544,4 +652,69 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   }
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
+}
+
+/** A `{name}` in a route segment. */
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_.-]*)\}/g;
+
+/** How many route segments are the route proper: the literal path of a `[literalPathSymbol]` call is written as is. */
+export function routeLimit(request: HTTPRequest<unknown>) {
+  return request.literalPathStart !== undefined && request.literalPathStart < request.route.length
+    ? request.literalPathStart
+    : request.route.length;
+}
+
+/** The `{placeholders}` of the segments, in order and without repeats. */
+export function placeholdersIn(segments: readonly string[]): string[] {
+  const names: string[] = [];
+  for (const segment of segments) {
+    for (const match of segment.matchAll(PLACEHOLDER)) {
+      const name = match[1];
+      if (name !== undefined && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+/** The segments as a path: `/v1/jobs/{jobId}`. */
+export function pathOf(segments: readonly string[]) {
+  const joined = segments.map((segment) => trimSlashes(segment)).filter((segment) => segment.length > 0).join("/");
+  return `/${joined}`;
+}
+
+/** A dot segment as a URL reads it: `.` or `..`, with `%2e` in either case standing for a dot. Bounded, so it is linear. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/**
+ * The first piece of a route segment that the substitution makes a dot segment, or `undefined`. The pieces are split on
+ * the `/` written in the route, so `jobs/{id}` is checked as `jobs` and `{id}`; the value itself is not split (it is
+ * encoded, so its `/` cannot start a segment).
+ */
+function dotSegmentFrom(segment: string, values: Record<string, string | number>): string | undefined {
+  for (const piece of segment.split("/")) {
+    const filled = piece.replace(PLACEHOLDER, (whole, name: string) => {
+      const value = values[name];
+      return value === undefined || value === null ? whole : String(value);
+    });
+    if (filled !== piece && DOT_SEGMENT.test(filled)) {
+      return filled;
+    }
+  }
+  return undefined;
+}
+
+function fillSegment(segment: string, values: Record<string, string | number>) {
+  return segment.replace(PLACEHOLDER, (whole, name: string) => {
+    const value = values[name];
+    return value === undefined || value === null ? whole : encodeURIComponent(String(value));
+  });
+}
+
+function refreshDerivedTemplate(request: HTTPRequest<unknown>) {
+  if (request.pathTemplate && (request.template === undefined || request.templateDerived)) {
+    request.template = pathOf(request.pathTemplate);
+    request.templateDerived = true;
+  }
 }
