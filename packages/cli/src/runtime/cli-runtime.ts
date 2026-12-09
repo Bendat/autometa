@@ -9,7 +9,9 @@ import type {
   TestFn,
 } from "@autometa/executor";
 
-import type { RuntimeSummary, ScenarioReport } from "./types";
+import { registerTestListener, type HookDescriptor } from "@autometa/events";
+
+import type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 import {
   HierarchicalReporter,
   type HierarchicalReporterOptions,
@@ -20,7 +22,7 @@ import {
   type TestResultEvent,
 } from "../utils/reporter";
 
-export type { RuntimeSummary, ScenarioReport } from "./types";
+export type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 
 /**
  * Stable code of the warning emitted when a callback that reports a feature while features are
@@ -95,7 +97,26 @@ interface ExecutionContext {
   readonly skip: boolean;
   readonly focus: boolean;
   readonly path: readonly string[];
+  /** What a `beforeAll` hook of a suite above threw: the tests beneath it are not set up, so each fails with it. */
+  readonly setupFailure?: Error;
 }
+
+const asError = (value: unknown): Error => (value instanceof Error ? value : new Error(String(value)));
+
+/**
+ * The failures an error stands for: the errors it combines (its `cause`, when that is a list, as for the end of the
+ * run and for several teardown hooks), each in turn, or the error itself.
+ */
+const failuresOf = (error: unknown): unknown[] => {
+  const causes = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
+  return Array.isArray(causes) && causes.length > 0 ? causes.flatMap(failuresOf) : [error];
+};
+
+/** `afterFeature` as the author writes it: `AfterFeature`. */
+const hookKindName = (kind: string): string => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+
+/** True for a hook that ends something (`afterFeature`, `afterRule`, `afterAll`, `afterRun`), as the events name them. */
+const endsSomething = (kind: string): boolean => kind.startsWith("after") || kind === "teardown";
 
 type SuiteMetadata = {
   readonly kind?: "feature" | "rule" | "scenarioOutline" | "examples";
@@ -413,6 +434,28 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       }
     };
 
+    // An After hook of a feature, a rule, an outline or the process that throws belongs to no scenario, so the executor
+    // reports it as an error event of the hook phase, with the hook and no scenario. That is where its kind and call site
+    // are known: the error that reaches the suite's `afterAll` is only what the hook threw.
+    const hookFailures: HookFailure[] = [];
+    const stopListening = registerTestListener(
+      {
+        onError({ event }) {
+          const hook = event.metadata?.["hook"] as HookDescriptor | undefined;
+          if (event.phase !== "hook" || event.pickle !== undefined || hook === undefined || !endsSomething(hook.kind)) {
+            return;
+          }
+          hookFailures.push({
+            kind: hookKindName(hook.kind),
+            ...(hook.name ? { name: hook.name } : {}),
+            ...(hook.source ? { source: hook.source } : {}),
+            error: asError(event.error),
+          });
+        },
+      },
+      { name: "standalone hook failures" }
+    );
+
     await dispatchRunStart({ timestamp: startedAt });
 
     // Everything is registered now, so whether anything is focused is known. Callbacks are how
@@ -428,11 +471,15 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       }
     }
 
-    await runSuite(root, {
-      skip: false,
-      focus: false,
-      path: [],
-    });
+    try {
+      await runSuite(root, {
+        skip: false,
+        focus: false,
+        path: [],
+      });
+    } finally {
+      stopListening();
+    }
 
     const finishedAt = clock.now();
     const summary: RuntimeSummary = {
@@ -442,8 +489,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       skipped: state.skipped,
       pending: state.pending,
       durationMs: finishedAt - startedAt,
-      success: state.success,
+      success: state.success && hookFailures.length === 0,
       scenarios: reports,
+      ...(hookFailures.length > 0 ? { hookFailures } : {}),
     };
 
     await dispatchRunEnd({ timestamp: finishedAt, summary });
@@ -473,20 +521,27 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       // Like the native runners, run a suite's hooks only when a test beneath it runs.
       const runHooks = node.beforeAll.length + node.afterAll.length > 0 && hasRunnableTest(node, skip, focus);
 
-      if (runHooks) {
-        await invokeSuiteHooks(node.beforeAll);
-      }
+      // A suite whose `beforeAll` hooks failed still runs its tests, so each is reported (the executor fails a scenario
+      // whose feature, rule or outline is not set up, before it runs a hook or a step of its own), and its `afterAll` hooks.
+      // An outer suite's failure stays: what an inner one sets up rests on it.
+      const setupFailure = context.setupFailure ?? (runHooks ? await invokeSetupHooks(node.beforeAll) : undefined);
+      const inner: ExecutionContext = {
+        skip,
+        focus,
+        path: suitePath,
+        ...(setupFailure ? { setupFailure } : {}),
+      };
 
       for (const child of node.children) {
         if (child.kind === "suite") {
-          await runSuite(child.node, { skip, focus, path: suitePath });
+          await runSuite(child.node, inner);
           continue;
         }
-        await runTest(child.node, suitePath, skip, focus);
+        await runTest(child.node, suitePath, skip, focus, setupFailure);
       }
 
       if (runHooks) {
-        await invokeSuiteHooks(node.afterAll);
+        await invokeTeardownHooks(node.afterAll);
       }
 
       if (shouldTrack) {
@@ -500,13 +555,39 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       }
     }
 
-    /** Run hooks in registration order. A failing hook is logged and the run goes on. */
-    async function invokeSuiteHooks(hooks: readonly HookHandler[]): Promise<void> {
+    /**
+     * Runs the `beforeAll` hooks in registration order, all of them, and returns what the first to fail threw. The tests
+     * beneath the suite are not set up then, and are failed with it (see `runTest`).
+     */
+    async function invokeSetupHooks(hooks: readonly HookHandler[]): Promise<Error | undefined> {
+      let failure: Error | undefined;
       for (const hook of hooks) {
         try {
           await hook();
         } catch (error) {
-          console.error(error);
+          failure ??= asError(error);
+        }
+      }
+      return failure;
+    }
+
+    /**
+     * Runs the `afterAll` hooks in registration order, all of them. A failing one fails the run: the scenarios keep their
+     * results, and each failure is listed in the summary. The executor has reported which hook failed (see the listener
+     * above), and the error that reaches here is that hook's own, or a combination of failures: a hook and the teardown of
+     * a fixture that ended with it, say. What was reported is not listed twice; every other error in it is listed as it is.
+     */
+    async function invokeTeardownHooks(hooks: readonly HookHandler[]): Promise<void> {
+      for (const hook of hooks) {
+        try {
+          await hook();
+        } catch (error) {
+          const reported = new Set<unknown>(hookFailures.map((failure) => failure.error));
+          for (const failure of failuresOf(error)) {
+            if (!reported.has(failure)) {
+              hookFailures.push({ error: asError(failure) });
+            }
+          }
         }
       }
     }
@@ -534,7 +615,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       node: TestNode,
       ancestors: readonly string[],
       skipBranch: boolean,
-      focusBranch: boolean
+      focusBranch: boolean,
+      setupFailure: Error | undefined
     ): Promise<void> {
       const suitePath = [...ancestors];
       const fullPath = [...suitePath, node.title];
@@ -598,6 +680,18 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           await (result as Promise<unknown>);
         }
         const duration = clock.now() - startedAt;
+        if (setupFailure) {
+          // The suite was not set up, and the scenario still returned: nothing reported that. It is failed with the hook's error.
+          await record({
+            status: "failed",
+            name: node.title,
+            fullName,
+            path: suitePath,
+            durationMs: duration,
+            error: setupFailure,
+          });
+          return;
+        }
         const skipped = skipRequestedByCurrentTest();
         if (skipped && !options.dryRun) {
           await record({

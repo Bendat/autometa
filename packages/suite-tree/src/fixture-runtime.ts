@@ -98,7 +98,10 @@ async function endScopes(epoch: Epoch): Promise<void> {
     throw failures[0];
   }
   if (failures.length > 1) {
-    throw new Error(`${failures.length} things failed at the end of the run:\n${failures.map((error) => `  - ${error instanceof Error ? error.message : String(error)}`).join("\n")}`);
+    // The failures are the error's `cause`, as they are for the executor's combined errors, so a host that reports each one on its own can.
+    const combined = new Error(`${failures.length} things failed at the end of the run:\n${failures.map((error) => `  - ${error instanceof Error ? error.message : String(error)}`).join("\n")}`);
+    Object.defineProperty(combined, "cause", { configurable: true, enumerable: false, writable: true, value: failures });
+    throw combined;
   }
 }
 
