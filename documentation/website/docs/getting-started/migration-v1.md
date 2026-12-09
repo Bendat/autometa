@@ -197,7 +197,7 @@ Before(({ scenario, app }) => {
 
 `After` reads `scenario.example` the same way, for tear-down of one row.
 
-For set-up that every row shares, use a feature-scoped fixture. It is built once per feature file, before its first scenario, and its cleanup runs after the last one:
+For set-up that every row shares, use a feature-scoped fixture. Its scope decides sharing and clean-up: it is built once per feature file, the first time something reads it, and its cleanup runs after the feature's last scenario. A fixture is not built until it is read, so when the set-up must happen whether or not a step uses it (what a `BeforeScenarioOutline` hook did), read it in a `BeforeFeature` hook:
 
 ```ts title="v1: src/groups/till/node.ts"
 export const till = root.group("till", {
@@ -210,6 +210,11 @@ export const till = root.group("till", {
       }, { scope: "feature" }),
     };
   },
+});
+
+// Opens the session before the feature's first scenario, as the old hook did.
+till.BeforeFeature(async ({ app }) => {
+  await app.tillSession;
 });
 ```
 
