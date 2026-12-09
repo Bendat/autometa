@@ -682,6 +682,16 @@ const mergeReporting = (
 
   const result: ReportingConfigValue = base ? cloneReporting(base) : {};
 
+  if (override.redact !== undefined) {
+    // Additive: a profile adds names to the default's, so it can never stop masking a variable the default masks.
+    const names = [...new Set([...(result.redact ?? []), ...override.redact])];
+    if (names.length > 0) {
+      result.redact = names;
+    } else {
+      delete result.redact;
+    }
+  }
+
   if (override.hierarchical !== undefined) {
     const hierarchicalOverride = override.hierarchical;
     if (hierarchicalOverride) {
@@ -982,6 +992,9 @@ const cloneReporting = (
   const clone: ReportingConfigValue = {};
   if (reporting.hierarchical) {
     clone.hierarchical = { ...reporting.hierarchical };
+  }
+  if (reporting.redact) {
+    clone.redact = [...reporting.redact];
   }
   return clone;
 };
