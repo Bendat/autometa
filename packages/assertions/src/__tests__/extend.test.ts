@@ -291,6 +291,164 @@ describe("extendEnsure", () => {
     });
   });
 
+  describe("a verdict that is recorded is always reported", () => {
+    const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const crashing = extendEnsure({
+      matchers: {
+        toCrash: async () => {
+          throw new Error("the matcher broke");
+        },
+        toBeSoon,
+      },
+      track: () => undefined,
+    });
+
+    it("rethrows a crash that settled while the block awaited other work", async () => {
+      const error = await failureOf(() =>
+        crashing.all(async () => {
+          (crashing(1) as any).toCrash();
+          await later(15);
+        })
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe("the matcher broke");
+    });
+
+    it("rethrows it from a block with a synchronous callback, once the crash has settled", async () => {
+      const error = await failureOf(() =>
+        crashing.all(() => {
+          (crashing(1) as any).toCrash();
+        })
+      );
+      expect(error.message).toBe("the matcher broke");
+    });
+
+    it("lists the failures collected before the crash with it, and keeps the crash as the cause", async () => {
+      const error = await failureOf(() =>
+        crashing.all(async () => {
+          crashing(1).toBe(2);
+          (crashing(1) as any).toCrash();
+          await later(15);
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.cause.message).toBe("the matcher broke");
+      expect(error.failures.map((failure: { kind: string }) => failure.kind)).toEqual(["assertion", "error"]);
+    });
+
+    it("does not lose the crash when the callback throws an assertion failure as well", async () => {
+      const error = await failureOf(() =>
+        crashing.all(async () => {
+          (crashing(1) as any).toCrash();
+          await later(15);
+          throw new EnsureError({ matcher: "custom", message: "the callback failed" });
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.cause.message).toBe("the matcher broke");
+      expect(error.failures.some((failure: { message: string }) => failure.message.includes("the callback failed"))).toBe(true);
+    });
+
+    it("rethrows a crash of a nested block through the outer one", async () => {
+      const error = await failureOf(() =>
+        crashing.all(async () => {
+          await crashing.all(async () => {
+            (crashing(1) as any).toCrash();
+            await later(15);
+          });
+        })
+      );
+      expect(error.message).toBe("the matcher broke");
+    });
+
+    it("rethrows a crash from a chain a view returned, which the view no longer owns", async () => {
+      const error = await failureOf(() =>
+        crashing.all(async () => {
+          const chain = (await (crashing(Promise.resolve(30)).resolves as any).toBe(30)) as any;
+          chain.toCrash();
+          await later(15);
+        })
+      );
+      expect(error.message).toBe("the matcher broke");
+    });
+
+    it("reports a failing asynchronous matcher on the chain `resolves` returned, in a block", async () => {
+      const error = await failureOf(() =>
+        extended.all(async () => {
+          const chain = (await (extended(Promise.resolve(30)).resolves as any).toBe(30)) as any;
+          chain.toBeSoon();
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures.map((failure: { matcher: string }) => failure.matcher)).toEqual(["toBeSoon"]);
+    });
+
+    it("reports it for a soft chain, in a block", async () => {
+      const error = await failureOf(() =>
+        extended.all(async () => {
+          const chain = (await (extended.soft(Promise.resolve(30)).resolves as any).toBe(30)) as any;
+          chain.toBeSoon();
+        })
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(1);
+    });
+
+    it("reports it outside a block, through `track`, for `resolves` and for `eventually`", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({ matchers: { toBeSoon }, track: (verdict) => tracked.push(verdict) });
+      const afterResolves = (await (hosted(Promise.resolve(30)).resolves as any).toBe(30)) as any;
+      afterResolves.toBeSoon();
+      const afterEventually = (await (hosted.eventually(() => 30, { attempts: 1 }) as any).toBe(30)) as any;
+      afterEventually.toBeSoon();
+      expect(tracked).toHaveLength(2);
+      expect((await Promise.allSettled(tracked)).map((outcome) => outcome.status)).toEqual(["rejected", "rejected"]);
+    });
+
+    it("reports it for the chain `eventually` returned, hard and soft, in a block", async () => {
+      const hard = await failureOf(() =>
+        extended.all(async () => {
+          const chain = (await (extended.eventually(() => 30, { attempts: 1 }) as any).toBe(30)) as any;
+          chain.toBeSoon();
+        })
+      );
+      expect(hard).toBeInstanceOf(EnsureAggregateError);
+      expect(hard.failures).toHaveLength(1);
+      const soft = await failureOf(() =>
+        extended.all(async () => {
+          const chain = (await (extended.soft.eventually(() => 30, { attempts: 1 }) as any).toBe(30)) as any;
+          chain.toBeSoon();
+        })
+      );
+      expect(soft).toBeInstanceOf(EnsureAggregateError);
+      expect(soft.failures).toHaveLength(1);
+    });
+
+    it("still waits for the matcher a view itself runs: the view's call rejects, nothing is left over", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({ matchers: { toBeSoon }, track: (verdict) => tracked.push(verdict) });
+      expect(await failureOf(() => (hosted(Promise.resolve(30)).resolves as any).toBeSoon())).toBeInstanceOf(EnsureError);
+      expect(await failureOf(() => (hosted.eventually(() => 30, { attempts: 1 }) as any).toBeSoon())).toBeInstanceOf(EnsureError);
+      expect(tracked).toHaveLength(0);
+    });
+
+    it("does not drop a verdict of a chain used after its block ended: it goes to `track`, or is an error", async () => {
+      const tracked: Promise<unknown>[] = [];
+      const hosted = extendEnsure({ matchers: { toBeSoon }, track: (verdict) => tracked.push(verdict) });
+      let leaked: any;
+      hosted.all(() => {
+        leaked = hosted(30);
+      });
+      leaked.toBeSoon();
+      expect(tracked).toHaveLength(1);
+      let bare: any;
+      extended.all(() => {
+        bare = extended(30);
+      });
+      expect(() => bare.toBeSoon()).toThrow(TypeError);
+    });
+  });
+
   describe("insideAll", () => {
     it("says whether an `ensure.all` block is running", async () => {
       expect(insideAll()).toBe(false);

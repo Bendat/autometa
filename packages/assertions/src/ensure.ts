@@ -123,8 +123,17 @@ interface ChainOrigin {
   readonly ext?: EnsureExtension;
   /** The `ensure.all` block the chain was made in: the verdict of an asynchronous matcher belongs to it. */
   readonly collector?: Collector;
-  /** Made for a view (`resolves`, `eventually`), which waits for an asynchronous verdict itself. */
-  readonly viaView?: boolean;
+  /**
+   * Set on a chain a view (`resolves`, `eventually`) made to run the matcher it was called with: the view waits for the
+   * verdicts of that call itself. Once it has, the owner is closed, and the chain (and the ones made from it) is ordinary.
+   */
+  readonly view?: ViewOwner;
+}
+
+/** The verdicts a view is waiting for, until it has taken them. */
+interface ViewOwner {
+  open: boolean;
+  readonly verdicts: Promise<unknown>[];
 }
 
 type EnsureTypeOf =
@@ -799,10 +808,10 @@ function block<R>(callback: () => R | Promise<R>): R | Promise<R> {
  * matchers, so they are there under `.not`, `each`, `resolves` and `eventually` as the built-ins are.
  */
 function createEnsure(ext: EnsureExtension | undefined): Ensure {
-  const originOf = (collector: Collector | undefined, viaView = false): ChainOrigin => ({
+  const originOf = (collector: Collector | undefined, owned = false): ChainOrigin => ({
     ...(ext ? { ext } : {}),
     ...(collector ? { collector } : {}),
-    ...(viaView ? { viaView } : {}),
+    ...(owned ? { view: { open: true, verdicts: [] } } : {}),
   });
 
   const createHardChain = <T>(value: T, options: EnsureOptions): EnsureChainImpl<T, false> =>
@@ -813,12 +822,13 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
       ...originOf(currentAllCollector()),
     });
 
-  const hardChainOf = (value: unknown, negated: boolean, label: string | undefined) =>
+  // `owned`: a chain `eventually` runs one attempt's matcher on, which waits for the verdicts of that call.
+  const hardChainOf = (value: unknown, negated: boolean, label: string | undefined, owned = false) =>
     new EnsureChainImpl<unknown, boolean>({
       value,
       negated,
       ...(label !== undefined ? { label } : {}),
-      ...originOf(currentAllCollector(), true),
+      ...originOf(currentAllCollector(), owned),
     });
 
   const ensureCall = <T>(value: T, options: EnsureOptions = {}): EnsureChain<T> => {
@@ -899,9 +909,6 @@ function elementChainsOf(label: string | undefined, origin: ChainOrigin) {
 class EnsureChainImpl<T, Negated extends boolean>
   implements EnsureChainInternal<T, Negated> {
   private readonly state: MatcherState<T> & { negated: Negated } & ChainOrigin;
-  /** The verdicts of asynchronous matchers a view has yet to wait for. */
-  private verdicts: Promise<unknown>[] = [];
-
   constructor(state: MatcherState<T> & { negated: Negated } & ChainOrigin) {
     this.state = state;
     if (state.ext) {
@@ -922,7 +929,7 @@ class EnsureChainImpl<T, Negated extends boolean>
     return {
       ...(this.state.ext ? { ext: this.state.ext } : {}),
       ...(this.state.collector ? { collector: this.state.collector } : {}),
-      ...(this.state.viaView ? { viaView: this.state.viaView } : {}),
+      ...(this.state.view ? { view: this.state.view } : {}),
     };
   }
 
@@ -933,7 +940,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       negated,
       ...(this.state.label !== undefined ? { label: this.state.label } : {}),
       ...this.origin,
-      viaView: true,
+      view: { open: true, verdicts: [] },
     });
   }
 
@@ -949,9 +956,9 @@ class EnsureChainImpl<T, Negated extends boolean>
     const verdict = Promise.resolve(outcome);
     // Observed now, so a failure that nobody has reached yet is not an unhandled rejection; whoever waits still sees it.
     verdict.catch(() => undefined);
-    if (this.state.viaView) {
-      this.verdicts.push(verdict);
-    } else if (this.state.collector) {
+    if (this.state.view?.open) {
+      this.state.view.verdicts.push(verdict);
+    } else if (this.state.collector?.isOpen) {
       this.state.collector.track(verdict);
     } else if (this.state.ext?.track) {
       this.state.ext.track(verdict);
@@ -964,14 +971,18 @@ class EnsureChainImpl<T, Negated extends boolean>
     return this;
   }
 
-  /** The verdicts of asynchronous matchers started on this chain, to wait for, or `undefined` when there are none. */
+  /**
+   * For the view that owns this chain: the verdicts of the asynchronous matcher it called, to wait for, or `undefined`
+   * when there are none. Taking them ends the view's ownership: a matcher called on this chain, or one made from it,
+   * afterwards is ordinary, and its verdict goes where the chain's failures go.
+   */
   public takeVerdicts(): Promise<unknown> | undefined {
-    if (this.verdicts.length === 0) {
+    const view = this.state.view;
+    if (view === undefined) {
       return undefined;
     }
-    const pending = this.verdicts;
-    this.verdicts = [];
-    return Promise.all(pending);
+    view.open = false;
+    return view.verdicts.length === 0 ? undefined : Promise.all(view.verdicts.splice(0));
   }
 
   public get value(): T {

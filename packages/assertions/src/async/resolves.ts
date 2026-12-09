@@ -136,6 +136,8 @@ export function createResolvesView(host: ResolvesHost): object {
                 if (typeof error === "object" && error !== null) {
                   chainsAtFailure.set(error, chain);
                 }
+                // The chain is the one a collecting wrapper carries on with: the view's ownership of it ends here.
+                host.settled?.(chain)?.catch(() => undefined);
                 throw error;
               }
             },

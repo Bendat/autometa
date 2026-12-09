@@ -687,6 +687,78 @@ describe("a node's matchers in every view and block of the world's ensure (D-94)
     });
   });
 
+  describe("a verdict that is recorded is always reported", () => {
+    const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const toBreak = defineMatcher({
+      check: async (_actual: number) => {
+        throw new Error("the matcher broke");
+      },
+    });
+    const breaking = { assertions: { matchers: { toBreak, toBeSoon } } };
+    const breakingSoft = { assertions: { mode: "soft", matchers: { toBreak, toBeSoon } } };
+
+    it("fails the step with a matcher's crash that settled while the step awaited other work, hard and soft", async () => {
+      for (const declared of [breaking, breakingSoft]) {
+        const error = await failure(() =>
+          inStep(async ({ ensure }) => {
+            ensure(1).toBreak();
+            await later(15);
+          }, declared)
+        );
+        expect(error.message).toContain("the matcher broke");
+      }
+    });
+
+    it("fails an `ensure.all` block with it, hard and soft", async () => {
+      for (const declared of [breaking, breakingSoft]) {
+        const error = await failure(() =>
+          inStep(async ({ ensure }) => {
+            await ensure.all(async () => {
+              ensure(1).toBreak();
+              await later(15);
+            });
+          }, declared)
+        );
+        expect(error.message).toContain("the matcher broke");
+      }
+    });
+
+    it("reports an asynchronous matcher on the chain `resolves` or `eventually` returned, hard and soft", async () => {
+      for (const declared of [declaration, soft]) {
+        const afterResolves = await failure(() =>
+          inStep(async ({ ensure }) => {
+            const chain = await ensure(Promise.resolve(30)).resolves.toBe(30);
+            chain.toBeSoon();
+          }, declared)
+        );
+        expect(afterResolves).toBeInstanceOf(declared === soft ? EnsureAggregateError : EnsureError);
+        const afterEventually = await failure(() =>
+          inStep(async ({ ensure }) => {
+            const chain = await ensure.eventually(() => 30, { attempts: 1 }).toBe(30);
+            chain.toBeSoon();
+          }, declared)
+        );
+        expect(afterEventually).toBeInstanceOf(declared === soft ? EnsureAggregateError : EnsureError);
+      }
+    });
+
+    it("reports it from inside a block, and lists it with the block's other failures", async () => {
+      for (const declared of [declaration, soft]) {
+        const error = await failure(() =>
+          inStep(async ({ ensure }) => {
+            await ensure.all(async () => {
+              const chain = await ensure(Promise.resolve(30)).resolves.toBe(30);
+              chain.toBeSoon();
+              ensure(1).toBe(2);
+            });
+          }, declared)
+        );
+        expect(error).toBeInstanceOf(EnsureAggregateError);
+        expect(error.failures).toHaveLength(2);
+      }
+    });
+  });
+
   describe("an asynchronous matcher in ensure.all", () => {
     it("is waited for by an async block, in a hard node: its failure is listed with the synchronous ones", async () => {
       const error = await failure(() =>

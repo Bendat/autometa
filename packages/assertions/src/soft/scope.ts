@@ -271,15 +271,20 @@ export function all<R>(callback: () => R | Promise<R>): R | Promise<R> {
 
   type Outcome = { threw: false; value: R } | { threw: true; error: unknown };
   // Verdicts still running are waited for first, so a failure that arrives late is listed too.
-  const report = (outcome: Outcome): R | Promise<R> => {
-    if (!collector.hasPending) {
+  // What an asynchronous verdict crashed with is never lost, whether it settled before the callback ended or after.
+  const conclude = (outcome: Outcome): R => {
+    const crashed = collector.crashed;
+    if (crashed === undefined) {
       return finish(outcome);
     }
-    return collector.drain().then(() => {
-      const crashed = collector.crashed;
-      return finish(!outcome.threw && crashed ? { threw: true, error: crashed.error } : outcome);
-    });
+    if (outcome.threw && isAssertionFailure(outcome.error)) {
+      // The callback's own assertion failures are listed with the crash.
+      pendingFailuresOf(outcome.error).forEach((failure) => collector.add(failure));
+    }
+    return finish(outcome.threw && !isAssertionFailure(outcome.error) ? outcome : { threw: true, error: crashed.error });
   };
+  const report = (outcome: Outcome): R | Promise<R> =>
+    collector.hasPending ? collector.drain().then(() => conclude(outcome)) : conclude(outcome);
 
   let result: R | Promise<R>;
   try {

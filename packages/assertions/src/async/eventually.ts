@@ -125,7 +125,7 @@ function formatMessage(details: {
 /** What `ensure.eventually` needs from `ensure.ts`, which owns the hard chain. */
 export interface EventuallyHost {
   /** A hard chain over a produced value; one per attempt. */
-  chainOf(value: unknown, negated: boolean, label: string | undefined): object;
+  chainOf(value: unknown, negated: boolean, label: string | undefined, owned?: boolean): object;
   isChain(candidate: unknown): boolean;
   isMatcher(name: string): boolean;
   /** The verdict of an asynchronous matcher an attempt started, when it has one: the attempt waits for it. */
@@ -199,7 +199,8 @@ async function runEventually(
         return { done: false };
       }
 
-      const chain = host.chainOf(value, negated, options.label) as Record<string, unknown>;
+      // `owned`: the attempt waits for the verdict of the matcher it runs; the chains returned afterwards are ordinary.
+      const chain = host.chainOf(value, negated, options.label, true) as Record<string, unknown>;
       try {
         const next = (chain[name] as (...a: unknown[]) => unknown).apply(chain, args);
         await host.settled?.(chain);
