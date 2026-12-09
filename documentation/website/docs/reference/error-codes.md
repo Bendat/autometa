@@ -1139,7 +1139,7 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
 ```
 
-What `autometa run --standalone` prints for a project like that (a feature that carries `@scope(returns)` where the config declares no `returns` group; the other features run, and the stack traces are left out):
+What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message with a stack):
 
 ```text
 Preflight: 1 error.
@@ -2403,7 +2403,7 @@ The config declares module "shipping/tracking", but the suite tree has no node f
 
 **Meaning.** A second `defineSuite()` ran in this process from a file other than the one that declared the root already in the registry. A project has one root: every group and module hangs off it, and the project's step files take their `Given`, `When` and `Then` from it. A second root would replace the first without a word, and every step and hook of the first would be lost with no message. The check compares the file each root was declared in, not the line. The same file evaluated again (a re-import, a second module format, a watch reload whose lines moved) still replaces its root. Two `defineSuite()` calls in one file are not caught: the rule is "one per project", and a file-level check can follow if it is ever reported.
 
-**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. A project's loader reports it as a load error, so `autometa run` and `autometa verify` stop with exit code 3.
+**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. The project loader records it as its own finding (`packages/project/src/introspect.ts`), without a stack, so `autometa run` (its preflight, and `--standalone`) and `autometa verify` stop with exit code 3 and name both call sites.
 
 **Message.**
 
