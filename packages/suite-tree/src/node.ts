@@ -1,3 +1,4 @@
+import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertions";
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
 
@@ -7,7 +8,7 @@ import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, ty
 import { readPacks } from "./packs";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
-import { CHAIN_MEMBERS, ENSURE_MEMBERS } from "./world-assertions";
+import { ENSURE_MEMBERS } from "./world-assertions";
 import type {
   AnyNode,
   DefineSuite,
@@ -317,8 +318,8 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const inheritedMatcher = inheritedKey(parent, (n) => n.own.matchers);
   const inheritedFacet = inheritedKey(parent, (n) => n.own.facets);
   for (const name of Object.keys(matchers)) {
-    if (CHAIN_MEMBERS.includes(name)) {
-      throw invalid(`assertions.matchers: "${name}" is a member of every ensure(...) chain (${CHAIN_MEMBERS.join(", ")}); a matcher cannot take it. Pick another name.`);
+    if (isReservedMatcherName(name)) {
+      throw invalid(`assertions.matchers: "${name}" is a member of every ensure(...) chain (${reservedMatcherNames().join(", ")}); a matcher cannot take it. Pick another name.`);
     }
     if (inheritedMatcher(name)) {
       throw invalid(`assertions.matchers: "${name}" is inherited. A matcher cannot be replaced; pick another name.`);

@@ -958,9 +958,76 @@ describe("a node's matchers in every view and block of the world's ensure (D-94)
   });
 });
 
+describe("the world's async views are the engine's own", () => {
+  const toBreak = defineMatcher({
+    check: (_actual: number) => {
+      throw new Error("the matcher broke");
+    },
+  });
+  const hardDeclared = { assertions: { matchers: { toBreak } } };
+  const softDeclared = { assertions: { mode: "soft", matchers: { toBreak } } };
+
+  it("fails the step when an un-awaited `resolves` or `rejects` is left behind (AM5001), in a hard and a soft node", async () => {
+    for (const declared of [hardDeclared, softDeclared]) {
+      const resolves = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure(Promise.resolve(1)).resolves.toBe(1);
+        }, declared)
+      );
+      expect(resolves).toBeInstanceOf(UnawaitedAssertionError);
+      expect(resolves.code).toBe("AM5001");
+      const rejects = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure(Promise.reject(new Error("closed"))).rejects.toThrow("closed");
+        }, declared)
+      );
+      expect(rejects).toBeInstanceOf(UnawaitedAssertionError);
+    }
+  });
+
+  it("does not fail a step for a crash under `resolves` that the step caught, in a hard node, a soft node and a block", async () => {
+    for (const declared of [hardDeclared, softDeclared]) {
+      let caught: unknown;
+      await inStep(async ({ ensure }) => {
+        try {
+          await ensure(Promise.resolve(1)).resolves.toBreak();
+        } catch (error) {
+          caught = error;
+        }
+      }, declared);
+      expect((caught as Error).message).toBe("the matcher broke");
+
+      let caughtInBlock: unknown;
+      await inStep(async ({ ensure }) => {
+        await ensure.all(async () => {
+          try {
+            await ensure(Promise.resolve(1)).resolves.toBreak();
+          } catch (error) {
+            caughtInBlock = error;
+          }
+        });
+      }, declared);
+      expect((caughtInBlock as Error).message).toBe("the matcher broke");
+    }
+  });
+
+  it("fails the step with a crash under `resolves` that nobody caught", async () => {
+    for (const declared of [hardDeclared, softDeclared]) {
+      const error = await failure(() => inStep(async ({ ensure }) => ensure(Promise.resolve(1)).resolves.toBreak(), declared));
+      expect((error as Error).message).toBe("the matcher broke");
+    }
+  });
+});
+
 describe("names a node cannot take", () => {
   it("refuses a matcher named like a member of every chain, with AM2502", () => {
     for (const name of ["not", "value", "resolves", "tap"]) {
+      expect(() => defineSuite({ assertions: { matchers: { [name]: toBeEven } } })).toThrow(/AM2502.*member of every ensure/);
+    }
+  });
+
+  it("refuses a matcher named like an internal of the engine's chain, with AM2502", () => {
+    for (const name of ["fail", "state", "runCustom", "takeVerdicts", "createContext", "constructor", "then"]) {
       expect(() => defineSuite({ assertions: { matchers: { [name]: toBeEven } } })).toThrow(/AM2502.*member of every ensure/);
     }
   });

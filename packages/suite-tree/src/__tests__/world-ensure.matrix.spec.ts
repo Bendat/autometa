@@ -506,14 +506,11 @@ describe("an unawaited async view: the step reports it, and nothing is unhandled
           await pause();
         }, declaration)
       );
-      if (declaration === hard) {
-        expect(error?.code).toBe("AM5001");
-        expect(error.unawaited).toHaveLength(1);
-        expect(error.unawaited[0].state).toBe("failed");
-      } else {
-        expect(error).toBeInstanceOf(EnsureAggregateError);
-        expect(actualsOf(error)).toEqual([FIRST]);
-      }
+      // The world does not touch the engine's promises, so a soft node reports it as the engine does: AM5001.
+      expect(error?.code).toBe("AM5001");
+      expect(error.unawaited).toHaveLength(1);
+      // A hard chain's view rejects; a soft node's collects the failure and settles, so it reads "passed".
+      expect(error.unawaited[0].state).toBe(declaration === hard ? "failed" : "passed");
     });
 
     it(`${mode}: a failing rejects that is not awaited`, async () => {
@@ -523,12 +520,8 @@ describe("an unawaited async view: the step reports it, and nothing is unhandled
           await pause();
         }, declaration)
       );
-      if (declaration === hard) {
-        expect(error?.code).toBe("AM5001");
-        expect(error.unawaited[0].state).toBe("failed");
-      } else {
-        expect(error).toBeInstanceOf(EnsureAggregateError);
-      }
+      expect(error?.code).toBe("AM5001");
+      expect(error.unawaited[0].state).toBe(declaration === hard ? "failed" : "passed");
     });
   }
 
