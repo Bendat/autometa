@@ -1,6 +1,7 @@
 import { resolve as resolvePath } from "node:path";
 
 import { Command } from "commander";
+import { registerEnvironmentSecrets } from "@autometa/env";
 import type { LoggingConfig } from "@autometa/config";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
@@ -283,6 +284,8 @@ export function registerRunCommand(program: Command): Command {
 }
 
 export async function runFeatures(options: RunCommandOptions = {}): Promise<RunCommandResult> {
+  // Whatever --format is, secret-looking process variables are masked from the first line this run prints (D-96 item 1).
+  registerEnvironmentSecrets();
   const cwd = options.cwd ?? process.cwd();
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
   // Without an explicit --cache-dir the config loader picks the cache from the config's folder.

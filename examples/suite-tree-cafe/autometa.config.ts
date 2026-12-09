@@ -1,5 +1,8 @@
 import { defineConfig } from "@autometa/config";
 
+// A made-up token for the "relay token is kept out of the report" scenario. Set here, not in the scripts, so it works on every OS.
+process.env.CAFE_RELAY_TOKEN ??= "relay-token-not-real-0001";
+
 // A project written as a suite tree: the nodes (src/suite.ts and the node.ts of each group and module) are imported
 // as step files, and `modules.groups` says where the groups' folders are. Features are placed by their folder, or by
 // a `@scope(group:module)` tag when one sits outside the group's folder.
