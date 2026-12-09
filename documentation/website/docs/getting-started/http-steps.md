@@ -215,7 +215,7 @@ To re-target an overridden `http` fixture in a subgroup or module, re-attach the
 
 ## 8. Redacted failure output
 
-When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary.
+When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary. A failed mapped check is an `EnsureError` from `@autometa/assertions`, the same class as any other failed assertion, so `instanceof EnsureError` and the reporters treat it like one.
 
 ## 9. Tier 1: Technical HTTP steps (`httpSteps`)
 
