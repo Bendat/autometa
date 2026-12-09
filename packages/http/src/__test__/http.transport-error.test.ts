@@ -206,3 +206,46 @@ describe("HTTPTransportError masks secrets", () => {
     expect(decodeURIComponent(error.message)).toContain("‹TOKEN›");
   });
 });
+
+/** A transport error for a cause with the given message and no system error, so the message shows that text. */
+async function reasonFor(text: string): Promise<string> {
+  const client = HTTP.create({ transport: failing(new Error(text)) }).url("https://example.com").route("a");
+  const error = await rejection(() => client.get());
+  return error.message.slice("GET https://example.com/a failed: ".length);
+}
+
+describe("userinfo in a cause's message", () => {
+  it("cuts the userinfo of each URL in a message that holds two", async () => {
+    expect(await reasonFor("see http://user:pw@host1.test/a and https://u2:p2@host2.test/b now")).toBe(
+      "see http://host1.test/a and https://host2.test/b now"
+    );
+  });
+
+  it("keeps an @ in the path or the query, which is not userinfo", async () => {
+    expect(await reasonFor("fetch https://example.com/a@b?c=d@e failed")).toBe("fetch https://example.com/a@b?c=d@e failed");
+    expect(await reasonFor("http://example.com/x?email=me@x.com")).toBe("http://example.com/x?email=me@x.com");
+  });
+
+  it("cuts userinfo that holds an @ inside it, through the last @ before the host", async () => {
+    expect(await reasonFor("http://us%40er:pw@host.test/x")).toBe("http://host.test/x");
+  });
+
+  it("finishes fast on long hostile input", async () => {
+    const inputs = [
+      "a".repeat(50_000),
+      `${"a".repeat(50_000)}://${"b".repeat(50_000)}`,
+      `${"a".repeat(50_000)}://u:p@h`,
+      "://@".repeat(12_500),
+      `http://${"a".repeat(50_000)}`,
+    ];
+    for (const input of inputs) {
+      const started = performance.now();
+      const reason = await reasonFor(input);
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(reason.length).toBeGreaterThan(0);
+    }
+    expect(await reasonFor(`${"a".repeat(50_000)}://${"b".repeat(50_000)}`)).toBe(
+      `${"a".repeat(50_000)}://${"b".repeat(50_000)}`
+    );
+  });
+});

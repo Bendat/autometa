@@ -72,7 +72,54 @@ export class HTTPTransportError extends HTTPError {
  * (fetch's "includes credentials: http://user:pass@host/..."), and the userinfo is never shown.
  */
 function withoutUserinfo(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, "$1");
+  let out = "";
+  let copied = 0;
+  let at = text.indexOf("://");
+  while (at !== -1) {
+    const authority = at + 3;
+    if (!hasSchemeBefore(text, at)) {
+      at = text.indexOf("://", authority);
+      continue;
+    }
+    // The authority runs to the first `/`, `?`, `#` or whitespace (or the end). Its last `@` ends the userinfo.
+    let end = authority;
+    let lastAt = -1;
+    while (end < text.length && !isAuthorityEnd(text.charCodeAt(end))) {
+      if (text.charCodeAt(end) === AT) lastAt = end;
+      end++;
+    }
+    if (lastAt !== -1) {
+      out += text.slice(copied, authority);
+      copied = lastAt + 1;
+    }
+    // The authority holds no `/`, so no `://` starts inside it: the search resumes at its end.
+    at = text.indexOf("://", end);
+  }
+  return out + text.slice(copied);
+}
+
+const SLASH = 47;
+const AT = 64;
+/** The longest scheme looked for before a `://`: a bound, so the scan back is constant per match. */
+const MAX_SCHEME = 32;
+
+function isAuthorityEnd(code: number): boolean {
+  return code === SLASH || code === 63 /* ? */ || code === 35 /* # */ || code <= 32;
+}
+
+/** Whether the characters before `at` are a scheme (a letter, then letters, digits, `+`, `.` or `-`). */
+function hasSchemeBefore(text: string, at: number): boolean {
+  let start = at;
+  while (start > 0 && at - start < MAX_SCHEME && isSchemeChar(text.charCodeAt(start - 1))) start--;
+  return start < at && isLetter(text.charCodeAt(start));
+}
+
+function isLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isSchemeChar(code: number): boolean {
+  return isLetter(code) || (code >= 48 && code <= 57) || code === 43 || code === 46 || code === 45;
 }
 
 /** A property of an error or any value, when it is a string. A DOMException's `code` is a number, so it is not one. */
