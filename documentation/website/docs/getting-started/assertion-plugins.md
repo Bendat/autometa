@@ -91,7 +91,47 @@ Then("the prices are sensible", ({ ensure }) => {
 });
 ```
 
-A matcher can take the name of a built-in matcher (a project's own `toBeUUID`, say): on that node, the node's is the one that runs, for the chain and for `is`. A matcher cannot be named like a member of every chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`): [AM2502](../reference/error-codes.md#am2502) when the node is declared.
+A node's matcher is on every view of the chain too, so it behaves as a built-in does under `each`, `resolves`, `ensure.eventually` and the navigation methods:
+
+```ts
+Then("the numbers are sensible", async ({ ensure }) => {
+  ensure([2, 4, 6]).each((n) => n.toBeEven());                        // each element
+  ensure([{ n: 2 }, { n: 4 }]).pluck("n").toSatisfyAll((n) => n.toBeEven());
+  await ensure(fetchCount()).resolves.toBeEven();                       // the resolved value
+  await ensure(fetchCount()).resolves.not.toBeEven();
+  await ensure.eventually(() => queueLength(), { timeout: "5s" }).toBeEven();   // on every attempt
+});
+```
+
+A matcher can take the name of a built-in matcher (a project's own `toBeUUID`, or a `toEqual` that ignores case): on that node, the node's is the one that runs, for the chain, for `is` and under every view above. `rejects` has one matcher, `toThrow`, as before.
+
+```ts
+const toEqual = defineMatcher({
+  check: (actual: string, expected: string) => ({ pass: actual.toLowerCase() === expected.toLowerCase() }),
+});
+// declared on the node: assertions: { matchers: { toEqual } }
+await ensure(Promise.resolve("Latte")).resolves.toEqual("latte");   // passes
+```
+
+A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of every chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`): [AM2502](../reference/error-codes.md#am2502) when the node is declared.
+
+### Asynchronous matchers
+
+A `check` may return a promise. The call returns at once, like any matcher, and the verdict belongs to where the chain's failures go:
+
+- **Inside `ensure.all`**, the block waits for it and lists a late failure with the others. A block with an `async` callback does this as it always did. A block with a synchronous callback that started an asynchronous matcher returns a promise, so `await` it (a step that does not fails with [AM5001](../reference/error-codes.md#am5001)):
+
+  ```ts
+  Then("the prices are sensible", async ({ ensure }) => {
+    await ensure.all(() => {
+      ensure(30).toBeSoon();      // fails after a tick
+      ensure(1).toBe(2);          // fails now
+    });                           // "2 assertions failed", both listed
+  });
+  ```
+
+- **Outside a block**, the step waits for the verdict before it ends and fails with it. In a soft node it is collected with the step's other failures.
+- **Under `resolves` and `ensure.eventually`**, the call waits for it, so `await ensure(promise).resolves.toBeSoon()` rejects when the verdict is a failure.
 
 ### Say why it failed
 
@@ -223,6 +263,21 @@ export const reports = root.group("reports", {
 ```
 
 - The mode is inherited by the node's groups and modules, and a group can say `mode: "hard"` to go back.
+- A block the step opens itself is the innermost scope while it runs, in a soft node as anywhere: it throws its own `EnsureAggregateError` at its end, which the step may catch. The step's other failures are still collected for the step:
+
+  ```ts
+  Then("the till is checked", ({ ensure }) => {
+    ensure(takings).toBeGreaterThan(0);               // collected for the step
+    try {
+      ensure.all(() => {
+        ensure(open).toBe(false);                     // collected by the block
+        ensure(floatCount).toBe(3);
+      });
+    } catch (error) {
+      log.warn(String(error));                        // "2 assertions failed": the block's own
+    }
+  });                                                 // the step fails at its end only with the first check, if it failed
+  ```
 - A step that throws an error of its own after some failures was collected fails with the failures and the error, the error last. Nothing is lost.
 - It covers the node's own `ensure`, and `ensure.soft`. The `ensure` you import (below) stays hard: a `try` around it still catches its failure.
 - A soft chain has no `.value` in the library, because a failed check does not narrow the subject. On a soft node's `ensure` the chain reads like the hard one, and `.value` is the subject as it stands.

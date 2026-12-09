@@ -27,6 +27,38 @@ Then("the till balances", ({ state, ensure, is }) => {
 
 The `ensure` and `is` that `@autometa/core` exports are the same engine without the node: use them in code that is not a step or a hook (a helper, a page object). Everything on this page applies to both.
 
+### Adding matchers: `extendEnsure`
+
+A host that owns matchers of its own (this is how the suite tree adds a node's) gets an `ensure` that has them with `extendEnsure`. The matchers are on every chain it makes, `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually` included, and a matcher with a built-in's name replaces it in all of them.
+
+```ts
+import { EnsureError, extendEnsure } from "@autometa/assertions";
+
+const ensure = extendEnsure({
+  matchers: {
+    // (subject, { isNot, label }, ...args): fail by throwing, and honour isNot yourself
+    toBeEven(subject: number, { isNot }) {
+      if ((subject % 2 === 0) === isNot) {
+        throw new EnsureError({ matcher: "toBeEven", message: `${subject} is ${isNot ? "" : "not "}even`, actual: subject });
+      }
+    },
+    // asynchronous: the verdict arrives later (see below)
+    async toBeSoon(subject: number) {
+      await settle();
+      if (subject >= 10) throw new EnsureError({ matcher: "toBeSoon", message: `${subject} is not soon` });
+    },
+  },
+});
+
+(ensure(4) as any).toBeEven();
+await (ensure(Promise.resolve(3)).resolves as any).not.toBeEven();
+await (ensure.eventually(() => next(), { attempts: 5 }) as any).toBeEven();
+```
+
+The chain types are not extended: a host that wants typed matchers adds them to the chain types itself, as the suite tree does for a node.
+
+An asynchronous matcher's verdict belongs to the `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise, even for a synchronous callback: `await` it; a step that does not fails with `AM5001`). Outside a block the verdict goes to the extension's `track(verdict)` function; with none, the call throws a `TypeError` that says to use a block. `insideAll()` says whether a block is running, for a host that collects in a scope of its own.
+
 ## Core Assertions
 
 ### Equality
