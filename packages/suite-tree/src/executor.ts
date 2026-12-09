@@ -643,23 +643,30 @@ const withStep = async <T>(
 const optionsOf = (options: { readonly tags?: string | undefined }) =>
   options.tags !== undefined && options.tags !== "" ? { tags: [options.tags] } : {};
 
-/** `file:line:column`, as the executor words a hook's place. */
-const placeOf = (source: { readonly file?: string; readonly line?: number; readonly column?: number } | undefined): string | undefined =>
-  source?.file === undefined ? undefined : `${source.file}${source.line ? `:${source.line}` : ""}${source.column ? `:${source.column}` : ""}`;
+/** Where a hook was written, as a person reads it: the file relative to the project root with `/` (the request says how), and the line. No column, as the project's other messages have none. */
+type Place = { readonly file: string; readonly line?: number };
+
+const placeOf = (source: { readonly file?: string; readonly line?: number } | undefined, fileOf: ((file: string) => string) | undefined): Place | undefined =>
+  source?.file === undefined
+    ? undefined
+    : { file: uriOf(fileOf !== undefined ? fileOf(source.file) : source.file), ...(source.line ? { line: source.line } : {}) };
 
 /** `Before hook "warm cache" (file:line)`, or `Before hook (file:line)` when the hook has no name: the tree's kind, the author's name, the author's line. */
-const phraseOf = (registration: HookRegistration): string => {
+const phraseOf = (registration: HookRegistration, place: Place | undefined): string => {
   const named = registration.options.name !== undefined ? `${registration.hook} hook "${registration.options.name}"` : `${registration.hook} hook`;
-  const place = placeOf(registration.source);
-  return place === undefined ? named : `${named} (${place})`;
+  return place === undefined ? named : `${named} (${place.file}${place.line !== undefined ? `:${place.line}` : ""})`;
 };
 
-/** What the tree tells the executor about a hook it registers: the author's place, so the hook's events and its failures point at the author's line. */
+/**
+ * What the tree tells the executor about a hook it registers: the author's call site, so the hook's events point at the
+ * author's line. The events carry the call site whole (file, line and column, as the executor words every hook's source,
+ * for a tool to open); a failure's text is the tree's own, and names the place relative to the project.
+ */
 const hookIdentity = (registration: HookRegistration) => (registration.source !== undefined ? { source: registration.source } : {});
 
 /** A hook's own time limit, as `withStep` keeps it. */
-const timeoutOf = (registration: HookRegistration): HookTimeout | undefined =>
-  registration.options.timeout === undefined ? undefined : { milliseconds: timeoutMilliseconds(registration.options.timeout), phrase: phraseOf(registration) };
+const timeoutOf = (registration: HookRegistration, place: Place | undefined): HookTimeout | undefined =>
+  registration.options.timeout === undefined ? undefined : { milliseconds: timeoutMilliseconds(registration.options.timeout), phrase: phraseOf(registration, place) };
 
 /** The arguments of a runner hook call: `(name?, handler, options)`. A name is the hook's description. */
 const hookCall = <H>(registration: HookRegistration, handler: H, options: object): [H, object] | [string, H, object] =>
@@ -852,8 +859,9 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     const own = chain.find((node) => node.path === registration.node);
     const nodeChain = chainTo(own ?? registration.owner);
     const processHook = PROCESS_HOOKS[registration.hook];
+    const place = placeOf(registration.source, request.fileOf);
     if (processHook !== undefined) {
-      return registerProcessHook(surface, host, registration, nodeChain, processHook);
+      return registerProcessHook(surface, host, registration, nodeChain, processHook, place);
     }
     const scope = registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (...args: unknown[]) => object;
@@ -865,7 +873,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         }
         const raw = world as object;
         const tree = treeWorld(raw, nodeChain, scope, host);
-        const timeout = timeoutOf(registration);
+        const timeout = timeoutOf(registration, place);
         return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft", hook: registration.hook, meta: metadata, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
           runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
         );
@@ -902,12 +910,13 @@ const registerProcessHook = (
   host: Host,
   registration: HookRegistration,
   nodeChain: readonly NodeMeta[],
-  { level, when }: { readonly level: "run" | "worker"; readonly when: "before" | "after" }
+  { level, when }: { readonly level: "run" | "worker"; readonly when: "before" | "after" },
+  place: Place | undefined
 ): object => {
   const node = nodeChain[nodeChain.length - 1]?.path ?? "root";
   // The hook's own time limit counts from when the hook starts, not from when each feature meets it: a late feature that
   // waits for a set-up that already overran sees the same failure, and the hook's `signal` aborts when it does.
-  const timeout = timeoutOf(registration);
+  const timeout = timeoutOf(registration, place);
   const run = async (): Promise<void> => {
     const epoch = epochOf();
     const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;

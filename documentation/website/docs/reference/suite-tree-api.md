@@ -159,11 +159,11 @@ A name, a `timeout` that is not above zero, a malformed string, or a `{ duration
 
 **A hook that overruns.** A hook that has not finished when its `timeout` is up fails **exactly as a hook that threw**. The hook's `signal` aborts (the code the hook started goes on running, because JavaScript cannot cancel it, but it finds its `signal` aborted). Which hooks run next is the same rule as for a hook that threw: after a failed `Before`, `BeforeStep` or `BeforeFeature` the later hooks of that kind do not run, and every `After`, `AfterStep` and `AfterFeature` hook still runs. A `BeforeAll`, `BeforeRun`, `AfterAll` or `AfterRun` that overruns fails the process's set-up or end the way one that threw does; a later feature that waits for the same set-up sees the same failure, and the hook's time counts from when it started, not from when each feature meets it. After a timed-out `Before`, `After` sees `scenario.status` of `'failed'` and the timeout error in `scenario.error`, as it does after a `Before` that threw. All ten kinds take `timeout`, the process hooks too; none accepts it and ignores it.
 
-The failure names the hook in the words of the tree, with the author's line:
+The failure names the hook in the words of the tree, with the author's line: the file relative to the project root, written with `/` on every platform, and the line, with no column:
 
 ```
-Before hook "warm cache" (src/cafe.steps.ts:36:6) timed out after 100ms
-After hook (src/cafe.steps.ts:52:6) timed out after 5000ms
+Before hook "warm cache" (src/cafe.steps.ts:36) timed out after 100ms
+After hook (src/cafe.steps.ts:52) timed out after 5000ms
 ```
 
 The same name is the hook's description in the executor's hook events, and the `name` of its `hook` message in the Messages stream; a hook with no name has no `name` there. The error a hook threw is not wrapped, so `scenario.error` and `step.error` are what it threw; the hook's name and place identify it in the events and the stream.

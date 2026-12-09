@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
-import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
+import type { EnvironmentRequest, HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
 import { endEpoch, epochOf } from "../fixture-runtime";
 import { readPack } from "../packs";
@@ -25,15 +25,17 @@ interface Built {
 
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 
-const build = (node: unknown): Built => {
+const build = (node: unknown, request: Partial<EnvironmentRequest> = {}, moved?: (registration: HookRegistration) => HookRegistration): Built => {
   const meta = readNode(node) as NodeMeta;
   const registrations = getRegistry().registrations;
+  const hooks = registrations.filter((entry) => entry.kind === "hook") as HookRegistration[];
   return createTreeEnvironment({
     feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain: chainOf(meta),
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
-    hooks: registrations.filter((entry) => entry.kind === "hook") as HookRegistration[],
+    hooks: moved === undefined ? hooks : hooks.map(moved),
+    ...request,
   }) as unknown as Built;
 };
 
@@ -56,12 +58,16 @@ const rejection = async (run: () => unknown): Promise<Error> => {
   throw new Error("expected a rejection");
 };
 
-/** `file:line:column` of the hook the author registered at `position`: the executor words a place this way. (A test file inside this package is not the author's, so the call site is not asserted by name.) */
+/**
+ * `file:line` of the hook the author registered at `position`, as a failure names it: with `/` whatever the platform's
+ * call site had, and no column. (A test file inside this package is not the author's, so its call site is not asserted by
+ * name, and is compared with its backslashes turned to `/`.)
+ */
 const placeOf = (position: number): string => {
   const entry = getRegistry().registrations[position];
   const source = entry?.source;
   expect(source?.file).toBeDefined();
-  return `${source?.file}:${source?.line}:${source?.column}`;
+  return `${(source?.file ?? "").replace(/\\/g, "/")}:${source?.line}`;
 };
 
 const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -181,10 +187,10 @@ describe("a hook's name, kind and place in the executor", () => {
     root.Before(() => undefined);
     const [named, unnamed] = build(root).hooks;
     expect(named?.description).toBe("warm cache");
-    expect(named?.source).toEqual(getRegistry().registrations[0]?.source);
+    expect(`${named?.source?.file}:${named?.source?.line}`).toBe(placeOf(0));
     expect(named?.source?.line).toBeGreaterThan(0);
     expect(unnamed?.description).toBeUndefined();
-    expect(unnamed?.source).toEqual(getRegistry().registrations[1]?.source);
+    expect(`${unnamed?.source?.file}:${unnamed?.source?.line}`).toBe(placeOf(1));
   });
 
   it.each(PROCESS)("is the same for %s", (kind) => {
@@ -192,7 +198,7 @@ describe("a hook's name, kind and place in the executor", () => {
     (root as any)[kind]({ name: "boot" }, () => undefined);
     const [hook] = build(root).hooks;
     expect(hook?.description).toBe("boot");
-    expect(hook?.source).toEqual(getRegistry().registrations[0]?.source);
+    expect(`${hook?.source?.file}:${hook?.source?.line}`).toBe(placeOf(0));
   });
 });
 
@@ -260,6 +266,46 @@ describe("a hook that overruns its timeout", () => {
     const thrown = new Error("the cache is cold");
     root.Before({ name: "warm cache", timeout: "1s" }, () => { throw thrown; });
     expect(await rejection(() => build(root).hooks[0]?.handler({ world: WORLD() }))).toBe(thrown);
+  });
+});
+
+describe("where a hook's failure says it was written", () => {
+  // What the project hands the executor: a function that makes a call site relative to the project root, with `/`
+  // (`toProjectPath(root, file)` of `@autometa/project`). A call site on Windows is `C:\\repo\\src\\x.steps.ts`.
+  const fileOf = (file: string): string => file.replace(/\\/g, "/").replace(/^C:\/repo\//, "");
+  const onWindows = (registration: HookRegistration): HookRegistration => ({ ...registration, source: { file: "C:\\repo\\src\\x.steps.ts", line: 36, column: 6 } });
+
+  it("is relative to the project with `/` and the line, when the project says how", async () => {
+    const root = defineSuite();
+    root.Before({ name: "warm cache", timeout: 20 }, () => sleep(300));
+    const built = build(root, { fileOf }, onWindows);
+    const error = await rejection(() => built.hooks[0]?.handler({ world: {} }));
+    expect(error.message).toBe('Before hook "warm cache" (src/x.steps.ts:36) timed out after 20ms');
+    // The hook's events carry the call site whole, as the executor words every hook's source.
+    expect(built.hooks[0]?.source).toEqual({ file: "C:\\repo\\src\\x.steps.ts", line: 36, column: 6 });
+  });
+
+  it("is the same for a hook that has no name, and for a process hook", async () => {
+    const root = defineSuite();
+    root.After({ timeout: 20 }, () => sleep(300));
+    root.BeforeAll({ name: "boot", timeout: 20 }, () => sleep(300));
+    const built = build(root, { fileOf }, onWindows);
+    expect((await rejection(() => built.hooks[0]?.handler({ world: {} }))).message).toBe("After hook (src/x.steps.ts:36) timed out after 20ms");
+    expect((await rejection(() => built.hooks[1]?.handler({ world: {} }))).message).toBe('BeforeAll hook "boot" (src/x.steps.ts:36) timed out after 20ms');
+  });
+
+  it("has `/` and no column even when the project does not say how: the call site is shown as it was, with its backslashes turned to `/`", async () => {
+    const root = defineSuite();
+    root.Before({ name: "warm cache", timeout: 20 }, () => sleep(300));
+    const error = await rejection(() => build(root, {}, onWindows).hooks[0]?.handler({ world: {} }));
+    expect(error.message).toBe('Before hook "warm cache" (C:/repo/src/x.steps.ts:36) timed out after 20ms');
+  });
+
+  it("names the file alone when the call site has no line", async () => {
+    const root = defineSuite();
+    root.Before({ timeout: 20 }, () => sleep(300));
+    const error = await rejection(() => build(root, { fileOf }, (registration) => ({ ...registration, source: { file: "C:\\repo\\src\\x.steps.ts" } })).hooks[0]?.handler({ world: {} }));
+    expect(error.message).toBe("Before hook (src/x.steps.ts) timed out after 20ms");
   });
 });
 

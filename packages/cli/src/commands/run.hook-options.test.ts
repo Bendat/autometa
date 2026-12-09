@@ -108,8 +108,8 @@ export default defineConfig({
   const failuresOf = (messages: Record<string, any>[]): string[] =>
     messages.filter((m) => m["testStepFinished"]?.testStepResult?.status === "FAILED").map((m) => m["testStepFinished"].testStepResult.message as string);
 
-  /** `file:line:column` of the call that begins at `line` of the project's `src/suite.ts`: the author's, not Autometa's. */
-  const place = (line: number): RegExp => new RegExp(`\\(.*src/suite\\.ts:${line}:\\d+\\)`);
+  /** The call at `line` of the project's `src/suite.ts`, as a failure names it: relative to the project, `/`, the line, no column. */
+  const place = (line: number): RegExp => new RegExp(`\\(src/suite\\.ts:${line}\\)`);
 
   // ------------------------------------------------------------------------------------------------ every kind
   /**
@@ -239,7 +239,7 @@ root.Given("a step", () => { held().seen.push("step"); });
       const { summary } = await run();
       expect(summary.failed).toBe(1);
       const seen = held().seen;
-      expect(seen.slice(0, 2)).toEqual(["warm cache", expect.stringMatching(/^first after: failed: Before hook "warm cache" \(.*src\/suite\.ts:6:\d+\) timed out after 100ms$/)]);
+      expect(seen.slice(0, 2)).toEqual(["warm cache", expect.stringMatching(/^first after: failed: Before hook "warm cache" \(src\/suite\.ts:6\) timed out after 100ms$/)]);
       expect(seen[2]).toBe("second after: failed");
       expect(seen).toHaveLength(3);
     }, 60_000);
@@ -263,7 +263,7 @@ root.Given("a step", () => { held().seen.push("step"); });
       const { summary, messages } = await run();
       expect(summary.failed).toBe(1);
       expect(held().seen).toEqual(["step", "flush metrics", "close the till", "unnamed after"]);
-      expect(failuresOf(messages)).toEqual([expect.stringMatching(/^ExecutionTimeoutError: After hook "flush metrics" \(.*src\/suite\.ts:6:\d+\) timed out after 50ms/)]);
+      expect(failuresOf(messages)).toEqual([expect.stringMatching(/^ExecutionTimeoutError: After hook "flush metrics" \(src\/suite\.ts:6\) timed out after 50ms/)]);
     }, 60_000);
   });
 
@@ -287,7 +287,7 @@ root.After(({ scenario }: any) => { held().seen.push("after: " + scenario.status
       expect(summary.failed).toBe(1);
       // The first step passed, the first AfterStep hook overran, and the other two still ran; the scenario stopped there.
       expect(held().seen).toEqual(["step", "screenshot passed", "log the step passed", "unnamed passed", "after: failed"]);
-      expect(failuresOf(messages)).toEqual([expect.stringMatching(/^ExecutionTimeoutError: AfterStep hook "screenshot" \(.*src\/suite\.ts:6:\d+\) timed out after 50ms/)]);
+      expect(failuresOf(messages)).toEqual([expect.stringMatching(/^ExecutionTimeoutError: AfterStep hook "screenshot" \(src\/suite\.ts:6\) timed out after 50ms/)]);
     }, 60_000);
   });
 
@@ -312,17 +312,17 @@ root.Given("a step", () => undefined);
     it("names a named hook in the tree's words, in the error, the console, the hook events and the Messages stream", async () => {
       scaffold(suite, { words: feature });
       const { messages, console: output } = await run();
-      const text = /^Before hook "warm cache" \(.*src\/suite\.ts:5:\d+\) timed out after 50ms$/;
+      const text = /^Before hook "warm cache" \(src\/suite\.ts:5\) timed out after 50ms$/;
       // The error the Messages stream carries
       const [failure] = failuresOf(messages);
-      expect(failure).toMatch(/^ExecutionTimeoutError: Before hook "warm cache" \(.*src\/suite\.ts:5:\d+\) timed out after 50ms/);
+      expect(failure).toMatch(/^ExecutionTimeoutError: Before hook "warm cache" \(src\/suite\.ts:5\) timed out after 50ms/);
       // The console
-      expect(output).toMatch(/ExecutionTimeoutError: Before hook "warm cache" \(.*src\/suite\.ts:5:\d+\) timed out after 50ms/);
+      expect(output).toMatch(/ExecutionTimeoutError: Before hook "warm cache" \(src\/suite\.ts:5\) timed out after 50ms/);
       expect(output).not.toMatch(/beforeScenario/);
       // The catalogue: the hook is `warm cache`, at the author's line
       const catalogued = hooksOf(messages).find((hook) => hook["name"] === "warm cache");
       expect(catalogued).toMatchObject({ name: "warm cache", type: "BEFORE_TEST_CASE", sourceReference: { uri: "src/suite.ts", location: { line: 5 } } });
-      // The hook events: the name and the author's place, and the failed one is marked
+      // The hook events: the name and the author's call site (as the executor words a hook's source), and the failed one is marked
       const warm = hookEvents.filter((event) => event.name === "warm cache");
       expect(warm.map((event) => event.type)).toEqual(["started", "completed"]);
       expect(warm.every((event) => /src\/suite\.ts:5:\d+$/.test(event.source ?? ""))).toBe(true);
@@ -333,8 +333,8 @@ root.Given("a step", () => undefined);
     it("says the kind and the line for a hook with no name, and gives the Messages stream no name for it", async () => {
       scaffold(unnamed, { words: feature });
       const { messages, console: output } = await run();
-      expect(failuresOf(messages)[0]).toMatch(/^ExecutionTimeoutError: Before hook \(.*src\/suite\.ts:5:\d+\) timed out after 50ms/);
-      expect(output).toMatch(/ExecutionTimeoutError: Before hook \(.*src\/suite\.ts:5:\d+\) timed out after 50ms/);
+      expect(failuresOf(messages)[0]).toMatch(/^ExecutionTimeoutError: Before hook \(src\/suite\.ts:5\) timed out after 50ms/);
+      expect(output).toMatch(/ExecutionTimeoutError: Before hook \(src\/suite\.ts:5\) timed out after 50ms/);
       const catalogued = hooksOf(messages).filter((hook) => hook["sourceReference"]?.uri === "src/suite.ts");
       expect(catalogued).toHaveLength(1);
       expect(catalogued[0]).not.toHaveProperty("name");
@@ -372,7 +372,7 @@ root.Given("a step", () => undefined);
         { words: feature }
       );
       const { messages, console: output } = await run();
-      expect(output).toMatch(/ExecutionTimeoutError: BeforeAll hook "boot" \(.*src\/suite\.ts:5:\d+\) timed out after 50ms/);
+      expect(output).toMatch(/ExecutionTimeoutError: BeforeAll hook "boot" \(src\/suite\.ts:5\) timed out after 50ms/);
       const catalogued = hooksOf(messages).filter((hook) => hook["sourceReference"]?.uri === "src/suite.ts");
       expect(catalogued.map((hook) => [hook["name"], hook["type"], hook["sourceReference"].location.line])).toEqual([
         ["boot", "BEFORE_TEST_RUN", 5],

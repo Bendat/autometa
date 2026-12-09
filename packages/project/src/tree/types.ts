@@ -102,6 +102,8 @@ export interface TreeEnvironmentRequest {
   readonly chain: readonly TreeNodeMeta[];
   readonly steps: readonly TreeStepRegistration[];
   readonly hooks: readonly TreeHookRegistration[];
+  /** How a source file is shown to people: relative to the project root, forward slashes. A hook's failure names the author's line with it. Absent in an older suite-tree. */
+  readonly fileOf?: (file: string) => string;
 }
 
 /** The environment, and the plan's definition made for each registration, in the request's order. */
