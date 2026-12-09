@@ -150,7 +150,7 @@ export default defineConfig({
 
 Run the excluded scenarios on demand with `autometa run --tags @known-failure`. `--tags` replaces `test.tagFilter` for that run (see above).
 
-**The scenario is not finished.** Use a `Pending(...)` step. The scenario is reported as `pending`, not `failed` and not `passed`:
+**The scenario is not finished.** Use a `Pending(...)` step. The scenario is reported as `pending` in its events and in the Messages stream, and as skipped, with the reason, in the standalone runtime and under Vitest and Playwright; it is never `failed` and never `passed` (Jest cannot skip a running test and shows it as passed):
 
 ```ts
 import { Pending } from "@autometa/executor";
@@ -159,6 +159,17 @@ Given("the payment provider is stubbed", Pending("stub not written yet"));
 ```
 
 `ToDo` is an alias of `Pending`. See [Pending steps](../reference/events.md) for how pending scenarios are reported.
+
+The standalone runtime (`autometa run --standalone`) prints such a scenario with `○` and the reason under it, and counts it under `Skipped`, not `Passed`. The same goes for every other way a scenario ends pending: `skip(reason)` in a suite-tree step and a node whose `requires` the profile does not meet. A run with only passed and skipped scenarios exits `0`.
+
+```text
+Feature: Payments
+  ○ Scenario: Pay by card (0.61 ms)
+    Reason: stub not written yet
+Environment: default | Total: 1 | Skipped: 1 | Duration: 8 ms
+```
+
+The `Pending:` count in that summary is for scenarios the run never started: a scenario declared pending in its scope (the `pending` option of the scopes API), and every scenario of a [dry run](../reference/cli.md#dry-run).
 
 ### When two step definitions match the same text
 

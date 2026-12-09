@@ -301,7 +301,9 @@ export class HierarchicalReporter implements RuntimeReporter {
     const scenarioLabel = `${pc.bold("Scenario:")} ${coloredName}`;
     this.log.write(`${icon} ${scenarioLabel}${duration}`, depth);
 
-    if (node.status !== "passed") {
+    // Hook output is shown for a scenario that failed. A skipped scenario did not run its hooks, as a passed one has
+    // nothing wrong: nothing to look at.
+    if (node.status === "failed") {
       for (const logEntry of node.logs) {
         this.log.write(logEntry.message, depth + 1 + logEntry.offset);
       }

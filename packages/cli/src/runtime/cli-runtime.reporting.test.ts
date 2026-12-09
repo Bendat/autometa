@@ -2,6 +2,8 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
+import type { HookLogEvent } from "@autometa/executor";
+
 import { createCliRuntime } from "./cli-runtime";
 import { HierarchicalReporter } from "../utils/reporter";
 
@@ -143,5 +145,41 @@ describe("a feature without a name", () => {
       "  ✗ Scenario: count",
     ]);
     expect(outline[4]).toContain("Error: second one failed");
+  });
+});
+
+describe("hook output of a scenario", () => {
+  const hookEvent = (scenario: string, message: string): HookLogEvent => ({
+    message,
+    hookId: "hook-1",
+    hookType: "beforeScenario",
+    phase: "before",
+    path: [
+      { id: "feature", kind: "feature", name: "Shop", keyword: "Feature" },
+      { id: scenario, kind: "scenario", name: scenario, keyword: "Scenario" },
+    ],
+    scenario: { id: scenario, name: scenario, fullName: `Shop › ${scenario}`, keyword: "Scenario" },
+  });
+
+  it("is shown for a failed scenario and left out for a skipped or a passed one", async () => {
+    const { lines } = await printed((runtime, hookLogger) => {
+      runtime.suite("Shop", () => {
+        runtime.test("passes", () => hookLogger(hookEvent("passes", "hook ran for passes")));
+        runtime.test("is skipped", () => {
+          hookLogger(hookEvent("is skipped", "hook ran for is skipped"));
+          runtime.skipCurrentTest?.("not today");
+        });
+        runtime.test("fails", () => {
+          hookLogger(hookEvent("fails", "hook ran for fails"));
+          throw new Error("broken");
+        });
+      });
+    });
+
+    const text = lines.join("\n");
+    expect(text).toContain("hook ran for fails");
+    expect(text).not.toContain("hook ran for passes");
+    expect(text).not.toContain("hook ran for is skipped");
+    expect(text).toContain("Reason: not today");
   });
 });
