@@ -234,5 +234,6 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `@Binding`, `@Given` and the DI decorators | Not part of core. A first-party decorator package is planned, after the foundation |
 | `roots.app` and `roots.parameterTypes` in the config | Not needed: the node files in `roots.steps` declare them |
 | `stepsEnvironment` as the entry point of `roots.steps` | The root, each `node.ts` and each step file in `roots.steps` |
+| A step with a `tags` option | Not in the tree: a step takes `timeout` only, and registering `tags` throws [AM2502](../reference/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.

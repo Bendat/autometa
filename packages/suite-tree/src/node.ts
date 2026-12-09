@@ -2,7 +2,7 @@ import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertion
 import { deriveEnv, describeShape, EMPTY_ENV, type SchemaValue } from "@autometa/env";
 import { captureCallSite } from "@autometa/scopes";
 
-import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable } from "./errors";
+import { invalid, requiresInvalid, responsePhraseTaken, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
@@ -425,6 +425,9 @@ function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
     }
     if (hasOptions && !isRecord(options)) {
       throw invalid(`${keyword}("${expression}") on "${path}": options go between the text and the handler, as an object.`);
+    }
+    if (hasOptions && isRecord(options) && "tags" in options) {
+      throw stepTagsRefused(`${keyword}("${expression}") on "${path}"`);
     }
     if (typeof handler !== "function") {
       throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
