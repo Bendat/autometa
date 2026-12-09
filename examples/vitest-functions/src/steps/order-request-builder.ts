@@ -4,7 +4,8 @@
  * Scenarios: features/dto-builder/order-request-builder.feature
  * Builder:   src/builders/order-request.builder.ts
  */
-import { Then, When, ensure } from "../step-definitions";
+import { Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import {
   DEFAULT_ORDER_ITEM,
   menuCheckedOrderRequest,
@@ -12,14 +13,12 @@ import {
   orderRequest,
 } from "../builders/order-request.builder";
 import { extractErrorStatus, performRequest } from "../utils/http";
-import type { BrewBuddyWorld } from "../world";
+import type { World } from "../suite";
+import { recall } from "../world";
 import type { MenuItem, Order, OrderInput } from "../../../.api/src/types/domain.js";
 
-/** The request body posted in the current scenario, keyed by world. */
-const postedBodies = new WeakMap<BrewBuddyWorld, OrderInput>();
-
-async function postOrder(world: BrewBuddyWorld, body: OrderInput): Promise<void> {
-  postedBodies.set(world, body);
+async function postOrder(world: World, body: OrderInput): Promise<void> {
+  world.state.postedOrderBody = body;
   try {
     await performRequest(world, "post", "/orders", { body });
   } catch (error) {
@@ -30,18 +29,18 @@ async function postOrder(world: BrewBuddyWorld, body: OrderInput): Promise<void>
   }
 }
 
-function postedBody(world: BrewBuddyWorld): OrderInput {
-  return ensure(postedBodies.get(world), { label: "posted order body" }).toBeDefined().value;
+function postedBody(world: World): OrderInput {
+  return ensure(recall(world.state, "postedOrderBody"), { label: "posted order body" }).toBeDefined().value;
 }
 
-function createdOrder(world: BrewBuddyWorld): Order {
-  ensure.response.hasStatus(201);
-  return world.app.lastResponseBody as Order;
+function createdOrder(world: World): Order {
+  world.ensure.response.hasStatus(201);
+  return world.app.client.lastResponseBody as Order;
 }
 
-function loadMenu(world: BrewBuddyWorld) {
+function loadMenu(world: World) {
   return async (): Promise<MenuItem[]> => {
-    const response = await world.app.request("get", "/menu");
+    const response = await world.app.client.request("get", "/menu");
     return (response.data as { items: MenuItem[] }).items;
   };
 }
@@ -60,7 +59,7 @@ function captureThrown(action: () => unknown): unknown {
 
 When(
   "I post the oat Flat White order built synchronously for {string}",
-  async (email: string, world: BrewBuddyWorld) => {
+  async (email: string, world: World) => {
     // oatFlatWhiteFor is a synchronous helper built on buildSync().
     await postOrder(world, oatFlatWhiteFor(email));
   }
@@ -68,7 +67,7 @@ When(
 
 When(
   "I post an order for {string} built by chaining custom and generated methods",
-  async (email: string, world: BrewBuddyWorld) => {
+  async (email: string, world: World) => {
     // Custom methods (drink, andDrink, withMilk, paidBy) interleave with the
     // generated property setter (loyaltyEmail) and helper (append) without
     // casts, and buildSync() returns OrderInput.
@@ -86,7 +85,7 @@ When(
   }
 );
 
-When("I post the default order request", async (world: BrewBuddyWorld) => {
+When("I post the default order request", async (world: World) => {
   await postOrder(world, orderRequest.defaultSync());
 });
 
@@ -99,7 +98,7 @@ Then(
   }
 );
 
-When("I post an order with no items built with skipValidation", async (world: BrewBuddyWorld) => {
+When("I post an order with no items built with skipValidation", async (world: World) => {
   // skipValidation builds a deliberately invalid body to test the API's own validation.
   await postOrder(world, orderRequest.create().items([]).buildSync({ skipValidation: true }));
 });
@@ -108,7 +107,7 @@ When("I post an order with no items built with skipValidation", async (world: Br
 
 When(
   "I post a menu-checked order for {string} built with build\\()",
-  async (drink: string, world: BrewBuddyWorld) => {
+  async (drink: string, world: World) => {
     const body = await menuCheckedOrderRequest(loadMenu(world)).create().drink(drink).withMilk("oat").build();
     await postOrder(world, body);
   }
@@ -116,7 +115,7 @@ When(
 
 Then(
   "building a menu-checked order for {string} with build\\() rejects with {string}",
-  async (drink: string, message: string, world: BrewBuddyWorld) => {
+  async (drink: string, message: string, world: World) => {
     let rejection: unknown;
     try {
       await menuCheckedOrderRequest(loadMenu(world)).create().drink(drink).build();
@@ -129,7 +128,7 @@ Then(
 
 Then(
   "building a menu-checked order with buildSync throws a TypeError that points to build\\()",
-  (world: BrewBuddyWorld) => {
+  (world: World) => {
     const error = captureThrown(() =>
       menuCheckedOrderRequest(loadMenu(world)).create().drink("Flat White").buildSync()
     );
@@ -141,33 +140,33 @@ Then(
 
 // --- Outcomes ------------------------------------------------------------------
 
-Then("the API accepts the built order", (world: BrewBuddyWorld) => {
+Then("the API accepts the built order", (world: World) => {
   const order = createdOrder(world);
   ensure(order.items, { label: "created order items" }).toEqual(postedBody(world).items);
 });
 
-Then("the created order belongs to loyalty member {string}", (email: string, world: BrewBuddyWorld) => {
+Then("the created order belongs to loyalty member {string}", (email: string, world: World) => {
   ensure(createdOrder(world).loyaltyEmail, { label: "loyalty email" }).toStrictEqual(email);
 });
 
 Then(
   "the created order is {string} with {int} items",
-  (status: string, count: number, world: BrewBuddyWorld) => {
+  (status: string, count: number, world: World) => {
     const order = createdOrder(world);
     ensure(order.status, { label: "order status" }).toStrictEqual(status);
     ensure(order.items, { label: "created order items" }).toHaveLength(count);
   }
 );
 
-Then("the created order contains only the default drink", (world: BrewBuddyWorld) => {
+Then("the created order contains only the default drink", (world: World) => {
   ensure(createdOrder(world).items, { label: "created order items" }).toEqual([DEFAULT_ORDER_ITEM]);
 });
 
 Then(
   "the API rejects the built order with status {int} and reason {string}",
-  (status: number, reason: string, world: BrewBuddyWorld) => {
-    ensure.response.hasStatus(status);
-    ensure(world.app.lastResponseBody, { label: "error body" }).toEqual({
+  (status: number, reason: string, world: World) => {
+    world.ensure.response.hasStatus(status);
+    ensure(world.app.client.lastResponseBody, { label: "error body" }).toEqual({
       error: "VALIDATION_ERROR",
       reason,
     });
