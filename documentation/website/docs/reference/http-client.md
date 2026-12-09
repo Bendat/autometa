@@ -144,7 +144,7 @@ const job = await http
 - **The compiler checks the names.** The placeholders are read from the route's text. A verb on a request that still has an unfilled `{placeholder}` does not compile, and the error says `call .path({ ... }) first`. A misspelt or extra key is an error on that key.
 - **Mistakes that survive the compiler are AM-coded.** A route built at run time (`http.route(...segments)`) cannot be checked by the compiler, so a placeholder with no value, or an empty string, fails with [`AM4101`](./error-codes.md#am4101), and a key the route has no placeholder for with [`AM4102`](./error-codes.md#am4102), which suggests the nearest placeholder (`Did you mean "jobId"?`). A request whose route still has a `{placeholder}` when it is sent fails with `AM4101` too, instead of going to a URL with braces in it.
 - **It is a derive.** Fill a prefix once and reuse it: `const job = http.route("v1", "jobs", "{jobId}"); job.path({ jobId: "j_1" }).get(); job.path({ jobId: "j_2" }).delete();`. The prefix itself cannot send a request.
-- **A template set by hand wins.** If you tagged the request with `.template("/orders/{id}")`, `.path` leaves it alone.
+- **A template set by hand wins.** If you tagged the request with `.template("/orders/{id}")`, `.path` leaves it alone, and so does a `.route(...)` added after it: the template is kept as written, and is not extended with the new segments.
 
 ```ts
 // A typed client keeps its placeholders in its type, so a half-filled prefix cannot be sent by mistake.

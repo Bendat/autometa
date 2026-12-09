@@ -76,6 +76,17 @@ function caught(run: () => unknown): Error | undefined {
   return undefined;
 }
 
+describe("lastHttpResponse with a template set by hand, then a route added after .path", () => {
+  it("finds the exchange by the template the caller named, which the later route does not change", async () => {
+    const http = clientOf([{ status: 200, data: { ok: true } }]);
+    await inStep(async () => {
+      await http.route("jobs/{id}").path({ id: 1 }).template("/custom/{id}").route("details").get();
+
+      expect(lastHttpResponse({ path: "/custom/{id}" }).status).toBe(200);
+    });
+  });
+});
+
 describe("lastHttpResponse({ method, path, operationId })", () => {
   it("returns the response of the last call that matches, not the last call made", async () => {
     const http = clientOf([{ status: 201, data: { id: 1 } }, { status: 200 }, { status: 202, data: { id: 3 } }, { status: 200 }]);

@@ -250,7 +250,10 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    * Records the route path template (for example `/orders/{id}`) for the exchange ledger.
    */
   template(pathTemplate: string) {
-    this.requestInstance.template = pathTemplate;
+    const request = this.requestInstance;
+    request.template = pathTemplate;
+    // A template named by hand is not derived from the route, so a route added after it leaves it alone.
+    request.templateDerived = undefined;
     return this;
   }
 

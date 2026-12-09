@@ -79,6 +79,25 @@ describe("HTTP.path({ ... }): route templates with {placeholders} (D-29 item 3)"
     expect(sent[0]?.template).toBe("/custom/{jobId}");
   });
 
+  it("keeps a template set by hand when a route is added after .path (it is not derived)", async () => {
+    const { http, sent } = recording();
+    await http.route("jobs/{id}").path({ id: 1 }).template("/custom/{id}").route("details").get();
+    expect(sent[0]?.fullUrl).toBe("https://example.test/api/jobs/1/details");
+    expect(sent[0]?.template).toBe("/custom/{id}");
+  });
+
+  it("keeps a template set by hand before .path, when a route is added after it", async () => {
+    const { http, sent } = recording();
+    await http.route("jobs/{id}").template("/custom/{id}").path({ id: 1 }).route("details").get();
+    expect(sent[0]?.template).toBe("/custom/{id}");
+  });
+
+  it("still extends the derived template when no template was set by hand", async () => {
+    const { http, sent } = recording();
+    await http.route("jobs/{id}").path({ id: 1 }).route("details").get();
+    expect(sent[0]?.template).toBe("/jobs/{id}/details");
+  });
+
   it("leaves a route without placeholders alone, and takes an empty .path({})", async () => {
     const { http, sent } = recording();
     await http.route("v1/health").path({}).get();
