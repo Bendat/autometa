@@ -148,6 +148,8 @@ The Compose version uses Node's own `child_process`, so it adds no dependency. I
 
 ```ts title="src/services/compose.ts"
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { httpReady, portReady, waitFor } from "./wait-for";
 
@@ -161,13 +163,38 @@ export interface StartedServices {
   readonly stop: () => Promise<void>;
 }
 
+/** The config file names the CLI looks for, one per extension, in its order. */
+const CONFIG_FILES = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `autometa.config.${ext}`);
+
+/**
+ * The project root: the folder that holds the config file, which a run started in a subfolder still has. `AUTOMETA_CONFIG`
+ * names the file when it is set. Otherwise the search starts at the working folder and goes up, as the CLI's does.
+ */
+export const projectRoot = (): string => {
+  const named = process.env.AUTOMETA_CONFIG?.trim();
+  if (named) {
+    return dirname(resolve(named));
+  }
+  let dir = resolve(process.cwd());
+  while (!CONFIG_FILES.some((file) => existsSync(join(dir, file)))) {
+    const parent = dirname(dir);
+    if (parent === dir) {
+      throw new Error(`No autometa.config.* found from ${process.cwd()} or any folder above it`);
+    }
+    dir = parent;
+  }
+  return dir;
+};
+
 /** The compose file in the project root. Its published ports are the ones below (see the file after this snippet). */
 const COMPOSE_FILE = "docker-compose.cafe.yml";
 const DB_URL = "postgres://cafe:cafe@localhost:5432/cafe";
 const API_URL = "http://localhost:8080";
 
-const compose = (...args: string[]) =>
-  execFileAsync("docker", ["compose", "-f", COMPOSE_FILE, ...args], { cwd: process.cwd() });
+const compose = (...args: string[]) => {
+  const root = projectRoot();
+  return execFileAsync("docker", ["compose", "-f", join(root, COMPOSE_FILE), ...args], { cwd: root });
+};
 
 export const startWithCompose = async (): Promise<StartedServices> => {
   const stop = async (): Promise<void> => {
@@ -188,6 +215,8 @@ export const startWithCompose = async (): Promise<StartedServices> => {
   return { dbUrl: DB_URL, apiUrl: API_URL, stop };
 };
 ```
+
+The helper resolves the compose file against the project root, the folder of `autometa.config.ts`, not the folder the run was started from. The fixture has no public way to read that folder: a step sees its env, its fixtures and its scenario, not the config's path. So `projectRoot()` repeats the CLI's documented search instead, from the working folder upward, after `AUTOMETA_CONFIG`. It uses only `process.env`, `process.cwd()` and `node:fs`, so it does not depend on whether a runner loads the file as ESM (Vitest, standalone) or as CommonJS (Jest). `import.meta.url` and `__dirname` are avoided for that reason. Two limits: the search covers the plain `autometa.config.*` name, not a named variant such as `autometa.e2e.config.ts`, and a standalone run given `-c` does not set `AUTOMETA_CONFIG`, so set that variable too.
 
 The compose file sits next to `autometa.config.ts`. The image names are placeholders for your own services:
 
@@ -302,15 +331,37 @@ The API URL is not a secret, so it can live in a committed profile file. The dat
 CAFE_API_URL=https://api.ci.cafe.example
 ```
 
-```bash
-# In CI: both keys come from the job, and no service starts.
-CAFE_DB_URL="$CI_CAFE_DB_URL" pnpm exec autometa run --standalone
+The profile needs an entry in the config. `-e ci` reads `.env.ci` only when `environments.ci` exists, and without that entry the run stops at config load with `Environment "ci" is not defined`:
 
-# Locally: nothing is set, so the run starts its own services.
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/*.steps.ts"],
+    },
+  },
+  // An empty entry is enough: `-e ci` then reads `.env.ci`, and the `.env.ci.local` file if there is one.
+  environments: {
+    ci: {},
+  },
+});
+```
+
+With that entry in place, the CI job passes the database URL from its secret store and selects the profile:
+
+```bash
+# In CI: CAFE_API_URL comes from .env.ci, CAFE_DB_URL from the job, and no service starts.
+CAFE_DB_URL="$CI_CAFE_DB_URL" pnpm exec autometa run --standalone -e ci
+
+# Locally: no profile and nothing set, so the run starts its own services.
 pnpm exec autometa run --standalone
 ```
 
-`-e ci` selects `.env.ci` only when the config has an `environments.ci` entry (see the [CLI reference](../reference/cli.md#environments-profiles)). The process-environment line works without it. Either way, the fixture's rule is the same: both URLs set means nothing starts, one set without the other is an error, and neither set means the run starts its own.
+Without `-e`, `.env.ci` is not read at all. A process-environment value works in either case, so a job that cannot use a file can set both keys directly with `CAFE_DB_URL=... CAFE_API_URL=... pnpm exec autometa run --standalone`. Either way the fixture's rule is the same: both URLs set means nothing starts, one set without the other is an error, and neither set means the run starts its own. The [CLI reference](../reference/cli.md#environments-profiles) has the profile rules.
 
 ## A BeforeRun hook instead
 
