@@ -144,6 +144,7 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
   const hooks: TreeHook[] = live.tree.hookDefinitions.filter((hook) => isVisible(scopeOfNode(hook.node), scope));
 
   const built = executor.createEnvironment({
+    feature: { name: feature.name, tags: [...feature.tags], uri },
     node: nodeId,
     chain,
     steps: steps.map((step) => step.registration),

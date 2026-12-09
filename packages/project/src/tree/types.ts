@@ -88,6 +88,11 @@ export interface TreeHookRegistration {
 
 /** What an executor builds one feature's environment from (`@autometa/suite-tree`'s `EnvironmentRequest`). */
 export interface TreeEnvironmentRequest {
+  /**
+   * The feature the environment is for: its name, its own tags, and its uri (relative to the project root, forward
+   * slashes). A feature hook or fixture has no scenario to read these from. Absent in an older caller.
+   */
+  readonly feature?: { readonly name: string; readonly tags: readonly string[]; readonly uri: string };
   readonly node: string;
   readonly chain: readonly TreeNodeMeta[];
   readonly steps: readonly TreeStepRegistration[];
