@@ -10,13 +10,13 @@ sidebar_position: 12
 | --- | --- | --- |
 | `parse` | the config loads, every step and support file imports, every feature parses, and `-g`, `-m`, `-t` and the paths name something that exists | about the time `autometa steps` takes |
 | `resolve` | every step in the selected scenarios has exactly one definition its feature can see: not undefined, not ambiguous, not out of scope | milliseconds |
-| `bind` | the parameter types convert the arguments the features give them, for every row of an outline | milliseconds |
+| `bind` | the parameter types convert the arguments the features give them, for every row of an outline (not yet for a suite tree: see [Parameter types and `bind`](#parameter-types-and-bind)) | milliseconds |
 
 `verify` is built on the checks you may already know: `parse` is what [`autometa steps`](./check-your-steps.md) and the [preflight](./preflight.md) load, `resolve` is `steps`' undefined, ambiguous and out-of-scope findings (the same text, the same codes), and `bind` runs the conversion `autometa run` does before it calls a step. No handler, hook or fixture runs. The command reference is [`autometa verify`](../reference/cli.md#autometa-verify). Stages for types, lint, integrity and running the affected scenarios are planned and are not there yet ([what it does not check](#what-it-does-not-check-yet)).
 
 ## Run it
 
-The examples use the project from [Check your steps](./check-your-steps.md): two groups, `admin-api` and `shop`, with scoped steps, and three mistakes in it. With those files in place:
+The examples use the project from [Check your steps](./check-your-steps.md): two groups, `back-office` and `counter`, with scoped steps, and three mistakes in it. With those files in place:
 
 ```bash
 pnpm exec autometa verify
@@ -25,33 +25,33 @@ pnpm exec autometa verify
 ```text
 Profile: default
 
-  parse    ok       233 ms
-  resolve  failed   9 ms      3 findings
+  parse    ok       189 ms
+  resolve  failed   10 ms     3 findings
   bind     skipped  blocked-by:resolve
 
 Undefined steps (1)
-  groups/admin-api/contract-repair/repair.feature
-    line 8  When the admin repairs the contract
-      AM2101: no definition matches; runs on "admin-api/contract-repair"
+  src/groups/back-office/stock-take/stock-take.feature
+    line 8  When the manager checks the delivery
+      AM2101: no definition matches; runs on "back-office/stock-take"
 
 Ambiguous steps (1)
-  groups/shop/cart/cart.feature
-    line 7  And a shopper arrives
+  src/groups/counter/tabs/tabs.feature
+    line 7  And a barista arrives
       AM2102: matches 2 definitions on one node; a run takes the first
-      - Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6
-      - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
+      - Given "a barista arrives"  [counter]  src/groups/counter/counter.steps.ts:3
+      - Given "a {word} arrives"  [counter]  src/groups/counter/counter.steps.ts:4
 
 Steps defined out of scope (1)
-  groups/admin-api/contract-repair/repair.feature
-    line 9  And a shopper arrives
-      AM2103: runs on "admin-api/contract-repair", which does not see:
-      - Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6
-      - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
+  src/groups/back-office/stock-take/stock-take.feature
+    line 9  And a barista arrives
+      AM2103: runs on "back-office/stock-take", which does not see:
+      - Given "a barista arrives"  [counter]  src/groups/counter/counter.steps.ts:3
+      - Given "a {word} arrives"  [counter]  src/groups/counter/counter.steps.ts:4
 
 Checked 8 steps in 2 scenarios across 2 features.
 Not ok (exit 4).
 Rerun: autometa verify
-rev ea527f307e78
+rev 1954c8651c6f
 ```
 
 The table at the top is the loop's state: `parse` passed, `resolve` failed, and `bind` did not run because it would be checking steps that have no definition (`blocked-by:resolve`). The findings are in the block style of `autometa steps`, grouped by kind and then by feature file, each with the line to open. The last lines are the exit code, the command that repeats this run, and the project's `rev`: a hash of the config, the feature files and the step files, which changes whenever one of them does, so a tool can tell that what it read earlier is stale.
@@ -60,35 +60,25 @@ To see every stage at once, whatever fails, pass `--all-stages`. A stage that ne
 
 ## Fix it, and run again
 
-The ambiguity and the out-of-scope step have one cause: `a shopper arrives` is defined in the `shop` group, and the `admin-api` feature uses it too. Move it to the root, drop the twin, and define the missing `When` in `admin-api`:
+The ambiguity and the out-of-scope step have one cause: `a barista arrives` is defined in the `counter` group, and the `back-office` feature uses it too. Move it to the root, drop the twin (which leaves `counter.steps.ts` empty, so delete the file), and define the missing `When` in `back-office`:
 
-```ts title="steps/common.steps.ts"
-import { baseRunner } from "./base-runner";
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
 
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
-Given("the service is up", () => {});
-Given("a user is signed in", () => {});
-Given("a shopper arrives", () => {});
+Given("the till is open", () => {});
+Given("a customer is signed in", () => {});
+Given("a barista arrives", () => {});
 ```
 
-```ts title="groups/shop/autometa.steps.ts"
-import { baseRunner } from "../../steps/base-runner";
+```ts title="src/groups/back-office/back-office.steps.ts"
+import { Given, When } from "#groups/back-office";
 
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
-```
-
-```ts title="groups/admin-api/autometa.steps.ts"
-import { baseRunner } from "../../steps/base-runner";
-
-export const stepsEnvironment = baseRunner.group("admin-api").steps();
-export const { Given, When } = stepsEnvironment;
-
-Given("an admin signs in", () => {});
+Given("a manager signs in", () => {});
 Given("the audit log is empty", () => {});
-When("the admin repairs the contract", () => {});
+When("the manager checks the delivery", () => {});
 ```
 
 ```bash
@@ -98,16 +88,19 @@ pnpm exec autometa verify
 ```text
 Profile: default
 
-  parse    ok       193 ms
+  parse    ok       235 ms
   resolve  ok       9 ms
-  bind     ok       4 ms
+  bind     ok       0 ms
+
+Notes
+  bind: 8 steps could not be checked: no parameter registry was reachable for them.
 
 Checked 8 steps in 2 scenarios across 2 features.
 ok: nothing to fix.
-rev c016f09d903b
+rev dcd6daab3ffa
 ```
 
-The exit code is `0`, and there is no `Rerun` line because there is nothing to rerun.
+The exit code is `0`, and there is no `Rerun` line because there is nothing to rerun. The note under `bind` is about trees: see [Parameter types and `bind`](#parameter-types-and-bind).
 
 ## Verify only what you changed
 
@@ -119,21 +112,21 @@ On a large project, `--changed` verifies the features your edits reach. It asks 
 - the **config**, a **support** file or an **event** file applies everywhere, so the whole selection is verified;
 - any other code file (a page object or a helper a step imports) cannot be placed without an import graph, so it is left out and named in the output.
 
-Commit the fixed project, then add a scenario to the cart feature:
+Commit the fixed project, then add a scenario to the tabs feature:
 
-```gherkin title="groups/shop/cart/cart.feature"
-Feature: Cart
+```gherkin title="src/groups/counter/tabs/tabs.feature"
+Feature: Tabs
 
   @smoke
-  Scenario: A shopper fills a cart
-    Given a user is signed in
-    And the cart has 2 items
-    And a shopper arrives
+  Scenario: A customer fills a tab
+    Given a customer is signed in
+    And the tab has 2 items
+    And a barista arrives
 
-  Scenario: A shopper looks and leaves
-    Given a user is signed in
-    And a shopper arrives
-    And the cart has 0 items
+  Scenario: A customer looks and leaves
+    Given a customer is signed in
+    And a barista arrives
+    And the tab has 0 items
 ```
 
 ```bash
@@ -144,66 +137,50 @@ pnpm exec autometa verify --changed
 Profile: default
 Changed since HEAD: 1 file, reaching 1 feature.
 
-  parse    ok       277 ms
+  parse    ok       346 ms
   resolve  ok       13 ms
-  bind     ok       2 ms
+  bind     ok       0 ms
+
+Notes
+  bind: 6 steps could not be checked: no parameter registry was reachable for them.
 
 Checked 6 steps in 2 scenarios across 1 feature.
 ok: nothing to fix.
-rev d4400a8f053d
+rev a676fcdbf8ca
 ```
 
 The project is loaded whole, because a step file anywhere may define what the feature uses; only the resolve and bind stages are narrowed to the reached features. `--since <ref>` compares with a branch or commit instead of `HEAD`: `autometa verify --since origin/main` is what changed on this branch since it left `main`, whatever `main` has gained since. `-g`, `-m`, `-t` and paths narrow the same set further.
 
-## A step argument that does not convert
+## Parameter types and `bind`
 
-A step can match its expression and still fail when a run starts: the parameter type that converts the argument can throw. `bind` runs those conversions, for every example row of an outline, with the parameter types the step's own runner registered. This small project has a `{weekday}` type that rejects anything that is not a delivery day:
+A step can match its expression and still fail when a run starts: the parameter type that converts the argument can throw. `bind` is the stage that converts every argument, for every example row of an outline, without calling a handler.
 
-```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+`bind` does not yet convert the parameters of a suite tree. It says so in a note (`8 steps could not be checked: no parameter registry was reachable for them`) and passes, so a `{weekday}` that rejects a value shows up when the scenario runs. This small project has a `{weekday}` type that rejects anything that is not a delivery day:
 
-export default defineConfig({
-  default: {
-    runner: "vitest",
-    roots: { features: ["features"], steps: ["steps/*.steps.ts"] },
-  },
-});
-```
-
-```ts title="steps/base-runner.ts"
-import { CucumberRunner } from "@autometa/runner";
+```ts title="src/suite.ts"
+import { defineParameterType, defineSuite } from "@autometa/core";
 
 const DELIVERY_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 
-export const baseRunner = CucumberRunner.builder()
-  .withWorld({})
-  .parameterTypes([
-    {
-      name: "weekday",
-      pattern: /[a-z]+/,
-      transform: (value: unknown) => {
-        const day = String(value);
-        if (!DELIVERY_DAYS.includes(day)) {
-          throw new Error(`"${day}" is not a delivery day`);
-        }
-        return day;
-      },
-    },
-  ])
-  .derivable();
-```
+const weekday = defineParameterType({
+  name: "weekday",
+  regexp: /[a-z]+/,
+  transformer: (text: string) => {
+    if (!DELIVERY_DAYS.includes(text)) {
+      throw new Error(`"${text}" is not a delivery day`);
+    }
+    return text;
+  },
+});
 
-```ts title="steps/delivery.steps.ts"
-import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given, When } = stepsEnvironment;
+export const root = defineSuite({ parameterTypes: [weekday] });
+export const { Given, When } = root;
 
 Given("a parcel is booked", () => {});
 When("the courier delivers on {weekday}", () => {});
 ```
 
-```gherkin title="features/delivery.feature"
+```gherkin title="src/features/delivery.feature"
 Feature: Delivery
 
   Scenario Outline: The courier delivers
@@ -223,44 +200,57 @@ pnpm exec autometa verify
 ```text
 Profile: default
 
-  parse    ok       192 ms
+  parse    ok       262 ms
   resolve  ok       6 ms
-  bind     failed   3 ms      1 finding
+  bind     ok       0 ms
 
-Step arguments that do not convert (1)
-  features/delivery.feature
-    line 5  When the courier delivers on blursday
-      AM2110: "blursday" is not a delivery day
-      defined at steps/delivery.steps.ts:7
+Notes
+  bind: 2 steps could not be checked: no parameter registry was reachable for them.
 
 Checked 2 steps in 1 scenario across 1 feature.
-Not ok (exit 4).
-Rerun: autometa verify
-rev 1e348fee9a3b
+ok: nothing to fix.
+rev bf77e95fc9c4
 ```
 
-`resolve` passed: `the courier delivers on blursday` matches `{weekday}`, which is a pattern. Only converting the value finds the problem, and the row that causes it is named. The handler is never called. A parameter type that reads the scenario's world (`context.world`) cannot be judged without a scenario; its steps are listed under `notes` in the JSON and are checked when the scenario runs.
+`resolve` passed because `the courier delivers on blursday` matches `{weekday}`, which is only a pattern. The conversion runs with the scenario:
+
+```bash
+pnpm exec autometa run --standalone
+```
+
+```text
+Feature: Delivery
+Scenario Outline: The courier delivers
+  ✓ Scenario: The courier delivers [Example 1 · day=monday] (4 ms)
+  ✗ Scenario: The courier delivers [Example 2 · day=blursday] (12 ms)
+    Error: "blursday" is not a delivery day
+    ✓ Given a parcel is booked (src/features/delivery.feature:4:5)
+    ✗ When the courier delivers on blursday (src/features/delivery.feature:5:5)
+Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 19 ms
+```
+
+The note is a limit of `verify`, not a finding: the exit code stays `0`. Until `bind` reads a tree, keep a parameter type's conversion simple, and cover a type that can reject a value with a scenario of its own.
 
 ## JSON for agents and CI
 
-`--json` prints the same result as one document, schema `autometa.verify/v1`. A failing run, narrowed to the `shop` group:
+`--json` prints the same result as one document, schema `autometa.verify/v1`. A failing run, narrowed to the `counter` group:
 
 ```bash
-pnpm exec autometa verify --json -g shop
+pnpm exec autometa verify --json -g counter
 ```
 
 ```json
 {
   "schema": "autometa.verify/v1",
   "autometaVersion": "1.0.0-rc.8",
-  "rev": "fe5c9e2d512d",
+  "rev": "c633869432ab",
   "ok": false,
   "exitCode": 4,
   "selection": {
     "profile": "default",
     "tags": null,
     "groups": [
-      "shop"
+      "counter"
     ],
     "modules": [],
     "paths": [],
@@ -270,7 +260,7 @@ pnpm exec autometa verify --json -g shop
     {
       "name": "parse",
       "ok": true,
-      "ms": 247
+      "ms": 166
     },
     {
       "name": "resolve",
@@ -299,36 +289,36 @@ pnpm exec autometa verify --json -g shop
       "stage": "resolve",
       "code": "AM2102",
       "severity": "error",
-      "message": "\"And a shopper arrives\" matches 2 definitions on one node; a run takes the first.",
+      "message": "\"And a barista arrives\" matches 2 definitions on one node; a run takes the first.",
       "location": {
-        "file": "groups/shop/cart/cart.feature",
+        "file": "src/groups/counter/tabs/tabs.feature",
         "line": 7
       },
-      "scope": "shop/cart",
+      "scope": "counter/tabs",
       "details": {
-        "step": "And a shopper arrives",
+        "step": "And a barista arrives",
         "candidates": [
           {
-            "id": "244a99968a04",
+            "id": "8c814f863a5a",
             "keyword": "Given",
             "expression": {
               "kind": "cucumber",
-              "source": "a shopper arrives"
+              "source": "a barista arrives"
             },
-            "node": "shop",
-            "file": "groups/shop/autometa.steps.ts",
-            "line": 6
+            "node": "counter",
+            "file": "src/groups/counter/counter.steps.ts",
+            "line": 3
           },
           {
-            "id": "5b971dac745b",
+            "id": "cfbddd7419b5",
             "keyword": "Given",
             "expression": {
               "kind": "cucumber",
               "source": "a {word} arrives"
             },
-            "node": "shop",
-            "file": "groups/shop/autometa.steps.ts",
-            "line": 7
+            "node": "counter",
+            "file": "src/groups/counter/counter.steps.ts",
+            "line": 4
           }
         ]
       },
@@ -342,7 +332,7 @@ pnpm exec autometa verify --json -g shop
         "autometa",
         "verify",
         "-g",
-        "shop",
+        "counter",
         "--json"
       ]
     }

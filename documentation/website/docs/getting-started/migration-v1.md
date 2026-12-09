@@ -4,61 +4,235 @@ sidebar_position: 6
 
 # Migrating to v1
 
-Autometa v1 introduces a unified runner architecture and a new configuration system. This guide outlines the key changes and how to migrate your existing projects.
+Autometa v1 is a new way to write a project. Where v0 had one `App`, one `World` and step files found by their names, v1 has a **suite tree**: a root, groups and modules, each declaring the steps, hooks, state and fixtures that belong to it. This guide moves a v0 project to the tree in one pass. There is no step in between.
 
-## 1. Configuration
+The v0 documentation is under **Legacy (v0)** in the version dropdown. If you wrote code against a v1 release candidate and its builder (`CucumberRunner.builder()`), jump to [If you wrote rc builder code](#if-you-wrote-rc-builder-code).
 
-The `autometa.config.ts` file is now the central place for configuration. It replaces previous configuration methods.
+## What changes
 
-```ts
-import { defineConfig } from "@autometa/config";
+| In v0 | In v1 |
+| --- | --- |
+| One `App` class, decorated with `@AppType(World)`, passed to every step | A **root** (`defineSuite`) and, where you need them, groups and modules. A step receives the **world**, with what its node declares |
+| `World`: a class of properties that steps assign | **State slots**: `state: { total: slot<number>() }`, typed, empty at the start of every scenario |
+| Services as `@Fixture` classes, injected with `@Inject` | **Fixtures**: `fixtures() { return { till: () => new Till() } }`, read as `app.till`, with a scope and a teardown |
+| Step files found by name (`*.steps.ts`, `*.given.ts`) under `stepDefinitionsRoot` | Step files **listed in the config** under `roots.steps`, next to a `node.ts` for each group and module |
+| `Given("a foo", (app) => ...)`: the app is the last argument | `Given("a foo", (world) => ...)`: the **world** is the last argument |
+| `Before("name", cb)`, `After`, `Setup`, `Teardown` | `Before`, `After`, `BeforeAll`, `AfterAll` (and `BeforeRun`, `AfterRun`) on a node, with no name |
+| `HTable` as the last argument, with the class passed after the callback | `table` on the world, a `DataTable` |
+| `autometa` package, run by Jest, config loaded from `setupFilesAfterEnv` | `@autometa/core`, run by Jest, Vitest, Playwright or the built-in runtime, with the config found by the runner |
+| `reflect-metadata` for decorators | Not needed |
+| `{primitive}` parameter type | Removed. Use the narrowest type that says what the step expects |
+
+## 1. Install
+
+Remove `autometa` and `reflect-metadata` (unless something else uses it) and follow [Installation](installation): `@autometa/core`, the CLI, and the packages for your runner. Jest keeps working through `@autometa/jest-transformer`.
+
+```bash
+pnpm remove autometa reflect-metadata
+pnpm add -D @autometa/cli typescript
+pnpm add @autometa/core @autometa/executor @autometa/runner @autometa/gherkin @autometa/scopes
+```
+
+## 2. Configuration
+
+v0 loaded `autometa.config.ts` from Jest's `setupFilesAfterEnv`, and told Autometa where the steps and the `App` were:
+
+```ts title="v0: autometa.config.ts"
+import { defineConfig } from "autometa";
+
+defineConfig({
+  roots: {
+    steps: ["test/steps"],
+    app: ["src/app"],
+  },
+});
+```
+
+In v1 the config is a file the CLI and each runner find by themselves (it is no longer a Jest setup file). It exports its definition, and lists the files that make the tree: the root, the `node.ts` of each group and module, and the step files.
+
+```ts title="v1: autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
-    runner: "vitest", // or "jest", "playwright"
+    runner: "jest",
     roots: {
-      features: ["./features"],
-      steps: ["./src/steps"],
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      groups: {
+        counter: { root: "src/groups/counter", modules: ["receipts"] },
+      },
     },
   },
 });
 ```
 
-## 2. Runner Setup
+Take `setupFilesAfterEnv` out of `jest.config`, and add the transformer for `.feature` files. [Installation](installation) has the Jest, Vitest and Playwright setups.
 
-The `CucumberRunner` class is now the standard way to configure your test environment, replacing disparate setup methods.
+## 3. App and World become the root, state and fixtures
 
-```ts
-import { CucumberRunner } from "@autometa/runner";
+A v0 project had one `App` and one `World`. In v1 they become the root of the tree, with what the `World` held as state, and what the `App` held as fixtures:
 
-const runner = CucumberRunner.builder()
-  .withWorld(worldFactory)
-  .app(CompositionRoot);
+```ts title="v0: src/app/app.ts and world.ts"
+import { AppType } from "@autometa/runner";
 
-export const stepsEnvironment = runner.steps();
-export const { Given, When, Then, ensure } = stepsEnvironment;
+export class World {
+  coins: number;
+}
+
+@AppType(World)
+export class App {
+  constructor(readonly tillClient: TillClient) {}
+}
 ```
 
-## 3. Assertions
+```ts title="v1: src/suite.ts"
+import { defineSuite, slot } from "@autometa/core";
+import { TillClient } from "./till-client";
 
-The `ensure` API is now the primary way to perform assertions, with support for custom plugins.
-
-```ts
-import { ensure } from "./step-definitions";
-
-ensure(value).toBe(expected);
+export const root = defineSuite({
+  // The world: what a scenario remembers. A slot is typed, and empty at the start of every scenario.
+  state: { coins: slot<number>() },
+  // The app: what a scenario needs. Built on the first read, torn down with the scenario.
+  fixtures() {
+    return {
+      tillClient: ({ cleanup }) => {
+        const client = new TillClient();
+        cleanup.add("close the till", () => client.close());
+        return client;
+      },
+    };
+  },
+});
+export const { Given, When, Then, Before, After, BeforeAll, AfterAll } = root;
 ```
 
-## 4. Package Structure
+There is no `declare module "@autometa/app"` to write: the types of `state` and `app` come from what the node declares.
 
-Core functionality has been split into focused packages:
-- `@autometa/runner`: Core runner logic.
-- `@autometa/scopes`: Scope management.
-- `@autometa/assertions`: Assertion library.
-- `@autometa/dto-builder`: Data builder.
+A project with several apps does not need one `App` that holds them all. Give each its own **group**, and the services of that app become the group's fixtures; see [Monorepos](monorepos).
 
-Ensure you have the correct dependencies installed for your runner (see Getting Started → Installation).
+### Services: `@Fixture` classes become fixtures
+
+v0's `@Fixture()` classes and `Inject.class`, `Inject.factory` and `Inject.value` become entries of `fixtures()`. A fixture is a function that returns the value, and may be `async`:
+
+| v0 | v1 |
+| --- | --- |
+| `@Fixture()` (cached: one per scenario) | a plain fixture: `till: () => new Till()`, built once per scenario |
+| `@Fixture(InjectionScope.Singleton)` (one per feature file) | a wider scope: `fixture(factory, { scope: "feature" })`, or `"worker"` to share it across features |
+| `@Fixture(InjectionScope.Transient)` | no direct match: a fixture is one value per scope. Build a new object in the step that needs one |
+| `Inject.class(Bar)` | a fixture that reads another: `({ app }) => new Foo(app.bar)` |
+| `Inject.value("Hello")` | a fixture that returns the value, or a value in `env` |
+
+See [Fixtures](suite-tree#fixtures) for scopes, `override`, layers and teardown order.
+
+## 4. Steps
+
+A v0 step received the app last, and reached the world through it. A v1 step receives the world, which has `state`, `app`, `ensure` and the rest:
+
+```ts title="v0: test/steps/till.steps.ts"
+import { Given } from "@autometa/runner";
+
+Given("the till holds {int} coins", (coins, { world }) => {
+  world.coins = coins;
+});
+```
+
+```ts title="v1: src/suite.ts"
+Given("the till holds {int} coins", (coins: number, { state }) => {
+  state.coins = coins;       // a number: anything else is a compile error
+});
+```
+
+- `Given`, `When` and `Then` come from the node whose steps they are (`root`, or a group, or a module), not from `@autometa/runner`.
+- Put a step on the lowest node whose features use it. Steps on the root are seen by everyone.
+- The expression's parameters come first, and **the world last**. A `function` handler also has the world as `this`, as in Cucumber.js.
+- Step files do not have to follow a naming pattern. List them in `roots.steps`.
+
+## 5. Hooks
+
+v0 hooks had a description as their first argument and received the app. v1 hooks have no name and receive the world:
+
+```ts title="v0"
+Before("Open the till", (app) => app.tillClient.open());
+Setup("Start the services", (app) => { /* once, before any test */ });
+Teardown("Stop the services", (app) => { /* once, after all tests */ });
+```
+
+```ts title="v1"
+Before(({ app }) => app.tillClient.open());
+BeforeAll(() => { /* once per worker, before its first scenario */ });
+AfterAll(() => { /* once per worker, after its last */ });
+```
+
+`BeforeRun` and `AfterRun` run once per run. `Setup` and `Teardown` ran once for the whole process, which is closest to `BeforeRun` and `AfterRun` on the standalone runtime and to `BeforeAll` and `AfterAll` per worker on Jest and Vitest, where each feature file has a context of its own. [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
+
+v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
+
+## 6. Tables and doc strings
+
+A v0 step asked for an `HTable` (or another table class) by passing it after the callback. In v1 the step reads `table` from the world, a `DataTable` with `hashes()`, `rows()`, `rowsHash()` and more, and `docString` as text:
+
+```ts title="v0"
+Given("a foo", (table: HTable, app) => {
+  const foo = table.get("foo", 0) as number;
+}, HTable);
+```
+
+```ts title="v1"
+Given("a foo", ({ table }) => {
+  const [row] = table?.hashes() ?? [];              // { foo: "1", bar: "true", baz: "bobby" }
+  const foo = Number(row?.foo);
+});
+```
+
+Cells are strings: convert the ones that are not text yourself. [Authoring](authoring#data-tables) has more.
+
+## 7. Cucumber expressions
+
+`{int}`, `{float}`, `{word}`, `{string}` and the rest of the [built-in types](cucumber-expressions) match as before. A custom type is declared on a node with `defineParameterType`. The v0 extras (`{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}`) are not registered, and [Cucumber Expressions](cucumber-expressions#the-v0-types-defined-for-a-node) has a definition of each to paste. `{primitive}` is gone, with the reasons and the replacements there too.
+
+## 8. Run it
 
 ```bash
-pnpm add @autometa/runner @autometa/scopes @autometa/assertions
+pnpm exec autometa verify            # check the project without running a scenario
+pnpm exec autometa run --standalone  # the built-in runtime
+pnpm exec jest                       # as before, with the transformer
 ```
+
+`autometa verify` finds the undefined, ambiguous and out-of-scope steps of a migration before any scenario runs. [Verify your project](verify-your-project) and [Check your steps](check-your-steps) explain the report.
+
+A checklist:
+
+1. The root, and a group and module for each area, exist with `defineSuite`, `.group()` and `.module()`.
+2. Every `node.ts` and every step file is matched by `roots.steps`, and each group is in `modules.groups`.
+3. `World` properties are `state` slots, and `App` services are fixtures.
+4. Steps and hooks import from their node, and take the world.
+5. `autometa verify` is green, and the scenarios pass on your runner.
+
+## If you wrote rc builder code
+
+The release candidates of v1 offered a builder: `CucumberRunner.builder()...steps()`. The suite tree replaces it outright, with nothing between: the builder is not documented any more and will be removed, and a project cannot be both a builder project and a tree ([AM2503](../reference/error-codes.md#am2503)). There is no compatibility layer, so migrate in one pass. Most calls have a direct equivalent:
+
+| Builder | Suite tree |
+| --- | --- |
+| `CucumberRunner.builder()...steps()`, exported as `stepsEnvironment` | `defineSuite({ ... })`, exported as `root`, and `export const { Given, When, Then } = root` |
+| `.withWorld(factory)` | `state: { name: slot<T>() }` on the node, read and written as `state.name` |
+| `.app(App.compositionRoot(...))` | `fixtures() { return { ... } }`, read as `app.name` |
+| `.parameterTypes([...])` and `.expressionMap<T>()` | `parameterTypes: [defineParameterType({ name, regexp, transformer })]`, with the types inferred |
+| `.assertionPlugins({ ... })` and `ensure` from the environment | `assertions: { matchers, facets, mode }` on a node, and `ensure` from the world. See [Assertion plugins](assertion-plugins) |
+| `baseRunner.group("x")` | `root.group("x", { ... })` |
+| `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
+| `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |
+| `BeforeScenario` and `AfterScenario` | `Before` and `After` |
+| `BeforeFeature`, `AfterFeature`, `BeforeStep`, `AfterStep` | The same names, on a node |
+| `world.runtime.requireDataTable()` and `world.runtime.getDocstring()` | `table` and `docString` on the world |
+| `tableOf(...)` and `docStringOf(...)` | Not in the tree: read `table` and `docString` and convert in the step |
+| `Pending("reason")` as a step | `skip("reason")` from the world |
+| `@Binding`, `@Given` and the DI decorators | Not part of core. A first-party decorator package is planned, after the foundation |
+| `roots.app` and `roots.parameterTypes` in the config | Not needed: the node files in `roots.steps` declare them |
+| `stepsEnvironment` as the entry point of `roots.steps` | The root, each `node.ts` and each step file in `roots.steps` |
+
+A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.

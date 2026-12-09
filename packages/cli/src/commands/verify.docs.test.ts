@@ -102,19 +102,21 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 describe("the verify guide's examples are the real thing", () => {
-  it("prints what the guide shows for the project with three mistakes, and for --json -g shop", async () => {
+  it("prints what the guide shows for the project with three mistakes, and for --json -g counter", async () => {
     const root = materialise(join(base, "broken"), filesIn(steps));
     const run = await verifyProject({ cwd: root, env: cleanEnv() });
     expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify")));
     expect(run.report.exitCode).toBe(4);
 
-    const json = await verifyProject({ cwd: root, env: cleanEnv(), groups: ["shop"], json: true });
-    expect(normalise(`${JSON.stringify(json.report, null, 2)}\n`)).toBe(normalise(outputAfter("pnpm exec autometa verify --json -g shop")));
+    const json = await verifyProject({ cwd: root, env: cleanEnv(), groups: ["counter"], json: true });
+    expect(normalise(`${JSON.stringify(json.report, null, 2)}\n`)).toBe(normalise(outputAfter("pnpm exec autometa verify --json -g counter")));
   });
 
   it("prints what the guide shows once the three mistakes are fixed, and for --changed after an edit", async () => {
     const root = materialise(join(base, "fixed"), filesIn(steps));
     materialise(root, filesIn(section("Fix it, and run again")));
+    // The guide says to drop the twin and delete `counter.steps.ts`, which is then empty.
+    rmSync(join(root, "src", "groups", "counter", "counter.steps.ts"));
     const run = await verifyProject({ cwd: root, env: cleanEnv() });
     expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify", 2)));
     expect(run.report.exitCode).toBe(0);
@@ -129,19 +131,22 @@ describe("the verify guide's examples are the real thing", () => {
     expect(normalise(changed.text)).toBe(normalise(outputAfter("pnpm exec autometa verify --changed")));
   });
 
-  it("prints what the guide shows for a parameter type that throws on a row", async () => {
-    const root = materialise(join(base, "bind"), filesIn(section("A step argument that does not convert")));
+  it("prints what the guide shows for a parameter type that throws on a row, which `bind` cannot check in a suite tree yet", async () => {
+    // The section shows the suite and the feature; the config and `package.json` are the project's, from the steps guide.
+    const projectFiles = filesIn(steps).filter(([path]) => path === "package.json" || path === "autometa.config.ts");
+    const root = materialise(join(base, "bind"), [...projectFiles, ...filesIn(section("Parameter types and `bind`"))]);
     const run = await verifyProject({ cwd: root, env: cleanEnv() });
     expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify", 3)));
     expect(run.report.stages.map((stage) => stage.name)).toEqual(["parse", "resolve", "bind"]);
-    expect(run.report.exitCode).toBe(4);
+    // `bind` cannot read a suite tree's parameter types yet: it says so in a note and passes.
+    expect(run.report.exitCode).toBe(0);
   });
 
   it("keeps the command lines in the guide", () => {
     for (const line of [
       "pnpm exec autometa verify\n",
       "pnpm exec autometa verify --changed\n",
-      "pnpm exec autometa verify --json -g shop\n",
+      "pnpm exec autometa verify --json -g counter\n",
       "pnpm exec autometa verify --since origin/main --strict\n",
     ]) {
       expect(guide).toContain(line);
