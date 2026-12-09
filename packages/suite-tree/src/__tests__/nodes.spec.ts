@@ -185,6 +185,20 @@ describe("step and hook registration", () => {
     expect(given?.source?.file).toEqual(expect.any(String));
   });
 
+  it("refuse a step with tags, with the invalid-declaration code and the message that says where tags go (D-98)", () => {
+    const node = defineSuite().group("shop");
+    const error = failure(() => (node as unknown as { Given(e: string, o: object, h: () => void): void }).Given("a slow cup", { tags: "@slow" }, () => undefined));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain("Steps don't take tags. Put the step on the group or module it belongs to, or use a hook with `tags`.");
+    expect(getRegistry().registrations).toHaveLength(0);
+  });
+
+  it("still take a hook's tags", () => {
+    const node = defineSuite().group("shop");
+    node.Before({ tags: "@slow" }, () => undefined);
+    expect(getRegistry().registrations).toHaveLength(1);
+  });
+
   it("binds by destructuring, the way a step file does", () => {
     const { Given, Then } = defineSuite().group("shop");
     Given("a till", () => undefined);
