@@ -282,13 +282,33 @@ const scrubContents = (value: object, walk: Walk, depth: number, asError: boolea
     return shell;
   };
   if (Array.isArray(value)) {
+    // A copy has the length, the indices and the holes of the array, and the properties it has besides its elements.
+    const emptyCopy = (): unknown[] => {
+      const copy = new Array<unknown>(value.length);
+      return Object.getPrototypeOf(value) === Array.prototype ? copy : (Object.setPrototypeOf(copy, Object.getPrototypeOf(value)) as unknown[]);
+    };
+    const keys = Object.keys(value);
+    const isIndex = (key: string): boolean => String(Number(key)) === key;
+    const at = (key: string): unknown => next((value as unknown as Record<string, unknown>)[key], asError && isIndex(key));
+    const put = (copy: unknown[], key: string, inner: unknown): void => {
+      (copy as unknown as Record<string, unknown>)[key] = inner;
+    };
     if (copied) {
-      const shell = stand<unknown[]>([]);
-      value.forEach((inner) => shell.push(next(inner, asError)));
+      const shell = stand(emptyCopy());
+      for (const key of keys) {
+        put(shell, key, at(key));
+      }
       return shell;
     }
-    const masked = value.map((inner) => next(inner, asError));
-    return masked.some((inner, at) => inner !== value[at]) ? masked : value;
+    const masked = keys.map((key) => [key, at(key)] as const);
+    if (masked.every(([key, inner]) => inner === (value as unknown as Record<string, unknown>)[key])) {
+      return value;
+    }
+    const copy = emptyCopy();
+    for (const [key, inner] of masked) {
+      put(copy, key, inner);
+    }
+    return copy;
   }
   if (value instanceof Map) {
     if (copied) {

@@ -565,3 +565,114 @@ describe("redactError when the stack cannot be replaced and an error leads back 
     expect(leaks(masked)).toEqual([]);
   });
 });
+
+describe("redactError on arrays with holes and extra properties", () => {
+  const masked = (actual: unknown): any => {
+    const error = Object.assign(new Error("failed"), { actual });
+    redactError(error);
+    return (error as unknown as { actual: any[] }).actual;
+  };
+
+  /** The indices the array has, and its length: what a copy has to keep. */
+  const shape = (list: readonly unknown[]): { readonly length: number; readonly indices: string[] } => ({
+    length: list.length,
+    indices: Object.keys(list).filter((key) => /^\d+$/u.test(key)),
+  });
+
+  it("keeps the length, the indices and the holes of a sparse array, before and after the secret", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const sparse: unknown[] = [];
+    sparse[2] = SECRET;
+    sparse[5] = "after";
+    const copy = masked(sparse);
+    expect(copy).not.toBe(sparse);
+    expect(shape(copy)).toEqual(shape(sparse));
+    expect(copy[2]).toBe("‹TOKEN›");
+    expect(copy[5]).toBe("after");
+    for (const hole of [0, 1, 3, 4]) {
+      expect(hole in copy).toBe(false);
+    }
+    expect(leaks(copy)).toEqual([]);
+    expect(sparse[2]).toBe(SECRET);
+  });
+
+  it("keeps them when the array leads back to itself (the repro: the secret at 2, the array at 3)", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const sparse: unknown[] = [];
+    sparse[2] = SECRET;
+    sparse[3] = sparse;
+    const copy = masked(sparse);
+    expect(copy).not.toBe(sparse);
+    expect(copy.length).toBe(4);
+    expect(Object.keys(copy)).toEqual(["2", "3"]);
+    expect(0 in copy).toBe(false);
+    expect(1 in copy).toBe(false);
+    expect(copy[2]).toBe("‹TOKEN›");
+    expect(copy[3]).toBe(copy);
+    expect(leaks(copy)).toEqual([]);
+  });
+
+  it("keeps a trailing hole, with and without a cycle", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const plain: unknown[] = ["first", SECRET];
+    plain.length = 5;
+    const plainCopy = masked(plain);
+    expect(plainCopy.length).toBe(5);
+    expect(Object.keys(plainCopy)).toEqual(["0", "1"]);
+    expect(plainCopy[1]).toBe("‹TOKEN›");
+
+    const cyclic: unknown[] = ["first", SECRET];
+    cyclic.push(cyclic);
+    cyclic.length = 6;
+    const cyclicCopy = masked(cyclic);
+    expect(cyclicCopy.length).toBe(6);
+    expect(Object.keys(cyclicCopy)).toEqual(["0", "1", "2"]);
+    expect(cyclicCopy[2]).toBe(cyclicCopy);
+    for (const hole of [3, 4, 5]) {
+      expect(hole in cyclicCopy).toBe(false);
+    }
+    expect(leaks(cyclicCopy)).toEqual([]);
+  });
+
+  it("keeps and masks a property of the array that is not an index, with and without a cycle", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const tagged = Object.assign(["a", SECRET], { header: `Bearer ${SECRET}`, kept: "fine" });
+    const copy = masked(tagged) as unknown as typeof tagged;
+    expect(Array.isArray(copy)).toBe(true);
+    expect(copy.header).toBe("Bearer ‹TOKEN›");
+    expect(copy.kept).toBe("fine");
+    expect(copy).toEqual(Object.assign(["a", "‹TOKEN›"], { header: "Bearer ‹TOKEN›", kept: "fine" }));
+    expect(leaks(copy)).toEqual([]);
+
+    const loop: any = [];
+    loop[1] = SECRET;
+    loop.note = SECRET;
+    loop.self = loop;
+    const loopCopy = masked(loop);
+    expect(0 in loopCopy).toBe(false);
+    expect(loopCopy.length).toBe(2);
+    expect(loopCopy.note).toBe("‹TOKEN›");
+    expect(loopCopy.self).toBe(loopCopy);
+    expect(leaks(loopCopy)).toEqual([]);
+  });
+
+  it("leaves a sparse array that holds no secret as the same array", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const sparse: unknown[] = [];
+    sparse[3] = "fine";
+    expect(masked(sparse)).toBe(sparse);
+  });
+
+  it("masks an array held by a Map or a plain object the same way", () => {
+    registerSecrets({ TOKEN: SECRET });
+    const sparse: unknown[] = [];
+    sparse[1] = SECRET;
+    sparse.length = 3;
+    const copy = masked({ list: sparse, map: new Map([["list", sparse]]) }) as unknown as { list: unknown[]; map: Map<string, unknown[]> };
+    for (const list of [copy.list, copy.map.get("list") as unknown[]]) {
+      expect(list.length).toBe(3);
+      expect(Object.keys(list)).toEqual(["1"]);
+      expect(list[1]).toBe("‹TOKEN›");
+    }
+  });
+});
