@@ -138,6 +138,24 @@ export type PathReady<Missing extends string> = string extends Missing
     ? unknown
     : { readonly "call .path({ ... }) first: the route has {placeholders} with no value yet": Missing };
 
+declare const streamedBody: unique symbol;
+
+/**
+ * What a request resolves with once it streams (`.asStream()`, `.streamResponse(true)`): the body is the transport's raw
+ * stream, never parsed and never validated, so nothing says what it holds. The marker is only in the type, to tell a
+ * streaming client from one that has not said, so that `.returns({ ... })` can refuse it; it is not a property of the
+ * response.
+ */
+export type StreamedResponse = HTTPResponse<unknown> & { readonly [streamedBody]: true };
+
+/**
+ * What `.returns({ ... })` requires of the client it is called on: that it does not stream. A streamed body is not
+ * validated, so a schema for it would be a promise nothing keeps (AM4109 when the request is sent).
+ */
+export type NotStreaming<TResult> = [TResult] extends [StreamedResponse]
+  ? { readonly "a streamed body is not validated: drop .asStream() or .returns({ ... })": TResult }
+  : unknown;
+
 /** What a path placeholder takes: it is written into the URL, percent-encoded. */
 export type PathValue = string | number;
 
@@ -380,16 +398,20 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   /**
    * Returns a derived client configured for streaming responses.
    */
-  streamResponse(enabled: boolean) {
+  streamResponse(enabled: true): HTTP<StreamedResponse, TMissing>;
+  streamResponse(enabled: false): HTTP<TResult, TMissing>;
+  streamResponse(enabled: boolean): HTTP<TResult | StreamedResponse, TMissing>;
+  streamResponse(enabled: boolean): unknown {
     return this.derive(({ meta }) => {
       meta.streamResponse(enabled);
     });
   }
 
   /**
-   * Convenience helper that returns a clone configured for streaming responses.
+   * Convenience helper that returns a clone configured for streaming responses. The body is the raw stream, so it is
+   * typed `unknown` whatever `.returns(...)` said, and `.returns({ ... })` cannot be combined with it (AM4109).
    */
-  asStream() {
+  asStream(): HTTP<StreamedResponse, TMissing> {
     return this.streamResponse(true);
   }
 
@@ -568,7 +590,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * A later `.returns({ ... })` replaces the schemas of an earlier one (and any `.schema(...)` registered), so what the
    * response is typed as is what it is validated against. It returns a new client; the one it was called on is unchanged.
    */
-  returns<S extends ReturnsMap>(schemas: S): HTTP<Fixed<ResponsesOf<S>>, TMissing>;
+  returns<S extends ReturnsMap>(this: NotStreaming<TResult>, schemas: S): HTTP<Fixed<ResponsesOf<S>>, TMissing>;
   /**
    * The one visible cast (D-29): the response is `HTTPResponse<T>`, and nothing is validated. For a quick script, or a
    * suite on its way to `.returns({ ... })`. A request without `.returns(...)` resolves with `HTTPResponse<unknown>`.
@@ -585,11 +607,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       }
       // The map describes every response the request resolves with, so what an earlier call or `.schema(...)` registered
       // goes: the type and the validation are the same set.
-      meta.schemaMap(new SchemaMap());
+      const described = new SchemaMap();
+      meta.schemaMap(described);
       for (const [key, parser] of Object.entries(schemas ?? {})) {
         if (parser === undefined) {
           continue;
         }
+        described.markDescribed();
         const statusClass = /^([1-5])xx$/.exec(key);
         if (statusClass) {
           meta.schemaClass(parser, Number(statusClass[1]) as 1 | 2 | 3 | 4 | 5);
@@ -1104,6 +1128,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     const baseBuilder = this.builder.clone().method(method);
     refuseUnfilledPlaceholders(baseBuilder.request);
     const meta = this.meta.derive().build();
+    if (meta.streamResponse && meta.schemas.describesResponses) {
+      throw new HTTPBuilderError(
+        "AM4109",
+        ".returns({ ... }) validates a body, and a streamed body is not read, so they cannot be combined. " +
+          "Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine)."
+      );
+    }
     const baseOptions = mergeOptions(meta.options, options);
     if (meta.streamResponse) {
       (baseOptions as Record<string, unknown>).streamResponse = true;

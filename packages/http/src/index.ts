@@ -9,7 +9,9 @@ export {
 	HTTPPollTimeoutError,
 	HTTPStatusError,
 	type PathNames,
+	type NotStreaming,
 	type PathReady,
+	type StreamedResponse,
 	type PathValue,
 	type PathValues,
 } from "./http";

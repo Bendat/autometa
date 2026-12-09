@@ -7,11 +7,13 @@ export class SchemaMap {
   private map: Map<StatusCode, SchemaParser>;
   /** Schemas for a whole status class (`4` is `4xx`), used for a status of the class that has no schema of its own. */
   private classes: Map<ClassDigit, SchemaParser>;
+  private described = false;
 
   constructor(map?: Map<StatusCode, SchemaParser> | SchemaMap) {
     if (map instanceof SchemaMap) {
       this.map = new Map(map.map);
       this.classes = new Map(map.classes);
+      this.described = map.described;
       return;
     }
     this.map = map ? new Map(map) : new Map();
@@ -20,6 +22,15 @@ export class SchemaMap {
 
   derive() {
     return new SchemaMap(this);
+  }
+
+  /** `.returns({ ... })` filled this map: it describes the responses of a request, which a streamed body cannot be checked against. */
+  markDescribed() {
+    this.described = true;
+  }
+
+  get describesResponses() {
+    return this.described;
   }
 
   registerStatus(parser: SchemaParser, ...codes: StatusCode[]) {

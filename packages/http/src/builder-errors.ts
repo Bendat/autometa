@@ -14,7 +14,8 @@ export type HTTPBuilderErrorCode =
   | "AM4105"
   | "AM4106"
   | "AM4107"
-  | "AM4108";
+  | "AM4108"
+  | "AM4109";
 
 /** A mistake in how a request was built or queried, with a stable code. The message starts with the code. */
 export class HTTPBuilderError extends AutomationError {
