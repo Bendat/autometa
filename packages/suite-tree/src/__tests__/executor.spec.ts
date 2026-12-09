@@ -1,6 +1,6 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-import { is } from "@autometa/assertions";
+import { EnsureError, is } from "@autometa/assertions";
 import { isScenarioPendingError, runInStepScope, setStepDocstringInfo } from "@autometa/executor";
 import { createStepArgumentMatcher } from "@autometa/executor/internal";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -101,12 +101,16 @@ describe("ensure", () => {
       ensure(2).toBe(2);
       ensure({ a: [1, { b: 2 }] }).toEqual({ a: [1, { b: 2 }] });
     });
-    expect((await failure(() => run(({ ensure }) => ensure(2).toBe(3)))).message).toBe("expected 2 to be 3");
-    expect((await failure(() => run(({ ensure }) => ensure("a").toBe("b")))).message).toBe('expected "a" to be "b"');
-    expect((await failure(() => run(({ ensure }) => ensure({ a: 1 }).toEqual({ a: 2 })))).message).toBe(
-      'expected {"a":1} to equal {"a":2}'
-    );
-    expect((await failure(() => run(({ ensure }) => ensure(1).toEqual({ a: undefined })))).message).toContain("to equal");
+    const toBeThree = await failure(() => run(({ ensure }) => ensure(2).toBe(3)));
+    expect(toBeThree.message).toContain("Expected: 3");
+    expect(toBeThree.message).toContain("Received: 2");
+    const toBeB = await failure(() => run(({ ensure }) => ensure("a").toBe("b")));
+    expect(toBeB.message).toContain('Expected: "b"');
+    expect(toBeB.message).toContain('Received: "a"');
+    const unequal = await failure(() => run(({ ensure }) => ensure({ a: 1 }).toEqual({ a: 2 })));
+    expect(unequal.message).toContain("toEqual");
+    expect(unequal.message).toContain('"a": 2');
+    expect((await failure(() => run(({ ensure }) => ensure(1).toEqual({ a: undefined })))).message).toContain("toEqual");
   });
 
   it("has the matchers of the node and its ancestors", async () => {
@@ -116,7 +120,9 @@ describe("ensure", () => {
     cafe.Given("a failing check", ({ ensure }: any) => ensure(3).toBeEven());
     const { steps } = build(cafe);
     await steps[0]?.handler({});
-    expect((await failure(() => steps[1]?.handler({}))).message).toBe("expected 3 to pass toBeEven()");
+    const failed = await failure(() => steps[1]?.handler({}));
+    expect(failed.message).toContain("Expected value to pass toBeEven()");
+    expect(failed.message).toContain("Received: 3");
   });
 
   it("waits for an asynchronous matcher before the step ends", async () => {
@@ -125,7 +131,9 @@ describe("ensure", () => {
     root.Given("a failing check", ({ ensure }: any) => ensure(30).toBeSoon());
     const { steps } = build(root);
     await steps[0]?.handler({});
-    expect((await failure(() => steps[1]?.handler({}))).message).toBe("expected 30 to pass toBeSoon()");
+    const failed = await failure(() => steps[1]?.handler({}));
+    expect(failed.message).toContain("Expected value to pass toBeSoon()");
+    expect(failed.message).toContain("Received: 30");
   });
 
   it("offers a facet under `ensure`", async () => {
@@ -142,11 +150,11 @@ describe("ensure", () => {
     const odd = await failure(() =>
       run(({ ensure, is }) => ensure({ rows: [{ n: 2 }, { n: 3 }] }).toEqual({ rows: [{ n: is.toBeEven() }, { n: is.toBeEven() }] }), declaration)
     );
-    expect(odd.message).toContain("to equal");
-    expect(odd.message).toContain("toBeEven()");
+    expect(odd.message).toContain("toEqual");
+    expect(odd.message).toContain("is.toBeEven()");
     const wrongShape = await failure(() => run(({ ensure, is }) => ensure([1]).toEqual({ n: is.toBeEven() }), declaration));
-    expect(wrongShape.message).toContain("to equal");
-    expect((await failure(() => run(({ ensure, is }) => ensure({ n: 1, m: 2 }).toEqual({ n: is.toBeEven() }), declaration))).message).toContain("to equal");
+    expect(wrongShape.message).toContain("toEqual");
+    expect((await failure(() => run(({ ensure, is }) => ensure({ n: 1, m: 2 }).toEqual({ n: is.toBeEven() }), declaration))).message).toContain("toEqual");
   });
 
   it("refuses an asynchronous matcher inside `toEqual`", async () => {
@@ -165,8 +173,12 @@ describe("ensure", () => {
       ensure("a").toBe("b");
     });
     const { steps } = build(root);
-    expect((await failure(() => steps[0]?.handler({}))).message).toBe("expected 1 to be 2");
-    expect((await failure(() => steps[1]?.handler({}))).message).toBe('2 assertions failed:\n  - expected 1 to be 2\n  - expected "a" to be "b"');
+    const one = await failure(() => steps[0]?.handler({}));
+    expect(one.message).toContain("1 assertion failed");
+    expect(one.message).toContain("Received: 1");
+    const two = await failure(() => steps[1]?.handler({}));
+    expect(two.message).toContain("2 assertions failed");
+    expect(two.message).toContain('Received: "a"');
   });
 });
 
@@ -466,7 +478,10 @@ describe("an asynchronous matcher that fails", () => {
     root.Given("a clean step", () => undefined);
     const { steps } = build(root);
     const raw = {};
-    expect((await failure(() => steps[0]?.handler(raw))).message).toBe("the step's own error");
+    // The step's own error is listed beside what it collected (as `ensure.all` does), and nothing is left for the next step.
+    const first = await failure(() => steps[0]?.handler(raw));
+    expect(first.message).toContain("3 assertions failed");
+    expect(first.message).toContain("the step's own error");
     await expect(steps[1]?.handler(raw)).resolves.toBeUndefined();
   });
 });
@@ -525,10 +540,10 @@ describe("equality", () => {
     root.Given("different symbols", ({ ensure }: any) => ensure({ [key]: 1 }).toEqual({ [key]: 2 }));
     const { steps } = build(root);
     await steps[0]?.handler({});
-    expect((await failure(() => steps[1]?.handler({}))).message).toContain("to equal");
+    expect((await failure(() => steps[1]?.handler({}))).message).toContain("toEqual");
   });
 
-  it("compares sparse arrays by index: a hole differs from a present entry, `undefined` included", async () => {
+  it("compares sparse arrays as the assertions package does: a hole is not a present entry, but reads as `undefined`", async () => {
     /* eslint-disable no-sparse-arrays -- the holes are the subject */
     const root = defineSuite({ assertions: { matchers: { toBeEven } } });
     root.Given("a hole on the expected side", ({ ensure }: any) => ensure([42]).toEqual(new Array(1)));
@@ -541,12 +556,15 @@ describe("equality", () => {
     root.Given("a matcher at a hole", ({ ensure, is }: any) => ensure(new Array(1)).toEqual([is.toBeEven()]));
     /* eslint-enable no-sparse-arrays */
     const { steps } = build(root);
-    for (const position of [0, 1, 2, 3, 4, 6]) {
-      expect((await failure(() => steps[position]?.handler({}))).message).toContain("to equal");
+    for (const position of [0, 1, 4, 6]) {
+      expect((await failure(() => steps[position]?.handler({}))).message).toContain("toEqual");
     }
-    await expect(steps[5]?.handler({})).resolves.toBeUndefined();
+    // `toEqual` ignores sparseness (Jest's rule, which the assertions package follows): a hole and `undefined` are equal.
+    for (const position of [2, 3, 5]) {
+      await steps[position]?.handler({});
+    }
     // `is.<matcher>` judges whatever stands at the index: a hole is `undefined` to it.
-    expect((await failure(() => steps[7]?.handler({}))).message).toContain("to equal");
+    expect((await failure(() => steps[7]?.handler({}))).message).toContain("toEqual");
   });
 
   it("compares circular structures", async () => {
@@ -705,7 +723,7 @@ describe("world.ensure with @autometa/assertions is.* and internal step context"
         await build(r).steps[0]?.handler({});
       })()
     );
-    expect(nonObject.message).toContain("to equal");
+    expect(nonObject.message).toContain("toEqual");
 
     const extraDefined = await failure(() =>
       (async () => {
@@ -717,7 +735,7 @@ describe("world.ensure with @autometa/assertions is.* and internal step context"
         await build(r).steps[0]?.handler({});
       })()
     );
-    expect(extraDefined.message).toContain("to equal");
+    expect(extraDefined.message).toContain("toEqual");
 
     const missingDefined = await failure(() =>
       (async () => {
@@ -729,7 +747,7 @@ describe("world.ensure with @autometa/assertions is.* and internal step context"
         await build(r).steps[0]?.handler({});
       })()
     );
-    expect(missingDefined.message).toContain("to equal");
+    expect(missingDefined.message).toContain("toEqual");
   });
 
   it("exposes docStringInfo and response phrase lookup across node and pack state via internal step context without symbol leaks", async () => {
@@ -804,7 +822,8 @@ describe("world.ensure with @autometa/assertions is.* and internal step context"
       ctx.fail("hard boom");
     });
     const hardErr = await failure(() => build(hardRoot).steps[0]?.handler({}));
-    expect(hardErr.message).toBe("hard boom");
+    expect(hardErr.message).toContain("hard boom");
+    expect(hardErr).toBeInstanceOf(EnsureError);
     expect(unrelatedBuilt).toBe(false);
 
     resetRegistry();

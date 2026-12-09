@@ -385,21 +385,17 @@ Then the open orders are
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, ensure, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/core";
 
 interface Order { ticket: string; drink: string; size: string; shots: number }
 
 export const root = defineSuite({ state: { openOrders: slot<Order[]>() } });
 export const { Then } = root;
 
-Then("the open orders are", ({ table, state }) => {
+Then("the open orders are", ({ table, state, ensure }) => {
   ensure(state.openOrders, { label: "open orders" }).toMatchTable(table!);
 });
 ```
-
-:::info Two `ensure`s
-The matchers on this page belong to the `ensure` that `@autometa/core` exports, so import it as above. The `ensure` a step receives in its world has `toBe`, `toEqual` and what its node declares, and no table matchers. See [Assertions](./assertions.md) for the difference.
-:::
 
 | Matcher | Rows | Order | Cucumber-JVM |
 | --- | --- | --- | --- |
@@ -428,6 +424,9 @@ The matchers on this page belong to the `ensure` that `@autometa/core` exports, 
   subject value (a `Date`, an object) is a difference, and the message says a table cell is text.
 - **Empty cells** are `""`: they match an empty string, not `undefined` or `null`.
 - They are ordinary matchers: `.not` works, and `ensure.soft(rows).toMatchTable(table)` collects the failure.
+- On a [suite tree](../getting-started/suite-tree) world they are there too, as the world's `ensure` is this library's:
+  `Then("the open orders are", ({ table, ensure }) => { ensure(openOrders, { label: "open orders" }).toMatchTable(table!); })`.
+  A node's soft mode collects their failures like any other.
 
 ### Rows built in code, and matcher values
 

@@ -8,19 +8,66 @@ The `ensure` function provides a fluent API for assertions. It is designed to be
 
 Beyond the matchers below: [collection](#collection-matchers-that-explain-themselves), [string](#string-matchers) and [date](#date-and-time-matchers) matchers say which element or value failed and why, [`is.*` matcher values](#matcher-values-is) stand in for values that change on every run, [`ensure.soft`](#soft-assertions-ensuresoft) collects failures instead of stopping the step, [`ensure.all`](#collecting-a-whole-block-ensureall) collects a whole block, and [`resolves`, `rejects` and `ensure.eventually`](#async-assertions-resolves-rejects-and-ensureeventually) check promises and wait for things that are not ready yet.
 
-:::info Which `ensure` this page is about
-A step of a suite tree receives an `ensure` of its own in its world: `toBe`, `toEqual` and the matchers and facets that its node declares (see [Assertion plugins](../getting-started/assertion-plugins.md)). The matchers on this page belong to the full `ensure` that `@autometa/core` exports (also from `@autometa/core/assert`), which you import and call in a step, a hook or a fixture factory:
+## In the suite tree: the world's `ensure`
+
+A step or hook of a [suite tree](../getting-started/suite-tree) receives `ensure` and `is` on its world, and they are this library's, not a smaller copy: the same chain, `.not`, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`, the same `EnsureError` and the same failure text. What the world's adds is what the node declares:
+
+- **the node's matchers**, from `defineMatcher`, on every chain (`.not`, `ensure.soft(...)` and `ensure.all(...)` too) and as values on `is`, typed from the node: `WorldOf<typeof node>["ensure"]` lists them beside the built-in ones. See [Assertion plugins](../getting-started/assertion-plugins);
+- **the node's facets**, as `ensure.<facet>`;
+- **the node's mode**: `assertions: { mode: "soft" }` makes the world's `ensure` collect, and the step or hook fails at its end with the `EnsureAggregateError` of [`ensure.all`](#collecting-a-whole-block-ensureall).
 
 ```ts
-import { ensure } from "@autometa/core";
-
-Then("the till holds three orders", ({ state }) => {
-  ensure(state.orders).toHaveLength(3);
+Then("the till balances", ({ state, ensure, is }) => {
+  ensure(state.takings).toBeGreaterThan(0);                  // the library's matcher
+  ensure(state.refunds).not.toHaveLength(3);                 // .not, as everywhere
+  ensure(state.receipt).toMatchObject({ total: is.closeTo(4.5, 2) });
+  ensure(state.drink).toBeOnTheMenu();                       // the node's matcher
 });
 ```
 
-Do not destructure the world's `ensure` under the same name in a step that uses it. The handlers on this page read what earlier steps stored from `state` slots and from fixtures (`app`).
-:::
+The `ensure` and `is` that `@autometa/core` exports (also from `@autometa/core/assert`) are the same engine without the node: import them in code that is not a step or a hook (a helper, a page object, a fixture factory), or wherever the node's matchers and mode are not wanted. The samples on this page import `ensure` that way, so they are the library's matchers alone; destructure `ensure` from the world instead and they work the same, with the node's added. Everything on this page applies to both.
+
+### Adding matchers: `extendEnsure`
+
+A host that owns matchers of its own (this is how the suite tree adds a node's) gets an `ensure` that has them with `extendEnsure`. The matchers are on every chain it makes, `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually` included, and a matcher with a built-in's name replaces it in all of them.
+
+```ts
+import { EnsureError, extendEnsure } from "@autometa/assertions";
+
+const ensure = extendEnsure({
+  matchers: {
+    // (subject, { isNot, label }, ...args): fail by throwing, and honour isNot yourself
+    toBeEven(subject: number, { isNot }) {
+      if ((subject % 2 === 0) === isNot) {
+        throw new EnsureError({ matcher: "toBeEven", message: `${subject} is ${isNot ? "" : "not "}even`, actual: subject });
+      }
+    },
+    // asynchronous: the verdict arrives later (see below)
+    async toBeSoon(subject: number) {
+      await settle();
+      if (subject >= 10) throw new EnsureError({ matcher: "toBeSoon", message: `${subject} is not soon` });
+    },
+  },
+});
+
+(ensure(4) as any).toBeEven();
+await (ensure(Promise.resolve(3)).resolves as any).not.toBeEven();
+await (ensure.eventually(() => next(), { attempts: 5 }) as any).toBeEven();
+```
+
+The chain types are not extended: a host that wants typed matchers adds them to the chain types itself, as the suite tree does for a node.
+
+**Names.** A matcher cannot be named like a member the engine uses itself: `not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then` (which would make a chain a promise), and the chain's internals (`fail`, `state`, ...). `extendEnsure` throws a `MatcherDefinitionError` ([AM5002](./error-codes.md#am5002)) when it is called, rather than let a matcher called `fail` quietly replace how a failure is raised. The list is read from the chain, so it cannot drift: `reservedMatcherNames()` returns it and `isReservedMatcherName(name)` asks. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved, so a host may replace one.
+
+```ts
+extendEnsure({ matchers: { fail: () => undefined } });
+// MatcherDefinitionError: AM5002: the matcher "fail" cannot be added to ensure: the name belongs to the chain ...
+extendEnsure({ matchers: { toEqual: (subject, context, expected) => { /* a case-insensitive toEqual */ } } }); // fine
+```
+
+**A soft chain that reads as a hard one.** `ensure.soft(subject)` has no `.value`. A host whose own `ensure` is soft (a suite-tree soft node's) uses `ensure.soft.readable(subject)`: the failures are collected as `ensure.soft` collects them, and `.value` is the subject as it stands, also on the chains `.not`, a matcher, `resolves` and `rejects` give back. The chain's promises are the engine's own (an un-awaited `resolves` still fails the step with AM5001).
+
+An asynchronous matcher's verdict belongs to the `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise, even for a synchronous callback: `await` it; a step that does not fails with `AM5001`). Outside a block the verdict goes to the extension's `track(verdict)` function; with none, the call throws a `TypeError` that says to use a block. In the callback of `toSatisfyAll` and `toSatisfyAny`, which need each element's verdict at once, an asynchronous matcher throws a `TypeError`. `insideAll()` says whether a block is running, for a host that collects in a scope of its own.
 
 ## Core Assertions
 
@@ -1250,7 +1297,8 @@ ensure.soft(1).toBe(2); // throws EnsureError now
 
 :::note Hooks
 `Before` and `After` hooks do not have a step scope, so `ensure.soft` in a hook is hard. Wrap the checks in
-`ensure.all(...)` when a hook needs to collect.
+`ensure.all(...)` when a hook needs to collect. In a [suite tree](../getting-started/suite-tree), a node declared with
+`assertions: { mode: "soft" }` collects in its hooks too: its world's `ensure` is soft there.
 :::
 
 ## Collecting a Whole Block: `ensure.all`
@@ -1359,6 +1407,8 @@ for an unexpected error that ended the scope), `matcher`, `label`, `message` and
 ### Limits
 
 - `toBe` and `toContain` use identity, so they do not take matcher values (use `toEqual` / `toContainEqual`).
+- On a suite-tree world, a facet cannot take the name `soft`, `all`, `eventually` or `not`
+  ([AM2502](./error-codes.md#am2502)).
 - Every aggregated failure includes its full diff, so a block with many failures on large objects is long. Prefer
   small, targeted subjects for soft checks.
 
@@ -1800,21 +1850,22 @@ You can also use `ensure(...).toBeDefined().value` to avoid noisy casts when ext
 
 ## Deep Dive: How `ensure` Works
 
-There are two `ensure`s, and a step of a suite tree can use both.
+There is one `ensure`: the engine of `@autometa/assertions`. A step of a suite tree gets it on its world with the node's additions, and code outside a step imports it bare.
 
 ### 1. The world's `ensure`
 
-The `ensure` a step receives in its world belongs to the step's node. It has `toBe` (`Object.is`), `toEqual` (deep equality, with `is.<matcher>(...)` values on the expected side), the matchers that the node and the nodes above it declared with `defineMatcher`, and `ensure.<facet>` for each declared facet. A failed assertion is an `AssertionError` whose message shows both values. A node declared with `assertions: { mode: "soft" }` collects the failures of a step and fails it at the end.
+The `ensure` a step receives in its world is the whole engine, plus what its node declares: the matchers the node and the nodes above it declared with `defineMatcher` (on every chain, `.not`, `each`, `resolves` and `eventually` included), `ensure.<facet>` for each declared facet, and the node's assertion mode. A failed assertion is an `EnsureError` whose message shows both values; a node declared with `assertions: { mode: "soft" }` collects the failures of a step and fails it at the end.
 
 ```ts
 Then("the till is closed", ({ ensure, state }) => {
   ensure(state.till.open).toBe(false);
+  ensure(state.till.takings).toBeGreaterThan(0);
 });
 ```
 
-### 2. The full `ensure`
+### 2. The `ensure` you import
 
-`ensure` from `@autometa/core` (`@autometa/assertions`) is the one this page documents. It has no node, so it holds the matchers listed here and nothing a node declared. It works in any step or hook of a suite tree: the soft failures it collects are reported when the step ends, and `ensure.eventually` polls inside the step.
+`ensure` from `@autometa/core` (`@autometa/assertions`) is the same engine with no node, so it holds the matchers listed here and nothing a node declared. It works in any step or hook of a suite tree: the soft failures it collects are reported when the step ends, and `ensure.eventually` polls inside the step.
 
 ```ts
 import { ensure } from "@autometa/core";
@@ -1822,7 +1873,7 @@ import { ensure } from "@autometa/core";
 ensure(1).toBe(1);
 ```
 
-It is a Facade over the chain: called with a value it returns an `EnsureChain`, and it carries `soft`, `all`, `eventually` and `not` as properties.
+Either is a Facade over the chain: called with a value it returns an `EnsureChain`, and it carries `soft`, `all`, `eventually` and `not` as properties.
 
 ## Extending `ensure`
 

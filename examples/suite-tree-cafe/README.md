@@ -65,6 +65,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A step's parameters come first, then the world | `Then("{drink} is on the menu", (name, { ensure }) => ...)` |
 | A parameter type declared on the root is used in a group | `the api group serves a {drink}` |
 | A matcher declared on the root, as `ensure(x).toBeOnTheMenu()` and as `is.toBeOnTheMenu()` inside `toEqual` | `groups/api/api.steps.ts` |
+| The world's `ensure` is the whole assertion library (`.not`, `toBeGreaterThan`, ...), with the node's matchers added | `groups/loyalty/loyalty.steps.ts` |
 | Two modules, one step text, no clash | `example.steps.ts`, `other.steps.ts` |
 | A module's `state`: `response<PlacedOrder>("Place Order")` and `slot<number>()`, written and read with property syntax by steps of one scenario | `groups/api/orders/node.ts`, `orders.steps.ts` |
 | A group's slot, given a default by a `Before` hook and seen by the modules below | `groups/api/node.ts`, `api.steps.ts` |

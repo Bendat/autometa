@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { isDeepStrictEqual } from "node:util";
 
 import {
   attach as attachToStep,
@@ -9,6 +8,7 @@ import {
   tryGetAttachmentContext,
   tryGetStepScope,
 } from "@autometa/executor";
+import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import { envOf, redact, redactBytes, redacting, skipReason } from "./env-runtime";
@@ -17,6 +17,7 @@ import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
+import { buildAssertions } from "./world-assertions";
 import {
   getRegistry,
   type EnvironmentRequest,
@@ -54,8 +55,6 @@ interface Host {
   readonly featureChain: readonly NodeMeta[];
 }
 
-type Failure = { readonly message: string };
-
 /** What the steps and hooks over one runner world share: the cleanups of the scenario and the current step's signal. */
 interface Frame {
   readonly cleanups: { readonly label: string; readonly fn: () => unknown }[];
@@ -66,7 +65,7 @@ interface Frame {
 }
 
 /**
- * What one step or hook collects as it runs: the failures of a soft node and the work it started. It is private to the
+ * What one step or hook collects as it runs: the work it started. It is private to the
  * invocation, so a step the executor abandons after its timeout takes its pending assertions with it instead of
  * leaving them for the next hook to settle.
  */
@@ -77,7 +76,10 @@ interface Invocation {
   readonly node: string;
   /** `feature` for the hooks that run once per feature file, `worker` and `run` for the process-level ones: no scenario holds state there. */
   readonly scope: Level;
-  readonly soft: Failure[];
+  /** Whether the node is soft: its `ensure` collects failures, and the invocation fails with all of them when it ends. */
+  readonly soft: boolean;
+  /** Runs `fn` where this invocation collects the failures of a soft node's `ensure`. A hard invocation collects nothing. */
+  collect: <R>(fn: () => R) => R;
   readonly attachments: Promise<unknown>[];
   /** Aborts when the step or hook ends. A read of `signal` after that, even a late one, sees this one. */
   readonly controller: AbortController;
@@ -86,158 +88,6 @@ interface Invocation {
 
 /** The invocation a call belongs to follows the call's async context, so a late callback keeps its own. */
 const invocations = new AsyncLocalStorage<Invocation>();
-
-const ASYMMETRIC: unique symbol = Symbol("@autometa/suite-tree/asymmetric");
-const JEST_ASYMMETRIC: unique symbol = Symbol.for("jest.asymmetricMatcher");
-const PROPERTY_MATCHER: unique symbol = Symbol.for("@autometa/assertions/property-matcher");
-
-interface Asymmetric {
-  readonly [ASYMMETRIC]: true;
-  describe(): string;
-  matches(actual: unknown): boolean;
-}
-
-interface JestAsymmetric {
-  readonly $$typeof: symbol;
-  asymmetricMatch(actual: unknown): boolean;
-  toString(): string;
-  toAsymmetricMatcher?(): string;
-}
-
-interface PropertyMatcher {
-  readonly [PROPERTY_MATCHER]: true;
-  matchProperty(exists: boolean, value: unknown): boolean;
-}
-
-const isAsymmetric = (value: unknown): value is Asymmetric =>
-  typeof value === "object" && value !== null && (value as Partial<Asymmetric>)[ASYMMETRIC] === true;
-
-const isJestAsymmetric = (value: unknown): value is JestAsymmetric =>
-  typeof value === "object" &&
-  value !== null &&
-  (value as Partial<JestAsymmetric>).$$typeof === JEST_ASYMMETRIC &&
-  typeof (value as Partial<JestAsymmetric>).asymmetricMatch === "function";
-
-const isPropertyMatcher = (value: unknown): value is PropertyMatcher =>
-  typeof value === "object" &&
-  value !== null &&
-  (value as Partial<PropertyMatcher>)[PROPERTY_MATCHER] === true &&
-  typeof (value as Partial<PropertyMatcher>).matchProperty === "function";
-
-const isAnyAsymmetric = (value: unknown): boolean => isAsymmetric(value) || isJestAsymmetric(value);
-
-const matchAsymmetric = (expected: unknown, actual: unknown): boolean =>
-  isAsymmetric(expected) ? expected.matches(actual) : (expected as JestAsymmetric).asymmetricMatch(actual);
-
-const isPlainRecord = (value: unknown): value is Record<PropertyKey, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
-
-const isNonBuiltInObject = (value: unknown): value is Record<PropertyKey, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  return !(
-    value instanceof Date ||
-    value instanceof RegExp ||
-    value instanceof Map ||
-    value instanceof Set ||
-    value instanceof Error ||
-    ArrayBuffer.isView(value) ||
-    value instanceof ArrayBuffer
-  );
-};
-
-/** The enumerable own keys of an object, the symbols' too: `isDeepStrictEqual` compares both. */
-const ownKeys = (value: object): PropertyKey[] => [
-  ...Object.keys(value),
-  ...Object.getOwnPropertySymbols(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key)),
-];
-
-/** Deep equality in which an `is.<matcher>(...)` on the expected side matches whatever passes it. */
-const equals = (actual: unknown, expected: unknown, seen = new WeakMap<object, WeakSet<object>>()): boolean => {
-  if (isAnyAsymmetric(expected)) {
-    return matchAsymmetric(expected, actual);
-  }
-  if (typeof expected === "object" && expected !== null && typeof actual === "object" && actual !== null) {
-    // A pair compared already is on the way down this path: a cycle, which agrees with itself.
-    const partners = seen.get(expected) ?? new WeakSet<object>();
-    if (partners.has(actual)) {
-      return true;
-    }
-    partners.add(actual);
-    seen.set(expected, partners);
-  }
-  if (Array.isArray(expected)) {
-    if (!Array.isArray(actual) || actual.length !== expected.length) {
-      return false;
-    }
-    // By index, hole or not: `every` skips holes, which let a sparse array equal a dense one. A hole and a present
-    // entry differ (an explicit `undefined` is present), unless the expected entry is an `is.<matcher>(...)`, which
-    // judges whatever stands at that index.
-    for (let index = 0; index < expected.length; index++) {
-      const entry: unknown = expected[index];
-      if (!isAnyAsymmetric(entry) && index in expected !== index in actual) {
-        return false;
-      }
-      if (!equals(actual[index], entry, seen)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (isPlainRecord(expected)) {
-    const keys = ownKeys(expected);
-    if (keys.some((key) => isPropertyMatcher(expected[key]))) {
-      if (!isNonBuiltInObject(actual)) {
-        return false;
-      }
-      const expectedSet = new Set<PropertyKey>(keys);
-      for (const key of keys) {
-        const exists = Object.prototype.hasOwnProperty.call(actual, key);
-        const expVal = expected[key];
-        if (isPropertyMatcher(expVal)) {
-          if (!expVal.matchProperty(exists, exists ? actual[key] : undefined)) {
-            return false;
-          }
-          continue;
-        }
-        if (!exists) {
-          if (expVal !== undefined) {
-            return false;
-          }
-          continue;
-        }
-        if (!equals(actual[key], expVal, seen)) {
-          return false;
-        }
-      }
-      for (const key of ownKeys(actual)) {
-        if (expectedSet.has(key)) {
-          continue;
-        }
-        if (actual[key] !== undefined) {
-          return false;
-        }
-      }
-      return true;
-    }
-    if (Object.getPrototypeOf(expected) === Object.prototype) {
-      if (typeof actual !== "object" || actual === null || Array.isArray(actual)) {
-        return false;
-      }
-      return (
-        keys.length === ownKeys(actual).length &&
-        keys.every((key) => key in actual && equals((actual as Record<PropertyKey, unknown>)[key], expected[key], seen))
-      );
-    }
-  }
-  return isDeepStrictEqual(actual, expected);
-};
 
 const frames = new WeakMap<object, Frame>();
 /** The world of each node's chain over one runner world: a root hook and a group's step share `raw`, not a surface. */
@@ -250,45 +100,12 @@ const frameOf = (raw: object): Frame => {
     frame = {
       cleanups,
       store: new ScopeStore("scenario", "this scenario", cleanups),
-      idle: { raw, world: {}, node: "root", scope: "scenario", soft: [], attachments: [], controller: new AbortController(), ended: false },
+      idle: { raw, world: {}, node: "root", scope: "scenario", soft: false, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false },
     };
     frames.set(raw, frame);
   }
   return frame;
 };
-
-/** Shows a value in a failure message; an `is.<matcher>(...)` inside it shows as the call that made it. */
-const describe = (value: unknown): string => {
-  try {
-    const shown = JSON.stringify(value, (_key, entry: unknown) => {
-      if (isAsymmetric(entry)) {
-        return `is.${entry.describe()}`;
-      }
-      if (isJestAsymmetric(entry)) {
-        return entry.toAsymmetricMatcher ? entry.toAsymmetricMatcher() : entry.toString();
-      }
-      return entry;
-    });
-    return typeof value === "string" ? JSON.stringify(value) : (shown ?? String(value));
-  } catch {
-    return String(value);
-  }
-};
-
-const describeExpected = (expected: unknown): string =>
-  isAsymmetric(expected)
-    ? `is.${expected.describe()}`
-    : isJestAsymmetric(expected)
-      ? expected.toAsymmetricMatcher ? expected.toAsymmetricMatcher() : expected.toString()
-      : describe(expected);
-
-/** What a failed assertion is: a plain `Error` named for it, so reporters show its message as it is. */
-class EnsureError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AssertionError";
-  }
-}
 
 const matchersOf = (chain: readonly NodeMeta[]): Record<string, { check: (...args: unknown[]) => unknown }> => {
   const all: Record<string, { check: (...args: unknown[]) => unknown }> = {};
@@ -307,11 +124,6 @@ const facetsOf = (chain: readonly NodeMeta[]): Record<string, object> => {
 };
 
 const modeOf = (chain: readonly NodeMeta[]): "hard" | "soft" => chain[chain.length - 1]?.own.assertionMode ?? "hard";
-
-const verdict = async (result: unknown): Promise<boolean> => {
-  const settled = await result;
-  return typeof settled === "object" && settled !== null && (settled as { pass?: unknown }).pass === true;
-};
 
 /** The world a step or a hook receives, for one node's chain, over the runner's own world `raw`. */
 const treeWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host): object => {
@@ -377,70 +189,12 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     }
     return running !== undefined && running.raw === raw ? running : frame.idle;
   };
-  const matchers = matchersOf(chain);
-  const soft = modeOf(chain) === "soft";
-  const fail = (message: string): void => {
-    if (soft) {
-      invocation().soft.push({ message });
-      return;
-    }
-    throw new EnsureError(message);
-  };
-
-  const chainOf = (subject: unknown): Record<string, unknown> => {
-    const members: Record<string, unknown> = {
-      toBe: (expected: unknown) => {
-        if (!Object.is(subject, expected)) {
-          fail(`expected ${describe(subject)} to be ${describe(expected)}`);
-        }
-      },
-      toEqual: (expected: unknown) => {
-        if (!equals(subject, expected)) {
-          fail(`expected ${describe(subject)} to equal ${describeExpected(expected)}`);
-        }
-      },
-    };
-    for (const [name, matcher] of Object.entries(matchers)) {
-      members[name] = (...args: unknown[]) => {
-        // A matcher may be asynchronous: the step waits for the verdict before it ends.
-        const outcome = matcher.check(subject, ...args);
-        if (outcome instanceof Promise) {
-          const tracked = verdict(outcome).then((pass) => {
-            if (!pass) {
-              fail(`expected ${describe(subject)} to pass ${name}(${args.map(describe).join(", ")})`);
-            }
-          });
-          // Observe a rejection now, so a step that awaits something else meanwhile raises no unhandled rejection;
-          // the step still waits for `tracked` itself and fails with what it rejected with.
-          tracked.catch(() => undefined);
-          invocation().attachments.push(tracked);
-          return;
-        }
-        if ((outcome as { pass?: unknown } | null)?.pass !== true) {
-          fail(`expected ${describe(subject)} to pass ${name}(${args.map(describe).join(", ")})`);
-        }
-      };
-    }
-    return members;
-  };
-  const ensure = Object.assign((subject: unknown) => chainOf(subject), facetsOf(chain));
-  // `is.<matcher>(...args)` is a value for the expected side of `toEqual`: it stands for whatever passes the matcher.
-  const is: Record<string, (...args: unknown[]) => unknown> = {};
-  for (const [name, matcher] of Object.entries(matchers)) {
-    is[name] = (...args: unknown[]) => ({
-      [ASYMMETRIC]: true,
-      describe: () => `${name}(${args.map(describe).join(", ")})`,
-      matches: (actual: unknown): boolean => {
-        const outcome = matcher.check(actual, ...args);
-        if (outcome instanceof Promise) {
-          // The matcher started its work already: observe a rejection, so the diagnostic below is the only failure.
-          outcome.catch(() => undefined);
-          throw invalid(`is.${name}(...) is used inside toEqual, which is synchronous, but the matcher "${name}" is asynchronous. Use ensure(value).${name}(...) instead.`);
-        }
-        return (outcome as { pass?: unknown } | null)?.pass === true;
-      },
-    });
-  }
+  const { ensure, is } = buildAssertions(matchersOf(chain), facetsOf(chain), modeOf(chain), {
+    track: (pending) => {
+      invocation().attachments.push(pending);
+    },
+    collect: (fn) => invocation().collect(fn),
+  });
 
   const runtime = createStepRuntime(raw);
   const world: Record<string, unknown> = {};
@@ -500,7 +254,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           const restored = owner.ended || owner === frame.idle ? undefined : owner;
           frame.store.addTeardown(
             label,
-            restored === undefined ? fn : () => withStep(restored.raw, restored.world, { node: restored.node, scope: restored.scope }, () => fn())
+            restored === undefined ? fn : () => withStep(restored.raw, restored.world, { node: restored.node, scope: restored.scope, soft: restored.soft }, () => fn())
           );
         },
       }
@@ -563,9 +317,12 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
         chain,
         featureChain: host.featureChain,
         raw,
-        assertionMode: soft ? ("soft" as const) : ("hard" as const),
+        assertionMode: modeOf(chain),
         fail(message: string): void {
-          fail(message);
+          // A check outside `ensure` (a mapped HTTP step) fails as an assertion does: thrown, or collected in a soft node.
+          invocation().collect(() => (modeOf(chain) === "soft" ? baseEnsure.soft : baseEnsure)(undefined)).tap(() => {
+            throw new EnsureError({ matcher: "check", message });
+          });
         },
         async resolveFixture(name: string, space?: "top" | "app"): Promise<unknown> {
           const record =
@@ -686,20 +443,12 @@ const stateObject = (raw: object, chain: readonly NodeMeta[]): object => {
   return Object.preventExtensions(state);
 };
 
-/** After a step or a hook: wait for what it started, then report what a soft assertion collected. */
+/** After a step or a hook: wait for what it started, and fail with what it failed with. */
 const settle = async (invocation: Invocation): Promise<void> => {
-  const pending = invocation.attachments.splice(0);
-  const outcomes = await Promise.allSettled(pending);
+  const outcomes = await Promise.allSettled(invocation.attachments.splice(0));
   const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
-  const failures = invocation.soft.splice(0);
   if (rejected) {
     throw rejected.reason;
-  }
-  if (failures.length === 1) {
-    throw new EnsureError((failures[0] as Failure).message);
-  }
-  if (failures.length > 1) {
-    throw new EnsureError(`${failures.length} assertions failed:\n${failures.map((entry) => `  - ${entry.message}`).join("\n")}`);
   }
 };
 
@@ -708,7 +457,6 @@ const discard = (invocation: Invocation): void => {
   for (const pending of invocation.attachments.splice(0)) {
     pending.catch(() => undefined);
   }
-  invocation.soft.splice(0);
 };
 
 /** Ends the fixtures of a scenario (or of a feature world) and runs what it registered, last first: every one runs, failures are reported together. */
@@ -720,13 +468,44 @@ const runCleanups = async (raw: object): Promise<void> => {
   await frame.store.end();
 };
 
+/**
+ * Where a soft invocation collects: an `ensure.all` scope that stays open until the invocation ends, with a way to run
+ * code inside it (the world's `ensure` makes its chains there, so a chain's failures go to this scope and nowhere else).
+ * The imported `ensure` stays hard. `finish` ends the scope and throws what it collected (the assertions package's
+ * aggregate, which lists the invocation's own error last), or the invocation's error as it is when nothing was collected.
+ */
+const openCollection = (): { readonly run: <R>(fn: () => R) => R; finish(outcome?: { readonly error: unknown }): Promise<void> } => {
+  let end!: (outcome: { readonly failed: boolean; readonly error?: unknown }) => void;
+  const ended = new Promise<{ readonly failed: boolean; readonly error?: unknown }>((resolve) => {
+    end = resolve;
+  });
+  let run!: <R>(fn: () => R) => R;
+  const done = baseEnsure.all(async () => {
+    // Called synchronously, inside the scope: what runs through `run` later sees it.
+    run = AsyncLocalStorage.snapshot();
+    const outcome = await ended;
+    if (outcome.failed) {
+      throw outcome.error;
+    }
+  });
+  // Observed now; `finish` is where the invocation meets what it rejected with.
+  done.catch(() => undefined);
+  return {
+    run,
+    finish: (outcome) => {
+      end(outcome === undefined ? { failed: false } : { failed: true, error: outcome.error });
+      return done;
+    },
+  };
+};
+
 const withStep = async <T>(
   raw: object,
   world: object,
-  where: { readonly node: string; readonly scope: Level },
+  where: { readonly node: string; readonly scope: Level; readonly soft: boolean },
   run: (invocation: Invocation) => Promise<T> | T
 ): Promise<T> => {
-  const invocation: Invocation = { raw, world, node: where.node, scope: where.scope, soft: [], attachments: [], controller: new AbortController(), ended: false };
+  const invocation: Invocation = { raw, world, node: where.node, scope: where.scope, soft: where.soft, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false };
   // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
   // handler that never settles would never reach the `finally`), so the step-end finalizer ends it too: the signal
   // aborts and what the handler collected is dropped, not left for the next hook to settle.
@@ -744,12 +523,27 @@ const withStep = async <T>(
     end();
   });
   try {
-    const value = await invocations.run(invocation, async () => run(invocation));
-    // A handler the executor abandoned after its timeout may settle much later: the step is over, and so is its state.
-    if (!invocation.ended) {
-      await settle(invocation);
-    }
-    return value;
+    return await invocations.run(invocation, async () => {
+      // A soft node's `ensure` collects its failures here, not into the step's scope: the invocation fails with all of
+      // them when it ends, from inside the redaction that wraps it, the handler's own error listed last when it threw.
+      const collection = invocation.soft ? openCollection() : undefined;
+      if (collection !== undefined) {
+        invocation.collect = collection.run;
+      }
+      let value: T;
+      try {
+        value = await run(invocation);
+        // A handler the executor abandoned after its timeout may settle much later: the step is over, and so is its state.
+        if (!invocation.ended) {
+          await settle(invocation);
+        }
+      } catch (error) {
+        await collection?.finish({ error });
+        throw error;
+      }
+      await collection?.finish();
+      return value;
+    });
   } catch (error) {
     discard(invocation);
     throw error;
@@ -928,7 +722,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       const parameters = received.slice(0, -1);
       const world = treeWorld(raw, nodeChain, "scenario", host);
       return redacting(() =>
-        withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario" }, (invocation) =>
+        withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
           runHandler(world, invocation, registration.handler, () => registration.handler.apply(world, [...parameters, world]))
         )
       );
@@ -962,7 +756,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         const raw = world as object;
         const tree = treeWorld(raw, nodeChain, scope, host);
         return redacting(() =>
-          withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope }, (invocation) =>
+          withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft" }, (invocation) =>
             runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
           )
         );
@@ -1005,7 +799,7 @@ const registerProcessHook = (
     const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;
     const tree = treeWorld(raw, nodeChain, level, host);
     await redacting(() =>
-      withStep(raw, tree, { node, scope: level }, (invocation) =>
+      withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft" }, (invocation) =>
         runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
       )
     );

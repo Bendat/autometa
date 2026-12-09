@@ -1,6 +1,12 @@
 export { EnsureError } from "./assertion-error";
 export {
   ensure,
+  extendEnsure,
+  isReservedMatcherName,
+  reservedMatcherNames,
+  type CustomMatcher,
+  type CustomMatcherContext,
+  type EnsureExtension,
   type Ensure,
   type EnsureChain,
   type EnsureEachOptions,
@@ -59,6 +65,8 @@ export {
   type Matcher,
   type StandardSchemaLike,
 } from "./is";
+export { insideAll } from "./soft/scope";
+export { INVALID_MATCHER_CODE, MatcherDefinitionError } from "./matcher-error";
 export {
   EnsureAggregateError,
   type SoftFailure,

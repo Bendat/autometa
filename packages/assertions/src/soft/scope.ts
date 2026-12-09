@@ -18,6 +18,12 @@ export interface FailureSink {
    * or there is no scope) throws it instead, so a failure is never dropped.
    */
   record(error: EnsureError): void;
+  /**
+   * Takes a verdict that has not arrived yet, keeping its place among the failures (the order the calls were made in).
+   * The promise it returns settles once the verdict has been recorded, and rejects when the verdict ended in something
+   * that is not an assertion failure, so a host that waits on it reports that. A sink that cannot wait has no `track`.
+   */
+  track?(verdict: Promise<unknown>): Promise<void>;
 }
 
 /** A sink for code that runs outside every scope: the failure is simply thrown. */
@@ -31,11 +37,17 @@ export const HARD_SINK: FailureSink = {
  * Collects the failures of one scope: an `ensure.all` block or a step.
  */
 export class Collector implements FailureSink {
-  private readonly entries: SoftFailure[] = [];
+  /** One slot per failure, in the order they were recorded or, for an asynchronous verdict, started. */
+  private readonly slots: (PendingSoftFailure | undefined)[] = [];
   private open = true;
+  /** Verdicts of asynchronous custom matchers that have started in this scope and not yet settled. */
+  private readonly inflight = new Set<Promise<void>>();
+  /** What an asynchronous custom matcher failed with that was not an assertion failure. The block rethrows it. */
+  private crash: { readonly error: unknown } | undefined;
 
   public get failures(): readonly SoftFailure[] {
-    return this.entries;
+    const present = this.slots.filter((slot): slot is PendingSoftFailure => slot !== undefined);
+    return present.map((failure, index) => ({ ...failure, index }));
   }
 
   public get isOpen(): boolean {
@@ -54,7 +66,57 @@ export class Collector implements FailureSink {
   }
 
   public add(failure: PendingSoftFailure): void {
-    this.entries.push({ ...failure, index: this.entries.length });
+    this.slots.push(failure);
+  }
+
+  /**
+   * Takes a verdict that has not arrived yet (an asynchronous custom matcher, see `extendEnsure`). When it fails with
+   * an assertion failure the failure is recorded here like any other, in the place the call had; a block waits for it
+   * before it reports. The promise returned settles when the verdict has been recorded (a host that cannot drain this
+   * scope, a step, waits on it) and rejects with what a verdict crashed with.
+   */
+  public track(verdict: Promise<unknown>): Promise<void> {
+    const slot = this.slots.length;
+    this.slots.push(undefined);
+    let crashed: { readonly error: unknown } | undefined;
+    const entry: Promise<void> = verdict.then(
+      () => undefined,
+      (error: unknown) => {
+        if (error instanceof EnsureError && this.open) {
+          this.slots[slot] = toPendingFailure(error);
+          return;
+        }
+        crashed = { error };
+        this.crash ??= crashed;
+      }
+    );
+    this.inflight.add(entry);
+    void entry.then(() => this.inflight.delete(entry));
+    const settled = entry.then(() => {
+      if (crashed) {
+        throw crashed.error;
+      }
+    });
+    // Observed now: the host may hold this promise until the step ends, and a crash must not be unhandled before then.
+    // Whoever waits on `settled` still sees the rejection.
+    settled.catch(() => undefined);
+    return settled;
+  }
+
+  public get hasPending(): boolean {
+    return this.inflight.size > 0;
+  }
+
+  /** Waits until every verdict tracked so far, and every one tracked while waiting, has settled. */
+  public async drain(): Promise<void> {
+    while (this.inflight.size > 0) {
+      await Promise.all([...this.inflight]);
+    }
+  }
+
+  /** The non-assertion error an asynchronous verdict ended with, if one did. */
+  public get crashed(): { readonly error: unknown } | undefined {
+    return this.crash;
   }
 }
 
@@ -83,6 +145,14 @@ function allStorage(): AsyncLocalStorage<AllFrame> {
 /** The innermost `ensure.all` block that is still running, if any. */
 export function currentAllCollector(): Collector | undefined {
   return openCollectorFrom(allStorage().getStore());
+}
+
+/**
+ * Whether the caller is inside an `ensure.all` block that is still running. A host that collects in a scope of its own
+ * (the suite tree's soft nodes) asks, so a block the user opened is the innermost scope and reports its own failures.
+ */
+export function insideAll(): boolean {
+  return currentAllCollector() !== undefined;
 }
 
 /**
@@ -178,6 +248,9 @@ function isThenable(candidate: unknown): candidate is PromiseLike<unknown> {
  *   rethrown as is; otherwise it is listed last in the aggregated error (`kind: "error"`).
  * - Inside another `ensure.all`, a block does not throw: its failures join the outer block's
  *   list and it returns its value, so the outer block reports everything once.
+ * - A matcher added with `extendEnsure` may be asynchronous. Its verdict belongs to the block it started in, and the
+ *   block waits for it before it reports, so a failure that arrives late is listed with the rest. That makes the
+ *   block return a promise, even when its callback is synchronous: await it.
  */
 export function all<R>(callback: () => Promise<R>): Promise<R>;
 export function all<R>(callback: () => R): R;
@@ -219,19 +292,36 @@ export function all<R>(callback: () => R | Promise<R>): R | Promise<R> {
     throw new EnsureAggregateError(collector.failures, crash ? { cause: error } : {});
   };
 
+  type Outcome = { threw: false; value: R } | { threw: true; error: unknown };
+  // Verdicts still running are waited for first, so a failure that arrives late is listed too.
+  // What an asynchronous verdict crashed with is never lost, whether it settled before the callback ended or after.
+  const conclude = (outcome: Outcome): R => {
+    const crashed = collector.crashed;
+    if (crashed === undefined) {
+      return finish(outcome);
+    }
+    if (outcome.threw && isAssertionFailure(outcome.error)) {
+      // The callback's own assertion failures are listed with the crash.
+      pendingFailuresOf(outcome.error).forEach((failure) => collector.add(failure));
+    }
+    return finish(outcome.threw && !isAssertionFailure(outcome.error) ? outcome : { threw: true, error: crashed.error });
+  };
+  const report = (outcome: Outcome): R | Promise<R> =>
+    collector.hasPending ? collector.drain().then(() => conclude(outcome)) : conclude(outcome);
+
   let result: R | Promise<R>;
   try {
     result = storage.run(frame, callback);
   } catch (error) {
-    return finish({ threw: true, error });
+    return report({ threw: true, error });
   }
   if (isThenable(result)) {
     return Promise.resolve(result).then(
-      (value) => finish({ threw: false, value }),
-      (error: unknown) => finish({ threw: true, error })
+      (value) => report({ threw: false, value }),
+      (error: unknown) => report({ threw: true, error })
     ) as Promise<R>;
   }
-  return finish({ threw: false, value: result });
+  return report({ threw: false, value: result });
 }
 
 function isAssertionFailure(error: unknown): boolean {

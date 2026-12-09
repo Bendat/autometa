@@ -6,7 +6,7 @@ export { defineSuite, isSuiteNode, readNode } from "./node";
 export { response, slot } from "./slots";
 export { fixture, override, packageFixture } from "./fixtures";
 export { defineMatcher, defineParameterType, isTreeParameterTypeDefinition } from "./define";
-export type { MatcherRuntime, ParameterTypeDefinition } from "./define";
+export type { MatcherRuntime, MatcherVerdict, ParameterTypeDefinition } from "./define";
 export { defineEnv, e } from "@autometa/env";
 export { SuiteTreeError, invalid } from "./errors";
 export type { SuiteTreeErrorCode } from "./errors";

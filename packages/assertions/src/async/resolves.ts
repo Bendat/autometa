@@ -11,6 +11,11 @@ export interface ResolvesHost {
   chainOf(value: unknown, negated: boolean): object;
   /** Whether `name` is a matcher a resolved value can be checked with. */
   isMatcher(name: string): boolean;
+  /**
+   * The verdict of an asynchronous matcher the chain started, when it has one: the call waits for it, so a failure
+   * rejects the call as a synchronous one throws.
+   */
+  settled?(chain: object): Promise<unknown> | undefined;
   /** The host's `fail`, which throws an `EnsureError` carrying its label. */
   fail(matcher: string, details: FailureDetails): never;
 }
@@ -124,11 +129,15 @@ export function createResolvesView(host: ResolvesHost): object {
               const value = await resolvedValueOf(host, matcher);
               const chain = host.chainOf(value, host.negated) as Record<string, unknown>;
               try {
-                return (chain[property] as (...a: unknown[]) => unknown).apply(chain, args);
+                const next = (chain[property] as (...a: unknown[]) => unknown).apply(chain, args);
+                await host.settled?.(chain);
+                return next;
               } catch (error) {
                 if (typeof error === "object" && error !== null) {
                   chainsAtFailure.set(error, chain);
                 }
+                // The chain is the one a collecting wrapper carries on with: the view's ownership of it ends here.
+                host.settled?.(chain)?.catch(() => undefined);
                 throw error;
               }
             },
