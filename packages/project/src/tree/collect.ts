@@ -1,6 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
-import { AM2504, AM2519, AM2523, AM2526, type ProjectDiagnostic } from "../pure/diagnostics";
+import { AM2504, AM2519, AM2523, AM2526, AM2531, type ProjectDiagnostic } from "../pure/diagnostics";
 import {
   deriveHookIds,
   deriveStepIds,
@@ -202,6 +202,17 @@ export const collectTreeDefinitions = (
             node: id,
           });
         }
+        // AM2531 (D-99): the suite tree found the fixtures this factory's text names at a narrower scope than its own.
+        for (const read of fixture.readsNarrower ?? []) {
+          diagnostics.push({
+            code: AM2531,
+            severity: "warning",
+            message:
+              `The fixture "${fixture.name}" of "${id}" (${read.readerScope}-scoped) appears to read the fixture "${read.fixture}", which is ${read.fixtureScope}-scoped. ` +
+              `A ${read.readerScope}-scoped fixture can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
+            node: id,
+          });
+        }
       }
     } else {
       missing.add(id);
@@ -230,6 +241,20 @@ export const collectTreeDefinitions = (
       stepRegistrations.push(registration);
     } else {
       hookRegistrations.push(registration);
+    }
+  }
+
+  // AM2531 (D-99): the suite tree found the narrower fixtures a process hook's text names, at the scope the hook runs in.
+  for (const registration of hookRegistrations) {
+    for (const read of registration.readsNarrower ?? []) {
+      diagnostics.push({
+        code: AM2531,
+        severity: "warning",
+        message:
+          `The ${registration.hook} hook of "${registration.node}" (${read.readerScope}-scoped) appears to read the fixture "${read.fixture}", which is ${read.fixtureScope}-scoped. ` +
+          `A ${read.readerScope}-scoped hook can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
+        node: registration.node,
+      });
     }
   }
 

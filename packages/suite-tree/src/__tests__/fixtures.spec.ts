@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { layers } from "../fixtures";
-import { SuiteTreeError, defineSuite, fixture, override, packageFixture, readNode, resetRegistry } from "../index";
-import type { FixtureRecord } from "../index";
+import { SuiteTreeError, defineSuite, fixture, getRegistry, override, packageFixture, readNode, resetRegistry } from "../index";
+import type { FixtureRecord, HookRegistration } from "../index";
 
 beforeEach(() => resetRegistry());
 
@@ -219,5 +219,53 @@ describe("layers", () => {
     const root = defineSuite({ fixtures({ layers: stacked }) { return stacked(first); } });
     first["b"] = () => 2;
     expect(Object.keys(root.decl.own.fixtures)).toEqual(["a"]);
+  });
+});
+
+describe("the narrower reads of a fixture and a process hook (D-99)", () => {
+  it("records a narrower fixture its factory's text names, and not a wider one", () => {
+    const root = defineSuite({
+      fixtures({ fixture: scoped }) {
+        return { till: () => "till", clock: scoped(() => 0, { scope: "run" }) };
+      },
+    });
+    const shop = root.group(
+      "shop",
+      unchecked({
+        fixtures({ fixture: scoped }: { fixture: (factory: unknown, options: { scope: string }) => unknown }) {
+          return {
+            menu: scoped(({ app }: { app: { till: string } }) => "menu of " + app.till, { scope: "worker" }),
+            stamp: scoped(({ app }: { app: { clock: number } }) => app.clock, { scope: "worker" }),
+          };
+        },
+      })
+    );
+    expect(recordsOf(shop).find((record) => record.name === "menu")?.readsNarrower).toEqual([
+      { fixture: "till", fixtureScope: "scenario", readerScope: "worker", reader: "menu" },
+    ]);
+    expect(recordsOf(shop).find((record) => record.name === "stamp")?.readsNarrower).toEqual([]);
+  });
+
+  it("records a narrower fixture a process hook's text names, at the hook's scope, and only for the process hooks", () => {
+    const root = defineSuite({
+      fixtures({ fixture: scoped }) {
+        return { till: () => "till", clock: scoped(() => 0, { scope: "run" }) };
+      },
+    });
+    const onRun = root.BeforeRun as unknown as (handler: (world: { app: { till: string; clock: number } }) => unknown) => void;
+    const onAll = root.BeforeAll as unknown as (handler: (world: { app: { till: string } }) => unknown) => void;
+    const onFeature = root.BeforeFeature as unknown as (handler: (world: { app: { till: string } }) => unknown) => void;
+    onRun(({ app }) => app.till);
+    onRun(({ app }) => app.clock);
+    onAll(({ app }) => app.till);
+    onFeature(({ app }) => app.till);
+
+    const hooks = getRegistry().registrations.filter((registration): registration is HookRegistration => registration.kind === "hook");
+    expect(hooks.map((hook) => [hook.hook, hook.readsNarrower])).toEqual([
+      ["BeforeRun", [{ fixture: "till", fixtureScope: "scenario", readerScope: "run", reader: "BeforeRun" }]],
+      ["BeforeRun", []],
+      ["BeforeAll", [{ fixture: "till", fixtureScope: "scenario", readerScope: "worker", reader: "BeforeAll" }]],
+      ["BeforeFeature", []],
+    ]);
   });
 });
