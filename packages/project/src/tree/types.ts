@@ -24,6 +24,8 @@ export interface TreeNodeMeta {
   readonly parent: TreeNodeMeta | undefined;
   /** Every env variable the node sees, as far as the plan reads it: the names. Absent in an older suite-tree. */
   readonly env?: { readonly shape: Readonly<Record<string, unknown>> } | undefined;
+  /** The fixtures a step or hook of this node sees, by name: its own and what it inherits. Absent in an older suite-tree. */
+  readonly fixtures?: TreeFixtureView | undefined;
   readonly own: {
     readonly parameterTypes: readonly TreeParameterType[];
     readonly tableTypes: readonly { readonly name: string }[];
@@ -38,12 +40,25 @@ export interface TreeNodeMeta {
   };
 }
 
+/** A scope, as the suite tree names it. `run` is the widest, `scenario` the narrowest (D-69). */
+export type TreeScope = "run" | "worker" | "feature" | "scenario";
+
+/** The fixtures visible from one place, by name: your own under `app`, package fixtures at the top of the world. */
+export interface TreeFixtureView {
+  readonly app: ReadonlyMap<string, TreeFixture>;
+  readonly top: ReadonlyMap<string, TreeFixture>;
+}
+
 /** A fixture a node declares, as far as the plan reads it. */
 export interface TreeFixture {
   readonly name: string;
   readonly layer: number;
   /** Names its own layer overrides that its factory's text mentions (D-85). */
   readonly readsShadowed: readonly string[];
+  /** Its scope, the factory it was declared with, and the fixtures that factory can read (AM2530). Absent in an older suite-tree. */
+  readonly scope?: TreeScope | undefined;
+  readonly factory?: ((...args: never[]) => unknown) | undefined;
+  readonly view?: TreeFixtureView | undefined;
 }
 
 export interface TreeStepRegistration {
