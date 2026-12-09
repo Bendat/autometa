@@ -63,6 +63,8 @@ const rejection = async (run: () => unknown): Promise<Error> => {
  * call site had, and no column. (A test file inside this package is not the author's, so its call site is not asserted by
  * name, and is compared with its backslashes turned to `/`.)
  */
+const shown = (source: { file?: string; line?: number } | undefined): string => `${(source?.file ?? "").replace(/\\/g, "/")}:${source?.line}`;
+
 const placeOf = (position: number): string => {
   const entry = getRegistry().registrations[position];
   const source = entry?.source;
@@ -187,10 +189,10 @@ describe("a hook's name, kind and place in the executor", () => {
     root.Before(() => undefined);
     const [named, unnamed] = build(root).hooks;
     expect(named?.description).toBe("warm cache");
-    expect(`${named?.source?.file}:${named?.source?.line}`).toBe(placeOf(0));
+    expect(shown(named?.source)).toBe(placeOf(0));
     expect(named?.source?.line).toBeGreaterThan(0);
     expect(unnamed?.description).toBeUndefined();
-    expect(`${unnamed?.source?.file}:${unnamed?.source?.line}`).toBe(placeOf(1));
+    expect(shown(unnamed?.source)).toBe(placeOf(1));
   });
 
   it.each(PROCESS)("is the same for %s", (kind) => {
@@ -198,7 +200,7 @@ describe("a hook's name, kind and place in the executor", () => {
     (root as any)[kind]({ name: "boot" }, () => undefined);
     const [hook] = build(root).hooks;
     expect(hook?.description).toBe("boot");
-    expect(`${hook?.source?.file}:${hook?.source?.line}`).toBe(placeOf(0));
+    expect(shown(hook?.source)).toBe(placeOf(0));
   });
 });
 
@@ -281,8 +283,19 @@ describe("where a hook's failure says it was written", () => {
     const built = build(root, { fileOf }, onWindows);
     const error = await rejection(() => built.hooks[0]?.handler({ world: {} }));
     expect(error.message).toBe('Before hook "warm cache" (src/x.steps.ts:36) timed out after 20ms');
-    // The hook's events carry the call site whole, as the executor words every hook's source.
-    expect(built.hooks[0]?.source).toEqual({ file: "C:\\repo\\src\\x.steps.ts", line: 36, column: 6 });
+    // The hook's events carry the call site whole (file, line and column) with `/`, whatever the platform's separators.
+    expect(built.hooks[0]?.source).toEqual({ file: "C:/repo/src/x.steps.ts", line: 36, column: 6 });
+  });
+
+  it("hands the runner the call site with `/`, for every kind of hook, and keeps its line and column", () => {
+    const root = defineSuite();
+    root.Before({ name: "a" }, () => undefined);
+    root.AfterStep(() => undefined);
+    root.BeforeFeature(() => undefined);
+    root.BeforeAll({ name: "boot" }, () => undefined);
+    root.AfterRun(() => undefined);
+    const built = build(root, { fileOf }, onWindows);
+    expect(built.hooks.map((hook) => hook.source)).toEqual(Array(5).fill({ file: "C:/repo/src/x.steps.ts", line: 36, column: 6 }));
   });
 
   it("is the same for a hook that has no name, and for a process hook", async () => {

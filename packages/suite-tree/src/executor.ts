@@ -660,9 +660,11 @@ const phraseOf = (registration: HookRegistration, place: Place | undefined): str
 /**
  * What the tree tells the executor about a hook it registers: the author's call site, so the hook's events point at the
  * author's line. The events carry the call site whole (file, line and column, as the executor words every hook's source,
- * for a tool to open); a failure's text is the tree's own, and names the place relative to the project.
+ * for a tool to open), with `/` for the platform's separators (display only: the registration keeps the native path);
+ * a failure's text is the tree's own, and names the place relative to the project.
  */
-const hookIdentity = (registration: HookRegistration) => (registration.source !== undefined ? { source: registration.source } : {});
+const hookIdentity = (registration: HookRegistration) =>
+  registration.source !== undefined ? { source: registration.source.file !== undefined ? { ...registration.source, file: uriOf(registration.source.file) } : registration.source } : {};
 
 /** A hook's own time limit, as `withStep` keeps it. */
 const timeoutOf = (registration: HookRegistration, place: Place | undefined): HookTimeout | undefined =>
