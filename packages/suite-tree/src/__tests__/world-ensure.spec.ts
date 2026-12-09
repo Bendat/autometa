@@ -424,6 +424,93 @@ describe("a node's assertion mode on the world's ensure", () => {
   });
 });
 
+describe("a matcher's failure message (D-93)", () => {
+  const MENU = ["espresso", "latte", "cortado"];
+  const toBeOnTheMenu = defineMatcher({
+    check: (actual: string) => ({
+      pass: MENU.includes(actual),
+      message: (negated: boolean) => (negated ? `${actual} is on the menu (${MENU.join(", ")})` : `${actual} is not on the menu (${MENU.join(", ")})`),
+    }),
+  });
+  const toBeShort = defineMatcher({
+    check: (actual: string) => ({ pass: actual.length < 4, message: `"${actual}" is too long` }),
+  });
+  const toBeSoonWithReason = defineMatcher({
+    check: async (actual: number) => ({ pass: actual < 10, message: () => `${actual} is not soon` }),
+  });
+  const declaration = { assertions: { matchers: { toBeOnTheMenu, toBeShort, toBeSoonWithReason } } };
+
+  it("is shown in place of the generic text when the check fails", async () => {
+    const error = await failure(() => inStep(({ ensure }) => ensure("cappuccino").toBeOnTheMenu(), declaration));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.message).toContain("cappuccino is not on the menu (espresso, latte, cortado)");
+    expect(error.message).not.toContain("Expected value to pass");
+    expect(error.message).toContain("Received: 'cappuccino'");
+    expect(error.matcher).toBe("toBeOnTheMenu");
+  });
+
+  it("is a function of the negation, so `.not` says why too", async () => {
+    await inStep(({ ensure }) => ensure("latte").toBeOnTheMenu(), declaration);
+    const error = await failure(() => inStep(({ ensure }) => ensure("latte").not.toBeOnTheMenu(), declaration));
+    expect(error.message).toContain("latte is on the menu (espresso, latte, cortado)");
+    await inStep(({ ensure }) => ensure("cappuccino").not.toBeOnTheMenu(), declaration);
+  });
+
+  it("may be a plain string, for either side of the negation", async () => {
+    const plain = await failure(() => inStep(({ ensure }) => ensure("espresso").toBeShort(), declaration));
+    expect(plain.message).toContain('"espresso" is too long');
+    const negated = await failure(() => inStep(({ ensure }) => ensure("tea").not.toBeShort(), declaration));
+    expect(negated.message).toContain('"tea" is too long');
+  });
+
+  it("is kept when the check is asynchronous", async () => {
+    const error = await failure(() => inStep(({ ensure }) => ensure(30).toBeSoonWithReason(), declaration));
+    expect(error.message).toContain("30 is not soon");
+  });
+
+  it("is kept when the failure is collected, by `ensure.soft`, `ensure.all` and a soft node", async () => {
+    const soft = await failure(() => inStep(({ ensure }) => ensure.soft("cappuccino").toBeOnTheMenu(), declaration));
+    expect(soft).toBeInstanceOf(EnsureAggregateError);
+    expect(soft.message).toContain("cappuccino is not on the menu");
+    resetRegistry();
+    const root = defineSuite({ assertions: { mode: "soft", matchers: { toBeOnTheMenu } } });
+    root.Given("two bad orders", ({ ensure }: any) => {
+      ensure("cappuccino").toBeOnTheMenu();
+      ensure("mocha").toBeOnTheMenu();
+    });
+    const collected = await failure(() => build(root).steps[0]?.handler({}));
+    expect(collected.message).toContain("cappuccino is not on the menu");
+    expect(collected.message).toContain("mocha is not on the menu");
+  });
+
+  it("is ignored when the check passes", async () => {
+    await inStep(({ ensure }) => {
+      ensure("tea").toBeShort();
+      ensure("espresso").not.toBeShort();
+    }, declaration);
+  });
+
+  it("is added to the diff when `is.<matcher>()` fails inside `toEqual`, which keeps the diff", async () => {
+    const error = await failure(() =>
+      inStep(({ ensure, is }) => ensure({ drink: "cappuccino", extras: 0 }).toEqual({ drink: is.toBeOnTheMenu(), extras: 0 }), declaration)
+    );
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.message).toContain("is.toBeOnTheMenu()");
+    expect(error.message).toContain("cappuccino is not on the menu (espresso, latte, cortado)");
+    expect(error.message).toContain("- Expected");
+    expect(error.message).toContain("+ Received");
+  });
+
+  it("is not added when the value passes", async () => {
+    await inStep(({ ensure, is }) => ensure({ drink: "latte" }).toEqual({ drink: is.toBeOnTheMenu() }), declaration);
+  });
+
+  it("a message that is neither text nor a function is AM2502", () => {
+    const bad = defineMatcher({ check: () => ({ pass: false, message: 5 as never }) });
+    return expect(inStep(({ ensure }) => ensure(1).toBeBad(), { assertions: { matchers: { toBeBad: bad } } })).rejects.toThrow(/AM2502.*message/);
+  });
+});
+
 describe("names a node cannot take", () => {
   it("refuses a matcher named like a member of every chain, with AM2502", () => {
     for (const name of ["not", "value", "resolves", "tap"]) {

@@ -142,3 +142,26 @@ type _keepsEngine = Assert<Equal<ChainOfNumber extends EnsureChain<number> ? tru
 declare const rootEnsure: WorldOf<typeof rootA>['ensure'];
 type RootChainOfNumber = ReturnType<typeof rootEnsure<number>>;
 type _rootHasNoEven = Assert<Equal<'toBeEven' extends keyof RootChainOfNumber ? true : false, false>>;
+
+// ---- a matcher's check may say why it failed (D-93): text, or a function of whether the check was negated
+const toBeOnTheMenu = defineMatcher({
+  check: (actual: string) => ({
+    pass: ['espresso', 'latte'].includes(actual),
+    message: (negated) => {
+      type _negated = Assert<Equal<typeof negated, boolean>>;
+      return `${actual} is ${negated ? '' : 'not '}on the menu`;
+    },
+  }),
+});
+defineMatcher({ check: (actual: string) => ({ pass: actual === 'a', message: 'it is not a' }) });
+defineMatcher({ check: async (actual: string) => ({ pass: actual === 'a', message: () => 'it is not a' }) });
+defineMatcher({ check: (actual: string) => ({ pass: actual === 'a' }) });                 // the message is optional
+// @ts-expect-error  a message is text, or a function that returns text
+defineMatcher({ check: (actual: string) => ({ pass: actual === 'a', message: 5 }) });
+// @ts-expect-error  the verdict has a `pass`
+defineMatcher({ check: (actual: string) => ({ message: actual }) });
+const withMessage = defineSuite({ assertions: { matchers: { toBeOnTheMenu } } });
+withMessage.When('the matcher with a message is typed as any other', ({ ensure }) => {
+  ensure('latte').toBeOnTheMenu();
+  ensure('latte').not.toBeOnTheMenu();
+});

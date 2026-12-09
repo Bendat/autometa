@@ -60,9 +60,20 @@ export function defineParameterType<const N extends string, T>(
   return value as unknown as ParameterType<N, Awaited<T>>;
 }
 
+/**
+ * What a matcher's `check` answers: whether the value passes, and, so a failure can say why, a message. The message is
+ * text, or a function of whether the check was negated (`ensure(x).not.<matcher>()`), because "x is not on the menu" is
+ * the wrong thing to say when `x` was supposed not to be. It replaces the generic "Expected value to pass ..." line of
+ * the failure, which keeps the received value and the matcher's name. It is never read when the check passes.
+ */
+export interface MatcherVerdict {
+  readonly pass: boolean;
+  readonly message?: string | ((negated: boolean) => string);
+}
+
 /** The run-time half of a matcher. */
 export interface MatcherRuntime {
-  readonly check: (actual: unknown, ...args: any[]) => { pass: boolean } | Promise<{ pass: boolean }>;
+  readonly check: (actual: unknown, ...args: any[]) => MatcherVerdict | Promise<MatcherVerdict>;
 }
 
 /**
@@ -72,10 +83,18 @@ export interface MatcherRuntime {
  * export const toBeISODate = defineMatcher({
  *   check: (actual: string) => ({ pass: !Number.isNaN(Date.parse(actual)) }),
  * });
+ *
+ * // A failure that says why:
+ * export const toBeOnTheMenu = defineMatcher({
+ *   check: (actual: string) => ({
+ *     pass: MENU.includes(actual),
+ *     message: (negated) => `${actual} is ${negated ? "" : "not "}on the menu (${MENU.join(", ")})`,
+ *   }),
+ * });
  * ```
  */
 export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
-  check: (actual: S, ...args: A) => { pass: boolean } | Promise<{ pass: boolean }>;
+  check: (actual: S, ...args: A) => MatcherVerdict | Promise<MatcherVerdict>;
 }): MatcherDef<S, A> {
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
