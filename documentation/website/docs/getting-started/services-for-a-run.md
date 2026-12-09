@@ -219,10 +219,15 @@ Two notes on the file. The ports are fixed, so a run fails if something on the m
 
 ## 4. Or start with testcontainers
 
-The same fixture can start its services with [testcontainers](https://node.testcontainers.org/) instead. The `stop` it returns stops everything the function started, and the function stops whatever it started before it throws. `PostgreSqlContainer` gives a database with its connection URL, and `GenericContainer` runs any image, such as a stand-in API, with a wait strategy.
+The same fixture can start its services with [testcontainers](https://node.testcontainers.org/) instead. The `stop` it returns stops everything the function started, and the function stops whatever it started before it throws. `PostgreSqlContainer` gives a database with its connection URL, and `GenericContainer` runs any image, such as a stand-in API, with a wait strategy. The database container is a module of its own, so install both:
+
+```bash
+pnpm add -D testcontainers @testcontainers/postgresql
+```
 
 ```ts title="src/services/containers.ts"
-import { GenericContainer, PostgreSqlContainer, Wait } from "testcontainers";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { GenericContainer, Wait } from "testcontainers";
 import type { StartedServices } from "./compose";
 
 /** Starts a PostgreSQL container and a stand-in API beside it. If either fails, the one that started is stopped. */
