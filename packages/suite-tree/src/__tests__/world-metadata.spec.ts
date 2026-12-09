@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { clearSecrets, defineEnv, e } from "@autometa/env";
-import { runWithAttachmentContext, setStepMetadata, type HookLifecycleMetadata, type StepRuntimeMetadata } from "@autometa/executor";
+import { setStepMetadata, type HookLifecycleMetadata, type StepRuntimeMetadata } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { defineSuite, fixture, getRegistry, readNode, resetRegistry } from "../index";
@@ -29,11 +29,11 @@ interface Built {
 
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 
-const build = (node: unknown, feature: EnvironmentRequest["feature"] | null = FEATURE): Built => {
+const build = (node: unknown, feature: EnvironmentRequest["feature"] = FEATURE): Built => {
   const meta = readNode(node) as NodeMeta;
   const registrations = getRegistry().registrations;
   return createTreeEnvironment({
-    ...(feature === null ? {} : { feature }),
+    feature,
     node: meta.path,
     chain: chainOf(meta),
     steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
@@ -104,15 +104,6 @@ describe("feature", () => {
       expect(() => { feature.tags.push("@x"); }).toThrow(TypeError);
     });
     await build(root).steps[0]?.handler({});
-  });
-
-  it("is read from the running scenario when the host did not say, as the project's older callers do", async () => {
-    const root = defineSuite({});
-    let read: unknown;
-    root.Given("a path", ({ feature }: any) => { read = feature; });
-    const pickle = { name: "x", tags: [], steps: [], uri: "features\\a.feature", feature: { name: "A", tags: ["@a"], id: "f", location: { line: 1, column: 1 } } };
-    await runWithAttachmentContext({ pickle: pickle as never }, () => build(root, null).steps[0]?.handler({}));
-    expect(read).toEqual({ name: "A", tags: ["@a"], uri: "features/a.feature" });
   });
 });
 

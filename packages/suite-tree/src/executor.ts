@@ -43,8 +43,8 @@ type Level = "scenario" | "feature" | "worker" | "run";
 
 /** What the worlds of one feature's environment share: where its feature-scoped fixtures live. */
 interface Host {
-  /** The feature file the environment is for, when the host said (the project does); else it is read from the running scenario. */
-  readonly feature: FeatureInfo | undefined;
+  /** The feature file the environment is for: it comes from the request, and from nowhere else. */
+  readonly feature: FeatureInfo;
   /** Replaced when the feature runs again in the same module (a test runner that repeats a file), because an ended store is closed for good. */
   featureStore: ScopeStore;
   readonly featureRaw: object;
@@ -105,19 +105,6 @@ const frameOf = (raw: object): Frame => {
     frames.set(raw, frame);
   }
   return frame;
-};
-
-/** The feature the running world belongs to: the host's, or, for a host that did not say, the scenario's own. */
-const featureOf = (host: Host): FeatureInfo => {
-  if (host.feature !== undefined) {
-    return host.feature;
-  }
-  const pickle = tryGetAttachmentContext()?.pickle;
-  return Object.freeze({
-    name: pickle?.feature.name ?? "",
-    tags: Object.freeze([...(pickle?.feature.tags ?? [])]),
-    uri: uriOf(pickle?.uri ?? pickle?.feature.uri ?? ""),
-  });
 };
 
 /** Relative to the project root, `/` between folders: a path written on Windows reads the same. */
@@ -280,7 +267,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     ),
   });
   if (level === "feature" || level === "scenario") {
-    define("feature", { get: () => featureOf(host) });
+    define("feature", { value: host.feature });
   }
   define("scenario", {
     get: () => {
@@ -638,11 +625,9 @@ const HOOK_NAMES: Readonly<Record<string, "beforeScenario" | "afterScenario" | "
 
 const KEYWORDS = { Given: "given", When: "when", Then: "then" } as const;
 
-/** The feature the request is for, as the world reads it. A request from an older project has none. */
-const featureInfoOf = (request: EnvironmentRequest): FeatureInfo | undefined =>
-  request.feature === undefined
-    ? undefined
-    : Object.freeze({ name: request.feature.name, tags: Object.freeze([...request.feature.tags]), uri: uriOf(request.feature.uri) });
+/** The feature the request is for, as the world reads it: frozen, with `/` between the folders of its uri. */
+const featureInfoOf = (request: EnvironmentRequest): FeatureInfo =>
+  Object.freeze({ name: request.feature.name, tags: Object.freeze([...request.feature.tags]), uri: uriOf(request.feature.uri) });
 
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {

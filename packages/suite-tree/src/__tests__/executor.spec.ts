@@ -33,6 +33,7 @@ const build = (node: unknown, only?: { steps?: StepRegistration[]; hooks?: HookR
   const meta = metaOf(node);
   const registrations = getRegistry().registrations;
   const result = createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
     node: meta.path,
     chain: chainOf(meta),
     steps: only?.steps ?? (registrations.filter((entry) => entry.kind === "step") as StepRegistration[]),
@@ -365,7 +366,7 @@ describe("the registry", () => {
     const root = defineSuite({});
     root.Given("a cup", () => undefined);
     const meta = metaOf(root);
-    const built = getRegistry().executor?.createEnvironment({ node: "root", chain: [meta], steps: getRegistry().registrations as StepRegistration[], hooks: [] });
+    const built = getRegistry().executor?.createEnvironment({ feature: { name: "Feature", tags: [], uri: "features/test.feature" }, node: "root", chain: [meta], steps: getRegistry().registrations as StepRegistration[], hooks: [] });
     expect(built?.steps).toHaveLength(1);
     expect(typeof (built?.environment as { coordinateFeature?: unknown }).coordinateFeature).toBe("function");
   });
@@ -625,6 +626,7 @@ describe("a step on a node outside the feature's chain (global scoping): paramet
   const request = (feature: unknown) => {
     const meta = metaOf(feature);
     return {
+      feature: { name: "Feature", tags: [], uri: "features/test.feature" },
       node: meta.path,
       chain: chainOf(meta),
       steps: getRegistry().registrations.filter((entry) => entry.kind === "step") as StepRegistration[],

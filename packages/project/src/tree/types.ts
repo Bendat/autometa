@@ -90,9 +90,9 @@ export interface TreeHookRegistration {
 export interface TreeEnvironmentRequest {
   /**
    * The feature the environment is for: its name, its own tags, and its uri (relative to the project root, forward
-   * slashes). A feature hook or fixture has no scenario to read these from. Absent in an older caller.
+   * slashes). A feature hook or fixture has no scenario to read these from.
    */
-  readonly feature?: { readonly name: string; readonly tags: readonly string[]; readonly uri: string };
+  readonly feature: { readonly name: string; readonly tags: readonly string[]; readonly uri: string };
   readonly node: string;
   readonly chain: readonly TreeNodeMeta[];
   readonly steps: readonly TreeStepRegistration[];

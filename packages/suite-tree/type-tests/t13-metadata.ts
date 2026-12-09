@@ -3,7 +3,7 @@
 // of an outline; a step has `text`, `keyword` and `line`; and only `AfterStep` is told how its step ended and only `After`
 // how its scenario ended: `status` and `error` are not on the step or the scenario of any other world.
 import type { Assert, Equal } from './schema';
-import { defineSuite, type ExampleInfo, type FeatureInfo, type Outcome, type WorldOf } from '@autometa/suite-tree';
+import { defineSuite, type EnvironmentRequest, type ExampleInfo, type FeatureInfo, type Outcome, type WorldOf } from '@autometa/suite-tree';
 
 const cafe = defineSuite();
 const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeAll, BeforeRun } = cafe;
@@ -110,3 +110,15 @@ BeforeRun((world) => {
   // @ts-expect-error  nor at run scope
   void world.feature;
 });
+
+// ---- a request for a feature's environment always names the feature: the project says, and nothing is read from the scenario
+type _hasFeature = Assert<Equal<EnvironmentRequest['feature'], { readonly name: string; readonly tags: readonly string[]; readonly uri: string }>>;
+const withoutFeature = {
+  node: 'root',
+  chain: [],
+  steps: [],
+  hooks: [],
+};
+// @ts-expect-error  Property 'feature' is missing in type '{ node: string; chain: never[]; steps: never[]; hooks: never[]; }'
+const _request: EnvironmentRequest = withoutFeature;
+void _request;
