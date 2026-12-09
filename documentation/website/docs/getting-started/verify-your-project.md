@@ -369,7 +369,7 @@ An agent's loop is: edit, `pnpm exec autometa verify --changed --json`, read `di
   run: pnpm exec autometa verify --since origin/main --strict
 ```
 
-Any error exits `4` without `--strict`; `--strict` also makes warnings fail (an `AM1101` to `AM1105` finding about a step file that did something on import, an `AM2107` duplicate definition) and turns unknown config keys into errors.
+Any error exits `4` without `--strict`; `--strict` also makes warnings fail (an `AM1101` to `AM1105` finding about a step file that did something on import, an `AM2107` duplicate definition, an `AM2532` selected feature on a group or module with no node) and turns unknown config keys into errors.
 
 | Exit code | Meaning |
 | --- | --- |

@@ -1139,7 +1139,7 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
 ```
 
-What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/group-without-environment`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the two other features there pass, and the stack traces are left out):
+What `autometa run --standalone` prints for a project like that (a feature that carries `@scope(returns)` where the config declares no `returns` group; the other features run, and the stack traces are left out):
 
 ```text
 Preflight: 1 error.
