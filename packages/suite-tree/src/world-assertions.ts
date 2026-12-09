@@ -1,6 +1,12 @@
 import { inspect } from "node:util";
 
-import { ensure as baseEnsure, EnsureError, is as baseIs } from "@autometa/assertions";
+import {
+  type CustomMatcher,
+  EnsureError,
+  extendEnsure,
+  insideAll,
+  is as baseIs,
+} from "@autometa/assertions";
 
 import { invalid } from "./errors";
 
@@ -10,15 +16,17 @@ import { invalid } from "./errors";
  *
  * - `ensure(subject)` is the assertions package's chain: `.not`, every built-in matcher, `resolves` and `rejects`.
  *   `ensure.soft`, `ensure.all` and `ensure.eventually` are the package's own.
- * - A matcher the node (or an ancestor) declared with `defineMatcher` is a method of that chain, and of the chains
- *   `.not` and the navigation methods return, and a value on `is` (`is.toBeEven()`) that `toEqual`
- *   and `toMatchObject` understand at any depth. It fails with the package's `EnsureError`, so a failure looks the
- *   same whoever defined the matcher.
+ * - A matcher the node (or an ancestor) declared with `defineMatcher` is handed to the package (`extendEnsure`), so it is a
+ *   method of every chain the package makes: `.not`, `each`, `map`, `pluck`, `prop`, `resolves`, `eventually`,
+ *   `ensure.soft` and `ensure.all` ones too, exactly as a built-in is, and one with a built-in's name replaces it in all of
+ *   them. It is also a value on `is` (`is.toBeEven()`) that `toEqual` and `toMatchObject` understand at any depth. It fails
+ *   with the package's `EnsureError`, so a failure looks the same whoever defined the matcher.
  * - A facet the node declared is a member of `ensure`.
  * - The node's assertion mode makes `ensure(subject)` the engine's `ensure.soft(subject)`, made in the scope the invocation
  *   collects in (`withStep` opens an `ensure.all` scope for a soft node's step or hook): a failure is collected there, and the
- *   step or hook fails with all of them when it ends, from inside the redaction that wraps it. The imported `ensure` is not
- *   touched: a node's mode is the node's own `ensure`. A soft chain's `.value` is the subject as it stands, so the chain
+ *   step or hook fails with all of them when it ends, from inside the redaction that wraps it. A block the step opened
+ *   itself (`ensure.all(...)`) is the innermost scope while it runs, and reports its own failures. The imported `ensure` is
+ *   not touched: a node's mode is the node's own `ensure`. A soft chain's `.value` is the subject as it stands, so the chain
  *   reads as the hard one does (it cannot say what a failed check would have narrowed it to).
  */
 
@@ -98,6 +106,39 @@ const isChain = (candidate: unknown): candidate is Chain =>
   typeof (candidate as Chain)["toBe"] === "function" &&
   typeof (candidate as Chain)["tap"] === "function";
 
+/**
+ * The chain with `.value` readable. A soft chain of the package hides it (a failed check does not narrow the subject), and a
+ * soft node's chain reads as the hard one does, so the value is read through `tap`, which every chain offers.
+ */
+const withValue = (chain: Chain): Chain => {
+  const proxy: Chain = new Proxy(chain, {
+    get(target, property) {
+      if (property === "value") {
+        let current: unknown;
+        target["tap"]((subject: unknown) => {
+          current = subject;
+        });
+        return current;
+      }
+      if (property === "not") {
+        return withValue(target["not"]);
+      }
+      const member: unknown = Reflect.get(target, property, target);
+      if (typeof member !== "function") {
+        return member;
+      }
+      return (...args: unknown[]) => {
+        const result = member.apply(target, args);
+        if (result === target) {
+          return proxy;
+        }
+        return isChain(result) ? withValue(result) : result;
+      };
+    },
+  });
+  return proxy;
+};
+
 export const buildAssertions = (
   matchers: Readonly<Record<string, MatcherImpl>>,
   facets: Readonly<Record<string, object>>,
@@ -107,84 +148,39 @@ export const buildAssertions = (
   const names = Object.keys(matchers);
 
   /**
-   * Runs one of the node's matchers on a chain. The chain itself delivers the subject, whether it is negated and its
-   * label (`tap`), and takes the failure (a thrown `EnsureError`): a hard chain throws it, and a chain inside `ensure.all`
-   * or made by `ensure.soft` collects it. So a node's matcher is hard, soft, collected and negated exactly as a built-in one is.
+   * A node's matcher as the assertions package runs it: told the subject, whether the chain is negated and its label, and
+   * failing by throwing. The package puts it on every chain it makes, so it is hard, soft, collected, negated, awaited and
+   * repeated exactly as a built-in one is. An asynchronous check gives the package a promise, and the package waits for it
+   * where the chain's failures are collected (an `ensure.all` block, which then returns a promise) or hands it to `track`
+   * (the step waits for it before it ends).
    */
-  const apply = (chain: Chain, name: string, args: readonly unknown[]): Chain => {
+  const adapted: Record<string, CustomMatcher> = {};
+  for (const name of names) {
     const matcher = matchers[name] as MatcherImpl;
-    return chain.tap((subject: unknown, context: { readonly isNot: boolean; readonly label?: string }) => {
-      const negated = context.isNot;
-      const fail = (outcome: unknown): EnsureError => failureOf(name, args, subject, negated, context.label, messageOf(name, outcome, negated));
+    adapted[name] = (subject, context, ...args) => {
+      const judge = (outcome: unknown): void => {
+        if (verdictOf(outcome) === context.isNot) {
+          throw failureOf(name, args, subject, context.isNot, context.label, messageOf(name, outcome, context.isNot));
+        }
+      };
       const outcome = matcher.check(subject, ...args);
-      if (outcome instanceof Promise) {
-        // Its verdict comes later: the failure is handed to the same chain then, and the step waits for it first.
-        const settled = outcome.then((late) => {
-          if (verdictOf(late) === negated) {
-            const error = fail(late);
-            chain.tap(() => {
-              throw error;
-            });
-          }
-        });
-        // Observe a rejection now, so a step that awaits something else meanwhile raises no unhandled rejection; the step
-        // still waits for `settled` itself and fails with what it rejected with.
-        settled.catch(() => undefined);
-        host.track(settled);
-        return;
-      }
-      if (verdictOf(outcome) === negated) {
-        throw fail(outcome);
-      }
-    });
-  };
-
-  /** The chain with the node's matchers on it, over a chain of the assertions package. */
-  const extend = (chain: Chain, exposeValue: boolean): Chain => {
-    const proxy: Chain = new Proxy(chain, {
-      get(target, property) {
-        if (property === "value" && exposeValue) {
-          // A soft chain hides its value; the chain hands it to `tap` all the same.
-          let current: unknown;
-          target["tap"]((subject: unknown) => {
-            current = subject;
-          });
-          return current;
-        }
-        if (typeof property === "string" && names.includes(property)) {
-          return (...args: unknown[]) => extend(apply(target, property, args), exposeValue);
-        }
-        if (property === "not") {
-          return extend(target["not"], exposeValue);
-        }
-        const member: unknown = Reflect.get(target, property, target);
-        if (typeof member !== "function") {
-          return member;
-        }
-        return (...args: unknown[]) => {
-          const result = member.apply(target, args);
-          if (result === target) {
-            return proxy;
-          }
-          return isChain(result) ? extend(result, exposeValue) : result;
-        };
-      },
-    });
-    return proxy;
-  };
-
-  const chainOf = (make: (subject: unknown, options?: unknown) => Chain, exposeValue: boolean) => (subject: unknown, options?: unknown): Chain =>
-    names.length === 0 && !exposeValue ? make(subject, options) : extend(make(subject, options), exposeValue);
+      return outcome instanceof Promise ? outcome.then(judge) : judge(outcome);
+    };
+  }
+  const engine = extendEnsure({ matchers: adapted, track: (verdict) => host.track(verdict) });
 
   const isSoft = mode === "soft";
-  // In a soft node a chain is made where the invocation collects; in a hard one `collect` runs it as it is, and a soft chain
-  // takes its place from the enclosing `ensure.all` block or the step, as the imported `ensure.soft` does.
-  const softChain = (subject: unknown, options?: unknown): Chain => host.collect(() => baseEnsure.soft(subject, options as never) as Chain);
-  const softEventually = ((producer: never, options: never) => host.collect(() => baseEnsure.soft.eventually(producer, options))) as typeof baseEnsure.soft.eventually;
-  const soft = Object.assign(chainOf(softChain, false), { eventually: softEventually });
+  // The scope a chain of a soft node is made in: the block the step opened, when it is inside one (it is the innermost
+  // scope and reports its own failures), else the one the invocation collects in. A hard node's chains take their sink
+  // from the block or the step, as the imported `ensure.soft` does.
+  const scoped = <R>(make: () => R): R => (insideAll() ? make() : host.collect(make));
+  const softChain = (subject: unknown, options?: unknown): Chain => scoped(() => engine.soft(subject, options as never) as Chain);
+  const softEventually = ((producer: never, options: never) => scoped(() => engine.soft.eventually(producer, options))) as typeof engine.soft.eventually;
+  const soft = Object.assign(softChain, { eventually: softEventually });
+  const hardChain = (subject: unknown, options?: unknown): Chain => engine(subject, options as never) as Chain;
   const ensure = Object.assign(
-    isSoft ? chainOf(softChain, true) : chainOf(baseEnsure as never, false),
-    { soft, all: baseEnsure.all, eventually: isSoft ? softEventually : baseEnsure.eventually },
+    isSoft ? (subject: unknown, options?: unknown): Chain => withValue(softChain(subject, options)) : hardChain,
+    { soft, all: engine.all, eventually: isSoft ? softEventually : engine.eventually },
     facets
   );
 

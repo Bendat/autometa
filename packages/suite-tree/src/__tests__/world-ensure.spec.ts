@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { EnsureAggregateError, EnsureError, ensure as importedEnsure } from "@autometa/assertions";
+import { EnsureAggregateError, EnsureError, UnawaitedAssertionError, ensure as importedEnsure } from "@autometa/assertions";
 import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { runInStepScope } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -523,6 +523,259 @@ describe("a matcher's failure message (D-93)", () => {
   it("a message that is neither text nor a function is AM2502", () => {
     const bad = defineMatcher({ check: () => ({ pass: false, message: 5 as never }) });
     return expect(inStep(({ ensure }) => ensure(1).toBeBad(), { assertions: { matchers: { toBeBad: bad } } })).rejects.toThrow(/AM2502.*message/);
+  });
+});
+
+describe("a node's matchers in every view and block of the world's ensure (D-94)", () => {
+  // A node's `toEqual` that ignores case shadows the built-in, so a view that used the base engine would show.
+  const toEqual = defineMatcher({
+    check: (actual: string, expected: string) => ({
+      pass: String(actual).toLowerCase() === String(expected).toLowerCase(),
+      message: `${String(actual)} is not ${String(expected)}, even ignoring case`,
+    }),
+  });
+  const declaration = { assertions: { matchers: { toEqual, toBeEven, toBeSoon } } };
+  const soft = { assertions: { mode: "soft", matchers: { toEqual, toBeEven, toBeSoon } } };
+
+  describe("resolves", () => {
+    it("runs the node's matcher that shadows a built-in, and one the node added", async () => {
+      await inStep(async ({ ensure }) => {
+        await ensure(Promise.resolve("a")).resolves.toEqual("A");
+        await ensure(Promise.resolve(4)).resolves.toBeEven();
+        await ensure(Promise.resolve(3)).resolves.not.toBeEven();
+        await ensure(Promise.resolve(3)).not.resolves.toBeEven();
+      }, declaration);
+    });
+
+    it("fails with the node's matcher's message and error class", async () => {
+      const error = await failure(() => inStep(async ({ ensure }) => ensure(Promise.resolve("a")).resolves.toEqual("b"), declaration));
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.message).toContain("a is not b, even ignoring case");
+      const odd = await failure(() => inStep(async ({ ensure }) => ensure(Promise.resolve(3)).resolves.toBeEven(), declaration));
+      expect(odd).toBeInstanceOf(EnsureError);
+      expect(odd.matcher).toContain("toBeEven");
+    });
+
+    it("waits for an asynchronous matcher's verdict before the call settles", async () => {
+      await inStep(async ({ ensure }) => ensure(Promise.resolve(3)).resolves.toBeSoon(), declaration);
+      const error = await failure(() => inStep(async ({ ensure }) => ensure(Promise.resolve(30)).resolves.toBeSoon(), declaration));
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.matcher).toContain("toBeSoon");
+    });
+
+    it("is collected by `ensure.soft` and by a soft node like a built-in's failure", async () => {
+      const viaSoft = await failure(() => inStep(async ({ ensure }) => ensure.soft(Promise.resolve(3)).resolves.toBeEven(), declaration));
+      expect(viaSoft).toBeInstanceOf(EnsureAggregateError);
+      const viaNode = await failure(() =>
+        inStep(async ({ ensure }) => {
+          await ensure(Promise.resolve(3)).resolves.toBeEven();
+          await ensure(Promise.resolve("a")).resolves.toEqual("b");
+        }, soft)
+      );
+      expect(viaNode).toBeInstanceOf(EnsureAggregateError);
+      expect(viaNode.failures).toHaveLength(2);
+    });
+  });
+
+  describe("rejects", () => {
+    it("keeps working in a node with matchers, whose names it does not take", async () => {
+      await inStep(async ({ ensure }) => {
+        await ensure(Promise.reject(new Error("closed"))).rejects.toThrow("closed");
+      }, declaration);
+      const error = await failure(() => inStep(async ({ ensure }) => ensure(Promise.resolve(1)).rejects.toThrow(), declaration));
+      expect(error).toBeInstanceOf(EnsureError);
+    });
+  });
+
+  describe("ensure.eventually", () => {
+    it("runs the node's matchers on every attempt", async () => {
+      await inStep(async ({ ensure }) => {
+        await ensure.eventually(() => "a", { attempts: 2 }).toEqual("A");
+        let tries = 0;
+        await ensure.eventually(() => (tries += 1), { attempts: 5, interval: 1 }).toBeEven();
+        await ensure.eventually(() => 3, { attempts: 2 }).not.toBeEven();
+      }, declaration);
+    });
+
+    it("fails when the budget is spent, and says what the node's matcher said", async () => {
+      const error = await failure(() => inStep(async ({ ensure }) => ensure.eventually(() => "a", { attempts: 2, interval: 1 }).toEqual("b"), declaration));
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.message).toContain("a is not b, even ignoring case");
+    });
+
+    it("waits for an asynchronous matcher's verdict on each attempt", async () => {
+      await inStep(async ({ ensure }) => {
+        let value = 30;
+        await ensure.eventually(() => { const next = value; value = 3; return next; }, { attempts: 3, interval: 1 }).toBeSoon();
+      }, declaration);
+      const error = await failure(() => inStep(async ({ ensure }) => ensure.eventually(() => 30, { attempts: 2, interval: 1 }).toBeSoon(), declaration));
+      expect(error).toBeInstanceOf(EnsureError);
+    });
+
+    it("has a soft form, which a soft node's world also has", async () => {
+      const error = await failure(() => inStep(async ({ ensure }) => ensure.soft.eventually(() => 3, { attempts: 1 }).toBeEven(), declaration));
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+    });
+  });
+
+  describe("each, map, pluck and prop", () => {
+    it("run the node's matchers on every element", async () => {
+      await inStep(({ ensure }) => {
+        ensure(["a", "A"]).each((word: any) => word.toEqual("A"));
+        ensure([2, 4]).each((n: any) => n.toBeEven());
+        ensure([{ n: 2 }, { n: 4 }]).pluck("n").toSatisfyAll((n: any) => n.toBeEven());
+        ensure({ n: 2 }).prop("n").toBeEven();
+        ensure([1, 2]).map((n: number) => n * 2).each((n: any) => n.toBeEven());
+        ensure([1, 3]).each((n: any) => n.not.toBeEven());
+      }, declaration);
+      const error = await failure(() => inStep(({ ensure }) => ensure([2, 3]).each((n: any) => n.toBeEven()), declaration));
+      expect(error).toBeInstanceOf(EnsureError);
+    });
+  });
+
+  describe("ensure.all inside a soft node", () => {
+    it("is the innermost scope: the block throws its own aggregate, which the step can catch", async () => {
+      let caught: any;
+      await inStep(({ ensure }) => {
+        try {
+          ensure.all(() => {
+            ensure(1).toBe(2);
+            ensure(3).toBeEven();
+          });
+        } catch (error) {
+          caught = error;
+        }
+      }, soft);
+      expect(caught).toBeInstanceOf(EnsureAggregateError);
+      expect(caught.failures).toHaveLength(2);
+    });
+
+    it("leaves the step's own failures to the step: a failure outside the block is still collected at its end", async () => {
+      let caught: any;
+      const error = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure(5).toBe(6);
+          try {
+            ensure.all(() => ensure(1).toBe(2));
+          } catch (thrown) {
+            caught = thrown;
+          }
+          ensure(3).toBeEven();
+        }, soft)
+      );
+      expect(caught).toBeInstanceOf(EnsureAggregateError);
+      expect(caught.failures).toHaveLength(1);
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+    });
+
+    it("lets an uncaught block fail the step with the block's aggregate", async () => {
+      const error = await failure(() => inStep(({ ensure }) => ensure.all(() => ensure(1).toBe(2)), soft));
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(1);
+    });
+
+    it("passes when nothing in the block fails, and returns the callback's value", async () => {
+      let value: unknown;
+      await inStep(({ ensure }) => {
+        value = ensure.all(() => {
+          ensure(2).toBeEven();
+          return "done";
+        });
+      }, soft);
+      expect(value).toBe("done");
+    });
+  });
+
+  describe("an asynchronous matcher in ensure.all", () => {
+    it("is waited for by an async block, in a hard node: its failure is listed with the synchronous ones", async () => {
+      const error = await failure(() =>
+        inStep(
+          ({ ensure }) =>
+            ensure.all(async () => {
+              ensure(30).toBeSoon();
+              ensure(1).toBe(2);
+            }),
+          declaration
+        )
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+      expect(error.failures.map((failure: { matcher: string }) => failure.matcher).sort()).toEqual(["toBe", "toBeSoon"]);
+    });
+
+    it("is waited for when it is the only failure", async () => {
+      const error = await failure(() => inStep(({ ensure }) => ensure.all(async () => { ensure(30).toBeSoon(); }), declaration));
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(1);
+      await inStep(({ ensure }) => ensure.all(async () => { ensure(3).toBeSoon(); }), declaration);
+    });
+
+    it("makes a block with a synchronous callback return a promise to await", async () => {
+      const error = await failure(() =>
+        inStep(async ({ ensure }) => {
+          await ensure.all(() => {
+            ensure(30).toBeSoon();
+            ensure(1).toBe(2);
+          });
+        }, declaration)
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+    });
+
+    it("fails the step when that promise is not awaited, as an un-awaited `resolves` does (AM5001)", async () => {
+      const error = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure.all(() => {
+            ensure(30).toBeSoon();
+          });
+        }, declaration)
+      );
+      expect(error).toBeInstanceOf(UnawaitedAssertionError);
+      expect(error.code).toBe("AM5001");
+      expect(error.message).toContain("ensure.all");
+    });
+
+    it("is waited for in a soft node, inside a block and outside one", async () => {
+      const inBlock = await failure(() =>
+        inStep(({ ensure }) => ensure.all(async () => { ensure(30).toBeSoon(); ensure(1).toBe(2); }), soft)
+      );
+      expect(inBlock).toBeInstanceOf(EnsureAggregateError);
+      expect(inBlock.failures).toHaveLength(2);
+      const outside = await failure(() =>
+        inStep(({ ensure }) => {
+          ensure(30).toBeSoon();
+          ensure(1).toBe(2);
+        }, soft)
+      );
+      expect(outside).toBeInstanceOf(EnsureAggregateError);
+      expect(outside.failures).toHaveLength(2);
+    });
+
+    it("joins the outer block when the block is nested", async () => {
+      const error = await failure(() =>
+        inStep(
+          ({ ensure }) =>
+            ensure.all(async () => {
+              await ensure.all(async () => { ensure(30).toBeSoon(); });
+              ensure(1).toBe(2);
+            }),
+          declaration
+        )
+      );
+      expect(error).toBeInstanceOf(EnsureAggregateError);
+      expect(error.failures).toHaveLength(2);
+    });
+
+    it("does not fail a block whose asynchronous matcher passes", async () => {
+      await inStep(async ({ ensure }) => {
+        await ensure.all(async () => {
+          ensure(3).toBeSoon();
+          ensure(4).toBeEven();
+        });
+      }, declaration);
+    });
   });
 });
 
