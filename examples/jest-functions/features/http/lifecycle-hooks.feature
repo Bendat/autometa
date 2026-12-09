@@ -8,6 +8,6 @@ Feature: Inspect Autometa lifecycle metrics
     And the lifecycle scenario order should equal:
       | scenario                                      |
       | Capture lifecycle details within a scenario |
-    And the lifecycle should record the following steps:
-      | step                                             |
-      | When I request the menu listing                  |
+    And the lifecycle should record the following step outcomes:
+      | step                                             | status |
+      | When I request the menu listing                  | passed |

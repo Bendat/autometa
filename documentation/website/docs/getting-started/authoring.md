@@ -34,7 +34,7 @@ When("a customer orders {int} {drink}", async (quantity: number, name: string, {
 ```
 
 - The handler gets **the expression's parameters in order, then the world**. `{int}` becomes `quantity`, `{drink}` becomes `name`, and the world is last.
-- The world holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString` and, on a node that declares them, `state`, `env`, `app` and the package fixtures. The full table is [What a step's world holds](suite-tree#what-a-steps-world-holds).
+- The world holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString` and, on a node that declares them, `state`, `env`, `app` and the package fixtures. The full table is [What a step's world holds](suite-tree#what-a-steps-world-holds).
 - A step registers when its file is imported, which is why the file has to be listed under `roots.steps`.
 - A step on a node is visible to the features of that node and the nodes below it. The nearest node wins when two have the same text.
 - A step is `Given`, `When` or `Then`. Gherkin's `And` and `But` take the keyword of the step before them.
@@ -338,15 +338,21 @@ The description reads "Orders are placed at the counter." and "Payment happens a
 
 ### Step metadata and pickle context
 
-A step knows which scenario it belongs to and which text it matched. Both are on the world:
+A step knows which feature and scenario it belongs to, and which step it is. All of it is on the world, read-only:
 
 ```ts title="src/suite.ts"
-Then("the telemetry is logged", ({ scenario, step, log }) => {
-  log(`${scenario.name} (${scenario.tags.join(" ")}): ${step.text}`);
+Then("the telemetry is logged", ({ feature, scenario, step, log }) => {
+  log(`${feature.uri}: ${scenario.name} (${scenario.tags.join(" ")}): ${step.keyword} ${step.text} (line ${step.line})`);
 });
 ```
 
-`scenario` is `{ name, tags }` and `step` is `{ text }`. Outside a running scenario they are empty (`{ name: "", tags: [] }` and `{ text: "" }`).
+- `feature` is `{ name, tags, uri }`: the feature's name, its own tags, and its file relative to the project root with `/` between folders.
+- `scenario` is `{ name, tags }`, plus `example` (`{ index, values }`, the row of an outline, `index` counting from 0 in its `Examples` table) when the scenario is a row of a scenario outline.
+- `step` is `{ text, keyword, line }`: the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the language's own word) and its 1-based line (for an outline row, its line in the outline).
+
+Outside a running scenario `scenario` and `step` are empty (`{ name: "", tags: [] }` and `{ text: "", keyword: "", line: 0 }`).
+
+The hooks that run after something are told how it went: `AfterStep` has `step.status` and `step.error`, and `After` has `scenario.status` and `scenario.error`. See [Know where you are, and how it went](suite-tree#know-where-you-are-and-how-it-went).
 
 For a full view of compiled scenarios (including background steps), Autometa generates **pickles**. The `@autometa/gherkin` package exposes `SimplePickle` structures that include `feature`, `scenario`, and `steps` with location metadata:
 

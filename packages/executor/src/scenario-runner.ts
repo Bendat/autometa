@@ -13,10 +13,9 @@ import type {
   StepDefinition,
   StepExpression,
 } from "@autometa/scopes";
-import type { ScenarioExecution, ScenarioOutlineExample } from "@autometa/test-builder";
+import type { ScenarioExecution } from "@autometa/test-builder";
 import type {
   SimplePickle,
-  SimpleExampleGroup,
   SimpleLocation,
   SimpleScenario,
   SimpleStep,
@@ -52,9 +51,12 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
+import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
+import { recordThrownValue } from "./thrown-value";
 
 export type { ScenarioRunContext } from "./scope-lifecycle";
 
@@ -140,7 +142,11 @@ export async function runScenarioExecution<World>(
         });
       }
       let status: StepStatus = "passed";
+      // What the step threw, as the hooks are told it, and the error the runner reports for it: they differ when the
+      // host masked the error on its way out of the step.
       let stepError: unknown;
+      let reportedError: unknown;
+      const stepRelay = createThrownRelay();
       let skipRemaining = false;
       let stepEnded = false;
       // Ended when the step ends (including by timeout), so a handler still running in the
@@ -167,7 +173,7 @@ export async function runScenarioExecution<World>(
         const stepTimeoutMs = timeoutToMilliseconds(step.options.timeout, stepLabel);
         // The timeout is applied inside the step scope so a timed-out step still runs its
         // step-end finalizers (aborting polls, reporting soft failures).
-        await runInStepScope(
+        await runWithThrownRelay(stepRelay, () => runInStepScope(
           async () => {
             if (readsDeclaredData) {
               // First finalizer: once the step has ended (including by timeout), a conversion
@@ -201,7 +207,7 @@ export async function runScenarioExecution<World>(
                 milliseconds: stepTimeoutMs,
                 createError: () => new ExecutionTimeoutError("step", stepLabel, stepTimeoutMs),
               }
-        );
+        ));
         handlerDurationMs = performance.now() - handlerStartedAt;
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {
@@ -212,7 +218,9 @@ export async function runScenarioExecution<World>(
           throw error;
         }
         status = "failed";
-        stepError = error;
+        reportedError = error;
+        const thrown = stepRelay.thrownFor(error);
+        stepError = thrown !== undefined ? thrown.value : error;
         if (eventEmitter && pickle && pickleStep) {
           await eventEmitter.errorRaised({
             error,
@@ -232,7 +240,7 @@ export async function runScenarioExecution<World>(
             createStepSummary(remainingMetadata, remainingStep, "skipped")
           );
         }
-        throw enrichStepError(error, metadata, stepSummaries);
+        throw enrichStepError(error, metadata, stepSummaries, { value: stepError });
       } finally {
         stepEnded = true;
         attachmentScope.close();
@@ -245,6 +253,7 @@ export async function runScenarioExecution<World>(
           const afterStepDetails: StepHookDetails<World> = {
             ...stepDetails,
             status,
+            ...(status === "failed" ? { error: stepError } : {}),
           };
           const afterOptions: StepHookInvocationOptions<World> = {
             direction: "desc",
@@ -254,12 +263,14 @@ export async function runScenarioExecution<World>(
             await invokeHooks(afterStepHooks, afterOptions);
           } catch (hookError) {
             /* eslint-disable no-unsafe-finally -- the throw replaces the handler's error on purpose: it carries both */
-            if (status === "failed" && stepError !== undefined) {
+            if (status === "failed" && reportedError !== undefined) {
               // Keep the handler's error as the primary failure and attach the hook's.
               throw enrichStepError(
-                combineStepAndHookErrors(stepError, hookError),
+                combineStepAndHookErrors(reportedError, hookError),
                 metadata,
-                stepSummaries
+                stepSummaries,
+                // The report shows both failures; the hooks that follow are told what the step itself threw.
+                { value: stepError }
               );
             }
             throw hookError;
@@ -279,7 +290,7 @@ export async function runScenarioExecution<World>(
                 durationMs,
                 args,
                 definitionId: step.id,
-                ...(status === "failed" ? { error: stepError } : {}),
+                ...(status === "failed" ? { error: reportedError } : {}),
               },
             });
             if (skipRemaining) {
@@ -637,29 +648,6 @@ function extractScenarioLocation<World>(
   return scenario.location;
 }
 
-function isScenarioOutlineExample<World>(
-  execution: ScenarioExecution<World>
-): execution is ScenarioOutlineExample<World> {
-  return execution.type === "example";
-}
-
-function buildExampleValues(
-  group: SimpleExampleGroup,
-  index: number
-): Readonly<Record<string, string>> {
-  const values: Record<string, string> = {};
-  const headers = group.tableHeader;
-  const row = group.tableBody[index] ?? [];
-  for (let i = 0; i < headers.length; i++) {
-    const header = headers[i];
-    if (header === undefined || header.length === 0) {
-      continue;
-    }
-    values[header] = row[i] ?? "";
-  }
-  return Object.freeze(values);
-}
-
 function hasMetadata(metadata: StepRuntimeMetadata): boolean {
   return Boolean(
     metadata.feature ||
@@ -708,7 +696,8 @@ function combineStepAndHookErrors(handlerError: unknown, hookError: unknown): Er
 function enrichStepError(
   error: unknown,
   metadata: StepRuntimeMetadata | undefined,
-  steps?: readonly GherkinStepSummary[]
+  steps?: readonly GherkinStepSummary[],
+  thrown: { readonly value: unknown } = { value: error }
 ): Error {
   const base = error instanceof Error ? error : new Error(String(error));
 
@@ -720,6 +709,8 @@ function enrichStepError(
     cause: base,
     context: buildGherkinErrorContext(metadata, base, steps) ?? {},
   });
+  // The report shows the normalised Error; the hooks are told what was actually thrown.
+  recordThrownValue(wrapped, thrown.value);
 
   if (base.stack) {
     Object.defineProperty(wrapped, "stack", {

@@ -50,7 +50,7 @@ const build = (node: unknown): Built => {
     (entry): entry is StepRegistration => entry.kind === "step" && paths.has(entry.node) && entry.owner === registry.nodes.get(entry.node)
   );
   const hooks = registry.registrations.filter((entry): entry is HookRegistration => entry.kind === "hook" && paths.has(entry.node));
-  const built = createTreeEnvironment({ node: meta.path, chain, steps, hooks }) as unknown as Omit<Built, "registrations">;
+  const built = createTreeEnvironment({ feature: { name: "Feature", tags: [], uri: "features/test.feature" }, node: meta.path, chain, steps, hooks }) as unknown as Omit<Built, "registrations">;
   return { ...built, registrations: steps };
 };
 

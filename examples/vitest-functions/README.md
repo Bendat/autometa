@@ -39,7 +39,7 @@ pnpm run type-check                    # tsc, including the type-level playbooks
 | `world.baseUrl` from `BREW_BUDDY_BASE_URL` | `env.BREW_BUDDY_BASE_URL` (`defineEnv`) |
 | `.assertionPlugins({ response, json })` | `assertions.facets`, built from the same plugins: `world.ensure.response.hasStatus(200)` |
 | `.parameterTypes([...])` | `parameterTypes` of the root, each from `defineParameterType` |
-| `BeforeScenario`, `AfterScenario`, `AfterStep`, `BeforeFeature` | `Before`, `After`, `AfterStep`, `BeforeFeature` on the root |
+| `BeforeScenario`, `AfterScenario`, `AfterStep`, `BeforeFeature` | `Before`, `After`, `AfterStep`, `BeforeFeature` on the root. `AfterStep` reads `step.status` (see `src/suite.ts`), which the shared `lifecycle-hooks` feature checks |
 | `world.runtime.requireDataTable()` | `world.table` (a `DataTable`), `requireDataTable(world)` for one that must exist |
 | `world.runtime.requireTable("horizontal")` | `requireTable(world, "horizontal")` in `src/support/tables.ts` |
 | `Pending(...)` | `skip(reason)` on the world (not used here) |
@@ -59,14 +59,8 @@ These parts of the example still work, but not the way the builder wrote them. E
   used it to check the beverage against the scenario's region. A tree transformer is not given the scenario's state, so
   `assertRegionFits` in `src/steps/menu.ts` does that check in the step.
 - **Step metadata.** `world.runtime.currentStep` held the feature, outline, example row and step definition, with source
-  lines. The tree's world has `scenario.name`, `scenario.tags` and `step.text`; `src/steps/debug.ts` adds the step's keyword
-  and line from the executor's context (`tryGetAttachmentContext`). The feature name and the definition's source are not
-  available, so `BeforeFeature` no longer records the feature's name.
-- **A step's outcome in a hook.** The builder's `AfterStep` was told the step's status. A tree `AfterStep` is not: it runs
-  after a failing step too, and the world has no outcome, so `src/suite.ts` records the step's keyword and text and no status.
-  The shared `lifecycle-hooks` feature has a `status` column (the builder examples check it), which the step in
-  `src/steps/lifecycle.ts` leaves unchecked and says so in the step's log. It checks that each step was seen. When the tree
-  exposes a step's status, record it again and check the column.
+  lines. The tree's world has `feature` (name, tags, uri), `scenario` (name, tags and the outline's `example`) and `step` (text,
+  keyword, line), which `src/steps/debug.ts` prints. The outline's and the step definition's sources are not on the world.
 - **The doc string's content type** (`"""json`) is not on the tree's world either; `docStringMediaType()` in
   `src/support/tables.ts` reads it from the executor's context.
 - **A world-bound assertion plugin** (`ensure.not.response...`, a plugin that reads the world). Facets are plain objects

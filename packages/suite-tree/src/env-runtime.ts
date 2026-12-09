@@ -1,5 +1,6 @@
 // What the tree does with env at run time: resolve a node's variables once per process, hand a step its typed `env`,
 // redact secrets, and decide whether a scenario's `requires` is met.
+import { reportThrown } from "@autometa/executor";
 import {
   envProblem,
   evaluateRequirement,
@@ -142,8 +143,16 @@ export const skipReason = (chain: readonly NodeMeta[]): string | undefined => {
  * error leaves through one of them: {@link redacting}, around what the tree runs (a step, a hook, a cleanup, a process
  * hook, the requirements check), and the step scope's error mapper, around what a step's finalizers make after the handler
  * has returned (the aggregate of `ensure.soft` in a hard node, `AM5001`).
+ *
+ * It masks a copy, so the error that was thrown is left as it was thrown: the hooks that run after a step are told that
+ * value (`step.error`, `scenario.error`), unmasked and in process, and the executor is told where to find it
+ * ({@link reportThrown}). What leaves the step for a report, the console or a message is the masked copy.
  */
-export const redactOutcome = (error: unknown): unknown => redactError(error);
+export const redactOutcome = (error: unknown): unknown => {
+  const masked = redactError(error, { copy: true });
+  reportThrown(error, masked);
+  return masked;
+};
 
 /** Runs `run`, and masks secrets in the error it throws or the promise it returns rejects with ({@link redactOutcome}). */
 export const redacting = <T>(run: () => T): T => {

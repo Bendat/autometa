@@ -16,6 +16,8 @@ A hook is a function you register on a node of the suite tree, to run at a fixed
 | `Before`, `After` | before and after each scenario | the scenario world |
 | `BeforeStep`, `AfterStep` | before and after each step | the step world |
 
+What each world carries is in the [reference](../reference/suite-tree-api.md#where-a-world-is-and-how-things-went): `feature` on every world of feature scope or narrower, `scenario.example` for a row of an outline, a step's `keyword` and `line`, `step.status` and `step.error` in `AfterStep`, and `scenario.status` and `scenario.error` in `After`. `AfterStep` runs after a step that failed, so it can see why; it does not run for a step that never started because an earlier one failed. The scenario's status is fixed before the first `After` hook runs, so a later `After` hook sees what an earlier one saw.
+
 A node's file destructures the hooks it needs, the way it destructures `Given`, `When` and `Then`:
 
 ```ts title="src/suite.ts"

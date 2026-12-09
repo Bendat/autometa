@@ -12,7 +12,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 
 | Slice | Contents | State |
 | --- | --- | --- |
-| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table`, `docString`); `current()` | built |
+| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString`); `current()` | built |
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
 | 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
 | 4 | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config | built (see [Env and requires](#env-and-requires)) |
@@ -125,7 +125,7 @@ Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
 After(function () { this.log("done"); });
 ```
 
-A hook takes the world (also as `this`). Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, default `5`).
+A hook takes the world (also as `this`); [what is on it, per hook](#where-a-world-is-and-how-things-went) depends on the hook. Options: `tags` (a tag expression, which restricts the hook to the scenarios it matches) and `order` (a number, default `5`).
 
 **Hook order.** `Before` hooks run the lowest `order` first. On equal `order` the root's run before a group's, and a group's before a module's. `After` hooks run the other way round: the highest `order` first, and on equal `order` a module's run before its group's, and a group's before the root's, so teardown unwinds what setup opened. `order` applies across nodes: a group's `Before({ order: 1 }, ...)` runs before the root's default-order `Before`, and a module's `After({ order: 9 }, ...)` runs before every default-order `After`. Within one node, `Before` hooks run in the order they were registered and `After` hooks in the reverse. [Hooks and lifecycle](../architecture/hooks-lifecycle.md#hook-ordering) shows the order with a complete project.
 
@@ -146,11 +146,127 @@ A step handler and a hook handler receive the same world.
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
 | `signal` | `{ aborted: boolean }` | aborted when the step ends |
 | `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
-| `scenario` | `{ name: string; tags: readonly string[] }` | |
-| `step` | `{ text: string }` | |
+| `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
+| `scenario` | `{ name: string; tags: readonly string[]; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
+| `step` | `{ text: string; keyword: string; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
 | `table` | `DataTable \| undefined` | data table of the step, typed from `@autometa/gherkin` (no cast needed; call `table?.hashes()`, `table?.rowsHash()`, etc.) |
 | `docString` | `string \| undefined` | doc string of the step |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature` and `AfterFeature` |
+
+### Where a world is, and how things went
+
+Four members tell a step or a hook where it is, and two hooks are also told how things went. They are read-only. Which member is on which world is in the types, so a member that does not exist is a compile error and not a `undefined` at run time.
+
+| World of | `feature` | `scenario` | `scenario.example` | `step` | `status` and `error` |
+| --- | --- | --- | --- | --- | --- |
+| a step, a pack's step | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | no |
+| `Before` | yes | `name`, `tags` | outline rows only | not on the world | no |
+| `BeforeStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | no |
+| `AfterStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | **on `step`** |
+| `After` | yes | `name`, `tags` | outline rows only | not on the world | **on `scenario`** |
+| `BeforeFeature`, `AfterFeature` | yes | not on the world | | not on the world | no |
+| a feature-scoped fixture's factory | yes | not on the world | | not on the world | no |
+| a scenario-scoped fixture's factory | yes | `name`, `tags` | outline rows only | not on the world | no |
+| `BeforeAll`, `AfterAll`, `BeforeRun`, `AfterRun`, worker- and run-scoped factories | not on the world | not on the world | | not on the world | no |
+
+**`feature`.** `name` is the feature's name, `tags` the tags written on the feature itself (a scenario's tags are in `scenario.tags`, with the feature's), and `uri` the feature file's path **relative to the project root, with `/` between folders on every platform**: `"features/shop/orders.feature"`, never `C:\...\orders.feature`. It is the key the project manifest lists the feature under, so it is safe to key a map or name a file with.
+
+**`scenario.example`.** Present only when the scenario is one row of a scenario outline, and then it is `{ index, values }`: `index` counts from 0 in the row's own `Examples` table (the first row of a second `Examples:` table is `0` again), and `values` has the row's cells by header, as written, not converted: `{ size: "large", shots: "3" }`. A plain scenario has no `example` key at all.
+
+**`step.keyword` and `step.line`.** `keyword` is the word as written in the feature file, trimmed: `"Given"`, `"And"`, `"But"`, `"*"`, or the feature's own language's word. Its type is `string`, not a union of the English keywords. `line` is the step's 1-based line in the feature file. A background step reports its line in the `Background`; a step of an outline row reports its line in the outline, not in the `Examples` table.
+
+#### How a step ended: `AfterStep`
+
+In `AfterStep`, `step` also has `status` and, when the step threw, `error`:
+
+```ts
+AfterStep(async ({ step, scenario, attach, log }) => {
+  if (step.status === "failed") {
+    log(`${step.keyword} ${step.text} (line ${step.line}) failed`);
+    attach("failure", String(step.error));
+  }
+});
+```
+
+| `step.status` | The step |
+| --- | --- |
+| `'passed'` | ran and did not throw |
+| `'failed'` | threw, or ran past its timeout; `step.error` is what it threw |
+| `'pending'` | called `skip(reason)` |
+| `'skipped'` | did not run. Part of the type for the steps that come after a failure; a step that does not start has no `AfterStep` hook, so no hook is told this today |
+
+The union grows as the product grows (a new status is an addition, not a break). **Compare with `'passed'`, do not enumerate:** `if (step.status !== "passed")` keeps working, a `switch` that lists the four of today does not know the fifth.
+
+`AfterStep` runs after a step that failed, as it does after one that passed, so a hook can take a screenshot of the page at the moment of failure:
+
+```ts
+import { AfterStep } from "./suite";
+
+AfterStep(async ({ step, attach, app }) => {
+  if (step.status === "failed") {
+    attach(`failure-${step.line}.png`, await app.browser.screenshot());
+  }
+});
+```
+
+An `AfterStep` hook that throws, after a step that failed, reports both failures, the step's first.
+
+#### How a scenario ended: `After`
+
+In `After`, `scenario` also has `status` and, when it failed, `error`. The status is the outcome of the `Before` hooks and the steps, and **it is fixed before the first `After` hook runs**: a later `After` hook sees what an earlier one saw, even when the earlier one threw.
+
+```ts
+import { After } from "./suite";
+
+After(async ({ scenario, feature, app, log }) => {
+  if (scenario.status !== "passed") {
+    log(`${feature.uri}: "${scenario.name}" ended ${scenario.status}`);
+    await app.diagnostics.dump(scenario.name);
+  }
+});
+```
+
+| `scenario.status` | The scenario |
+| --- | --- |
+| `'passed'` | its `Before` hooks and its steps passed |
+| `'failed'` | a `Before` hook or a step threw; `scenario.error` is what it threw (a step's own error, not the runner's report of it). A failed `Before` hook ends the scenario before any step: `status` is `'failed'` and no `AfterStep` hook ran |
+| `'pending'` | a step or a `Before` hook called `skip(reason)` |
+| `'skipped'` | in the type, as for a step; the scenario's hooks do not run for a scenario that never started |
+
+`error` is the value that was thrown, as it was thrown: not a copy, not redacted, not an `Error` if the code threw something else, so it is `unknown`. It stays in your process. What you write out with it is redacted as everything else is: `log`, `attach` and an error a hook throws go through the redactor ([Secrets](#secrets)), and a secret in `step.error.message` is masked in all three. Writing the object somewhere else (a file you open yourself, a call to another service) is not covered.
+
+`status` and `error` are on `step` in `AfterStep` and on `scenario` in `After` and nowhere else: `Before`, `BeforeStep`, a step and a fixture's factory have no `status`, so reading one is a compile error.
+
+#### A feature fixture that reads `feature`
+
+A feature-scoped fixture is built once per feature file, and its factory has `feature`:
+
+```ts
+const root = defineSuite({
+  fixtures: () => ({
+    // One screenshot folder per feature file: features/shop/orders.feature -> artifacts/features/shop/orders
+    artifacts: fixture(
+      ({ feature }) => join("artifacts", feature.uri.replace(/\.feature$/u, "")),
+      { scope: "feature" }
+    ),
+  }),
+});
+
+root.BeforeFeature(({ feature, log }) => log(`${feature.name}: ${feature.tags.join(" ")}`));
+```
+
+#### An outline row in a hook
+
+```ts
+Before(({ scenario, app }) => {
+  if (scenario.example) {
+    // Scenario Outline: ... with Examples | size | shots |
+    app.till.preset(scenario.example.values["size"]!, Number(scenario.example.values["shots"]));
+  }
+});
+```
+
+For set-up shared by every row of an outline, use a feature-scoped fixture; there is no `BeforeScenarioOutline` hook.
 
 A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:`, `Received:` and a diff. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`, `Matcher: toBeEven`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
 
@@ -516,7 +632,7 @@ On Vitest, Playwright and the standalone runtime a skipped scenario is reported 
 
 ### Secrets
 
-A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process (masking is always on, whatever `--format` is), which replaces each value (of six characters or more; a shorter one is not masked and the key is named in the warning [AM2530](./error-codes.md#am2530)) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text and name, so what a report holds from a step is masked. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, whether or not the bytes are valid UTF-8. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value. The redactor is one function, `redactError` of `@autometa/env`, applied to every error that leaves a step, a hook or a cleanup, so nothing an error carries is left out: `message`, `stack`, `cause` (recursively, a cycle included), `actual`, `expected`, `label`, the failures of an aggregate (`ensure.all`, a soft node, and `ensure.soft` in a hard node, which the step reports when it ends), the `AM5001` of an assertion nobody awaited, the reason of a pending scenario and any other field of the error, whichever realm the error came from, and errors from cleanup and teardown, and the process warning of a fixture that finished after its scope ended (AM2515). The error keeps its class, `name` and `code`. It masks the value as written, trimmed, JSON-escaped, URL-encoded and base64. A secret whose default is not text is hidden too. A secret list or JSON document is also masked piece by piece (each string item or leaf, at the six-character minimum), and an aggregate's `failures[i].error` is followed. A value inside an error is copied with the secret masked (arrays, plain objects, instances of your own classes, maps, sets and bytes), so what the step still holds is not changed; a value that cannot be copied (a `URL`, a stream) is replaced by its masked text when that holds a secret, and what is nested deeper than 64 levels by a note. Not masked: what a step prints itself with `console.log`, and a secret that was split or transformed; log strings, not whole objects.
+A secret key is read by name and is not enumerable on `env`. When a node's env is first resolved its secrets join a redactor of the process (masking is always on, whatever `--format` is), which replaces each value (of six characters or more; a shorter one is not masked and the key is named in the warning [AM2530](./error-codes.md#am2530)) with `‹KEY›` in: an error that leaves a step, a hook or a fixture factory (asynchronous ones included), and `log(...)` and `attach(...)` text and name, so what a report holds from a step is masked. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64) and the match is replaced with the mask's bytes, whether or not the bytes are valid UTF-8. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself (`console.log`) is not intercepted. The model of a tree holds names and flags only: `JSON.stringify` of a node's declaration shows `{ required, secret, hasDefault }` per key, never a value. The redactor is one function, `redactError` of `@autometa/env`, applied to every error that leaves a step, a hook or a cleanup, so nothing an error carries is left out: `message`, `stack`, `cause` (recursively, a cycle included), `actual`, `expected`, `label`, the failures of an aggregate (`ensure.all`, a soft node, and `ensure.soft` in a hard node, which the step reports when it ends), the `AM5001` of an assertion nobody awaited, the reason of a pending scenario and any other field of the error, whichever realm the error came from, and errors from cleanup and teardown, and the process warning of a fixture that finished after its scope ended (AM2515). The error keeps its class, `name` and `code`. The tree masks a copy of the error: the error the step threw is left as it was thrown, so `step.error` in `AfterStep` and `scenario.error` in `After` hold the value with its secret in it (in your process only), while what the step is reported with (the console, the messages, the report) is the masked copy. It masks the value as written, trimmed, JSON-escaped, URL-encoded and base64. A secret whose default is not text is hidden too. A secret list or JSON document is also masked piece by piece (each string item or leaf, at the six-character minimum), and an aggregate's `failures[i].error` is followed. A value inside an error is copied with the secret masked (arrays, plain objects, instances of your own classes, maps, sets and bytes), so what the step still holds is not changed; a value that cannot be copied (a `URL`, a stream) is replaced by its masked text when that holds a secret, and what is nested deeper than 64 levels by a note. Not masked: what a step prints itself with `console.log`, and a secret that was split or transformed; log strings, not whole objects.
 
 ### Config
 

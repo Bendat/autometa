@@ -69,13 +69,11 @@ export function recall<K extends keyof typeof scenarioSlots & string>(
   return state.has(key) ? state[key] : undefined;
 }
 
-/**
- * A step an `AfterStep` hook saw. The tree's `AfterStep` world does not say how the step ended (a hook also runs after a
- * step whose handler threw), so no outcome is recorded.
- */
+/** A step an `AfterStep` hook saw, and how it ended (`step.status`, as the tree's `AfterStep` world has it). */
 export interface LifecycleStepRecord {
   readonly scenario: string;
   readonly step: string;
+  readonly status: string;
 }
 
 export interface LifecycleMetrics {
