@@ -1,6 +1,21 @@
 import { till } from "../../../till";
-import { When, Then, Given } from "#groups/api/orders";
+import { Before, After, When, Then, Given } from "#groups/api/orders";
+import { journal } from "../../../journal";
 import { receiptLine } from "./receipt";
+
+// The orders module's own definition of the step the refunds submodule redefines. A feature on refunds runs its own.
+Given("the refund policy is {word}", (policy: string) => {
+  journal.record(`policy:orders:${policy}`);
+});
+
+// The second of the four Before hooks: the root, then the group, then this module, then the submodule.
+Before(() => {
+  journal.record("orders:before");
+});
+
+After(() => {
+  journal.record("orders:after");
+});
 
 Given("the customer is {word}", (name: string, { state }) => {
   state.customer = name;
