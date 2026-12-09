@@ -1,7 +1,10 @@
+import { recall } from "../world";
 import type { TableRecord } from "@autometa/gherkin";
 
-import { Then, When, ensure } from "../step-definitions";
+import { Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import { expect } from "vitest";
+import { requireTable } from "../support/tables";
 
 interface Recipe extends TableRecord {
   name: string;
@@ -15,7 +18,7 @@ class InventoryRow {
 }
 
 Then("the table can be materialised as instances", (world) => {
-  const table = world.runtime.requireTable("horizontal");
+  const table = requireTable(world, "horizontal");
   const items = table.asInstances(InventoryRow, {
     headerMap: { Item: "item", Quantity: "quantity" },
   });
@@ -40,7 +43,7 @@ Then("the table can be materialised as instances", (world) => {
 });
 
 Then("the table preserves raw values when raw true", (world) => {
-  const table = world.runtime.requireTable("horizontal");
+  const table = requireTable(world, "horizontal");
   const [first] = table.records<TableRecord & { readonly count: string }>({
     raw: true,
   });
@@ -58,20 +61,20 @@ Then("the table preserves raw values when raw true", (world) => {
 
 // Recipe catalog steps
 When("I register the following recipes", (world) => {
-  const table = world.runtime.requireTable("horizontal");
+  const table = requireTable(world, "horizontal");
   const recipes = table.records<Recipe>();
 
-  if (!world.scenario.recipes) {
-    world.scenario.recipes = [];
+  if (!world.state.has("recipes")) {
+    world.state.recipes = [];
   }
 
   for (const recipe of recipes) {
-    world.scenario.recipes.push(recipe);
+    world.state.recipes.push(recipe);
   }
 });
 
 Then("each recipe should exist in the recipe catalog", (world) => {
-  const recipes = world.scenario.recipes;
+  const recipes = recall(world.state, "recipes");
   if (!recipes) {
     throw new Error("Recipe catalog should be initialized.");
   }
@@ -85,7 +88,7 @@ Then("each recipe should exist in the recipe catalog", (world) => {
 Then(
   "the recipe {string} should list {string} as an addition",
   (recipeName, addition, world) => {
-    const recipes = world.scenario.recipes;
+    const recipes = recall(world.state, "recipes");
     if (!recipes) {
       throw new Error("Recipe catalog should be initialized.");
     }
@@ -104,23 +107,23 @@ Then(
 
 // Tasting notes steps
 When("I attach tasting notes for {string}", (recipeName, world) => {
-  const docString = world.runtime.consumeDocstring();
+  const docString = world.docString;
 
   if (!docString) {
     throw new Error("Expected a doc string for tasting notes");
   }
 
-  if (!world.scenario.tastingNotes) {
-    world.scenario.tastingNotes = new Map();
+  if (!world.state.has("tastingNotes")) {
+    world.state.tastingNotes = new Map();
   }
 
-  world.scenario.tastingNotes.set(recipeName, docString);
+  world.state.tastingNotes.set(recipeName, docString);
 });
 
 Then(
   "the recipe {string} should store the tasting notes",
   (recipeName, world) => {
-    const tastingNotes = world.scenario.tastingNotes;
+    const tastingNotes = recall(world.state, "tastingNotes");
     if (!tastingNotes) {
       throw new Error("Tasting notes storage should be initialized.");
     }
@@ -138,14 +141,14 @@ Then(
 
 // Brew ratio steps
 When("I calculate brew ratio for {string}", (beanName, world) => {
-  const table = world.runtime.requireTable("vertical");
+  const table = requireTable(world, "vertical");
   const data = table.getRecord(0) as {
     "coffee grams": number;
     "water grams": number;
   };
 
-  if (!world.scenario.brewRatios) {
-    world.scenario.brewRatios = new Map();
+  if (!world.state.has("brewRatios")) {
+    world.state.brewRatios = new Map();
   }
 
   const coffeeGrams = data["coffee grams"];
@@ -156,11 +159,11 @@ When("I calculate brew ratio for {string}", (beanName, world) => {
   }
 
   const ratio = `1:${Math.round(waterGrams / coffeeGrams)}`;
-  world.scenario.brewRatios.set(beanName, ratio);
+  world.state.brewRatios.set(beanName, ratio);
 });
 
 Then("the brew ratio should equal {string}", (expectedRatio, world) => {
-  const brewRatios = world.scenario.brewRatios;
+  const brewRatios = recall(world.state, "brewRatios");
   if (!brewRatios) {
     throw new Error("Brew ratios storage should be initialized.");
   }

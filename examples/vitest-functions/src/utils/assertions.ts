@@ -1,21 +1,22 @@
-import type { HTTPResponse } from "@autometa/http";
 import {
   ensureHttp,
+  type HTTPResponse,
   type HttpEnsureChain,
   type HttpResponseLike,
   type HeaderExpectation,
   type CacheControlExpectation,
   type StatusExpectation,
-} from "@autometa/http";
-import type { TableRecord } from "@autometa/gherkin";
-
-import {
-  type AssertionPlugin,
-  type EnsurePluginFacets,
-} from "@autometa/assertions";
+} from "@autometa/core";
+import type { AssertionPlugin, EnsurePluginFacets } from "@autometa/core";
+import type { TableRecord } from "@autometa/core/gherkin";
 
 import { normalizeValue, resolveJsonPath } from "./json";
-import type { BrewBuddyWorld } from "../world";
+
+/** What the assertions read of the Brew Buddy client: the last response, and its body. */
+export interface ResponseSource {
+  readonly lastResponse?: HTTPResponse<unknown> | undefined;
+  readonly lastResponseBody?: unknown;
+}
 
 interface Placeholder {
   readonly __placeholder: "timestamp";
@@ -28,11 +29,11 @@ type PathExpectation = {
   readonly value: ExpectedValue;
 };
 
-export function requireResponse(world: BrewBuddyWorld): HTTPResponse<unknown> {
-  if (!world.app.lastResponse) {
+export function requireResponse(client: ResponseSource): HTTPResponse<unknown> {
+  if (!client.lastResponse) {
     throw new Error("No HTTP response recorded for the current scenario.");
   }
-  return world.app.lastResponse;
+  return client.lastResponse;
 }
 
 interface ResponseAssertions {
@@ -50,11 +51,11 @@ interface JsonAssertions {
   array(path: string): unknown[];
 }
 
-const responsePlugin: AssertionPlugin<BrewBuddyWorld, ResponseAssertions> = ({ ensure, isNot }) =>
-  (world) => {
+const responsePlugin: AssertionPlugin<ResponseSource, ResponseAssertions> = ({ ensure, isNot }) =>
+  (client) => {
     const label = "http response";
     const chain = (detail?: string): HttpEnsureChain<HttpResponseLike> => {
-      const response = requireResponse(world);
+      const response = requireResponse(client);
       return ensureHttp(response, {
         label: detail ? `${label} (${detail})` : label,
         negated: isNot,
@@ -84,13 +85,13 @@ const responsePlugin: AssertionPlugin<BrewBuddyWorld, ResponseAssertions> = ({ e
     };
   };
 
-const jsonPlugin: AssertionPlugin<BrewBuddyWorld, JsonAssertions> = ({ ensure }) =>
-  (world) => {
+const jsonPlugin: AssertionPlugin<ResponseSource, JsonAssertions> = ({ ensure }) =>
+  (client) => {
     const bodyLabel = "response json";
     const ensureBody = () =>
       // IMPORTANT: Plugin-level negation (`ensure.not.json.*`) should invert the
       // assertions, not the preconditions needed to evaluate them.
-      ensure.always(world.app.lastResponseBody, { label: bodyLabel }).toBeDefined()
+      ensure.always(client.lastResponseBody, { label: bodyLabel }).toBeDefined()
         .value;
 
     return {
@@ -125,7 +126,7 @@ export const brewBuddyPlugins = {
 } as const;
 
 export type BrewBuddyEnsureFacets = EnsurePluginFacets<
-  BrewBuddyWorld,
+  ResponseSource,
   typeof brewBuddyPlugins
 >;
 

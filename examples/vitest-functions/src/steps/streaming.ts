@@ -1,13 +1,12 @@
-import { Given, When, Then, ensure } from "../step-definitions";
-import type { BrewBuddyWorld } from "../world";
+import { Given, When, Then } from "../suite";
+import { ensure } from "@autometa/core";
+import { recall } from "../world";
 import { connectSse } from "../utils/sse";
+import { requireTable } from "../support/tables";
 
 // Background steps
 Given("the SSE client is connected to {string}", async (endpoint, world) => {
-  if (!world.scenario.apiBaseUrl) {
-    throw new Error("API base URL must be configured before connecting to SSE stream");
-  }
-  const url = `${world.scenario.apiBaseUrl}${endpoint}`;
+  const url = `${world.env.BREW_BUDDY_BASE_URL}${endpoint}`;
   const session = await connectSse(url);
   world.app.streamManager.attach(session);
 });
@@ -20,10 +19,10 @@ Given("the SSE connection is interrupted", (world) => {
 
 // Order management steps
 Given("an order exists with ticket {string}", (ticketId, world) => {
-  if (!world.scenario.orders) {
-    world.scenario.orders = new Map();
+  if (!world.state.has("orders")) {
+    world.state.orders = new Map();
   }
-  world.scenario.orders.set(ticketId, {
+  world.state.orders.set(ticketId, {
     ticketId,
     status: "pending",
     events: [],
@@ -31,7 +30,7 @@ Given("an order exists with ticket {string}", (ticketId, world) => {
 });
 
 When("the kitchen updates the order status sequence", (world) => {
-  const table = world.runtime.requireTable("vertical");
+  const table = requireTable(world, "vertical");
   const rows = table.raw();
 
   const statuses: string[] = [];
@@ -42,17 +41,17 @@ When("the kitchen updates the order status sequence", (world) => {
     }
   }
 
-  if (!world.scenario.expectedStatusSequence) {
-    world.scenario.expectedStatusSequence = [];
+  if (!world.state.has("expectedStatusSequence")) {
+    world.state.expectedStatusSequence = [];
   }
-  world.scenario.expectedStatusSequence.push(...statuses);
+  world.state.expectedStatusSequence.push(...statuses);
 
-  if (!world.scenario.simulatedEvents) {
-    world.scenario.simulatedEvents = [];
+  if (!world.state.has("simulatedEvents")) {
+    world.state.simulatedEvents = [];
   }
 
   for (const status of statuses) {
-    world.scenario.simulatedEvents.push({
+    world.state.simulatedEvents.push({
       event: status,
       data: { status },
     });
@@ -62,13 +61,14 @@ When("the kitchen updates the order status sequence", (world) => {
 When(
   "the kitchen marks the order as completed with pickup code {string}",
   (pickupCode, world) => {
-  if (!world.scenario.simulatedEvents) {
-    world.scenario.simulatedEvents = [];
+  if (!world.state.has("simulatedEvents")) {
+    world.state.simulatedEvents = [];
   }
 
-  const ticketId = world.scenario.orders ? Array.from(world.scenario.orders.keys())[0] : "UNKNOWN";
+  const orders = recall(world.state, "orders");
+  const ticketId = orders ? Array.from(orders.keys())[0] : "UNKNOWN";
 
-  world.scenario.simulatedEvents.push({
+  world.state.simulatedEvents.push({
     event: "completed",
     data: {
       ticket: ticketId,
@@ -77,16 +77,16 @@ When(
     },
   });
 
-  world.scenario.lastPickupCode = pickupCode;
+  world.state.lastPickupCode = pickupCode;
   }
 );
 
 // Event validation steps
 Then("the streamed events should arrive in order for ticket {string}", (_ticketId, world) => {
-  const table = world.runtime.requireTable("horizontal");
+  const table = requireTable(world, "horizontal");
   const expectedEvents = table.records<{ event: string; "data.status": string }>();
 
-  const events = world.scenario.simulatedEvents;
+  const events = recall(world.state, "simulatedEvents");
   if (!events) {
     throw new Error("Simulated events should exist");
   }
@@ -103,13 +103,13 @@ Then("the streamed events should arrive in order for ticket {string}", (_ticketI
       throw new Error(`Event at index ${i} should exist`);
     }
 
-    ensure(world)(actual.event, {
+    ensure(actual.event, {
       label: `Event ${i} should have event type "${expected.event}"`,
     }).toStrictEqual(expected.event);
 
     if (typeof actual.data === "object" && actual.data !== null) {
       const dataObj = actual.data as { status?: string };
-      ensure(world)(dataObj.status, {
+      ensure(dataObj.status, {
         label: `Event ${i} should have status "${expected["data.status"]}"`,
       }).toStrictEqual(expected["data.status"]);
     }
@@ -119,10 +119,10 @@ Then("the streamed events should arrive in order for ticket {string}", (_ticketI
 Then(
   "the streamed events should include an event {string} with data",
   (eventType, world) => {
-    const table = world.runtime.requireTable("horizontal");
+    const table = requireTable(world, "horizontal");
     const expectedData = table.records<{ path: string; value: string }>();
 
-    const events = world.scenario.simulatedEvents;
+    const events = recall(world.state, "simulatedEvents");
     if (!events) {
       throw new Error("Simulated events should exist");
     }
@@ -145,11 +145,11 @@ Then(
         if (!dataObj[path]) {
           throw new Error(`Data should have field "${path}"`);
         }
-        ensure(world)(typeof dataObj[path], {
+        ensure(typeof dataObj[path], {
           label: `Field "${path}" should be a string timestamp`,
         }).toStrictEqual("string");
       } else {
-        ensure(world)(dataObj[path], {
+        ensure(dataObj[path], {
           label: `Field "${path}" should equal "${value}"`,
         }).toStrictEqual(value);
       }
@@ -178,18 +178,18 @@ Then("I should receive a stream error containing {string}", (errorText, world) =
   const worldErrors = world.app.streamManager.errors();
 
   const hasError = [...sessionErrors, ...worldErrors].some((err) => err.includes(errorText));
-  ensure(world)(hasError, {
+  ensure(hasError, {
     label: `Stream errors should contain "${errorText}". Got: ${[...sessionErrors, ...worldErrors].join(", ")}`,
   }).toBeTruthy();
 });
 
 // Warning handling steps
 When("the stream emits an event {string}", (eventType, world) => {
-  if (!world.scenario.simulatedEvents) {
-    world.scenario.simulatedEvents = [];
+  if (!world.state.has("simulatedEvents")) {
+    world.state.simulatedEvents = [];
   }
 
-  world.scenario.simulatedEvents.push({
+  world.state.simulatedEvents.push({
     event: eventType,
     data: {},
   });
@@ -211,7 +211,7 @@ Then(
     const worldWarnings = world.app.streamManager.warnings();
 
     const hasWarning = [...sessionWarnings, ...worldWarnings].some((warn) => warn.includes(warningText));
-    ensure(world)(hasWarning, {
+    ensure(hasWarning, {
       label: `Stream warnings should contain "${warningText}". Got: ${[...sessionWarnings, ...worldWarnings].join(", ")}`,
     }).toBeTruthy();
   }
@@ -224,10 +224,10 @@ Then("the client should continue processing subsequent events", (world) => {
     throw new Error("No SSE stream is connected");
   }
 
-  ensure(world)(world.scenario.simulatedEvents, {
+  ensure(recall(world.state, "simulatedEvents"), {
     label: "Events should continue to be processed",
   }).toBeDefined();
-  ensure(world)(true, {
+  ensure(true, {
     label: "Stream should continue processing events after warnings",
   }).toBeTruthy();
 });

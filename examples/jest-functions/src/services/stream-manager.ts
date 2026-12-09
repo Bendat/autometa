@@ -1,8 +1,6 @@
-import type { BrewBuddyWorldBase } from "../world";
 import type { SseSession } from "../utils/sse";
 
 export class BrewBuddyStreamManager {
-  declare readonly world: BrewBuddyWorldBase;
   private _session: SseSession | undefined;
   private _warnings: string[] = [];
   private _errors: string[] = [];
@@ -38,13 +36,5 @@ export class BrewBuddyStreamManager {
 
   errors(): readonly string[] {
     return this._errors;
-  }
-
-  private ensureWorld(): BrewBuddyWorldBase {
-    const world = this.world;
-    if (!world) {
-      throw new Error("Stream manager world is not set");
-    }
-    return world;
   }
 }

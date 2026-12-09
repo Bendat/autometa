@@ -9,7 +9,7 @@ sidebar_position: 1
 ## Top-level shape
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
 	default: {
@@ -52,7 +52,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | --- | --- |
 | `runner` | One of `"jest"`, `"vitest"`, or `"playwright"`. Determines which executor is loaded. |
 | `roots.features` | Glob(s) pointing at `.feature` files. Absolute or relative paths are supported. |
-| `roots.steps` | Paths to TypeScript or JavaScript modules that register phrases/steps. Accepts individual files or directories. |
+| `roots.steps` | Paths to the modules that make the [suite tree](../getting-started/suite-tree.md): the root file (`src/suite.ts`), the node files (`src/groups/**/node.ts`) and any other step file. Accepts individual files, globs or directories. |
 | `roots.parameterTypes` | Optional modules loaded before `roots.steps` (useful for shared parameter-type exports/helpers). Most projects just import parameter type definitions from their step bundle. |
 | `roots.support` | Optional support modules loaded before `roots.steps` (helpers, shared setup, etc.). |
 | `roots.<anything>` | Extra root buckets are allowed; each is an array of module paths/globs that will be loaded for side effects. |
@@ -120,7 +120,7 @@ Keys under `roots` are open-ended and never reported. The keys the check accepts
 `openapi.specs` lists the OpenAPI specs a project works with, by name. [`autometa generate openapi`](./cli.md#autometa-generate-openapi) reads it and writes typed code for each spec into `src/generated/openapi/<name>/`. The [guide](../getting-started/openapi.md) walks through it.
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
 
 export default defineConfig({
   default: {
@@ -176,7 +176,7 @@ A profile's `requirements` are merged by name into the default's, and its `onMis
 
 ## Multiple runner targets
 
-The repository keeps one config file per runner (see `/examples/*/autometa.config.ts`). This keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need: `autometa run -c autometa.jest.config.ts`, or `AUTOMETA_CONFIG=autometa.jest.config.ts pnpm jest`. Relative paths inside each file resolve against that file's folder.
+A project usually has one config file, and the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs it on all four hosts. A file per runner keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need: `autometa run -c autometa.jest.config.ts`, or `AUTOMETA_CONFIG=autometa.jest.config.ts pnpm jest`. Relative paths inside each file resolve against that file's folder.
 
 ## Logging
 
@@ -272,7 +272,7 @@ export default defineConfig({
 		runner: "vitest",
 		roots: {
 			features: ["src/features/**/*.feature"], // hoisted features (optional)
-			steps: ["src/autometa/root.steps.ts", "src/groups/**/autometa.steps.ts"],
+			steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
 		},
 		modules: {
 			stepScoping: "scoped",

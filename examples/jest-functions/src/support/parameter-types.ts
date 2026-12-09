@@ -1,6 +1,5 @@
-import type { ParameterTypeDefinition, ParameterTransformContext } from "@autometa/cucumber-expressions";
+import { defineParameterType } from "@autometa/core";
 
-import type { BrewBuddyWorld } from "../world";
 import type { HttpMethod } from "../utils/http";
 import {
   REGION_EXPECTATIONS,
@@ -57,56 +56,48 @@ const SELECTION_VARIANTS = caseInsensitivePattern(
 );
 const BOOLEAN_VARIANTS = caseInsensitivePattern(["true", "false"]);
 
+/** `{httpMethod}`: GET, POST, PATCH, DELETE or PUT, in any case. */
+export const httpMethod = defineParameterType({
+  name: "httpMethod",
+  regexp: HTTP_METHOD_VARIANTS,
+  transformer: (method: string): HttpMethod => String(method).toUpperCase() as HttpMethod,
+});
+
+/** `{menuRegion}`: a region of the seasonal menu, in any case. */
+export const menuRegion = defineParameterType({
+  name: "menuRegion",
+  regexp: REGION_VARIANTS,
+  transformer: (value: string): MenuRegion => {
+    const region = normalizeRegion(String(value));
+    if (!region) {
+      throw new Error(`Unknown Brew Buddy region: ${String(value)}`);
+    }
+    return region;
+  },
+});
+
 /**
- * Custom parameter types for cucumber expressions.
- * These are passed to the fluent builder via .parameterTypes()
+ * `{menuSelection}`: a regional beverage. The builder's version of this type also compared the beverage with the
+ * region the scenario had chosen, from inside the transformer; a suite-tree transformer is not handed the scenario's
+ * state, so that check is `assertRegionFits` in `steps/menu.ts`, which the step that takes this type calls.
  */
-export const brewBuddyParameterTypes: ParameterTypeDefinition<BrewBuddyWorld>[] = [
-  {
-    name: "httpMethod",
-    pattern: HTTP_METHOD_VARIANTS,
-    transform: (method: unknown): HttpMethod => String(method).toUpperCase() as HttpMethod,
+export const menuSelection = defineParameterType({
+  name: "menuSelection",
+  regexp: SELECTION_VARIANTS,
+  transformer: (value: string): MenuExpectation => {
+    const expectation = resolveExpectationByBeverage(String(value));
+    if (!expectation) {
+      throw new Error(`No menu expectation registered for beverage ${String(value)}`);
+    }
+    return expectation;
   },
-  {
-    name: "menuRegion",
-    pattern: REGION_VARIANTS,
-    transform: (value: unknown): MenuRegion => {
-      const region = normalizeRegion(String(value));
-      if (!region) {
-        throw new Error(`Unknown Brew Buddy region: ${String(value)}`);
-      }
-      return region;
-    },
-  },
-  {
-    name: "menuSelection",
-    pattern: SELECTION_VARIANTS,
-    transform: (
-      value: unknown,
-      context: ParameterTransformContext<BrewBuddyWorld>
-    ): MenuExpectation => {
-      const expectation = resolveExpectationByBeverage(String(value));
-      if (!expectation) {
-        throw new Error(`No menu expectation registered for beverage ${String(value)}`);
-      }
+});
 
-      const activeRegion = context.world.scenario.region;
-      if (activeRegion && activeRegion !== expectation.region) {
-        throw new Error(
-          `Beverage ${expectation.beverage} is not available in the ${activeRegion} region`
-        );
-      }
+/** `{menuSeasonal}`: true or false, in any case. */
+export const menuSeasonal = defineParameterType({
+  name: "menuSeasonal",
+  regexp: BOOLEAN_VARIANTS,
+  transformer: (value: string): boolean => /^true$/i.test(String(value)),
+});
 
-      if (!context.world.scenario.region) {
-        context.world.scenario.region = expectation.region;
-      }
-
-      return expectation;
-    },
-  },
-  {
-    name: "menuSeasonal",
-    pattern: BOOLEAN_VARIANTS,
-    transform: (value: unknown): boolean => /^true$/i.test(String(value)),
-  },
-];
+export const brewBuddyParameterTypes = [httpMethod, menuRegion, menuSelection, menuSeasonal] as const;

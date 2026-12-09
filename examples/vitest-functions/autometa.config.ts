@@ -1,12 +1,13 @@
 import { defineConfig } from "@autometa/core/config";
 
+// A project written as a suite tree: `src/suite.ts` is the root, and the step files add their steps to it.
+// The features are the shared Brew Buddy catalogue (`examples/.features`) and this package's own playbooks.
 export default defineConfig({
   default: {
     runner: "vitest",
     roots: {
       features: ["../.features", "./features"],
-      steps: ["./src/steps", "./src/step-definitions.ts"],
-      parameterTypes: ["./src/support/parameter-types.ts"],
+      steps: ["./src/suite.ts", "./src/steps"],
     },
     events: ["./src/support/autometa.events.ts"],
     test: {

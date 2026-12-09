@@ -6,26 +6,27 @@ sidebar_position: 1
 
 Autometa v1 separates authoring concerns (steps, phrases, DTO builders) from runtime concerns (executors, reporters, and fixture scopes). The released runtime is composed of the following layers:
 
-- **Umbrella entrypoint (`@autometa/core`)** – ergonomic re-exports for user-facing APIs via subpaths (`/runner`, `/config`, `/assert`, `/http`, ...).
+- **Umbrella entrypoint (`@autometa/core`)** – ergonomic re-exports for user-facing APIs: `defineSuite`, `fixture`, `override`, `slot`, the env helpers and the node types from the root, and subpaths such as `/config`, `/assert`, `/http` and `/gherkin`.
+- **Suite tree (`@autometa/suite-tree`)** – the nodes you declare (root, groups, modules) and the steps, hooks, fixtures, state and env on them. You import it through `@autometa/core`. For each feature, its executor builds a runner environment from the steps and hooks the feature's node can see.
 - **Coordinator (`@autometa/app`)** – resolves feature intents, bootstraps scopes, and orchestrates providers.
 - **Executor core (`@autometa/executor`)** – shared runtime used by all runner-specific executors.
 - **Executors (`@autometa/*-executor`)** – bind to a specific runner (Jest, Vitest, or Playwright) and drive Autometa’s lifecycle.
 - **Runner adapters** – jest transformer, vitest plugin, and Playwright loader map `.feature` files into the host runner.
-- **Scopes & world (`@autometa/scopes`, `@autometa/runner`)** – manage dependency injection, memoized fixtures, and hook ordering.
+- **Scopes & world (`@autometa/scopes`, `@autometa/runner`)** – the registry the tree's executor registers steps and hooks on, and the plan that orders them. The world a step receives is built by the tree from its node's fixtures, env and state.
 - **DTO builder (`@autometa/dto-builder`)** – optional but common for constructing deterministic fixtures before each scenario.
-- **Assertion plugins (`@autometa/assertions`)** – shape `ensure(...)` facades that expose domain-specific verifiers bound to the active world.
+- **Assertions (`@autometa/assertions`)** – the `ensure(...)` facade. Matchers and facets declared on a node extend it for that node and the nodes below it.
 
 ```mermaid
 flowchart LR
     FeatureFiles[".feature files"] --> Adapter["Runner adapter\n(transformer / plugin / loader)"]
     Config["autometa.config.ts"] --> Adapter
-    StepBundle["Step bundle (roots.steps)\nexports stepsEnvironment"] --> Adapter
+    StepBundle["Step modules (roots.steps)\nbuild the suite tree"] --> Adapter
 
     Adapter --> Executor["Runner executor\n(@autometa/*-executor)"]
     Executor --> Core["@autometa/executor (core)"]
     Core --> Coordinator["@autometa/app (coordinator)"]
     Coordinator --> Scopes["@autometa/scopes"]
-    Scopes --> World["@autometa/runner (world + DI)"]
+    Scopes --> World["@autometa/suite-tree (node worlds + fixtures)"]
 
     World --> Builder["@autometa/dto-builder"]
     World --> Assertions["@autometa/assertions"]
@@ -34,7 +35,7 @@ flowchart LR
 ## Lifecycle at a glance
 
 1. **Feature discovery** – the runner adapter feeds `.feature` files to the coordinator along with tags and location data.
-2. **World construction** – scopes register providers (HTTP clients, data builders, db connections), producing a world per scenario.
+2. **World construction** – each node's fixtures (HTTP clients, data builders, db connections) are built on first read, in the scope they declare (`run`, `worker`, `feature` or `scenario`), producing the world a step receives.
 3. **Executor orchestration** – the executor translates host-runner lifecycle signals into Autometa lifecycle events (feature/scenario/step/hook).
 4. **Step execution** – phrases resolve to step handlers; builders and assertion factories pull from the active world to stay deterministic.
 5. **Reporting** – results flow back through the coordinator so reporters and formatters can emit JSON, hierarchical logs, or custom streams.
@@ -42,8 +43,8 @@ flowchart LR
 ## Key artifacts you own
 
 - `autometa.config.ts` describes what to load (`roots.*`), how to run (`runner`), and how to filter (`test.tagFilter`, optional group/module selection).
-- Your step entrypoint exports `stepsEnvironment` (created via `CucumberRunner.builder().steps()`), which is how the runtime discovers `Given/When/Then`, hooks, and `ensure(...)`.
-- Your world factory (`.withWorld(...)`) is the single place to define scenario state; group-based suites can extend it per app/API.
+- Your step entrypoints build the suite tree: `defineSuite()` for the root, `.group(...)` and `.module(...)` for the nodes under it. The `Given/When/Then` and hooks you destructure from a node are how the runtime discovers your steps, and the world they receive carries `ensure(...)`.
+- Your nodes' `state`, `fixtures` and `env` declarations are the place to define what a scenario holds; a group or module adds to, or overrides, what the nodes above it declare.
 
 ## Coordinating runners and plugins
 
@@ -51,7 +52,7 @@ flowchart LR
 - Vitest hosts the runtime through `@autometa/vitest-plugins`, which registers a custom suite per `.feature` document and injects hooks via the plugin API.
 - Playwright consumes `.spec.ts` files emitted by `@autometa/playwright-loader` and drives them via `@autometa/playwright-executor`.
 
-Across all runners, the coordinator injects the same world builder, DTO factories, and assertion plugins. That parity is what enables the examples to share step definitions even though the host runner changes.
+Across all runners, the same tree supplies the same world, DTO factories and matchers. That parity is what lets one project run its steps under any of them, and the host runner changes only by changing `runner` in the config.
 
 ## CLI orchestrator & config discovery
 

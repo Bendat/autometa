@@ -6,6 +6,7 @@ import {
   isRequirement,
   loadEnvPool,
   redact,
+  redactBytes,
   redactError,
   registerSecrets,
   resolveNodeEnv,
@@ -148,4 +149,4 @@ export const redacting = <T>(run: () => T): T => {
   }
 };
 
-export { redact };
+export { redact, redactBytes };

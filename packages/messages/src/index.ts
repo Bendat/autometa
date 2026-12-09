@@ -52,7 +52,6 @@ export {
   serializeEnvelope,
   type EnvelopeSink,
 } from "./ndjson.js";
-export { REDACTION_MASK, createLiteralRedactor, type Redactor } from "./redact.js";
 export { toDuration, toTimestamp } from "./timestamps.js";
 export {
   FINISH_FAILED_WARNING_CODE,

@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { clearSecrets, defineEnv, e } from "@autometa/env";
-import { ScenarioPendingError } from "@autometa/executor";
+import { registerTestListener, resetEventBus, type AttachmentEvent } from "@autometa/events";
+import { ScenarioPendingError, runWithAttachmentContext } from "@autometa/executor";
+import type { SimplePickle } from "@autometa/gherkin";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -223,6 +225,75 @@ describe("secrets are redacted", () => {
     const root = defineSuite({ env: defineEnv({ TOKEN: e.string().secret() }) } as never);
     root.Given("a leak", async ({ env }: any) => { await Promise.resolve(); throw new Error(`rejected: ${env.TOKEN}`); });
     expect((await failure(() => build(root).steps[0]?.handler({}))).message).toBe("rejected: ‹TOKEN›");
+  });
+});
+
+describe("a secret in what attach writes", () => {
+  const pickle = { feature: { name: "F" }, scenario: { name: "S" } } as unknown as SimplePickle;
+
+  /** The attachments a step makes, as the events a reporter hears. */
+  const attachmentsOf = async (declared: string, step: (world: any) => void): Promise<AttachmentEvent[]> => {
+    use({ ".env": `PIN=${declared}` });
+    const root = defineSuite({ env: defineEnv({ PIN: e.string().secret() }) } as never);
+    root.Given("a note", step);
+    const seen: AttachmentEvent[] = [];
+    registerTestListener({ onAttachment: ({ event }) => void seen.push(event) });
+    await runWithAttachmentContext({ pickle }, async () => {
+      await build(root).steps[0]?.handler({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return seen;
+  };
+
+  const decode = (event: AttachmentEvent): string =>
+    event.encoding === "base64" ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
+
+  beforeEach(() => resetEventBus());
+  afterEach(() => resetEventBus());
+
+  it("is masked in bytes that decode as text, which stay bytes", async () => {
+    const [event] = await attachmentsOf("hunter2-pin-value", ({ env, attach }: any) => {
+      attach("bytes", new TextEncoder().encode(`pin=${env.PIN}`));
+    });
+    expect(event?.encoding).toBe("base64");
+    expect(event?.mediaType).toBe("application/octet-stream");
+    expect(decode(event as AttachmentEvent)).toBe("pin=‹PIN›");
+    expect(JSON.stringify(event)).not.toContain(Buffer.from("pin=hunter2-pin-value").toString("base64"));
+  });
+
+  it("is masked in bytes that are not valid UTF-8, such as a latin1 file", async () => {
+    const [event] = await attachmentsOf("hunter2-pin-value", ({ env, attach }: any) => {
+      attach("latin1", Uint8Array.from(Buffer.from(`café pin=${env.PIN}`, "latin1")));
+    });
+    expect(Buffer.from(event?.body ?? "", "base64").toString("base64")).toBe(
+      Buffer.from([...Buffer.from("café pin=", "latin1"), ...Buffer.from("‹PIN›")]).toString("base64")
+    );
+  });
+
+  it("is masked in text and in data, as before", async () => {
+    const events = await attachmentsOf("hunter2-pin-value", ({ env, attach, log }: any) => {
+      attach("text", `pin=${env.PIN}`);
+      attach("data", { pin: env.PIN });
+      log(`pin=${env.PIN}`);
+    });
+    expect(events.map(decode)).toEqual(["pin=‹PIN›", '{"pin":"‹PIN›"}', "pin=‹PIN›"]);
+  });
+
+  it("is masked in the name of an attachment", async () => {
+    const [event] = await attachmentsOf("hunter2-pin-value", ({ env, attach }: any) => {
+      attach(`pin ${env.PIN}`, "x");
+    });
+    expect(event?.name).toBe("pin ‹PIN›");
+  });
+
+  it("leaves bytes that are not text, and bytes without a secret, as they were", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]);
+    const plain = new TextEncoder().encode("nothing to hide");
+    const events = await attachmentsOf("hunter2-pin-value", ({ attach }: any) => {
+      attach("image", png);
+      attach("plain", plain);
+    });
+    expect(events.map((event) => event.body)).toEqual([Buffer.from(png).toString("base64"), Buffer.from(plain).toString("base64")]);
   });
 });
 

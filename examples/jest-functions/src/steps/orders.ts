@@ -1,7 +1,9 @@
-import { Given, Then, When, ensure } from "../step-definitions";
+import { Given, Then, When } from "../suite";
+import { ensure } from "@autometa/core";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import { normalizeValue } from "../utils/json";
-import type { BrewBuddyWorld, OrderErrorState } from "../world";
+import type { World } from "../suite";
+import { recall, type OrderErrorState } from "../world";
 import type {
   InventoryItem,
   LoyaltyAccount,
@@ -10,6 +12,7 @@ import type {
   OrderItem,
   PaymentDetails,
 } from "../../../.api/src/types/domain.js";
+import { requireTable } from "../support/tables";
 
 const ORDER_ITEM_FIELDS = ["size", "shots", "milk", "sweetener"] as const;
 
@@ -29,14 +32,14 @@ interface SubmitOrderOptions {
   readonly includeLoyalty?: boolean;
 }
 
-When("I place an order for {string}", async (drink: string, world: BrewBuddyWorld) => {
-  const overrides = world.runtime.hasTable ? readOrderOverrides(world) : {};
+When("I place an order for {string}", async (drink: string, world: World) => {
+  const overrides = (world.table !== undefined) ? readOrderOverrides(world) : {};
   const itemOverrides = pickOrderItemOverrides(overrides);
   await submitOrder(world, drink, itemOverrides, { includeLoyalty: false });
 });
 
-When("I place and pay for an order", async (world: BrewBuddyWorld) => {
-  if (!world.runtime.hasTable) {
+When("I place and pay for an order", async (world: World) => {
+  if (!(world.table !== undefined)) {
     throw new Error("Order details table is required when placing and paying for an order.");
   }
 
@@ -55,12 +58,12 @@ When("I place and pay for an order", async (world: BrewBuddyWorld) => {
   });
 });
 
-Then("the order response should include a preparation ticket", (world: BrewBuddyWorld) => {
-  if (world.scenario.lastOrderError) {
+Then("the order response should include a preparation ticket", (world: World) => {
+  if (world.state.lastOrderError) {
     throw new Error("Expected the most recent order request to succeed but an error was recorded.");
   }
 
-  const order = parseOrder(world.app.lastResponseBody);
+  const order = parseOrder(world.app.client.lastResponseBody);
   if (!order.ticket || order.ticket.trim().length === 0) {
     throw new Error("Order response did not include a preparation ticket.");
   }
@@ -68,7 +71,7 @@ Then("the order response should include a preparation ticket", (world: BrewBuddy
   recordOrder(world, order);
 });
 
-Then("the order status should be {string}", async (status: string, world: BrewBuddyWorld) => {
+Then("the order status should be {string}", async (status: string, world: World) => {
   const current = requireRecordedOrder(world);
   const order = await fetchOrder(world, current.ticket);
   if (order.status !== status) {
@@ -76,7 +79,7 @@ Then("the order status should be {string}", async (status: string, world: BrewBu
   }
 });
 
-Then("the order should record the milk as {string}", async (expected: string, world: BrewBuddyWorld) => {
+Then("the order should record the milk as {string}", async (expected: string, world: World) => {
   const order = await fetchOrder(world, requireRecordedOrder(world).ticket);
   const [item] = order.items;
   if (!item) {
@@ -89,7 +92,7 @@ Then("the order should record the milk as {string}", async (expected: string, wo
   }
 });
 
-Then("the order should record the sweetener as {string}", async (expected: string, world: BrewBuddyWorld) => {
+Then("the order should record the sweetener as {string}", async (expected: string, world: World) => {
   const order = await fetchOrder(world, requireRecordedOrder(world).ticket);
   const [item] = order.items;
   if (!item) {
@@ -102,8 +105,8 @@ Then("the order should record the sweetener as {string}", async (expected: strin
   }
 });
 
-Then("the loyalty account should earn 10 points", async (world: BrewBuddyWorld) => {
-  const loyalty = ensure(world.scenario.loyaltyAccount, {
+Then("the loyalty account should earn 10 points", async (world: World) => {
+  const loyalty = ensure(recall(world.state, "loyaltyAccount"), {
     label: "No loyalty account is registered in the current scenario.",
   })
     .toBeDefined()
@@ -111,9 +114,9 @@ Then("the loyalty account should earn 10 points", async (world: BrewBuddyWorld) 
   const baseline = loyalty.points;
 
   await performRequest(world, "get", `/loyalty/${encodeURIComponent(loyalty.email)}`);
-  ensure.response.hasStatus(200);
+  world.ensure.response.hasStatus(200);
 
-  const updated = parseLoyalty(world.app.lastResponseBody);
+  const updated = parseLoyalty(world.app.client.lastResponseBody);
   if (updated.points !== baseline + 10) {
     throw new Error(`Expected loyalty account to have ${baseline + 10} points but found ${updated.points}.`);
   }
@@ -121,17 +124,17 @@ Then("the loyalty account should earn 10 points", async (world: BrewBuddyWorld) 
   world.app.memory.rememberLoyalty(updated);
 });
 
-Then("the order should be rejected with status {int}", (status: number, world: BrewBuddyWorld) => {
+Then("the order should be rejected with status {int}", (status: number, world: World) => {
   const error = requireOrderError(world);
-  ensure.response.hasStatus(status);
+  world.ensure.response.hasStatus(status);
   if (error.status !== status) {
     throw new Error(`Expected rejection status ${status} but received ${error.status ?? "unknown"}.`);
   }
 });
 
-Then("the rejection reason should be {string}", (reason: string, world: BrewBuddyWorld) => {
+Then("the rejection reason should be {string}", (reason: string, world: World) => {
   const error = requireOrderError(world);
-  const body = (error.body ?? world.app.lastResponseBody) as Record<string, unknown> | undefined;
+  const body = (error.body ?? world.app.client.lastResponseBody) as Record<string, unknown> | undefined;
   if (!body || typeof body !== "object") {
     throw new Error("Order rejection reason is unavailable.");
   }
@@ -144,36 +147,36 @@ Then("the rejection reason should be {string}", (reason: string, world: BrewBudd
   }
 });
 
-Given("a loyalty account exists for {string}", async (email: string, world: BrewBuddyWorld) => {
+Given("a loyalty account exists for {string}", async (email: string, world: World) => {
   await performRequest(world, "patch", `/loyalty/${encodeURIComponent(email)}`, {
     body: { points: 0 },
   });
-  ensure.response.hasStatus(200);
+  world.ensure.response.hasStatus(200);
 
-  const account = parseLoyalty(world.app.lastResponseBody);
+  const account = parseLoyalty(world.app.client.lastResponseBody);
   world.app.memory.rememberLoyalty(account);
 });
 
-Given("the inventory for {string} is set to {int} drinks", async (item: string, quantity: number, world: BrewBuddyWorld) => {
+Given("the inventory for {string} is set to {int} drinks", async (item: string, quantity: number, world: World) => {
   await performRequest(world, "patch", `/inventory/${encodeURIComponent(item)}`, {
     body: { quantity },
   });
-  ensure.response.hasStatus(200);
+  world.ensure.response.hasStatus(200);
 
-  const inventory = parseInventory(world.app.lastResponseBody);
+  const inventory = parseInventory(world.app.client.lastResponseBody);
   world.app.memory.rememberInventory(inventory);
-  world.scenario.expectOrderFailure = quantity <= 0;
+  world.state.expectOrderFailure = quantity <= 0;
 });
 
-Then("the inventory for {string} is restored to {int} drinks", async (item: string, quantity: number, world: BrewBuddyWorld) => {
+Then("the inventory for {string} is restored to {int} drinks", async (item: string, quantity: number, world: World) => {
   await performRequest(world, "patch", `/inventory/${encodeURIComponent(item)}`, {
     body: { quantity },
   });
-  ensure.response.hasStatus(200);
+  world.ensure.response.hasStatus(200);
 });
 
-function readOrderOverrides(world: BrewBuddyWorld): Record<string, unknown> {
-  const table = world.runtime.requireTable("vertical");
+function readOrderOverrides(world: World): Record<string, unknown> {
+  const table = requireTable(world, "vertical");
   const record = table.getRecord(0) as Record<string, unknown>;
   const normalised: Record<string, unknown> = {};
 
@@ -200,7 +203,7 @@ function pickOrderItemOverrides(source: Record<string, unknown>): Partial<Record
 }
 
 async function submitOrder(
-  world: BrewBuddyWorld,
+  world: World,
   drink: string,
   overrides: Partial<Record<OrderItemField, unknown>>,
   options: SubmitOrderOptions = {}
@@ -213,30 +216,30 @@ async function submitOrder(
   }
 
   if (options.includeLoyalty) {
-    const loyaltyEmail = world.scenario.loyaltyAccount?.email;
+    const loyaltyEmail = recall(world.state, "loyaltyAccount")?.email;
     if (loyaltyEmail) {
       payload.loyaltyEmail = loyaltyEmail;
     }
   }
 
-  world.scenario.lastOrderError = undefined;
+  world.state.lastOrderError = undefined;
 
   try {
     await performRequest(world, "post", "/orders", { body: payload });
-    ensure.response.hasStatus(201);
+    world.ensure.response.hasStatus(201);
   } catch (error) {
     const status = extractErrorStatus(world);
-    world.scenario.lastOrderError = { status, body: world.app.lastResponseBody } satisfies OrderErrorState;
-    if (!world.scenario.expectOrderFailure || status === undefined) {
+    world.state.lastOrderError = { status, body: world.app.client.lastResponseBody } satisfies OrderErrorState;
+    if (!world.state.expectOrderFailure || status === undefined) {
       throw error;
     }
-    world.scenario.expectOrderFailure = false;
+    world.state.expectOrderFailure = false;
     return;
   }
 
-  const order = parseOrder(world.app.lastResponseBody);
+  const order = parseOrder(world.app.client.lastResponseBody);
   recordOrder(world, order);
-  world.scenario.expectOrderFailure = false;
+  world.state.expectOrderFailure = false;
 }
 
 function buildOrderItem(drink: string, overrides: Partial<Record<OrderItemField, unknown>>): OrderItem {
@@ -342,23 +345,23 @@ function isOrder(payload: unknown): payload is Order {
   return typeof candidate.ticket === "string" && Array.isArray(candidate.items);
 }
 
-function recordOrder(world: BrewBuddyWorld, order: Order): void {
+function recordOrder(world: World, order: Order): void {
   world.app.memory.rememberOrder(order);
   world.app.memory.setTicketAlias("latest", order.ticket);
 }
 
-function requireRecordedOrder(world: BrewBuddyWorld): Order {
-  const order = world.scenario.order ?? (isOrder(world.app.lastResponseBody) ? (world.app.lastResponseBody as Order) : undefined);
+function requireRecordedOrder(world: World): Order {
+  const order = recall(world.state, "order") ?? (isOrder(world.app.client.lastResponseBody) ? (world.app.client.lastResponseBody as Order) : undefined);
   if (!order) {
     throw new Error("No order has been recorded for the current scenario.");
   }
   return order;
 }
 
-async function fetchOrder(world: BrewBuddyWorld, ticket: string): Promise<Order> {
+async function fetchOrder(world: World, ticket: string): Promise<Order> {
   await performRequest(world, "get", `/orders/${encodeURIComponent(ticket)}`);
-  ensure.response.hasStatus(200);
-  const order = parseOrder(world.app.lastResponseBody);
+  world.ensure.response.hasStatus(200);
+  const order = parseOrder(world.app.client.lastResponseBody);
   recordOrder(world, order);
   return order;
 }
@@ -383,8 +386,8 @@ function parseInventory(payload: unknown): InventoryItem {
   throw new Error("Expected inventory details in the latest response body.");
 }
 
-function requireOrderError(world: BrewBuddyWorld): OrderErrorState {
-  const error = world.scenario.lastOrderError;
+function requireOrderError(world: World): OrderErrorState {
+  const error = world.state.lastOrderError;
   if (!error) {
     throw new Error("No order error has been recorded for the current scenario.");
   }

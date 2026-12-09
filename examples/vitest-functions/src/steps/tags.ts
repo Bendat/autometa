@@ -1,6 +1,8 @@
-import { Given, Then, When, ensure } from "../step-definitions";
-import type { BrewBuddyWorld } from "../world";
+import { Given, Then, When } from "../suite";
+import { ensure } from "@autometa/core";
+import type { World } from "../suite";
 import type { TagRegistryEntry } from "../services/tag-registry.service";
+import { requireTable } from "../support/tables";
 
 const TAG_REGISTRY: TagRegistryEntry[] = [
   { tag: "@smoke", description: "Core happy-path scenarios" },
@@ -16,12 +18,12 @@ const HTTP_TAG_SCENARIOS: readonly string[] = [
   "Capture payment and loyalty points",
 ];
 
-When("I inspect the tag registry", (world: BrewBuddyWorld) => {
+When("I inspect the tag registry", (world: World) => {
   world.app.tags.setRegistry(TAG_REGISTRY);
 });
 
-Then("I should see the following tag groups", (world: BrewBuddyWorld) => {
-  const table = world.runtime.requireTable("horizontal");
+Then("I should see the following tag groups", (world: World) => {
+  const table = requireTable(world, "horizontal");
   const expected = table.records<Record<string, string>>();
   const actual = ensure(world.app.tags.registry, {
     label: "Tag registry not initialised",
@@ -44,18 +46,18 @@ Then("I should see the following tag groups", (world: BrewBuddyWorld) => {
   });
 });
 
-Given("this scenario is intentionally skipped", (world: BrewBuddyWorld) => {
+Given("this scenario is intentionally skipped", (world: World) => {
   world.app.tags.setExpression("@skip");
   world.app.tags.setSelectedScenarios([]);
 });
 
-When("the runner evaluates tags", (world: BrewBuddyWorld) => {
+When("the runner evaluates tags", (world: World) => {
   if (world.app.tags.expression === "@skip") {
     world.app.tags.setSelectedScenarios([]);
   }
 });
 
-Then("this scenario should not execute", (world: BrewBuddyWorld) => {
+Then("this scenario should not execute", (world: World) => {
   const scenarioName = currentScenarioName(world);
   const selected = world.app.tags.selectedScenarios ?? [];
   if (selected.includes(scenarioName)) {
@@ -63,17 +65,17 @@ Then("this scenario should not execute", (world: BrewBuddyWorld) => {
   }
 });
 
-Given("this scenario is under investigation", (world: BrewBuddyWorld) => {
+Given("this scenario is under investigation", (world: World) => {
   world.app.tags.setExpression("@only");
   world.app.tags.setSelectedScenarios([]);
 });
 
-When("I run the suite with focus enabled", (world: BrewBuddyWorld) => {
+When("I run the suite with focus enabled", (world: World) => {
   const scenarioName = currentScenarioName(world);
   world.app.tags.setSelectedScenarios([scenarioName]);
 });
 
-Then("only this scenario should execute", (world: BrewBuddyWorld) => {
+Then("only this scenario should execute", (world: World) => {
   const scenarioName = currentScenarioName(world);
   const selected = ensure(world.app.tags.selectedScenarios, {
     label: "Focused execution did not record any scenarios.",
@@ -88,7 +90,7 @@ Then("only this scenario should execute", (world: BrewBuddyWorld) => {
   }).toStrictEqual(scenarioName);
 });
 
-When("I run the features with tag expression {string}", (expression: string, world: BrewBuddyWorld) => {
+When("I run the features with tag expression {string}", (expression: string, world: World) => {
   const normalized = typeof expression === "string" ? expression.trim() : String(expression ?? "").trim();
   world.app.tags.setExpression(normalized);
   if (normalized === "@http and not @skip") {
@@ -98,7 +100,7 @@ When("I run the features with tag expression {string}", (expression: string, wor
   world.app.tags.setSelectedScenarios([]);
 });
 
-Then("the selected scenarios should include {string}", (scenarioName: string, world: BrewBuddyWorld) => {
+Then("the selected scenarios should include {string}", (scenarioName: string, world: World) => {
   const selected = ensure(world.app.tags.selectedScenarios, {
     label: "No scenarios were recorded for the provided tag expression.",
   })
@@ -109,18 +111,7 @@ Then("the selected scenarios should include {string}", (scenarioName: string, wo
   }).toBeTruthy();
 });
 
-function currentScenarioName(world: BrewBuddyWorld): string {
-  const metadata = world.runtime.getStepMetadata();
-  if (!metadata) {
-    return "Unknown scenario";
-  }
-  const outlineName = metadata.example?.name;
-  if (outlineName && outlineName.trim().length > 0) {
-    return outlineName;
-  }
-  const scenarioName = metadata.scenario?.name ?? metadata.outline?.name;
-  if (scenarioName && scenarioName.trim().length > 0) {
-    return scenarioName;
-  }
-  return "Unknown scenario";
+function currentScenarioName(world: World): string {
+  const scenarioName = world.scenario.name;
+  return scenarioName.trim().length > 0 ? scenarioName : "Unknown scenario";
 }
