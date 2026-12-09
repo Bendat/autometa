@@ -1,10 +1,8 @@
 import { recall } from "../world";
 import type { TableRecord } from "@autometa/gherkin";
-
-import { Then, When } from "../suite";
+import { Then, When, docStringOf, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import { expect } from "vitest";
-import { requireTable } from "../support/tables";
 
 interface Recipe extends TableRecord {
   name: string;
@@ -17,14 +15,13 @@ class InventoryRow {
   quantity = 0;
 }
 
-Then("the table can be materialised as instances", (world) => {
-  const table = requireTable(world, "horizontal");
-  const items = table.asInstances(InventoryRow, {
-    headerMap: { Item: "item", Quantity: "quantity" },
-  });
+// The headers "Item" and "Quantity" match the keys item and quantity, and quantity is read as a number.
+Then("the table can be materialised as instances", { table: tableOf({ item: "string", quantity: "int" }) }, (world) => {
+  const table = world.table;
+  const items = table.hashes().map((row) => Object.assign(new InventoryRow(), row));
   ensure(items, { label: "Materialised inventory rows." })
     .toBeInstanceOf(Array)
-    .toHaveLength(table.rowCount())
+    .toHaveLength(table.rows().length)
     .tap((materialised, context) => {
       ensure(context.isNot).toBe(false);
       ensure(
@@ -42,11 +39,9 @@ Then("the table can be materialised as instances", (world) => {
     .each((quantity) => quantity.toBeTypeOf("number"));
 });
 
-Then("the table preserves raw values when raw true", (world) => {
-  const table = requireTable(world, "horizontal");
-  const [first] = table.records<TableRecord & { readonly count: string }>({
-    raw: true,
-  });
+// A table that names no columns keeps every cell as the feature wrote it: text.
+Then("the table preserves raw values when raw true", { table: tableOf() }, (world) => {
+  const [first] = world.table.hashes();
 
   if (!first) {
     throw new Error(
@@ -60,9 +55,11 @@ Then("the table preserves raw values when raw true", (world) => {
 });
 
 // Recipe catalog steps
-When("I register the following recipes", (world) => {
-  const table = requireTable(world, "horizontal");
-  const recipes = table.records<Recipe>();
+When(
+  "I register the following recipes",
+  { table: tableOf({ name: "string", base: "string", additions: "string" }) },
+  (world) => {
+  const recipes: Recipe[] = world.table.hashes();
 
   if (!world.state.has("recipes")) {
     world.state.recipes = [];
@@ -71,7 +68,8 @@ When("I register the following recipes", (world) => {
   for (const recipe of recipes) {
     world.state.recipes.push(recipe);
   }
-});
+}
+);
 
 Then("each recipe should exist in the recipe catalog", (world) => {
   const recipes = recall(world.state, "recipes");
@@ -106,12 +104,9 @@ Then(
 );
 
 // Tasting notes steps
-When("I attach tasting notes for {string}", (recipeName, world) => {
-  const docString = world.docString;
-
-  if (!docString) {
-    throw new Error("Expected a doc string for tasting notes");
-  }
+When("I attach tasting notes for {string}", { docString: docStringOf() }, (recipeName, world) => {
+  // Declared without `.optional()`: a feature that gives no doc string fails the step before it runs (AM2309).
+  const docString = world.docString.content;
 
   if (!world.state.has("tastingNotes")) {
     world.state.tastingNotes = new Map();
@@ -140,12 +135,14 @@ Then(
 );
 
 // Brew ratio steps
-When("I calculate brew ratio for {string}", (beanName, world) => {
-  const table = requireTable(world, "vertical");
-  const data = table.getRecord(0) as {
-    "coffee grams": number;
-    "water grams": number;
-  };
+When(
+  "I calculate brew ratio for {string}",
+  { table: tableOf({ "coffee grams": "float", "water grams": "float" }), transpose: true },
+  (beanName, world) => {
+  const [data] = world.table.hashes();
+  if (!data) {
+    throw new Error("The vertical table has no values");
+  }
 
   if (!world.state.has("brewRatios")) {
     world.state.brewRatios = new Map();
@@ -160,7 +157,8 @@ When("I calculate brew ratio for {string}", (beanName, world) => {
 
   const ratio = `1:${Math.round(waterGrams / coffeeGrams)}`;
   world.state.brewRatios.set(beanName, ratio);
-});
+}
+);
 
 Then("the brew ratio should equal {string}", (expectedRatio, world) => {
   const brewRatios = recall(world.state, "brewRatios");
