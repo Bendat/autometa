@@ -154,4 +154,68 @@ b.Given("a {drinkSize} drink", () => undefined);
     expect(report.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
     expect(report.exitCode).toBe(0);
   });
+
+  describe("an off-chain step's expression is matched with its owner's parameter types", () => {
+    const project = (name: string, line: string): string => {
+      const files: Record<string, string> = {
+        "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["steps/root.steps.ts", "groups/**/node.ts"] },
+    modules: { stepScoping: "global", groups: { a: { root: "groups/a", modules: [] }, b: { root: "groups/b", modules: [] } } },
+  },
+});
+`,
+        "steps/root.steps.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+`,
+        "groups/a/node.ts": `import { defineParameterType } from "@autometa/core";
+import { root } from "../../steps/root.steps";
+
+const drinkSize = defineParameterType({ name: "drinkSize", regexp: /small|large/, transformer: (text) => text });
+export const a = root.group("a", { parameterTypes: [drinkSize] });
+`,
+        "groups/b/node.ts": `import { defineParameterType } from "@autometa/core";
+import { root } from "../../steps/root.steps";
+
+const drinkSize = defineParameterType({ name: "drinkSize", regexp: /tiny|huge/, transformer: (text) => { throw new Error(\`b rejects \${text}\`); } });
+export const b = root.group("b", { parameterTypes: [drinkSize] });
+b.Given("I order a {drinkSize} coffee", () => undefined);
+`,
+        "groups/a/a.feature": `Feature: A
+
+  Scenario: Orders
+    Given ${line}
+`,
+      };
+      const dir = join(base, name);
+      for (const [path, content] of Object.entries(files)) {
+        const target = join(dir, ...path.split("/"));
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content, "utf8");
+      }
+      return dir;
+    };
+    const verify = async (dir: string) => {
+      const env = { ...process.env };
+      delete env.AUTOMETA_ENVIRONMENT;
+      return (await verifyProject({ cwd: dir, env, allStages: true })).report;
+    };
+
+    it("binds a line only the owner's type matches, and converts it with the owner's transformer", async () => {
+      const report = await verify(project("expr-owner", "I order a tiny coffee"));
+
+      expect(report.diagnostics.map((entry) => [entry.code, entry.location?.line])).toEqual([["AM2110", 4]]);
+      expect(report.diagnostics[0]?.message).toContain("b rejects tiny");
+    });
+
+    it("does not bind a line only the feature's own type matches", async () => {
+      const report = await verify(project("expr-feature", "I order a small coffee"));
+
+      expect(report.diagnostics.map((entry) => entry.code)).toContain("AM2101");
+    });
+  });
 });

@@ -196,6 +196,14 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
       selectEnvironment(live, scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string });
     const registry = registryFrom(environment?.getPlan().parameterRegistry);
     const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
+    // A definition on a node outside the feature's chain (global scoping) uses its owner's parameter types, as the run does: a
+    // type of the same name on the feature's node is another type. `undefined` for a definition on the chain.
+    const registryOfDefinition = (definition: StepId): ReturnType<typeof registryFrom> => {
+      const owner = model.steps[definition]?.node ?? "root";
+      const onChain = owner === "root" || scenario.node === owner || scenario.node.startsWith(`${owner}/`);
+      const ownerEnvironment = onChain ? undefined : environmentOfNode?.(owner);
+      return ownerEnvironment !== undefined ? registryFrom(ownerEnvironment.getPlan().parameterRegistry) : undefined;
+    };
 
     for (const [position, step] of scenario.steps.entries()) {
       if (step.status !== "bound" || step.step === undefined) {
@@ -230,7 +238,17 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
         // Rows can bind to different definitions: of those that match this text, the plan's rule picks the most specific node.
         const matching: StepId[] = ids.filter((candidate) => {
           const spec = model.steps[candidate]?.expression;
-          return spec !== undefined && liveById.has(candidate) && compile?.(spec).matches(text) === true;
+          if (spec === undefined || !liveById.has(candidate)) {
+            return false;
+          }
+          // The expression is compiled with the types of the node that owns the definition, as the run does.
+          const own = registryOfDefinition(candidate) ?? registry;
+          let compileOwn = compilers.get(own);
+          if (!compileOwn) {
+            compileOwn = createExpressionCompiler(own);
+            compilers.set(own, compileOwn);
+          }
+          return compileOwn(spec).matches(text);
         });
         const id = matching.reduce<StepId | undefined>(
           (best, candidate) =>
@@ -243,12 +261,7 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
         }
         try {
           // An expression that does not compile is matched as plain text, and `resolve` has warned (AM2106): nothing to convert.
-          // A definition on a node outside the feature's chain (global scoping) converts with its owner's parameter types, as
-          // the run does: a type of the same name on the feature's node is another type.
-          const owner = model.steps[id]?.node ?? "root";
-          const onChain = owner === "root" || scenario.node === owner || scenario.node.startsWith(`${owner}/`);
-          const ownerEnvironment = onChain ? undefined : environmentOfNode?.(owner);
-          const matcherRegistry = (ownerEnvironment !== undefined ? registryFrom(ownerEnvironment.getPlan().parameterRegistry) : undefined) ?? registry;
+          const matcherRegistry = registryOfDefinition(id) ?? registry;
           let byDefinition = matchers.get(matcherRegistry);
           if (!byDefinition) {
             byDefinition = new Map();
