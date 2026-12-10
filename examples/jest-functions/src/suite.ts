@@ -35,10 +35,10 @@ import { createSharedState, scenarioSlots, type LifecycleStepRecord, type Scenar
 /** What the Brew Buddy steps read from the environment. */
 const brewBuddyEnv = defineEnv({
   BREW_BUDDY_BASE_URL: e.url().default("http://localhost:4000"),
-  // Any of these switches the lifecycle hooks' logging on.
+  // Either of these switches the lifecycle hooks' logging on. `AUTOMETA_DEBUG` is not one: it is Autometa's own, and
+  // declaring it here would refuse the values Autometa accepts for it.
   AUTOMETA_LIFECYCLE_DEBUG: e.bool().default(false),
   AUTOMETA_LIFECYCLE_LOGS: e.bool().default(false),
-  AUTOMETA_DEBUG: e.bool().default(false),
 });
 
 export const root = defineSuite({
@@ -132,7 +132,6 @@ AfterStep(({ app, scenario, step, log, env }) => {
 function lifecycleLogging(env: {
   readonly AUTOMETA_LIFECYCLE_DEBUG: boolean;
   readonly AUTOMETA_LIFECYCLE_LOGS: boolean;
-  readonly AUTOMETA_DEBUG: boolean;
 }): boolean {
-  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS || env.AUTOMETA_DEBUG;
+  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS;
 }
