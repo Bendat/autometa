@@ -1,12 +1,15 @@
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/core/config";
+
+// A project written as a suite tree: `src/suite.ts` is the root, and the step files add their steps to it.
+// The features are the shared Brew Buddy catalogue (`examples/.features`); `src/features.spec.ts` imports the two
+// that Playwright runs, and the loader turns each into tests.
 
 export default defineConfig({
   default: {
     runner: "playwright",
     roots: {
       features: ["../.features"],
-      steps: ["./src/autometa/steps.ts", "./src/steps/**/*.steps.*"],
-      parameterTypes: ["./src/autometa/parameter-types.ts"],
+      steps: ["./src/suite.ts", "./src/steps/**/*.steps.*"],
     },
     test: {
       timeout: [30, "s"],

@@ -1,12 +1,18 @@
-import type { VerticalTable } from "@autometa/gherkin";
-
 import { normalizeValue } from "../../../utils/json";
 import { ORDER_ITEM_FIELDS, type OrderItemField } from "./order-fields";
 
 export type OrderOverrides = Record<string, unknown>;
 
-export function readOrderOverrides(table: VerticalTable): OrderOverrides {
-  const record = table.getRecord(0) as Record<string, unknown>;
+/**
+ * An order's details as a step declares them: a vertical table (`| size | 12oz |`) read with `transpose: true`, so its
+ * keys are the columns and the details are the first row. A typed table (`tableOf()`) is one.
+ */
+export interface OrderDetailsTable {
+  hashes(): readonly Record<string, string>[];
+}
+
+export function readOrderOverrides(table: OrderDetailsTable): OrderOverrides {
+  const record: Record<string, unknown> = table.hashes()[0] ?? {};
   const normalised: Record<string, unknown> = {};
 
   for (const [rawKey, value] of Object.entries(record)) {

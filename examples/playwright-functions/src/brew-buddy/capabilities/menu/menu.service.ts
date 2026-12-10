@@ -1,14 +1,13 @@
-import type { TableValue } from "@autometa/gherkin";
-import { WORLD_TOKEN } from "@autometa/runner";
-
 import type { MenuItem } from "../../../../../.api/src/types/domain.js";
-import type { BrewBuddyWorld } from "../../../world";
+import { recall, type ScenarioState } from "../../../world";
 import { normalizeRegion, type MenuRegion } from "../../../utils/regions";
-import type { CreateMenuItemInput } from "../../api/menu-client";
+import type { MenuClient, CreateMenuItemInput } from "../../domain/clients/menu-client";
+import type { HttpHistoryService } from "../../http/http-history.service";
+import type { BrewBuddyMemoryService } from "../../state/memory.service";
 
 export interface MenuFieldInput {
   readonly field: string;
-  readonly value: TableValue;
+  readonly value: string;
 }
 
 export interface MenuPriceUpdate {
@@ -17,26 +16,25 @@ export interface MenuPriceUpdate {
 }
 
 /**
- * Menu capability: a small, scenario-scoped service used by steps.
+ * Menu capability: a small, scenario-scoped service used by steps (the `menu` fixture of `suite.ts`).
  *
  * Goal: keep step definitions focused on intent, not HTTP plumbing.
  */
 export class MenuService {
-  // Injected lazily by the container (see composition root).
-  // Using WORLD_TOKEN keeps this service independent from the app facade.
-  readonly world!: BrewBuddyWorld;
-
-  // The runner's container will populate this via property injection.
-  // We keep it as a token reference so the intent is clear in the example.
-  static readonly inject = { world: { token: WORLD_TOKEN, lazy: true } };
+  constructor(
+    private readonly history: HttpHistoryService,
+    private readonly menuClient: MenuClient,
+    private readonly memory: BrewBuddyMemoryService,
+    private readonly state: ScenarioState
+  ) {}
 
   async requestListing(region?: MenuRegion): Promise<MenuItem[]> {
     const query = region
       ? { region: normalizeRegion(region)?.toLowerCase() ?? region.toLowerCase() }
       : undefined;
-    await this.world.app.history.track(this.world.app.menuClient.get(query));
+    await this.history.track(this.menuClient.get(query));
     const items = this.extractFromLastResponse();
-    this.world.app.memory.rememberMenuSnapshot(items);
+    this.memory.rememberMenuSnapshot(items);
     return items;
   }
 
@@ -45,48 +43,48 @@ export class MenuService {
     if (!normalized) {
       throw new Error(`Invalid region: ${String(region)}`);
     }
-    this.world.scenario.region = normalized;
+    this.state.region = normalized;
     return await this.requestListing(normalized);
   }
 
   async createSeasonalDrink(name: string, fields: readonly MenuFieldInput[]): Promise<MenuItem> {
     const payload = this.buildMenuPayload(name, fields);
-    await this.world.app.history.track(this.world.app.menuClient.create(payload));
+    await this.history.track(this.menuClient.create(payload));
     // The calling step typically asserts status via ensure.response.
     const created = this.parseLastMenuItem();
-    this.world.app.memory.rememberLastMenuItem(created);
-    this.world.scenario.createdItems.push(created.name);
+    this.memory.rememberLastMenuItem(created);
+    this.state.createdItems.push(created.name);
     return created;
   }
 
   async retireDrink(name: string): Promise<void> {
-    await this.world.app.history.track(this.world.app.menuClient.delete(name));
+    await this.history.track(this.menuClient.delete(name));
   }
 
   async applyBulkPriceUpdate(updates: readonly MenuPriceUpdate[]): Promise<MenuItem[]> {
-    await this.world.app.history.track(this.world.app.menuClient.updatePrices(updates));
+    await this.history.track(this.menuClient.updatePrices(updates));
     const updated = this.extractFromLastResponse();
-    this.world.app.memory.rememberMenuSnapshot(updated);
+    this.memory.rememberMenuSnapshot(updated);
     return updated;
   }
 
   snapshot(): MenuItem[] {
-    const existing = this.world.scenario.menuSnapshot;
+    const existing = recall(this.state, "menuSnapshot");
     if (existing) {
       return existing;
     }
 
     const extracted = this.extractFromLastResponse();
-    this.world.app.memory.rememberMenuSnapshot(extracted);
+    this.memory.rememberMenuSnapshot(extracted);
     return extracted;
   }
 
   rememberLast(item: MenuItem): void {
-    this.world.app.memory.rememberLastMenuItem(item);
+    this.memory.rememberLastMenuItem(item);
   }
 
   private extractFromLastResponse(): MenuItem[] {
-    const body = this.world.app.history.lastResponseBody as
+    const body = this.history.lastResponseBody as
       | { items?: MenuItem[] }
       | MenuItem[]
       | undefined;
@@ -100,7 +98,7 @@ export class MenuService {
   }
 
   private parseLastMenuItem(): MenuItem {
-    const body = this.world.app.history.lastResponseBody as MenuItem | undefined;
+    const body = this.history.lastResponseBody as MenuItem | undefined;
     if (!body || typeof body !== "object") {
       throw new Error("Menu creation response is missing");
     }

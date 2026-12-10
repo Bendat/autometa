@@ -1,23 +1,22 @@
-import { Given, Then, ensure } from "../../autometa/steps";
-import type { BrewBuddyWorld } from "../../world";
+import { Given, Then, type World } from "../../suite";
 import { parseInventory } from "../../brew-buddy/domain/parsers";
 
 Given(
   "the inventory for {string} is set to {int} drinks",
-  async (item: string, quantity: number, world: BrewBuddyWorld) => {
-    await world.app.history.track(world.app.inventory.update(item, { quantity }));
-    ensure.response.hasStatus(200);
+  async (item: string, quantity: number, world: World) => {
+    await world.app.client.history.track(world.app.client.inventory.update(item, { quantity }));
+    world.ensure.response.hasStatus(200);
 
-    const inventory = parseInventory(world.app.history.lastResponseBody);
-    world.app.memory.rememberInventory(inventory);
-    world.scenario.expectOrderFailure = quantity <= 0;
+    const inventory = parseInventory(world.app.client.history.lastResponseBody);
+    world.app.client.memory.rememberInventory(inventory);
+    world.state.expectOrderFailure = quantity <= 0;
   }
 );
 
 Then(
   "the inventory for {string} is restored to {int} drinks",
-  async (item: string, quantity: number, world: BrewBuddyWorld) => {
-    await world.app.history.track(world.app.inventory.update(item, { quantity }));
-    ensure.response.hasStatus(200);
+  async (item: string, quantity: number, world: World) => {
+    await world.app.client.history.track(world.app.client.inventory.update(item, { quantity }));
+    world.ensure.response.hasStatus(200);
   }
 );

@@ -1,4 +1,4 @@
-import type { AssertionPlugin } from "@autometa/assertions";
+import { defineFacet, type FacetContext } from "@autometa/core";
 
 import type { Order, OrderItem } from "../../../../../.api/src/types/domain.js";
 
@@ -15,31 +15,35 @@ export interface OrderAssertions {
 	sweetenerIs(expected: string): void;
 }
 
-type WorldWithOrder = {
-	readonly scenario: {
-		readonly order?: Order;
+/**
+ * What the facet reads of the suite's world: the scenario's `order` slot. A slot nobody set is empty, and `has` asks
+ * before reading, so a missing order fails with the facet's own message.
+ */
+export interface OrderNeed {
+	readonly state: {
+		has(key: "order"): boolean;
+		readonly order: Order;
 	};
-};
+}
 
 /**
- * Domain assertion plugin for working with Brew Buddy orders.
+ * `ensure.order.milkIs("oat")`: domain assertions for the order the scenario recorded.
+ *
+ * Depends only on the scenario's `order` slot, so the capability services do not need it and steps call it on the
+ * order a service has just refreshed.
  */
-export const orderAssertionsPlugin = <World extends WorldWithOrder>(): AssertionPlugin<
-	World,
-	OrderAssertions
-> =>
-	({ ensure, isNot }) =>
-	(world) => {
+export const order = defineFacet(
+	({ ensure, isNot, world }: FacetContext<OrderNeed>): OrderAssertions => {
 		const requireOrder = (): Order =>
-			ensure.always(world.scenario.order, {
+			ensure.always(world.state.has("order") ? world.state.order : undefined, {
 				label: "No order has been recorded for the current scenario.",
 			})
 				.toBeDefined()
 				.value as Order;
 
 		const requireItem = (index = 0): OrderItem => {
-			const order = requireOrder();
-			const item = order.items[index];
+			const recorded = requireOrder();
+			const item = recorded.items[index];
 			return ensure.always(item, {
 				label: "Order does not contain any items to verify item preferences.",
 			})
@@ -81,4 +85,5 @@ export const orderAssertionsPlugin = <World extends WorldWithOrder>(): Assertion
 				}).toStrictEqual(normalizeOrderPreference(expected));
 			},
 		};
-	};
+	}
+);
