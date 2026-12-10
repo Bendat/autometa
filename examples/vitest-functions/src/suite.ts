@@ -31,15 +31,15 @@ import { coordinates, orderJson, orderLine, priceBoard, receipt } from "./suppor
 import { json, response } from "./utils/assertions";
 import { BrewBuddyClient } from "./utils/http";
 import { BrewBuddyMemoryService } from "./utils/memory";
-import { createSharedState, scenarioSlots, type LifecycleStepRecord, type ScenarioState } from "./world";
+import { createSharedState, scenarioSlots, type LifecycleStepRecord } from "./world";
 
 /** What the Brew Buddy steps read from the environment. */
 const brewBuddyEnv = defineEnv({
   BREW_BUDDY_BASE_URL: e.url().default("http://localhost:4000"),
-  // Any of these switches the lifecycle hooks' logging on.
+  // Either of these switches the lifecycle hooks' logging on. `AUTOMETA_DEBUG` is not one: it is Autometa's own, and
+  // declaring it here would refuse the values Autometa accepts for it.
   AUTOMETA_LIFECYCLE_DEBUG: e.bool().default(false),
   AUTOMETA_LIFECYCLE_LOGS: e.bool().default(false),
-  AUTOMETA_DEBUG: e.bool().default(false),
 });
 
 export const root = defineSuite({
@@ -64,7 +64,7 @@ export const root = defineSuite({
         // One client per scenario, aimed at the API the environment names.
         client: ({ env }) => new BrewBuddyClient(HTTP.create(), env.BREW_BUDDY_BASE_URL),
         // A factory is typed from what its node inherits, so the node's own slots are not on its `state` type.
-        memory: ({ state, app }) => new BrewBuddyMemoryService(state as unknown as ScenarioState, app.shared.aliases),
+        memory: ({ state, app }) => new BrewBuddyMemoryService(state, app.shared.aliases),
         // Closes the stream a scenario opened when the scenario ends.
         streamManager: ({ cleanup }) => {
           const manager = new BrewBuddyStreamManager();
@@ -136,7 +136,6 @@ AfterStep(({ app, scenario, step, log, env }) => {
 function lifecycleLogging(env: {
   readonly AUTOMETA_LIFECYCLE_DEBUG: boolean;
   readonly AUTOMETA_LIFECYCLE_LOGS: boolean;
-  readonly AUTOMETA_DEBUG: boolean;
 }): boolean {
-  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS || env.AUTOMETA_DEBUG;
+  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS;
 }

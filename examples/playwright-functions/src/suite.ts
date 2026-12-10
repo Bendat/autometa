@@ -46,7 +46,6 @@ import {
   createSharedState,
   scenarioSlots,
   type LifecycleStepRecord,
-  type ScenarioState,
 } from "./world";
 
 /** What the Brew Buddy steps read from the environment. */
@@ -57,12 +56,6 @@ const brewBuddyEnv = defineEnv({
   AUTOMETA_LIFECYCLE_DEBUG: e.bool().default(false),
   AUTOMETA_LIFECYCLE_LOGS: e.bool().default(false),
 });
-
-/**
- * A factory's `state` is typed from what its node inherits, so the slots this node declares are not on it. They are
- * there at run time; the services take them as `ScenarioState`.
- */
-const scenarioState = (state: unknown): ScenarioState => state as ScenarioState;
 
 export const root = defineSuite({
   env: brewBuddyEnv,
@@ -95,7 +88,7 @@ export const root = defineSuite({
         },
       },
       {
-        memory: ({ state, app }) => new BrewBuddyMemoryService(scenarioState(state), app.shared.aliases),
+        memory: ({ state, app }) => new BrewBuddyMemoryService(state, app.shared.aliases),
         menuClient: ({ app }) => new MenuClient(app.http),
         recipeClient: ({ app }) => new RecipeClient(app.http),
         orderClient: ({ app }) => new OrderClient(app.http),
@@ -105,9 +98,9 @@ export const root = defineSuite({
       },
       {
         menu: ({ state, app }) =>
-          new MenuService(app.history, app.menuClient, app.memory, scenarioState(state)),
+          new MenuService(app.history, app.menuClient, app.memory, state),
         ordering: ({ state, app }) =>
-          new OrdersService(app.history, app.memory, app.orderClient, scenarioState(state)),
+          new OrdersService(app.history, app.memory, app.orderClient, state),
         arrangeRecipes: ({ app }) =>
           new RecipeArrangerService(app.history, app.recipeClient, app.memory, app.recipeCatalog),
       },

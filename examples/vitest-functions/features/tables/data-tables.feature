@@ -1,6 +1,6 @@
 @playbook @tables
 Feature: Read data tables with DataTable and compare them with the table matchers
-  A playbook for the table a step receives from `world.runtime.requireDataTable()`:
+  A playbook for the table a step receives through its `table` option (`tableOf()`):
   cucumber-js's raw/rows/hashes/rowsHash/transpose, Cucumber-JVM's row/column/cell/
   subTable/height/width/isEmpty (numbers are grid positions, the header row is
   row 0), `hashesBy`, vertical tables with `transpose: true`, and the matchers
