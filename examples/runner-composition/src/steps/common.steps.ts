@@ -1,12 +1,11 @@
-import { Given, ensure } from "../step-definitions";
-import type { RunnerCompositionWorld } from "../world";
+import { Given } from "../suite";
 
-Given("the Brew Buddy API base URL is configured", async (world: RunnerCompositionWorld) => {
+Given("the Brew Buddy API base URL is configured", async ({ app, env, state, ensure }) => {
   // Store base URL for any downstream steps that need it.
-  world.scenario.apiBaseUrl = world.baseUrl;
+  state.apiBaseUrl = env.BREW_BUDDY_BASE_URL;
 
   // Verify API is healthy.
-  await world.app.perform("get", "/health");
-  const status = world.app.lastResponse?.status;
+  await app.api.perform("get", "/health");
+  const status = app.api.lastResponse?.status;
   ensure(status, { label: "health response status" }).toStrictEqual(200);
 });
