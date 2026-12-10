@@ -21,6 +21,9 @@ import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { readStepData, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
+
+/** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
+type ParameterRegistry = Parameters<typeof readStepData>[2];
 import { timeoutMilliseconds } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
@@ -810,6 +813,23 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   const surface = environment as unknown as Record<string, (...args: never[]) => unknown>;
 
+  // The types a step's table cells name are looked up where the step is declared. A step of the feature's own chain reads the
+  // feature's registry; a step of a node outside it (global scoping) reads one of its owner's chain, so a cell type is the
+  // owner's `drinkSize` and never the feature's own of the same name, or none. One registry per owner, made when first needed.
+  const ownerRegistries = new Map<string, ParameterRegistry>();
+  const registryOf = (registration: StepRegistration): ParameterRegistry => {
+    if (chainPaths.has(registration.node)) {
+      return environment.parameterRegistry;
+    }
+    let registry = ownerRegistries.get(registration.node);
+    if (registry === undefined) {
+      const types = chainTo(registration.owner).flatMap((node) => node.own.parameterTypes.map((type) => definitionOf(type, type.name)));
+      registry = createRunner<object>({ worldFactory: async () => ({}), parameterTypes: types }).parameterRegistry;
+      ownerRegistries.set(registration.node, registry);
+    }
+    return registry;
+  };
+
   // Whether this feature may run (D-31): decided once, when its first scenario starts. A scenario that does not meet
   // its node's `requires` is skipped before any hook or fixture runs: its hooks do nothing and its first step is pending.
   // A node whose env is wrong fails the same way every time, with the one report.
@@ -903,7 +923,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
           runHandler(world, invocation, registration.handler, async () => {
             // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
             // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
-            const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, environment.parameterRegistry, world, invocation.controller.signal);
+            const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, registryOf(registration), world, invocation.controller.signal);
             // A converter that settles after the step's timeout is not cancelled by its signal (a doc-string transformer or a
             // whole-table converter returns its result as it is), so the step is looked at again: an ended step publishes no
             // data and starts no handler, as when the step ended while its fixtures were being made.

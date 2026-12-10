@@ -478,3 +478,45 @@ describe("a step that timed out while its data was being converted", () => {
     expect(ran).toBe(false);
   });
 });
+
+describe("a step on a node outside the feature's chain (global scoping): its table's cell types", () => {
+  const lower = defineParameterType({ name: "drinkSize", regexp: /S|M|L/, transformer: (text) => text.toLowerCase() });
+  const upperWord = defineParameterType({ name: "drinkSize", regexp: /S|M|L/, transformer: (text) => `size ${text}` });
+
+  it("converts with a type only the step's own node declares", async () => {
+    const seen: unknown[] = [];
+    const root = defineSuite({});
+    const shop = root.group("shop", { parameterTypes: [lower] });
+    shop.Given("I place these orders", { table: shop.tableOf({ drink: "string", size: "drinkSize", shots: "int" }) }, ({ table }: any) => {
+      seen.push(table.hashes());
+    });
+    expect(await runFeature(root, feature(TABLE))).toEqual([]);
+    expect(seen).toEqual([[{ drink: "Flat White", size: "m", shots: 2 }, { drink: "Latte", size: "l", shots: 1 }]]);
+  });
+
+  it("converts with its own node's type, not the feature's chain's type of the same name", async () => {
+    const seen: unknown[] = [];
+    const root = defineSuite({});
+    const shop = root.group("shop", { parameterTypes: [lower] });
+    const orders = root.group("orders", { parameterTypes: [upperWord] });
+    shop.Given("I place these orders", { table: shop.tableOf({ size: "drinkSize" }) }, ({ table }: any) => {
+      seen.push(table.hashes());
+    });
+    // The feature runs at "orders", whose own `drinkSize` makes "size M"; the step belongs to "shop", whose makes "m".
+    expect(await runFeature(root, feature("    Given I place these orders\n      | size |\n      | M    |\n"), orders)).toEqual([]);
+    expect(seen).toEqual([[{ size: "m" }]]);
+  });
+
+  it("converts a registered table type's columns with its own node's types", async () => {
+    const seen: unknown[] = [];
+    const sized = defineTableType({ name: "sizedOrders", columns: { size: "drinkSize" as any }, entry: (row: any) => row.size });
+    const root = defineSuite({});
+    const shop = root.group("shop", { parameterTypes: [lower], tableTypes: [sized] });
+    const orders = root.group("orders", { parameterTypes: [upperWord] });
+    shop.Given("I place these orders", { table: sized }, ({ table }: any) => {
+      seen.push(table.value);
+    });
+    expect(await runFeature(root, feature("    Given I place these orders\n      | size |\n      | M    |\n"), orders)).toEqual([]);
+    expect(seen).toEqual([["m"]]);
+  });
+});

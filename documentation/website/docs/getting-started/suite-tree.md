@@ -1396,7 +1396,7 @@ The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-t
 
 ## Limits to know about
 
-Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters with the types its own chain declares, even when the feature's chain declares a type of the same name:
+Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters, and the cells of the table it declares, with the types its own chain declares, even when the feature's chain declares a type of the same name:
 
 ```ts
 const roast = defineParameterType({ name: "roast", regexp: /dark|light/, transformer: (text) => text.toUpperCase() });
