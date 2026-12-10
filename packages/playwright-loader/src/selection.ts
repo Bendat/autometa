@@ -9,6 +9,9 @@ import { resolve } from "node:path";
  */
 export const FEATURES_ENV_VAR = "AUTOMETA_FEATURES";
 
+/** A path as messages show it, with forward slashes. Written out because this module runs in Playwright's workers. */
+const toPosix = (file: string): string => file.replace(/\\/gu, "/");
+
 const forms = (file: string): string[] => {
   const absolute = resolve(file);
   try {
@@ -46,7 +49,7 @@ function readList(path: string): string[] {
     text = readFileSync(path, "utf8");
   } catch (error) {
     const reason = (error as NodeJS.ErrnoException).code ?? String(error);
-    throw new Error(`[autometa] ${FEATURES_ENV_VAR} names "${path}", which cannot be read (${reason}). \`autometa run\` sets it to a file it writes for the run.`);
+    throw new Error(`[autometa] ${FEATURES_ENV_VAR} names "${toPosix(path)}", which cannot be read (${reason}). \`autometa run\` sets it to a file it writes for the run.`);
   }
   let parsed: unknown;
   try {
@@ -55,7 +58,7 @@ function readList(path: string): string[] {
     parsed = undefined;
   }
   if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== "string")) {
-    throw new Error(`[autometa] ${FEATURES_ENV_VAR} must name a JSON file holding a list of feature file paths; "${path}" does not. \`autometa run\` sets it.`);
+    throw new Error(`[autometa] ${FEATURES_ENV_VAR} must name a JSON file holding a list of feature file paths; "${toPosix(path)}" does not. \`autometa run\` sets it.`);
   }
   return parsed as string[];
 }

@@ -66,6 +66,7 @@ describe("readSelection", () => {
     expect(() => readSelection({ [FEATURES_ENV_VAR]: join(dir, "missing.json") })).toThrow(/AUTOMETA_FEATURES names .*missing\.json.*ENOENT/u);
     expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile("not json") })).toThrow(/AUTOMETA_FEATURES must name a JSON file/u);
     expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) })).toThrow(/AUTOMETA_FEATURES must name a JSON file/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: "C:\\run\\missing.json" })).toThrow(/names "C:\/run\/missing\.json"/u);
   });
 });
 
