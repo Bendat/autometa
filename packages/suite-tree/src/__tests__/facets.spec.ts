@@ -91,7 +91,7 @@ describe("declaring a facet", () => {
   });
 
   it("refuses the names of ensure, inherited names, and a factory that returns no object", async () => {
-    for (const name of ["soft", "all", "eventually", "not", "always", "world"]) {
+    for (const name of ["soft", "all", "eventually", "not", "always", "world", "http"]) {
       expect(() => defineSuite({ assertions: { facets: { [name]: equals } } })).toThrow(/AM2502.*member of ensure itself/);
     }
     const root = defineSuite({ assertions: { facets: { equals } } });

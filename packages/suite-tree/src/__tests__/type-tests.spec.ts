@@ -145,10 +145,10 @@ describe("what the compiler says about facets (slice 5)", () => {
 
   it("names the reserved word, and says what to do", () => {
     const messages = diagnosticsOf(
-      [...header, ...["not", "soft", "all", "eventually", "always", "world"].map((name) => `defineSuite({ assertions: { facets: { ${name}: status } } });`)].join("\n")
+      [...header, ...["not", "soft", "all", "eventually", "always", "world", "http"].map((name) => `defineSuite({ assertions: { facets: { ${name}: status } } });`)].join("\n")
     );
-    expect(messages).toHaveLength(6);
-    for (const name of ["not", "soft", "all", "eventually", "always", "world"]) {
+    expect(messages).toHaveLength(7);
+    for (const name of ["not", "soft", "all", "eventually", "always", "world", "http"]) {
       expect(messages.some((message) => message.includes(`facet ${name} is a member of ensure itself: pick another name`))).toBe(true);
     }
   });

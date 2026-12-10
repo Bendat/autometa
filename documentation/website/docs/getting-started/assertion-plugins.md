@@ -113,7 +113,7 @@ const toEqual = defineMatcher({
 await ensure(Promise.resolve("Latte")).resolves.toEqual("latte");   // passes
 ```
 
-A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals, such as `fail` and `state`; the engine derives the list from the chain, and the error prints it), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`): [AM2502](../reference/error-codes.md#am2502) when the node is declared. Taking such a name would silently change what the chain does (a matcher called `fail` would replace how a failure is raised), so it is refused. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved: replacing one is allowed.
+A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals, such as `fail` and `state`; the engine derives the list from the chain, and the error prints it), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`): [AM2502](../reference/error-codes.md#am2502) when the node is declared. Taking such a name would silently change what the chain does (a matcher called `fail` would replace how a failure is raised), so it is refused. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved: replacing one is allowed.
 
 ### Asynchronous matchers
 
@@ -322,7 +322,7 @@ Then("the till is not closed", ({ ensure }) => {
 });
 ```
 
-The context's `ensure` is this world's own, so a failure in a [soft node](#soft-assertions) is collected with the step's others, under `ensure.not.<facet>` as well. It is the only thing a facet needs to negate, so write a method once and use it both ways. The facet name is declared once: a node below cannot replace an inherited facet, and `not`, `soft`, `all`, `eventually`, `always` and `world` are not available as names.
+The context's `ensure` is this world's own, so a failure in a [soft node](#soft-assertions) is collected with the step's others, under `ensure.not.<facet>` as well. It is the only thing a facet needs to negate, so write a method once and use it both ways. The facet name is declared once: a node below cannot replace an inherited facet, and `not`, `soft`, `all`, `eventually`, `always`, `world` and `http` are not available as names.
 
 A plain object is not a facet: `assertions: { facets: { till: { isClosed() {} } } }` is [AM2502](../reference/error-codes.md#am2502), and the message says to wrap it in `defineFacet`.
 

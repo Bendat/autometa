@@ -536,7 +536,7 @@ const lists = defineFacet(({ isNot }) => ({
 }));
 ```
 
-**Names.** `not`, `soft`, `all`, `eventually`, `always` and `world` are members of `ensure` (or reserved for it) and a facet cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](./error-codes.md#am2502) when the declaration is not type-checked.
+**Names.** `not`, `soft`, `all`, `eventually`, `always`, `world` and `http` are members of `ensure` (or reserved for it: `ensure.http` is to be a built-in) and a facet cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](./error-codes.md#am2502) when the declaration is not type-checked.
 
 ## `current()`
 

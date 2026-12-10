@@ -1407,7 +1407,7 @@ for an unexpected error that ended the scope), `matcher`, `label`, `message` and
 ### Limits
 
 - `toBe` and `toContain` use identity, so they do not take matcher values (use `toEqual` / `toContainEqual`).
-- On a suite-tree world, a facet cannot take the name `soft`, `all`, `eventually`, `not`, `always` or `world`
+- On a suite-tree world, a facet cannot take the name `soft`, `all`, `eventually`, `not`, `always`, `world` or `http`
   ([AM2502](./error-codes.md#am2502)).
 - Every aggregated failure includes its full diff, so a block with many failures on large objects is long. Prefer
   small, targeted subjects for soft checks.

@@ -55,6 +55,9 @@ defineSuite({ assertions: { facets: { all: status } } });
 // @ts-expect-error  facet eventually is a member of ensure itself: pick another name
 defineSuite({ assertions: { facets: { eventually: status } } });
 
+// @ts-expect-error  facet http is a member of ensure itself: pick another name
+defineSuite({ assertions: { facets: { http: status } } });
+
 // ---- an inherited name is taken
 // @ts-expect-error  facet status is inherited: pick another name
 withFacets.group('again', { assertions: { facets: { status } } });

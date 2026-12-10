@@ -57,8 +57,8 @@ export interface WorldAssertions {
   readonly is: object;
 }
 
-/** The names of `ensure` beside the call. A facet cannot take one of them. */
-export const ENSURE_MEMBERS: readonly string[] = ["soft", "all", "eventually", "not", "always", "world"];
+/** The names of `ensure` beside the call. A facet cannot take one of them. `http` is reserved for the HTTP assertions, which are to become a built-in of `ensure`. */
+export const ENSURE_MEMBERS: readonly string[] = ["soft", "all", "eventually", "not", "always", "world", "http"];
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
 
