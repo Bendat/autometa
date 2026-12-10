@@ -92,6 +92,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1017`](#am1017) | error | `@autometa/cli` | emitted |
 | [`AM1018`](#am1018) | error | `@autometa/test-builder` | emitted |
 | [`AM1019`](#am1019) | error | `@autometa/cli` | emitted |
+| [`AM1020`](#am1020) | error | `@autometa/playwright-loader` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -623,6 +624,29 @@ pnpm exec autometa run features/odrers      # a typo: no such folder, and as a g
 ```
 
 **Fix.** Check the path (`pnpm exec autometa list` prints every feature file the project has), quote a glob so the shell does not expand it first (`"features/**/*.feature"`), or run without paths to select every feature the spec files import.
+
+### `AM1020` {#am1020}
+
+**Status:** emitted. **Severity:** error. **Exit code:** Playwright's own (`1`): the loader throws while a spec file imports a feature, so Playwright reports the spec file as failed to load.
+
+**Meaning.** The feature selection named by `AUTOMETA_FEATURES` cannot be used: the file is missing or unreadable, or it is not a JSON list of feature file paths. `autometa run` under the Playwright runner writes this file for each run that selects features, points `AUTOMETA_FEATURES` at it, and removes it when Playwright exits. The list travels in a file because a large selection would pass the size limit of one environment variable. You only see this code when the variable is set by hand, or left over in a shell after a run.
+
+**Emitted by.** `@autometa/playwright-loader` (`readSelection` in `packages/playwright-loader/src/selection.ts`).
+
+**Message.**
+
+```text
+AM1020 error: The feature selection at "/tmp/autometa-features-x1Yz/features.json" cannot be used: the file cannot be read (ENOENT). It was named by AUTOMETA_FEATURES, which `autometa run` sets to a file it writes for the run and removes afterwards.
+AM1020 error: The feature selection at "/repo/selection.json" cannot be used: it is not a JSON list of feature file paths. It was named by AUTOMETA_FEATURES, which `autometa run` sets to a file it writes for the run.
+```
+
+**Triggered by.**
+
+```bash
+AUTOMETA_FEATURES=/tmp/gone.json pnpm exec playwright test   # stops loading with AM1020
+```
+
+**Fix.** Select features through `autometa run` (`pnpm exec autometa run features/orders`), which writes the file for you. When calling Playwright yourself, unset `AUTOMETA_FEATURES` to run every feature the spec files import, or point it at a JSON file such as `["/repo/features/orders/refund.feature"]`.
 
 ### `AM1101` {#am1101}
 

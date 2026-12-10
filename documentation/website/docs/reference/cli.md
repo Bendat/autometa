@@ -1013,7 +1013,7 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `AUTOMETA_PREFLIGHT` | Set to `0`, `false`, `no` or `off` to skip the [preflight](#the-preflight), as `--no-preflight` does. For one minor release. |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
-| `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. See [Playwright](#playwright). |
+| `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. A file that cannot be read or is not a list stops loading with [AM1020](./error-codes.md#am1020). See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
 

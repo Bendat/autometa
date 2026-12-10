@@ -9,6 +9,9 @@ import { resolve } from "node:path";
  */
 export const FEATURES_ENV_VAR = "AUTOMETA_FEATURES";
 
+/** The selection file that `AUTOMETA_FEATURES` names cannot be used: it cannot be read, or it is not a list of paths. */
+export const AM1020 = "AM1020";
+
 /** A path as messages show it, with forward slashes. Written out because this module runs in Playwright's workers. */
 const toPosix = (file: string): string => file.replace(/\\/gu, "/");
 
@@ -49,7 +52,7 @@ function readList(path: string): string[] {
     text = readFileSync(path, "utf8");
   } catch (error) {
     const reason = (error as NodeJS.ErrnoException).code ?? String(error);
-    throw new Error(`[autometa] ${FEATURES_ENV_VAR} names "${toPosix(path)}", which cannot be read (${reason}). \`autometa run\` sets it to a file it writes for the run.`);
+    throw new Error(`${AM1020} error: The feature selection at "${toPosix(path)}" cannot be used: the file cannot be read (${reason}). It was named by ${FEATURES_ENV_VAR}, which \`autometa run\` sets to a file it writes for the run and removes afterwards.`);
   }
   let parsed: unknown;
   try {
@@ -58,7 +61,7 @@ function readList(path: string): string[] {
     parsed = undefined;
   }
   if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== "string")) {
-    throw new Error(`[autometa] ${FEATURES_ENV_VAR} must name a JSON file holding a list of feature file paths; "${toPosix(path)}" does not. \`autometa run\` sets it.`);
+    throw new Error(`${AM1020} error: The feature selection at "${toPosix(path)}" cannot be used: it is not a JSON list of feature file paths. It was named by ${FEATURES_ENV_VAR}, which \`autometa run\` sets to a file it writes for the run.`);
   }
   return parsed as string[];
 }

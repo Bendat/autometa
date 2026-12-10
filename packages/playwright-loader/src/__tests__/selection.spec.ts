@@ -62,11 +62,11 @@ describe("readSelection", () => {
     expect(readSelection({ [FEATURES_ENV_VAR]: file })).toBe(first);
   });
 
-  it("rejects a file that is missing or is not a list of paths, naming the variable", () => {
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: join(dir, "missing.json") })).toThrow(/AUTOMETA_FEATURES names .*missing\.json.*ENOENT/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile("not json") })).toThrow(/AUTOMETA_FEATURES must name a JSON file/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) })).toThrow(/AUTOMETA_FEATURES must name a JSON file/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: "C:\\run\\missing.json" })).toThrow(/names "C:\/run\/missing\.json"/u);
+  it("rejects a file that is missing or is not a list of paths with AM1020, naming the file and the variable", () => {
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: join(dir, "missing.json") })).toThrow(/^AM1020 error: The feature selection at ".*missing\.json" cannot be used: the file cannot be read \(ENOENT\)\. It was named by AUTOMETA_FEATURES/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile("not json") })).toThrow(/^AM1020 error: .* it is not a JSON list of feature file paths\. It was named by AUTOMETA_FEATURES/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) })).toThrow(/^AM1020 error: .* it is not a JSON list of feature file paths\. It was named by AUTOMETA_FEATURES/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: "C:\\run\\missing.json" })).toThrow(/^AM1020 error: The feature selection at "C:\/run\/missing\.json"/u);
   });
 });
 
