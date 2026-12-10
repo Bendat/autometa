@@ -52,4 +52,42 @@ describe("ParameterRegistryAdapter", () => {
 
 		expect(adapter.lookupByTypeName("greeting")).toBe(parameter);
 	});
+
+	it("lists the parameter types of its registry, including the ones defined through it", () => {
+		const adapter = new ParameterRegistryAdapter();
+		const parameter = new ParameterType<string>(
+			"mood",
+			/happy|sad/,
+			null,
+			(value) => String(value ?? ""),
+			true,
+			false,
+			false
+		);
+
+		adapter.defineParameterType(parameter);
+
+		const names = Array.from(adapter.parameterTypes, (type) => type.name);
+		expect(names).toContain("mood");
+		expect(names).toContain("int");
+	});
+
+	it("finds a parameter type by the text it matched", () => {
+		const adapter = new ParameterRegistryAdapter();
+		const parameter = new ParameterType<string>(
+			"mood",
+			/happy|sad/,
+			null,
+			(value) => String(value ?? ""),
+			true,
+			false,
+			false
+		);
+		adapter.defineParameterType(parameter);
+
+		const found = adapter.lookupByRegexp("happy|sad", /(happy|sad)/, "I am happy");
+
+		expect(found).toBe(parameter);
+		expect(adapter.lookupByRegexp("nothing", /(nothing)/, "no match")).toBeUndefined();
+	});
 });
