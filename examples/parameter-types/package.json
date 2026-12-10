@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:integration": "pnpm run features:vitest && pnpm run features:jest",
+    "test:integration": "pnpm run features:vitest && pnpm run features:jest && pnpm run test:cli",
     "features": "pnpm run test:integration",
     "features:vitest": "vitest run --config vitest.integration.config.ts",
     "features:jest": "jest --config jest.integration.config.cjs",
+    "test:cli": "vitest run --config vitest.cli.config.ts",
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -17,12 +18,11 @@
     "@autometa/jest-executor": "workspace:*",
     "@autometa/jest-transformer": "workspace:*",
     "@autometa/runner": "workspace:*",
-    "@autometa/suite-tree": "workspace:*",
     "@autometa/vitest-executor": "workspace:*",
-    "@autometa/vitest-plugins": "workspace:*",
-    "@cucumber/cucumber-expressions": "^16.1.2"
+    "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {
+    "@autometa/cli": "workspace:*",
     "@jest/globals": "^29.7.0",
     "@types/jest": "^29.5.12",
     "@types/node": "^18.11.18",

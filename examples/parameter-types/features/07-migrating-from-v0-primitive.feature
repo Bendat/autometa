@@ -61,16 +61,3 @@ Feature: Migrating from v0 {primitive}
       | verbose | true            | boolean | true          |
       | proxy   | null            | null    | null          |
       | label   | "nightly build" | string  | nightly build |
-
-  Scenario Outline: The JSON literal type does not guess (<text>)
-    Then 'the setting "mode" is set to 3' matches only the step "the setting {string} is set to {jsonLiteral}"
-    But 'the setting "mode" is set to <text>' does not match any step
-
-    Examples:
-      | text      |
-      | active    |
-      | missing   |
-      | undefined |
-      | 1,000     |
-      | 1,5       |
-      | 007       |

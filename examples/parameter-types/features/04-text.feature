@@ -51,7 +51,3 @@ Feature: {text} reads quoted text without the quotes
   Scenario: Empty quotes give empty text
     When the banner reads ""
     Then the banner text is empty
-
-  Scenario: Unquoted text is not {text}
-    Then 'the banner reads "Welcome"' matches only the step "the banner reads {text}"
-    But 'the banner reads Welcome' does not match any step

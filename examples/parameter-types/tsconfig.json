@@ -10,7 +10,10 @@
   "include": [
     "src/**/*.ts",
     "autometa.config.ts",
-    "vitest.integration.config.ts"
+    "vitest.integration.config.ts",
+    "vitest.cli.config.ts",
+    "integration/**/*.ts",
+    "configs/*/autometa.config.ts"
   ],
   "exclude": ["dist", "node_modules"]
 }

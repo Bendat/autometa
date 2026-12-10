@@ -33,27 +33,25 @@ not options on a tree node, so none is set here.
 
 ## What this demonstrates
 
-| Feature / scenario                                                                                                | Behaviour it pins down                                                                                                       | Code it relies on                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [`01-boolean-and-bool`](features/01-boolean-and-bool.feature): _true and false become real booleans_              | `{boolean}` gives the handler `true` / `false` as booleans                                                                   | `Given("the {string} feature flag is {boolean}", ...)` in [`booleans.steps.ts`](src/steps/booleans.steps.ts) |
-| 01: _{bool} is the same type under its v0 short name_                                                             | `{bool}` behaves exactly like `{boolean}`                                                                                    | `Given("the newsletter opt-in is {bool}", ...)`                                                              |
-| 01: _"&lt;word&gt;" is not a boolean_ (yes, no, True, FALSE, 1, 0, enabled, trueish)                              | only lower-case `true` / `false` match; nothing else is coerced                                                              | the step does not match: `does not match any step`                                                           |
-| [`02-date`](features/02-date.feature): _A plain calendar date is midnight UTC_                                    | `2024-03-01` is `2024-03-01T00:00:00.000Z`; in a zone west of UTC its local day is 29 Feb, so read it with `getUTC*`         | `Given("the release is scheduled for {date}", ...)` in [`dates.steps.ts`](src/steps/dates.steps.ts)          |
-| 02: _A date-time with an offset is the same instant in UTC_                                                       | `Z`, `+02:00`, `-05:00`, optional seconds and fractions all become the exact instant                                         | same step                                                                                                    |
-| 02: _Text that is not an ISO date with a zone does not match_                                                     | a date-time without `Z`/offset, `01/03/2024`, `1 March 2024`, `tomorrow` do not match, so no time zone is guessed            | same step                                                                                                    |
-| [`03-ordinal`](features/03-ordinal.feature): _&lt;ordinal&gt; is the number &lt;number&gt;_                       | `1st`, `2nd`, `3rd`, `4th`, `11th`, `22nd`, `103rd` become numbers                                                           | `Given("I am {ordinal} in the queue", ...)` in [`ordinals.steps.ts`](src/steps/ordinals.steps.ts)            |
-| 03: _"&lt;text&gt;" is not an ordinal_                                                                            | `first`, `1`, `#1`, `1 st` do not match                                                                                      | same step                                                                                                    |
-| [`04-text`](features/04-text.feature): _Double and single quotes are both accepted and removed_                   | `"..."` and `'...'` both give the text without the quotes                                                                    | `When("the banner reads {text}", ...)` in [`text.steps.ts`](src/steps/text.steps.ts)                         |
-| 04: _The other kind of quote needs no escaping_                                                                   | `'Say "cheese"'` and `"It's here"` keep the inner quote                                                                      | same step                                                                                                    |
-| 04: _An escaped quote does not end the text and keeps its backslash_                                              | `"Say \"cheese\""` gives `Say \"cheese\"` (escape sequences pass through unchanged)                                          | same step                                                                                                    |
-| 04: _The built-in {string} removes the backslash instead_                                                         | contrast: `{string}` gives `Say "cheese"`                                                                                    | `When("... to {string}", ...)`                                                                               |
-| 04: _Empty quotes_ / _Unquoted text is not {text}_                                                                | `""` gives `""`; unquoted words do not match                                                                                 | same step                                                                                                    |
-| [`06-removed-v0-types`](features/06-removed-v0-types.feature): _{&lt;type&gt;} is not registered_                 | `{primitive}`, `{any}`, `{unknown}` are not on the root                                                                      | `the parameter type "..." is not registered`                                                                 |
-| 06: _A step that still uses {&lt;type&gt;} never matches_                                                         | such an expression cannot be compiled, so no line can match it                                                               | `compiling "..." fails with "..."`                                                                           |
-| [`07-migrating-from-v0-primitive`](features/07-migrating-from-v0-primitive.feature): _One type per kind of value_ | the replacements for `{primitive}`: `{int}`, `{float}`, `{string}`, `{word}`, `{boolean}`, `{date}`, each with a typed value | see [`migration.steps.ts`](src/steps/migration.steps.ts)                                                     |
-| 07: _Words stay words_ / _Digits that are not numbers keep every character_                                       | `active` / `missing` stay strings; `{word}` keeps leading zeros and long digit runs                                          | `Given("the tracking code is {word}", ...)`                                                                  |
-| 07: _A narrow JSON literal type for settings that really are mixed_                                               | a strict custom type replaces `{primitive}` where values really are mixed: `JSON.parse` decides the value                    | [`jsonLiteralParameterType`](src/parameter-types.ts)                                                         |
-| 07: _The JSON literal type does not guess_                                                                        | `active`, `missing`, `undefined`, `1,000`, `1,5`, `007` do not match                                                         | same                                                                                                         |
+| Feature / scenario                                                                                                         | Behaviour it pins down                                                                                                       | Code it relies on                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [`01-boolean-and-bool`](features/01-boolean-and-bool.feature): _true and false become real booleans_                       | `{boolean}` gives the handler `true` / `false` as booleans                                                                   | `Given("the {string} feature flag is {boolean}", ...)` in [`booleans.steps.ts`](src/steps/booleans.steps.ts) |
+| 01: _{bool} is the same type under its v0 short name_                                                                      | `{bool}` behaves exactly like `{boolean}`                                                                                    | `Given("the newsletter opt-in is {bool}", ...)`                                                              |
+| [`02-date`](features/02-date.feature): _A plain calendar date is midnight UTC_                                             | `2024-03-01` is `2024-03-01T00:00:00.000Z`; in a zone west of UTC its local day is 29 Feb, so read it with `getUTC*`         | `Given("the release is scheduled for {date}", ...)` in [`dates.steps.ts`](src/steps/dates.steps.ts)          |
+| 02: _A date-time with an offset is the same instant in UTC_                                                                | `Z`, `+02:00`, `-05:00`, optional seconds and fractions all become the exact instant                                         | same step                                                                                                    |
+| [`03-ordinal`](features/03-ordinal.feature): _&lt;ordinal&gt; is the number &lt;number&gt;_                                | `1st`, `2nd`, `3rd`, `4th`, `11th`, `22nd`, `103rd` become numbers                                                           | `Given("I am {ordinal} in the queue", ...)` in [`ordinals.steps.ts`](src/steps/ordinals.steps.ts)            |
+| [`04-text`](features/04-text.feature): _Double and single quotes are both accepted and removed_                            | `"..."` and `'...'` both give the text without the quotes                                                                    | `When("the banner reads {text}", ...)` in [`text.steps.ts`](src/steps/text.steps.ts)                         |
+| 04: _The other kind of quote needs no escaping_                                                                            | `'Say "cheese"'` and `"It's here"` keep the inner quote                                                                      | same step                                                                                                    |
+| 04: _An escaped quote does not end the text and keeps its backslash_                                                       | `"Say \"cheese\""` gives `Say \"cheese\"` (escape sequences pass through unchanged)                                          | same step                                                                                                    |
+| 04: _The built-in {string} removes the backslash instead_                                                                  | contrast: `{string}` gives `Say "cheese"`                                                                                    | `When("... to {string}", ...)`                                                                               |
+| 04: _Empty quotes give empty text_                                                                                         | `""` gives `""`                                                                                                              | same step                                                                                                    |
+| [`06-removed-v0-types`](features/06-removed-v0-types.feature): _{primitive}, {any} and {unknown} are replaced by v1 types_ | `{int}` for a whole number, `{word}` for a code, `{string}` for a quoted name, each converted                                | the recorded-table step in [`migration.steps.ts`](src/steps/migration.steps.ts)                              |
+| [`07-migrating-from-v0-primitive`](features/07-migrating-from-v0-primitive.feature): _One type per kind of value_          | the replacements for `{primitive}`: `{int}`, `{float}`, `{string}`, `{word}`, `{boolean}`, `{date}`, each with a typed value | see [`migration.steps.ts`](src/steps/migration.steps.ts)                                                     |
+| 07: _Words stay words_ / _Digits that are not numbers keep every character_                                                | `active` / `missing` stay strings; `{word}` keeps leading zeros and long digit runs                                          | `Given("the tracking code is {word}", ...)`                                                                  |
+| 07: _A narrow JSON literal type for settings that really are mixed_                                                        | a strict custom type replaces `{primitive}` where values really are mixed: `JSON.parse` decides the value                    | [`jsonLiteralParameterType`](src/parameter-types.ts)                                                         |
+
+The scenarios that a line must **not** match are not in these features. They are in
+[`integration/fixtures`](integration/fixtures), and `autometa verify` checks them. See [What does not match](#what-does-not-match).
 
 ### State and data
 
@@ -75,26 +73,42 @@ which registers a parameter type name that an ancestor already has on a group an
 
 - Positive behaviour runs as ordinary steps through the real tree: if a type stopped matching, the scenario would fail
   with `No step definition matched`; if a transform changed, the handler's assertions would fail.
-- `does not match any step` checks the line against every step of the tree, with the root's own parameter types
-  (`readNode(root)`) and the same cucumber-expressions matching the test plan uses to pair a Gherkin step with a
-  definition. Each of those outlines starts with a positive control (`... matches only the step ...`), so it cannot pass
-  vacuously. The control is in [`matching.steps.ts`](src/steps/matching.steps.ts).
-- The v0 types that were removed are checked against the root's registry, and the compile error of an expression that
-  names one. The builder version also ran such a step through an isolated runner to see `No step definition matched`;
-  this example does not do that, because a probe runner per scenario is the builder's way of working.
+- The example has no run-time "does this line match a step?" check. Autometa does not offer one, so the features do not
+  write one. Anything a line must not match is checked by `autometa verify`, which binds every step through the same
+  matcher a run uses, and it runs no scenario.
 - The suites pin `TZ=America/New_York` in their configs (and a Background step asserts it), so the UTC-versus-local date
   scenario means the same thing on every machine.
+
+### What does not match
+
+[`integration/fixtures`](integration/fixtures) holds two features that are not part of the example's own run (the default
+config's `features` root is `features/`). [`configs/removed-types`](configs/removed-types) is a project of its own that
+runs them: its config points at them, and its [`steps`](configs/removed-types/steps) include v0-style definitions with
+the removed types in their expressions.
+
+- [`removed-types.feature`](integration/fixtures/removed-types.feature): lines that a removed `{primitive}`, `{any}` or
+  `{unknown}` would have matched. Each expression does not compile against the root, so `verify` warns (AM2106) that it
+  compares as plain text, and each line is an undefined step (AM2101).
+- [`not-matched.feature`](integration/fixtures/not-matched.feature): the lines the v1 types refuse, which were negative
+  scenarios of features 01 to 04 and 07: `yes` or `True` for a boolean, an ISO date without a zone, `1st` written as
+  `first` or `1`, unquoted text, and `active` or `1,000` for `{jsonLiteral}`. Its first scenario is a control, a line that
+  does match, so the report shows that matching ran.
+
+[`integration/removed-types.test.ts`](integration/removed-types.test.ts) runs the built `autometa verify` on
+`configs/removed-types` and asserts each undefined line by file and line number, the exit code (4), and the resolved
+control. It also checks that the example's own project verifies clean. The test needs `@autometa/cli` built.
 
 ## Run it
 
 ```bash
-pnpm --filter @autometa/examples-parameter-types run test:integration   # Vitest, then Jest
+pnpm --filter @autometa/examples-parameter-types run test:integration   # Vitest, then Jest, then the verify checks
 pnpm --filter @autometa/examples-parameter-types run features:vitest
 pnpm --filter @autometa/examples-parameter-types run features:jest
+pnpm --filter @autometa/examples-parameter-types run test:cli           # autometa verify on integration/fixtures
 pnpm --filter @autometa/examples-parameter-types run type-check
 ```
 
-The features run 58 scenarios under each runner. `test:integration` is picked up by the workspace `pnpm integrate` (the CI
+The features run 32 scenarios under each runner. `test:integration` is picked up by the workspace `pnpm integrate` (the CI
 "Integration tests" job). Build the packages it depends on first (`pnpm build`). The type-check needs their declaration
 files too (`build:types`). The suite tree's type declarations use `const` type parameters, so the example uses
 TypeScript 5.4.5, the same as `examples/suite-tree-cafe`.

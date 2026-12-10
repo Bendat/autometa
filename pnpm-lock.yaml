@@ -431,19 +431,16 @@ importers:
       '@autometa/runner':
         specifier: workspace:*
         version: link:../../packages/runner
-      '@autometa/suite-tree':
-        specifier: workspace:*
-        version: link:../../packages/suite-tree
       '@autometa/vitest-executor':
         specifier: workspace:*
         version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
-      '@cucumber/cucumber-expressions':
-        specifier: ^16.1.2
-        version: 16.1.2
     devDependencies:
+      '@autometa/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
       '@jest/globals':
         specifier: ^29.7.0
         version: 29.7.0

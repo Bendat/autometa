@@ -33,14 +33,3 @@ Feature: {date} reads ISO dates and date-times as Date objects
       | 2024-03-01T06:07:08.123+02:00 | 2024-03-01T04:07:08.123Z |
       | 2024-03-01T23:30:00-05:00     | 2024-03-02T04:30:00.000Z |
       | 2024-03-01T06:07Z             | 2024-03-01T06:07:00.000Z |
-
-  Scenario Outline: Text that is not an ISO date with a zone does not match (<text>)
-    Then 'the release is scheduled for 2024-03-01' matches only the step "the release is scheduled for {date}"
-    But 'the release is scheduled for <text>' does not match any step
-
-    Examples:
-      | text                |
-      | 2024-03-01T06:07:08 |
-      | 01/03/2024          |
-      | 1 March 2024        |
-      | tomorrow            |

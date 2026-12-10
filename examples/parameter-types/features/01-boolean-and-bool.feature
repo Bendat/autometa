@@ -16,19 +16,3 @@ Feature: {boolean} and {bool} read true and false as booleans
   Scenario: {bool} is the same type under its v0 short name
     Given the newsletter opt-in is true
     Then the "newsletter" flag is stored as the boolean true
-
-  Scenario Outline: "<word>" is not a boolean, so the step does not match
-    Then 'the "dark-mode" feature flag is true' matches only the step "the {string} feature flag is {boolean}"
-    But 'the "dark-mode" feature flag is <word>' does not match any step
-    And 'the newsletter opt-in is <word>' does not match any step
-
-    Examples:
-      | word    |
-      | yes     |
-      | no      |
-      | True    |
-      | FALSE   |
-      | 1       |
-      | 0       |
-      | enabled |
-      | trueish |
