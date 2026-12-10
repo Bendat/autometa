@@ -1,6 +1,5 @@
-import { Then } from "../suite";
+import { Then, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
-import { requireTable } from "../support/tables";
 
 Then(
   "the lifecycle should have recorded {int} feature setup runs",
@@ -11,9 +10,8 @@ Then(
   }
 );
 
-Then("the lifecycle scenario order should equal:", (world) => {
-  const table = requireTable(world, "horizontal");
-  const expected = table.records<{ scenario: string }>().map((record) => String(record.scenario));
+Then("the lifecycle scenario order should equal:", { table: tableOf({ scenario: "string" }) }, (world) => {
+  const expected = world.table.hashes().map((row) => row.scenario);
 
   ensure(world.app.shared.lifecycle.scenarioOrder.length, {
     label: `Expected ${expected.length} scenario entries but found ${world.app.shared.lifecycle.scenarioOrder.length}.`,
@@ -30,13 +28,14 @@ Then("the lifecycle scenario order should equal:", (world) => {
 
 // The shared feature (examples/.features/http/lifecycle-hooks.feature) lists each step with the status it ended in, as
 // `AfterStep` recorded it from `step.status`.
-Then("the lifecycle should record the following step outcomes:", (world) => {
-  const table = requireTable(world, "horizontal");
-  const expected = table.records<{ step: string; status: string }>();
-
-  for (const { step, status } of expected) {
+Then(
+  "the lifecycle should record the following step outcomes:",
+  { table: tableOf({ step: "string", status: "string" }) },
+  (world) => {
+  for (const { step, status } of world.table.hashes()) {
     const entry = world.app.shared.lifecycle.stepHistory.find((recorded) => recorded.step === step);
     ensure(entry, { label: `Expected lifecycle history to contain step "${step}".` }).toBeDefined();
     ensure(entry?.status, { label: `Expected step "${step}" to have ended ${status}.` }).toStrictEqual(status);
   }
-});
+  }
+);

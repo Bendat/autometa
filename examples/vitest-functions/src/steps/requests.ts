@@ -1,15 +1,16 @@
-import { Then, When } from "../suite";
+import { Then, When, docStringOf, tableOf } from "../suite";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import { toPathExpectations } from "../utils/assertions";
 import type { World } from "../suite";
 import type { HttpMethodInput } from "../utils/http";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
-import { requireTable } from "../support/tables";
 
 When(
   "I send a {httpMethod} request to {string}",
-  async (method: HttpMethodInput, route: string, world: World) => {
-    const payload = parseOptionalDocstring(world.docString);
+  // The request body is the step's doc string, when the feature gives one.
+  { docString: docStringOf().optional() },
+  async (method: HttpMethodInput, route: string, world) => {
+    const payload = parseOptionalDocstring(world.docString?.content);
     const requestOptions = payload === undefined ? {} : { body: payload };
     try {
       await performRequest(world, method, route, requestOptions);
@@ -59,9 +60,9 @@ Then(
 
 Then(
   "the response json should contain",
-  (world: World) => {
-    const table = requireTable(world, "horizontal");
-    const expectations = toPathExpectations(table.records());
+  { table: tableOf({ path: "string", value: "string" }) },
+  (world) => {
+    const expectations = toPathExpectations(world.table.hashes());
     world.ensure.json.contains(expectations);
   }
 );

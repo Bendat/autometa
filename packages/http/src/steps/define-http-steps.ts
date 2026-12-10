@@ -1,5 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
-import { defineStepPack, readPack, response, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepPack, type StepWorld } from "@autometa/suite-tree";
+import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
   getStepContext,
   registerPackAttachHook,
@@ -35,6 +35,7 @@ import {
 } from "./status";
 import {
   applyTableToBody,
+  docStringOnWorld,
   extractRawTable,
   parseStepTable,
   type TableConfig,
@@ -595,10 +596,16 @@ function buildHttpStepsPack(
     });
   }
 
+  /**
+   * A mapped step may take a table or a doc string, and says what it does with them in its own definition: both are
+   * declared, and optional (data-tables DT4), so a step without one runs as it did.
+   */
+  const CUSTOM_STEP_DATA: StepOptions = { table: tableOf().optional(), docString: docStringOf().optional() };
+
   const registerSteps = (stepsApi: {
-    Given: (expression: string, handler: (...args: unknown[]) => unknown) => void;
-    When: (expression: string, handler: (...args: unknown[]) => unknown) => void;
-    Then: (expression: string, handler: (...args: unknown[]) => unknown) => void;
+    Given: (expression: string, options: StepOptions, handler: (...args: unknown[]) => unknown) => void;
+    When: (expression: string, options: StepOptions, handler: (...args: unknown[]) => unknown) => void;
+    Then: (expression: string, options: StepOptions, handler: (...args: unknown[]) => unknown) => void;
     state: Record<string, StateHandle<HTTPResponse<unknown>>>;
   }) => {
     const responseHandles = stepsApi.state;
@@ -674,7 +681,7 @@ function buildHttpStepsPack(
             })
           : undefined;
 
-        const docInfo = stepCtx?.docStringInfo() ?? (world["docString"] !== undefined ? { content: String(world["docString"]) } : undefined);
+        const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
         const parsedDocString = parseDocStringPayload(docInfo, action.expression, callSite);
 
@@ -879,7 +886,7 @@ function buildHttpStepsPack(
       }
 
       for (const keyword of action.keywords) {
-        stepsApi[keyword](action.expression, actionHandler);
+        stepsApi[keyword](action.expression, CUSTOM_STEP_DATA, actionHandler);
       }
     }
 
@@ -911,7 +918,7 @@ function buildHttpStepsPack(
             })
           : undefined;
 
-        const docInfo = stepCtx?.docStringInfo() ?? (world["docString"] !== undefined ? { content: String(world["docString"]) } : undefined);
+        const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
         const parsedDocString = parseDocStringPayload(docInfo, check.expression, callSite);
 
@@ -1016,7 +1023,7 @@ function buildHttpStepsPack(
         Object.defineProperty(checkHandler, WRAPS_SYMBOL, { value: wrappedCheckFns });
       }
 
-      stepsApi.Then(check.expression, checkHandler);
+      stepsApi.Then(check.expression, CUSTOM_STEP_DATA, checkHandler);
     }
   };
 

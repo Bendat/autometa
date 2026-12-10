@@ -251,7 +251,7 @@ AfterStep(async ({ step, attach, app }) => {
 
 ## 6. Tables and doc strings
 
-A v0 step asked for an `HTable` (or another table class) by passing it after the callback. In v1 the step reads `table` from the world, a `DataTable` with `hashes()`, `rows()`, `rowsHash()` and more, and `docString` as text:
+A v0 step asked for an `HTable` (or another table class) by passing it after the callback. In v1 the step declares the table it reads in its options, `{ table: tableOf() }`, and reads `table` from the world, a table with `hashes()`, `rows()`, `rowsHash()` and more. A doc string is declared the same way, `{ docString: docStringOf() }`, and `docString` is an object: `content` is the text and `contentType` is the media type after the opening quotes:
 
 ```ts title="v0"
 Given("a foo", (table: HTable, app) => {
@@ -260,13 +260,25 @@ Given("a foo", (table: HTable, app) => {
 ```
 
 ```ts title="v1"
-Given("a foo", ({ table }) => {
-  const [row] = table?.hashes() ?? [];              // { foo: "1", bar: "true", baz: "bobby" }
-  const foo = Number(row?.foo);
+Given("a foo", { table: tableOf({ foo: "int", bar: "string", baz: "string" }) }, ({ table }) => {
+  const [row] = table.hashes();                     // { foo: 1, bar: "true", baz: "bobby" }
+  const foo = row?.foo;                             // a number: the declaration converted it
 });
 ```
 
-Cells are strings: convert the ones that are not text yourself. [Authoring](authoring#data-tables) has more.
+With `tableOf()` and no columns every cell is a string; name the columns to have them converted before the step runs. [Authoring](authoring#data-tables) has more.
+
+A step that declares no table has none. This is the change to look for when you port a v0 or release-candidate step that read a table or a doc string without declaring one: the step now fails when its feature gives it data (`AM2302` for a table, `AM2309` for a doc string), and the compiler rejects `table.hashes()` on a step that declares no table. Add the option the message names.
+
+| In v0 or the release candidates | In v1 |
+| --- | --- |
+| `table` on the world, whatever the step declared | `{ table: tableOf(...) }` in the step's options, and `table` typed by it |
+| `table?.hashes() ?? []` for a table that may be missing | `{ table: tableOf().optional() }`, and `table?.hashes() ?? []` |
+| `docString` as text (`string \| undefined`) | `{ docString: docStringOf() }`, and `docString.content`; `docString.contentType` for `"""json` |
+| `JSON.parse(docString)` | `{ docString: docStringOf.json(Schema) }`, and `docString.value` (parsed and checked) |
+| `world.runtime.requireDataTable()` | `{ table: tableOf() }` and `table` |
+| `world.runtime.requireTable("horizontal")` | `{ table: tableOf({ ...columns }) }` and `table.hashes()`; `{ transpose: true }` for a vertical table |
+| `@DataTableType`, `defineTableType(...)` | `defineTableType(...)` listed in a node's `tableTypes`, named in `{ table: orderLine }` |
 
 ## 7. Cucumber expressions
 
@@ -345,8 +357,8 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `BeforeScenario("warm cache", fn)`: a hook's name as its first argument | `Before({ name: "warm cache" }, fn)`. The name is an option: a string first is refused ([AM2502](../reference/error-codes.md#am2502)), and a failure names the hook as `Before hook "warm cache" (file:line)` |
 | `BeforeScenario("flush", fn, { timeout: 5000 })` and a hook's `timeout` as `{ duration: 5, unit: "s" }` or `[5, "s"]` | `After({ name: "flush", timeout: "5s" }, fn)`. `timeout` is milliseconds or a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1h'`) on every hook; the object and tuple forms are refused ([AM2502](../reference/error-codes.md#am2502)): write `'5s'` or `5000` |
 | A step with `timeout: { duration: 5, unit: "s" }` (or a tuple) | `{ timeout: "5s" }` or `{ timeout: 5000 }`. A step's `timeout` takes milliseconds or a duration string, and zero, a negative number or a malformed string such as `'30sec'` is refused when the step is registered |
-| `world.runtime.requireDataTable()` and `world.runtime.getDocstring()` | `table` and `docString` on the world |
-| `tableOf(...)` and `docStringOf(...)` | Not in the tree: read `table` and `docString` and convert in the step |
+| `world.runtime.requireDataTable()` and `world.runtime.getDocstring()` | `{ table: tableOf() }` and `{ docString: docStringOf() }` in the step's options, and `table` and `docString` on the world |
+| `tableOf(...)` and `docStringOf(...)` in a step's options | The same options on a tree step. `tableOf` and `docStringOf` are members of the node, typed with its parameter types |
 | `world.runtime.currentStep` (feature, scenario, example row, step) and a hook's `metadata` | `feature`, `scenario` (with `example`) and `step` (with `keyword` and `line`) on the world; `step.status` and `step.error` in `AfterStep`, `scenario.status` and `scenario.error` in `After`. See [What a hook can read](#what-a-hook-can-read-and-how-things-went) |
 | `Pending("reason")` as a step | `skip("reason")` from the world |
 | `@Binding`, `@Given` and the DI decorators | Not in 1.0, and not part of core. Write the step as a function on a node. Decorators return under the adapter contract, after 1.0: [issue 693](https://github.com/Bendat/autometa/issues/693) |

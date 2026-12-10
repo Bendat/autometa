@@ -4,9 +4,10 @@ sidebar_position: 7
 
 # Data tables
 
-A table written under a step reaches your step code as `table` on the world: a `DataTable`, a grid of strings with
-the accessors cucumber-js has, the ones Cucumber-JVM adds, and `hashesBy` for tables keyed by a column. It is
-`undefined` for a step that has none. The table matchers `toMatchTable`, `toMatchTableInAnyOrder` and
+A step that reads a table declares it in its options, `{ table: tableOf() }`, and the table reaches the step code as
+`table` on the world: a grid of strings with the accessors cucumber-js has, the ones Cucumber-JVM adds, and `hashesBy`
+for tables keyed by a column. A step that declares no table has none: a feature that gives it one fails the step
+([AM2302](./error-codes.md#am2302)). The table matchers `toMatchTable`, `toMatchTableInAnyOrder` and
 `toContainTableRows` compare it with real data.
 
 ```gherkin
@@ -39,47 +40,107 @@ export const root = defineSuite({
     return { orders: fixture(() => new OrderBook()) };
   },
 });
-export const { When } = root;
+export const { When, tableOf } = root;
 
-When("I place these orders", async ({ table, app }) => {
-  for (const order of table?.hashes() ?? []) {
+When("I place these orders", { table: tableOf() }, async ({ table, app }) => {
+  for (const order of table.hashes()) {
     // { drink: "Flat White", size: "M", shots: "2" }
-    await app.orders.place({ drink: order.drink as string, size: order.size as string, shots: Number(order.shots) });
+    await app.orders.place({ drink: order.drink, size: order.size, shots: Number(order.shots) });
   }
 });
 ```
 
-- `table` is `DataTable | undefined` in the world's type, so read it with `?.` and a fallback, or with `table!` in a
-  step that is only ever written with a table. A step with no table has `table === undefined`; nothing throws.
-- **Every cell is a string.** Nothing is coerced: `"02"` stays `"02"` and `"true"` stays `"true"`. Convert a cell
-  yourself (`Number(order.shots)`) so the conversion is visible in the step.
-- The class is `DataTable` from `@autometa/gherkin` (also available as `@autometa/core/gherkin`).
+- The option is `{ table: tableOf() }`: the step says it reads a table, and `table` on its world is that table, not
+  `undefined`. A step that may or may not be given one declares `tableOf().optional()`, and `table` is then
+  `DataTable | undefined`. A table the step declares and the feature does not give is [AM2301](./error-codes.md#am2301).
+- **With no columns named, every cell is a string.** Nothing is coerced: `"02"` stays `"02"` and `"true"` stays
+  `"true"`. Name the columns, `tableOf({ shots: "int" })`, to have them converted before the step runs (see
+  [Typed tables](#typed-tables)), or convert a cell yourself (`Number(order.shots)`) so the conversion is visible.
+- The class is `DataTable` from `@autometa/gherkin` (also available as `@autometa/core/gherkin`); a declared table
+  has all its accessors, and `hashes()`, `column()` and `hashesBy()` are typed by the declaration.
 - The snippets below call the accessors on `table`; in a step that is the `table` destructured from the world, as
-  above.
+  above, from a step that declares `{ table: tableOf() }`.
+- A step that declares no table has no table, so `table` on its world is not a `DataTable`: reading it is a compile
+  error, and a feature that gives the step one fails it when it starts.
 
 Autometa parses Gherkin with `@cucumber/gherkin` 43 and `@cucumber/messages` 35. Free-text descriptions may contain
 `#` comment lines (supported since Gherkin 31); they are not part of the description.
 
 ## Typed tables
 
-A step of a suite tree takes the option `timeout`, and nothing that declares its table, so `table` is
-always the grid of strings and the step converts what it needs. The samples below share the `root` above, so `app.orders` is the fixture declared there,
-and `placeAll` is its second method:
+`tableOf` names the columns a step reads and the type of each. Every cell is matched whole against its column's
+type, as step text is matched against a parameter type, and converted before the handler runs, so a step
+receives typed rows:
 
 ```ts
-When("I place these orders", async ({ table, app }) => {
-  const orders = (table?.hashes() ?? []).map((row) => ({
-    drink: row.drink as string,
-    size: row.size as "S" | "M" | "L",
-    shots: Number(row.shots),
-  }));
-  await app.orders.placeAll(orders);
+When(
+  "I place these orders",
+  { table: tableOf({ drink: "string", size: "word", shots: "int" }) },
+  async ({ table, app }) => {
+    // table.hashes() is { drink: string; size: string; shots: number }[]: shots is 2, not "2"
+    await app.orders.placeAll(table.hashes());
+  }
+);
+```
+
+- `tableOf` is a member of the node (`export const { When, tableOf } = root`), so a column can name any parameter
+  type the node or an ancestor registers (`region: "menuRegion"`), and a misspelt type is a compile error. The
+  `tableOf` that `@autometa/gherkin` exports takes the built-in types.
+- A header is matched to a key without regard to case or spacing: `Reports To` is `reportsTo`. A column may be
+  `{ type: "int", optional: true }` for a cell that may be empty (`number | undefined`).
+- `.optional()` on a declaration is for a step that runs with or without a table; `{ transpose: true }` beside the
+  declaration reads a vertical table.
+- A table that does not fit fails the step before its handler runs, with an error that names the cell
+  ([AM2303](./error-codes.md#am2303) to [AM2312](./error-codes.md#am2312)).
+
+### Registered table types
+
+`defineTableType` declares how a table becomes one value, once, at the top level of a module: a class per row
+(`entry`), a function of a row's cells (`row`, for a headerless table), or a function of the whole table (`table`).
+A type is registered where a node is declared (`tableTypes`), and a step of that node, or below it, names it:
+
+```ts
+export const orderLine = defineTableType({
+  name: "orderLine",
+  columns: { drink: "string", size: "word", shots: "int" },
+  entry: (row) => new OrderLine(row.drink, row.size, row.shots),
+});
+
+export const root = defineSuite({ tableTypes: [orderLine] });
+export const { When } = root;
+
+When("I place these order lines", { table: orderLine }, ({ table }) => {
+  table.value;      // OrderLine[]
+  table.hashes();   // the typed rows are still there
 });
 ```
 
-`tableOf`, `defineTableType` and `docStringOf` (in `@autometa/gherkin`) describe typed tables and doc strings, with
-their own error codes ([AM23xx](./error-codes.md#am23xx-step-data-tables-and-doc-strings)). No suite-tree step
-reads them yet: `tableTypes` and `docStringTypes` on a node are accepted, and no host uses them.
+A step that names a type its node and its ancestors do not list is a compile error ([AM2502](./error-codes.md#am2502)
+where it is not type-checked).
+
+A converter runs before the handler with the step's world as `this`, so it can read the node's fixtures (`this.app.menu`). The
+fixtures it names are made first, as the handler's are, so an asynchronous one is ready when the converter reads it.
+
+### Doc strings
+
+`docStringOf` is for the doc string what `tableOf` is for the table. The step reads an object: `content` is the text,
+`contentType` is what follows the opening `"""` (`json` in `"""json`), and `value` is there when the declaration
+converts the text:
+
+```ts
+When("I read this note", { docString: docStringOf() }, ({ docString }) => {
+  docString.content;       // "Two oat milk, one decaf."
+  docString.contentType;   // string | undefined
+});
+
+When("I submit this order", { docString: docStringOf.json(OrderSchema) }, ({ docString }) => {
+  docString.value;         // the JSON, parsed and checked by any Standard Schema
+});
+```
+
+`defineDocStringType` (a `contentType`, a `schema` or a `transformer`) registers a type the same way as a table
+type, `docStringTypes: [orderJson]`. A step that declares no doc string has none, and a feature that gives it one fails
+it ([AM2309](./error-codes.md#am2309)).
 
 ### Error codes
 
@@ -93,8 +154,9 @@ for it with a message, a trigger and a fix.
 
 ## A table and a doc string on one step
 
-A step can carry a table and a doc string together (Gherkin 42 and later), written in either order. The table is
-`table` and the doc string is `docString`; they are separate and reading one never clears the other.
+A step can carry a table and a doc string together (Gherkin 42 and later), written in either order. The step declares
+both, `{ table: tableOf(), docString: docStringOf() }`; the table is `table` and the doc string is `docString`, an
+object with `content` and `contentType`. They are separate and reading one never clears the other.
 
 ```gherkin
 When I place these orders with a note
@@ -107,14 +169,18 @@ When I place these orders with a note
 ```
 
 ```ts
-When("I place these orders with a note", async ({ table, docString }) => {
-  const orders = table?.hashes() ?? [];
-  const note = docString; // "Two oat milk, one decaf."
-});
+When(
+  "I place these orders with a note",
+  { table: tableOf(), docString: docStringOf() },
+  async ({ table, docString }) => {
+    const orders = table.hashes();
+    const note = docString.content; // "Two oat milk, one decaf."
+  }
+);
 ```
 
 With the doc string first and a media type after the opening delimiter, the same step reads the same way. The media
-type is kept in the feature file's AST and in the step event, and `docString` is the text:
+type is `docString.contentType` (`"json"` here), and is kept in the feature file's AST and in the step event:
 
 ```gherkin
 When I place these orders with a JSON note
@@ -265,16 +331,22 @@ When I place an order for "Flat White" described by a vertical table
   | shots | 2 |
 ```
 
-Ask for it transposed. The keys become headers, so `hashes()` reads it like any other table:
+Declare it transposed, `{ transpose: true }` beside the table. The keys become headers, so `hashes()` reads it like any
+other table, and a typed declaration, `tableOf({ size: "word", shots: "int" })`, types the result:
 
 ```ts
-When("I place an order for {string} described by a vertical table", (drink: string, { table }) => {
-  const [options] = table!.transpose().hashes();
-  // options is { size: "M", shots: "2" }
-});
+When(
+  "I place an order for {string} described by a vertical table",
+  { table: tableOf(), transpose: true },
+  (drink: string, { table }) => {
+    const [options] = table.hashes();
+    // options is { size: "M", shots: "2" }
+  }
+);
 ```
 
-- `transpose()` returns a new table with rows and columns swapped, so `raw()`, `height`, `hashes()` and every other
+- The declaration's `transpose: true` reads the table transposed. `transpose()` on a table you already have does the
+  same by hand. It returns a new table with rows and columns swapped, so `raw()`, `height`, `hashes()` and every other
   accessor of the result see the transposed table. The original is unchanged.
 - A vertical table with several value columns gives one record per column:
 
@@ -284,7 +356,7 @@ When("I place an order for {string} described by a vertical table", (drink: stri
   ```
 
   ```ts
-  table.transpose().hashes();
+  table.hashes();   // the step declares { table: tableOf(), transpose: true }
   // [{ size: "M", shots: "2" }, { size: "L", shots: "1" }]
   ```
 
@@ -390,10 +462,10 @@ import { defineSuite, slot } from "@autometa/core";
 interface Order { ticket: string; drink: string; size: string; shots: number }
 
 export const root = defineSuite({ state: { openOrders: slot<Order[]>() } });
-export const { Then } = root;
+export const { Then, tableOf } = root;
 
-Then("the open orders are", ({ table, state, ensure }) => {
-  ensure(state.openOrders, { label: "open orders" }).toMatchTable(table!);
+Then("the open orders are", { table: tableOf() }, ({ table, state, ensure }) => {
+  ensure(state.openOrders, { label: "open orders" }).toMatchTable(table);
 });
 ```
 
@@ -425,7 +497,7 @@ Then("the open orders are", ({ table, state, ensure }) => {
 - **Empty cells** are `""`: they match an empty string, not `undefined` or `null`.
 - They are ordinary matchers: `.not` works, and `ensure.soft(rows).toMatchTable(table)` collects the failure.
 - On a [suite tree](../getting-started/suite-tree) world they are there too, as the world's `ensure` is this library's:
-  `Then("the open orders are", ({ table, ensure }) => { ensure(openOrders, { label: "open orders" }).toMatchTable(table!); })`.
+  `Then("the open orders are", { table: tableOf() }, ({ table, ensure }) => { ensure(openOrders, { label: "open orders" }).toMatchTable(table); })`.
   A node's soft mode collects their failures like any other.
 
 ### Rows built in code, and matcher values
@@ -437,8 +509,8 @@ fields, so any cell may be a matcher value, at any depth.
 ```ts
 import { ensure, is } from "@autometa/core";
 
-Then("the open orders match, whatever their tickets", ({ table, state }) => {
-  const rows = table!
+Then("the open orders match, whatever their tickets", { table: tableOf() }, ({ table, state }) => {
+  const rows = table
     .hashes()
     .map((row) => ({ ...row, shots: Number(row.shots), ticket: is.stringMatching(/^TCK-\d+$/) }));
   ensure(state.openOrders).toMatchTable(rows);
@@ -534,7 +606,7 @@ A table row needs a subject row of its own: a table that lists `Latte` twice nee
 | `table.subTable(fromRow, fromColumn, toRow, toColumn)` | `table.subTable(fromRow, fromColumn, toRow, toColumn)` (to is exclusive) |
 | `table.height()`, `table.width()`, `table.isEmpty()` | `table.height`, `table.width`, `table.isEmpty` (properties) |
 | `table.transpose()`, `@Transpose` | `table.transpose()` |
-| `@DataTableType` (entry, row, table) | none in a suite-tree step yet: convert in the step (see [Typed tables](#typed-tables)) |
+| `@DataTableType` (entry, row, table) | `defineTableType({ entry })`, `({ row })` or `({ table })`, registered with `tableTypes` and named in a step's `{ table }` option (see [Typed tables](#typed-tables)) |
 | `asList(Author.class)`, `asMaps(...)`, the default object mapper | `table.hashes()` mapped in the step, or `asInstances(Class)` |
 | `expected.diff(actual)` | `ensure(actual).toMatchTable(expected)` |
 | `expected.unorderedDiff(actual)` | `ensure(actual).toMatchTableInAnyOrder(expected)` |

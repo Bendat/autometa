@@ -3,6 +3,7 @@ import { captureCallSite } from "@autometa/scopes";
 import { FEATURE_LEVEL_HOOKS, invalid, packNeedsNotMet, stepTagsRefused, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { checkStepOptions } from "./options";
+import { checkStepData } from "./step-data";
 import { packAttached } from "./scenario-state";
 import { registerPackSlotRefs } from "./internal";
 import type {
@@ -179,14 +180,14 @@ export function defineStepPack<const N extends string, const R extends Requires 
 export function defineStepPack<const N extends string, A extends AnyNode>(
   anchor: A,
   name: N,
-  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>>) => void | undefined
+  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, {}, keyof A["~spec"]["tables"] & string, keyof A["~spec"]["docs"] & string>) => void | undefined
 ): StepPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>>;
 /** An anchored pack with private state of its own. */
 export function defineStepPack<const N extends string, A extends AnyNode, S extends StateDecl>(
   anchor: A,
   name: N,
   options: { state: S },
-  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>) => void | undefined
+  register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>, keyof A["~spec"]["tables"] & string, keyof A["~spec"]["docs"] & string>) => void | undefined
 ): StepPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>;
 export function defineStepPack(...args: unknown[]): unknown {
   const anchor = nodeMetaOf(args[0]);
@@ -251,6 +252,7 @@ export function defineStepPack(...args: unknown[]): unknown {
       }
       if (hasOptions && isRecord(stepOptions)) {
         checkStepOptions(`${keyword}("${expression}") in the step pack "${name}"`, stepOptions);
+        checkStepData(`${keyword}("${expression}") in the step pack "${name}"`, stepOptions, undefined);
       }
       if (typeof handler !== "function") {
         throw invalid(`${keyword}("${expression}") in the step pack "${name}" needs a handler function as its last argument.`);

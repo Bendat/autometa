@@ -40,19 +40,15 @@ pnpm run type-check                    # tsc, including the type-level playbooks
 | `.assertionPlugins({ response, json })` | `assertions.facets`, built from the same plugins: `world.ensure.response.hasStatus(200)` |
 | `.parameterTypes([...])` | `parameterTypes` of the root, each from `defineParameterType` |
 | `BeforeScenario`, `AfterScenario`, `AfterStep`, `BeforeFeature` | `Before`, `After`, `AfterStep`, `BeforeFeature` on the root. `AfterStep` reads `step.status` (see `src/suite.ts`), which the shared `lifecycle-hooks` feature checks |
-| `world.runtime.requireDataTable()` | `world.table` (a `DataTable`), `requireDataTable(world)` for one that must exist |
-| `world.runtime.requireTable("horizontal")` | `requireTable(world, "horizontal")` in `src/support/tables.ts` |
+| `world.runtime.requireDataTable()` | the step declares `{ table: tableOf() }`, and `world.table` is that table (`tableOf` comes from `src/suite.ts`) |
+| `world.runtime.requireTable("horizontal")` | `{ table: tableOf({ name: "string", price: "float" }) }`: `world.table.hashes()` is typed and converted |
+| a step's `table` and `docString` options | the same options on a tree step: `{ table: tableOf(...), docString: docStringOf.json(Schema) }`; table and doc-string types are listed on the root (`tableTypes`, `docStringTypes`) |
 | `Pending(...)` | `skip(reason)` on the world (not used here) |
 
 ### What has no tree equivalent yet
 
 These parts of the example still work, but not the way the builder wrote them. Each is a decision for the maintainer.
 
-- **A step's `table` and `docString` options** (`tableOf`, `defineTableType`, `docStringOf`, `defineDocStringType`). A tree step
-  takes `timeout` and `tags` as options only, and `tableTypes` and `docStringTypes` on a node are accepted but read by no
-  host. `src/support/step-data.ts` gives `readTable(world, declaration)` and `readDocString(world, declaration)`, which
-  apply the same declarations to the running step with the executor's own functions: typed rows, `value`, the cell
-  errors. `features/tables/typed-tables.feature` runs on them, and `src/type-tests/typed-tables.test-d.ts` holds the types.
 - **Regular-expression step text.** `Given`, `When` and `Then` of the tree take a Cucumber expression only. The three steps
   in `src/steps/requests.ts` that used one are Cucumber expressions now (`{string}`, `{}`).
 - **The scenario in a parameter type.** A builder parameter type's transformer received the world, and `{menuSelection}`
@@ -61,8 +57,6 @@ These parts of the example still work, but not the way the builder wrote them. E
 - **Step metadata.** `world.runtime.currentStep` held the feature, outline, example row and step definition, with source
   lines. The tree's world has `feature` (name, tags, uri), `scenario` (name, tags and the outline's `example`) and `step` (text,
   keyword, line), which `src/steps/debug.ts` prints. The outline's and the step definition's sources are not on the world.
-- **The doc string's content type** (`"""json`) is not on the tree's world either; `docStringMediaType()` in
-  `src/support/tables.ts` reads it from the executor's context.
 - **A world-bound assertion plugin** (`ensure.not.response...`, a plugin that reads the world). Facets are plain objects
   that are the same for the whole run, so `src/suite.ts` hands each plugin a stand-in world that reads the running
   scenario's client, and the one `.not` step uses `hasStatusNot`.
@@ -213,7 +207,6 @@ stay about the scenario.
 - **`src/utils/json.ts`**: Provides robust JSON path resolution and value coercion, used for verifying API response structures.
 - **`src/utils/assertions.ts`**: The `response` and `json` assertion plugins that `src/suite.ts` turns into facets, and `requireResponse`.
 - **`src/utils/sse.ts`**: A lightweight SSE client implementation that supports waiting for events and handling stream lifecycle.
-- **`src/support/tables.ts`** and **`src/support/step-data.ts`**: reading a step's table and doc string (see above).
 
 ### Testing
 
@@ -281,16 +274,16 @@ const checked = await orderRequest.extend({ validator: checkMenu }).create().dri
 
 ## Playbook: data tables and the table matchers
 
-`features/tables/data-tables.feature` reads the table a step receives through
-`requireDataTable(world)` (`world.table`) and compares rows with the table matchers.
-No scenario calls the API. The step code is in `src/steps/data-tables.ts`.
+`features/tables/data-tables.feature` reads the table a step declares, `{ table: tableOf() }`, as `world.table`,
+and compares rows with the table matchers. A step that declares no table gets none: a feature that gives it one fails
+the step when it starts (AM2302), and a doc string it does not declare fails it the same way (AM2309). No scenario calls the API. The step code is in `src/steps/data-tables.ts`.
 
 | Scenario | Behaviour |
 | --- | --- |
 | raw, rows, hashes and transpose behave as in cucumber-js | `raw()` keeps the header, `rows()` drops it, `hashes()` is one object per body row, `rowsHash()` needs two columns |
 | row, column, cell and subTable use grid positions | The header is row 0: `cell(1, 2)` is `raw()[1][2]`; `column(1)` keeps the header cell, `column("size")` does not |
 | A two-column table reads with rowsHash | Cells stay strings: `"02"` is not `2` |
-| A vertical table reads with transpose true | `requireDataTable({ transpose: true }).hashes()` turns the keys in the first column into headers |
+| A vertical table reads with transpose true | `{ table: tableOf(), transpose: true }` and `world.table.hashes()` turn the keys in the first column into headers |
 | hashesBy keys each row by the first column | A blank corner cell leaves the key column out of each record; `hashesBy("drink")` keeps it; a repeated key names both rows |
 | Reading outside the table fails with the table's size | `cell(5, 0)` and `column("sizes")` throw errors that say what the table holds |
 | asInstances builds one class instance per row | Headers are camel-cased or mapped with `headerMap`; values are strings |
@@ -298,12 +291,12 @@ No scenario calls the API. The step code is in `src/steps/data-tables.ts`.
 | A mismatch prints the rows as a - and + table | The failure shows the rows, the wrong cells by path and the closest row |
 
 ```ts
-Then("the open orders are", (world) => {
-  ensure(openOrders).toMatchTable(requireDataTable(world));
+Then("the open orders are", { table: tableOf() }, (world) => {
+  ensure(openOrders).toMatchTable(world.table);
 });
 
-When("I place an order for {string}", (drink, world) => {
-  const [options] = requireDataTable(world, { transpose: true }).hashes(); // | size | M |
+When("I place an order for {string}", { table: tableOf(), transpose: true }, (drink, world) => {
+  const [options] = world.table.hashes(); // | size | M |
   // options is { size: "M", shots: "2" }
 });
 ```

@@ -3,11 +3,13 @@ import { resolve as resolveFsPath } from "node:path";
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
 import {
   defineStepPack,
+  docStringOf,
   getRegistry,
   need,
   readPack,
   response,
   slot,
+  tableOf,
   type PackMeta,
   type ParamMap,
   type StateHandle,
@@ -24,7 +26,7 @@ import { collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure }
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
-import { extractRawTable, parseStepTable } from "./tables";
+import { docStringOnWorld, extractRawTable, parseStepTable } from "./tables";
 import { resolveTemplate, resolveTemplateString, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
@@ -38,6 +40,12 @@ const TECHNICAL_METHODS: readonly HTTPMethod[] = [
   "HEAD",
   "OPTIONS",
 ];
+
+/**
+ * The steps that take a table or a doc string declare them (data-tables DT4), and both as optional: a step that needs one
+ * and finds none fails with the HTTP steps' own AM4505, which says what the step expects.
+ */
+const CHECK_DATA = { table: tableOf().optional(), docString: docStringOf().optional() } as const;
 
 const RESERVED_SAVE_NAMES = new Set(["uuid", "now", "table", "docString", "env", "response"]);
 
@@ -136,7 +144,7 @@ function readDocStringInfo(
   stepCtx: InternalStepContext | undefined,
   world: Record<string, unknown>
 ): { readonly content: string; readonly mediaType?: string } | undefined {
-  return stepCtx?.docStringInfo() ?? (world["docString"] !== undefined ? { content: String(world["docString"]) } : undefined);
+  return stepCtx?.docStringInfo() ?? docStringOnWorld(world);
 }
 
 function parseTechnicalDocString(
@@ -323,7 +331,7 @@ function buildTechnicalHttpStepsPack<
         });
       });
 
-      Given("the headers are:", (world: Record<string, unknown>) => {
+      Given("the headers are:", { table: tableOf().optional() }, (world: Record<string, unknown>) => {
         const stepLabel = "the headers are:";
         const rawTable = extractRawTable(world["table"]);
         if (!rawTable) {
@@ -356,7 +364,7 @@ function buildTechnicalHttpStepsPack<
         });
       });
 
-      Given("the query parameters are:", (world: Record<string, unknown>) => {
+      Given("the query parameters are:", { table: tableOf().optional() }, (world: Record<string, unknown>) => {
         const stepLabel = "the query parameters are:";
         const rawTable = extractRawTable(world["table"]);
         if (!rawTable) {
@@ -377,7 +385,7 @@ function buildTechnicalHttpStepsPack<
         state.draft.set({ ...current, query: nextQuery });
       });
 
-      Given("the request body is:", (world: Record<string, unknown>) => {
+      Given("the request body is:", { docString: docStringOf().optional() }, (world: Record<string, unknown>) => {
         const stepLabel = "the request body is:";
         const stepCtx = getStepContext(world);
         const docInfo = readDocStringInfo(stepCtx, world);
@@ -604,11 +612,11 @@ function buildTechnicalHttpStepsPack<
         }
       };
 
-      Then("the response matches:", async (world: Record<string, unknown>) => {
+      Then("the response matches:", CHECK_DATA, async (world: Record<string, unknown>) => {
         await assertResponsePayload("matches", world);
       });
 
-      Then("the response contains:", async (world: Record<string, unknown>) => {
+      Then("the response contains:", CHECK_DATA, async (world: Record<string, unknown>) => {
         await assertResponsePayload("contains", world);
       });
 

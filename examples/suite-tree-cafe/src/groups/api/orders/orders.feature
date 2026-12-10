@@ -28,3 +28,23 @@ Feature: Orders share what a scenario created
 
   Scenario: The orders module keeps the root's http client
     Then the orders module calls the cafe at the root's base URL
+
+  Scenario: A table gives each order a typed row
+    When the customer orders these drinks:
+      | quantity | drink    |
+      | 2        | latte    |
+      | 1        | espresso |
+    Then the totals are 8 and 3
+
+  Scenario: A table the step may not get is optional
+    Given the customer is one of these regulars:
+      | name |
+      | Sam  |
+    Then the customer is still "Sam"
+
+  Scenario: A doc string is parsed and checked before the step runs
+    When the customer leaves this note:
+      """json
+      { "for": "Maya", "text": "extra hot" }
+      """
+    Then the note is for Maya and reads "extra hot"

@@ -2,10 +2,10 @@
 // group's and the module's fixtures, state, env and matchers, fully typed. Arguments first, the world last, `this` bound
 // to the same world. Typed parameters come from parameter types declared on an ancestor.
 import type { Assert, Equal } from './schema';
-import type { DataTable, WorldOf } from '@autometa/suite-tree';
+import type { WorldOf } from '@autometa/suite-tree';
 import type { Clock, Db, ContractRepairController, ContractRepairJob, CreateJobResponse, HttpClient } from './support';
 import { contractRepairModule } from './groups/admin-api/contract-repair/node';
-const { Given, When, Then, Before, After, current, state } = contractRepairModule;
+const { Given, When, Then, Before, After, current, state, tableOf, docStringOf } = contractRepairModule;
 
 type W = WorldOf<typeof contractRepairModule>;
 
@@ -22,16 +22,19 @@ type _envMode = Assert<Equal<W['env']['MODE'], 'local' | 'ci' | 'deployed'>>;   
 type _stateTarget = Assert<Equal<W['state']['targetEnvironment'], string>>;                    // group's slot
 type _stateCreate = Assert<Equal<W['state']['createJob'], CreateJobResponse>>;                 // module's slot
 type _stateJob = Assert<Equal<W['state']['terminalJob'], ContractRepairJob>>;
-type _builtins = Assert<Equal<keyof W & ('attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'),
-  'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step' | 'table' | 'docString'>>;
-type _table = Assert<Equal<W['table'], DataTable | undefined>>;
-type _docString = Assert<Equal<W['docString'], string | undefined>>;
+type _builtins = Assert<Equal<keyof W & ('attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step'),
+  'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step'>>;
+// the node's world has no `table` and no `docString`: a step's own options add them (data-tables DT4, claim 15), so the
+// node's world is a supertype of every step's world
+type _noTable = Assert<Equal<'table' extends keyof W ? true : false, false>>;
+type _noDocString = Assert<Equal<'docString' extends keyof W ? true : false, false>>;
 
 // ---- arguments first, the world last; each argument typed by its parameter type
 When('I create a job with batchSize {int} for {word}', async (batchSize, environment, world) => {
   type _a1 = Assert<Equal<typeof batchSize, number>>;
   type _a2 = Assert<Equal<typeof environment, string>>;
-  type _a3 = Assert<Equal<typeof world, W>>;
+  type _a3 = Assert<Equal<typeof world extends W ? true : false, true>>;   // the step's world is the node's, plus the step's data
+  type _a4 = Assert<Equal<Omit<typeof world, 'table' | 'docString'>, Omit<W, 'table' | 'docString'>>>;
 });
 Then('the job ends {jobState}', (expected) => {
   // @ts-expect-error  the world is last: with one expression argument, the first parameter is that argument, not the world
@@ -101,9 +104,9 @@ Given('a step with tags', { tags: '@slow' }, () => {});
 Before(({ state, scenario }) => { state.targetEnvironment = scenario.name; });
 After({ tags: '@cleanup' }, ({ app }) => { void app.contractRepair; });
 
-// ---- step table and docString are typed without casts
-Given('a step reads table and docString directly', ({ table, docString }) => {
-  const rows = table?.hashes();
-  const text = docString?.trim();
+// ---- step table and docString: declared in the options, typed without casts (the full claim is t15-step-data.ts)
+Given('a step reads table and docString directly', { table: tableOf(), docString: docStringOf() }, ({ table, docString }) => {
+  const rows = table.hashes();
+  const text = docString.content.trim();
   void [rows, text];
 });

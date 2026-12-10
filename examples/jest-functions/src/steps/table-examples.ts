@@ -1,14 +1,12 @@
-import { Given, Then, When } from "../suite";
+import { Given, Then, When, tableOf } from "../suite";
 import { performRequest } from "../utils/http";
-import type { World } from "../suite";
 import { recall } from "../world";
-import { requireTable } from "../support/tables";
 
 Given(
   "the following menu items exist:",
-  async (world: World) => {
-    const table = requireTable(world, "horizontal");
-    const records = table.records() as Array<Record<string, string>>;
+  { table: tableOf() },
+  async (world) => {
+    const records = world.table.hashes();
 
     for (const record of records) {
       const name = record["name"];
@@ -32,9 +30,9 @@ Given(
 
 Given(
   "the following recipes are configured:",
-  async (world: World) => {
-    const table = requireTable(world, "horizontal");
-    const records = table.records() as Array<Record<string, string>>;
+  { table: tableOf() },
+  async (world) => {
+    const records = world.table.hashes();
 
     world.state.recipes = records.map((record) => ({
       name: record["name"] || "",
@@ -46,9 +44,9 @@ Given(
 
 When(
   "I update the following items:",
-  async (world: World) => {
-    const table = requireTable(world, "horizontal");
-    const records = table.records() as Array<Record<string, string>>;
+  { table: tableOf() },
+  async (world) => {
+    const records = world.table.hashes();
 
     for (const record of records) {
       const name = record["name"];
@@ -67,9 +65,9 @@ When(
 
 When(
   "I submit price updates for:",
-  async (world: World) => {
-    const table = requireTable(world, "horizontal");
-    const records = table.records() as Array<Record<string, string>>;
+  { table: tableOf() },
+  async (world) => {
+    const records = world.table.hashes();
 
     world.state.priceUpdates = records.map((record) => ({
       name: record["name"] || "",
@@ -86,7 +84,7 @@ When(
 
 Then(
   "all prices should be updated correctly",
-  async (world: World) => {
+  async (world) => {
     if (!world.state.has("priceUpdates")) {
       throw new Error("No price updates were submitted");
     }
@@ -110,9 +108,9 @@ Then(
 
 Then(
   "the menu should contain the following seasonal items:",
-  async (world: World) => {
-    const table = requireTable(world, "horizontal");
-    const expected = table.records() as Array<Record<string, string>>;
+  { table: tableOf() },
+  async (world) => {
+    const expected = world.table.hashes();
 
     await performRequest(world, "GET", "/menu?seasonal=true");
 
@@ -136,7 +134,7 @@ Then(
 
 Then(
   "the recipes should match the configuration",
-  (world: World) => {
+  (world) => {
     const recipes = recall(world.state, "recipes");
     if (!recipes || recipes.length === 0) {
       throw new Error("No recipes were configured");

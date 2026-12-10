@@ -48,7 +48,19 @@ export type Msg<Text extends string> = Text;
 
 // ============================================================== 2. env
 // The types of a variable, a refinement and a schema live in `@autometa/env`, with the builders that make them (D-31, D-78).
-import type { DataTable } from "@autometa/gherkin";
+import type {
+  AnyDocStringSpec,
+  AnyTableSpec,
+  ConvertedDocString,
+  ConvertedTable,
+  DocString,
+  DocStringOf,
+  DocStringSpec,
+  NoValue,
+  TableOf,
+  TableSpec,
+  TypedTable,
+} from "@autometa/gherkin";
 export type { DataTable } from "@autometa/gherkin";
 import type { EnvDef, EnvSchema, EnvShape, InferEnv, MergeEnv } from "@autometa/env";
 export type {
@@ -431,10 +443,16 @@ export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioIn
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;
 };
+/**
+ * What the step's `table` and `docString` are where the step has not declared them (data-tables DT4): messages, not
+ * values. Reading anything off one is a compile error that says what to add: `Property 'hashes' does not exist on type
+ * '"This step declares no table: ..."'`. A feature that gives such a step a table or a doc string fails with `AM2302`
+ * or `AM2309` when the step starts.
+ */
+export type NoTable = 'This step declares no table: add { table: tableOf(...) } to its options';
+export type NoDocString = 'This step declares no doc string: add { docString: docStringOf() } to its options';
 export type StepMembers<St extends StepInfo = StepInfo> = {
   readonly step: St;
-  readonly table: DataTable | undefined;
-  readonly docString: string | undefined;
 };
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
@@ -472,15 +490,75 @@ export type CheckExpr<E extends string, M> = [UnknownNames<E, M>] extends [never
 export type ParamMap<S extends Spec> = BuiltIns & S['params'];
 export type Handler<Args extends unknown[], W> = (this: W, ...args: [...Args, W]) => unknown;
 /**
- * Steps take a `timeout` only (D-98): a step is in the group or module it belongs to, and a hook takes `tags`. The
- * timeout is milliseconds or a duration string (`'30s'`, D-100 6.5); `{ duration, unit }` is not a form.
+ * What a step takes (D-98, data-tables DT4, DT8, D-100 1.1): a `timeout`, and the declarations of the table and the doc
+ * string it reads. A step is in the group or module it belongs to, so it takes no `tags`. The timeout is milliseconds or
+ * a duration string (`'30s'`, D-100 6.5); `{ duration, unit }` is not a form.
+ *
+ * - `table`: `tableOf({ ... })`, `tableOf()` for a table of strings, or a type registered on the node
+ *   (`defineTableType(...)`). `.optional()` lets the step run without a table. Without it the step has none: its
+ *   `table` is a message type, and a feature that gives it a table fails with `AM2302` when the step starts.
+ * - `transpose`: reads a vertical (key and value) table: the table is transposed before it is checked or converted.
+ * - `docString`: `docStringOf()`, `docStringOf.json(Schema)` or a type registered on the node
+ *   (`defineDocStringType(...)`), with `.optional()` as for a table (`AM2309`).
  */
-export interface StepOptions { readonly timeout?: number | DurationString }
+export interface StepOptions {
+  readonly timeout?: number | DurationString;
+  readonly table?: AnyTableSpec;
+  readonly transpose?: boolean;
+  readonly docString?: AnyDocStringSpec;
+}
 
-/** `Given`, `When`, `Then`: arguments first, the world last, `this` bound to it (E1). Options sit in the middle (D-27). */
-export interface StepFn<PM, W> {
-  <const E extends string>(expression: CheckExpr<E, PM>, handler: Handler<ArgsOf<E, PM>, W>): void;
-  <const E extends string>(expression: CheckExpr<E, PM>, options: StepOptions, handler: Handler<ArgsOf<E, PM>, W>): void;
+/** The world's `table` for a declaration: the typed table, `undefined` too when the declaration is `.optional()`. */
+export type TableMember<S> = S extends TableSpec<infer R, infer V, infer Opt>
+  ? ([V] extends [NoValue] ? TypedTable<R> : ConvertedTable<R, V>) | (Opt extends true ? undefined : never)
+  : never;
+/** The world's `docString` for a declaration: `content` and `contentType`, and `value` when the declaration converts it. */
+export type DocStringMember<S> = S extends DocStringSpec<infer V, infer Opt>
+  ? ([V] extends [NoValue] ? DocString : ConvertedDocString<V>) | (Opt extends true ? undefined : never)
+  : never;
+/**
+ * The world a step's handler receives: the node's world, plus `table` and `docString` typed by what the options `O` declare.
+ * An option left out gives the message type (`NoTable`, `NoDocString`), so reading it is a compile error that says what to
+ * add. The node's own world (`World`, `WorldOf<N>`, `StepWorld<S>`) has neither member, so it is a supertype of every
+ * step's world: a helper typed with it takes the world of a step that declares a table, a doc string, both or neither.
+ */
+export type WithStepData<W, O> = Flat<W & {
+  readonly table: O extends { readonly table: infer S } ? TableMember<S> : NoTable;
+  readonly docString: O extends { readonly docString: infer S } ? DocStringMember<S> : NoDocString;
+}>;
+
+/**
+ * A table type or a doc-string type must be registered on the step's node or an ancestor (D-41 5): `tableTypes: [orderLine]`.
+ * Any other is an error at the step that says so. `Names` is the registered names; a pack's steps are not checked.
+ */
+export type CheckRegistered<S, Kind extends string, Names extends string> =
+  S extends { readonly kind: Kind; readonly name: infer N extends string }
+    ? ([N] extends [Names] ? S : `${Kind} '${N}' is not registered on this node or its ancestors`)
+    : S;
+/**
+ * Checks a step's options after inference, key by key, so a good option keeps its type: a registered type that is not
+ * registered, `transpose` with no `table`, and any key that is not a step option (`tags`, a typo) are errors.
+ */
+export type CheckStepOptions<O, TableNames extends string, DocNames extends string> = {
+  [K in keyof O]: K extends 'timeout' ? O[K]
+    : K extends 'table' ? CheckRegistered<O[K], 'tableType', TableNames>
+    : K extends 'docString' ? CheckRegistered<O[K], 'docStringType', DocNames>
+    : K extends 'transpose' ? ('table' extends keyof O ? O[K] : { readonly error: 'transpose needs a table option' })
+    : { readonly error: `'${K & string}' is not a step option: the options are timeout, table, transpose and docString` };
+};
+
+/**
+ * `Given`, `When`, `Then`: arguments first, the world last, `this` bound to it (E1). Options sit in the middle (D-27), and
+ * the table and doc string they declare type the world's `table` and `docString` (data-tables DT4). `TableNames` and
+ * `DocNames` are the registered table and doc-string type names the options may select.
+ */
+export interface StepFn<PM, W, TableNames extends string = string, DocNames extends string = string> {
+  <const E extends string>(expression: CheckExpr<E, PM>, handler: Handler<ArgsOf<E, PM>, WithStepData<W, {}>>): void;
+  <const E extends string, const O extends StepOptions>(
+    expression: CheckExpr<E, PM>,
+    options: O & CheckStepOptions<O, TableNames, DocNames>,
+    handler: Handler<ArgsOf<E, PM>, WithStepData<W, O>>
+  ): void;
 }
 export type HookKind =
   | 'BeforeRun' | 'AfterRun' | 'BeforeAll' | 'AfterAll' | 'BeforeFeature' | 'AfterFeature' | 'BeforeRule' | 'AfterRule'
@@ -532,10 +610,10 @@ export interface StepPack<N extends string = string, W = unknown, PM = unknown, 
 export type ReadOnlyHandles<H> = { readonly [K in keyof H]: H[K] extends StateHandle<infer T> ? ReadHandle<T> : never };
 export interface ReadHandle<T> { get(): T; has(): boolean }
 export type AnyPack = StepPack<string, any, any, any>;
-export interface PackSteps<W, PM, H = {}> {
-  readonly Given: StepFn<PM, W>;
-  readonly When: StepFn<PM, W>;
-  readonly Then: StepFn<PM, W>;
+export interface PackSteps<W, PM, H = {}, TableNames extends string = string, DocNames extends string = string> {
+  readonly Given: StepFn<PM, W, TableNames, DocNames>;
+  readonly When: StepFn<PM, W, TableNames, DocNames>;
+  readonly Then: StepFn<PM, W, TableNames, DocNames>;
   /** The pack's private slots: the same handles as on the pack, for its own steps. */
   readonly state: H;
 }
@@ -555,8 +633,6 @@ export type PackBuiltIns = {
   readonly attach: (name: string, data: unknown) => void;
   readonly skip: (reason: string) => never;
   readonly step: StepInfo;
-  readonly table: DataTable | undefined;
-  readonly docString: string | undefined;
 };
 export type PackParamsOf<R extends Requires> = BuiltIns & (R['parameterTypes'] extends readonly ParameterType[] ? NamedMap<R['parameterTypes']> : {});
 /** `state: { order: slot<Order>() }` of a pack, as the handles a step reads and writes (E2's handles). */
@@ -594,9 +670,17 @@ export interface NodeBase<K extends NodeKind, S extends Spec> {
   readonly '~spec': S;
   readonly decl: NodeDecl<K, S>;
   // E6: step files import these from their node's alias; destructuring them is the intended use.
-  readonly Given: StepFn<ParamMap<S>, StepWorld<S>>;
-  readonly When: StepFn<ParamMap<S>, StepWorld<S>>;
-  readonly Then: StepFn<ParamMap<S>, StepWorld<S>>;
+  readonly Given: StepFn<ParamMap<S>, StepWorld<S>, keyof S['tables'] & string, keyof S['docs'] & string>;
+  readonly When: StepFn<ParamMap<S>, StepWorld<S>, keyof S['tables'] & string, keyof S['docs'] & string>;
+  readonly Then: StepFn<ParamMap<S>, StepWorld<S>, keyof S['tables'] & string, keyof S['docs'] & string>;
+  /**
+   * Declares a table for a step's `table` option (data-tables DT5): `tableOf({ drink: 'string', size: 'drinkSize', shots: 'int' })`.
+   * A column's type is a parameter type of this node, by name, so a misspelt name is an error at the spec. A spec made
+   * on an ancestor works in every descendant. `tableOf()` is a table of strings; `tableOf.schema(S)` validates each row.
+   */
+  readonly tableOf: TableOf<ParamMap<S>>;
+  /** Declares a doc string for a step's `docString` option: `docStringOf()`, `docStringOf.json()`, `docStringOf.json(Schema)`. */
+  readonly docStringOf: DocStringOf;
   readonly Before: HookFn<HookWorld<S, 'Before'>>;
   readonly After: HookFn<HookWorld<S, 'After'>>;
   readonly BeforeStep: HookFn<HookWorld<S, 'BeforeStep'>>;

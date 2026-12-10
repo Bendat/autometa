@@ -202,13 +202,19 @@ Then("the order is ready", ({ ensure, state }) => {
 
 ## Step data (doc strings and tables)
 
-A step that has a data table reads it from `table` on the world (a `DataTable`, or `undefined`), and one with a doc string reads `docString` (a string, or `undefined`):
+A step that reads a data table declares it in its options, and one that reads a doc string declares that. `table` and `docString` on the world are typed by what the step declares (a step that declares none has none):
 
 ```ts
-When("the rota is posted", ({ table, docString }) => {
-  const rows = table?.hashes() ?? [];          // [{ name: "Ada", shift: "opening" }, ...]
-  const note = docString ?? "";
-});
+When(
+  "the rota is posted",
+  { table: tableOf({ name: "string", shift: "string" }), docString: docStringOf().optional() },
+  ({ table, docString }) => {
+    const rows = table.hashes();               // [{ name: "Ada", shift: "opening" }, ...]
+    const note = docString?.content ?? "";     // the doc string is optional: undefined when the feature gives none
+  }
+);
 ```
+
+`tableOf` and `docStringOf` are members of the node. See [A step's table and doc string](./suite-tree-api.md#a-steps-table-and-doc-string).
 
 See [Data tables](./data-tables.md) and [Step runtime](./step-runtime.md).

@@ -130,7 +130,7 @@ export type BrewBuddyEnsureFacets = EnsurePluginFacets<
   typeof brewBuddyPlugins
 >;
 
-export function toPathExpectations(records: TableRecord[]): PathExpectation[] {
+export function toPathExpectations(records: readonly TableRecord[]): PathExpectation[] {
   return records.map((record) => {
     const rawPath = record.path;
     if (rawPath === undefined || rawPath === null) {

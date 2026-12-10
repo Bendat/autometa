@@ -99,7 +99,14 @@ export const root = defineSuite({
 
 export type World = WorldOf<typeof root>;
 
+
 export const { Given, When, Then, Before, AfterStep, BeforeFeature, AfterFeature } = root;
+
+/**
+ * What a step's `table` and `docString` options take. `tableOf` here is typed with this suite's parameter types, so a
+ * column can be `"menuRegion"` or `"httpMethod"` and a misspelt type is a compile error.
+ */
+export const { tableOf, docStringOf } = root;
 
 // --- lifecycle ---------------------------------------------------------------------------------------------------
 //

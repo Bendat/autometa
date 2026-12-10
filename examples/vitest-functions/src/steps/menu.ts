@@ -1,28 +1,19 @@
-import type { TableRecord, TableValue } from "@autometa/gherkin";
-import { Given, Then, When } from "../suite";
+import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
 import type { World } from "../suite";
 import { recall } from "../world";
 import { performRequest } from "../utils/http";
 import { normalizeRegion, type MenuExpectation as MenuExpectationValue } from "../utils/regions";
-import { requireTable } from "../support/tables";
 
-class MenuExpectation {
-  name = "";
-  price = 0;
-  size = "";
-}
+/** The default menu, one row per drink: the price is a number, converted before the step runs. */
+const menuExpectations = tableOf({ name: "string", price: "float", size: "string" });
 
-type MenuFieldRow = TableRecord & {
-  readonly field: string;
-  readonly value: TableValue;
-};
+/** A drink's fields, as `field | value` rows; a value is read by the field it belongs to. */
+const menuFields = tableOf({ field: "string", value: "string" });
+type MenuFieldRow = { readonly field: string; readonly value: string };
 
-type PriceUpdateRow = TableRecord & {
-  readonly name: string;
-  readonly price: number;
-};
+const priceChanges = tableOf({ name: "string", price: "float" });
 
 When("I request the menu listing", async (world) => {
 
@@ -31,9 +22,8 @@ When("I request the menu listing", async (world) => {
   world.app.memory.rememberMenuSnapshot(items);
 });
 
-Then("the menu should include the default drinks", (world) => {
-  const table = requireTable(world, "horizontal");
-  const expectations = table.asInstances(MenuExpectation);
+Then("the menu should include the default drinks", { table: menuExpectations }, (world) => {
+  const expectations = world.table.hashes();
   const items = ensureMenuItems(world);
   for (const expectation of expectations) {
     const item = findMenuItem(world, items, expectation.name);
@@ -56,9 +46,8 @@ Then("the menu should contain at least one item", (world) => {
   }).toBeTruthy();
 });
 
-Given("I create a seasonal drink named {string}", async (name, world) => {
-  const fields = requireTable(world, "horizontal")
-    .records<MenuFieldRow>();
+Given("I create a seasonal drink named {string}", { table: menuFields }, async (name, world) => {
+  const fields = world.table.hashes();
   const payload = buildMenuPayload(name, fields);
   await performRequest(world, "post", "/menu", { body: payload });
   world.ensure.response.hasStatus(201);
@@ -125,13 +114,8 @@ Then("the menu should not include {string}", async (name, world) => {
   ).toBeFalsy();
 });
 
-Given("the following menu price changes are pending", (world) => {
-  const records = requireTable(world, "horizontal")
-    .records<PriceUpdateRow>();
-  world.state.priceUpdates = records.map((record) => ({
-    name: String(record.name),
-    price: Number(record.price),
-  }));
+Given("the following menu price changes are pending", { table: priceChanges }, (world) => {
+  world.state.priceUpdates = world.table.hashes();
 });
 
 When("I apply the bulk price update", async (world) => {
