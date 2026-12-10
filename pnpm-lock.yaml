@@ -411,7 +411,7 @@ importers:
         specifier: 5.4.5
         version: 5.4.5
 
-  examples/parameter-types-preset:
+  examples/parameter-types:
     dependencies:
       '@autometa/core':
         specifier: workspace:*

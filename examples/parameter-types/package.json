@@ -1,5 +1,5 @@
 {
-  "name": "@autometa/examples-parameter-types-preset",
+  "name": "@autometa/examples-parameter-types",
   "version": "0.1.0",
   "private": true,
   "type": "module",
