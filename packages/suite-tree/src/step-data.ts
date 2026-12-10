@@ -139,14 +139,16 @@ export async function readStepData(
  * The functions a step's declarations run with the world as `this` (DT13): a registered table type's `entry`, `row` or
  * `table` converter and a registered doc-string type's `transformer`. The executor reads the fixtures they name before
  * it reads the data, as it does for the handler, so a converter's first read of an asynchronous fixture finds it ready.
+ * Only the converters of data the feature step has: an optional declaration with nothing to read runs no converter, so it
+ * makes no fixture.
  */
-export function converterFunctions(options: StepOptions): readonly ((...args: never[]) => unknown)[] {
+export function converterFunctions(options: StepOptions, presence: StepDataPresence): readonly ((...args: never[]) => unknown)[] {
   const found: ((...args: never[]) => unknown)[] = [];
-  if (options.table !== undefined && isTableSpec(options.table)) {
+  if (presence.hasTable && options.table !== undefined && isTableSpec(options.table)) {
     const { entry, rowFn, tableFn } = getTableSpec(options.table);
     found.push(...[entry, rowFn, tableFn].filter((fn): fn is (...args: never[]) => unknown => fn !== undefined));
   }
-  if (options.docString !== undefined && isDocStringSpec(options.docString)) {
+  if (presence.hasDocString && options.docString !== undefined && isDocStringSpec(options.docString)) {
     const { transformer } = getDocStringSpec(options.docString);
     if (transformer !== undefined) {
       found.push(transformer);

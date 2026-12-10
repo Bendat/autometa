@@ -621,3 +621,98 @@ describe("a converter that reads a fixture through its world", () => {
     expect(ran).toBe(false);
   });
 });
+
+describe("an optional table or doc string the feature does not give", () => {
+  const later = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+  it("prepares no fixture for a registered doc-string type's transformer", async () => {
+    let built = false;
+    let ran = false;
+    const tagged = defineDocStringType({
+      name: "tagged",
+      transformer: function (this: any, content: string) {
+        return `${this.app.menu}: ${content}`;
+      },
+    });
+    const root = defineSuite({
+      docStringTypes: [tagged],
+      fixtures: ({ fixture }: any) => ({
+        menu: fixture(async () => {
+          built = true;
+          await later(150);
+          return "latte";
+        }, { scope: "feature" }),
+      }),
+    });
+    root.Given("I read this note", { timeout: 30, docString: tagged.optional() }, () => {
+      ran = true;
+    });
+    expect(await runFeature(root, feature("    Given I read this note\n"))).toEqual([]);
+    expect(ran).toBe(true);
+    expect(built).toBe(false);
+  });
+
+  it("prepares no fixture for a registered table type's converters", async () => {
+    let built = false;
+    let ran = false;
+    const whole = defineTableType({
+      name: "whole",
+      table: function (this: any, table: any) {
+        return `${this.app.menu}/${table.rows().length}`;
+      },
+    });
+    const root = defineSuite({
+      tableTypes: [whole],
+      fixtures: ({ fixture }: any) => ({
+        menu: fixture(async () => {
+          built = true;
+          await later(150);
+          return "latte";
+        }, { scope: "feature" }),
+      }),
+    });
+    root.Given("I place these orders", { timeout: 30, table: whole.optional() }, () => {
+      ran = true;
+    });
+    expect(await runFeature(root, feature("    Given I place these orders\n"))).toEqual([]);
+    expect(ran).toBe(true);
+    expect(built).toBe(false);
+  });
+
+  it("still prepares the fixtures of the converter that the feature does give data to, when only one of the two is given", async () => {
+    const seen: unknown[] = [];
+    let neverBuilt = false;
+    const tagged = defineDocStringType({
+      name: "tagged",
+      transformer: function (this: any, content: string) {
+        return `${this.app.menu}: ${content.length}`;
+      },
+    });
+    const whole = defineTableType({
+      name: "whole",
+      table: function (this: any) {
+        return this.app.never;
+      },
+    });
+    const root = defineSuite({
+      docStringTypes: [tagged],
+      tableTypes: [whole],
+      fixtures: ({ fixture }: any) => ({
+        menu: fixture(async () => {
+          await later(10);
+          return "latte";
+        }, { scope: "feature" }),
+        never: fixture(() => {
+          neverBuilt = true;
+          return "never";
+        }, { scope: "feature" }),
+      }),
+    });
+    root.Given("I read this note", { docString: tagged, table: whole.optional() }, ({ docString }: any) => {
+      seen.push(docString.value);
+    });
+    expect(await runFeature(root, feature('    Given I read this note\n      """\n      hello\n      """\n'))).toEqual([]);
+    expect(seen).toEqual(["latte: 5"]);
+    expect(neverBuilt).toBe(false);
+  });
+});

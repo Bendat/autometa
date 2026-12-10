@@ -916,12 +916,9 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         const parameters = received.slice(0, -1);
         // First thing a step does: a table or doc string the feature gives a step that declares none (AM2302, AM2309).
         const given = createStepRuntime(raw);
+        const presence = { hasTable: given.getDataTable() !== undefined, hasDocString: given.getDocstringInfo() !== undefined };
         const refusal = undeclaredStepDataError(
-          undeclaredStepData(
-            { keyword: registration.keyword, expression: registration.expression },
-            registration.options,
-            { hasTable: given.getDataTable() !== undefined, hasDocString: given.getDocstringInfo() !== undefined }
-          )
+          undeclaredStepData({ keyword: registration.keyword, expression: registration.expression }, registration.options, presence)
         );
         if (refusal !== undefined) {
           throw refusal;
@@ -944,7 +941,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
             } finally {
               declaredData.delete(raw);
             }
-          }, converterFunctions(registration.options))
+          }, converterFunctions(registration.options, presence))
         );
       });
     const timeout = registration.options.timeout;
