@@ -1,15 +1,11 @@
-import { Given, Then, ensure, type BaseWorld } from "../../../autometa.steps";
+import { cancellations } from "../../../node";
 
-Given(
-  "the backoffice orders cancellations submodule is discoverable",
-  function (this: BaseWorld) {
-    this.state["backoffice:orders:cancellations:seen"] = true;
-  }
-);
+const { Given, Then } = cancellations;
 
-Then(
-  "the backoffice orders cancellations submodule steps should run",
-  function (this: BaseWorld) {
-    ensure(this.state["backoffice:orders:cancellations:seen"]).toStrictEqual(true);
-  }
-);
+Given("the backoffice orders cancellations submodule is discoverable", ({ state }) => {
+  state.backofficeCancellationsSeen = true;
+});
+
+Then("the backoffice orders cancellations submodule steps should run", ({ state, ensure }) => {
+  ensure(state.backofficeCancellationsSeen).toStrictEqual(true);
+});

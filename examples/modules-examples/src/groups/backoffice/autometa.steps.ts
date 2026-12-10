@@ -1,52 +1,30 @@
-import { baseRunner, type BaseWorld } from "../../autometa/base-runner";
-import { recordLifecycle } from "../../autometa/lifecycle";
-import { PlatformApp } from "../../autometa/platform";
-import type { BackofficeWorld } from "./world";
-
-export type { BaseWorld } from "../../autometa/base-runner";
-
-type BackofficeRunnerWorld = BaseWorld & BackofficeWorld & { readonly app: PlatformApp };
+import { recordLifecycle } from "../../lifecycle";
+import { After, Before, Given, Then } from "./node";
 
 /**
- * Group environment for `src/groups/backoffice`.
- *
- * It only extends the world, so its scenarios get the base runner's app
- * (`PlatformApp`) and inherit the root steps, hooks, parameter types and
- * assertion plugins.
+ * Steps and hooks of the `backoffice` group. They are visible to its modules, and to no other group. The root's steps
+ * and hooks run as well, because the group inherits them.
  */
-const runner = baseRunner.group("backoffice").extendWorld<BackofficeWorld>({
-  backoffice: { seen: [] },
+
+// An explicit `order` still decides between inherited and group hooks: a lower order runs first for `Before` hooks
+// (the default is 5), so this group hook runs before the root's `Before`.
+Before({ name: "open the backoffice audit window", order: 1 }, ({ app, scenario }) => {
+  recordLifecycle(app.lifecycle, scenario.name, "backoffice:before");
 });
 
-export const stepsEnvironment = runner.steps();
-
-export const { Given, When, Then, And, But, ensure, BeforeScenario, AfterScenario } =
-  stepsEnvironment;
-
-// An explicit `order` still decides between inherited and group hooks: a lower
-// order runs first for `Before*` hooks (the default is 5), so this group hook
-// runs before the inherited root `BeforeScenario`.
-BeforeScenario(
-  "open the backoffice audit window",
-  (context) => {
-    recordLifecycle(context, "backoffice:before");
-  },
-  { order: 1 }
-);
-
-AfterScenario("close the backoffice audit window", (context) => {
-  recordLifecycle(context, "backoffice:after");
+After({ name: "close the backoffice audit window" }, ({ app, scenario }) => {
+  recordLifecycle(app.lifecycle, scenario.name, "backoffice:after");
 });
 
-Given("the backoffice steps are loaded", function (this: BackofficeRunnerWorld) {
-  this.backoffice.seen.push("loaded");
+Given("the backoffice steps are loaded", ({ state }) => {
+  state.backofficeLoaded = true;
 });
 
-Given("the platform app is available", function (this: BackofficeRunnerWorld) {
-  ensure(this.app).toBeInstanceOf(PlatformApp);
-  ensure(this.app.audit.entries).toStrictEqual([]);
+// The backoffice group builds no app of its own, so the scenario gets the root's `audit` fixture.
+Given("the platform app is available", ({ app, ensure }) => {
+  ensure(app.audit.entries).toStrictEqual([]);
 });
 
-Then("the backoffice setup ran before the root setup", function () {
+Then("the backoffice setup ran before the root setup", ({ ensure }) => {
   ensure.lifecycle.is(["backoffice:before", "root:before"]);
 });

@@ -1,18 +1,19 @@
-import { CucumberRunner } from "@autometa/runner";
+import { defineSuite, slot } from "@autometa/core";
 
-export interface HoistedWorld {
-  readonly state: Record<string, unknown>;
-}
-
-const runner = CucumberRunner.builder().withWorld<HoistedWorld>({ state: {} });
-
-export const stepsEnvironment = runner.steps();
-export const { Given, Then, ensure } = stepsEnvironment;
-
-Given("the hoisted steps are loaded", function (this: HoistedWorld) {
-  this.state["hoisted:seen"] = true;
+/**
+ * The root of the `hoisted` environment's suite tree. The environment loads only this file, so its features run with
+ * these steps and no grouped ones.
+ */
+export const hoisted = defineSuite({
+  state: { hoistedSeen: slot<boolean>() },
 });
 
-Then("the hoisted step should run", function (this: HoistedWorld) {
-  ensure(this.state["hoisted:seen"]).toStrictEqual(true);
+export const { Given, Then } = hoisted;
+
+Given("the hoisted steps are loaded", ({ state }) => {
+  state.hoistedSeen = true;
+});
+
+Then("the hoisted step should run", ({ state, ensure }) => {
+  ensure(state.hoistedSeen).toStrictEqual(true);
 });
