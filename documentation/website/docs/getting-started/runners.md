@@ -37,8 +37,10 @@ The CLI (`@autometa/cli`) is optional but useful: it reads `autometa.config.ts`,
 **Install**
 ```bash
 pnpm add -D vitest
-pnpm add @autometa/vitest-executor @autometa/vitest-plugins
+pnpm add @autometa/vitest-executor @autometa/vitest-plugins @autometa/runner
 ```
+
+The plugin's generated module imports `@autometa/runner` and `@autometa/vitest-executor` from your project, so both are dependencies even though no file of yours imports them.
 
 **Vitest config**
 ```ts title="vitest.config.ts"
@@ -66,8 +68,10 @@ export default defineConfig({
 **Install**
 ```bash
 pnpm add -D jest ts-jest @types/jest
-pnpm add @autometa/jest-executor @autometa/jest-transformer
+pnpm add @autometa/jest-executor @autometa/jest-transformer @autometa/runner
 ```
+
+The transformer's generated module requires `@autometa/runner` and `@autometa/jest-executor` from your project, so both are dependencies even though no file of yours imports them.
 
 **Jest config**
 ```js title="jest.config.cjs"
