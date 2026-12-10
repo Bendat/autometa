@@ -363,6 +363,7 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | --- | --- |
 | `CucumberRunner.builder()...steps()`, exported as `stepsEnvironment` | `defineSuite({ ... })`, exported as `root`, and `export const { Given, When, Then } = root` |
 | `.withWorld(factory)` | `state: { name: slot<T>() }` on the node, read and written as `state.name` |
+| `process.env.NAME` read in a project file, at load (warned as [AM1102](../reference/error-codes.md#am1102)) | `env: defineEnv({ NAME: e.url().default(...) })` on the node, read as `env.NAME` in a step, hook or fixture. The value comes from the process environment or a `.env` file, parsed and typed, and a missing or bad value fails the first step that needs it ([AM2524](../reference/error-codes.md#am2524)) |
 | `.app(App.compositionRoot(...))` | `fixtures() { return { ... } }`, read as `app.name` |
 | `.parameterTypes([...])` and `.expressionMap<T>()` | `parameterTypes: [defineParameterType({ name, regexp, transformer })]`, with the types inferred |
 | `autometaParameterTypes` (the preset of parameter types) | Removed, with no tree-shaped preset. Paste the `defineParameterType` definitions you use, as in [Cucumber expressions](../getting-started/cucumber-expressions#define-the-types-you-need) |

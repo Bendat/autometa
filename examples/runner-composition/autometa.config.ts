@@ -10,7 +10,8 @@ export default defineConfig({
         "../.features/http/http-client.feature",
         "../.features/http/lifecycle-hooks.feature",
       ],
-      steps: ["./src/step-definitions.ts", "./src/steps/**/*.steps.ts"],
+      // The root (`suite.ts`) first, then the step files that add to it.
+      steps: ["./src/suite.ts", "./src/steps/**/*.steps.ts"],
     },
     test: {
       timeout: [30, "s"],

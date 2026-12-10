@@ -1,24 +1,23 @@
-import { HTTPError, ensureHttp } from "@autometa/http";
-import type { TableRecord } from "@autometa/gherkin";
+import { HTTPError, ensureHttp } from "@autometa/core";
 
-import { Then, When, ensure } from "../step-definitions";
-import type { RunnerCompositionWorld } from "../world";
+import type { HttpMethodInput } from "../composition/http-app";
+import { Then, When, docStringOf, tableOf, type World } from "../suite";
 import { normalizeValue, resolveJsonPath } from "../support/json";
 
 When(
   /^I send a (GET|POST|PATCH|DELETE|PUT) request to "([^"]+)"$/,
-  async (...args: unknown[]) => {
-    const world = args.pop() as RunnerCompositionWorld;
-    const [methodRaw, route] = args as [string, string];
-
-    const method = methodRaw.toLowerCase();
-    const payload = parseOptionalDocstring(world.runtime.consumeDocstring());
+  // The request body is the step's doc string, when the feature gives one.
+  { docString: docStringOf().optional() },
+  // A RegExp step's handler is typed by annotation: the world here also has the doc string the step declares.
+  async (method: string, route: string, world: World & { readonly docString: { readonly content: string } | undefined }) => {
+    const { app, docString } = world;
+    const payload = parseOptionalDocstring(docString?.content);
     const requestOptions = payload === undefined ? {} : { body: payload };
 
     try {
-      await world.app.perform(method, route, requestOptions);
+      await app.api.perform(method.toLowerCase() as HttpMethodInput, route, requestOptions);
     } catch (error) {
-      const status = world.app.extractErrorStatus();
+      const status = app.api.extractErrorStatus();
       if (status === undefined) {
         throw error;
       }
@@ -26,75 +25,69 @@ When(
   }
 );
 
-Then("the response status should be {int}", (status: number, world: RunnerCompositionWorld) => {
-  const response = world.app.lastResponse;
+Then("the response status should be {int}", (status: number, { app, ensure }) => {
+  const response = app.api.lastResponse;
   ensure(response, { label: "http response" }).toBeDefined();
   ensureHttp(response!, { label: "response status" }).toHaveStatus(status);
 });
 
-Then(
-  "the response status should not be {int}",
-  (status: number, world: RunnerCompositionWorld) => {
-    const response = world.app.lastResponse;
-    ensure(response, { label: "http response" }).toBeDefined();
-    ensureHttp(response!, { label: "response status" }).not.toHaveStatus(status);
-  }
-);
+Then("the response status should not be {int}", (status: number, { app, ensure }) => {
+  const response = app.api.lastResponse;
+  ensure(response, { label: "http response" }).toBeDefined();
+  ensureHttp(response!, { label: "response status" }).not.toHaveStatus(status);
+});
 
 Then(
   /^the response header "([^"]+)" should not equal "([^"]+)"$/,
-  (...args: unknown[]) => {
-    const world = args.pop() as RunnerCompositionWorld;
-    const [header, unexpected] = args as [string, string];
-    const response = world.app.lastResponse;
+  (header: string, unexpected: string, { app, ensure }: World) => {
+    const response = app.api.lastResponse;
     ensure(response, { label: "http response" }).toBeDefined();
     ensureHttp(response!, { label: `header ${header}` }).not.toHaveHeader(header, (value) => value === unexpected);
   }
 );
 
-Then(
-  "the response header {string} should start with {string}",
-  (header: string, prefix: string, world: RunnerCompositionWorld) => {
-    const response = world.app.lastResponse;
-    ensure(response, { label: "http response" }).toBeDefined();
-    ensureHttp(response!, { label: `header ${header}` }).toHaveHeader(header, (value) => value.startsWith(prefix));
-  }
-);
-
-Then("the response json should contain", function (this: RunnerCompositionWorld) {
-  const table = this.runtime.requireTable("horizontal");
-  const expectations = toPathExpectations(table.records());
-  const body = ensure(this.app.lastResponseBody, { label: "response json" }).toBeDefined().value;
-
-  for (const { path, value } of expectations) {
-    const actual = resolveJsonPath(body, path);
-    ensure(actual, { label: `json path ${path}` }).toEqual(value);
-  }
+Then("the response header {string} should start with {string}", (header: string, prefix: string, { app, ensure }) => {
+  const response = app.api.lastResponse;
+  ensure(response, { label: "http response" }).toBeDefined();
+  ensureHttp(response!, { label: `header ${header}` }).toHaveHeader(header, (value) => value.startsWith(prefix));
 });
 
 Then(
-  "the response json should match the default menu snapshot",
-  function (this: RunnerCompositionWorld) {
-    const response = this.app.lastResponse;
-    ensure(response, { label: "http response" }).toBeDefined();
-    ensureHttp(response!, { label: "response status" }).toHaveStatus(200);
+  "the response json should contain",
+  { table: tableOf({ path: "string", value: "string" }) },
+  ({ table, app, ensure }) => {
+    const expectations = toPathExpectations(table.hashes());
+    const body = ensure(app.api.lastResponseBody, { label: "response json" }).toBeDefined().value;
 
-    const body = this.app.lastResponseBody as { items?: unknown[] } | unknown[];
-    const items = Array.isArray(body) ? body : body?.items;
-
-    if (!Array.isArray(items)) {
-      throw new Error(
-        "Expected response body to be an array or contain an items array"
-      );
-    }
-
-    if (items.length === 0) {
-      throw new Error("Expected menu to contain items");
+    for (const { path, value } of expectations) {
+      const actual = resolveJsonPath(body, path);
+      ensure(actual, { label: `json path ${path}` }).toEqual(value);
     }
   }
 );
 
-function toPathExpectations(records: TableRecord[]): Array<{ readonly path: string; readonly value: unknown }> {
+Then("the response json should match the default menu snapshot", ({ app, ensure }) => {
+  const response = app.api.lastResponse;
+  ensure(response, { label: "http response" }).toBeDefined();
+  ensureHttp(response!, { label: "response status" }).toHaveStatus(200);
+
+  const body = app.api.lastResponseBody as { items?: unknown[] } | unknown[];
+  const items = Array.isArray(body) ? body : body?.items;
+
+  if (!Array.isArray(items)) {
+    throw new Error(
+      "Expected response body to be an array or contain an items array"
+    );
+  }
+
+  if (items.length === 0) {
+    throw new Error("Expected menu to contain items");
+  }
+});
+
+function toPathExpectations(
+  records: ReadonlyArray<{ readonly path: string; readonly value: string }>
+): Array<{ readonly path: string; readonly value: unknown }> {
   return records.map((record) => {
     const rawPath = record.path;
     if (rawPath === undefined || rawPath === null) {
