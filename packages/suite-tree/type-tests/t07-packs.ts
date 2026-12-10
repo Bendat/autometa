@@ -43,6 +43,27 @@ const bare = defineSuite({});
 // @ts-expect-error  step pack http-status needs http, which this node does not provide
 bare.group('no-http', { use: [httpStatusPack] });
 
+// ---- a need the node provides itself, in its own `fixtures` method (D-71, D-75), counts as met
+export const appHttpPack = defineStepPack('app-http', { requires: { world: need<{ app: { http: HttpClient } }>() } }, () => {});
+export const clockPack = defineStepPack('app-clock', { requires: { world: need<{ app: { http: HttpClient; clock: Clock } }>() } }, () => {});
+bare.group('own-fixtures', {
+  fixtures({ fixture }) {
+    return { http: fixture(() => ({}) as HttpClient) };
+  },
+  use: [appHttpPack],
+});
+// the need is met by what the node has and what it inherits together
+bare.group('has-one', { fixtures({ fixture }) { return { http: fixture(() => ({}) as HttpClient) }; } }).module('adds-the-other', {
+  fixtures({ fixture }) {
+    return { clock: fixture(() => ({}) as Clock) };
+  },
+  use: [clockPack],
+});
+// @ts-expect-error  step pack app-clock needs app.clock, which this node does not provide: its own fixtures give `http` only
+bare.group('half', { fixtures({ fixture }) { return { http: fixture(() => ({}) as HttpClient) }; }, use: [clockPack] });
+// @ts-expect-error  step pack app-http needs app.http, which this node does not provide: a `clock` is not an `http`
+bare.group('wrong-fixture', { fixtures({ fixture }) { return { clock: fixture(() => ({}) as Clock) }; }, use: [appHttpPack] });
+
 // ---- a pack with several needs lists all that are missing
 export const bigPack = defineStepPack(
   'big',

@@ -74,8 +74,8 @@ defineHttpSteps("bad-keys", {
 
 // 4. Node without `http` cannot attach `basicPack`
 const bareRoot = defineSuite({});
+// @ts-expect-error node lacks `http` required by `basic`
 bareRoot.group("no-http", {
-  // @ts-expect-error node lacks `http` required by `basic`
   use: [basicPack],
 });
 
@@ -84,8 +84,8 @@ const loyaltyPack = basicPack.with({ http: "loyaltyApi" });
 export const groupWithLoyalty = rootWithHttp.group("loyalty", {
   use: [loyaltyPack],
 });
+// @ts-expect-error node lacks `app.loyaltyApi`
 bareRoot.group("missing-loyalty", {
-  // @ts-expect-error node lacks `app.loyaltyApi`
   use: [loyaltyPack],
 });
 
@@ -106,8 +106,8 @@ export const rootNoParams = defineSuite({
     return { http: httpClient({ baseUrl: "https://cafe.test" }) };
   },
 });
+// @ts-expect-error missing {drink} parameterType
 rootNoParams.group("missing-param", {
-  // @ts-expect-error missing {drink} parameterType
   use: [paramPack],
 });
 export const withParamsGroup = rootWithHttp.group("with-params", {
@@ -165,24 +165,24 @@ technicalGroup.Then("read-only response state is typed", () => {
   // @ts-expect-error state handles on StepPack are read-only
   httpSteps.state.response.set;
 });
+// @ts-expect-error node does not provide `http`
 bareRoot.group("missing-http-tier1", {
-  // @ts-expect-error node does not provide `http`
   use: [httpSteps],
 });
+// @ts-expect-error node does not provide `loyaltyApi`
 bareRoot.group("missing-loyalty-tier1", {
-  // @ts-expect-error node does not provide `loyaltyApi`
   use: [httpSteps.with({ http: "loyaltyApi" })],
 });
 
 const loyaltyCustomized = httpSteps.with({ http: "loyaltyApi" }).with({ fields: { "card id": "id" } });
 rootWithHttp.group("custom-loyalty", { use: [loyaltyCustomized] });
+// @ts-expect-error customization retains the loyalty client requirement
 bareRoot.group("missing-custom-loyalty", {
-  // @ts-expect-error customization retains the loyalty client requirement
   use: [loyaltyCustomized],
 });
 const topLoyalty = httpSteps.with({ http: "loyaltyApi", space: "top" }).with({ fields: {} });
+// @ts-expect-error loyaltyApi is in app, not top
 rootWithHttp.group("wrong-space", {
-  // @ts-expect-error loyaltyApi is in app, not top
   use: [topLoyalty],
 });
 rootWithHttp.group("space-retarget", { use: [topLoyalty.with({ space: "app" })] });
@@ -191,7 +191,7 @@ rootWithHttp.group("client-retarget", { use: [topLoyalty.with({ http: "http" })]
 const onlyLoyalty = defineSuite({ fixtures() { return { loyaltyApi: () => http }; } });
 const onlyHttp = defineSuite({ fixtures() { return { http: httpClient({ baseUrl: "https://cafe.test" }) }; } });
 onlyLoyalty.group("custom-loyalty-only", { use: [loyaltyCustomized] });
+// @ts-expect-error the chained pack requires loyaltyApi, not http
 onlyHttp.group("wrong-client", {
-  // @ts-expect-error the chained pack requires loyaltyApi, not http
   use: [loyaltyCustomized],
 });

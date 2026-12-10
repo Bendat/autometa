@@ -858,8 +858,34 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
    * object literal is not: TypeScript resolves `override(...)` inside an object before it knows the env.
    */
   readonly fixtures?: (this: void, kit: FixtureKit<Ctx<P, CE, CS>>) => F;
-  readonly use?: U & CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, []>, U>;
+  /** The packs. Their needs are checked by the `use` of {@link PackAndFixtureChecks}, which is intersected with this one. */
+  readonly use?: U;
 }
+
+/**
+ * The packs of `use` against a node's spec, written on the `use` slot itself (D-75): each pack that needs what the node
+ * lacks becomes the message naming every missing piece, so the compiler reports it on the `use` line.
+ *
+ * It cannot always be written there. A node with a `fixtures` method is checked twice. TypeScript first checks the call
+ * without the method, which it can type only once the node's env is known, and `F` still stands at its default: the
+ * node would look as if it provided no fixtures, and the pack's need would be reported missing before `F` is inferred
+ * from the method (D-71). So while `F` is that default (an index signature) the check says nothing, and the check that
+ * counts is the second one. A node with no `fixtures` at all has no second check, and is checked at once.
+ */
+export type PackUse<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F, U extends readonly AnyPack[]> =
+  string extends keyof F ? U : CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, []>, U>;
+/**
+ * What a node says besides its slots, as a union of the two ways to declare fixtures: a `fixtures` method, checked
+ * after `F` is inferred from it, or none, checked at once. It is a union, and not two signatures, because TypeScript
+ * names only the last of more than three failing overloads, which would hide the message.
+ */
+export type PackAndFixtureChecks<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F, U extends readonly AnyPack[]> =
+  | (WithFixtures & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly use?: PackUse<P, CE, CS, CP, CT, CD, CM, CA, F, U> })
+  | (WithoutFixtures & { readonly use?: CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, {}, []>, U> });
+/** A node that declares `fixtures` (a method), and so is checked once `F` is inferred from it. */
+export type WithFixtures = { readonly fixtures: object };
+/** A node that declares none. */
+export type WithoutFixtures = { readonly fixtures?: undefined };
 
 export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
   /** A node with its own env. */
@@ -868,14 +894,14 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
     F extends FixtureDecl<Ctx<P, CE, CS>> | Layered<any> = FixtureDecl<Ctx<P, CE, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
     /** `env`: inline `(parent) => ({...})`, or a schema value extended from the parent's (env-module-aware 3.2, 3.3). */
-    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
+    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<P, CE, CS, CP, CT, CD, CM, CA, F, U> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
   ): NodeOf<Kd, ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   /** A node that adds no env keys: it keeps every inherited one. */
   <const N extends string, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
     F extends FixtureDecl<Ctx<P, {}, CS>> | Layered<any> = FixtureDecl<Ctx<P, {}, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
-    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F>
+    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<P, {}, CS, CP, CT, CD, CM, CA, F, U>
   ): NodeOf<Kd, ExtendSpec<P, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
 
@@ -884,12 +910,12 @@ export interface DefineSuite {
   <CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
     F extends FixtureDecl<Ctx<EmptySpec, CE, CS>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, CE, CS>>, const U extends readonly AnyPack[] = []>(
-    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvSchema<CE> }
+    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & { readonly env: EnvSchema<CE> }
   ): RootNode<ExtendSpec<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   <CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
     F extends FixtureDecl<Ctx<EmptySpec, {}, CS>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, {}, CS>>, const U extends readonly AnyPack[] = []>(
-    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F>
+    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>
   ): RootNode<ExtendSpec<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
 
