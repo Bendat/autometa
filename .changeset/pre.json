@@ -51,7 +51,7 @@
     "@autometa/examples-vitest-modules-scoping": "0.1.0",
     "@autometa/examples-cli-tags-dry-run": "0.1.0",
     "@autometa/examples-hook-semantics": "0.1.0",
-    "@autometa/examples-parameter-types-preset": "0.1.0"
+    "@autometa/examples-parameter-types": "0.1.0"
   },
   "changesets": [
     "after-hooks-run-all",
