@@ -611,6 +611,24 @@ Slots are not enumerable, so `{ ...state }` and printing the object never read t
 
 A scenario's state is kept on the runner's own world for that scenario, and the runner makes a world for each scenario, so nothing is shared between scenarios. There is no state in a worker's or a run's world.
 
+### `state` in a fixture factory
+
+A scenario-scoped fixture's factory receives the same `state` a step has: the slots the node declares and those it inherits, typed by the slots.
+
+```ts
+const orders = root.group("orders", {
+  state: { basket: slot<Basket>() },
+  fixtures({ layers }) {
+    return layers(
+      // `state.basket` is this node's own slot, typed `Basket`
+      { checkout: ({ state }) => new Checkout(() => state.basket) },
+    );
+  },
+});
+```
+
+A fixture of `feature` scope or wider has no `state`, since there is no scenario yet (see [Scopes](#scopes)). Reading a slot nothing has set is [AM2507](./error-codes.md#am2507), as in a step.
+
 ### The node's `state` handles
 
 `const { state } = orders` gives a handle for each slot the node sees:
