@@ -161,6 +161,8 @@ Before(({ state }) => {
 
 Define only the ones you use. Every one is an ordinary parameter type: it can sit on the root, so that every group and module sees it, or on a group.
 
+The definitions below are the ones in [`examples/parameter-types`](https://github.com/Bendat/autometa/tree/main/examples/parameter-types/src/parameter-types.ts), where the features that run them under Vitest and Jest are.
+
 ### Each type, with a worked example
 
 #### `{boolean}` and `{bool}`
