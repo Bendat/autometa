@@ -1,26 +1,34 @@
-import type { HTTPResponse } from "@autometa/http";
 import {
+  defineFacet,
   ensureHttp,
+  type FacetContext,
+  type HTTPResponse,
   type HttpEnsureChain,
   type HttpResponseLike,
   type HeaderExpectation,
   type CacheControlExpectation,
   type StatusExpectation,
-} from "@autometa/http";
-import type { TableRecord } from "@autometa/gherkin";
-
-import {
-  type AssertionPlugin,
-  runtimeAssertionsPlugin,
-  type RuntimeAssertions,
-  type EnsurePluginFacets,
-  type EnsureFacade,
-} from "@autometa/assertions";
+} from "@autometa/core";
+import type { TableRecord } from "@autometa/core/gherkin";
 
 import { normalizeValue, resolveJsonPath } from "../../../utils/json";
-import type { BrewBuddyWorld } from "../../../world";
 import { toRecipeSlug, type RecipeList, type RecipeSummary } from "../clients/recipe-client";
-import { orderAssertionsPlugin } from "./order.plugin";
+
+/**
+ * What the facets below read of the suite's world: the `client` fixture of `suite.ts`. A facet says what it needs by
+ * typing its context with it (`FacetContext<ClientNeed>`), and the node that declares the facet has to provide it.
+ */
+export interface ClientNeed {
+  readonly app: {
+    readonly client: {
+      readonly history: {
+        readonly lastResponse?: HTTPResponse<unknown> | undefined;
+        readonly lastResponseBody?: unknown;
+      };
+      readonly memory: { resolveRecipeSlug(name: string): string };
+    };
+  };
+}
 
 interface Placeholder {
   readonly __placeholder: "timestamp";
@@ -33,19 +41,19 @@ type PathExpectation = {
   readonly value: ExpectedValue;
 };
 
-export function requireResponse(world: BrewBuddyWorld): HTTPResponse<unknown> {
-  if (!world.app.history.lastResponse) {
+/** The last response the scenario's client recorded. */
+export function requireResponse(world: ClientNeed): HTTPResponse<unknown> {
+  const { lastResponse } = world.app.client.history;
+  if (!lastResponse) {
     throw new Error("No HTTP response recorded for the current scenario.");
   }
-  return world.app.history.lastResponse;
+  return lastResponse;
 }
 
 interface ResponseAssertions {
   readonly ensure: () => HttpEnsureChain<HttpResponseLike>;
   hasStatus(expectation: StatusExpectation): void;
-  hasStatusNot(expectation: StatusExpectation): void;
   hasHeader(name: string, expectation?: HeaderExpectation): void;
-  hasHeaderNot(name: string, expectation?: HeaderExpectation): void;
   isCacheable(expectation?: CacheControlExpectation): void;
   hasCorrelationId(headerName?: string): void;
 }
@@ -55,32 +63,26 @@ interface JsonAssertions {
   array(path: string): unknown[];
 }
 
-// `RuntimeAssertions` is provided by `@autometa/assertions`.
-
-const responsePlugin: AssertionPlugin<BrewBuddyWorld, ResponseAssertions> = ({ ensure, isNot }) =>
-  (world) => {
+/**
+ * `ensure.response.hasStatus(200)` and, with no method of its own for it, `ensure.not.response.hasStatus(404)`. The HTTP
+ * chain has its own negation, so the facet hands it `isNot` (a check written by hand).
+ */
+export const response = defineFacet(
+  ({ isNot, world }: FacetContext<ClientNeed>): ResponseAssertions => {
     const label = "http response";
-    const chain = (detail?: string): HttpEnsureChain<HttpResponseLike> => {
-      const response = requireResponse(world);
-      return ensureHttp(response, {
+    const chain = (detail?: string): HttpEnsureChain<HttpResponseLike> =>
+      ensureHttp(requireResponse(world), {
         label: detail ? `${label} (${detail})` : label,
         negated: isNot,
       });
-    };
 
     return {
       ensure: chain,
       hasStatus(expectation: StatusExpectation) {
         chain(`status ${expectation}`).toHaveStatus(expectation);
       },
-      hasStatusNot(expectation: StatusExpectation) {
-        chain(`status not ${expectation}`).not.toHaveStatus(expectation);
-      },
       hasHeader(name: string, expectation?: HeaderExpectation) {
         chain(`header ${name}`).toHaveHeader(name, expectation);
-      },
-      hasHeaderNot(name: string, expectation?: HeaderExpectation) {
-        chain(`header ${name} not`).not.toHaveHeader(name, expectation);
       },
       isCacheable(expectation?: CacheControlExpectation) {
         chain("cacheability").toBeCacheable(expectation);
@@ -89,15 +91,17 @@ const responsePlugin: AssertionPlugin<BrewBuddyWorld, ResponseAssertions> = ({ e
         chain(`correlation id${headerName ? ` (${headerName})` : ""}`).toHaveCorrelationId(headerName);
       },
     };
-  };
+  }
+);
 
-const jsonPlugin: AssertionPlugin<BrewBuddyWorld, JsonAssertions> = ({ ensure }) =>
-  (world) => {
+/** `ensure.json.contains(...)`: the facet's `ensure` is negated under `ensure.not.json`, so it needs no code for that. */
+export const json = defineFacet(
+  ({ ensure, world }: FacetContext<ClientNeed>): JsonAssertions => {
     const bodyLabel = "response json";
     const ensureBody = () =>
-      // IMPORTANT: Plugin-level negation (`ensure.not.json.*`) should invert the
-      // assertions, not the preconditions needed to evaluate them.
-      ensure.always(world.app.history.lastResponseBody, { label: bodyLabel }).toBeDefined()
+      // IMPORTANT: Negation (`ensure.not.json.*`) should invert the assertions, not the
+      // preconditions needed to evaluate them: `ensure.always` is not negated.
+      ensure.always(world.app.client.history.lastResponseBody, { label: bodyLabel }).toBeDefined()
         .value;
 
     return {
@@ -124,7 +128,8 @@ const jsonPlugin: AssertionPlugin<BrewBuddyWorld, JsonAssertions> = ({ ensure })
         return ensure(resolved, { label }).toBeInstanceOf(Array).value as unknown[];
       },
     };
-  };
+  }
+);
 
 interface RecipeAssertions {
   isRecipeList(value: unknown): asserts value is RecipeList;
@@ -132,8 +137,9 @@ interface RecipeAssertions {
   doesNotContain(name: string): void;
 }
 
-const recipesPlugin: AssertionPlugin<BrewBuddyWorld, RecipeAssertions> = ({ ensure }) =>
-  (world) => {
+/** `ensure.recipes.doesNotContain("Classic Mocha")`: the recipes of the last response, and the slugs the scenario remembered. */
+export const recipes = defineFacet(
+  ({ ensure, world }: FacetContext<ClientNeed>): RecipeAssertions => {
     const isRecipeList = (value: unknown): value is RecipeList => {
       if (!value || typeof value !== "object") {
         return false;
@@ -152,7 +158,7 @@ const recipesPlugin: AssertionPlugin<BrewBuddyWorld, RecipeAssertions> = ({ ensu
     };
 
     const requireList = (): RecipeSummary[] => {
-      const body = world.app.history.lastResponseBody;
+      const body = world.app.client.history.lastResponseBody;
       ensure(isRecipeList(body), { label: "response body is recipe list" }).toBeTruthy();
       return (body as RecipeList).recipes;
     };
@@ -165,12 +171,12 @@ const recipesPlugin: AssertionPlugin<BrewBuddyWorld, RecipeAssertions> = ({ ensu
         return requireList();
       },
       doesNotContain(name: string) {
-        const recipes = requireList();
-        const expectedSlug = world.app.memory.resolveRecipeSlug(name);
+        const list = requireList();
+        const expectedSlug = world.app.client.memory.resolveRecipeSlug(name);
         const normalizedName = name.trim().toLowerCase();
         const normalizedSlug = expectedSlug.trim().toLowerCase();
 
-        const isPresent = recipes.some((recipe) => {
+        const isPresent = list.some((recipe) => {
           const recipeName = String(recipe.name ?? "");
           const recipeSlug = String(recipe.slug ?? toRecipeSlug(recipeName));
           return (
@@ -182,24 +188,10 @@ const recipesPlugin: AssertionPlugin<BrewBuddyWorld, RecipeAssertions> = ({ ensu
         ensure(isPresent, { label: `recipe ${name} present in list` }).toBeFalsy();
       },
     };
-  };
+  }
+);
 
-export const brewBuddyPlugins = {
-  response: responsePlugin,
-  json: jsonPlugin,
-  recipes: recipesPlugin,
-  runtime: runtimeAssertionsPlugin<BrewBuddyWorld>(),
-  order: orderAssertionsPlugin<BrewBuddyWorld>(),
-} as const;
-
-export type BrewBuddyEnsureFacets = EnsurePluginFacets<
-  BrewBuddyWorld,
-  typeof brewBuddyPlugins
->;
-
-export type BrewBuddyEnsure = EnsureFacade<BrewBuddyWorld, BrewBuddyEnsureFacets>;
-
-export function toPathExpectations(records: TableRecord[]): PathExpectation[] {
+export function toPathExpectations(records: readonly TableRecord[]): PathExpectation[] {
   return records.map((record) => {
     const rawPath = record.path;
     if (rawPath === undefined || rawPath === null) {
