@@ -134,6 +134,31 @@ If a handler is wrong, the error names the last overload, the text one (`RegExp 
 - **Matching.** The pattern is matched against the whole text the feature gives. Anchor it with `^` and `$`, as the examples do: an unanchored pattern matches any text that contains a match.
 - **Reading.** A step's groups are shown, in `autometa steps`, the project manifest and the Messages stream, as `/source/flags` with the pattern type `REGULAR_EXPRESSION`.
 
+A RegExp step that also declares a table or a doc string annotates its world with `StepHandlerWorld<W, O>`, where `O` is the options the step declares. The world it names is the one the step gets, so its `docString` (or `table`) is typed by the declaration and cannot drift from it. Declare the options as a `const` and pass that const's type:
+
+```ts
+import { defineSuite, type StepHandlerWorld, type WorldOf } from "@autometa/suite-tree";
+
+const cafe = defineSuite({});
+const orders = cafe.group("orders");
+const { When, docStringOf } = orders;
+type Orders = WorldOf<typeof orders>;
+
+// A const, so the world's docString is typed by what this step declares
+const noteOptions = { docString: docStringOf() };
+
+When(/^I add the note for (\w+)$/, noteOptions, (order: string, world: StepHandlerWorld<Orders, typeof noteOptions>) => {
+  void order.length;
+  // world.docString is the declared doc string: world.docString.content is a string
+  world.ensure(world.docString.content.length).toBeGreaterThan(0);
+});
+```
+
+- With `docStringOf().optional()`, `docString` is `DocString | undefined`, as for a text step.
+- Do not annotate the options with `StepOptions`: its `docString` and `table` are optional, so the world would say the step declares neither.
+- A `timeout` written as a duration string needs `as const` (or `satisfies StepOptions`) in a const options object: `{ timeout: "5s" } as const`. Without it the string widens to `string`, which is not a duration string. A `table` or `docString` value needs neither.
+- A handler that claims a table or a doc string the options do not declare is an error at the step.
+
 ### A step's table and doc string
 
 A step declares the table and the doc string it reads in its options. `tableOf` and `docStringOf` are members of the node, so `tableOf` is typed with the parameter types the node can see (a column can name `"drink"` when the node or an ancestor has that parameter type):
@@ -168,6 +193,7 @@ What the world holds depends on what the step declares:
 - **Registered types.** A table type or doc-string type is registered where a node is declared, and a step of that node or a node below it names it: `defineSuite({ tableTypes: [orderLine], docStringTypes: [orderJson] })`. A step that names one the node and its ancestors do not list is a compile error, and [AM2502](./error-codes.md#am2502) where it is not type-checked. Names are unique across the tree.
 - **Conversion** happens before the handler runs, and its errors name the cell: [AM2303](./error-codes.md#am2303) to [AM2312](./error-codes.md#am2312). See the [data tables reference](./data-tables.md#typed-tables).
 - **A helper** that takes the world is typed with the node's `World` (`WorldOf<typeof root>`), whatever the calling step declares. The node's world has no `table` or `docString` of its own: a step's handler receives that world plus the two members its options declare (a message type for one it does not), so the world of a step that declares a table, a doc string, both or neither is assignable to it. A helper reads `table` or `docString` only if it is given them: type that parameter with the table, `(table: TypedTable<{ drink: string }>)`.
+- **Annotating a handler's world.** A handler that annotates its world, as a [RegExp step](#a-regexp-step) does, takes `StepHandlerWorld<World, typeof options>` for the options it declares: the world the step gets, with the `table` and `docString` those options type. Its options are a `const`, so the annotation is the declaration's own type.
 - A [step pack](#step-packs) step takes the same options. `tableOf` and `docStringOf` are exported by `@autometa/suite-tree` and `@autometa/core/gherkin` for a pack written before it is attached to a node; the column types they know are the built-in ones.
 
 A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess property, and registering a step with `tags` from JavaScript throws [AM2502](./error-codes.md#am2502) with the message `Steps don't take tags.` To get the same effect, do one of these:
