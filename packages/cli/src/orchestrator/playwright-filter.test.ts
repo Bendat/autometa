@@ -92,7 +92,8 @@ describe("fileFilter", () => {
   });
 });
 
-describe.each(["jest", "playwright"] as const)("autometa run with %s", (runner) => {
+// Playwright is given no feature files (see playwright-run.test.ts), so only Jest reads these filters.
+describe.each(["jest"] as const)("autometa run with %s", (runner) => {
   beforeEach(() => {
     spawnMock.mockReset();
     spawnMock.mockImplementation(() => ({
@@ -115,7 +116,7 @@ describe.each(["jest", "playwright"] as const)("autometa run with %s", (runner) 
     const [command, all] = spawnMock.mock.calls[0] as [string, string[]];
     // Run under Node from the runner's entry file when it resolves: that file is the first argument.
     const args = command === process.execPath ? all.slice(1) : all;
-    return runner === "playwright" ? args.slice(1) : args;
+    return args;
   };
   const hits = (filter: string | undefined, file: string): boolean => new RegExp(filter ?? "").test(join(dir, "features", file));
 
@@ -178,7 +179,7 @@ describe("how a native runner is launched", () => {
     }));
   });
 
-  it.each(["jest", "playwright"] as const)("starts %s with Node, no shell, and the filter arguments untouched", async (runner) => {
+  it.each(["jest", "playwright"] as const)("starts %s with Node, no shell, and the arguments untouched", async (runner) => {
     await orchestrate({
       cwd: project,
       config: { runner, roots: { features: ["features"], steps: ["steps"] } } as ExecutorConfig,
@@ -192,6 +193,11 @@ describe("how a native runner is launched", () => {
     expect(command).toBe(process.execPath);
     expect(options.shell).toBe(false);
     expect(realpathSync(args[0] as string)).toBe(realpathSync(entry));
+    if (runner === "playwright") {
+      // Playwright is given the subcommand and no feature file; the selection travels in the environment.
+      expect(args.slice(1)).toEqual(["test"]);
+      return;
+    }
     // The regular expression is one array element, with its backslashes, parentheses and `$` as written.
     const filter = args.find((arg) => arg.includes("case"));
     expect(filter).toBe((await nativeRunnerFilters(["features/case+1.feature"], project))[0]);
