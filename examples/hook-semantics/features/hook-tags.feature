@@ -7,7 +7,7 @@ Feature: Tag-filtered hooks
   registered without tags runs for every scenario.
 
   The hooks are registered in src/hook-tags.steps.ts. Each scenario checks,
-  from its own steps, which BeforeScenario hooks ran before it.
+  from its own steps, which Before hooks ran before it.
 
   Scenario: An untagged scenario only gets the untagged hooks
     Then the setup hooks that ran were "always"

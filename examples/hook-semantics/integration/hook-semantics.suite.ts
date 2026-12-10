@@ -44,8 +44,19 @@ const RUNNER_TIMEOUT_MESSAGE: Record<FixtureRunner, RegExp> = {
   jest: /Exceeded timeout of 1500 ms for a test/,
 };
 
-const TAG_FEATURE = "Tag-filtered hooks";
-const TEARDOWN_FEATURE = "Feature and rule teardown keeps going after a failure";
+// The feature files, by the name a feature hook is given (`feature.name`), and the rules of the two that have any.
+const FEATURES = [
+  "Every After hook runs, and every failure is reported",
+  "Async assertions wait for the system, and a forgotten await is caught",
+  "Tag-filtered hooks",
+  "Feature and rule teardown keeps going after a failure",
+  "Soft assertions fail the step at its end, and list every failure",
+  "Per-step and per-hook timeouts",
+];
+const HOOK_TAGS_FEATURE = "Tag-filtered hooks";
+const SCOPE_TEARDOWN_FEATURE = "Feature and rule teardown keeps going after a failure";
+const BILLING_RULE = "Rule tags are inherited by the scenarios in the rule";
+const TEARDOWN_RULES = ["Rule teardown", "Another rule"];
 
 /**
  * Runs the fixture features once through `runner` and checks what users can
@@ -106,6 +117,31 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         ]);
       });
 
+      it("tells a step hook which step it runs for: its keyword as written, its text and its line", () => {
+        expect(journalFor(run, "Step hooks are filtered by the same tags")).toEqual([
+          "always",
+          "trace: Given a first step (line 29)",
+          "trace: And a second step (line 30)",
+          "trace: Then the trace hook ran before each of the 3 steps (line 31)",
+        ]);
+      });
+
+      it("gives a row of an outline its index in its own Examples table and its cells", () => {
+        // Both rows are the first of their table, so both are index 0.
+        expect(journalFor(run, "Example tags select hooks per example row (EU)")).toContain(
+          'example row 0: {"region":"EU","hooks":"always, eu-only"}'
+        );
+        expect(journalFor(run, "Example tags select hooks per example row (US)")).toContain(
+          'example row 0: {"region":"US","hooks":"always"}'
+        );
+        // A scenario that is not a row has no `example`, so only the two rows recorded one.
+        const rows = run.journal.filter((entry) => entry.name.startsWith("example row "));
+        expect(rows.map((entry) => entry.scope).sort()).toEqual([
+          "Example tags select hooks per example row (EU)",
+          "Example tags select hooks per example row (US)",
+        ]);
+      });
+
       it("runs an untagged hook for every scenario in every feature", () => {
         expect(scopesThatRan(run, "always").sort()).toEqual(
           run.scenarios
@@ -114,18 +150,30 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         );
       });
 
-      it("filters feature hooks by the feature's Gherkin tags", () => {
-        expect(journalFor(run, TAG_FEATURE)).toEqual(["feature: always", "feature: hook-tags"]);
-        expect(scopesThatRan(run, "feature: hook-tags")).toEqual([TAG_FEATURE]);
-        expect(scopesThatRan(run, "feature: always")).toHaveLength(6);
+      it("filters feature hooks by the feature's Gherkin tags, once per feature file", () => {
+        // Each feature file runs the untagged hook once, for its own feature; only one feature carries @hook-tags.
+        expect(scopesThatRan(run, "feature: always").sort()).toEqual([...FEATURES].sort());
+        for (const feature of FEATURES) {
+          expect(journalFor(run, feature).filter((name) => name === "feature: always")).toHaveLength(1);
+        }
+        expect(scopesThatRan(run, "feature: hook-tags")).toEqual([HOOK_TAGS_FEATURE]);
         expect(scopesThatRan(run, "feature: never")).toEqual([]);
       });
 
-      it("filters rule hooks by the rule's Gherkin tags", () => {
-        expect(scopesThatRan(run, "rule: billing")).toEqual([
-          "Rule tags are inherited by the scenarios in the rule",
-        ]);
+      it("filters rule hooks by the rule's tags, once per rule and never for a scenario outside a rule", () => {
+        // "rule: billing" asks for @billing, which only the Rule declares; its two scenarios share one run of the hook.
+        expect(journalFor(run, BILLING_RULE).filter((name) => name === "rule: billing")).toHaveLength(1);
+        expect(scopesThatRan(run, "rule: billing")).toEqual([BILLING_RULE]);
         expect(scopesThatRan(run, "rule: never")).toEqual([]);
+        // The untagged rule hook runs for each of the three rules, and for no scenario outside them.
+        expect(scopesThatRan(run, "rule: always").sort()).toEqual([BILLING_RULE, ...TEARDOWN_RULES].sort());
+        for (const rule of [BILLING_RULE, ...TEARDOWN_RULES]) {
+          expect(journalFor(run, rule).filter((name) => name === "rule: always")).toHaveLength(1);
+        }
+      });
+
+      it("gives a rule hook the rule's own tags and its feature's", () => {
+        expect(journalFor(run, BILLING_RULE)).toContain("rule tags: @billing @hook-tags");
       });
     });
 
@@ -136,6 +184,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: a resource is acquired",
+          "outcome: passed",
           "save screenshot",
           "release resource",
         ]);
@@ -146,6 +195,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: a resource is acquired",
+          "outcome: passed",
           "save screenshot",
           "flaky cleanup (threw)",
           "release resource",
@@ -159,6 +209,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: a resource is acquired",
+          "outcome: passed",
           "save screenshot",
           "upload report (threw)",
           "flaky cleanup (threw)",
@@ -180,6 +231,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(journalFor(run, title)).toEqual([
           "always",
           "broken setup (threw)",
+          "outcome: failed (broken setup failed: fixture missing)",
           "save screenshot",
           "release resource",
         ]);
@@ -192,7 +244,8 @@ export function describeHookSemantics(runner: FixtureRunner): void {
           "always",
           "step: a resource is acquired",
           "flaky step cleanup (threw)",
-          "step audit",
+          "step audit: passed",
+          "outcome: failed (flaky step cleanup failed: socket closed)",
           "save screenshot",
           "release resource",
         ]);
@@ -208,12 +261,25 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(failure).toContain("cleanup after the step failed: connection reset");
         expect(failure.indexOf("handler failed")).toBeLessThan(failure.indexOf("cleanup after the step failed"));
       });
+
+      it("tells the AfterStep hooks that the step failed, and what it threw, and the After hooks the same", () => {
+        expect(journalFor(run, "A failing AfterStep hook does not hide the step's own error")).toEqual([
+          "always",
+          "step: this step fails and its AfterStep hook fails too",
+          "cleanup after a failed step (threw)",
+          "step outcome: failed (handler failed: order 42 not found)",
+          "outcome: failed (handler failed: order 42 not found)",
+          "save screenshot",
+          "release resource",
+        ]);
+      });
     });
 
     describe("feature and rule teardown (features/scope-teardown.feature)", () => {
       it("runs every AfterRule hook for each rule when one throws", () => {
-        for (const rule of ["Rule teardown", "Another rule"]) {
+        for (const rule of TEARDOWN_RULES) {
           expect(journalFor(run, rule)).toEqual([
+            "rule: always",
             "rule: flaky teardown (threw)",
             "rule: close connection",
           ]);
@@ -221,10 +287,30 @@ export function describeHookSemantics(runner: FixtureRunner): void {
       });
 
       it("runs every AfterFeature hook when one throws", () => {
-        expect(journalFor(run, TEARDOWN_FEATURE)).toEqual([
+        expect(journalFor(run, SCOPE_TEARDOWN_FEATURE)).toEqual([
           "feature: always",
           "feature: flaky teardown (threw)",
           "feature: close connection",
+        ]);
+      });
+
+      it("runs a feature's hooks around its rules' hooks and its scenarios", () => {
+        // One feature file runs its scenarios, rules and hooks in sequence, so the journal of that file is in order.
+        // Scenario titles are left out; each rule is torn down before the next one is set up.
+        const scopes = new Set([SCOPE_TEARDOWN_FEATURE, ...TEARDOWN_RULES]);
+        const hooks = run.journal
+          .filter((entry) => scopes.has(entry.scope))
+          .map((entry) => `${entry.scope}: ${entry.name}`);
+        expect(hooks).toEqual([
+          `${SCOPE_TEARDOWN_FEATURE}: feature: always`,
+          "Rule teardown: rule: always",
+          "Rule teardown: rule: flaky teardown",
+          "Rule teardown: rule: close connection",
+          "Another rule: rule: always",
+          "Another rule: rule: flaky teardown",
+          "Another rule: rule: close connection",
+          `${SCOPE_TEARDOWN_FEATURE}: feature: flaky teardown`,
+          `${SCOPE_TEARDOWN_FEATURE}: feature: close connection`,
         ]);
       });
 
@@ -238,9 +324,11 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(suite?.status).toBe("failed");
 
         const reported = `${run.output}\n${suite?.message ?? ""}`;
-        expect(reported).toContain('rule teardown failed for "Rule teardown"');
-        expect(reported).toContain('rule teardown failed for "Another rule"');
-        expect(reported).toContain(`feature teardown failed for "${TEARDOWN_FEATURE}"`);
+        expect(reported).toContain(`feature teardown failed for "${SCOPE_TEARDOWN_FEATURE}"`);
+        // Both rules' failures are reported, each naming its rule.
+        for (const rule of TEARDOWN_RULES) {
+          expect(reported).toContain(`rule teardown failed for "${rule}"`);
+        }
       });
     });
 
@@ -281,19 +369,30 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(message).not.toContain("timed out after 5000ms");
       });
 
+      // The failure names the hook kind and name, and the file it was written in (relative to the project, with forward
+      // slashes) with a line. The line is only checked to be there: the runners give the position in the code they
+      // transformed (types stripped, comments gone), not in the file as written.
+      const hookTimeout = (kind: string, name: string): RegExp =>
+        new RegExp(`${kind} hook "${name}" \\(src/timeouts\\.steps\\.ts:[1-9]\\d*\\) timed out after 100ms`);
+
       it("fails a Before hook that overruns its own timeout, naming the hook and its source", () => {
         const title = "A hook that overruns its own timeout fails and is named";
-        expect(failureOf(run, title)).toMatch(
-          /Hook beforeScenario "warm cache" \(.*timeouts\.steps\.ts:\d+:\d+\) timed out after 100ms/
-        );
-        expect(journalFor(run, title)).toEqual(["always"]);
+        const message = failureOf(run, title).replace(/\\/g, "/");
+        expect(message).toMatch(hookTimeout("Before", "warm cache"));
+        // The scenario stopped at the hook, so no step ran. Its After hook still ran, and was told that the scenario failed
+        // with the timeout error.
+        const [first, outcome, ...rest] = journalFor(run, title).map((name) => name.replace(/\\/g, "/"));
+        expect(first).toBe("always");
+        expect(outcome?.startsWith("outcome: failed (")).toBe(true);
+        expect(outcome).toMatch(hookTimeout("Before", "warm cache"));
+        expect(rest).toEqual([]);
       });
 
-      it("keeps running After hooks when one times out", () => {
+      it("keeps running After hooks when one times out, and fails the scenario naming it", () => {
         const title = "A timed-out After hook does not stop the hooks after it";
-        expect(failureOf(run, title)).toMatch(
-          /Hook afterScenario "flush metrics" \(.*timeouts\.steps\.ts:\d+:\d+\) timed out after 100ms/
-        );
+        expect(scenario(run, title).status).toBe("failed");
+        const message = failureOf(run, title).replace(/\\/g, "/");
+        expect(message).toMatch(hookTimeout("After", "flush metrics"));
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: the scenario carries on",
