@@ -22,6 +22,7 @@ The v0 documentation is under **Legacy (v0)** in the version dropdown. If you wr
 | `autometa` package, run by Jest, config loaded from `setupFilesAfterEnv` | `@autometa/core`, run by Jest, Vitest, Playwright or the built-in runtime, with the config found by the runner |
 | `reflect-metadata` for decorators | Not needed |
 | `{primitive}` parameter type | Removed. Use the narrowest type that says what the step expects |
+| Groups and modules, declared under `modules.groups` in the config, each with its own folder | A node for each: `root.group("name")` and `group.module("name")`, in a `node.ts` that the step files import. A submodule is `module.module("name")`, listed under `submodules` in the config. A declared group or module with no node is a warning ([AM2532](../reference/error-codes.md#am2532)), and its features run on the nearest node that has one |
 
 ## 1. Install
 
