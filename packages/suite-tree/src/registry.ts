@@ -209,6 +209,12 @@ export interface SuiteTreeRegistry {
    * installs it when it loads, so a collector that reads this registry needs no import of the executor.
    */
   executor?: TreeExecutor;
+  /**
+   * What a feature step's table and doc string get wrong against the step that handles it, found from the registration's
+   * options alone (`AM2301`, `AM2302`, `AM2309`; each message starts with its code). `@autometa/suite-tree` installs it,
+   * so the plan can check a bound step before a run without importing this package.
+   */
+  stepDataProblems?: (registration: StepRegistration, presence: { readonly hasTable: boolean; readonly hasDocString: boolean }) => readonly { readonly code: string; readonly message: string }[];
   /** The tree world of the step or hook that is running now, or `undefined` outside one. `node.current()` reads it. */
   currentWorld?: () => unknown;
   /** Where env is resolved from (see {@link EnvContext}). `@autometa/project` sets it when it builds a feature's entry. */
