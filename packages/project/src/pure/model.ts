@@ -138,6 +138,10 @@ export type ScenarioStep = {
    * sample as though it were all of them.
    */
   readonly expansionsTruncated?: true;
+  /** True when the feature step has a data table under it. The plan checks it against the definition the step binds to. */
+  readonly table?: true;
+  /** True when the feature step has a doc string under it. */
+  readonly docString?: true;
 };
 
 /**
