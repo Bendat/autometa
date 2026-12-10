@@ -34,3 +34,4 @@ export {
   generateLegacyBridgeCode,
   type BridgeCodeOptions,
 } from "./bridge-generator.js";
+export { FEATURES_ENV_VAR, readSelection, isSelected } from "./selection.js";
