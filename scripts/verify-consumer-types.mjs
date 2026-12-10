@@ -59,7 +59,7 @@ const pnpm = process.env.PNPM_BIN ?? "pnpm";
 const NAMED_EXPORTS = {
   "@autometa/core": "ensure",
   "@autometa/core/config": "defineConfig",
-  "@autometa/core/runner": "CucumberRunner",
+  "@autometa/core/runner": "createRunner",
   "@autometa/core/executor": "runScenarioExecution",
   "@autometa/executor": "runScenarioExecution",
   "@autometa/executor/internal": "createStepArgumentMatcher",
@@ -70,7 +70,6 @@ const NAMED_EXPORTS = {
   "@autometa/project": "bind",
   "@autometa/project/pure": "planProject",
   "@autometa/project/runtime": "MANIFEST_ENV_VAR",
-  "@autometa/project/rc": "createFeatureScopePlan",
   "@autometa/project/tree": "collectTreeDefinitions",
   "@autometa/project/testing": "materializeProject",
   "@autometa/env": "defineEnv",

@@ -184,11 +184,6 @@ jobs:
           BREW_BUDDY_BASE_URL: http://127.0.0.1:4000
         run: pnpm --filter @autometa/examples-vitest-functions run features
 
-      - name: Run Vitest decorators features
-        env:
-          BREW_BUDDY_BASE_URL: http://127.0.0.1:4000
-        run: pnpm --filter @autometa/examples-vitest-decorators run features
-
       - name: Run Jest functions features
         env:
           BREW_BUDDY_BASE_URL: http://127.0.0.1:4000

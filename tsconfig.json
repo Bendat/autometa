@@ -17,16 +17,13 @@
       "path": "packages/test-builder/tsconfig.types.json"
     },
     {
+      "path": "packages/suite-tree/tsconfig.types.json"
+    },
+    {
       "path": "packages/status-codes/tsconfig.types.json"
     },
     {
       "path": "packages/scopes/tsconfig.types.json"
-    },
-    {
-      "path": "packages/suite-tree/tsconfig.types.json"
-    },
-    {
-      "path": "packages/env/tsconfig.types.json"
     },
     {
       "path": "packages/runner/tsconfig.types.json"
@@ -81,6 +78,9 @@
     },
     {
       "path": "packages/errors/tsconfig.types.json"
+    },
+    {
+      "path": "packages/env/tsconfig.types.json"
     },
     {
       "path": "packages/dto-builder/tsconfig.types.json"

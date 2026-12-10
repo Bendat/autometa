@@ -643,73 +643,6 @@ importers:
         specifier: 1.4.0
         version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
 
-  examples/vitest-decorators:
-    dependencies:
-      '@autometa/assertions':
-        specifier: workspace:*
-        version: link:../../packages/assertions
-      '@autometa/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@autometa/cucumber-expressions':
-        specifier: workspace:*
-        version: link:../../packages/cucumber-expressions
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@autometa/injection':
-        specifier: workspace:*
-        version: link:../../packages/injection
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
-      '@autometa/vitest-plugins':
-        specifier: workspace:*
-        version: link:../../packages/vitest-plugins
-      '@cucumber/cucumber-expressions':
-        specifier: ^16.1.2
-        version: 16.1.2
-      '@cucumber/gherkin':
-        specifier: ^43.1.0
-        version: 43.1.0
-      '@cucumber/messages':
-        specifier: ^35.0.0
-        version: 35.0.0
-      '@cucumber/tag-expressions':
-        specifier: ^5.0.1
-        version: 5.0.1
-      reflect-metadata:
-        specifier: ^0.2.2
-        version: 0.2.2
-      uuid:
-        specifier: ^9.0.1
-        version: 9.0.1
-    devDependencies:
-      '@autometa/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
-      '@types/node':
-        specifier: 18.19.24
-        version: 18.19.24
-      typescript:
-        specifier: 5.4.5
-        version: 5.4.5
-      vite:
-        specifier: ^5.0.0
-        version: 5.1.6(@types/node@18.19.24)(terser@5.16.6)
-      vitest:
-        specifier: 1.4.0
-        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
-
   examples/vitest-functions:
     dependencies:
       '@autometa/assertions':
@@ -1048,12 +981,12 @@ importers:
       '@autometa/project':
         specifier: workspace:*
         version: link:../project
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../runner
       '@autometa/scopes':
         specifier: workspace:*
         version: link:../scopes
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@autometa/test-builder':
         specifier: workspace:*
         version: link:../test-builder
@@ -1082,9 +1015,9 @@ importers:
       '@autometa/openapi':
         specifier: workspace:*
         version: link:../openapi
-      '@autometa/suite-tree':
+      '@autometa/runner':
         specifier: workspace:*
-        version: link:../suite-tree
+        version: link:../runner
       '@types/babel__code-frame':
         specifier: ^7.0.8
         version: 7.27.0
@@ -2056,9 +1989,6 @@ importers:
 
   packages/jest-transformer:
     dependencies:
-      '@autometa/config':
-        specifier: workspace:*
-        version: link:../config
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
@@ -2074,10 +2004,10 @@ importers:
       jest:
         specifier: '>=29.0.0'
         version: 29.7.0(@types/node@18.19.24)(ts-node@10.9.2(@types/node@18.19.24)(typescript@4.9.5))
-      jiti:
-        specifier: ^1.21.0
-        version: 1.21.7
     devDependencies:
+      '@autometa/config':
+        specifier: workspace:*
+        version: link:../config
       '@autometa/suite-tree':
         specifier: workspace:*
         version: link:../suite-tree
@@ -2383,12 +2313,6 @@ importers:
 
   packages/playwright-loader:
     dependencies:
-      '@autometa/config':
-        specifier: workspace:*
-        version: link:../config
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../gherkin
       '@autometa/playwright-executor':
         specifier: workspace:*
         version: link:../playwright-executor
@@ -2401,13 +2325,10 @@ importers:
       '@playwright/test':
         specifier: ^1.40.0
         version: 1.57.0
-      fast-glob:
-        specifier: ^3.3.2
-        version: 3.3.3
-      jiti:
-        specifier: ^1.21.0
-        version: 1.21.7
     devDependencies:
+      '@autometa/config':
+        specifier: workspace:*
+        version: link:../config
       '@autometa/suite-tree':
         specifier: workspace:*
         version: link:../suite-tree
@@ -2508,9 +2429,6 @@ importers:
 
   packages/runner:
     dependencies:
-      '@autometa/assertions':
-        specifier: workspace:*
-        version: link:../assertions
       '@autometa/coordinator':
         specifier: workspace:*
         version: link:../coordinator
@@ -2523,9 +2441,6 @@ importers:
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
-      '@autometa/injection':
-        specifier: workspace:*
-        version: link:../injection
       '@autometa/scopes':
         specifier: workspace:*
         version: link:../scopes
@@ -2936,9 +2851,6 @@ importers:
 
   packages/vitest-plugins:
     dependencies:
-      '@autometa/config':
-        specifier: workspace:*
-        version: link:../config
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
@@ -2951,10 +2863,10 @@ importers:
       '@autometa/vitest-executor':
         specifier: workspace:*
         version: link:../vitest-executor
-      jiti:
-        specifier: ^1.21.0
-        version: 1.21.7
     devDependencies:
+      '@autometa/config':
+        specifier: workspace:*
+        version: link:../config
       '@autometa/suite-tree':
         specifier: workspace:*
         version: link:../suite-tree
