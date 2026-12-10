@@ -271,6 +271,7 @@ pnpm exec autometa steps --json src/groups/counter/tabs
     "undefined": 0,
     "ambiguous": 1,
     "outOfScope": 0,
+    "stepData": 0,
     "unused": 1,
     "warnings": 0
   },
@@ -309,6 +310,7 @@ pnpm exec autometa steps --json src/groups/counter/tabs
     }
   ],
   "outOfScope": [],
+  "stepData": [],
   "unused": [
     {
       "id": "b0b229bea395",

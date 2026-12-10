@@ -39,6 +39,9 @@ const summaryParts = (input: PreflightText): string[] => {
     if (counts.outOfScope > 0) {
       parts.push(`${counts.outOfScope} ${counts.outOfScope === 1 ? "step" : "steps"} defined out of scope`);
     }
+    if (counts.stepData > 0) {
+      parts.push(`${counts.stepData} ${counts.stepData === 1 ? "step" : "steps"} whose table or doc string does not fit ${counts.stepData === 1 ? "its" : "their"} definition`);
+    }
   }
   if (warnings > 0) {
     parts.push(plural(warnings, "warning"));
