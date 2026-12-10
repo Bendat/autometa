@@ -4,10 +4,10 @@ Feature: Migrating from v0 {primitive}
 
   - a whole number: {int} (number)
   - a decimal number: {float} (number)
-  - quoted text: {string} or the preset's {text} (string)
+  - quoted text: {string} or the pasted v0 {text} (string)
   - a single word, code or run of digits: {word} (string)
-  - true or false: the preset's {boolean} (boolean)
-  - an ISO date or date-time: the preset's {date} (Date)
+  - true or false: the pasted v0 {boolean} (boolean)
+  - an ISO date or date-time: the pasted v0 {date} (Date)
   - genuinely mixed values: a narrow parameter type of your own
 
   This example's custom type is {jsonLiteral} (src/parameter-types.ts): it only
