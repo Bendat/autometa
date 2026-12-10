@@ -63,7 +63,7 @@ refunds.Then("the refund is recorded", () => {});
 | --- | --- | --- |
 | `parameterTypes` | yes | `defineParameterType(...)` values. `{name}` in an expression of this node or any node below it uses them |
 | `assertions.matchers` | yes | `defineMatcher(...)` values by name. `ensure(x).<name>(...)` and `is.<name>(...)` on this node and below |
-| `assertions.facets` | yes | an object per name; `ensure.<name>` is that object |
+| `assertions.facets` | yes | `defineFacet(...)` values by name. `ensure.<name>` and `ensure.not.<name>` on this node and below; see [`defineFacet`](#definefacet). A plain object is [AM2502](./error-codes.md#am2502) |
 | `assertions.mode` | yes | `"hard"` (the default) or `"soft"`. A soft node collects every failed assertion of a step and fails it at the end |
 | `tableTypes`, `docStringTypes` | yes | `defineTableType(...)` and `defineDocStringType(...)` values. A step of this node or any node below it names one in its `table` or `docString` option; see [A step's table and doc string](#a-steps-table-and-doc-string). Names are unique across the tree |
 | `state` | yes (slice 2) | `{ name: slot<T>() \| response<T>(phrase) }`; see [State](#state) |
@@ -284,7 +284,7 @@ A step handler and a hook handler receive the same world.
 
 | Member | Type | Notes |
 | --- | --- | --- |
-| `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` for each declared facet. It is the same `ensure` that `@autometa/core` exports, with the node's matchers and the node's mode added |
+| `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` and `ensure.not.<facet>` for each declared facet. It is the same `ensure` that `@autometa/core` exports, with the node's matchers and the node's mode added |
 | `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `log(text)` | `(string) => void` | a line in the step's report |
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
@@ -481,6 +481,63 @@ A node's matcher is on every view of the chain, the same as a built-in: `.not`, 
 
 A matcher is not named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals such as `fail` and `state`; the error lists them all): [AM2502](./error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
 
+## `defineFacet`
+
+A **facet** is a namespace of related assertions on `ensure`: `ensure.response.hasStatus(200)`. `defineFacet` is the only way to declare one, and a plain object in `assertions.facets` is refused ([AM2502](./error-codes.md#am2502)) with a message that says to wrap it.
+
+```ts title="src/suite.ts"
+import { defineFacet, defineSuite, type FacetContext } from "@autometa/core";
+
+// Written on the context's `ensure`: it negates by itself.
+const response = defineFacet(({ ensure, world }: FacetContext<{ app: { client: Client } }>) => ({
+  hasStatus: (code: number) => ensure(world.app.client.lastResponse.status).toBe(code),
+}));
+
+export const root = defineSuite({
+  assertions: { facets: { response } },
+  fixtures({ fixture }) {
+    return { client: fixture(() => new Client()) };
+  },
+});
+```
+
+```ts
+Then("the status is {int}", (code, { ensure }) => ensure.response.hasStatus(code));              // passes when it is `code`
+Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasStatus(code));      // passes when it is not
+```
+
+`defineFacet(factory)` takes a function of the facet's context and returns the object of methods that `ensure.<name>` is.
+
+| Context member | Type | Meaning |
+| --- | --- | --- |
+| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../getting-started/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. `ensure.always(x)` is never negated, for a precondition that must hold either way |
+| `isNot` | `boolean` | `false` for `ensure.<facet>`, `true` for `ensure.not.<facet>`. For a check written by hand, since `ensure` already knows |
+| `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
+
+**One factory, two polarities.** `ensure.<facet>` is the factory's result with `isNot: false`, and `ensure.not.<facet>` its result with `isNot: true`. The factory runs lazily, the first time a polarity is read, and once for each world and polarity. It does not run for a step that never reads the facet. A world is one scenario's (or hook's) world for one node, so state the facet keeps in the factory's closure belongs to that scenario.
+
+**A facet needs a world.** The facet types what it reads of `world` by annotating its context, `FacetContext<Need>`, with the members it needs. It does not name the suite's own world type, because a facet declared for the root cannot: `WorldOf<typeof root>` would depend on the facet that the root declares, a circular initializer (TS7022). The need is checked against the node the facet is declared on, the way [a step pack's `need<T>()`](#step-packs) is: where the node does not provide it, `ensure.<facet>` is not the facet but a message type, and using it is a compile error that names the facet and what is missing:
+
+```text
+facet response needs app.client, which this node does not provide
+```
+
+The check is made where the facet is used and not where it is declared, because what a node's own `fixtures() { ... }` method provides is not known while the declaration is being checked. A facet on a group or module may also annotate with `FacetContext<WorldOf<typeof root>>`. `FacetContext` and `defineFacet` are exported by `@autometa/core`.
+
+A facet written by hand, for a check `ensure` cannot say, reads `isNot`:
+
+```ts
+const lists = defineFacet(({ isNot }) => ({
+  isEmpty(list: readonly unknown[]) {
+    if ((list.length === 0) === isNot) {
+      throw new Error(`expected the list ${isNot ? "not " : ""}to be empty`);
+    }
+  },
+}));
+```
+
+**Names.** `not`, `soft`, `all`, `eventually`, `always` and `world` are members of `ensure` (or reserved for it) and a facet cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](./error-codes.md#am2502) when the declaration is not type-checked.
+
 ## `current()`
 
 ```ts
@@ -490,7 +547,7 @@ import { root } from "../suite";
 export const logNow = (): void => root.current().log("at the till");
 ```
 
-`node.current()` returns the world of the step that is running, so a helper that is not handed the world can use it. Outside a step it throws [AM2502](./error-codes.md#am2502).
+`node.current()` returns the world of the step that is running, so a helper that is not handed the world can use it. Outside a step it throws [AM2502](./error-codes.md#am2502). A [facet](#definefacet) is not such a helper: it is handed its world as `ctx.world`.
 
 ## State
 

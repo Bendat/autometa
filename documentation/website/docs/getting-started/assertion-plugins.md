@@ -113,7 +113,7 @@ const toEqual = defineMatcher({
 await ensure(Promise.resolve("Latte")).resolves.toEqual("latte");   // passes
 ```
 
-A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals, such as `fail` and `state`; the engine derives the list from the chain, and the error prints it), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`): [AM2502](../reference/error-codes.md#am2502) when the node is declared. Taking such a name would silently change what the chain does (a matcher called `fail` would replace how a failure is raised), so it is refused. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved: replacing one is allowed.
+A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [Asynchronous matchers](#asynchronous-matchers). A matcher cannot be named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals, such as `fail` and `state`; the engine derives the list from the chain, and the error prints it), or a facet like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`): [AM2502](../reference/error-codes.md#am2502) when the node is declared. Taking such a name would silently change what the chain does (a matcher called `fail` would replace how a failure is raised), so it is refused. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved: replacing one is allowed.
 
 ### Asynchronous matchers
 
@@ -293,17 +293,20 @@ export const reports = root.group("reports", {
 
 ## Facets: a namespace of assertions
 
-A **facet** is an object of related assertions, available as `ensure.<name>`. Use one when a family of checks belongs together (an HTTP response, a database row) and does not start from a single value. A facet is a plain object: its methods take what they check as arguments, and throw to fail.
+A **facet** is a set of related assertions, available as `ensure.<name>` and, negated, as `ensure.not.<name>`. Use one when a family of checks belongs together (an HTTP response, a database row) and does not start from a single value. You make it with `defineFacet`, which takes a function of the facet's context and returns the object of methods:
+
+```ts title="src/groups/counter/till.ts"
+import { defineFacet } from "@autometa/core";
+
+// Written on the context's `ensure`, so `ensure.not.till.isClosed(...)` needs no code of its own.
+export const till = defineFacet(({ ensure }) => ({
+  isClosed(till: { open: boolean }): void {
+    ensure(till.open).toBe(false);
+  },
+}));
+```
 
 ```ts title="src/groups/counter/node.ts"
-const till = {
-  isClosed(till: { open: boolean }): void {
-    if (till.open) {
-      throw new Error("expected the till to be closed");
-    }
-  },
-};
-
 export const counter = root.group("counter", {
   assertions: { facets: { till } },
 });
@@ -311,11 +314,79 @@ export const counter = root.group("counter", {
 
 ```ts
 Then("the till is closed", ({ ensure }) => {
-  ensure.till.isClosed({ open: false });
+  ensure.till.isClosed({ open: false });          // passes: `ensure(false).toBe(false)`
+});
+
+Then("the till is not closed", ({ ensure }) => {
+  ensure.not.till.isClosed({ open: true });       // passes: the facet's `ensure` is `ensure(x).not` under `not`
 });
 ```
 
-A facet name is declared once. A node below cannot replace an inherited facet, and picking another name is the fix.
+The context's `ensure` is this world's own, so a failure in a [soft node](#soft-assertions) is collected with the step's others, under `ensure.not.<facet>` as well. It is the only thing a facet needs to negate, so write a method once and use it both ways. The facet name is declared once: a node below cannot replace an inherited facet, and `not`, `soft`, `all`, `eventually`, `always` and `world` are not available as names.
+
+A plain object is not a facet: `assertions: { facets: { till: { isClosed() {} } } }` is [AM2502](../reference/error-codes.md#am2502), and the message says to wrap it in `defineFacet`.
+
+### A check that `ensure` cannot say
+
+When a method checks something by hand, `isNot` says which polarity it was read through:
+
+```ts
+export const lists = defineFacet(({ isNot }) => ({
+  isEmpty(list: readonly unknown[]): void {
+    const empty = list.length === 0;
+    if (empty === isNot) {
+      throw new Error(`expected the list ${isNot ? "not " : ""}to be empty`);
+    }
+  },
+}));
+
+ensure.lists.isEmpty([]);          // passes
+ensure.not.lists.isEmpty([1]);     // passes
+```
+
+A precondition that has to hold in both polarities (a body that has to exist before its content is compared) uses `ensure.always(...)`, which is the same chain with no negation:
+
+```ts
+export const json = defineFacet(({ ensure }) => ({
+  contains(body: unknown, expected: Record<string, unknown>): void {
+    const received = ensure.always(body, { label: "response body" }).toBeDefined().value;   // fails either way
+    ensure(received).toMatchObject(expected);                                               // inverted under `not`
+  },
+}));
+```
+
+### A facet that needs the world
+
+A facet reads what the running step's world holds through `world` in its context, typed by what you annotate the context with. Write only what the facet needs:
+
+```ts title="src/support/response-facet.ts"
+import { defineFacet, type FacetContext } from "@autometa/core";
+import type { ApiClient } from "./api-client";
+
+export const response = defineFacet(({ ensure, world }: FacetContext<{ app: { client: ApiClient } }>) => ({
+  hasStatus(code: number): void {
+    ensure(world.app.client.lastResponse?.status).toBe(code);
+  },
+}));
+```
+
+```ts title="src/suite.ts"
+export const root = defineSuite({
+  assertions: { facets: { response } },
+  fixtures({ fixture }) {
+    return { client: fixture(() => new ApiClient()) };
+  },
+});
+```
+
+```ts
+Then("the response is {int}", (code, { ensure }) => ensure.response.hasStatus(code));
+Then("the response is not {int}", (code, { ensure }) => ensure.not.response.hasStatus(code));
+```
+
+`world` is the world `ensure` belongs to, so it is the step's in a step and the hook's in a hook, and a facet declared on the root and used in a module reads that module's world. The node you declare the facet on is checked against what it needs, as a [step pack's](../reference/suite-tree-api.md#step-packs) need is: on a node whose world has no `app.client`, `ensure.response` is a compile error that says `facet response needs app.client, which this node does not provide`. The annotation takes the place of the suite's own world type on purpose: a facet declared for the root cannot name `WorldOf<typeof root>`, since that type depends on the facet. With no annotation `world` is `{}`.
+
+The factory runs the first time a step reads the facet (and again for `ensure.not.<facet>`), once for each world, not before. [`defineFacet`](../reference/suite-tree-api.md#definefacet) lists the whole context.
 
 ## The `ensure` you import
 

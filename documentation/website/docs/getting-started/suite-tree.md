@@ -416,7 +416,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 
 | Member | Use |
 | --- | --- |
-| `ensure(value)` | the assertion library of `@autometa/assertions` (`.not`, every built-in matcher, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`), plus every matcher and facet declared on the node or above. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them. See [Assertion plugins](assertion-plugins) |
+| `ensure(value)` | the assertion library of `@autometa/assertions` (`.not`, every built-in matcher, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`), plus every matcher declared on the node or above, and every facet (`defineFacet`) as `ensure.<name>` and `ensure.not.<name>`. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them. See [Assertion plugins](assertion-plugins) |
 | `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
