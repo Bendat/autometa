@@ -1,9 +1,12 @@
-import { Given, Then, ensure, type BaseWorld } from "../../autometa.steps";
+import { reports } from "../../node";
 
-Given("the grouped steps are loaded", function (this: BaseWorld) {
-  this.state["grouped:seen"] = true;
+// Used by the hoisted feature scoped to `backoffice:reports` with `@scope(backoffice:reports)`.
+const { Given, Then } = reports;
+
+Given("the grouped steps are loaded", ({ state }) => {
+  state.groupedSeen = true;
 });
 
-Then("the grouped step should run", function (this: BaseWorld) {
-  ensure(this.state["grouped:seen"]).toStrictEqual(true);
+Then("the grouped step should run", ({ state, ensure }) => {
+  ensure(state.groupedSeen).toStrictEqual(true);
 });
