@@ -6,6 +6,8 @@
 export const STEP_DATA_ERROR_CODES = {
   /** The step declares a table (not optional) and the feature step has none. */
   tableMissing: "AM2301",
+  /** The feature step has a table, and the step declares none. */
+  tableNotDeclared: "AM2302",
   /** A column the spec names has no matching header. */
   columnMissing: "AM2303",
   /** A header matches no column the spec names. */
@@ -20,6 +22,8 @@ export const STEP_DATA_ERROR_CODES = {
   schemaAsync: "AM2308",
   /** The step declares a doc string (not optional) and the feature step has none. */
   docStringMissing: "AM2309",
+  /** The feature step has a doc string, and the step declares none. It shares `AM2309` with a missing one. */
+  docStringNotDeclared: "AM2309",
   /** The doc string's content type differs from the declared one. */
   contentTypeMismatch: "AM2310",
   /** The doc string is not valid JSON, or fails its schema. */

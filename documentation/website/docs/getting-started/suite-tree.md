@@ -426,7 +426,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `feature` | the feature file: `name`, its own `tags` and its `uri` (relative to the project root, `/` between folders). Not on a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` world |
 | `rule` | the rule a `BeforeRule` or `AfterRule` hook runs for: `name`, and `tags` (its own and its feature's). On those two hooks' worlds only: see [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule) |
 | `scenario`, `step` | the scenario's `name` and `tags`, and `example` (`{ index, values }`) when it is a row of an outline; the step's `text`, its `keyword` as written in the feature file (`"And"`, `"*"`) and its `line`. `AfterStep` also tells `step.status` and `step.error`, `After` tells `scenario.status` and `scenario.error`: see [Where a world is, and how things went](../reference/suite-tree-api.md#where-a-world-is-and-how-things-went) |
-| `table`, `docString` | the step's data table (`DataTable \| undefined`) and doc string (`string \| undefined`), typed directly on the world without casting |
+| `table`, `docString` | the step's data table and doc string, as its options declare them (`{ table: tableOf(...), docString: docStringOf() }`): typed rows and an object with `content` and `contentType`. A step that declares neither has neither; see [Tables and doc strings](#tables-and-doc-strings) |
 | `state` | the node's [state slots](#sharing-state-between-steps), with property syntax, and `state.has(name)`. Not in `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
 
 ### Know where you are, and how it went
@@ -491,6 +491,55 @@ The cleanup runs once, after the feature's last scenario and every `AfterFeature
 The same goes for a `Rule:`: a cleanup added in `BeforeRule` or `AfterRule` runs once, after the rule's last scenario and every `AfterRule` hook, before the next rule's `BeforeRule`. See [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule).
 
 `current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws.
+
+## Tables and doc strings
+
+A step reads the table and the doc string it declares. The options go before the handler, and `tableOf` and `docStringOf` come from the node, so a table's columns can name the node's [parameter types](#1-the-root):
+
+```gherkin
+Given these orders are waiting
+  | drink      | size | shots |
+  | Flat White | M    | 2     |
+  | Latte      | L    | 1     |
+
+When the customer leaves this note
+  """json
+  { "for": "Maya", "text": "extra hot" }
+  """
+```
+
+```ts title="src/suite.ts"
+import { defineSuite, defineDocStringType, defineTableType } from "@autometa/core";
+
+export const root = defineSuite({ /* parameter types, fixtures, ... */ });
+export const { Given, When, Then, tableOf, docStringOf } = root;
+
+Given(
+  "these orders are waiting",
+  { table: tableOf({ drink: "string", size: "word", shots: "int" }) },
+  ({ table, app }) => {
+    // table.hashes(): { drink: string; size: string; shots: number }[]
+    for (const order of table.hashes()) app.orders.place(order);
+  }
+);
+
+When(
+  "the customer leaves this note",
+  { docString: docStringOf.json(NoteSchema) },
+  ({ docString, state, log }) => {
+    // The JSON was parsed and checked before the handler ran.
+    state.note = docString.value;        // { for: string; text: string }
+    log(docString.contentType);          // "json"
+  }
+);
+```
+
+- `tableOf()` with no columns gives a table of strings, as the feature file has them. `tableOf({ ... })` converts each cell with the parameter type its column names, and fails the step with an error that names the cell when one does not fit. Add `.optional()` to either declaration for a step that runs with or without one: the member is then `undefined` when the feature gives none.
+- `{ transpose: true }` reads a vertical table, the keys in its first column, as if rows and columns were swapped.
+- A table type (`defineTableType`) or a doc-string type (`defineDocStringType`) is registered where a node is declared, `tableTypes: [orderLine]`, and a step of that node or one below it names it: `{ table: orderLine }` gives `table.value`, the converted value.
+- **Undeclared means none.** A step that declares no table has no table: `table` on its world is a message type, so `table.hashes()` is a compile error that says what to add, and a feature that gives the step a table fails it when it starts ([AM2302](../reference/error-codes.md#am2302)), or a doc string ([AM2309](../reference/error-codes.md#am2309)). A table or doc string a step declares and the feature does not give is [AM2301](../reference/error-codes.md#am2301) or [AM2309](../reference/error-codes.md#am2309) unless it is `.optional()`.
+
+The [data tables reference](../reference/data-tables.md) has the accessors and the typed tables, and the [API reference](../reference/suite-tree-api.md#a-steps-table-and-doc-string) the options.
 
 ## Fixtures
 
@@ -1155,7 +1204,7 @@ export const greeting = defineStepPack("greeting", {}, ({ Given, Then }) => {
 });
 ```
 
-The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `feature`, `scenario`, `attach`, `skip`, `step`, `table`, `docString`), and nothing else. `step` has the `keyword` and `line` there too.
+The second argument is the pack's options: `{}` for a pack that needs nothing. A step of a pack has the same shape as a step of a node: the matched values first, then the world. It has the same built-ins on that world (`ensure`, `is`, `log`, `signal`, `cleanup`, `feature`, `scenario`, `attach`, `skip`, `step`, and `table` and `docString` when the step declares them), and nothing else. A pack step takes the same options as a node's, `{ table: tableOf().optional() }` for one; `tableOf` and `docStringOf` are exported by `@autometa/suite-tree` for a pack that is written before it is attached to a node. `step` has the `keyword` and `line` there too.
 
 A pack holds steps only. Hooks and fixtures belong to nodes.
 
@@ -1347,7 +1396,7 @@ The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-t
 
 ## Limits to know about
 
-Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters with the types its own chain declares, even when the feature's chain declares a type of the same name:
+Under `stepScoping: "global"` a feature can use a step registered on a node outside its own chain, a sibling group's for example. That step runs with **its own node's** world (its matchers, facets, assertion mode and state) and converts its parameters, and the cells of the table it declares, with the types its own chain declares, even when the feature's chain declares a type of the same name:
 
 ```ts
 const roast = defineParameterType({ name: "roast", regexp: /dark|light/, transformer: (text) => text.toUpperCase() });

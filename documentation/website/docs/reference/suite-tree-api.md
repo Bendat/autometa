@@ -65,7 +65,7 @@ refunds.Then("the refund is recorded", () => {});
 | `assertions.matchers` | yes | `defineMatcher(...)` values by name. `ensure(x).<name>(...)` and `is.<name>(...)` on this node and below |
 | `assertions.facets` | yes | an object per name; `ensure.<name>` is that object |
 | `assertions.mode` | yes | `"hard"` (the default) or `"soft"`. A soft node collects every failed assertion of a step and fails it at the end |
-| `tableTypes`, `docStringTypes` | declared | accepted; no host reads them yet |
+| `tableTypes`, `docStringTypes` | yes | `defineTableType(...)` and `defineDocStringType(...)` values. A step of this node or any node below it names one in its `table` or `docString` option; see [A step's table and doc string](#a-steps-table-and-doc-string). Names are unique across the tree |
 | `state` | yes (slice 2) | `{ name: slot<T>() \| response<T>(phrase) }`; see [State](#state) |
 | `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](./error-codes.md#am2502) |
 | `env` | yes (slice 4) | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
@@ -85,10 +85,49 @@ Then("the order is ready", function () { this.log("ready"); });
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `timeout` | `number \| DurationString` | the step's own timeout: milliseconds, or a [duration string](#timeouts-and-duration-strings) such as `'30s'` |
+| `table` | `tableOf(...)`, `defineTableType(...)` value, `.optional()` | the table the step reads; `table` on its world is typed by it. See [A step's table and doc string](#a-steps-table-and-doc-string) |
+| `transpose` | `boolean` | read a vertical table (the keys in its first column) as if its rows and columns were swapped. Needs `table` |
+| `docString` | `docStringOf(...)`, `docStringOf.json(schema)`, `defineDocStringType(...)` value, `.optional()` | the doc string the step reads; `docString` on its world is typed by it |
 
 ```ts
 When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => { /* ... */ });
 ```
+
+### A step's table and doc string
+
+A step declares the table and the doc string it reads in its options. `tableOf` and `docStringOf` are members of the node, so `tableOf` is typed with the parameter types the node can see (a column can name `"drink"` when the node or an ancestor has that parameter type):
+
+```ts
+export const { When, Then, tableOf, docStringOf } = root;
+
+When("I place these orders", { table: tableOf({ drink: "string", shots: "int" }) }, ({ table, app }) => {
+  // table.hashes() is { drink: string; shots: number }[]: shots is 2, not "2"
+});
+
+When("I post this note", { docString: docStringOf.json(NoteSchema) }, ({ docString }) => {
+  // docString.value is the parsed note; docString.content is the text; docString.contentType is "json"
+});
+```
+
+What the world holds depends on what the step declares:
+
+| The step declares | `table` | `docString` |
+| --- | --- | --- |
+| nothing | not a table: its type is a message (`'This step declares no table: add { table: tableOf(...) } to its options'`), so `table.hashes()` is a compile error that says what to add. At run time it is `undefined` | the same, with `docStringOf()` |
+| `table: tableOf()` | a typed table whose cells are all strings | |
+| `table: tableOf({ drink: "string", shots: "int" })` | a typed table: `hashes()` is `{ drink: string; shots: number }[]`, with `column`, `hashesBy` and the `DataTable` accessors | |
+| `table: tableOf(...).optional()` | the typed table, or `undefined` when the feature gives none | |
+| `table: orderLine` (a `defineTableType` value) | the typed table and its converted `value` | |
+| `docString: docStringOf()` | | `{ content: string; contentType: string \| undefined }` |
+| `docString: docStringOf.json(Schema)` | | the same, and `value`: the JSON parsed and checked by the schema |
+| `docString: docStringOf().optional()` | | the doc string, or `undefined` when the feature gives none |
+| `docString: noteType` (a `defineDocStringType` value) | | the same, and `value` as the type converts it |
+
+- **Undeclared means none.** A feature that gives a table to a step that declares none fails the step when it starts, before its handler: [AM2302](./error-codes.md#am2302). A doc string it does not declare is [AM2309](./error-codes.md#am2309). A declared table or doc string the feature does not give (and that is not `.optional()`) is [AM2301](./error-codes.md#am2301) or [AM2309](./error-codes.md#am2309). The plan-time check, which reports these before a run, shares the codes and the message.
+- **Registered types.** A table type or doc-string type is registered where a node is declared, and a step of that node or a node below it names it: `defineSuite({ tableTypes: [orderLine], docStringTypes: [orderJson] })`. A step that names one the node and its ancestors do not list is a compile error, and [AM2502](./error-codes.md#am2502) where it is not type-checked. Names are unique across the tree.
+- **Conversion** happens before the handler runs, and its errors name the cell: [AM2303](./error-codes.md#am2303) to [AM2312](./error-codes.md#am2312). See the [data tables reference](./data-tables.md#typed-tables).
+- **A helper** that takes the world is typed with the node's `World` (`WorldOf<typeof root>`), whatever the calling step declares. The node's world has no `table` or `docString` of its own: a step's handler receives that world plus the two members its options declare (a message type for one it does not), so the world of a step that declares a table, a doc string, both or neither is assignable to it. A helper reads `table` or `docString` only if it is given them: type that parameter with the table, `(table: TypedTable<{ drink: string }>)`.
+- A [step pack](#step-packs) step takes the same options. `tableOf` and `docStringOf` are exported by `@autometa/suite-tree` and `@autometa/core/gherkin` for a pack written before it is attached to a node; the column types they know are the built-in ones.
 
 A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess property, and registering a step with `tags` from JavaScript throws [AM2502](./error-codes.md#am2502) with the message `Steps don't take tags.` To get the same effect, do one of these:
 
@@ -109,7 +148,7 @@ The handler gets **the expression's parameters in order, then the world**; `this
 
 A step is visible to a feature when the step's node is the feature's node or an ancestor of it (`stepScoping: "scoped"`), or to every feature in the project (`"global"`, where a node's own step is still tried before an inherited one). The step on the nearest node wins.
 
-A step of a node outside the feature's chain (only under `"global"`) runs with its own node's world and converts with its own chain's parameter types, even when the feature's chain declares a type of the same name. The runner holds one parameter registry per feature, so the executor registers such a type under a name of its own and writes the step's expression with it: the plan shows `a {size@1} coffee` where the author wrote `a {size} coffee`. A definition's reported source (ambiguity reports, undefined-step hints, stack frames) is the line where the author called `Given`, `When`, `Then` or the hook.
+A step of a node outside the feature's chain (only under `"global"`) runs with its own node's world and converts with its own chain's parameter types, even when the feature's chain declares a type of the same name. The runner holds one parameter registry per feature, so the executor registers such a type under a name of its own and writes the step's expression with it: the plan shows `a {size@1} coffee` where the author wrote `a {size} coffee`. The cell types of the table that such a step declares (`tableOf({ size: "size" })`, or the columns of a registered table type) are looked up the same way, in its own chain's parameter types and never the feature's. A definition's reported source (ambiguity reports, undefined-step hints, stack frames) is the line where the author called `Given`, `When`, `Then` or the hook.
 
 ## Hooks
 
@@ -215,8 +254,8 @@ A step handler and a hook handler receive the same world.
 | `rule` | `{ name: string; tags: readonly string[] }` | the `Rule:` the hook runs for, read-only: its name, and its tags together with its feature's (what a rule hook's `tags` is matched against). On the world of `BeforeRule` and `AfterRule` only: not on a step's, a scenario hook's, a feature hook's or a fixture factory's world. `rule` is a name of the world, so a fixture cannot be called `rule` ([AM2511](./error-codes.md#am2511)) |
 | `scenario` | `{ name: string; tags: readonly string[]; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
 | `step` | `{ text: string; keyword: string; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
-| `table` | `DataTable \| undefined` | data table of the step, typed from `@autometa/gherkin` (no cast needed; call `table?.hashes()`, `table?.rowsHash()`, etc.) |
-| `docString` | `string \| undefined` | doc string of the step |
+| `table` | what the step's `table` option declares | the step's table, typed by its declaration: a typed table, `undefined` when declared `.optional()` and the feature gives none, and a message type (not a table) when the step declares none. See [A step's table and doc string](#a-steps-table-and-doc-string) |
+| `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
 
 ### Where a world is, and how things went
@@ -475,7 +514,7 @@ export const bills = api.module("bills", { use: [orderSteps] });
 
 **`register` is synchronous.** A function that returns a promise is [AM2502](./error-codes.md#am2502) (and a type error): register every step before it returns, and do asynchronous work inside the steps.
 
-**What `register` receives.** `Given`, `When` and `Then`, and `state` (the same handles as `pack.state`). Nothing else: a pack holds steps, so no hooks and no fixtures. A step's world holds `ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, `table` and `docString`, and what `requires.world` names. It has no `state` and no `env`: a pack that reads an environment variable declares it with `need`, or reads a fixture the node builds from it.
+**What `register` receives.** `Given`, `When` and `Then`, and `state` (the same handles as `pack.state`). Nothing else: a pack holds steps, so no hooks and no fixtures. A step's world holds `ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, and `table` and `docString` (what the step declares), and what `requires.world` names. It has no `state` and no `env`: a pack that reads an environment variable declares it with `need`, or reads a fixture the node builds from it.
 
 **`use`.** `use: [pack, ...]` on any node. Each pack registers its steps on that node, as if the node had written them: they follow the node's `stepScoping` rule (the root's to every feature, a group's to its features and modules, a module's to its own features), run with the world of that node, and convert with the parameter types of that node's chain. Every node that lists a pack registers its own copy of the steps, owned by that node, so a group that overrides a fixture and lists the pack again runs the steps with its own world; the nearer copy wins as for any inherited step, and copies on different nodes are not twins. A pack is identified by its object: the same pack twice on one node is one attachment, and two different packs with one name on a chain are [AM2527](./error-codes.md#am2527).
 

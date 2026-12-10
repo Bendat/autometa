@@ -57,7 +57,7 @@ the other examples.
 | `world.baseUrl` | `env.BREW_BUDDY_BASE_URL` |
 | `.assertionPlugins({ response, json })` | `assertions.facets`: `world.ensure.response.hasStatus(200)` |
 | `BeforeScenario`, `AfterScenario` | `Before`, `After` (the stream manager closes itself with `cleanup.add`) |
-| `world.runtime.requireTable("horizontal")` | `requireTable(world, "horizontal")` (`src/support/tables.ts`) |
+| `world.runtime.requireTable("horizontal")` | `{ table: tableOf() }` in the step's options, and `world.table.hashes()` (`tableOf` comes from `src/suite.ts`) |
 
 A slot that may be absent is read with `recall(world.state, "order")`, which gives `undefined`, or asked with
 `world.state.has("order")`. Reading an empty slot directly throws `AM2507`.

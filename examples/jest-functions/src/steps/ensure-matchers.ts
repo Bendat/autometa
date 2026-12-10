@@ -9,7 +9,7 @@
  */
 import { HTTPError } from "@autometa/http";
 
-import { Given, Then, When } from "../suite";
+import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import { requireResponse } from "../utils/assertions";
 import {
@@ -21,7 +21,6 @@ import { performRequest } from "../utils/http";
 import type { World } from "../suite";
 import { recall } from "../world";
 import type { Order } from "../../../.api/src/types/domain.js";
-import { requireTable } from "../support/tables";
 
 const UNKNOWN_TICKET = "no-such-ticket";
 
@@ -80,12 +79,12 @@ Then(
 
 // --- toHaveProperty ----------------------------------------------------------
 
-Then("the order body has these properties", (world: World) => {
-  const rows = requireTable(world, "horizontal").records();
+Then("the order body has these properties", { table: tableOf({ path: "string", value: "string" }) }, (world) => {
+  const rows = world.table.hashes();
   const body = world.app.client.lastResponseBody;
   for (const row of rows) {
     // Dot/bracket paths reach into nested objects and arrays.
-    ensure(body).toHaveProperty(String(row.path), String(row.value));
+    ensure(body).toHaveProperty(row.path, row.value);
   }
 });
 

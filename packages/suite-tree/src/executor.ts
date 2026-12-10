@@ -12,6 +12,7 @@ import {
 } from "@autometa/executor";
 import { reportProcessHookFailure } from "@autometa/executor/internal";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
+import { StepDataCancelledError } from "@autometa/gherkin";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
@@ -19,6 +20,10 @@ import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
+import { converterFunctions, readStepData, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
+
+/** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
+type ParameterRegistry = Parameters<typeof readStepData>[2];
 import { timeoutMilliseconds } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
@@ -93,6 +98,8 @@ interface Invocation {
 const invocations = new AsyncLocalStorage<Invocation>();
 
 const frames = new WeakMap<object, Frame>();
+/** What the running step of a scenario declared and was given: read and converted before its handler runs, gone when it ends. */
+const declaredData = new WeakMap<object, ReadStepData>();
 /** The world of each node's chain over one runner world: a root hook and a group's step share `raw`, not a surface. */
 const worlds = new WeakMap<object, Map<string, object>>();
 
@@ -176,13 +183,21 @@ const runHandler = (
   world: object,
   invocation: Invocation,
   handler: (...args: never[]) => unknown,
-  call: () => unknown
+  call: () => unknown,
+  // Other functions that run with the world as `this` before the handler (a step's data converters): their fixtures are prepared too.
+  alsoReading: readonly ((...args: never[]) => unknown)[] = []
 ): unknown => {
   const info = fixtureInfo.get(world);
   if (info === undefined || (info.view.app.size === 0 && info.view.top.size === 0)) {
     return call();
   }
-  return prepare(info.context, handler, info.view, info.reader).then(() => {
+  const { context, view, reader } = info;
+  return (async () => {
+    await prepare(context, handler, view, reader);
+    for (const converter of alsoReading) {
+      await prepare(context, converter, view, reader);
+    }
+  })().then(() => {
     if (invocation.ended) {
       throw endedBeforeReady(`the ${invocation.scope === "scenario" ? "step or hook" : `${invocation.scope}-scoped hook`} of "${invocation.node}"`);
     }
@@ -322,8 +337,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       return Object.freeze(info) as unknown as StepInfo;
     },
   });
-  define("table", { get: () => runtime.getDataTable() });
-  define("docString", { get: () => runtime.getDocstring() });
+  // The step's declared table and doc string, typed and converted, which are there while its handler runs. A step that
+  // declares none has none (data-tables DT4): `undefined`, and the feature that gave it one failed before the handler.
+  define("table", { get: () => declaredData.get(raw)?.table });
+  define("docString", { get: () => declaredData.get(raw)?.docString });
 
   // The fixtures: `app` for the node's own, and the package fixtures at the top of the world. None is built until it is read.
   const context: FixtureContext = {
@@ -804,6 +821,23 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
 
   const surface = environment as unknown as Record<string, (...args: never[]) => unknown>;
 
+  // The types a step's table cells name are looked up where the step is declared. A step of the feature's own chain reads the
+  // feature's registry; a step of a node outside it (global scoping) reads one of its owner's chain, so a cell type is the
+  // owner's `drinkSize` and never the feature's own of the same name, or none. One registry per owner, made when first needed.
+  const ownerRegistries = new Map<string, ParameterRegistry>();
+  const registryOf = (registration: StepRegistration): ParameterRegistry => {
+    if (chainPaths.has(registration.node)) {
+      return environment.parameterRegistry;
+    }
+    let registry = ownerRegistries.get(registration.node);
+    if (registry === undefined) {
+      const types = chainTo(registration.owner).flatMap((node) => node.own.parameterTypes.map((type) => definitionOf(type, type.name)));
+      registry = createRunner<object>({ worldFactory: async () => ({}), parameterTypes: types }).parameterRegistry;
+      ownerRegistries.set(registration.node, registry);
+    }
+    return registry;
+  };
+
   // Whether this feature may run (D-31): decided once, when its first scenario starts. A scenario that does not meet
   // its node's `requires` is skipped before any hook or fixture runs: its hooks do nothing and its first step is pending.
   // A node whose env is wrong fails the same way every time, with the one report.
@@ -880,9 +914,34 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         }
         const raw = received[received.length - 1] as object;
         const parameters = received.slice(0, -1);
+        // First thing a step does: a table or doc string the feature gives a step that declares none (AM2302, AM2309).
+        const given = createStepRuntime(raw);
+        const presence = { hasTable: given.getDataTable() !== undefined, hasDocString: given.getDocstringInfo() !== undefined };
+        const refusal = undeclaredStepDataError(
+          undeclaredStepData({ keyword: registration.keyword, expression: registration.expression }, registration.options, presence)
+        );
+        if (refusal !== undefined) {
+          throw refusal;
+        }
         const world = treeWorld(raw, nodeChain, "scenario", host);
         return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
-          runHandler(world, invocation, registration.handler, () => registration.handler.apply(world, [...parameters, world]))
+          runHandler(world, invocation, registration.handler, async () => {
+            // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
+            // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
+            const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, registryOf(registration), world, invocation.controller.signal);
+            // A converter that settles after the step's timeout is not cancelled by its signal (a doc-string transformer or a
+            // whole-table converter returns its result as it is), so the step is looked at again: an ended step publishes no
+            // data and starts no handler, as when the step ended while its fixtures were being made.
+            if (invocation.ended) {
+              throw new StepDataCancelledError();
+            }
+            declaredData.set(raw, read);
+            try {
+              return await registration.handler.apply(world, [...parameters, world]);
+            } finally {
+              declaredData.delete(raw);
+            }
+          }, converterFunctions(registration.options, presence))
         );
       });
     const timeout = registration.options.timeout;

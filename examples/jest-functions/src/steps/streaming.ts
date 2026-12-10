@@ -1,8 +1,7 @@
-import { Given, When, Then } from "../suite";
+import { Given, When, Then, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import { recall } from "../world";
 import { connectSse } from "../utils/sse";
-import { requireTable } from "../support/tables";
 
 // Background steps
 Given("the SSE client is connected to {string}", async (endpoint, world) => {
@@ -29,9 +28,8 @@ Given("an order exists with ticket {string}", (ticketId, world) => {
   });
 });
 
-When("the kitchen updates the order status sequence", (world) => {
-  const table = requireTable(world, "vertical");
-  const rows = table.raw();
+When("the kitchen updates the order status sequence", { table: tableOf() }, (world) => {
+  const rows = world.table.raw();
 
   const statuses: string[] = [];
   for (let i = 1; i < rows.length; i++) {
@@ -82,9 +80,11 @@ When(
 );
 
 // Event validation steps
-Then("the streamed events should arrive in order for ticket {string}", (_ticketId, world) => {
-  const table = requireTable(world, "horizontal");
-  const expectedEvents = table.records<{ event: string; "data.status": string }>();
+Then(
+  "the streamed events should arrive in order for ticket {string}",
+  { table: tableOf({ event: "string", "data.status": "string" }) },
+  (_ticketId, world) => {
+  const expectedEvents = world.table.hashes();
 
   const events = recall(world.state, "simulatedEvents");
   if (!events) {
@@ -114,13 +114,14 @@ Then("the streamed events should arrive in order for ticket {string}", (_ticketI
       }).toStrictEqual(expected["data.status"]);
     }
   }
-});
+}
+);
 
 Then(
   "the streamed events should include an event {string} with data",
+  { table: tableOf({ path: "string", value: "string" }) },
   (eventType, world) => {
-    const table = requireTable(world, "horizontal");
-    const expectedData = table.records<{ path: string; value: string }>();
+    const expectedData = world.table.hashes();
 
     const events = recall(world.state, "simulatedEvents");
     if (!events) {

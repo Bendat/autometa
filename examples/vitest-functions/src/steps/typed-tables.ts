@@ -4,19 +4,18 @@
  * Scenarios: features/tables/typed-tables.feature
  *
  * A declaration says how a table's rows (`tableOf({ ... })`, `defineTableType(...)`) or a doc string
- * (`docStringOf(...)`, `defineDocStringType(...)`) are read. In the builder a step named them in its options and got
- * `world.table` and `world.docString` typed from them. A suite-tree step has no such option yet, so each step reads
- * its own with `readTable(world, declaration)` and `readDocString(world, declaration)` (support/step-data.ts): the
- * declarations, the typed rows, the converted `value` and the errors that name the cell are the same. A step that
- * declares nothing reads its table with `requireDataTable(world)` (see data-tables.ts).
+ * (`docStringOf(...)`, `defineDocStringType(...)`) are read. A step names it in its options,
+ * `{ table: tableOf({ ... }) }` or `{ docString: docStringOf.json(Schema) }`, and `world.table` and `world.docString`
+ * are typed from it and converted before the handler runs: the declarations, the typed rows, the converted `value`
+ * and the errors that name the cell. A step that declares nothing gets nothing (see data-tables.ts).
  *
- * Column types name parameter types, as in step text, and a cell must match whole. The `tableOf` of
- * support/step-data.ts is typed with this example's parameter types, so a misspelt column type is a compile error.
+ * Column types name parameter types, as in step text, and a cell must match whole. The `tableOf` of suite.ts is the
+ * root node's, typed with this example's parameter types, so a misspelt column type is a compile error. A table type or
+ * doc-string type is registered on the root (`tableTypes`, `docStringTypes`) before a step names it.
  */
-import { docStringOf } from "@autometa/core/gherkin";
 import { ensure } from "@autometa/core";
 
-import { Then, When } from "../suite";
+import { Then, When, docStringOf, tableOf } from "../suite";
 import {
   OrderLine,
   OrderPayloadSchema,
@@ -26,15 +25,15 @@ import {
   priceBoard,
   receipt,
 } from "../support/typed-tables";
-import { readDocString, readTable, tableOf } from "../support/step-data";
 import { recall } from "../world";
 
 // --- tableOf: typed rows ----------------------------------------------------------
 
 When(
   "I place these typed orders",
-  async (world) => {
-    const table = await readTable(world, tableOf({ drink: "string", size: "word", shots: "int" }));
+  { table: tableOf({ drink: "string", size: "word", shots: "int" }) },
+  (world) => {
+    const table = world.table;
     // { drink: string; size: string; shots: number }[]: shots is a number, not "2".
     world.state.playbookTyped = table.hashes();
   }
@@ -52,8 +51,9 @@ Then("the typed orders arrived as text, a size and a number", (world) => {
 
 When(
   "I read these orders by column and by key",
-  async (world) => {
-    const table = await readTable(world, tableOf({ drink: "string", shots: "int" }));
+  { table: tableOf({ drink: "string", shots: "int" }) },
+  (world) => {
+    const table = world.table;
     // column(name) gives that column's typed cells.
     ensure(table.column("shots")).toEqual([2, 1, 3]);
     // hashesBy(name) keys the typed rows by the text of that column.
@@ -68,8 +68,9 @@ When(
 
 When(
   "I read this staff list",
-  async (world) => {
-    const table = await readTable(world, tableOf({ reportsTo: "string", firstName: "string", age: "int" }));
+  { table: tableOf({ reportsTo: "string", firstName: "string", age: "int" }) },
+  (world) => {
+    const table = world.table;
     // "Reports To" and "First Name" match reportsTo and firstName; "age" matches as written.
     ensure(table.hashes()).toEqual([{ reportsTo: "Sam", firstName: "Kit", age: 31 }]);
   }
@@ -79,8 +80,9 @@ When(
 
 When(
   "I read these requests",
-  async (world) => {
-    const table = await readTable(world, tableOf({ method: "httpMethod", region: "menuRegion", retries: "int", price: "float" }));
+  { table: tableOf({ method: "httpMethod", region: "menuRegion", retries: "int", price: "float" }) },
+  (world) => {
+    const table = world.table;
     // httpMethod and menuRegion are this example's own parameter types (support/parameter-types.ts);
     // int and float are built in. Each cell is matched whole and converted like step text.
     ensure(table.hashes()).toEqual([
@@ -92,8 +94,9 @@ When(
 
 When(
   "the cells are read as they are written",
-  async (world) => {
-    const table = await readTable(world, tableOf({ quoted: "string", spaced: "string", anything: "" }));
+  { table: tableOf({ quoted: "string", spaced: "string", anything: "" }) },
+  (world) => {
+    const table = world.table;
     // {string} needs quotes in step text. In a cell it does not, and a quoted cell keeps its quotes.
     ensure(table.hashes()).toEqual([
       { quoted: '"Flat White"', spaced: "Flat White", anything: 'a, b and "c"' },
@@ -105,13 +108,14 @@ When(
 
 When(
   "I read this table with empty cells",
-  async (world) => {
-    const table = await readTable(world, tableOf({
+  { table: tableOf({
       name: "string",
       nickname: "string",
       age: { type: "int", optional: true },
       notes: { type: "string", optional: true },
-    }));
+    }) },
+  (world) => {
+    const table = world.table;
     const [lou, kit] = table.hashes();
     // A string column keeps an empty cell as "".
     ensure(lou?.nickname).toBe("");
@@ -126,8 +130,9 @@ When(
 
 When(
   "I read an order described by a vertical table",
-  async (world) => {
-    const table = await readTable(world, tableOf({ size: "word", shots: "int" }), { transpose: true });
+  { table: tableOf({ size: "word", shots: "int" }), transpose: true },
+  (world) => {
+    const table = world.table;
     // The keys are in the first column. transpose: true turns them into headers first, so the
     // same declaration reads a horizontal or a vertical table.
     const [options] = table.hashes();
@@ -141,8 +146,9 @@ When(
 
 When(
   "I read two orders described by a vertical table",
-  async (world) => {
-    const table = await readTable(world, tableOf({ size: "word", shots: "int" }), { transpose: true });
+  { table: tableOf({ size: "word", shots: "int" }), transpose: true },
+  (world) => {
+    const table = world.table;
     ensure(table.hashes()).toEqual([
       { size: "M", shots: 2 },
       { size: "L", shots: 1 },
@@ -154,8 +160,9 @@ When(
 
 When(
   "I place these order lines",
-  async (world) => {
-    const table = await readTable(world, orderLine);
+  { table: orderLine },
+  (world) => {
+    const table = world.table;
     // table.value is OrderLine[]: converted before the handler ran.
     const lines = table.value;
     ensure(lines[0]).toBeInstanceOf(OrderLine);
@@ -167,8 +174,9 @@ When(
 
 When(
   "I read these drop-off points",
-  async (world) => {
-    const table = await readTable(world, coordinates);
+  { table: coordinates },
+  (world) => {
+    const table = world.table;
     ensure(table.value).toEqual([
       { lat: 51.5072, lon: -0.1276 },
       { lat: 48.8566, lon: 2.3522 },
@@ -178,8 +186,9 @@ When(
 
 When(
   "I read this price board",
-  async (world) => {
-    const table = await readTable(world, priceBoard);
+  { table: priceBoard },
+  (world) => {
+    const table = world.table;
     const board = table.value;
     ensure(board.get("Flat White")).toEqual({ S: "3.20", M: "3.60" });
   }
@@ -189,8 +198,9 @@ When(
 
 When(
   "the step may have a table",
-  async (world) => {
-    const table = await readTable(world, tableOf({ a: "int" }).optional());
+  { table: tableOf({ a: "int" }).optional() },
+  (world) => {
+    const table = world.table;
     // optional(): the step runs with or without a table, and table is TypedTable | undefined.
     if (table === undefined) {
       ensure((table !== undefined)).toBe(false);
@@ -204,8 +214,9 @@ When(
 
 When(
   "I read this note",
-  async (world) => {
-    const docString = await readDocString(world, docStringOf({ contentType: "text" }));
+  { docString: docStringOf({ contentType: "text" }) },
+  (world) => {
+    const docString = world.docString;
     ensure(docString.content).toBe("Two oat milk, one decaf.");
     ensure(docString.contentType).toBe("text");
   }
@@ -213,8 +224,9 @@ When(
 
 When(
   "I submit this typed order",
-  async (world) => {
-    const docString = await readDocString(world, docStringOf.json(OrderPayloadSchema));
+  { docString: docStringOf.json(OrderPayloadSchema) },
+  (world) => {
+    const docString = world.docString;
     // docStringOf.json(Schema): parsed and checked before the step runs; value is OrderPayload.
     const order = docString.value;
     ensure(order).toEqual({ drink: "Latte", size: "L", shots: 1 });
@@ -224,16 +236,18 @@ When(
 
 When(
   "I submit this registered order",
-  async (world) => {
-    const docString = await readDocString(world, orderJson);
+  { docString: orderJson },
+  (world) => {
+    const docString = world.docString;
     ensure(docString.value).toEqual({ drink: "Mocha", size: "S", shots: 3 });
   }
 );
 
 When(
   "I read this receipt",
-  async (world) => {
-    const docString = await readDocString(world, receipt);
+  { docString: receipt },
+  (world) => {
+    const docString = world.docString;
     ensure(docString.value).toEqual({ lines: ["1x Mocha", "Total: 3.60"], total: 2 });
   }
 );
@@ -242,9 +256,10 @@ When(
 
 When(
   "I place these typed orders with a note",
-  async (world) => {
-    const table = await readTable(world, tableOf({ drink: "string", size: "word", shots: "int" }));
-    const docString = await readDocString(world, docStringOf());
+  { table: tableOf({ drink: "string", size: "word", shots: "int" }), docString: docStringOf() },
+  (world) => {
+    const table = world.table;
+    const docString = world.docString;
     // Each declaration types its own member; the order in the feature does not matter.
     ensure(table.column("shots").length).toBeGreaterThan(0);
     ensure(docString.content).toMatch(/call my name|Doc string first/);

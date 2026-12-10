@@ -191,10 +191,16 @@ export interface TableOf<M> {
  * A registered table type: a spec that also converts the table to a value. Pass it as a step's
  * `table` option, `{ table: orderLine }`; the step's `table.value` is the converted value.
  */
-export interface TableType<N extends string = string, R = unknown, V = unknown>
-  extends TableSpec<R, V> {
+export interface TableType<
+  N extends string = string,
+  R = unknown,
+  V = unknown,
+  Opt extends boolean = false,
+> extends TableSpec<R, V, Opt> {
   readonly kind: "tableType";
   readonly name: N;
+  /** The same type, for a step that may run without a table: it keeps its name, so it is still checked as registered. */
+  optional(): TableType<N, R, V, true>;
 }
 
 /** `row`: each row, headerless, becomes one `T`; the cells are strings. */

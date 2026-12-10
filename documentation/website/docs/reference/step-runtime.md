@@ -12,8 +12,8 @@ Every step handler receives these on the world (see [The world](./suite-tree-api
 
 | Member | Type | Holds |
 | --- | --- | --- |
-| `table` | `DataTable \| undefined` | the data table under the step; `undefined` when it has none |
-| `docString` | `string \| undefined` | the doc string under the step; `undefined` when it has none |
+| `table` | the step's declared table | the data table under the step, typed by the step's `table` option; `undefined` when declared `.optional()` and the feature gives none. A message type, not a table, when the step declares none |
+| `docString` | the step's declared doc string | `{ content: string; contentType: string \| undefined; value? }`, typed by the step's `docString` option; `undefined` when declared `.optional()` and the feature gives none. A message type when the step declares none |
 | `step` | `{ text: string }` | the text of the step being run, with its parameters filled in |
 | `scenario` | `{ name: string; tags: readonly string[] }` | the scenario the step belongs to, and its tags |
 
@@ -54,26 +54,26 @@ Given the manifest is recorded
   """
 ```
 
+A step declares the doc string it reads, `{ docString: docStringOf() }`:
+
 ```ts
-Given("the manifest is recorded", ({ docString, state }) => {
-  if (!docString) return;
-  state.manifest = docString.trim().split("\n");   // ["flight: SP-102", "captain: Aster"]
+Given("the manifest is recorded", { docString: docStringOf().optional() }, ({ docString, state }) => {
+  if (!docString) return;     // optional: undefined when the feature gives none
+  state.manifest = docString.content.trim().split("\n");   // ["flight: SP-102", "captain: Aster"]
 });
 ```
 
-`docString` is the text, with the indentation of the opening delimiter removed. Parse it in the step:
+`content` is the text, with the indentation of the opening delimiter removed. Have the declaration parse it and check it against a schema (any Standard Schema), and read `value`:
 
 ```ts
-Given("the payload is prepared", ({ docString, state }) => {
-  state.payload = docString ? JSON.parse(docString) : null;
+Given("the payload is prepared", { docString: docStringOf.json(PayloadSchema) }, ({ docString, state }) => {
+  state.payload = docString.value;   // the JSON, checked before the step ran
 });
 ```
 
-A media type written after the opening delimiter (`"""json`) is kept in the feature's AST and on the pickle step (`docStringMediaType`, below); the world's `docString` is the text only. A step that has both a table and a doc string reads both, in either order: see [A table and a doc string on one step](./data-tables.md#a-table-and-a-doc-string-on-one-step).
+A media type written after the opening delimiter (`"""json`) is `docString.contentType`; it is also kept in the feature's AST and on the pickle step (`docStringMediaType`, below). A step that has both a table and a doc string declares both and reads both, in either order: see [A table and a doc string on one step](./data-tables.md#a-table-and-a-doc-string-on-one-step).
 
-:::note
-Doc string transformers (`docStringOf`, `defineDocStringType`) belong to the rc builder, which is being removed, and are not available to a step of a suite tree yet. [AM2301](./error-codes.md#am2301) and the other `AM23xx` codes are raised only where one is declared.
-:::
+A step that declares no doc string has none. Reading its `docString` is a compile error, and a feature that gives such a step a doc string fails it when it starts ([AM2309](./error-codes.md#am2309)); a doc string a step declares and the feature does not give fails it the same way unless the declaration is `.optional()`. `defineDocStringType` registers a doc-string type on a node (`docStringTypes`) for steps to name: see [Doc strings](./data-tables.md#doc-strings).
 
 ## Data tables
 
@@ -87,12 +87,12 @@ When the crew roster is loaded
 ```
 
 ```ts
-When("the crew roster is loaded", ({ table, state }) => {
-  state.crew = table!.hashes();   // [{ name: "Ada", role: "pilot" }, { name: "Quinn", role: "ops" }]
+When("the crew roster is loaded", { table: tableOf() }, ({ table, state }) => {
+  state.crew = table.hashes();   // [{ name: "Ada", role: "pilot" }, { name: "Quinn", role: "ops" }]
 });
 ```
 
-`table` is a `DataTable`: cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()`, Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width` and `isEmpty`, and `hashesBy()`. Every cell is a string. [Data tables](./data-tables.md) has each accessor with examples, a vertical table, a table keyed by column, and the `toMatchTable`, `toMatchTableInAnyOrder` and `toContainTableRows` matchers.
+A step declares its table, as above; one that declares none has none, and a feature that gives it a table fails it ([AM2302](./error-codes.md#am2302)). `table` is a `DataTable` (typed by the declaration, see [Typed tables](./data-tables.md#typed-tables)): cucumber-js's `raw()`, `rows()`, `hashes()`, `rowsHash()` and `transpose()`, Cucumber-JVM's `row`, `column`, `cell`, `subTable`, `height`, `width` and `isEmpty`, and `hashesBy()`. With no columns named, every cell is a string. [Data tables](./data-tables.md) has each accessor with examples, a vertical table, a table keyed by column, and the `toMatchTable`, `toMatchTableInAnyOrder` and `toContainTableRows` matchers.
 
 ## Step timeouts
 

@@ -8,7 +8,8 @@ const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature
 
 // ---- the shapes
 type _hook = Assert<Equal<HookOptions, { readonly name?: string; readonly tags?: string; readonly order?: number; readonly timeout?: number | DurationString }>>;
-type _step = Assert<Equal<StepOptions, { readonly timeout?: number | DurationString }>>;
+type _step = Assert<Equal<keyof StepOptions, 'timeout' | 'table' | 'transpose' | 'docString'>>;
+type _stepTimeout = Assert<Equal<StepOptions['timeout'], number | DurationString | undefined>>;
 type _units = Assert<Equal<'500ms' | '30s' | '2m' | '1h' extends DurationString ? true : false, true>>;
 
 // ---- every kind takes a name and a timeout

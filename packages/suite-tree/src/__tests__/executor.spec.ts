@@ -3,6 +3,7 @@ import type { AsyncLocalStorage } from "node:async_hooks";
 import { EnsureError, is } from "@autometa/assertions";
 import { isScenarioPendingError, runInStepScope, setStepDocstringInfo } from "@autometa/executor";
 import { createStepArgumentMatcher } from "@autometa/executor/internal";
+import { docStringOf } from "@autometa/gherkin";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineMatcher, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, response } from "../index";
@@ -773,7 +774,8 @@ describe("world.ensure with @autometa/assertions is.* and internal step context"
     orders.When("health is checked", ({ state }: any) => {
       state.health = { status: 200 };
     });
-    root.Then("internal step context reads both phrases and docStringInfo", (world: Record<symbol, any>) => {
+    // The step reads the feature step's doc string through the internal context, so it declares one.
+    root.Then("internal step context reads both phrases and docStringInfo", { docString: docStringOf() }, (world: Record<symbol, any>) => {
       expect(Object.getOwnPropertySymbols(world)).toEqual([]);
       expect(getStepContext(null)).toBeUndefined();
       const ctx = getStepContext(world);
@@ -789,9 +791,9 @@ describe("world.ensure with @autometa/assertions is.* and internal step context"
 
     const built = build(orders);
     const raw = {};
-    setStepDocstringInfo(raw, { content: '{"ok":true}', mediaType: "json" });
     await built.steps[0]?.handler(raw);
     await built.steps[1]?.handler(raw);
+    setStepDocstringInfo(raw, { content: '{"ok":true}', mediaType: "json" });
     await built.steps[2]?.handler(raw);
     expect(seen).toEqual({
       phrases: ["Check Health", "Place Order"],

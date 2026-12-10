@@ -29,6 +29,7 @@ src/
     example/{node.ts, example.steps.ts, ordering.feature, rules.feature}     module api/example: rule hooks too
     other/{node.ts, other.steps.ts, ordering.feature}         module api/other
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
+    orders/{data.steps.ts, note.ts}                          the same module's steps that declare a table and a doc string
     orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
     bills/{node.ts, bills.steps.ts, stamp-line.ts, bills.feature}   module api/bills: an override of `http` to a route, in layers, and the stampCard pack
     tabs/{node.ts, tabs.steps.ts, tabs.feature}               module api/tabs: the worker's `db`, a scenario fixture
@@ -154,3 +155,28 @@ links the `autometa` bin only when the CLI was already built at install time; in
 ## A secret-looking process variable is masked in every worker
 
 Each runner config (`vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`) and `autometa.config.ts` sets `CAFE_RELAY_TOKEN` (a made-up value) with `??=` in the main process, before any worker starts, so the variable works on every OS and workers inherit it. No env declares it, but its name looks like a secret, so each run registers it with the redactor when it starts, in the main process and in every runner worker, whatever `--format` is. The scenario "The relay token is kept out of the report" (`features/root.feature`) checks inside the worker that the redactor masks it, on the standalone runtime, Vitest, Jest and Playwright. Without the variable the step fails, so the scenarios need the config to load first; running a runner directly works the same as through the scripts.
+
+## Tables and doc strings
+
+A step that reads a table or a doc string declares it in its options (`src/groups/api/orders/data.steps.ts`):
+
+```ts
+When(
+  "the customer orders these drinks:",
+  { table: tableOf({ quantity: "int", drink: "drink" }) },
+  ({ table, state }) => {
+    // table.hashes() is { quantity: number; drink: Drink }[]: `drink` is the root's {drink} parameter type.
+    state.totals = table.hashes().map(({ drink, quantity }) => till.place(drink, quantity).body.total ?? 0);
+  }
+);
+
+When("the customer leaves this note:", { docString: docStringOf.json(orderNote) }, ({ docString, state }) => {
+  state.note = docString.value; // parsed and checked by the schema before the step ran: an OrderNote
+});
+```
+
+`tableOf` and `docStringOf` come from the node the step is declared on, so a column can name that node's parameter
+types and a registered table or doc-string type is one the node or an ancestor lists in `tableTypes` or
+`docStringTypes`. A step that declares nothing has no `table` and no `docString`: reading one is a compile error, and a
+feature that gives the step one fails it when it starts (AM2302 for a table, AM2309 for a doc string). The step packs
+(`httpSteps`, `defineHttpSteps`) declare the tables and doc strings their own steps read.

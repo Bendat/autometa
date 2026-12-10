@@ -42,10 +42,13 @@ export interface DocStringSpec<V = NoValue, Opt extends boolean = false> {
 export type AnyDocStringSpec = DocStringSpec<unknown, boolean>;
 
 /** A registered doc-string type: pass it as a step's `docString` option. */
-export interface DocStringType<N extends string = string, V = unknown> extends DocStringSpec<V> {
+export interface DocStringType<N extends string = string, V = unknown, Opt extends boolean = false>
+  extends DocStringSpec<V, Opt> {
   readonly kind: "docStringType";
   readonly name: N;
   readonly contentType: string | undefined;
+  /** The same type, for a step that may run without a doc string: it keeps its name, so it is still checked as registered. */
+  optional(): DocStringType<N, V, true>;
 }
 
 export interface DocStringOf {

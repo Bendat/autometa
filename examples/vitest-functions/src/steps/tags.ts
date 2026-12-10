@@ -1,8 +1,7 @@
-import { Given, Then, When } from "../suite";
+import { Given, Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/core";
 import type { World } from "../suite";
 import type { TagRegistryEntry } from "../services/tag-registry.service";
-import { requireTable } from "../support/tables";
 
 const TAG_REGISTRY: TagRegistryEntry[] = [
   { tag: "@smoke", description: "Core happy-path scenarios" },
@@ -22,9 +21,8 @@ When("I inspect the tag registry", (world: World) => {
   world.app.tags.setRegistry(TAG_REGISTRY);
 });
 
-Then("I should see the following tag groups", (world: World) => {
-  const table = requireTable(world, "horizontal");
-  const expected = table.records<Record<string, string>>();
+Then("I should see the following tag groups", { table: tableOf({ tag: "string", description: "string" }) }, (world) => {
+  const expected = world.table.hashes();
   const actual = ensure(world.app.tags.registry, {
     label: "Tag registry not initialised",
   })
