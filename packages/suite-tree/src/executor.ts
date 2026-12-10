@@ -12,6 +12,7 @@ import {
 } from "@autometa/executor";
 import { reportProcessHookFailure } from "@autometa/executor/internal";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
+import { StepDataCancelledError } from "@autometa/gherkin";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
@@ -902,7 +903,14 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
           runHandler(world, invocation, registration.handler, async () => {
             // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
             // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
-            declaredData.set(raw, await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, environment.parameterRegistry, world, invocation.controller.signal));
+            const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, environment.parameterRegistry, world, invocation.controller.signal);
+            // A converter that settles after the step's timeout is not cancelled by its signal (a doc-string transformer or a
+            // whole-table converter returns its result as it is), so the step is looked at again: an ended step publishes no
+            // data and starts no handler, as when the step ended while its fixtures were being made.
+            if (invocation.ended) {
+              throw new StepDataCancelledError();
+            }
+            declaredData.set(raw, read);
             try {
               return await registration.handler.apply(world, [...parameters, world]);
             } finally {

@@ -432,3 +432,49 @@ describe("undeclaredStepData, the check slice 3b runs at plan time", () => {
     expect(undeclaredStepDataError([])).toBeUndefined();
   });
 });
+
+describe("a step that timed out while its data was being converted", () => {
+  const NOTE = '    Given I read this note\n      """\n      Two oat milk, one decaf.\n      """\n';
+  const later = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+  it("does not run its handler when an asynchronous doc-string transformer settles after the timeout", async () => {
+    let ran = false;
+    const slowNote = defineDocStringType({
+      name: "slowNote",
+      transformer: async (content) => {
+        await later(150);
+        return content.length;
+      },
+    });
+    const root = defineSuite({ docStringTypes: [slowNote] });
+    root.Given("I read this note", { timeout: 30, docString: slowNote }, () => {
+      ran = true;
+    });
+    const failures = await runFeature(root, feature(NOTE));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/timed out/i);
+    // Wait past the transformer's delay: the handler must not start after the step was reported.
+    await later(250);
+    expect(ran).toBe(false);
+  });
+
+  it("does not run its handler when an asynchronous whole-table converter settles after the timeout", async () => {
+    let ran = false;
+    const slowBoard = defineTableType({
+      name: "slowBoard",
+      table: async (table) => {
+        await later(150);
+        return table.rows().length;
+      },
+    });
+    const root = defineSuite({ tableTypes: [slowBoard] });
+    root.Given("I place these orders", { timeout: 30, table: slowBoard }, () => {
+      ran = true;
+    });
+    const failures = await runFeature(root, feature(TABLE));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/timed out/i);
+    await later(250);
+    expect(ran).toBe(false);
+  });
+});
