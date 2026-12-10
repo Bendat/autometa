@@ -46,11 +46,10 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@autometa/config": "workspace:*",
-    "@autometa/project": "workspace:*",
-    "jiti": "^1.21.0"
+    "@autometa/project": "workspace:*"
   },
   "devDependencies": {
+    "@autometa/config": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "eslint": "^8.37.0",

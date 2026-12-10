@@ -2,24 +2,23 @@ import { relative, resolve } from "node:path";
 
 import type { Config, ExecutorConfig } from "@autometa/config";
 import type { FeatureFailure } from "@autometa/messages";
-import { CucumberRunner } from "@autometa/runner";
-import type { GlobalWorld, RunnerStepsSurface } from "@autometa/runner";
 import { AM2108, type ProjectDiagnostic } from "@autometa/project";
 import { toPosix } from "@autometa/project/pure";
+import { resetTreeRegistry } from "@autometa/project/tree";
 import {
   getProject,
   featureEntry,
-  NoStepsEnvironmentError,
   type FeatureEntry,
   type ProjectHandle,
   type ProjectModel,
+  type RunHook,
+  type RunStep,
 } from "@autometa/project/runtime";
-import type { RcHook, RcStep } from "@autometa/project/rc";
+import { createTreeEnvironment } from "@autometa/suite-tree";
 
 import { compileModules } from "../compiler/module-compiler";
 import { importUrl } from "../loaders/import-url";
 import { createCliRuntime } from "./cli-runtime";
-import { registerFeaturesLegacy } from "./legacy-standalone";
 import { StepLoadError } from "./step-load-error";
 
 /** Everything the standalone runtime needs to put the discovered features into the runtime. */
@@ -56,33 +55,24 @@ export interface RegisterFeaturesOptions {
 }
 
 export interface RegisteredFeatures {
-  /** Every steps environment the step and support files exported, for the definitions catalogue. */
-  readonly environments: readonly RunnerStepsSurface<GlobalWorld>[];
   /**
-   * The id the project model gives each step and hook definition the run registered, by the builder's own
-   * definition object. The executor reports these ids, so the catalogue the Messages stream starts with
-   * must use them too (`buildCatalogue`), not the builder's per-process counter.
+   * The plan of each feature. The tree's executor builds one environment per feature node, and the project hands the
+   * run a copy of its plan whose steps and hooks carry the model's ids and the author's call sites (`withStableIds`).
+   * Those copies are what the executor runs and reports, so the catalogue the Messages stream starts with reads them.
    */
-  readonly ids?: ReadonlyMap<object, string>;
+  readonly plans: readonly CataloguePlan[];
   /**
-   * The plan of each feature on a suite tree. A tree registers no builder environments of its own: the
-   * executor builds one per feature node, and the project hands the run a copy of its plan whose steps and
-   * hooks carry the model's ids and the author's call sites (`withStableIds`). Those copies are what the
-   * executor runs and reports, so the catalogue reads them. A builder project leaves this empty.
-   */
-  readonly plans?: readonly CataloguePlan[];
-  /**
-   * The features that failed before any scenario ran (no steps environment for the node, D-63). Each is
-   * already registered with the runtime as a failed scenario, so the console report and the exit code
-   * show it; the Messages stream has no pickle for it, so `autometa run` hands these to it.
+   * The features that failed before any scenario ran (the feature cannot be placed, AM2108, D-63). Each is already
+   * registered with the runtime as a failed scenario, so the console report and the exit code show it; the Messages
+   * stream has no pickle for it, so `autometa run` hands these to it.
    */
   readonly failures?: readonly FeatureFailure[];
 }
 
 /** The steps and hooks of one plan, as the Messages catalogue reads them. */
 export interface CataloguePlan {
-  readonly stepsById: ReadonlyMap<string, RcStep>;
-  readonly hooksById: ReadonlyMap<string, RcHook>;
+  readonly stepsById: ReadonlyMap<string, RunStep>;
+  readonly hooksById: ReadonlyMap<string, RunHook>;
 }
 
 /**
@@ -102,9 +92,6 @@ const diagnosticsOf = (error: unknown): readonly ProjectDiagnostic[] => {
  * goes on. `undefined` for any other error, which stops the run.
  */
 const featureFailureOf = (error: unknown, featureFile: string, projectRoot: string): FeatureFailure | undefined => {
-  if (error instanceof NoStepsEnvironmentError) {
-    return { uri: error.uri, error, code: error.code, node: error.node };
-  }
   // A feature that cannot be placed (AM2108) is thrown before any file is imported, so it says
   // nothing about the other features. Any other project error (a stale manifest, say) stops the run.
   const diagnostics = diagnosticsOf(error);
@@ -129,23 +116,16 @@ const EXECUTOR_HOOK_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** The hook as the catalogue lists it: named, and with no source, since the executor's own file is not the project's. */
-const executorHook = (hook: RcHook): RcHook => {
+const executorHook = (hook: RunHook): RunHook => {
   const { source: _source, ...rest } = hook;
   return { ...rest, description: EXECUTOR_HOOK_NAMES[hook.type] ?? `Autometa: ${hook.type}` };
 };
-
-/** True for a feature placed on a suite tree: its definitions come with the tree the project collected. */
-const isTreeEntry = (entry: FeatureEntry): boolean => "tree" in entry.definitions;
 
 /** The model as a static one: no definitions to check against, and so no recorded bindings. */
 const withoutDefinitions = (model: ProjectModel): ProjectModel => {
   const { bindings: _bindings, ...rest } = model;
   return { ...rest, definitions: false };
 };
-
-/** `AUTOMETA_STANDALONE_LEGACY=1` (or `true`, `yes`, `on`) selects the earlier loading and scoping code. */
-export const standaloneLegacyRequested = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  /^(1|true|yes|on)$/iu.test(env.AUTOMETA_STANDALONE_LEGACY?.trim() ?? "");
 
 /**
  * The executor reads AUTOMETA_DRY_RUN while it registers a feature's plan. The flag is set for that
@@ -169,6 +149,8 @@ const withDryRun = <T>(dryRun: boolean | undefined, register: () => T): T => {
 };
 
 type Loaders = Readonly<Record<string, () => unknown>>;
+
+let bundleRuns = 0;
 
 interface CompiledLoaders {
   readonly loaders: Loaders;
@@ -199,7 +181,12 @@ const compileLoaders = async (
       lazy: true,
       ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
     });
-    const bundle = (await import(importUrl(compiled.bundlePath))) as { loaders?: Loaders; default?: Loaders };
+    // Each run imports the bundle under its own query, so its files evaluate afresh: the suite tree's registry is
+    // reset for every run, and a bundle another run in this process already evaluated would register nothing.
+    const bundle = (await import(`${importUrl(compiled.bundlePath)}?run=${++bundleRuns}`)) as {
+      loaders?: Loaders;
+      default?: Loaders;
+    };
     // Call-site capture maps a bundle frame back through the bundle's inline source map, in any
     // cache folder. Another source map setting reports the bundle's own path as the file of every step.
     const sourcemap = executorConfig.builder?.sourcemap;
@@ -212,29 +199,36 @@ const compileLoaders = async (
   }
 };
 
+/** What the standalone runtime calls on a feature's environment: the one the tree's executor built for it. */
+interface FeatureEnvironment {
+  coordinateFeature(options: {
+    readonly feature: FeatureEntry["feature"];
+    readonly plan: never;
+    readonly config: ExecutorConfig;
+    readonly runtime: RegisterFeaturesOptions["runtime"];
+    readonly hookLogger: RegisterFeaturesOptions["hookLogger"];
+  }): { register(runtime: RegisterFeaturesOptions["runtime"]): void };
+}
+
 /**
  * Places every feature on its node and registers it with the runtime. This is the standalone
- * runtime's half of the project model: the node, the step files and the steps environment of a
+ * runtime's half of the project model: the node, the step files and the environment of a
  * feature come from `featureEntry` in `@autometa/project/runtime`, the function the Vitest, Jest and
  * Playwright adapters call, so the same project gives the same answer under every runner. What stays
  * here is what only this runtime does: bundling the files with esbuild, running them lazily, and
  * handing each feature's plan to the CLI's own executor runtime.
  *
  * `AUTOMETA_MANIFEST` is read exactly as the adapters read it: when it names a manifest, the project
- * (profile, file lists) comes from that file instead of the config. `AUTOMETA_STANDALONE_LEGACY=1`
- * goes back to the earlier code for one minor release.
+ * (profile, file lists) comes from that file instead of the config.
  *
- * A feature whose node has no steps environment (AM2112), or that cannot be placed on a node (AM2108),
- * fails that feature, and the run goes on (D-63), as under Vitest, Jest and Playwright.
+ * A feature that cannot be placed on a node (AM2108) fails that feature, and the run goes on (D-63), as
+ * under Vitest, Jest and Playwright. A project whose files make no suite tree still runs, and reports
+ * every step undefined.
  *
  * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws while it loads.
  * @throws ProjectError (AM1010, AM1011) for a bad manifest.
  */
 export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
-  if (standaloneLegacyRequested()) {
-    return registerFeaturesLegacy(options);
-  }
-
   const { cwd, projectRoot, executorConfig, featureFiles, runtime, hookLogger } = options;
   const resolved = await getProject({
     cwd,
@@ -244,6 +238,9 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     modules: options.modules,
     model: options.model,
   });
+  // The suite tree's registry is process-wide, and the run's own preflight may have filled it from the config's file
+  // lists. What a feature runs on is what the files this run loads registered, the manifest's list when it names one.
+  resetTreeRegistry();
   // The support roots load too, as they always have in this runtime (the adapters skip them).
   const { events = [], support = [], steps = [] } = resolved.model.files ?? {};
   const { loaders, mapsToSource } = await compileLoaders(
@@ -274,23 +271,16 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   };
 
-  // A project with features and no step files still runs, and reports every step undefined.
-  let empty: RunnerStepsSurface<GlobalWorld> | undefined;
-  const fallbackEnvironment = (): never => {
-    empty ??= CucumberRunner.builder<GlobalWorld>().steps() as unknown as RunnerStepsSurface<GlobalWorld>;
-    return empty as never;
-  };
-
-  const environments = new Set<RunnerStepsSurface<GlobalWorld>>();
   const plans: CataloguePlan[] = [];
-  const ids = new Map<object, string>();
   const failures: FeatureFailure[] = [];
   for (const featureFile of featureFiles) {
     let entry: FeatureEntry;
     try {
       entry = await featureEntry(featureFile, load, {
         project,
-        fallbackEnvironment,
+        // A project with features and no step files still runs, and reports every step undefined: its
+        // environments are built by the suite tree's own executor, as a tree's are.
+        executor: { createEnvironment: createTreeEnvironment },
       });
     } catch (error) {
       const failure = featureFailureOf(error, featureFile, projectRoot);
@@ -304,33 +294,18 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       failures.push(failure);
       continue;
     }
-    const environment = entry.environment as unknown as RunnerStepsSurface<GlobalWorld>;
-    if (isTreeEntry(entry)) {
-      // The tree's environment is rebuilt for each feature and holds the executor's own counter ids and
-      // call sites; the entry's plan is the one the run executes, so that is what the catalogue lists.
-      const declared = new Set(entry.definitions.hookDefinitions.map((hook) => hook.id));
-      const hooksById = new Map<string, RcHook>();
-      for (const [id, hook] of entry.plan.hooksById) {
-        // A hook the author did not declare is the executor's own (it ends a scenario's cleanups, say). It has no file of
-        // the project's, so it is listed by name, and its events are written like any hook's: a failing cleanup shows.
-        hooksById.set(id, declared.has(hook.id) ? hook : executorHook(hook));
-      }
-      plans.push({ stepsById: entry.plan.stepsById, hooksById });
-    } else {
-      for (const exported of entry.definitions.allEnvironments) {
-        environments.add(exported as unknown as RunnerStepsSurface<GlobalWorld>);
-      }
-      environments.add(environment);
+    // The tree's environment is rebuilt for each feature and holds the executor's own counter ids and
+    // call sites; the entry's plan is the one the run executes, so that is what the catalogue lists.
+    const declared = new Set(entry.definitions.hookDefinitions.map((hook) => hook.id));
+    const hooksById = new Map<string, RunHook>();
+    for (const [id, hook] of entry.plan.hooksById) {
+      // A hook the author did not declare is the executor's own (it ends a scenario's cleanups, say). It has no file of
+      // the project's, so it is listed by name, and its events are written like any hook's: a failing cleanup shows.
+      hooksById.set(id, declared.has(hook.id) ? hook : executorHook(hook));
     }
-    for (const [definition, id] of entry.definitions.idOf) {
-      ids.set(definition, id);
-    }
-    for (const [hook, id] of entry.definitions.hookIdOf) {
-      ids.set(hook, id);
-    }
+    plans.push({ stepsById: entry.plan.stepsById, hooksById });
 
-    // Legacy compatibility for any code that relies on CucumberRunner.steps().
-    CucumberRunner.setSteps(environment);
+    const environment = entry.environment as unknown as FeatureEnvironment;
     withDryRun(options.dryRun, () => {
       const coordinated = environment.coordinateFeature({
         feature: entry.feature,
@@ -344,5 +319,5 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   }
 
-  return { environments: Array.from(environments), ids, failures, plans };
+  return { failures, plans };
 }

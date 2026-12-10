@@ -59,15 +59,12 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@autometa/config": "workspace:*",
     "@autometa/project": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "fast-glob": "^3.3.2",
-    "jiti": "^1.21.0"
+    "@autometa/runner": "workspace:*"
   },
   "devDependencies": {
+    "@autometa/config": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "eslint": "^8.37.0",

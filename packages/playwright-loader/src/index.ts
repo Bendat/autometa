@@ -28,10 +28,5 @@
  */
 
 export { resolve, load } from "./loader.js";
-export {
-  PLAYWRIGHT_LEGACY_ENV_VAR,
-  generateBridgeCode,
-  generateLegacyBridgeCode,
-  type BridgeCodeOptions,
-} from "./bridge-generator.js";
+export { generateBridgeCode } from "./bridge-generator.js";
 export { FEATURES_ENV_VAR, readSelection, isSelected } from "./selection.js";

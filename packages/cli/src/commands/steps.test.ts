@@ -12,7 +12,7 @@ import { registerStepsCommand, stepsProject } from "./steps";
 /**
  * `autometa steps` against small projects on disk. The scratch folders sit under
  * `packages/cli/.conformance`, below this package's `node_modules`, which holds `@autometa/config`
- * and `@autometa/runner` for the files in them.
+ * and `@autometa/suite-tree` for the files in them.
  */
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const scratch = join(packageDir, ".conformance", "steps");
@@ -24,7 +24,7 @@ export default defineConfig({
     runner: "vitest",
     roots: {
       features: ["features", "groups"],
-      steps: ["steps/common.steps.ts", "groups/**/autometa.steps.ts", "groups/**/steps/*.steps.ts"],
+      steps: ["suite.ts", "groups/**/node.ts", "groups/**/steps/*.steps.ts"],
     },
     modules: {
       stepScoping: "scoped",
@@ -37,45 +37,51 @@ export default defineConfig({
 });
 `;
 
-const BASE = `import { CucumberRunner } from "@autometa/runner";
+const files: Record<string, string> = {
+  "autometa.config.ts": CONFIG,
+  "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
-`;
-
-const ROOT_STEPS = `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("the service is up", () => {});
 Given("a user is signed in", () => {});
-`;
+`,
+  "groups/admin-api/node.ts": `import { root } from "../../suite";
 
-const files: Record<string, string> = {
-  "autometa.config.ts": CONFIG,
-  "steps/base-runner.ts": BASE,
-  "steps/common.steps.ts": ROOT_STEPS,
-  "groups/admin-api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
-
-export const stepsEnvironment = baseRunner.group("admin-api").steps();
-export const { Given, When } = stepsEnvironment;
+export const adminApi = root.group("admin-api", {});
+export const { Given, When } = adminApi;
+`,
+  "groups/admin-api/steps/admin.steps.ts": `import { Given } from "../node";
 
 Given("an admin signs in", () => {});
 Given("the audit log is empty", () => {});
 `,
-  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../../autometa.steps";
+  "groups/admin-api/contract-repair/node.ts": `import { adminApi } from "../node";
+
+export const contractRepair = adminApi.module("contract-repair", {});
+export const { Given } = contractRepair;
+`,
+  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../node";
 
 Given("a contract needs repair", () => {});
 `,
-  "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+  "groups/shop/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
+export const shop = root.group("shop", {});
+export const { Given } = shop;
+`,
+  "groups/shop/steps/shop.steps.ts": `import { Given } from "../node";
 
 Given("a shopper arrives", () => {});
 Given("a {word} arrives", () => {});
 `,
-  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../../autometa.steps";
+  "groups/shop/cart/node.ts": `import { shop } from "../node";
+
+export const cart = shop.module("cart", {});
+export const { Given } = cart;
+`,
+  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../node";
 
 Given("the cart has {int} items", () => {});
 `,
@@ -155,7 +161,7 @@ describe("stepsProject", () => {
       { kind: "cucumber", source: "a shopper arrives" },
       { kind: "cucumber", source: "a {word} arrives" },
     ]);
-    expect(report.ambiguous[0]?.candidates?.[0]).toMatchObject({ node: "shop", file: "groups/shop/autometa.steps.ts", line: 6 });
+    expect(report.ambiguous[0]?.candidates?.[0]).toMatchObject({ node: "shop", file: "groups/shop/steps/shop.steps.ts", line: 3 });
     // The repair feature is on a module of admin-api; the shopper steps are defined in the shop group.
     expect(report.outOfScope).toMatchObject([
       { code: "AM2103", feature: "groups/admin-api/contract-repair/repair.feature", line: 9, step: "And a shopper arrives" },
@@ -237,10 +243,7 @@ describe("stepsProject", () => {
     And the cart has 2 items
     And a shopper arrives
 `,
-      "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
-
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
+      "groups/shop/steps/shop.steps.ts": `import { Given } from "../node";
 
 Given("a shopper arrives", () => {});
 `,
@@ -262,7 +265,7 @@ Given("a shopper arrives", () => {});
 describe("introspection mode", () => {
   /** A step file in the shop group that does what an import must not. */
   const SHOP_CART = (body: string): string =>
-    `import { Given } from "../../autometa.steps";\n\n${body}\nGiven("the cart has {int} items", () => {});\n`;
+    `import { Given } from "../node";\n\n${body}\nGiven("the cart has {int} items", () => {});\n`;
   const cartFile = "groups/shop/cart/steps/cart.steps.ts";
 
   it("reports what a step file did while it was imported, as warnings that name the file", async () => {
@@ -380,11 +383,11 @@ describe("the text report", () => {
     expect(text).toContain("    line 8  When the admin repairs the contract");
     expect(text).toContain("AM2101: no definition matches; runs on \"admin-api/contract-repair\"");
     expect(text).toContain("Ambiguous steps (1)");
-    expect(text).toContain('- Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6');
+    expect(text).toContain('- Given "a shopper arrives"  [shop]  groups/shop/steps/shop.steps.ts:3');
     expect(text).toContain("Steps defined out of scope (1)");
     expect(text).toContain('- Given "a shopper arrives"  [shop]');
     expect(text).toContain("Unused definitions (1)");
-    expect(text).toContain('Given "the audit log is empty"  [admin-api]  groups/admin-api/autometa.steps.ts:7');
+    expect(text).toContain('Given "the audit log is empty"  [admin-api]  groups/admin-api/steps/admin.steps.ts:4');
   });
 
   it("builds the same report for the same project, so a CI step can diff it", async () => {
@@ -467,12 +470,12 @@ describe("autometa steps (the command)", () => {
     expect(errors.join("\n")).toContain("AM1201");
 
     errors = [];
-    const broken = write("exit-codes-3", { "steps/common.steps.ts": `throw new Error("boom");\n` });
+    const broken = write("exit-codes-3", { "suite.ts": `throw new Error("boom");\n` });
     await run("-c", join(broken, "autometa.config.ts"));
     expect(process.exitCode).toBe(3);
     expect(errors.join("\n")).toContain("AM1109");
     // The file that failed is named, with what it threw.
-    expect(errors.join("\n")).toMatch(/steps\/common\.steps\.ts\s+Error: boom/u);
+    expect(errors.join("\n")).toMatch(/suite\.ts\s+Error: boom/u);
   });
 });
 
@@ -484,14 +487,12 @@ export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/*.steps.ts"] } },
 });
 `,
-  "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+  "steps/suite.ts": `import { defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+export const root = defineSuite({});
+export const { Given } = root;
 `,
-  "steps/orders.steps.ts": `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+  "steps/orders.steps.ts": `import { Given } from "./suite";
 
 Given("a small latte is ordered", () => {});
 // Only the work-in-progress rows use this one.

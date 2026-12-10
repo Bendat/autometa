@@ -2,30 +2,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { JEST_LEGACY_ENV_VAR, getCacheKey, process as transform } from "../index";
+import { getCacheKey, process as transform } from "../index";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "discovery", "app");
 const FEATURE = "Feature: Deep\n  Scenario: S\n    Given a step\n";
 const featurePath = join(root, "features", "deep.feature");
 
-const generate = (transformerConfig?: { configPath?: string; legacy?: boolean }): string => {
+const generate = (transformerConfig?: { configPath?: string }): string => {
   const result = transform(FEATURE, featurePath, { config: { rootDir: root }, transformerConfig } as never);
   return typeof result === "string" ? result : result.code;
 };
 
 describe("the transform that asks the project", () => {
-  const saved = globalThis.process.env[JEST_LEGACY_ENV_VAR];
-  beforeEach(() => {
-    delete globalThis.process.env[JEST_LEGACY_ENV_VAR];
-  });
-  afterEach(() => {
-    if (saved === undefined) {
-      delete globalThis.process.env[JEST_LEGACY_ENV_VAR];
-    } else {
-      globalThis.process.env[JEST_LEGACY_ENV_VAR] = saved;
-    }
-  });
-
   it("generates a module that hands Jest's require to loadFeature and pastes nothing about the project", () => {
     const code = generate({ configPath: "autometa.config.ts" });
     expect(code).toContain("loadFeature({");
@@ -34,10 +22,11 @@ describe("the transform that asks the project", () => {
     expect(code).toContain(JSON.stringify(featurePath.replace(/\\/gu, "/")));
     expect(code).toContain(JSON.stringify(root.replace(/\\/gu, "/")));
     expect(code).toContain('config: "autometa.config.ts"');
-    // The legacy module carried the step roots and the resolved config; this one carries neither.
+    // The module carries neither the step roots nor the resolved config.
     expect(code).not.toContain("stepModules");
     expect(code).not.toContain("found-steps");
     expect(code).not.toContain("stepScoping");
+    expect(code).not.toContain("CucumberRunner");
   });
 
   it("does not read the config when it transforms, so a missing config is the test's failure, not the transform's", () => {
@@ -55,24 +44,35 @@ describe("the transform that asks the project", () => {
     expect(specifier).toContain("runtime.");
   });
 
-  it("uses the legacy transform for legacy: true or AUTOMETA_JEST_LEGACY, and the option wins", () => {
-    const options = { configPath: "autometa.config.ts" };
-    expect(generate({ ...options, legacy: true })).toContain("found-steps");
-
-    globalThis.process.env[JEST_LEGACY_ENV_VAR] = "1";
-    expect(generate(options)).toContain("found-steps");
-    expect(generate({ ...options, legacy: false })).toContain("loadFeature({");
-
-    globalThis.process.env[JEST_LEGACY_ENV_VAR] = "0";
-    expect(generate(options)).toContain("loadFeature({");
-    expect(generate({ ...options, legacy: true })).toContain("found-steps");
-  });
-
-  it("keeps the two transforms' cache entries apart", () => {
+  describe("the cache key", () => {
     const options = { config: { rootDir: root } };
-    const current = getCacheKey(FEATURE, featurePath, options);
-    expect(getCacheKey(FEATURE, featurePath, { ...options, transformerConfig: { legacy: true } })).not.toBe(current);
-    globalThis.process.env[JEST_LEGACY_ENV_VAR] = "1";
-    expect(getCacheKey(FEATURE, featurePath, options)).not.toBe(current);
+    const saved = { environment: globalThis.process.env.AUTOMETA_ENVIRONMENT, config: globalThis.process.env.AUTOMETA_CONFIG };
+    const restore = (name: string, value: string | undefined): void => {
+      if (value === undefined) {
+        delete globalThis.process.env[name];
+      } else {
+        globalThis.process.env[name] = value;
+      }
+    };
+    beforeEach(() => {
+      delete globalThis.process.env.AUTOMETA_ENVIRONMENT;
+      delete globalThis.process.env.AUTOMETA_CONFIG;
+    });
+    afterEach(() => {
+      restore("AUTOMETA_ENVIRONMENT", saved.environment);
+      restore("AUTOMETA_CONFIG", saved.config);
+    });
+
+    it("includes AUTOMETA_ENVIRONMENT, so a profile's output is not reused for another", () => {
+      const base = getCacheKey(FEATURE, "a.feature", options);
+      globalThis.process.env.AUTOMETA_ENVIRONMENT = "ci";
+      expect(getCacheKey(FEATURE, "a.feature", options)).not.toBe(base);
+    });
+
+    it("includes AUTOMETA_CONFIG, so another config's output is not reused", () => {
+      const base = getCacheKey(FEATURE, "a.feature", options);
+      globalThis.process.env.AUTOMETA_CONFIG = join(root, "elsewhere.config.ts");
+      expect(getCacheKey(FEATURE, "a.feature", options)).not.toBe(base);
+    });
   });
 });

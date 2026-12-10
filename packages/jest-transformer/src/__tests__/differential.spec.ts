@@ -17,17 +17,16 @@ import {
 } from "@autometa/project/testing";
 
 /**
- * The differential run. Every conformance project is driven through a real Jest process four ways:
+ * The differential run. Every conformance project is driven through a real Jest process three ways:
  *
- * - `legacy`: the transform the package shipped before the manifest (the temporary opt-out);
- * - `no-manifest`: the new transform, resolving the project in the test's process from the config alone;
- * - `static-manifest`: the new transform, reading a manifest written without step definitions;
- * - `definitions-manifest`: the new transform, reading a manifest that lists every step, which the
+ * - `no-manifest`: the transform resolves the project in the test's process from the config alone;
+ * - `static-manifest`: the transform reads a manifest written without step definitions;
+ * - `definitions-manifest`: the transform reads a manifest that lists every step, which the
  *   test process checks (AM1010) against what it registers.
  *
- * The new modes must report exactly what the legacy path reports, scenario for scenario and trace
- * entry for trace entry, unless the legacy path is the one that is wrong (`LEGACY_DIFFERENCES`). The
- * parity table is printed so the pull request can quote it.
+ * Each mode must meet the project's expectations, and the two manifest modes must report exactly what
+ * `no-manifest` reports, scenario for scenario and trace entry for trace entry. The parity table is
+ * printed so the pull request can quote it.
  *
  * The transformer under test is the built one (`dist`), as Jest loads it from a config; run
  * `pnpm --filter @autometa/jest-transformer build` after changing it.
@@ -39,26 +38,7 @@ const transformerEntry = join(packageDir, "dist", "index.cjs");
 const workDir = join(packageDir, ".conformance", "jest");
 const jestBin = join(dirname(createRequire(import.meta.url).resolve("jest/package.json")), "bin", "jest.js");
 
-/**
- * Projects the legacy transform gets wrong, and why. They are the behaviour changes of this switch.
- * Legacy `require`s each step root as written: a glob is skipped (`existsSync` is false for it) and a
- * folder is required as a module, so it needs an `index` file. It also uses the first steps environment
- * it finds whatever the feature's group, and has no scoping.
- */
-const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
-  "resolution/named-config": "legacy requires the folder roots.steps names, which has no index file",
-  "scope/scoped-groups": "legacy skips glob step roots, so no group's steps load, and it has no scoping",
-  "scope/global-groups": "legacy skips glob step roots, so no group's steps load, and it picks one environment",
-  "scope/hoisted-directory": "legacy skips glob step roots and picks one environment, so group folders lose their steps",
-  "resolution/support-root": "legacy never loads roots.support",
-  "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
-  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "hooks/order": "legacy runs hooks in the order the files registered them",
-  "scope/equal-rank-tie": "legacy requires the folder roots.steps names, which has no index file",
-};
-
-const MODES = ["legacy", "no-manifest", "static-manifest", "definitions-manifest"] as const;
+const MODES = ["no-manifest", "static-manifest", "definitions-manifest"] as const;
 type Mode = (typeof MODES)[number];
 
 /** Jest has no TypeScript of its own: the step files are transpiled, not type-checked. */
@@ -82,7 +62,7 @@ const JEST_CONFIG = `module.exports = {
   moduleFileExtensions: ["ts", "js", "json", "feature"],
   cache: false,
   transform: {
-    "^.+\\\\.feature$": [${JSON.stringify(transformerEntry)}, { legacy: process.env.KIT_LEGACY === "1" }],
+    "^.+\\\\.feature$": [${JSON.stringify(transformerEntry)}, {}],
     "^.+\\\\.ts$": "<rootDir>/ts-transform.cjs",
   },
 };
@@ -127,8 +107,6 @@ interface Drive {
   /** Change the project's files after the manifest is written. */
   readonly afterManifest?: (dir: string) => void;
   readonly directory?: string;
-  /** Extra environment for the Jest process, such as AUTOMETA_JEST_LEGACY. */
-  readonly env?: NodeJS.ProcessEnv;
   /** Replace the generated Jest config. */
   readonly jestConfig?: string;
 }
@@ -153,8 +131,6 @@ const driveProject = async (
     ...project.env,
     AUTOMETA_KIT_TRACE: traceFile,
     AUTOMETA_CACHE_DIR: join(dir, ".cache"),
-    KIT_LEGACY: mode === "legacy" ? "1" : "0",
-    ...drive.env,
   };
 
   const manifest =
@@ -201,7 +177,7 @@ const sorted = (hostRun: HostRun): HostRun => ({
   trace: [...hostRun.trace].sort(),
 });
 
-describe("jest differential: the manifest path agrees with the legacy path", () => {
+describe("jest differential: the manifest modes agree with the run that has none", () => {
   const runs = new Map<string, HostRun & { output: string }>();
   const key = (project: ConformanceProject, mode: Mode): string => `${project.name}|${mode}`;
 
@@ -228,18 +204,13 @@ describe("jest differential: the manifest path agrees with the legacy path", () 
           const hostRun = runs.get(key(project, mode));
           expect(hostRun, "the run exists").toBeDefined();
           if (!hostRun) return;
-          const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
-          const judged = differs ? { ...project, known: { ...project.known, jest: differs } } : project;
-          const cell = judgeRun(judged, "jest", mode, hostRun);
+          const cell = judgeRun(project, "jest", mode, hostRun);
           expect(cell.outcome === "pass" || cell.outcome === "known", `${cell.outcome}: ${(cell.detail ?? []).join("; ")}\n${hostRun.output}`).toBe(true);
         });
       }
 
-      for (const mode of MODES.filter((candidate) => candidate !== "legacy")) {
-        // Where legacy is wrong the check above proves it fails and the new modes pass, so the
-        // new modes are held to each other instead.
-        const reference = LEGACY_DIFFERS[project.name] ? "no-manifest" : "legacy";
-        if (mode === reference) continue;
+      for (const mode of MODES.filter((candidate) => candidate !== "no-manifest")) {
+        const reference = "no-manifest";
         it(`${mode} reports exactly what ${reference} reports`, () => {
           const wanted = runs.get(key(project, reference));
           const other = runs.get(key(project, mode));
@@ -258,8 +229,7 @@ describe("jest differential: the manifest path agrees with the legacy path", () 
       for (const mode of MODES) {
         const hostRun = runs.get(key(project, mode));
         if (!hostRun) continue;
-        const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
-        cells.push(judgeRun(differs ? { ...project, known: { ...project.known, jest: differs } } : project, "jest", mode, hostRun));
+        cells.push(judgeRun(project, "jest", mode, hostRun));
       }
     }
     const table = renderParityTable(cells);
@@ -271,7 +241,7 @@ describe("jest differential: the manifest path agrees with the legacy path", () 
 describe("jest and the manifest: failures name their code", () => {
   const scoped = conformanceProjects.find((project) => project.name === "scope/scoped-groups") as ConformanceProject;
   const rename = (dir: string): void => {
-    const file = join(dir, "steps", "root.steps.ts");
+    const file = join(dir, "suite.ts");
     writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
   };
 
@@ -281,7 +251,7 @@ describe("jest and the manifest: failures name their code", () => {
       afterManifest: rename,
     });
     expect(outcome.output).toContain("AM1010");
-    expect(outcome.output).toContain("steps/root.steps.ts");
+    expect(outcome.output).toContain("suite.ts");
     expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(false);
   }, 120_000);
 
@@ -317,38 +287,8 @@ describe("jest and the manifest: failures name their code", () => {
   }, 120_000);
 });
 
-describe("jest transformer: the temporary opt-out and the transform cache", () => {
+describe("jest transformer: the transform cache", () => {
   const scoped = conformanceProjects.find((project) => project.name === "scope/scoped-groups") as ConformanceProject;
-  const expectedPassed = (project: ConformanceProject): number =>
-    project.expect.scenarios.filter((scenario) => scenario.status === "passed").length;
-  const passed = (outcome: HostRun): number => outcome.scenarios.filter((scenario) => scenario.status === "passed").length;
-
-  it("AUTOMETA_JEST_LEGACY=1 selects the legacy transform when the config does not say", async () => {
-    const config = JEST_CONFIG.replace("{ legacy: process.env.KIT_LEGACY === \"1\" }", "{}");
-    const legacy = await driveProject(scoped, "no-manifest", {
-      directory: join(workDir, "env-legacy"),
-      env: { AUTOMETA_JEST_LEGACY: "1" },
-      jestConfig: config,
-    });
-    const current = await driveProject(scoped, "no-manifest", { directory: join(workDir, "env-current"), jestConfig: config });
-    // Legacy gets only the root's scenario right (see LEGACY_DIFFERS); the new transform gets all of them.
-    expect(passed(legacy)).toBe(1);
-    expect(passed(current)).toBe(expectedPassed(scoped));
-  }, 120_000);
-
-  it("the legacy option wins over the variable, in both directions", async () => {
-    const off = await driveProject(scoped, "no-manifest", {
-      directory: join(workDir, "option-off"),
-      env: { AUTOMETA_JEST_LEGACY: "1" },
-      jestConfig: JEST_CONFIG.replace("process.env.KIT_LEGACY === \"1\"", "false"),
-    });
-    expect(passed(off)).toBe(expectedPassed(scoped));
-    const on = await driveProject(scoped, "no-manifest", {
-      directory: join(workDir, "option-on"),
-      jestConfig: JEST_CONFIG.replace("process.env.KIT_LEGACY === \"1\"", "true"),
-    });
-    expect(passed(on)).toBe(1);
-  }, 120_000);
 
   it("a cached feature transform still sees a step file added later, because nothing about the project is pasted into it", async () => {
     const dir = join(workDir, "cache");
@@ -365,7 +305,7 @@ describe("jest transformer: the temporary opt-out and the transform cache", () =
     mkdirSync(join(dir, "groups", "shop", "steps"), { recursive: true });
     writeFileSync(
       join(dir, "groups", "shop", "steps", "late.steps.ts"),
-      'import { Given } from "../autometa.steps";\n\nGiven("a late step", () => undefined);\n'
+      'import { Given } from "../node";\n\nGiven("a late step", () => undefined);\n'
     );
     const resultFile = join(dir, "second.json");
     const env = { ...cleanEnv(), AUTOMETA_KIT_TRACE: join(dir, "trace.txt"), AUTOMETA_CACHE_DIR: join(dir, ".cache") };
@@ -381,10 +321,7 @@ describe("jest transformer: the configPath option", () => {
     const named = conformanceProjects.find((project) => project.name === "resolution/named-config") as ConformanceProject;
     const { "autometa.e2e.config.ts": config, ...rest } = named.files as Record<string, string>;
     const renamed: ConformanceProject = { ...named, files: { ...rest, "settings.ts": config as string } };
-    const withOption = JEST_CONFIG.replace(
-      "{ legacy: process.env.KIT_LEGACY === \"1\" }",
-      '{ configPath: "./settings.ts" }'
-    );
+    const withOption = JEST_CONFIG.replace(", {}],", ', { configPath: "./settings.ts" }],');
 
     const outcome = await driveProject(renamed, "no-manifest", { directory: join(workDir, "config-path"), jestConfig: withOption });
     expect(outcome.scenarios).toEqual(named.expect.scenarios);

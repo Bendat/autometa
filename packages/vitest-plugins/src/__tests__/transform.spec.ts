@@ -18,8 +18,8 @@ type Hooks = {
   transform(code: string, id: string): Promise<{ code?: string } | undefined> | { code?: string } | undefined;
 };
 
-async function transformFrom(viteRoot: string, featurePath: string, options?: { legacy?: boolean }): Promise<string> {
-  const plugin = autometa(options) as unknown as Hooks;
+async function transformFrom(viteRoot: string, featurePath: string): Promise<string> {
+  const plugin = autometa() as unknown as Hooks;
   await plugin.configResolved({ root: viteRoot });
   const out = await plugin.transform(FEATURE, featurePath);
   return out?.code ?? "";
@@ -31,14 +31,13 @@ const project = (name: string): (typeof conformanceProjects)[number] => {
   return found;
 };
 
-describe("vitest plugin transform (manifest path)", () => {
-  const saved = { config: process.env.AUTOMETA_CONFIG, env: process.env.AUTOMETA_ENVIRONMENT, manifest: process.env.AUTOMETA_MANIFEST, legacy: process.env.AUTOMETA_VITEST_LEGACY };
+describe("vitest plugin transform", () => {
+  const saved = { config: process.env.AUTOMETA_CONFIG, env: process.env.AUTOMETA_ENVIRONMENT, manifest: process.env.AUTOMETA_MANIFEST };
 
   beforeEach(() => {
     delete process.env.AUTOMETA_CONFIG;
     delete process.env.AUTOMETA_ENVIRONMENT;
     delete process.env.AUTOMETA_MANIFEST;
-    delete process.env.AUTOMETA_VITEST_LEGACY;
   });
 
   afterEach(() => {
@@ -49,7 +48,6 @@ describe("vitest plugin transform (manifest path)", () => {
     restore("AUTOMETA_CONFIG", saved.config);
     restore("AUTOMETA_ENVIRONMENT", saved.env);
     restore("AUTOMETA_MANIFEST", saved.manifest);
-    restore("AUTOMETA_VITEST_LEGACY", saved.legacy);
   });
 
   describe("config above the Vite root", () => {
@@ -125,31 +123,6 @@ describe("vitest plugin transform (manifest path)", () => {
       const alt = await transformFrom(dir, feature);
       expect(base).not.toEqual(alt);
       expect(alt).toContain("alt");
-    });
-  });
-
-  describe("the legacy opt-out", () => {
-    const dir = join(scratch, "optout");
-
-    it("uses the old transform with the legacy option", async () => {
-      materializeProject(project("resolution/named-config"), dir);
-      const code = await transformFrom(dir, join(dir, "features", "named.feature"), { legacy: true });
-      expect(code).toContain("import.meta.glob");
-      expect(code).not.toContain("loadFeature");
-    });
-
-    it("uses the old transform when AUTOMETA_VITEST_LEGACY is set", async () => {
-      materializeProject(project("resolution/named-config"), dir);
-      process.env.AUTOMETA_VITEST_LEGACY = "1";
-      const code = await transformFrom(dir, join(dir, "features", "named.feature"));
-      expect(code).toContain("import.meta.glob");
-    });
-
-    it("lets the option win over the environment variable", async () => {
-      materializeProject(project("resolution/named-config"), dir);
-      process.env.AUTOMETA_VITEST_LEGACY = "1";
-      const code = await transformFrom(dir, join(dir, "features", "named.feature"), { legacy: false });
-      expect(code).toContain("loadFeature");
     });
   });
 

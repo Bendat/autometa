@@ -13,7 +13,7 @@ import { registerVerifyCommand, verifyProject } from "./verify";
 /**
  * `autometa verify` against small projects on disk. The scratch folders sit under
  * `packages/cli/.conformance`, below this package's `node_modules`, which holds `@autometa/config`
- * and `@autometa/runner` for the files in them.
+ * and `@autometa/suite-tree` for the files in them.
  */
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const scratch = join(packageDir, ".conformance", "verify");
@@ -25,7 +25,7 @@ export default defineConfig({
     runner: "vitest",
     roots: {
       features: ["features", "groups"],
-      steps: ["steps/common.steps.ts", "groups/**/autometa.steps.ts", "groups/**/steps/*.steps.ts"],
+      steps: ["suite.ts", "groups/**/node.ts", "groups/**/steps/*.steps.ts"],
     },
     modules: {
       stepScoping: "scoped",
@@ -38,15 +38,10 @@ export default defineConfig({
 });
 `;
 
-const BASE = `import { CucumberRunner } from "@autometa/runner";
+const ROOT_SUITE = `import { defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
-`;
-
-const ROOT_STEPS = `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("the service is up", () => {});
 Given("a user is signed in", () => {});
@@ -55,28 +50,41 @@ Given("a user is signed in", () => {});
 /** The project `steps.test.ts` uses: one undefined, one ambiguous and one out-of-scope step. */
 const BROKEN: Record<string, string> = {
   "autometa.config.ts": CONFIG,
-  "steps/base-runner.ts": BASE,
-  "steps/common.steps.ts": ROOT_STEPS,
-  "groups/admin-api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+  "suite.ts": ROOT_SUITE,
+  "groups/admin-api/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("admin-api").steps();
-export const { Given, When } = stepsEnvironment;
+export const adminApi = root.group("admin-api", {});
+export const { Given, When } = adminApi;
+`,
+  "groups/admin-api/steps/admin.steps.ts": `import { Given } from "../node";
 
 Given("an admin signs in", () => {});
 `,
-  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../../autometa.steps";
+  "groups/admin-api/contract-repair/node.ts": `import { adminApi } from "../node";
+
+export const contractRepair = adminApi.module("contract-repair", {});
+export const { Given } = contractRepair;
+`,
+  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../node";
 
 Given("a contract needs repair", () => {});
 `,
-  "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+  "groups/shop/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
+export const shop = root.group("shop", {});
+export const { Given } = shop;
+`,
+  "groups/shop/steps/shop.steps.ts": `import { Given } from "../node";
 
 Given("a shopper arrives", () => {});
 Given("a {word} arrives", () => {});
 `,
-  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../../autometa.steps";
+  "groups/shop/cart/node.ts": `import { shop } from "../node";
+
+export const cart = shop.module("cart", {});
+export const { Given } = cart;
+`,
+  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../node";
 
 Given("the cart has {int} items", () => {});
 `,
@@ -103,19 +111,13 @@ Feature: Contract repair
 /** The same project with the three findings fixed: every step has one definition its feature sees. */
 const CLEAN: Record<string, string> = {
   ...BROKEN,
-  "groups/admin-api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
-
-export const stepsEnvironment = baseRunner.group("admin-api").steps();
-export const { Given, When } = stepsEnvironment;
+  "groups/admin-api/steps/admin.steps.ts": `import { Given, When } from "../node";
 
 Given("an admin signs in", () => {});
 Given("a shopper arrives", () => {});
 When("the admin repairs the contract", () => {});
 `,
-  "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
-
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
+  "groups/shop/steps/shop.steps.ts": `import { Given } from "../node";
 
 Given("a shopper arrives", () => {});
 `,
@@ -315,7 +317,7 @@ describe("verify: the resolve stage", () => {
 
   it("carries a plan warning (AM2107) without failing the stage, and fails it under --strict", async () => {
     const root = write("resolve-warning", CLEAN, {
-      "groups/shop/cart/steps/twice.steps.ts": `import { Given } from "../../autometa.steps";
+      "groups/shop/cart/steps/twice.steps.ts": `import { Given } from "../node";
 
 Given("the cart is empty", () => {});
 Given("the cart is empty", () => {});
@@ -350,50 +352,37 @@ Given("the cart is empty", () => {});
   });
 });
 
-/** A runner with two custom parameter types: one that rejects "huge", one that reads the scenario's world. */
-const BIND_BASE = `import { CucumberRunner } from "@autometa/runner";
+/** A suite tree with two custom parameter types: one that rejects "huge", one that is async. */
+const BIND_SUITE = `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder()
-  .withWorld({ menu: new Map<string, number>() })
-  .parameterTypes([
-    {
-      name: "size",
-      pattern: /[a-z]+/,
-      transform: (value: unknown) => {
-        if (value === "huge") {
-          throw new Error('there is no "huge" size on the menu');
-        }
-        return String(value);
-      },
-    },
-    {
-      name: "menuItem",
-      pattern: /[a-z]+/,
-      transform: (value: unknown, context: { world: { menu: Map<string, number> } }) => context.world.menu.get(String(value)),
-    },
-    {
-      name: "later",
-      pattern: /[a-z]+/,
-      transform: async (value: unknown) => {
-        if (value === "never") {
-          throw new Error("later is not a day");
-        }
-        return String(value);
-      },
-    },
-  ])
-  .derivable();
+const size = defineParameterType({
+  name: "size",
+  regexp: /[a-z]+/,
+  transformer: (value: string) => {
+    if (value === "huge") {
+      throw new Error('there is no "huge" size on the menu');
+    }
+    return value;
+  },
+});
+const later = defineParameterType({
+  name: "later",
+  regexp: /[a-z]+/,
+  transformer: async (value: string) => {
+    if (value === "never") {
+      throw new Error("later is not a day");
+    }
+    return value;
+  },
+});
+
+export const root = defineSuite({ parameterTypes: [size, later] });
+export const { Given, When } = root;
 `;
 
-const BIND_STEPS = `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given, When } = stepsEnvironment;
+const BIND_STEPS = `import { Given } from "./suite";
 
 Given("a {size} latte is ordered", () => {
-  throw new Error("a handler must never run during verify");
-});
-Given("the {menuItem} is on the menu", () => {
   throw new Error("a handler must never run during verify");
 });
 Given("the order is ready {later}", () => {});
@@ -409,7 +398,7 @@ export default defineConfig({
 const bindProject = (name: string, feature: string): string =>
   write(name, {
     "autometa.config.ts": BIND_CONFIG,
-    "steps/base-runner.ts": BIND_BASE,
+    "steps/suite.ts": BIND_SUITE,
     "steps/orders.steps.ts": BIND_STEPS,
     "features/orders.feature": feature,
   });
@@ -542,11 +531,8 @@ describe("verify: the bind stage", () => {
   it("leaves a step whose expression does not compile to resolve's AM2106 warning, instead of failing", async () => {
     const root = write("bind-literal", {
       "autometa.config.ts": BIND_CONFIG,
-      "steps/base-runner.ts": BIND_BASE,
-      "steps/odd.steps.ts": `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+      "steps/suite.ts": BIND_SUITE,
+      "steps/odd.steps.ts": `import { Given } from "./suite";
 
 Given("unbalanced (paren", () => {});
 `,
@@ -615,37 +601,36 @@ ${rows.join("\n")}
 export default defineConfig({
   default: {
     runner: "vitest",
-    roots: { features: ["groups"], steps: ["steps/*.steps.ts", "groups/**/autometa.steps.ts"] },
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/*.ts"] },
     modules: { stepScoping: "scoped", groups: { shop: { root: "groups/shop", modules: ["orders"] } } },
   },
 });
 `,
-      "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+      "suite.ts": `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder()
-  .withWorld({})
-  .parameterTypes([
-    {
-      name: "size",
-      pattern: /small|large/,
-      transform: () => {
-        throw new Error("the root's {size} must not run for a shop feature");
-      },
-    },
-  ])
-  .derivable();
-`,
-      "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+const size = defineParameterType({
+  name: "size",
+  regexp: /small|large/,
+  transformer: (): string => {
+    throw new Error("the root's {size} must not run for a shop feature");
+  },
+});
 
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({ parameterTypes: [size] });
+export const { Given } = root;
 
 Given("a {size} latte is ordered", () => {});
 `,
-      "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+      "groups/shop/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
+export const shop = root.group("shop", {});
+export const { Given } = shop;
+`,
+      "groups/shop/orders/node.ts": `import { shop } from "../node";
+
+export const orders = shop.module("orders", {});
+`,
+      "groups/shop/steps.ts": `import { Given } from "./node";
 
 Given("a {word} latte is ordered", () => {});
 `,
@@ -664,22 +649,6 @@ Given("a {word} latte is ordered", () => {});
 
     expect(report.diagnostics).toEqual([]);
     expect(report.exitCode).toBe(0);
-  });
-
-  it("leaves a conversion that reads the scenario's world for the run, and says so", async () => {
-    const root = bindProject(
-      "bind-world",
-      `Feature: Orders
-
-  Scenario: The menu
-    Given the espresso is on the menu
-`
-    );
-    const { report } = await verifyProject({ cwd: root, env: cleanEnv() });
-
-    expect(report.exitCode).toBe(0);
-    expect(report.stages[2]).toMatchObject({ name: "bind", ok: true });
-    expect((report.stages[2] as { notes?: string[] }).notes?.[0]).toContain("scenario's world");
   });
 });
 
@@ -744,7 +713,7 @@ describe("verify: --changed", () => {
 
   it("maps a changed step file to the features whose scenarios use its definitions", async () => {
     const root = repo("changed-steps");
-    touch(root, "groups/admin-api/autometa.steps.ts", `${CLEAN["groups/admin-api/autometa.steps.ts"]}\nGiven("an audit entry exists", () => {});\n`);
+    touch(root, "groups/admin-api/steps/admin.steps.ts", `${CLEAN["groups/admin-api/steps/admin.steps.ts"]}\nGiven("an audit entry exists", () => {});\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
     // The admin-api file defines steps the repair feature uses; the shop feature uses none of them.
@@ -759,7 +728,7 @@ describe("verify: --changed", () => {
     git(root, "init", "-q");
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "initial");
-    touch(root, "groups/shop/cart/steps/cart.steps.ts", `import { Given } from "../../autometa.steps";\n\n// the cart override was removed\n`);
+    touch(root, "groups/shop/cart/steps/cart.steps.ts", `import { Given } from "../node";\n\n// the cart override was removed\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
     // other.feature uses no definition from the file, but it runs under the cart module and binds to a root step.
@@ -771,7 +740,7 @@ describe("verify: --changed", () => {
     git(root, "init", "-q");
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "initial");
-    touch(root, "groups/admin-api/contract-repair/steps/repair.steps.ts", `import { Given } from "../../autometa.steps";\n\nGiven("a contract needs repair", () => {});\n// edited\n`);
+    touch(root, "groups/admin-api/contract-repair/steps/repair.steps.ts", `import { Given } from "../node";\n\nGiven("a contract needs repair", () => {});\n// edited\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
     expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
@@ -943,7 +912,7 @@ describe("verify: the JSON report", () => {
     const again = await verifyProject({ cwd: root, env: cleanEnv() });
     expect(again.report.rev).toBe(before.report.rev);
 
-    writeFileSync(join(root, "steps", "common.steps.ts"), `${ROOT_STEPS}\n// a comment\n`, "utf8");
+    writeFileSync(join(root, "suite.ts"), `${ROOT_SUITE}\n// a comment\n`, "utf8");
     const after = await verifyProject({ cwd: root, env: cleanEnv() });
     expect(after.report.rev).not.toBe(before.report.rev);
   });
@@ -1016,14 +985,12 @@ describe("verify: an outline whose Examples blocks the tag expression only partl
   const place = (name: string): string =>
     write(name, {
       "autometa.config.ts": BIND_CONFIG,
-      "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
+      "steps/suite.ts": `import { defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+export const root = defineSuite({});
+export const { Given } = root;
 `,
-      "steps/orders.steps.ts": `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+      "steps/orders.steps.ts": `import { Given } from "./suite";
 
 Given("a small latte is ordered", () => {});
 Given("a huge latte is ordered", () => {});

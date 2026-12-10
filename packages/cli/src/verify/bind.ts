@@ -1,7 +1,7 @@
 import { createStepArgumentMatcher, withStringGroups, type StepArgumentMatcher } from "@autometa/executor/internal";
 import type { SimpleFeature } from "@autometa/gherkin";
 import type { LoadedProject } from "@autometa/project";
-import { selectEnvironment, type RcStep } from "@autometa/project/rc";
+import type { RunStep } from "@autometa/project/runtime";
 import {
   createExpressionCompiler,
   type ExpressionSpec,
@@ -168,7 +168,7 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
     return { failures, checked, needsWorld: worldBound, unreachable };
   }
 
-  const liveById = new Map<StepId, RcStep>();
+  const liveById = new Map<StepId, RunStep>();
   for (const definition of live.definitions) {
     const id = live.idOf.get(definition);
     if (id !== undefined && !liveById.has(id)) {
@@ -190,11 +190,8 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   const environmentOfNode = (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf;
 
   for (const scenario of plan.scenarios) {
-    // A suite tree has an environment for each node (its parameter types are its own and its ancestors'); the builder has one
-    // for the root and one for each group.
-    const environment =
-      environmentOfNode?.(scenario.node) ??
-      selectEnvironment(live, scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string });
+    // A suite tree has an environment for each node: its parameter types are its own and its ancestors'.
+    const environment = environmentOfNode?.(scenario.node);
     const registry = registryFrom(environment?.getPlan().parameterRegistry);
     const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
     // A definition on a node outside the feature's chain (global scoping) uses its owner's parameter types, as the run does: a
@@ -315,6 +312,6 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
  * run marked by `withStringGroups`, so its groups stay strings and no parameter type is consulted; the collector hands bind
  * the author's RegExp, so it is marked here too. Any other pattern is used as it is.
  */
-function patternOf(expression: RcStep["expression"], spec: ExpressionSpec | undefined): RcStep["expression"] {
+function patternOf(expression: RunStep["expression"], spec: ExpressionSpec | undefined): RunStep["expression"] {
   return expression instanceof RegExp && spec?.kind === "regexp" && spec.groups === "strings" ? withStringGroups(expression) : expression;
 }

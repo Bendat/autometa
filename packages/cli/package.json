@@ -57,7 +57,7 @@
     "@autometa/http": "workspace:*",
     "@autometa/messages": "workspace:*",
     "@autometa/project": "workspace:*",
-    "@autometa/runner": "workspace:*",
+    "@autometa/suite-tree": "workspace:*",
     "@autometa/scopes": "workspace:*",
     "@autometa/test-builder": "workspace:*",
     "@autometa/errors": "workspace:*",
@@ -71,7 +71,7 @@
   "devDependencies": {
     "@autometa/events": "workspace:*",
     "@autometa/openapi": "workspace:*",
-    "@autometa/suite-tree": "workspace:*",
+    "@autometa/runner": "workspace:*",
     "@types/babel__code-frame": "^7.0.8",
     "@types/node": "^18.11.18",
     "@types/source-map-support": "^0.5.10",

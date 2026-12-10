@@ -43,10 +43,10 @@ export default defineConfig({
 
 const STEPS = `import { appendFileSync } from "node:fs";
 
-import { CucumberRunner } from "@autometa/runner";
+import { defineSuite } from "@autometa/suite-tree";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("a customer has a basket", () => {
   appendFileSync(process.env.AUTOMETA_KIT_TRACE as string, \`\${Date.now()} basket\\n\`);

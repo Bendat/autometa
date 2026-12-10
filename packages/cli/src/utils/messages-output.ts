@@ -3,7 +3,6 @@ import { createRequire } from "node:module";
 import { resolve as resolvePath } from "node:path";
 
 import { AutomationError } from "@autometa/errors";
-import type { RunnerStepsSurface, GlobalWorld } from "@autometa/runner";
 import {
   NdjsonFileSink,
   detectMeta,
@@ -125,26 +124,20 @@ type HookLike = {
 
 /**
  * What the project registered, written relative to the project root. Ids are unique, so a definition
- * in two plans is listed once. `ids` maps each definition to the id the project model gives it (the
- * executor reports that id, not the builder's counter); a definition it does not know keeps its own.
- * A source reference outside the project root is left out.
+ * in two plans is listed once. A source reference outside the project root is left out.
  *
- * Definitions come from two places. A builder project's are in the plans of its steps environments.
- * A suite-tree project has none: `plans` are the feature plans the project built for the run, already
- * carrying the model's ids and the author's call sites, and they are listed as they are.
+ * `plans` are the feature plans the project built for the run, already carrying the model's ids and
+ * the author's call sites, and they are listed as they are.
  */
 export function buildCatalogue(
-  environments: readonly RunnerStepsSurface<GlobalWorld>[],
-  toProjectPath: (file: string) => string,
-  ids: ReadonlyMap<object, string> = new Map(),
-  plans: readonly PlanDefinitions[] = []
+  plans: readonly PlanDefinitions[],
+  toProjectPath: (file: string) => string
 ): DefinitionCatalogue {
   const steps = new Map<string, StepDefinitionEntry>();
   const hooks = new Map<string, HookEntry>();
-  const sources = [...environments.map((environment) => environment.getPlan() as PlanDefinitions), ...plans];
-  for (const plan of sources) {
+  for (const plan of plans) {
     for (const step of plan.stepsById.values()) {
-      const id = ids.get(step) ?? step.id;
+      const id = step.id;
       if (steps.has(id)) {
         continue;
       }
@@ -155,7 +148,7 @@ export function buildCatalogue(
       });
     }
     for (const hook of plan.hooksById.values()) {
-      const id = ids.get(hook) ?? hook.id;
+      const id = hook.id;
       if (hooks.has(id)) {
         continue;
       }

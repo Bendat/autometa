@@ -19,44 +19,33 @@ import { describe, expect, it } from "vitest";
 
 /**
  * The differential run for the standalone runtime. Every conformance project is driven through the
- * built CLI (`autometa run --standalone`, as a user runs it) three ways:
+ * built CLI (`autometa run --standalone`, as a user runs it) two ways:
  *
- * - `legacy`: the runtime's earlier loading and scoping code (the temporary opt-out,
- *   `AUTOMETA_STANDALONE_LEGACY=1`);
  * - `no-manifest`: the project model, resolved in the CLI process from the config it already loaded;
  * - `static-manifest`: the project model read from a manifest written without step definitions,
  *   named by `AUTOMETA_MANIFEST`.
  *
- * A manifest that lists every step, with the plan's recorded bindings, is a fourth way the adapters are
+ * A manifest that lists every step, with the plan's recorded bindings, is a third way the adapters are
  * driven. The standalone runtime reads one, checks it and runs the bindings (see "failures name their
  * code" and "runs the bindings the manifest records"), so it is not a column here. In the `no-manifest`
  * column the run's own preflight supplies the same model, bindings included.
  *
- * The new modes must report what the legacy mode reports, scenario for scenario and trace entry for
- * trace entry, and must meet each project's expectations. Scenario results come from the run's own
+ * Each mode must meet each project's expectations, and the static manifest must report what `no-manifest`
+ * reports, scenario for scenario and trace entry for trace entry. Scenario results come from the run's own
  * Cucumber Messages output (`--format messages`). The parity table is printed so the pull request can
  * quote it.
  *
  * The CLI under test is the built one (`dist/bin.cjs`); run `pnpm --filter @autometa/cli build` after
  * changing it. The scratch folders sit under `packages/cli/.conformance`, below this package's
- * `node_modules`, which holds `@autometa/config` and `@autometa/runner` for the files in them.
+ * `node_modules`, which holds `@autometa/config` and `@autometa/suite-tree` for the files in them.
  */
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cliBin = join(packageDir, "dist", "bin.cjs");
 const workDir = join(packageDir, ".conformance", "standalone");
 
-const MODES = ["legacy", "no-manifest", "static-manifest"] as const;
+const MODES = ["no-manifest", "static-manifest"] as const;
 type Mode = (typeof MODES)[number];
-
-/** Projects where the earlier standalone code disagrees with the model on purpose, so only the new modes are held to the kit. */
-const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
-  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "hooks/order": "the earlier runtime runs hooks in the order the files registered them, and unwinds nothing",
-  "scope/single-environment": "the earlier runtime stops the whole run when a group's feature finds no steps environment",
-  "scope/hoisted-directory": "the earlier runtime stops the whole run (exit code 2) when a feature cannot be placed (AM2108)",
-};
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
 
@@ -181,7 +170,6 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
     ...project.env,
     AUTOMETA_KIT_TRACE: traceFile,
     AUTOMETA_CACHE_DIR: cacheDir,
-    ...(mode === "legacy" ? { AUTOMETA_STANDALONE_LEGACY: "1" } : {}),
     ...drive.env,
   };
 
@@ -213,12 +201,7 @@ const sorted = (hostRun: HostRun): HostRun => ({
 const passed = (scenarios: HostRun["scenarios"]): string[] =>
   scenarios.filter((scenario) => scenario.status === "passed").map((scenario) => `${scenario.file}::${scenario.title}`).sort();
 
-const withKnown = (project: ConformanceProject, mode?: Mode): ConformanceProject => {
-  const reason = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
-  return reason ? { ...project, known: { ...project.known, standalone: reason } } : project;
-};
-
-describe("standalone differential: the project model agrees with the legacy code", () => {
+describe("standalone differential: the manifest agrees with the run that has none", () => {
   const runs = new Map<string, RunResult>();
   const key = (project: ConformanceProject, mode: Mode): string => `${project.name}|${mode}`;
 
@@ -246,7 +229,7 @@ describe("standalone differential: the project model agrees with the legacy code
           const result = runs.get(key(project, mode));
           expect(result, "the run exists").toBeDefined();
           if (!result) return;
-          const cell = judgeRun(withKnown(project, mode), "standalone", mode, result);
+          const cell = judgeRun(project, "standalone", mode, result);
           expect(
             cell.outcome === "pass" || cell.outcome === "known",
             `${cell.outcome}: ${(cell.detail ?? []).join("; ")}\n${result.output}`
@@ -254,17 +237,16 @@ describe("standalone differential: the project model agrees with the legacy code
         });
       }
 
-      for (const mode of MODES.filter((candidate) => candidate !== "legacy")) {
-        const reference: Mode = LEGACY_DIFFERS[project.name] ? "no-manifest" : "legacy";
-        if (mode === reference) continue;
+      for (const mode of MODES.filter((candidate) => candidate !== "no-manifest")) {
+        const reference: Mode = "no-manifest";
         it(`${mode} reports exactly what ${reference} reports`, () => {
-          const legacy = runs.get(key(project, reference));
+          const wanted = runs.get(key(project, reference));
           const other = runs.get(key(project, mode));
-          expect(legacy).toBeDefined();
+          expect(wanted).toBeDefined();
           expect(other).toBeDefined();
-          if (!legacy || !other) return;
-          expect(sorted(other)).toEqual(sorted(legacy));
-          expect(other.exitCode).toBe(legacy.exitCode);
+          if (!wanted || !other) return;
+          expect(sorted(other)).toEqual(sorted(wanted));
+          expect(other.exitCode).toBe(wanted.exitCode);
         });
       }
     });
@@ -275,7 +257,7 @@ describe("standalone differential: the project model agrees with the legacy code
     for (const project of conformanceProjects) {
       for (const mode of MODES) {
         const result = runs.get(key(project, mode));
-        if (result) cells.push(judgeRun(withKnown(project, mode), "standalone", mode, result));
+        if (result) cells.push(judgeRun(project, "standalone", mode, result));
       }
     }
     const table = renderParityTable(cells);
@@ -289,7 +271,7 @@ const scoped = conformanceProjects.find((project) => project.name === "scope/sco
 
 describe("standalone and the manifest: failures name their code", () => {
   const rename = (dir: string): void => {
-    const file = join(dir, "steps", "root.steps.ts");
+    const file = join(dir, "suite.ts");
     writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
   };
 
@@ -299,7 +281,7 @@ describe("standalone and the manifest: failures name their code", () => {
       manifest: "definitions",
     });
     expect(outcome.output).not.toContain("AM1010");
-    expect(sorted(outcome)).toEqual(sorted(await driveProject(scoped, "legacy", { directory: join(workDir, "definitions-legacy") })));
+    expect(sorted(outcome)).toEqual(sorted(await driveProject(scoped, "no-manifest", { directory: join(workDir, "definitions-plain") })));
   }, 60_000);
 
   it("an edited step file stops a run that reads a definitions manifest with AM1010, as in the adapters", async () => {
@@ -322,7 +304,7 @@ describe("standalone and the manifest: failures name their code", () => {
       manifest: "definitions",
     });
     expect(current.output).not.toContain("AM1010");
-    expect(sorted(current)).toEqual(sorted(await driveProject(scoped, "legacy", { directory: join(workDir, "custom-cache-legacy") })));
+    expect(sorted(current)).toEqual(sorted(await driveProject(scoped, "no-manifest", { directory: join(workDir, "custom-cache-plain") })));
   }, 60_000);
 
   it("an edited step file stops a run with AM1010 in a custom cache folder too", async () => {
@@ -440,14 +422,14 @@ export const trace = (label: string): void => {
 const configFile = (body: string): string =>
   `import { defineConfig } from "@autometa/config";\nexport default defineConfig(${body});\n`;
 
-describe("standalone: what differs from the legacy code outside the kit", () => {
-  // A root environment, a group `api` and a group `shop` whose step file throws when it is imported.
+describe("standalone: behaviour outside the kit", () => {
+  // A root, a group `api` with a module and a group `shop` whose step file throws when it is imported.
   const modules = extra("extra/relative-roots", {
     "support/trace.ts": TRACE_TS,
     "autometa.config.ts": configFile(`{
   default: {
     runner: "vitest",
-    roots: { features: ["groups"], steps: ["steps/root.steps.ts"] },
+    roots: { features: ["groups"], steps: ["suite.ts"] },
     modules: {
       stepScoping: "global",
       relativeRoots: { steps: ["steps"], features: ["features"] },
@@ -455,19 +437,21 @@ describe("standalone: what differs from the legacy code outside the kit", () => 
     },
   },
 }`),
-    "steps/base.ts": `import { CucumberRunner } from "@autometa/runner";
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
-`,
-    "steps/root.steps.ts": `import { baseRunner } from "./base";
-import { trace } from "../support/trace";
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+export const root = defineSuite({});
+export const { Given } = root;
 Given("the service is up", () => trace("root"));
 `,
-    "groups/api/orders/steps/orders.steps.ts": `import { baseRunner } from "../../../../steps/base";
+    "groups/api/node.ts": `import { root } from "../../suite";
+export const api = root.group("api", {});
+`,
+    "groups/api/orders/node.ts": `import { api } from "../node";
+export const orders = api.module("orders", {});
+export const { Given } = orders;
+`,
+    "groups/api/orders/steps/orders.steps.ts": `import { Given } from "../node";
 import { trace } from "../../../../support/trace";
-export const stepsEnvironment = baseRunner.group("api").steps();
-export const { Given } = stepsEnvironment;
 Given("an order exists", () => trace("api:order"));
 `,
     "groups/shop/cart/steps/cart.steps.ts": `throw new Error("the shop's steps were loaded");\n`,
@@ -479,20 +463,16 @@ Given("an order exists", () => trace("api:order"));
   });
 
   it("-g narrows the step files the run loads, as it always has", async () => {
-    for (const mode of ["legacy", "no-manifest"] as const) {
-      const outcome = await driveProject(modules, mode, { directory: join(workDir, `extra-g-${mode}`), args: ["-g", "api"] });
-      expect(outcome.output, mode).not.toContain("AM1109");
-      expect(passed(outcome.scenarios), mode).toEqual(["groups/api/orders/features/orders.feature::An order is placed"]);
-      expect(outcome.trace, mode).toEqual(["api:order"]);
-    }
+    const outcome = await driveProject(modules, "no-manifest", { directory: join(workDir, "extra-g"), args: ["-g", "api"] });
+    expect(outcome.output).not.toContain("AM1109");
+    expect(passed(outcome.scenarios)).toEqual(["groups/api/orders/features/orders.feature::An order is placed"]);
+    expect(outcome.trace).toEqual(["api:order"]);
   }, 60_000);
 
-  it("without -g both load every module's steps, so the shop's file stops the run with AM1109", async () => {
-    for (const mode of ["legacy", "no-manifest"] as const) {
-      const outcome = await driveProject(modules, mode, { directory: join(workDir, `extra-all-${mode}`) });
-      expect(outcome.output, mode).toContain("AM1109");
-      expect(outcome.exitCode, mode).toBe(3);
-    }
+  it("without -g it loads every module's steps, so the shop's file stops the run with AM1109", async () => {
+    const outcome = await driveProject(modules, "no-manifest", { directory: join(workDir, "extra-all") });
+    expect(outcome.output).toContain("AM1109");
+    expect(outcome.exitCode).toBe(3);
   }, 60_000);
 
   const unreachable = extra("extra/unreachable-step-file", {
@@ -504,10 +484,10 @@ Given("an order exists", () => trace("api:order"));
     modules: { stepScoping: "scoped", groups: { api: { root: "groups/api", modules: ["orders"] } } },
   },
 }`),
-    "steps/root.steps.ts": `import { CucumberRunner } from "@autometa/runner";
+    "steps/root.steps.ts": `import { defineSuite } from "@autometa/suite-tree";
 import { trace } from "../support/trace";
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 Given("the service is up", () => trace("root"));
 `,
     "groups/api/steps/api.steps.ts": `throw new Error("a step file no feature can see was imported");\n`,
@@ -518,11 +498,8 @@ Given("the service is up", () => trace("root"));
 `,
   });
 
-  it("a step file no feature can see is never imported (legacy imported it and stopped with AM1109)", async () => {
-    const legacy = await driveProject(unreachable, "legacy", { directory: join(workDir, "extra-unreachable-legacy") });
-    const current = await driveProject(unreachable, "no-manifest", { directory: join(workDir, "extra-unreachable-new") });
-    expect(legacy.output).toContain("AM1109");
-    expect(legacy.exitCode).toBe(3);
+  it("a step file no feature can see is never imported", async () => {
+    const current = await driveProject(unreachable, "no-manifest", { directory: join(workDir, "extra-unreachable") });
     // The run never imports the file. The preflight does, to report it, as a warning: no selected
     // feature can see it, so it does not stop the run.
     expect(current.output).not.toContain("AM1109 error");
@@ -531,7 +508,7 @@ Given("the service is up", () => trace("root"));
     expect(passed(current.scenarios)).toEqual(["features/service.feature::The service is up"]);
   }, 60_000);
 
-  const sharedEnvironment = extra("extra/group-without-environment", {
+  const sharedNode = extra("extra/group-without-node", {
     "support/trace.ts": TRACE_TS,
     "autometa.config.ts": configFile(`{
   default: {
@@ -540,10 +517,10 @@ Given("the service is up", () => trace("root"));
     modules: { stepScoping: "global", groups: { api: { root: "groups/api", modules: ["orders"] } } },
   },
 }`),
-    "steps/root.steps.ts": `import { CucumberRunner } from "@autometa/runner";
+    "steps/root.steps.ts": `import { defineSuite } from "@autometa/suite-tree";
 import { trace } from "../support/trace";
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 Given("the service is up", () => trace("root"));
 `,
     "groups/api/steps/api.steps.ts": `import { Given } from "../../../steps/root.steps";
@@ -552,19 +529,19 @@ Given("an api step", () => trace("api"));
 `,
     "groups/api/api.feature": `Feature: Api
 
-  Scenario: A group that shares the root's environment
+  Scenario: A group the tree gives no node
     Given the service is up
     And an api step
 `,
   });
 
-  it("a group feature runs in the only environment there is (legacy stopped: no environment for the group)", async () => {
-    const legacy = await driveProject(sharedEnvironment, "legacy", { directory: join(workDir, "extra-shared-legacy") });
-    const current = await driveProject(sharedEnvironment, "no-manifest", { directory: join(workDir, "extra-shared-new") });
-    expect(legacy.output).toContain('No steps environment found for group "api"');
-    expect(legacy.scenarios).toEqual([]);
-    expect(passed(current.scenarios)).toEqual(["groups/api/api.feature::A group that shares the root's environment"]);
+  it("a feature on a group the tree gives no node runs on the nearest node and warns with AM2532 (AM2112 is retired)", async () => {
+    const current = await driveProject(sharedNode, "no-manifest", { directory: join(workDir, "extra-shared") });
+    expect(passed(current.scenarios)).toEqual(["groups/api/api.feature::A group the tree gives no node"]);
     expect(current.trace.sort()).toEqual(["api", "root"]);
+    expect(current.output).toContain("AM2532");
+    expect(current.output).not.toContain("AM2112");
+    expect(current.exitCode).toBe(0);
   }, 60_000);
 
   const noSteps = extra("extra/no-step-files", {
@@ -576,45 +553,11 @@ Given("an api step", () => trace("api"));
 `,
   });
 
-  it("a project with features and no step files reports undefined steps, as before", async () => {
-    const legacy = await driveProject(noSteps, "legacy", { directory: join(workDir, "extra-nosteps-legacy") });
-    const current = await driveProject(noSteps, "no-manifest", { directory: join(workDir, "extra-nosteps-new") });
+  it("a project with features and no step files reports undefined steps", async () => {
+    const current = await driveProject(noSteps, "no-manifest", { directory: join(workDir, "extra-nosteps") });
     expect(current.scenarios).toEqual([{ file: "features/draft.feature", title: "A feature written before its steps", status: "failed" }]);
     expect(current.output).toContain("No step definition matched");
-    expect(sorted(current)).toEqual(sorted(legacy));
-    expect(current.exitCode).toBe(legacy.exitCode);
-  }, 60_000);
-
-  it("a feature whose group has no environment among several says which node and which groups have one", async () => {
-    const missing = extra("extra/missing-group-environment", {
-      ...Object.fromEntries(Object.entries(sharedEnvironment.files).filter(([path]) => path !== "groups/api/steps/api.steps.ts")),
-      "autometa.config.ts": configFile(`{
-  default: {
-    runner: "vitest",
-    roots: { features: ["groups"], steps: ["steps", "groups/**/steps/*.ts"] },
-    modules: { stepScoping: "global", groups: { api: { root: "groups/api", modules: ["orders"] }, shop: { root: "groups/shop", modules: ["cart"] } } },
-  },
-}`),
-      "steps/base.ts": `import { CucumberRunner } from "@autometa/runner";
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
-`,
-      "steps/root.steps.ts": `import { baseRunner } from "./base";
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
-Given("the service is up", () => {});
-`,
-      "groups/shop/steps/shop.steps.ts": `import { baseRunner } from "../../../steps/base";
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
-Given("a shopper arrives", () => {});
-`,
-    });
-    const outcome = await driveProject(missing, "no-manifest", { directory: join(workDir, "extra-missing-env") });
-    expect(outcome.output).toContain('(node "api")');
-    expect(outcome.output).toContain("Groups with an environment: shop");
-    // D-63: the feature fails and the run goes on, as the adapters do (the whole run no longer aborts).
-    expect(outcome.scenarios).toEqual([{ file: "groups/api/api.feature", title: "groups/api/api.feature", status: "failed" }]);
-    expect(outcome.exitCode).toBe(1);
+    expect(current.exitCode).toBe(1);
   }, 60_000);
 });
 
@@ -624,13 +567,10 @@ describe("standalone: a stale keyword in the recorded bindings", () => {
   const keywords = extra("extra/stale-keyword", {
     "support/trace.ts": TRACE_TS,
     "autometa.config.ts": configFile(`{ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } }`),
-    "steps/base.ts": `import { CucumberRunner } from "@autometa/runner";
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
-`,
-    "steps/refunds.steps.ts": `import { baseRunner } from "./base";
+    "steps/refunds.steps.ts": `import { defineSuite } from "@autometa/suite-tree";
 import { trace } from "../support/trace";
-export const stepsEnvironment = baseRunner.steps();
-export const { Given, Then } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given, Then } = root;
 Given("the refund is on the account", () => trace("given"));
 Then("the refund is on the account", () => trace("then"));
 `,
@@ -639,7 +579,6 @@ Then("the refund is on the account", () => trace("then"));
     Then the refund is on the account
 `,
   });
-
   const toGiven = (dir: string): void => {
     const folder = join(dir, ".autometa", "cache", "manifests");
     for (const name of readdirSync(folder).flatMap((key) => readdirSync(join(folder, key)).map((entry) => join(key, entry)))) {
@@ -683,7 +622,7 @@ describe("standalone: other run options", () => {
   // the summary counts are compared.
   const report = (output: string): string[] =>
     output
-      .replace(/[^\s(]*[\\/]dry-(?:legacy|new)[\\/]/gu, "<project>/")
+      .replace(/[^\s(]*[\\/]dry-new[\\/]/gu, "<project>/")
       .split("\n")
       .map((line) => stripVTControlCharacters(line).trim())
       .filter((line) => /^(Feature:|[✓✗◌-] )/u.test(line) || line.startsWith("Environment:"))
@@ -694,12 +633,11 @@ describe("standalone: other run options", () => {
           .replace(/ \([^()]*__modules__\.cjs:\d+\)/u, "")
       );
 
-  it("--dry-run resolves the same steps and fails the same way as the legacy code", async () => {
-    const legacy = await driveProject(scoped, "legacy", { directory: join(workDir, "dry-legacy"), args: ["--dry-run"] });
+  it("--dry-run resolves the steps, fails what does not resolve and runs no handler", async () => {
     const current = await driveProject(scoped, "no-manifest", { directory: join(workDir, "dry-new"), args: ["--dry-run"] });
-    expect(current.exitCode).toBe(legacy.exitCode);
-    expect(report(current.output)).toEqual(report(legacy.output));
-    expect(report(current.output).some((line) => line.startsWith("✗ Scenario:"))).toBe(true);
+    const lines = report(current.output);
+    expect(lines.some((line) => line.startsWith("Feature:"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("✗ Scenario:"))).toBe(true);
     // A dry run runs no handler.
     expect(current.trace).toEqual([]);
   }, 60_000);
@@ -707,9 +645,9 @@ describe("standalone: other run options", () => {
   it("--tags still selects scenarios", async () => {
     const tagged = extra("extra/tags", {
       "autometa.config.ts": configFile(`{ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } }`),
-      "steps/root.steps.ts": `import { CucumberRunner } from "@autometa/runner";
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+      "steps/root.steps.ts": `import { defineSuite } from "@autometa/suite-tree";
+export const root = defineSuite({});
+export const { Given } = root;
 Given("a step runs", () => {});
 `,
       "features/tagged.feature": `Feature: Tagged
@@ -726,47 +664,4 @@ Given("a step runs", () => {});
     const outcome = await driveProject(tagged, "no-manifest", { directory: join(workDir, "tags"), args: ["--tags", "@keep"] });
     expect(passed(outcome.scenarios)).toEqual(["features/tagged.feature::kept"]);
   }, 60_000);
-});
-
-describe("standalone: the temporary opt-out", () => {
-  it("AUTOMETA_STANDALONE_LEGACY selects the earlier code, and its absence the project model", async () => {
-    // The shop group's step file throws; only the legacy bundle imports a file no feature can see.
-    const project = extra("extra/opt-out", {
-      "autometa.config.ts": configFile(`{
-  default: {
-    runner: "vitest",
-    roots: { features: ["features"], steps: ["steps", "groups/**/steps/*.ts"] },
-    modules: { stepScoping: "scoped", groups: { shop: { root: "groups/shop", modules: ["cart"] } } },
-  },
-}`),
-      "steps/root.steps.ts": `import { CucumberRunner } from "@autometa/runner";
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
-Given("the service is up", () => {});
-`,
-      "groups/shop/steps/shop.steps.ts": `throw new Error("shop steps imported");\n`,
-      "features/service.feature": `Feature: Service
-
-  Scenario: The service is up
-    Given the service is up
-`,
-    });
-    const legacy = await driveProject(project, "no-manifest", {
-      directory: join(workDir, "optout-legacy"),
-      env: { AUTOMETA_STANDALONE_LEGACY: "1" },
-    });
-    const current = await driveProject(project, "no-manifest", { directory: join(workDir, "optout-new") });
-    expect(legacy.exitCode).toBe(3);
-    expect(current.exitCode).toBe(0);
-    expect(passed(current.scenarios)).toEqual(["features/service.feature::The service is up"]);
-
-    // `0`, `false` and an empty value leave the new path on.
-    for (const value of ["0", "false", ""]) {
-      const off = await driveProject(project, "no-manifest", {
-        directory: join(workDir, `optout-${value || "empty"}`),
-        env: { AUTOMETA_STANDALONE_LEGACY: value },
-      });
-      expect(off.exitCode, `AUTOMETA_STANDALONE_LEGACY=${value}`).toBe(0);
-    }
-  }, 120_000);
 });

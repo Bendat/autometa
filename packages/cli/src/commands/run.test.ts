@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import type { ExecutorConfig } from "@autometa/config";
@@ -11,15 +11,11 @@ import { runFeatures } from "./run";
 
 const loadExecutorConfigMock = vi.fn();
 const expandFilePatternsMock = vi.fn();
-const loadModuleMock = vi.fn();
-const cucumberRunnerBuilderMock = vi.fn();
-const parseGherkinMock = vi.fn();
+const registerFeaturesMock = vi.fn();
 const createCliRuntimeMock = vi.fn();
 const registerSharedPluginMock = vi.fn();
 const getSharedPluginsMock = vi.fn();
 const createLoggingPluginMock = vi.fn();
-const compileModulesMock = vi.fn();
-const setStepsMock = vi.fn();
 const orchestrateMock = vi.fn();
 const prepareRunManifestMock = vi.fn();
 const runPreflightMock = vi.fn();
@@ -32,20 +28,10 @@ vi.mock("../utils/glob", () => ({
   expandFilePatterns: (...args: unknown[]) => expandFilePatternsMock(...args),
 }));
 
-vi.mock("../loaders/module-loader", () => ({
-  loadModule: (...args: unknown[]) => loadModuleMock(...args),
-}));
-
-vi.mock("@autometa/runner", () => ({
-  CucumberRunner: {
-    builder: (...args: unknown[]) => cucumberRunnerBuilderMock(...args),
-    setSteps: (...args: unknown[]) => setStepsMock(...args),
-  },
-  STEPS_ENVIRONMENT_META: Symbol.for("@autometa/runner:steps-environment-meta"),
-}));
-
-vi.mock("@autometa/gherkin", () => ({
-  parseGherkin: (...args: unknown[]) => parseGherkinMock(...args),
+// Placing features on nodes and registering them is `registerFeatures`' job, covered end to end by
+// run.standalone.differential.test.ts. These tests are about what `runFeatures` hands it and does with the result.
+vi.mock("../runtime/standalone-features", () => ({
+  registerFeatures: (...args: unknown[]) => registerFeaturesMock(...args),
 }));
 
 vi.mock("../runtime/cli-runtime", () => ({
@@ -58,10 +44,6 @@ vi.mock("@autometa/http", () => ({
     getSharedPlugins: (...args: unknown[]) => getSharedPluginsMock(...args),
   },
   createLoggingPlugin: (...args: unknown[]) => createLoggingPluginMock(...args),
-}));
-
-vi.mock("../compiler/module-compiler", () => ({
-  compileModules: (...args: unknown[]) => compileModulesMock(...args),
 }));
 
 vi.mock("../utils/project-manifest", () => ({
@@ -85,7 +67,6 @@ vi.mock("../orchestrator", () => ({
 describe("runFeatures", () => {
   let cwd: string;
   let cacheDir: string;
-  let bundlePath: string;
   const defaultSummary: RuntimeSummary = {
     total: 0,
     passed: 0,
@@ -99,24 +80,17 @@ describe("runFeatures", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    // These tests stub the earlier loader's collaborators (compileModules, expandFilePatterns, the
-    // runner), so they run that path. The project-model path is covered end to end by
-    // run.standalone.differential.test.ts, which drives the built CLI over the conformance projects.
-    process.env.AUTOMETA_STANDALONE_LEGACY = "1";
     cwd = await fs.mkdtemp(join(tmpdir(), "autometa-cli-test-"));
     cacheDir = join(cwd, ".autometa", "cache");
     process.env.AUTOMETA_CACHE_DIR = cacheDir;
     await fs.mkdir(cacheDir, { recursive: true });
-    bundlePath = join(cacheDir, "__modules__.mjs");
-    await fs.writeFile(bundlePath, "export const modules = [];\nexport default modules;\n", "utf8");
     createCliRuntimeMock.mockReturnValue({
       runtime: { label: "runtime" },
       execute: vi.fn().mockResolvedValue(defaultSummary),
     });
-    loadModuleMock.mockResolvedValue({});
+    registerFeaturesMock.mockResolvedValue({ plans: [], failures: [] });
     getSharedPluginsMock.mockReturnValue([]);
     createLoggingPluginMock.mockImplementation(() => ({ name: "http-logging" }));
-    compileModulesMock.mockResolvedValue({ bundlePath, format: "esm" });
     orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "default" });
     runPreflightMock.mockResolvedValue({ status: "clean", durationMs: 1 });
   });
@@ -124,7 +98,6 @@ describe("runFeatures", () => {
   afterEach(async () => {
     vi.clearAllMocks();
     delete process.env.AUTOMETA_CACHE_DIR;
-    delete process.env.AUTOMETA_STANDALONE_LEGACY;
     if (cwd) {
       await fs.rm(cwd, { recursive: true, force: true });
     }
@@ -157,7 +130,6 @@ describe("runFeatures", () => {
 
     expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {});
     expect(registerSharedPluginMock).not.toHaveBeenCalled();
-    expect(compileModulesMock).not.toHaveBeenCalled();
   });
 
   it("forwards an explicit --cache-dir to the config loader", async () => {
@@ -536,477 +508,6 @@ describe("runFeatures", () => {
     expect(orchestrateMock).toHaveBeenCalledWith(expect.objectContaining({ configPath: configFile }));
   });
 
-  it("selects the root steps environment for hoisted features by default", async () => {
-    const executorConfig: ExecutorConfig = {
-      runner: "vitest",
-      roots: {
-        features: ["src/features/**/*.feature"],
-        steps: ["steps"],
-      },
-      modules: {
-        stepScoping: "scoped",
-        // Default behavior: hoisted features require @scope tags
-        hoistedFeatures: {
-          scope: "tag",
-        },
-        groups: {
-          api: {
-            root: "src/groups/api",
-            modules: ["example"],
-          },
-        },
-      },
-    };
-
-    const loadedConfig: LoadedExecutorConfig = {
-      filePath: join(cwd, "autometa.config.ts"),
-      config: {} as never,
-      resolved: {
-        environment: "default",
-        config: executorConfig,
-      },
-    };
-
-    loadExecutorConfigMock.mockResolvedValue(loadedConfig);
-
-    const featureAbs = join(cwd, "src", "features", "api", "example", "get-example.feature");
-    await fs.mkdir(dirname(featureAbs), { recursive: true });
-    await fs.writeFile(featureAbs, "Feature: Hoisted\n", "utf8");
-
-    // Provide at least one module file so the CLI imports the compiled bundle.
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
-      if (patterns.some((pattern) => String(pattern).includes(".feature"))) {
-        return [featureAbs];
-      }
-      return [join(cwd, "src", "groups", "api", "autometa.steps.ts")];
-    });
-
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => ({
-        id: "fallback-env",
-        coordinateFeature: () => ({ register: vi.fn() }),
-        getPlan: () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        }),
-        Given: vi.fn(),
-        When: vi.fn(),
-        Then: vi.fn(),
-      }),
-    });
-
-    // Bundle exports root + group environments for selection.
-    await fs.writeFile(
-      bundlePath,
-      `
-        const META = Symbol.for("@autometa/runner:steps-environment-meta");
-        const makePlan = () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        });
-        const rootEnv = { id: "root-env", [META]: { kind: "root" }, coordinateFeature: () => ({ register() {} }), getPlan: makePlan, Given() {}, When() {}, Then() {} };
-        const apiEnv = { id: "api-env", [META]: { kind: "group", group: "api" }, coordinateFeature: () => ({ register() {} }), getPlan: makePlan, Given() {}, When() {}, Then() {} };
-        export default [rootEnv, apiEnv];
-      `,
-      "utf8"
-    );
-
-    parseGherkinMock.mockReturnValue({
-      name: "Hoisted feature",
-      tags: [],
-      elements: [],
-    });
-
-    await runFeatures({ cwd, mode: "standalone" });
-
-    // Without directory scoping or an @scope tag, this hoisted feature should resolve to "root".
-    expect(setStepsMock).toHaveBeenCalledWith(expect.objectContaining({ id: "root-env" }));
-  });
-
-  it("selects the group steps environment for directory-scoped hoisted features", async () => {
-    const executorConfig: ExecutorConfig = {
-      runner: "vitest",
-      roots: {
-        features: ["src/features/**/*.feature"],
-        steps: ["steps"],
-      },
-      modules: {
-        stepScoping: "scoped",
-        hoistedFeatures: {
-          scope: "directory",
-          strict: true,
-        },
-        groups: {
-          api: {
-            root: "src/groups/api",
-            modules: ["example"],
-          },
-        },
-      },
-    };
-
-    const loadedConfig: LoadedExecutorConfig = {
-      filePath: join(cwd, "autometa.config.ts"),
-      config: {} as never,
-      resolved: {
-        environment: "default",
-        config: executorConfig,
-      },
-    };
-
-    loadExecutorConfigMock.mockResolvedValue(loadedConfig);
-
-    const featureAbs = join(cwd, "src", "features", "api", "example", "get-example.feature");
-    await fs.mkdir(dirname(featureAbs), { recursive: true });
-    await fs.writeFile(featureAbs, "Feature: Hoisted\n", "utf8");
-
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
-      if (patterns.some((pattern) => String(pattern).includes(".feature"))) {
-        return [featureAbs];
-      }
-      return [join(cwd, "src", "groups", "api", "autometa.steps.ts")];
-    });
-
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => ({
-        id: "fallback-env",
-        coordinateFeature: () => ({ register: vi.fn() }),
-        getPlan: () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        }),
-        Given: vi.fn(),
-        When: vi.fn(),
-        Then: vi.fn(),
-      }),
-    });
-
-    await fs.writeFile(
-      bundlePath,
-      `
-        const META = Symbol.for("@autometa/runner:steps-environment-meta");
-        const makePlan = () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        });
-        const rootEnv = { id: "root-env", [META]: { kind: "root" }, coordinateFeature: () => ({ register() {} }), getPlan: makePlan, Given() {}, When() {}, Then() {} };
-        const apiEnv = { id: "api-env", [META]: { kind: "group", group: "api" }, coordinateFeature: () => ({ register() {} }), getPlan: makePlan, Given() {}, When() {}, Then() {} };
-        export default [rootEnv, apiEnv];
-      `,
-      "utf8"
-    );
-
-    parseGherkinMock.mockReturnValue({
-      name: "Hoisted feature",
-      tags: [],
-      elements: [],
-    });
-
-    await runFeatures({ cwd, mode: "standalone" });
-
-    expect(setStepsMock).toHaveBeenCalledWith(expect.objectContaining({ id: "api-env" }));
-  });
-
-  it("stops the earlier runtime (AUTOMETA_STANDALONE_LEGACY) with an AM2108 error when a directory-scoped feature implies a group the config does not declare", async () => {
-    const executorConfig: ExecutorConfig = {
-      runner: "vitest",
-      roots: { features: ["src/features/**/*.feature"], steps: ["steps"] },
-      modules: {
-        stepScoping: "scoped",
-        hoistedFeatures: { scope: "directory", strict: true },
-        groups: { api: { root: "src/groups/api", modules: ["example"] } },
-      },
-    };
-    loadExecutorConfigMock.mockResolvedValue({
-      filePath: join(cwd, "autometa.config.ts"),
-      config: {} as never,
-      resolved: { environment: "default", config: executorConfig },
-    } satisfies LoadedExecutorConfig);
-
-    const featureAbs = join(cwd, "src", "features", "ghost", "get-ghost.feature");
-    await fs.mkdir(dirname(featureAbs), { recursive: true });
-    await fs.writeFile(featureAbs, "Feature: Ghost\n", "utf8");
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) =>
-      patterns.some((pattern) => String(pattern).includes(".feature")) ? [featureAbs] : []
-    );
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => ({
-        id: "fallback-env",
-        coordinateFeature: () => ({ register: vi.fn() }),
-        getPlan: () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        }),
-        Given: vi.fn(),
-        When: vi.fn(),
-        Then: vi.fn(),
-      }),
-    });
-    parseGherkinMock.mockReturnValue({ name: "Ghost", tags: [], elements: [] });
-
-    await expect(runFeatures({ cwd, mode: "standalone" })).rejects.toThrowError(
-      /AM2108 error: Feature "src\/features\/ghost\/get-ghost\.feature" is under "src\/features" and implies group "ghost"/u
-    );
-  });
-
-  it("does not downgrade inferred module scope when @scope(<group>) is present", async () => {
-    const executorConfig: ExecutorConfig = {
-      runner: "vitest",
-      roots: {
-        features: ["src/groups/**/*.feature"],
-        steps: ["src/groups/**/*.steps.ts"],
-      },
-      modules: {
-        stepScoping: "scoped",
-        hoistedFeatures: {
-          scope: "tag",
-        },
-        groups: {
-          api: {
-            root: "src/groups/api",
-            modules: ["example"],
-          },
-        },
-      },
-    };
-
-    const loadedConfig: LoadedExecutorConfig = {
-      filePath: join(cwd, "autometa.config.ts"),
-      config: {} as never,
-      resolved: {
-        environment: "default",
-        config: executorConfig,
-      },
-    };
-
-    loadExecutorConfigMock.mockResolvedValue(loadedConfig);
-
-    const featureAbs = join(cwd, "src", "groups", "api", "example", "features", "get-example.feature");
-    const stepAbs = join(cwd, "src", "groups", "api", "example", "steps", "example.steps.ts");
-    await fs.mkdir(dirname(featureAbs), { recursive: true });
-    await fs.mkdir(dirname(stepAbs), { recursive: true });
-    await fs.writeFile(featureAbs, "Feature: Example\n", "utf8");
-    await fs.writeFile(stepAbs, "export const noop = 1;\n", "utf8");
-
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
-      if (patterns.some((pattern) => String(pattern).includes(".feature"))) {
-        return [featureAbs];
-      }
-      return [stepAbs];
-    });
-
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => ({
-        id: "fallback-env",
-        coordinateFeature: () => ({ register: vi.fn() }),
-        getPlan: () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        }),
-        Given: vi.fn(),
-        When: vi.fn(),
-        Then: vi.fn(),
-      }),
-    });
-
-    await fs.writeFile(
-      bundlePath,
-      `
-        const META = Symbol.for("@autometa/runner:steps-environment-meta");
-        const makePlan = () => {
-          const step = {
-            id: "api-example-step",
-            source: { file: ${JSON.stringify(stepAbs)} },
-          };
-          const stepsById = new Map([["api-example-step", step]]);
-          const root = {
-            id: "root",
-            kind: "root",
-            name: "root",
-            mode: "default",
-            tags: [],
-            steps: [],
-            hooks: [],
-            children: [],
-            pending: false,
-          };
-          const scopesById = new Map([["root", root]]);
-          return { root, stepsById, hooksById: new Map(), scopesById };
-        };
-        export const env = {
-          id: "api-env",
-          [META]: { kind: "group", group: "api" },
-          coordinateFeature: ({ plan }) => {
-            globalThis.__capturedPlan = plan;
-            return { register() {} };
-          },
-          getPlan: makePlan,
-          Given() {},
-          When() {},
-          Then() {},
-        };
-        export default [env];
-      `,
-      "utf8"
-    );
-
-    parseGherkinMock.mockReturnValue({
-      name: "Example",
-      tags: ["@scope(api)"],
-      elements: [],
-    });
-
-    // Ensure we're observing the plan after scoping is applied.
-    (globalThis as unknown as { __capturedPlan?: unknown }).__capturedPlan = undefined;
-
-    await runFeatures({ cwd, mode: "standalone" });
-
-    const captured = (globalThis as unknown as { __capturedPlan?: { stepsById?: Map<string, unknown> } })
-      .__capturedPlan;
-    expect(captured).toBeDefined();
-    expect(captured?.stepsById).toBeInstanceOf(Map);
-    expect(captured?.stepsById?.has("api-example-step")).toBe(true);
-  });
-
-  it("keeps registration order for equal-rank steps past step-9 (step-10 is after step-9)", async () => {
-    const executorConfig: ExecutorConfig = {
-      runner: "vitest",
-      roots: {
-        features: ["src/groups/**/*.feature"],
-        steps: ["src/groups/**/*.steps.ts"],
-      },
-      modules: {
-        stepScoping: "scoped",
-        hoistedFeatures: {
-          scope: "tag",
-        },
-        groups: {
-          api: {
-            root: "src/groups/api",
-            modules: ["example"],
-          },
-        },
-      },
-    };
-
-    const loadedConfig: LoadedExecutorConfig = {
-      filePath: join(cwd, "autometa.config.ts"),
-      config: {} as never,
-      resolved: {
-        environment: "default",
-        config: executorConfig,
-      },
-    };
-
-    loadExecutorConfigMock.mockResolvedValue(loadedConfig);
-
-    const featureAbs = join(cwd, "src", "groups", "api", "example", "features", "get-example.feature");
-    const stepAbs = join(cwd, "src", "groups", "api", "example", "steps", "example.steps.ts");
-    await fs.mkdir(dirname(featureAbs), { recursive: true });
-    await fs.mkdir(dirname(stepAbs), { recursive: true });
-    await fs.writeFile(featureAbs, "Feature: Example\n", "utf8");
-    await fs.writeFile(stepAbs, "export const noop = 1;\n", "utf8");
-
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
-      if (patterns.some((pattern) => String(pattern).includes(".feature"))) {
-        return [featureAbs];
-      }
-      return [stepAbs];
-    });
-
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => ({
-        id: "fallback-env",
-        coordinateFeature: () => ({ register: vi.fn() }),
-        getPlan: () => ({
-          root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
-          stepsById: new Map(),
-          hooksById: new Map(),
-          scopesById: new Map(),
-        }),
-        Given: vi.fn(),
-        When: vi.fn(),
-        Then: vi.fn(),
-      }),
-    });
-
-    await fs.writeFile(
-      bundlePath,
-      `
-        const META = Symbol.for("@autometa/runner:steps-environment-meta");
-        const makePlan = () => {
-          // Twelve equal-rank definitions with the counter-style ids the composer generates.
-          const stepsById = new Map(
-            Array.from({ length: 12 }, (_, i) => [
-              "step-" + (i + 1),
-              { id: "step-" + (i + 1), source: { file: ${JSON.stringify(stepAbs)} } },
-            ])
-          );
-          const root = {
-            id: "root",
-            kind: "root",
-            name: "root",
-            mode: "default",
-            tags: [],
-            steps: [],
-            hooks: [],
-            children: [],
-            pending: false,
-          };
-          const scopesById = new Map([["root", root]]);
-          return { root, stepsById, hooksById: new Map(), scopesById };
-        };
-        export const env = {
-          id: "api-env",
-          [META]: { kind: "group", group: "api" },
-          coordinateFeature: ({ plan }) => {
-            globalThis.__capturedPlan = plan;
-            return { register() {} };
-          },
-          getPlan: makePlan,
-          Given() {},
-          When() {},
-          Then() {},
-        };
-        export default [env];
-      `,
-      "utf8"
-    );
-
-    parseGherkinMock.mockReturnValue({
-      name: "Example",
-      tags: ["@scope(api)"],
-      elements: [],
-    });
-
-    // Ensure we're observing the plan after scoping is applied.
-    (globalThis as unknown as { __capturedPlan?: unknown }).__capturedPlan = undefined;
-
-    await runFeatures({ cwd, mode: "standalone" });
-
-    const captured = (
-      globalThis as unknown as {
-        __capturedPlan?: { root: { children: { steps: { id: string }[] }[] } };
-      }
-    ).__capturedPlan;
-    const featureScope = captured?.root.children.at(-1);
-    expect(featureScope?.steps.map((step) => step.id)).toEqual(
-      Array.from({ length: 12 }, (_, i) => `step-${i + 1}`)
-    );
-  });
-
   it("warns when explicit patterns are combined with module selection", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
@@ -1194,7 +695,6 @@ describe("runFeatures", () => {
     };
 
     const featurePath = join(cwd, "features", "example.feature");
-    const stepFile = join(cwd, "steps", "step.ts");
 
     const loadedConfig: LoadedExecutorConfig = {
       filePath: join(cwd, "autometa.config.ts"),
@@ -1206,90 +706,27 @@ describe("runFeatures", () => {
     };
 
     loadExecutorConfigMock.mockResolvedValue(loadedConfig);
-
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
-      if (patterns.some((pattern) => pattern.endsWith(".feature"))) {
-        return [featurePath];
-      }
-      if (patterns.some((pattern) => pattern.includes("steps"))) {
-        return [stepFile];
-      }
-      return [];
-    });
-
-    parseGherkinMock.mockReturnValue({
-      id: "feature",
-      keyword: "Feature",
-      language: "en",
-      name: "Example",
-      tags: [],
-      elements: [],
-      comments: [],
-    });
-
-    const rootScope = {
-      id: "root",
-      kind: "root",
-      name: "root",
-      mode: "default",
-      tags: [],
-      steps: [],
-      hooks: [],
-      children: [],
-      pending: false,
-    };
-
-    const basePlan = {
-      root: rootScope,
-      stepsById: new Map<string, unknown>(),
-      hooksById: new Map<string, unknown>(),
-      scopesById: new Map([[rootScope.id, rootScope]]),
-    };
-
-    const stepsEnvironment = {
-      coordinateFeature: vi.fn().mockReturnValue({
-        register: vi.fn(),
-        config: executorConfig,
-      }),
-      Given: vi.fn(),
-      When: vi.fn(),
-      Then: vi.fn(),
-      getPlan: vi.fn().mockReturnValue(basePlan),
-    };
-
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => stepsEnvironment,
-    });
-
+    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) =>
+      patterns.some((pattern) => pattern.endsWith(".feature")) ? [featurePath] : []
+    );
     createCliRuntimeMock.mockReturnValue({
       runtime: {},
       execute: vi.fn().mockResolvedValue(defaultSummary),
     });
 
-    const readFileSpy = vi.spyOn(fs, "readFile").mockResolvedValue("Feature: Example");
-
     await runFeatures({ cwd, mode: "standalone" });
 
     expect(createLoggingPluginMock).toHaveBeenCalledTimes(1);
     expect(registerSharedPluginMock).toHaveBeenCalledTimes(1);
-    expect(compileModulesMock).toHaveBeenCalledTimes(1);
-    expect(compileModulesMock).toHaveBeenCalledWith([stepFile], expect.objectContaining({
-      cwd,
-      cacheDir,
-    }));
-    expect(setStepsMock).toHaveBeenCalledWith(stepsEnvironment);
-    expect(readFileSpy).toHaveBeenCalledWith(featurePath, "utf8");
-
-    readFileSpy.mockRestore();
+    expect(registerFeaturesMock).toHaveBeenCalledWith(expect.objectContaining({ featureFiles: [featurePath] }));
   });
 
-  it("loads configuration, hydrates modules, and executes features", async () => {
+  it("loads configuration, registers the features it finds, and executes them", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
       roots: {
         features: ["features"],
         steps: ["steps"],
-        parameterTypes: ["parameter-types"],
         support: ["support"],
       },
     };
@@ -1304,84 +741,11 @@ describe("runFeatures", () => {
     };
 
     const featurePath = join(cwd, "features", "example.feature");
-    const stepFile = join(cwd, "steps", "step.ts");
-  const parameterTypesFile = join(cwd, "parameter-types", "bootstrap.ts");
-    const supportFile = join(cwd, "support", "bootstrap.ts");
 
     loadExecutorConfigMock.mockResolvedValue(loadedConfig);
-
-    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) => {
-      if (patterns.some((pattern) => pattern.endsWith(".feature"))) {
-        return [featurePath];
-      }
-      if (patterns.some((pattern) => pattern.includes("steps"))) {
-        return [stepFile, stepFile];
-      }
-      if (patterns.some((pattern) => pattern.includes("parameter-types"))) {
-        return [parameterTypesFile];
-      }
-      if (patterns.some((pattern) => pattern.includes("support"))) {
-        return [supportFile];
-      }
-      return [];
-    });
-
-    const fileContent = "Feature: Example";
-    const readFileSpy = vi.spyOn(fs, "readFile").mockResolvedValue(fileContent);
-
-    const feature = {
-      id: "feature-id",
-      keyword: "Feature",
-      language: "en",
-      name: "Example",
-      tags: [],
-      elements: [],
-      comments: [],
-    };
-
-    parseGherkinMock.mockImplementation(() => ({ ...feature }));
-
-    const registerPlanMock = vi.fn();
-    const coordinateFeatureMock = vi
-      .fn()
-      .mockImplementation((options: { feature: unknown }) => ({
-        register: registerPlanMock,
-        feature: options.feature,
-        adapter: {},
-        plan: {},
-        config: executorConfig,
-      }));
-
-    const rootScope = {
-      id: "root",
-      kind: "root",
-      name: "root",
-      mode: "default",
-      tags: [],
-      steps: [],
-      hooks: [],
-      children: [],
-      pending: false,
-    };
-
-    const basePlan = {
-      root: rootScope,
-      stepsById: new Map<string, unknown>(),
-      hooksById: new Map<string, unknown>(),
-      scopesById: new Map([[rootScope.id, rootScope]]),
-    };
-
-    const stepsEnvironment = {
-      coordinateFeature: coordinateFeatureMock,
-      Given: vi.fn(),
-      When: vi.fn(),
-      Then: vi.fn(),
-      getPlan: vi.fn().mockReturnValue(basePlan),
-    };
-
-    cucumberRunnerBuilderMock.mockReturnValue({
-      steps: () => stepsEnvironment,
-    });
+    expandFilePatternsMock.mockImplementation(async (patterns: readonly string[]) =>
+      patterns.some((pattern) => pattern.endsWith(".feature")) ? [featurePath] : []
+    );
 
     const runtime = { label: "runtime" };
     const summary: RuntimeSummary = {
@@ -1405,39 +769,25 @@ describe("runFeatures", () => {
     const result = await runFeatures({ cwd, mode: "standalone" });
 
     expect(result).toEqual(summary);
-    expect(cucumberRunnerBuilderMock).toHaveBeenCalledTimes(1);
-
-    expect(expandFilePatternsMock).toHaveBeenCalledTimes(4);
-    expect(registerSharedPluginMock).not.toHaveBeenCalled();
-    expect(compileModulesMock).toHaveBeenCalledTimes(1);
-    expect(compileModulesMock).toHaveBeenCalledWith(
-      [parameterTypesFile, supportFile, stepFile],
-      expect.objectContaining({ cwd, cacheDir })
-    );
-    expect(setStepsMock).toHaveBeenCalledWith(stepsEnvironment);
-
-    expect(readFileSpy).toHaveBeenCalledWith(featurePath, "utf8");
-    expect(parseGherkinMock).toHaveBeenCalledWith(fileContent);
-
-    expect(coordinateFeatureMock).toHaveBeenCalledWith(
+    expect(registerFeaturesMock).toHaveBeenCalledTimes(1);
+    expect(registerFeaturesMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        feature: expect.objectContaining({ name: "Example", uri: "features/example.feature" }),
-        config: executorConfig,
+        projectRoot: cwd,
+        executorConfig,
+        environment: "default",
+        featureFiles: [featurePath],
         runtime,
       })
     );
 
-    expect(registerPlanMock).toHaveBeenCalledWith(runtime);
-
     const loggedSummary = consoleLogSpy.mock.calls[0]?.[0] as string | undefined;
     expect(typeof loggedSummary).toBe("string");
     // eslint-disable-next-line no-control-regex
-    const normalizedSummary = loggedSummary.replace(/\x1B\[[0-9;]*m/g, "");
+    const normalizedSummary = (loggedSummary ?? "").replace(/\x1B\[[0-9;]*m/g, "");
     expect(normalizedSummary).toContain("Environment: default");
     expect(normalizedSummary).toContain("Total: 1");
     expect(normalizedSummary).toContain("Passed: 1");
 
-    readFileSpy.mockRestore();
     consoleLogSpy.mockRestore();
   });
 });
