@@ -64,8 +64,10 @@ The `autometa.config.ts` below tells the runner where the features and the step 
 
 ```bash
 pnpm add -D jest @types/jest
-pnpm add @autometa/jest-executor @autometa/jest-transformer
+pnpm add @autometa/jest-executor @autometa/jest-transformer @autometa/runner
 ```
+
+`@autometa/runner` and `@autometa/jest-executor` are needed even though no file of yours imports them: the transformer's generated module requires them from your project.
 
 ### 2. Create `autometa.config.ts`
 
@@ -126,8 +128,10 @@ Add `"features": "jest --config jest.config.cjs"` to your `package.json` scripts
 
 ```bash
 pnpm add -D vitest
-pnpm add @autometa/vitest-executor @autometa/vitest-plugins
+pnpm add @autometa/vitest-executor @autometa/vitest-plugins @autometa/runner
 ```
+
+`@autometa/runner` and `@autometa/vitest-executor` are needed even though no file of yours imports them: the plugin's generated module imports them from your project.
 
 ### 2. Create `autometa.config.ts`
 
@@ -381,7 +385,7 @@ and `@autometa/vitest-executor@1.0.0-rc.4` the ranges are:
 | --- | --- | --- |
 | `@autometa/vitest-plugins` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
 | `@autometa/vitest-plugins` | `vite` | `^5.0.0 \|\| ^6.0.0` |
-| `@autometa/vitest-plugins` | `@autometa/runner`, `@autometa/gherkin`, `@autometa/vitest-executor` | the exact versions released with it |
+| `@autometa/vitest-plugins` | `@autometa/runner`, `@autometa/vitest-executor` | the exact versions released with it |
 | `@autometa/vitest-executor` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
 
 `@autometa/vitest-plugins@1.0.0-rc.5` and earlier declare `vitest ^1.0.0` and `vite ^5.0.0` only, and
@@ -397,8 +401,8 @@ pnpm add @autometa/vitest-executor@rc @autometa/vitest-plugins@rc
 ```
 
 npm (7+) and pnpm (8+, with the default `auto-install-peers`) install missing peers for you. If your package manager
-reports an unmet peer for `@autometa/runner` or `@autometa/gherkin`, add them with the same tag
-(`pnpm add @autometa/runner@rc @autometa/gherkin@rc`). An unmet `vitest` or `vite` peer warning means your Vitest
+reports an unmet peer for `@autometa/runner` or `@autometa/vitest-executor`, add it with the same tag
+(`pnpm add @autometa/runner@rc`). An unmet `vitest` or `vite` peer warning means your Vitest
 or Vite major is outside the ranges above.
 
 ### ES modules and CommonJS

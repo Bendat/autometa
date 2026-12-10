@@ -62,7 +62,6 @@
     "vitest": "1.4.0"
   },
   "peerDependencies": {
-    "@autometa/gherkin": "workspace:*",
     "@autometa/jest-executor": "workspace:*",
     "@autometa/runner": "workspace:*",
     "jest": ">=29.0.0"
