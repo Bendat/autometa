@@ -1,6 +1,6 @@
 import type { SimpleFeature, SimpleRule } from "@autometa/gherkin";
 
-import type { RcHook, RcPlan, RcScope, RcSourceRef, RcStep, RecordedBindings } from "./types";
+import type { RunHook, RunPlan, RunScope, RunSourceRef, RunStep, RecordedBindings } from "./types";
 
 /** `hooks` ordered by `rank`, lowest first; equal ranks keep their place. */
 export const orderHooksByRank = <Hook>(hooks: readonly Hook[], rank: (hook: Hook) => number): Hook[] =>
@@ -34,22 +34,22 @@ const isRule = (element: Element): element is SimpleRule =>
  * they were registered in (D-53 item 5). The executor breaks every other tie by position in this
  * list, so this is the order hooks of equal `order` run in, before and after alike.
  */
-export const createFeatureScopePlan = <Plan extends RcPlan>(
+export const createFeatureScopePlan = <Plan extends RunPlan>(
   feature: SimpleFeature,
   basePlan: Plan,
   options: {
-    readonly visible: readonly RcStep[];
+    readonly visible: readonly RunStep[];
     readonly restrictSteps: boolean;
     /** What the project plan recorded for this feature: set on the feature's scope for the test builder to execute. */
     readonly bindings?: RecordedBindings | undefined;
-    readonly hookRank?: ((hook: RcHook) => number) | undefined;
+    readonly hookRank?: ((hook: RunHook) => number) | undefined;
   }
 ): Plan => {
   const visible = options.visible;
   const scopedStepsById = options.restrictSteps
     ? (() => {
         const allowed = new Set(visible.map((step) => step.id));
-        const next = new Map<string, RcStep>();
+        const next = new Map<string, RunStep>();
         for (const [id, definition] of basePlan.stepsById.entries()) {
           if (allowed.has(id)) {
             next.set(id, definition);
@@ -59,9 +59,9 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
       })()
     : basePlan.stepsById;
 
-  const scopesById = new Map<string, RcScope>(basePlan.scopesById);
-  const scenarioScope = (element: Element): RcScope => {
-    const scope: RcScope = {
+  const scopesById = new Map<string, RunScope>(basePlan.scopesById);
+  const scenarioScope = (element: Element): RunScope => {
+    const scope: RunScope = {
       id: element.id ?? element.name,
       kind: isScenarioOutline(element) ? "scenarioOutline" : "scenario",
       name: element.name,
@@ -76,18 +76,18 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
     return scope;
   };
 
-  const featureChildren: RcScope[] = [];
+  const featureChildren: RunScope[] = [];
   for (const element of feature.elements ?? []) {
     if (isScenario(element) || isScenarioOutline(element)) {
       featureChildren.push(scenarioScope(element));
     } else if (isRule(element)) {
-      const ruleChildren: RcScope[] = [];
+      const ruleChildren: RunScope[] = [];
       for (const ruleElement of element.elements ?? []) {
         if (isScenario(ruleElement) || isScenarioOutline(ruleElement)) {
           ruleChildren.push(scenarioScope(ruleElement));
         }
       }
-      const ruleScope: RcScope = {
+      const ruleScope: RunScope = {
         id: element.id ?? element.name,
         kind: "rule",
         name: element.name,
@@ -103,7 +103,7 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
     }
   }
 
-  const featureScope: RcScope = {
+  const featureScope: RunScope = {
     id: feature.uri ?? feature.name,
     kind: "feature",
     name: feature.name,
@@ -116,15 +116,15 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
     ...(options.bindings ? { bindings: options.bindings } : {}),
   };
 
-  const updatedRoot: RcScope = {
+  const updatedRoot: RunScope = {
     ...basePlan.root,
-    ...(options.hookRank ? { hooks: orderHooksByRank((basePlan.root.hooks ?? []) as readonly RcHook[], options.hookRank) } : {}),
+    ...(options.hookRank ? { hooks: orderHooksByRank((basePlan.root.hooks ?? []) as readonly RunHook[], options.hookRank) } : {}),
     children: [...basePlan.root.children, featureScope],
   };
   scopesById.set(featureScope.id, featureScope);
   scopesById.set(updatedRoot.id, updatedRoot);
 
-  const scopePlan: RcPlan & { worldFactory?: unknown; parameterRegistry?: unknown } = {
+  const scopePlan: RunPlan & { worldFactory?: unknown; parameterRegistry?: unknown } = {
     root: updatedRoot,
     stepsById: scopedStepsById,
     hooksById: basePlan.hooksById,
@@ -145,28 +145,28 @@ export const createFeatureScopePlan = <Plan extends RcPlan>(
  * author's behalf carries the executor's own, and the author's is the one to report.
  */
 export interface StableIds {
-  readonly step: (step: RcStep) => string | undefined;
-  readonly hook: (hook: RcHook) => string | undefined;
-  readonly stepSource?: ((step: RcStep) => RcSourceRef | undefined) | undefined;
-  readonly hookSource?: ((hook: RcHook) => RcSourceRef | undefined) | undefined;
+  readonly step: (step: RunStep) => string | undefined;
+  readonly hook: (hook: RunHook) => string | undefined;
+  readonly stepSource?: ((step: RunStep) => RunSourceRef | undefined) | undefined;
+  readonly hookSource?: ((hook: RunHook) => RunSourceRef | undefined) | undefined;
 }
 
 /**
  * The plan with every step and hook carrying the id the project model gives it (a hash of its node,
  * keyword and expression, or its node, kind, description and tags), instead of the `step-<n>` and
- * `hook-<n>` counter the builder assigned when the file ran. A counter depends on what else the
+ * `hook-<n>` counter the runner assigned when the environment was built. A counter depends on what else the
  * process registered first, so two workers (or the main process and a worker) disagree about it;
  * the model's id is the same everywhere. The executor reports these ids as `definitionId` and
  * `hookId`, so they are what the Messages stream and the plan name.
  *
- * Definitions are copied, not changed: the builder's own plan keeps its ids. A definition that two
+ * Definitions are copied, not changed: the environment's own plan keeps its ids. A definition that two
  * objects share (the same call site seen twice) maps to one copy. Order is kept, in `stepsById`,
  * `hooksById` and every scope's `steps` and `hooks`.
  */
-export const withStableIds = <Plan extends RcPlan>(plan: Plan, ids: StableIds): Plan => {
-  const steps = new Map<RcStep, RcStep>();
-  const hooks = new Map<RcHook, RcHook>();
-  const stepOf = (step: RcStep): RcStep => {
+export const withStableIds = <Plan extends RunPlan>(plan: Plan, ids: StableIds): Plan => {
+  const steps = new Map<RunStep, RunStep>();
+  const hooks = new Map<RunHook, RunHook>();
+  const stepOf = (step: RunStep): RunStep => {
     let copy = steps.get(step);
     if (!copy) {
       const id = ids.step(step);
@@ -179,7 +179,7 @@ export const withStableIds = <Plan extends RcPlan>(plan: Plan, ids: StableIds): 
     }
     return copy;
   };
-  const hookOf = (hook: RcHook): RcHook => {
+  const hookOf = (hook: RunHook): RunHook => {
     let copy = hooks.get(hook);
     if (!copy) {
       const id = ids.hook(hook);
@@ -193,31 +193,31 @@ export const withStableIds = <Plan extends RcPlan>(plan: Plan, ids: StableIds): 
     return copy;
   };
 
-  const scopesById = new Map<string, RcScope>();
-  const scopeOf = (scope: RcScope): RcScope => {
-    const copy: RcScope = {
+  const scopesById = new Map<string, RunScope>();
+  const scopeOf = (scope: RunScope): RunScope => {
+    const copy: RunScope = {
       ...scope,
       steps: (scope.steps ?? []).map(stepOf),
-      hooks: (scope.hooks ?? []).map((hook) => hookOf(hook as RcHook)),
+      hooks: (scope.hooks ?? []).map((hook) => hookOf(hook as RunHook)),
       children: (scope.children ?? []).map(scopeOf),
     };
     scopesById.set(copy.id, copy);
     return copy;
   };
   const root = scopeOf(plan.root);
-  // A scope the tree does not reach (the builder keeps one for every scope it made) is copied as it was.
+  // A scope the tree does not reach (the runner keeps one for every scope it made) is copied as it was.
   for (const [id, scope] of plan.scopesById) {
     if (!scopesById.has(id)) {
       scopesById.set(id, scope);
     }
   }
 
-  const stepsById = new Map<string, RcStep>();
+  const stepsById = new Map<string, RunStep>();
   for (const step of plan.stepsById.values()) {
     const copy = stepOf(step);
     stepsById.set(copy.id, copy);
   }
-  const hooksById = new Map<string, RcHook>();
+  const hooksById = new Map<string, RunHook>();
   for (const hook of plan.hooksById.values()) {
     const copy = hookOf(hook);
     hooksById.set(copy.id, copy);

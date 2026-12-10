@@ -7,7 +7,7 @@ import { requireConfig } from "../find-config";
 import { loadProject, loadProjectSync, type LoadedProject, type LoadProjectSyncOptions } from "../load";
 import { MANIFEST_ENV_VAR, readManifest } from "../manifest";
 import { resolveProject, type ProjectModel, type ScopeIndex } from "../pure/core";
-import { scopeIndexFor } from "../rc";
+import { scopeIndexFor } from "../run";
 
 export interface GetProjectOptions {
   /** Where the config search starts when there is no manifest. Defaults to `process.cwd()`. */

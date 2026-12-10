@@ -5,6 +5,7 @@ import {
   planProject,
   resolveProject,
   type PlanLive,
+  type PlanLiveEnvironment,
   type ProjectInput,
   type ProjectModel,
   type ScenarioStep,
@@ -339,13 +340,11 @@ describe("planProject: definitions", () => {
   });
 });
 
-/** A live table with one environment whose registry is given. */
-const liveWith = (registry: ParameterTypeRegistry): PlanLive => ({
-  environments: [{ environment: { getPlan: () => ({ parameterRegistry: registry }) }, kind: "root" }],
-  allEnvironments: [{ getPlan: () => ({ parameterRegistry: registry }) }],
-  idOf: new Map(),
-  nodeOf: new Map(),
-});
+/** A live table whose every node has one environment, with the registry given. */
+const liveWith = (registry: ParameterTypeRegistry): PlanLive => {
+  const environment = { getPlan: () => ({ parameterRegistry: registry }) };
+  return { environmentOf: () => environment, idOf: new Map(), nodeOf: new Map() };
+};
 
 describe("planProject: custom parameter types", () => {
   const model = build(
@@ -370,33 +369,33 @@ describe("planProject: custom parameter types", () => {
   });
 });
 
-describe("planProject: the feature's own registry", () => {
+describe("planProject: each node's own registry", () => {
   const drinkSizes = (): ParameterTypeRegistry => {
     const registry = new ParameterTypeRegistry();
     registry.defineParameterType(new ParameterType("drinkSize", /small|medium|large/, String, (value) => value, false, false));
     return registry;
   };
-  const twoEnvironments = (root: ParameterTypeRegistry, shop: ParameterTypeRegistry): PlanLive => ({
-    environments: [
-      { environment: { getPlan: () => ({ parameterRegistry: root, stepsById: new Map() }) }, kind: "root" },
-      { environment: { getPlan: () => ({ parameterRegistry: shop, stepsById: new Map() }) }, kind: "group", group: "shop" },
-    ],
-    allEnvironments: [{ getPlan: () => ({}) }, { getPlan: () => ({}) }],
-    idOf: new Map(),
-    nodeOf: new Map(),
-  });
+  /** The root has `root`'s registry and every node under `shop` has `shop`'s. */
+  const twoEnvironments = (root: ParameterTypeRegistry, shop: ParameterTypeRegistry): PlanLive => {
+    const rootEnvironment = { getPlan: () => ({ parameterRegistry: root, stepsById: new Map() }) };
+    const shopEnvironment = { getPlan: () => ({ parameterRegistry: shop, stepsById: new Map() }) };
+    return {
+      environmentOf: (node) => (node === "shop" || node.startsWith("shop/") ? shopEnvironment : rootEnvironment),
+      idOf: new Map(),
+      nodeOf: new Map(),
+    };
+  };
 
-  it("matches an inherited root expression against the group's parameter types", () => {
+  it("compiles a definition against the parameter types of its own node, not those of the feature that runs it", () => {
     const model = build([step("a {drinkSize} coffee", "src/steps/a.ts")], [
       { uri: CART, scenarios: [[use("a small coffee", 3)]] },
       { uri: "features/home.feature", scenarios: [[use("a small coffee", 3)]] },
     ]);
-    // `{drinkSize}` exists in the shop group's registry only, as it does at run time for a shop feature.
+    // `{drinkSize}` exists in the shop's registry only; the definition is the root's, so neither feature can use it.
     const plan = planProject(model, { live: twoEnvironments(new ParameterTypeRegistry(), drinkSizes()) });
     const [cart, home] = plan.scenarios;
-    expect(cart?.steps[0]?.status).toBe("bound");
+    expect(cart?.steps[0]?.status).toBe("undefined");
     expect(home?.steps[0]?.status).toBe("undefined");
-    // The group compiles it fine, so the root's missing type is the only thing AM2106 reports.
     expect(plan.diagnostics.filter((entry) => entry.code === "AM2106")).toHaveLength(1);
   });
 
@@ -414,7 +413,7 @@ describe("planProject: the feature's own registry", () => {
 
   it("reads each environment's plan once however many steps and definitions are matched", () => {
     const plans = (texts: number): number => {
-      const definitions = Array.from({ length: 6 }, (_, index) => step(`a {drinkSize} coffee number ${index}`, "src/steps/a.ts"));
+      const definitions = Array.from({ length: 6 }, (_, index) => step(`a {drinkSize} coffee number ${index}`, "src/groups/shop/shop.ts"));
       const model = build(definitions, [
         {
           uri: CART,
@@ -422,7 +421,7 @@ describe("planProject: the feature's own registry", () => {
         },
       ]);
       let calls = 0;
-      const counting = (registry: ParameterTypeRegistry): PlanLive["allEnvironments"][number] => ({
+      const counting = (registry: ParameterTypeRegistry): PlanLiveEnvironment => ({
         getPlan: () => {
           calls += 1;
           return { parameterRegistry: registry, stepsById: new Map() };
@@ -431,11 +430,7 @@ describe("planProject: the feature's own registry", () => {
       const root = counting(new ParameterTypeRegistry());
       const shop = counting(drinkSizes());
       const live: PlanLive = {
-        environments: [
-          { environment: root, kind: "root" },
-          { environment: shop, kind: "group", group: "shop" },
-        ],
-        allEnvironments: [root, shop],
+        environmentOf: (node) => (node === "shop" || node.startsWith("shop/") ? shop : root),
         idOf: new Map(),
         nodeOf: new Map(),
       };
@@ -444,19 +439,9 @@ describe("planProject: the feature's own registry", () => {
     };
     const few = plans(2);
     const many = plans(30);
-    // The same handful of reads (one per environment for matching, one per environment for AM2105),
-    // not a read per candidate.
+    // The same handful of reads (one per environment), not a read per candidate.
     expect(many).toBe(few);
     expect(many).toBeLessThanOrEqual(4);
-  });
-
-  it("falls back to the definition's own registry when the feature's environment exposes none", () => {
-    const model = build([step("a {drinkSize} coffee", "src/steps/a.ts")], [
-      { uri: CART, scenarios: [[use("a small coffee", 3)]] },
-    ]);
-    const live = twoEnvironments(drinkSizes(), drinkSizes());
-    (live.environments[1] as { environment: { getPlan: () => unknown } }).environment.getPlan = () => ({ stepsById: new Map() });
-    expect(planProject(model, { live }).scenarios[0]?.steps[0]?.status).toBe("bound");
   });
 });
 
@@ -505,7 +490,7 @@ describe("planProject: global registration order", () => {
     step("a user is signed in", "src/groups/shop/shop.ts"),
   ];
 
-  it("takes the first definition registered when the group has no environment of its own", () => {
+  it("takes the first definition registered when the live table lists no order", () => {
     const model = build(twins(), [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }], { scoping: "global" });
     const plan = planProject(model, { live: liveWith(new ParameterTypeRegistry()) });
     const bound = plan.scenarios[0]?.steps[0];
@@ -527,7 +512,7 @@ describe("planProject: global registration order", () => {
         [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }],
         { scoping: "global" }
       );
-    const environmentHolding = (objects: readonly object[]): PlanLive["allEnvironments"][number] => ({
+    const environmentHolding = (objects: readonly object[]): PlanLiveEnvironment => ({
       getPlan: () => ({
         parameterRegistry: new ParameterTypeRegistry(),
         stepsById: new Map(objects.map((object, index) => [`s${index}`, object] as const)),
@@ -539,11 +524,7 @@ describe("planProject: global registration order", () => {
       const root = environmentHolding([]);
       const shop = environmentHolding(held(inherited, override));
       return {
-        environments: [
-          { environment: root, kind: "root" },
-          { environment: shop, kind: "group", group: "shop" },
-        ],
-        allEnvironments: [root, shop],
+        environmentOf: (node) => (node === "shop" || node.startsWith("shop/") ? shop : root),
         idOf: new Map<unknown, string>([
           [inherited, first?.id as string],
           [override, second?.id as string],
@@ -575,66 +556,6 @@ describe("planProject: global registration order", () => {
       const nothing = planProject(model, { live: liveHolding(model, () => []) });
       expect(model.steps[nothing.scenarios[0]?.steps[0]?.step as string]?.node).toBe("shop");
     });
-  });
-
-  it("keeps a group's own environment ahead of one registered earlier elsewhere", () => {
-    const model = build(twins(), [{ uri: CART, scenarios: [[use("a user is signed in", 3)]] }], { scoping: "global" });
-    const registry = new ParameterTypeRegistry();
-    const live: PlanLive = {
-      environments: [
-        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map() }) }, kind: "root" },
-        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map() }) }, kind: "group", group: "shop" },
-      ],
-      allEnvironments: [{ getPlan: () => ({}) }, { getPlan: () => ({}) }],
-      idOf: new Map(),
-      nodeOf: new Map(),
-    };
-    const bound = planProject(model, { live }).scenarios[0]?.steps[0];
-    expect(model.steps[bound?.step as string]?.node).toBe("shop");
-  });
-});
-
-describe("planProject: AM2105", () => {
-  it("flags a step file whose folder implies one group but whose steps sit on another's environment", () => {
-    const registry = new ParameterTypeRegistry();
-    const shopStep = {};
-    const model = build(
-      [step("the shopper pays", "src/groups/shop/shop.ts"), step("the service is up", "src/steps/root.ts")],
-      [{ uri: CART, scenarios: [[use("the shopper pays", 3)]] }]
-    );
-    const shop = Object.values(model.steps).find((entry) => entry.node === "shop");
-    const root = {};
-    const live: PlanLive = {
-      environments: [
-        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map([["a", root]]) }) }, kind: "root" },
-        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map([["b", shopStep]]) }) }, kind: "group", group: "admin-api" },
-      ],
-      allEnvironments: [{ getPlan: () => ({}) }, { getPlan: () => ({}) }],
-      idOf: new Map<unknown, string>([[shopStep, shop?.id as string]]),
-      nodeOf: new Map([[shop?.id as string, "shop"]]),
-    };
-    const findings = planProject(model, { live }).diagnostics.filter((entry) => entry.code === "AM2105");
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "warning", node: "shop", file: "src/groups/shop/shop.ts" });
-    expect(planProject(model).diagnostics.filter((entry) => entry.code === "AM2105")).toEqual([]);
-  });
-
-  it("flags a group's step file registered on the only environment, as it would with several", () => {
-    const registry = new ParameterTypeRegistry();
-    const shopStep = {};
-    const model = build([step("the shopper pays", "src/groups/shop/shop.ts")], [
-      { uri: CART, scenarios: [[use("the shopper pays", 3)]] },
-    ]);
-    const shop = Object.values(model.steps).find((entry) => entry.node === "shop");
-    const live: PlanLive = {
-      environments: [
-        { environment: { getPlan: () => ({ parameterRegistry: registry, stepsById: new Map([["a", shopStep]]) }) }, kind: "root" },
-      ],
-      allEnvironments: [{ getPlan: () => ({}) }],
-      idOf: new Map<unknown, string>([[shopStep, shop?.id as string]]),
-      nodeOf: new Map([[shop?.id as string, "shop"]]),
-    };
-    expect(planProject(model, { live }).diagnostics.filter((entry) => entry.code === "AM2105")).toHaveLength(1);
   });
 });
 

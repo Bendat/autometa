@@ -13,7 +13,7 @@ import {
 } from "@autometa/gherkin";
 import jiti from "jiti";
 
-import { AM2503, ProjectError, configLoadFailure } from "./diagnostics";
+import { ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import {
@@ -30,7 +30,7 @@ import {
   type SelectionInput,
   type StepKeyword,
 } from "./pure/core";
-import { collectDefinitions, scopeIndexFor, type LiveDefinitions } from "./rc";
+import { emptyDefinitions, scopeIndexFor, type LiveDefinitions } from "./run";
 import { expandRoots, expandRootsSync, stepRootPatterns, toRelative, type RootFiles } from "./roots";
 import { collectTreeDefinitions, isTreeProject, readTreeRegistry, resetTreeRegistry, withTreeRegistry, type TreeLive } from "./tree";
 import { checkUnknownKeys } from "./unknown-keys";
@@ -582,7 +582,6 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
       const files = [...roots.events, ...roots.support, ...roots.steps];
       // The suite tree's registry is process-wide: this load must see what its files register now.
       resetTreeRegistry();
-      let imported: readonly unknown[];
       if (options.mode === "introspect") {
         // What a load reads is what the files register as they run, so a second load in this process must
         // run them again. The default loader shares Node's require cache; drop the project's own entries.
@@ -598,7 +597,6 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
         if (!options.importFile) {
           evictProjectModules(root);
         }
-        imported = result.imported;
         incomplete = result.incomplete.map((file) => toRelative(root, file));
         prepared.diagnostics.push(...result.diagnostics);
       } else {
@@ -607,34 +605,22 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
         if (!options.importFile) {
           evictProjectModules(root);
         }
-        const collected: unknown[] = [];
         for (const file of files) {
-          collected.push(await importFile(file));
+          await importFile(file);
         }
         if (!options.importFile) {
           evictProjectModules(root);
         }
-        imported = collected;
       }
       const index = scopeIndexFor(root, prepared.configData);
-      live = collectDefinitions(imported, { root, index });
       const tree = readTreeRegistry();
       if (isTreeProject(tree)) {
-        // A project is written with the builder or with the suite tree, not both: each makes its own steps.
-        if (live.allEnvironments.length > 0 || live.steps.length > 0) {
-          throw new ProjectError([
-            {
-              code: AM2503,
-              severity: "error",
-              message:
-                "The project's files register steps through the builder (CucumberRunner.steps() or runner.group(...).steps()) " +
-                "and through a suite tree (defineSuite, group, module). Use one: move the steps to the tree, or declare no tree nodes.",
-            },
-          ]);
-        }
         const collected = collectTreeDefinitions(tree, { root, index, requirements: prepared.resolved.env?.requirements ?? {} });
         prepared.diagnostics.push(...collected.tree.diagnostics);
         live = collected;
+      } else {
+        // The files made no suite tree: the project has no steps and no hooks, and every step of a feature is undefined.
+        live = emptyDefinitions(root, index);
       }
     });
   }

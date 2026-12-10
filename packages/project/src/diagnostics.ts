@@ -6,7 +6,6 @@ import {
   AM1010,
   AM1011,
   AM1015,
-  AM2503,
   AM2506,
   formatDiagnostic,
   type ProjectDiagnostic,
@@ -38,16 +37,13 @@ export {
   AM2102,
   AM2103,
   AM2104,
-  AM2105,
   AM2106,
   AM2107,
   AM2108,
   AM2109,
-  AM2112,
   AM2301,
   AM2302,
   AM2309,
-  AM2503,
   AM2504,
   AM2506,
   AM2519,
@@ -74,7 +70,7 @@ export const LOAD_ERROR_EXIT_CODE = 3;
 
 /** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
 // AM2533 is the suite tree's (`@autometa/suite-tree`): a second root from another file, thrown while a step file loads.
-const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, AM2503, AM2506, "AM2533", ...INTROSPECTION_CODES]);
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, AM2506, "AM2533", ...INTROSPECTION_CODES]);
 
 /**
  * The exit code for a set of error diagnostics: 3 when any is a load error, else 2. Exit 3 outranks

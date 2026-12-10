@@ -4,33 +4,22 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
-import { AM1015, AM2108, AM2112, ProjectError } from "../diagnostics";
+import { AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
 import {
   isVisible,
   nodeForFeature,
   nodeForFile,
   nodeIdOf,
   toPosix,
-  visibleSteps,
   type NodeId,
   type NodeOrigin,
   type NodeScope,
   type ProjectDiagnostic,
   type StepId,
 } from "../pure/core";
-import {
-  collectDefinitions,
-  createFeatureScopePlan,
-  selectEnvironment,
-  toProjectPath,
-  withStableIds,
-  type LiveDefinitions,
-  type RcEnvironment,
-  type RcPlan,
-  type RcStep,
-} from "../rc";
-import { isTreeProject, readTreeRegistry } from "../tree/collect";
-import { bind, type LiveStep } from "./bind";
+import { toProjectPath, type RunEnvironment, type RunPlan, type RunStep } from "../run";
+import { readTreeRegistry, type TreeLive } from "../tree/collect";
+import type { TreeExecutorLike, TreeRegistry } from "../tree/types";
 import { getProject, getProjectSync, type GetProjectOptions, type ProjectHandle } from "./get-project";
 import { finishTreeEntry } from "./tree-entry";
 
@@ -52,11 +41,12 @@ export interface FeatureEntryOptions extends GetProjectOptions {
    */
   readonly project?: ProjectHandle | undefined;
   /**
-   * The environment to use when the imported files export no steps environment at all, so a project
-   * with features and no step files can still run and report undefined steps. Without it that is an
-   * error. It does not apply when some environment was exported but none fits the feature's group.
+   * What builds a feature's environment when the imported files made no suite tree (no `defineSuite()` ran) and
+   * the process has no suite-tree executor either, because no file imported `@autometa/core`. The standalone
+   * runtime passes the suite tree's own, so a project with features and no step files still runs and reports each
+   * step undefined. Without it that project's feature stops with AM2506.
    */
-  readonly fallbackEnvironment?: (() => RcEnvironment) | undefined;
+  readonly executor?: TreeExecutorLike | undefined;
 }
 
 /** Everything a host needs to register one feature file. */
@@ -76,41 +66,16 @@ export interface FeatureEntry {
   /** The files imported for this feature, absolute, in load order. */
   readonly files: readonly string[];
   /** The steps environment the feature runs in. */
-  readonly environment: RcEnvironment;
+  readonly environment: RunEnvironment;
   /** The environment's plan with this feature, its rules and its scenarios added, each seeing `visibleSteps`. */
-  readonly plan: RcPlan;
+  readonly plan: RunPlan;
   /** The step definitions the feature can use, in the order they are tried. */
-  readonly visibleSteps: readonly RcStep[];
+  readonly visibleSteps: readonly RunStep[];
   /** The model's id for each visible step, in the same order. */
   readonly visibleStepIds: readonly StepId[];
-  readonly definitions: LiveDefinitions;
+  readonly definitions: TreeLive;
   readonly diagnostics: readonly ProjectDiagnostic[];
 }
-
-/**
- * A feature whose node has no steps environment (under `stepScoping: "scoped"`, a group feature whose
- * group exports none). It fails that feature only; a host carries on with the others (D-63).
- */
-export class NoStepsEnvironmentError extends Error {
-  /** `AM2112`. */
-  readonly code = AM2112;
-  /** The feature's uri, relative to the project root. */
-  readonly uri: string;
-  /** The node the feature runs on. */
-  readonly node: NodeId;
-
-  constructor(message: string, uri: string, node: NodeId) {
-    super(message);
-    this.name = "NoStepsEnvironmentError";
-    this.uri = uri;
-    this.node = node;
-  }
-}
-
-const noEnvironment = (node: NodeId, groups: readonly string[]): string =>
-  `${AM2112}: Autometa could not find a steps environment for this feature (node "${node}"). ` +
-  `Groups with an environment: ${groups.length > 0 ? groups.join(", ") : "none"}. ` +
-  'If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.';
 
 /** What is known about a feature before any of its step files are imported. */
 interface Placement {
@@ -178,102 +143,46 @@ const placeFeature = (project: ProjectHandle, uriOrPath: string, options: Featur
 };
 
 /**
- * How far down the node tree a hook's file sits: the root is 0, a group 1, and a module one more
- * than the depth of its module path. Hooks of equal `order` run in this order, then in the order
- * they were registered (D-53 item 5, which extends D-49 from steps to hooks).
+ * The suite tree the feature runs on. A project whose files made no node (no `defineSuite()` ran) has nothing to
+ * register, but a feature still runs on its node with no steps and no hooks, and every step is undefined. That
+ * needs an executor to build the environment: the one the process holds (a file imported `@autometa/core`), or the
+ * one the host passes.
  */
-const hookNodeRank = (node: NodeScope): number =>
-  node.kind === "root" ? 0 : node.kind === "group" ? 1 : 1 + node.modulePath.length;
+const registryFor = (uri: string, options: FeatureEntryOptions): TreeRegistry => {
+  const registry = readTreeRegistry();
+  if (registry !== undefined && registry.nodes.size > 0) {
+    return registry;
+  }
+  const executor = registry?.executor ?? options.executor;
+  if (!executor) {
+    throw new ProjectError([
+      {
+        code: AM2506,
+        severity: "error",
+        message:
+          `Feature "${uri}" has no suite tree to run on: the project's files made no node, and nothing in this process can build an environment. ` +
+          "Declare the root with defineSuite() from @autometa/core in a file listed under roots.steps.",
+        uri,
+      },
+    ]);
+  }
+  return { nodes: new Map(), registrations: [], executor };
+};
 
-/** Collects what the imported modules registered, checks it against the model, and builds the entry. */
-const finishEntry = (
-  project: ProjectHandle,
-  placement: Placement,
-  modules: readonly unknown[],
-  options: FeatureEntryOptions
-): FeatureEntry => {
-  const { model, index, root } = project;
+/** Reads what the imported files registered on the suite tree, checks it against the model, and builds the entry. */
+const finishEntry = (project: ProjectHandle, placement: Placement, options: FeatureEntryOptions): FeatureEntry => {
   const { uri, feature, scope, loadedFiles } = placement;
-
-  const definitions = collectDefinitions(modules, { root, index });
-
-  // A project written as a suite tree leaves its steps in the tree's registry, not in builder environments.
-  const tree = readTreeRegistry();
-  if (definitions.allEnvironments.length === 0 && isTreeProject(tree)) {
-    return finishTreeEntry({
-      project,
-      uri,
-      feature,
-      scope,
-      nodeOrigin: placement.nodeOrigin,
-      diagnostics: placement.diagnostics,
-      loadedFiles,
-      registry: tree,
-      ...(project.manifestPath ? { manifestPath: toPosix(project.manifestPath) } : {}),
-    });
-  }
-
-  const live: LiveStep<RcStep>[] = definitions.definitions.map((definition) => {
-    const id = definitions.idOf.get(definition) as StepId;
-    const file = definition.source?.file;
-    return {
-      id,
-      node: definitions.nodeOf.get(id) as NodeId,
-      ...(file ? { file: toProjectPath(root, file) } : {}),
-      definition,
-    };
-  });
-  bind(model, live, {
-    loadedFiles: new Set(loadedFiles),
-    root,
-    ...(project.manifestPath ? { manifestPath: project.manifestPath } : {}),
-  });
-
-  const environment =
-    selectEnvironment(definitions, scope) ??
-    (definitions.allEnvironments.length === 0 ? options.fallbackEnvironment?.() : undefined);
-  if (!environment) {
-    const groups = definitions.environments.flatMap((entry) => (entry.kind === "group" && entry.group ? [entry.group] : []));
-    throw new NoStepsEnvironmentError(noEnvironment(nodeIdOf(scope), Array.from(new Set(groups)).sort()), uri, nodeIdOf(scope));
-  }
-  // Every step and hook leaves here under the id the model gives it, not the builder's per-process counter,
-  // so the executor, the Messages stream and the plan name a definition the same way in every worker.
-  const basePlan = withStableIds(environment.getPlan(), {
-    step: (step) => definitions.idOf.get(step),
-    hook: (hook) => definitions.hookIdOf.get(hook),
-  });
-  const visible = visibleSteps(index, Array.from(basePlan.stepsById.values()), scope, (step) =>
-    step.source?.file ? toProjectPath(root, step.source.file) : undefined
-  );
-  const recorded = project.model.bindings;
-  // Shown to people, so with forward slashes on every platform.
-  const manifestPath = project.manifestPath ? toPosix(project.manifestPath) : undefined;
-  // A feature the manifest does not list (added since, or one the roots never listed, such as a file run by an
-  // explicit path under a dot folder) has no recorded bindings, and its steps are matched as a worker always has.
-  const bindings = recorded?.[uri];
-  const plan = createFeatureScopePlan(feature, basePlan, {
-    visible,
-    restrictSteps: index.scoped,
-    hookRank: (hook) => (hook.source?.file ? hookNodeRank(nodeForFile(index, toProjectPath(root, hook.source.file))) : 0),
-    ...(bindings ? { bindings: { ...(manifestPath ? { source: manifestPath } : {}), lines: bindings } } : {}),
-  });
-
-  return {
+  return finishTreeEntry({
+    project,
     uri,
     feature,
-    project,
     scope,
-    node: nodeIdOf(scope),
     nodeOrigin: placement.nodeOrigin,
-    config: model.config.data,
-    files: loadedFiles.map((file) => resolve(root, file)),
-    environment,
-    plan,
-    visibleSteps: visible,
-    visibleStepIds: visible.map((step) => step.id),
-    definitions,
     diagnostics: placement.diagnostics,
-  };
+    loadedFiles,
+    registry: registryFor(uri, options),
+    ...(project.manifestPath ? { manifestPath: toPosix(project.manifestPath) } : {}),
+  });
 };
 
 /**
@@ -294,9 +203,9 @@ const registerRedactedNames = (project: ProjectHandle): void => {
 /**
  * Everything between a feature file and the host: reads the project (`getProject`), places the
  * feature on its node, imports the files that node can see with the host's own `load` (so the host's
- * transforms, caches and watch mode apply), collects what they registered, checks it against the
- * manifest (`bind`), picks the steps environment for the node, and builds the plan the feature runs
- * against.
+ * transforms, caches and watch mode apply), reads what they registered on the suite tree, checks it
+ * against the manifest (`bind`), builds the environment for the node, and builds the plan the feature
+ * runs against.
  *
  * The visibility rules are the ones in `@autometa/project/pure`; nothing here decides them. Under
  * `stepScoping: "scoped"` a feature on `admin-api` imports the root's step files and that group's
@@ -317,18 +226,17 @@ export const featureEntry = async (
   const project = options.project ?? (await getProject(options));
   registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
-  const modules: unknown[] = [];
   for (const file of placement.loadedFiles) {
-    modules.push(await load(resolve(project.root, file)));
+    await load(resolve(project.root, file));
   }
-  return finishEntry(project, placement, modules, options);
+  return finishEntry(project, placement, options);
 };
 
 /**
  * `featureEntry` for a host that loads synchronously: Jest's transform output and Playwright's
  * CommonJS mode collect a file's tests without being able to wait. It is the same function in the
  * same order: `getProjectSync` for the project, then placement, then `load` once per file, then
- * collection, `bind`, environment and plan. `load` must return each module's exports directly (pass
+ * the tree's registrations, `bind`, environment and plan. `load` must return each module's exports directly (pass
  * `require`); a promise there is a mistake, so it throws rather than collect nothing.
  *
  * @throws ProjectError as `featureEntry` does, and AM1015 when `load` returns a promise.
@@ -342,7 +250,6 @@ export const featureEntrySync = (
   const project = options.project ?? getProjectSync(options);
   registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
-  const modules: unknown[] = [];
   for (const file of placement.loadedFiles) {
     const loaded = load(resolve(project.root, file));
     if (typeof (loaded as { then?: unknown } | null | undefined)?.then === "function") {
@@ -355,7 +262,6 @@ export const featureEntrySync = (
         },
       ]);
     }
-    modules.push(loaded);
   }
-  return finishEntry(project, placement, modules, options);
+  return finishEntry(project, placement, options);
 };

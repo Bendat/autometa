@@ -5,7 +5,6 @@ import {
   AM2102,
   AM2103,
   AM2104,
-  AM2105,
   AM2106,
   AM2107,
   AM2109,
@@ -30,30 +29,23 @@ export type PlanLiveEnvironment = {
 };
 
 /**
- * The live table, as far as the plan reads it: the environments the loaded files exported and the
- * ids the collector derived. `LoadedProject.live` has this shape; the plan needs nothing else from it.
+ * The live table, as far as the plan reads it: the ids the collector derived and the environment of each node.
+ * `LoadedProject.live` has this shape; the plan needs nothing else from it.
  */
 export type PlanLive = {
-  readonly environments: readonly {
-    readonly environment: PlanLiveEnvironment;
-    readonly kind: "root" | "group";
-    readonly group?: string | undefined;
-  }[];
-  readonly allEnvironments: readonly PlanLiveEnvironment[];
   /** The model id of each live step object. */
   readonly idOf: ReadonlyMap<unknown, StepId>;
   /** The node each step id belongs to, from its file. */
   readonly nodeOf: ReadonlyMap<StepId, NodeId>;
   /**
-   * The environment of one node, when each node has its own (a suite tree: a module's parameter types are
-   * its own and its ancestors', not its group's). Consulted before the group rule above, and a definition is
-   * compiled against its own node's environment, whichever feature uses it.
+   * The environment of one node: a module's parameter types are its own and its ancestors', not its group's. A
+   * definition is compiled against its own node's environment, whichever feature uses it.
    */
   readonly environmentOf?: ((node: NodeId) => PlanLiveEnvironment | undefined) | undefined;
   /**
-   * What a feature step's table and doc string get wrong against the definition `id` (a suite tree: its options declare
+   * What a feature step's table and doc string get wrong against the definition `id` (its options declare
    * them). Each message starts with its code, as the step's own error does when it starts. The plan reports them for a
-   * bound step (AM2301, AM2302, AM2309). Absent for a project written with the builder, whose steps declare none.
+   * bound step (AM2301, AM2302, AM2309).
    */
   readonly stepDataProblems?:
     | ((id: StepId, presence: { readonly hasTable: boolean; readonly hasDocString: boolean }) => readonly { readonly code: string; readonly message: string }[])
@@ -63,9 +55,9 @@ export type PlanLive = {
 export type PlanOptions = {
   /**
    * The live table of the process that loaded the project. With it the plan compiles each
-   * expression against its own runner's parameter types, so a custom `{drinkSize}` is exact, and
-   * it can check that a step file's steps are registered on the environment its folder implies
-   * (AM2105). Without it those two checks are skipped or approximate, and the plan says so.
+   * expression against its own node's parameter types, so a custom `{drinkSize}` is exact, and a
+   * misspelt parameter type is told from one the project defines (AM2106). Without it that check
+   * is approximate, and the plan says so.
    */
   readonly live?: PlanLive | undefined;
 };
@@ -233,23 +225,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
   };
 
   // The environment whose parameter types a definition on `node` was registered with.
-  const environmentFor = (node: NodeId): PlanLiveEnvironment | undefined => {
-    const own = live?.environmentOf?.(node);
-    if (own !== undefined) {
-      return own;
-    }
-    if (!live || live.allEnvironments.length === 0) {
-      return undefined;
-    }
-    if (live.allEnvironments.length === 1) {
-      return live.allEnvironments[0];
-    }
-    if (node === "root") {
-      return (live.environments.find((entry) => entry.kind === "root") ?? live.environments[0])?.environment ?? live.allEnvironments[0];
-    }
-    const group = node.split("/")[0];
-    return live.environments.find((entry) => entry.kind === "group" && entry.group === group)?.environment;
-  };
+  const environmentFor = (node: NodeId): PlanLiveEnvironment | undefined => live?.environmentOf?.(node);
 
   /**
    * The order in which the environment a feature on `node` runs in holds its definitions, from the live
@@ -277,7 +253,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return result;
   };
 
-  // `getPlan()` on a derived group environment rebuilds its inherited plan on every call, so the registry
+  // `getPlan()` on a node's environment rebuilds its inherited plan on every call, so the registry
   // is read once per environment for the whole plan, not once per candidate match.
   const registries = new Map<PlanLiveEnvironment | undefined, ParameterTypeRegistry | undefined>();
   const registryOf = (node: NodeId): ParameterTypeRegistry | undefined => {
@@ -311,18 +287,11 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     known.set(step.id, result);
     return result;
   };
-  /** The definition against the parameter types of the environment it was registered on. */
-  const compile = (step: StepDef): CompiledExpression => compileWith(step, registryOf(step.node));
   /**
-   * The definition as a feature on `featureNode` runs it: against that feature's own environment, whose
-   * parameter types are independent of the environment that registered the definition (a group's are not
-   * its parent's), so `{drinkSize}` in an inherited expression resolves where the group defines it. An
-   * environment that exposes no registry falls back to the definition's own.
+   * The definition against the parameter types of the environment of the node it was registered on. A node's
+   * parameter types are not shared with its siblings, even where scoping lets the feature see the step.
    */
-  const compileFor = (step: StepDef, featureNode: NodeId): CompiledExpression =>
-    // A live table with an environment per node (a suite tree) compiles a definition with its own node's types:
-    // a node's parameter types are not shared with its siblings, even where scoping lets the feature see the step.
-    live?.environmentOf ? compile(step) : compileWith(step, registryOf(featureNode) ?? registryOf(step.node));
+  const compile = (step: StepDef): CompiledExpression => compileWith(step, registryOf(step.node));
 
   const allSteps = Object.values(model.steps);
   /** Registration order: `model.steps` is built in the order the definitions registered. */
@@ -348,7 +317,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       return cached;
     }
     const visible = visibleFor(node);
-    const matching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compileFor(step, node).matches(text);
+    const matching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compile(step).matches(text);
     // A definition the feature cannot see is judged by the registry it was registered with: the feature's
     // own environment does not run it, so its parameter types say nothing about whether it is defined.
     const hiddenMatching = (step: StepDef): boolean => keywordFits(keyword, step.keyword) && compile(step).matches(text);
@@ -641,7 +610,6 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
         });
       }
     }
-    diagnostics.push(...registrationFindings(model, live, nodes));
   } else {
     limits.push(
       "The model was loaded without step definitions, so no step could be matched: every step is unchecked and no definition can be reported unused. Load the project with definitions to plan it."
@@ -662,7 +630,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       );
     }
     limits.push(
-      "No live table was given, so a misspelt parameter type cannot be told from one your runner defines (AM2106), and a step file registered on the wrong environment is not reported (AM2105)."
+      "No live table was given, so a misspelt parameter type cannot be told from one your runner defines (AM2106)."
     );
   }
 
@@ -817,56 +785,4 @@ const stepFinding = (
     ...location,
     candidates,
   };
-};
-
-/**
- * AM2105: a step file whose folder implies one node, but whose steps are registered on another
- * node's environment. Needs the live table, and only matters under `stepScoping: scoped`, where the environment
- * decides which steps a worker loads.
- */
-const registrationFindings = (
-  model: ProjectModel,
-  live: PlanLive | undefined,
-  nodes: ReadonlyMap<NodeId, NodeModel>
-): ProjectDiagnostic[] => {
-  // A single environment is judged like any other (D-53 item 4): under scoped loading the node picks
-  // the environment, so a group's step file registered on the root's only environment is not found by
-  // that group's features.
-  if (!live || model.scoping !== "scoped" || nodes.size < 2) {
-    return [];
-  }
-  const found: ProjectDiagnostic[] = [];
-  const seen = new Set<string>();
-  for (const entry of live.environments) {
-    const registeredOn = entry.kind === "root" ? "root" : (entry.group ?? "root");
-    for (const object of entry.environment.getPlan().stepsById?.values() ?? []) {
-      const id = live.idOf.get(object);
-      const definition = id !== undefined ? model.steps[id] : undefined;
-      const folderNode = id !== undefined ? live.nodeOf.get(id) : undefined;
-      if (!definition || folderNode === undefined || folderNode === "root") {
-        continue;
-      }
-      const folderGroup = folderNode.split("/")[0];
-      if (registeredOn !== "root" && folderGroup === registeredOn) {
-        continue;
-      }
-      const key = `${definition.id}|${registeredOn}`;
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      found.push({
-        code: AM2105,
-        severity: "warning",
-        message:
-          `${describeStep(definition)} sits in the folder of ${nodeName(folderNode)}, but it is registered on the steps environment for ${nodeName(registeredOn)}. ` +
-          `Features on ${nodeName(folderNode)} run in that group's own environment and do not find it.`,
-        node: folderNode,
-        ...(definition.source.file ? { file: definition.source.file } : {}),
-        ...(definition.source.line !== undefined ? { line: definition.source.line } : {}),
-        candidates: [definition.id],
-      });
-    }
-  }
-  return found;
 };

@@ -6,7 +6,6 @@ export default createTsupConfig({
     "src/index.ts",
     "src/pure/index.ts",
     "src/runtime/index.ts",
-    "src/rc/index.ts",
     "src/tree/index.ts",
     "src/testing/index.ts",
   ],

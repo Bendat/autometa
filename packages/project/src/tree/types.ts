@@ -1,7 +1,6 @@
 /**
  * The suite tree's shapes, as far as the collector reads them. They are structural, so `@autometa/project`
- * needs no dependency on `@autometa/suite-tree`: the registry is found by a registered symbol, the way the
- * builder's environments are found by theirs.
+ * needs no dependency on `@autometa/suite-tree`: the registry is found by a registered symbol.
  */
 
 export interface TreeSourceRef {

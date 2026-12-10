@@ -9,7 +9,7 @@ export {
   type ModelSummary,
 } from "./check";
 export { materializeProject } from "./materialize";
-export { conformanceProjects, treeConformanceProjects, treeMirrors } from "./projects";
+export { conformanceProjects } from "./projects";
 export type {
   ConformanceGroup,
   ConformanceProject,

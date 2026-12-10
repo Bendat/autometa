@@ -19,9 +19,6 @@
       "runtime": [
         "dist/runtime/index.d.ts"
       ],
-      "rc": [
-        "dist/rc/index.d.ts"
-      ],
       "tree": [
         "dist/tree/index.d.ts"
       ],
@@ -85,17 +82,6 @@
         "default": "./dist/runtime/index.cjs"
       },
       "default": "./dist/runtime/index.js"
-    },
-    "./rc": {
-      "import": {
-        "types": "./dist/rc/index.d.ts",
-        "default": "./dist/rc/index.js"
-      },
-      "require": {
-        "types": "./dist/rc/index.d.cts",
-        "default": "./dist/rc/index.cjs"
-      },
-      "default": "./dist/rc/index.js"
     },
     "./tree": {
       "import": {

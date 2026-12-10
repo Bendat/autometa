@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AM2519, AM2523, AM2526, AM2531, AM2532, ProjectError } from "../diagnostics";
+import { AM2519, AM2523, AM2526, AM2531, AM2532 } from "../diagnostics";
 import * as publicApi from "../index";
 import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -25,7 +25,7 @@ let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
-  linkWorkspacePackages(scratch, ["runner", "suite-tree"]);
+  linkWorkspacePackages(scratch, ["suite-tree"]);
   base = mkdtempSync(join(scratch, "tree-collect-"));
 });
 
@@ -105,7 +105,6 @@ cart.AfterStep({ tags: "@slow", order: 3 }, () => {});
       ["shop/cart", "AfterStep", ["@slow"], 3],
     ]);
     expect(model.diagnostics).toEqual([]);
-    expect(loaded.live?.environments).toEqual([]);
   });
 
   it("compiles an expression against the parameter types of its node and the nodes above it", async () => {
@@ -210,26 +209,6 @@ shop.Given("a basket", () => {});
     const [first, second] = await Promise.all([load(one), load(two)]);
     expect(first.input.steps.map((step) => step.expression.source)).toEqual(["the first project"]);
     expect(second.input.steps.map((step) => step.expression.source)).toEqual(["the second project"]);
-  });
-
-  it("stops a project that registers steps through the builder and through a tree (AM2503)", async () => {
-    const dir = project({
-      "autometa.config.ts": CONFIG,
-      "suite.ts": `${SUITE}Given("the shop is open", () => {});\n`,
-      "steps/builder.steps.ts": `import { CucumberRunner } from "@autometa/runner";
-
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
-Given("a builder step", () => {});
-`,
-    });
-    const error = await load(dir).catch((caught: unknown) => caught);
-    expect(ProjectError.isProjectError(error)).toBe(true);
-    const failure = error as ProjectError;
-    expect(failure.code).toBe("AM2503");
-    expect(failure.exitCode).toBe(3);
-    expect(failure.message).toContain("builder");
-    expect(failure.message).toContain("suite tree");
   });
 
   it("reports a node the config does not declare (AM2504) and leaves its steps out", async () => {

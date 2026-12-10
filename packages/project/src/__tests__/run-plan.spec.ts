@@ -1,11 +1,11 @@
 import { parseGherkin } from "@autometa/gherkin";
 import { describe, expect, it } from "vitest";
 
-import { createFeatureScopePlan, orderHooksByRank, withStableIds, type RcHook, type RcPlan, type RcScope, type RcStep } from "../rc";
+import { createFeatureScopePlan, orderHooksByRank, withStableIds, type RunHook, type RunPlan, type RunScope, type RunStep } from "../run";
 
-const step = (id: string): RcStep => ({ id, keyword: "Given", expression: id });
+const step = (id: string): RunStep => ({ id, keyword: "Given", expression: id });
 
-const basePlan = (extra: Partial<RcPlan> = {}): RcPlan => ({
+const basePlan = (extra: Partial<RunPlan> = {}): RunPlan => ({
   root: { id: "root", kind: "root", name: "root", mode: "default", tags: [], steps: [], hooks: [], children: [], pending: false },
   stepsById: new Map([step("a"), step("b"), step("c")].map((entry) => [entry.id, entry])),
   hooksById: new Map(),
@@ -76,8 +76,8 @@ describe("createFeatureScopePlan", () => {
 });
 
 describe("withStableIds", () => {
-  const hook = (id: string): RcHook => ({ id, type: "BeforeScenario" });
-  const scope = (id: string, steps: RcStep[], hooks: RcHook[], children: RcScope[] = []): RcScope => ({
+  const hook = (id: string): RunHook => ({ id, type: "BeforeScenario" });
+  const scope = (id: string, steps: RunStep[], hooks: RunHook[], children: RunScope[] = []): RunScope => ({
     id,
     kind: "feature",
     name: id,
@@ -93,7 +93,7 @@ describe("withStableIds", () => {
     const a = step("step-1");
     const before = hook("hook-1");
     const inner = scope("inner", [a], [before]);
-    const plan: RcPlan = {
+    const plan: RunPlan = {
       root: scope("root", [a], [before], [inner]),
       stepsById: new Map([[a.id, a]]),
       hooksById: new Map([[before.id, before]]),
@@ -105,7 +105,7 @@ describe("withStableIds", () => {
     expect([...stable.stepsById.keys()]).toEqual(["3f9a1c0b7d21"]);
     expect([...stable.hooksById.keys()]).toEqual(["a41c88e02f6d"]);
     expect(stable.root.steps.map((entry) => entry.id)).toEqual(["3f9a1c0b7d21"]);
-    expect(stable.root.children[0]?.hooks.map((entry) => (entry as RcHook).id)).toEqual(["a41c88e02f6d"]);
+    expect(stable.root.children[0]?.hooks.map((entry) => (entry as RunHook).id)).toEqual(["a41c88e02f6d"]);
     // The builder's own plan keeps its ids.
     expect(a.id).toBe("step-1");
     expect([...plan.stepsById.keys()]).toEqual(["step-1"]);
@@ -115,7 +115,7 @@ describe("withStableIds", () => {
     const named = step("same");
     const unnamed = step("step-2");
     const kept = hook("hook-2");
-    const plan: RcPlan = {
+    const plan: RunPlan = {
       root: scope("root", [named, unnamed], [kept]),
       stepsById: new Map([
         [named.id, named],
@@ -139,7 +139,7 @@ describe("withStableIds", () => {
     const registered = step("step-1");
     const untouched = step("step-2");
     const before = hook("hook-1");
-    const plan: RcPlan = {
+    const plan: RunPlan = {
       root: scope("root", [registered, untouched], [before]),
       stepsById: new Map([
         [registered.id, registered],
@@ -166,8 +166,8 @@ describe("withStableIds", () => {
 
   it("copies a scope the tree does not reach as it was, and tolerates a scope with no lists", () => {
     const orphan = scope("orphan", [], []);
-    const bare = { id: "root", kind: "root", name: "root", mode: "default", tags: [], pending: false } as unknown as RcScope;
-    const plan: RcPlan = {
+    const bare = { id: "root", kind: "root", name: "root", mode: "default", tags: [], pending: false } as unknown as RunScope;
+    const plan: RunPlan = {
       root: bare,
       stepsById: new Map(),
       hooksById: new Map(),
@@ -184,8 +184,8 @@ describe("withStableIds", () => {
 });
 
 describe("hook order (D-53 item 5)", () => {
-  const hook = (id: string, file?: string): RcHook => ({ id, type: "beforeScenario", ...(file ? { source: { file } } : {}) });
-  const rankByFolder = (entry: RcHook): number => (entry.source?.file?.startsWith("module/") ? 2 : entry.source?.file?.startsWith("group/") ? 1 : 0);
+  const hook = (id: string, file?: string): RunHook => ({ id, type: "beforeScenario", ...(file ? { source: { file } } : {}) });
+  const rankByFolder = (entry: RunHook): number => (entry.source?.file?.startsWith("module/") ? 2 : entry.source?.file?.startsWith("group/") ? 1 : 0);
 
   it("sorts by rank and keeps registration order within a rank", () => {
     const hooks = [hook("m1", "module/a.ts"), hook("g1", "group/a.ts"), hook("r1", "root.ts"), hook("m2", "module/b.ts"), hook("g2", "group/b.ts")];
@@ -196,8 +196,8 @@ describe("hook order (D-53 item 5)", () => {
     const hooks = [hook("m", "module/a.ts"), hook("g", "group/a.ts"), hook("r", "root.ts")];
     const base = basePlan({ root: { ...basePlan().root, hooks } });
     const ranked = createFeatureScopePlan(feature, base, { visible: [], restrictSteps: false, hookRank: rankByFolder });
-    expect((ranked.root.hooks as RcHook[]).map((entry) => entry.id)).toEqual(["r", "g", "m"]);
+    expect((ranked.root.hooks as RunHook[]).map((entry) => entry.id)).toEqual(["r", "g", "m"]);
     const plain = createFeatureScopePlan(feature, base, { visible: [], restrictSteps: false });
-    expect((plain.root.hooks as RcHook[]).map((entry) => entry.id)).toEqual(["m", "g", "r"]);
+    expect((plain.root.hooks as RunHook[]).map((entry) => entry.id)).toEqual(["m", "g", "r"]);
   });
 });

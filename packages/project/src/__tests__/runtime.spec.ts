@@ -4,14 +4,14 @@ import { basename, join, relative, resolve } from "node:path";
 
 import jiti from "jiti";
 import { clearSecrets, redact } from "@autometa/env";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AM1010, AM1011, AM1015, AM2108, ProjectError } from "../diagnostics";
+import { AM1010, AM1011, AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import { toPosix, type ProjectModel } from "../pure";
 import { resetTreeRegistry } from "../tree/collect";
-import { NoStepsEnvironmentError, bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
+import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
 
 import { linkWorkspacePackages } from "./workspace-links";
@@ -21,7 +21,7 @@ let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
-  linkWorkspacePackages(scratch, ["runner", "suite-tree"]);
+  linkWorkspacePackages(scratch, ["suite-tree"]);
   base = mkdtempSync(join(scratch, "runtime-"));
 });
 
@@ -44,6 +44,7 @@ const nodeRequireCache = createRequire(__filename).cache;
  * project, so each feature entry registers its steps in an empty process, as a worker does.
  */
 const loaderFor = (dir: string) => {
+  resetTreeRegistry();
   for (const key of Object.keys(nodeRequireCache)) {
     if (key.startsWith(dir)) {
       delete nodeRequireCache[key];
@@ -177,9 +178,11 @@ describe("featureEntry", () => {
     expect(entry.nodeOrigin).toBe("path");
     expect(entry.project.source).toBe("in-process");
     expect(entry.files.map((file) => relative(dir, file).split("\\").join("/"))).toEqual([
-      "groups/shop/autometa.steps.ts",
-      "groups/shop/cart/steps/cart.steps.ts",
-      "steps/root.steps.ts",
+      "groups/shop/cart/cart.steps.ts",
+      "groups/shop/cart/node.ts",
+      "groups/shop/node.ts",
+      "groups/shop/shop.steps.ts",
+      "suite.ts",
     ]);
     expect(expressionsOf(entry)).toEqual([
       "the cart has an item",
@@ -199,14 +202,19 @@ describe("featureEntry", () => {
     const dir = materialize("scope/global-groups");
     const entry = await featureEntry("groups/shop/browse.feature", loaderFor(dir), { cwd: dir, env: {} });
 
-    expect(entry.files).toHaveLength(5);
-    // The shop environment's own steps first, then the root steps it inherits.
+    // The root and each of the four nodes, with the file that holds each one's steps.
+    expect(entry.files).toHaveLength(9);
+    // The shop node's own steps first, then the root's it inherits, then the steps of the nodes below and beside it:
+    // under global scoping a feature sees all of them.
     expect(expressionsOf(entry)).toEqual([
       "a shopper arrives",
       "a user is signed in",
-      "the cart has an item",
       "the service is up",
       "a user is signed in",
+      "an api admin signs in",
+      "a user is signed in",
+      "an invoice is due",
+      "the cart has an item",
     ]);
   });
 
@@ -256,7 +264,7 @@ describe("featureEntry", () => {
   it("can skip the support roots, as the Vitest adapter does", async () => {
     const dir = materialize("resolution/support-root");
     const withSupport = await featureEntry("features/support.feature", loaderFor(dir), { cwd: dir, env: {} });
-    expect(expressionsOf(withSupport)).toEqual(["a step from the steps root", "a step from the support root"]);
+    expect(expressionsOf(withSupport).sort()).toEqual(["a step from the steps root", "a step from the support root"]);
 
     const without = await featureEntry("features/support.feature", loaderFor(dir), {
       cwd: dir,
@@ -326,48 +334,37 @@ describe("featureEntry options for a host that has already done some of the work
     expect(handle.model.files).toEqual(loaded.input.files);
   });
 
-  it("uses fallbackEnvironment only when the imported files export no environment at all", async () => {
-    const dir = materialize("resolution/named-config");
-    const environment = { getPlan: () => ({ root: { children: [] }, stepsById: new Map(), hooksById: new Map(), scopesById: new Map() }), Given: 1, When: 1, Then: 1 };
-    const fallbackEnvironment = () => environment as never;
-    // Load nothing: no environment is exported, so the fallback is used.
-    const empty = await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, fallbackEnvironment });
-    expect(empty.environment).toBe(environment);
-    expect(empty.visibleSteps).toEqual([]);
+  describe("when no file declared a node", () => {
+    const REGISTRY = Symbol.for("@autometa/suite-tree/registry");
+    const globals = globalThis as unknown as Record<symbol, unknown>;
+    let held: unknown;
+    beforeEach(() => {
+      held = globals[REGISTRY];
+      delete globals[REGISTRY];
+    });
+    afterEach(() => {
+      globals[REGISTRY] = held;
+    });
 
-    // Without a fallback that is an error that names the node.
-    await expect(featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {} })).rejects.toThrow(
-      /steps environment for this feature \(node "root"\)/u
-    );
-  });
+    it("builds the feature's environment with the executor the host passes: no steps, no hooks", async () => {
+      const dir = materialize("resolution/named-config");
+      const environment = {
+        getPlan: () => ({ root: { children: [] }, stepsById: new Map(), hooksById: new Map(), scopesById: new Map() }),
+      };
+      const executor = { createEnvironment: () => ({ environment, steps: [], hooks: [] }) } as never;
+      const empty = await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, executor });
+      expect(empty.environment).toBe(environment);
+      expect(empty.visibleSteps).toEqual([]);
+    });
 
-  it("does not use fallbackEnvironment when an environment was exported but none fits the group", async () => {
-    // Under global scoping every file loads. Hide the api group's two: the root and the shop remain.
-    const dir = materialize("scope/global-groups");
-    const fallbackEnvironment = () => {
-      throw new Error("the fallback must not be called");
-    };
-    const load = loaderFor(dir);
-    const apiDir = join(dir, "groups", "api");
-    await expect(
-      featureEntry("groups/api/login.feature", (file) => (file.startsWith(apiDir) ? {} : load(file)), {
-        cwd: dir,
-        env: {},
-        fallbackEnvironment,
-      })
-    ).rejects.toThrow(/node "api"\)\. Groups with an environment: shop\./u);
-  });
-
-  it("names the feature and its node on the error, so a host can fail that feature alone (D-63)", async () => {
-    const dir = materialize("scope/global-groups");
-    const load = loaderFor(dir);
-    const apiDir = join(dir, "groups", "api");
-    const failure = await featureEntry("groups/api/login.feature", (file) => (file.startsWith(apiDir) ? {} : load(file)), {
-      cwd: dir,
-      env: {},
-    }).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(NoStepsEnvironmentError);
-    expect(failure).toMatchObject({ uri: "groups/api/login.feature", node: "api" });
+    it("stops with AM2506 naming the feature when nothing in the process can build an environment", async () => {
+      const dir = materialize("resolution/named-config");
+      const failure = await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {} }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ProjectError);
+      expect((failure as ProjectError).diagnostics).toEqual([
+        expect.objectContaining({ code: AM2506, uri: "features/named.feature" }),
+      ]);
+    });
   });
 });
 
@@ -410,7 +407,7 @@ describe("the manifest", () => {
     const dir = materialize("scope/scoped-groups");
     const { path } = await writeFor(dir, { definitions: true });
 
-    const file = join(dir, "groups", "shop", "cart", "steps", "cart.steps.ts");
+    const file = join(dir, "groups", "shop", "cart", "cart.steps.ts");
     writeFileSync(file, readFileSync(file, "utf8").replace("the cart has an item", "the cart holds an item"), "utf8");
 
     const attempt = featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), {
@@ -421,7 +418,7 @@ describe("the manifest", () => {
     await expect(attempt).rejects.toMatchObject({
       code: AM1010,
       exitCode: 3,
-      diagnostics: [expect.objectContaining({ files: ["groups/shop/cart/steps/cart.steps.ts"], manifestPath: toPosix(path) })],
+      diagnostics: [expect.objectContaining({ files: ["groups/shop/cart/cart.steps.ts"], manifestPath: toPosix(path) })],
     });
     await expect(attempt).rejects.toThrow(/autometa run/u);
   });
@@ -430,7 +427,7 @@ describe("the manifest", () => {
     const dir = materialize("scope/scoped-groups");
     const { path } = await writeFor(dir, { definitions: true });
     // The api group's file changes, but a shop feature never imports it.
-    const file = join(dir, "groups", "api", "billing", "steps", "billing.steps.ts");
+    const file = join(dir, "groups", "api", "billing", "billing.steps.ts");
     writeFileSync(file, readFileSync(file, "utf8").replace("an invoice is due", "an invoice is overdue"), "utf8");
 
     await expect(
@@ -473,12 +470,12 @@ describe("getProject", () => {
     const first = await getProject({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } });
     expect(first.source).toBe("in-process");
     expect(first.model.profile).toEqual({ name: "alt", source: "env-var", available: ["default", "alt"] });
-    expect(first.model.files?.steps).toEqual(["steps/alt.steps.ts"]);
+    expect(first.model.files?.steps).toEqual(["steps/alt.steps.ts", "steps/suite.ts"]);
     expect(await getProject({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).toBe(first);
 
     const other = await getProject({ cwd: dir, env: {} });
     expect(other.model.profile?.name).toBe("default");
-    expect(other.model.files?.steps).toEqual(["steps/default.steps.ts"]);
+    expect(other.model.files?.steps).toEqual(["steps/default.steps.ts", "steps/suite.ts"]);
   });
 
   it("lists the roots again after clearProjectCache, so a file added while watching is seen", async () => {
@@ -597,8 +594,8 @@ describe("the synchronous entry", () => {
     expect(entry.project.manifestPath).toBe(path);
 
     writeFileSync(
-      join(dir, "steps", "root.steps.ts"),
-      readFileSync(join(dir, "steps", "root.steps.ts"), "utf8").replace("the service is up", "the service is running")
+      join(dir, "suite.ts"),
+      readFileSync(join(dir, "suite.ts"), "utf8").replace("the service is up", "the service is running")
     );
     expect(() =>
       featureEntrySync("groups/shop/cart/cart.feature", syncLoaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } })
@@ -611,7 +608,7 @@ describe("getProjectSync", () => {
     const dir = materialize("resolution/profile-env-var");
     const first = getProjectSync({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } });
     expect(first.source).toBe("in-process");
-    expect(first.model.files?.steps).toEqual(["steps/alt.steps.ts"]);
+    expect(first.model.files?.steps).toEqual(["steps/alt.steps.ts", "steps/suite.ts"]);
     expect(getProjectSync({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).toBe(first);
     expect(await getProject({ cwd: dir, env: { AUTOMETA_ENVIRONMENT: "alt" } })).toBe(first);
     clearProjectCache();

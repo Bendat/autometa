@@ -59,7 +59,7 @@ export const checkModel = (project: ConformanceProject, model: ProjectModel): st
       }
     }
   }
-  const wantCodes = [...(expected.diagnostics ?? [])].sort();
+  const wantCodes = [...(expected.diagnostics ?? []), ...(model.definitions === true ? (expected.definitionsDiagnostics ?? []) : [])].sort();
   if (!same(actual.diagnostics, wantCodes)) {
     problems.push(`diagnostics [${actual.diagnostics.join(", ")}], expected [${wantCodes.join(", ")}]`);
   }
