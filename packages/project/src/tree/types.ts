@@ -66,7 +66,8 @@ export interface TreeStepRegistration {
   /** The node object the registration was made on. A registration whose owner is no longer the node of its path is stale. */
   readonly owner?: unknown;
   readonly keyword: "Given" | "When" | "Then";
-  readonly expression: string;
+  /** The step's text: a Cucumber expression, or a RegExp (D-100 1.2). */
+  readonly expression: string | RegExp;
   readonly options: { readonly timeout?: number | string | undefined; readonly tags?: string | undefined };
   readonly handler: (...args: never[]) => unknown;
   readonly source: TreeSourceRef | undefined;

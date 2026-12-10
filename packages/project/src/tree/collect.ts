@@ -260,7 +260,10 @@ export const collectTreeDefinitions = (
 
   const stepInputs: StepInput[] = stepRegistrations.map((registration) => ({
     keyword: registration.keyword,
-    expression: { kind: "cucumber", source: registration.expression },
+    expression:
+      typeof registration.expression === "string"
+        ? { kind: "cucumber", source: registration.expression }
+        : { kind: "regexp", source: registration.expression.source, flags: registration.expression.flags },
     node: registration.node,
     source: sourceRef(registration.source, root),
     ...(registration.pack !== undefined ? { pack: registration.pack.name } : {}),
