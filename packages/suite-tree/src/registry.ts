@@ -1,5 +1,5 @@
 import type { SchemaValue } from "@autometa/env";
-import type { SourceRef } from "@autometa/scopes";
+import type { SourceRef, StepExpression } from "@autometa/scopes";
 import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, MatcherDef, TableTypeLike, DocStringTypeLike } from "./types";
 
 /**
@@ -42,7 +42,8 @@ export interface NodeMeta {
 /** One step a pack registers: the call is made once, when the pack is defined, and each attachment makes a registration from it. */
 export interface PackStep {
   readonly keyword: StepKeyword;
-  readonly expression: string;
+  /** The step's text: a Cucumber expression, or a RegExp whose groups arrive as strings (D-100 1.2). */
+  readonly expression: StepExpression;
   readonly options: StepOptions;
   readonly handler: (...args: any[]) => unknown;
   readonly source: SourceRef | undefined;
@@ -176,7 +177,7 @@ export interface StepRegistration {
   /** The node object the registration was made on: a file that runs again makes a new one, and what the old one registered is stale. */
   readonly owner: NodeMeta;
   readonly keyword: StepKeyword;
-  readonly expression: string;
+  readonly expression: StepExpression;
   readonly options: StepOptions;
   readonly handler: (...args: any[]) => unknown;
   readonly source: SourceRef | undefined;

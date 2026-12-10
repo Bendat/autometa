@@ -829,3 +829,70 @@ export const returns = shop.module("returns", {});
     expect(warnings(model)).toEqual([]);
   });
 });
+
+describe("a RegExp step (D-100 1.2)", () => {
+  const withShop = (steps: string, features: Readonly<Record<string, string>> = {}) =>
+    project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
+      "groups/shop/steps.ts": `import { shop } from "./node";\n\n${steps}\n`,
+      ...features,
+    });
+
+  it("is recorded as a regexp expression, with its source and flags, on the node that registered it", async () => {
+    const loaded = await load(withShop("shop.Given(/^a shopper (\\w+)$/i, () => {});"));
+    const model = resolveLoadedProject(loaded);
+    expect(Object.values(model.steps).map((step) => [step.node, step.keyword, step.expression])).toEqual([
+      ["shop", "Given", { kind: "regexp", source: "^a shopper (\\w+)$", flags: "i", groups: "strings" }],
+    ]);
+  });
+
+  it("binds a feature step to a RegExp step, and a text step beside it is a different expression", async () => {
+    const loaded = await load(
+      withShop("shop.Given(/^a shopper (\\w+)$/, () => {});\nshop.When(\"the shopper adds {int} items\", () => {});", {
+        "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given a shopper ada\n    When the shopper adds 2 items\n",
+      })
+    );
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    expect(plan.scenarios[0]?.steps.map((step) => step.status)).toEqual(["bound", "bound"]);
+    expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+  });
+
+  it("is planned as bound when its group also matches two parameter types' pattern, as a run matches it (Codex P2)", async () => {
+    const shared = `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({
+  parameterTypes: [
+    defineParameterType({ name: "code", regexp: /[A-Z]+/, transformer: (text: string) => text }),
+    defineParameterType({ name: "label", regexp: /[A-Z]+/, transformer: (text: string) => text }),
+  ],
+});
+`;
+    const loaded = await load(
+      project({
+        "autometa.config.ts": CONFIG,
+        "suite.ts": shared,
+        "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
+        "groups/shop/steps.ts": `import { shop } from "./node";\n\nshop.Given(/^item ([A-Z]+)$/, () => {});\n`,
+        "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given item ABC\n",
+      })
+    );
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    expect(plan.scenarios[0]?.steps.map((step) => step.status)).toEqual(["bound"]);
+    expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+  });
+
+  it("is ambiguous with an expression that matches the same text on its node (AM2102), and is shown as /source/flags", async () => {
+    const loaded = await load(
+      withShop('shop.Given(/^a shopper (\\w+)$/i, () => {});\nshop.Given("a shopper {word}", () => {});', {
+        "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given a shopper ada\n",
+      })
+    );
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    expect(plan.scenarios[0]?.steps[0]?.status).toBe("ambiguous");
+    const ambiguous = plan.diagnostics.find((diagnostic) => diagnostic.code === "AM2102");
+    expect(ambiguous?.message).toContain("/^a shopper (\\w+)$/i");
+    expect(ambiguous?.message).toContain('"a shopper {word}"');
+  });
+});

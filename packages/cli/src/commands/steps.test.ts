@@ -538,3 +538,38 @@ Given("a huge latte is ordered", () => {});
     expect(everything.undefined[0]).toMatchObject({ step: "Given a giant latte is ordered" });
   });
 });
+
+describe("a RegExp step on a suite tree (D-100 1.2)", () => {
+  it("is shown as /source/flags in the text, and as a regexp expression in the JSON", async () => {
+    const dir = join(base, "regexp-tree");
+    const tree: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/*.ts"] },
+    modules: { stepScoping: "scoped", groups: { shop: { root: "groups/shop" } } },
+  },
+});
+`,
+      "suite.ts": `import { defineSuite } from "@autometa/core";\n\nexport const root = defineSuite({});\n`,
+      "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
+      "groups/shop/steps.ts": `import { shop } from "./node";\n\nshop.Given(/^a shopper (\\w+)$/i, () => undefined);\nshop.When(/^the till (\\d+) is open$/, () => undefined);\n`,
+      "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given a shopper ada\n",
+    };
+    for (const [path, content] of Object.entries(tree)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+
+    const report = await stepsProject({ cwd: dir, env: cleanEnv() });
+
+    expect(report.undefined).toEqual([]);
+    expect(report.unused.map((definition) => definition.expression)).toEqual([{ kind: "regexp", source: "^the till (\\d+) is open$", flags: "", groups: "strings" }]);
+    expect(formatStepsText(report)).toContain("When /^the till (\\d+) is open$/  [shop");
+    const parsed = JSON.parse(JSON.stringify(report)) as { unused: { expression: unknown }[] };
+    expect(parsed.unused[0]?.expression).toEqual({ kind: "regexp", source: "^the till (\\d+) is open$", flags: "", groups: "strings" });
+  });
+});

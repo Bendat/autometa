@@ -82,6 +82,12 @@ export const createExpressionCompiler = (registry?: ParameterTypeRegistry): ((sp
   const standIns = new Set<string>();
 
   return (spec) => {
+    if (spec.kind === "regexp" && spec.groups === "strings") {
+      // A suite-tree step matches with its own pattern: no parameter type is consulted, so two types sharing a pattern
+      // cannot refuse it (D-100 1.2). The same decision as the run's matcher in @autometa/test-builder.
+      const pattern = new RegExp(spec.source, spec.flags);
+      return { matches: (text) => pattern.exec(text) !== null, approximate: false };
+    }
     if (spec.kind === "regexp") {
       const evaluator = new RegularExpression(new RegExp(spec.source, spec.flags), registry ?? lenient);
       return { matches: (text) => evaluator.match(text) !== null, approximate: false };

@@ -1,9 +1,10 @@
 import { resolveDeclaredStepData, type DeclaredStepData } from "@autometa/executor";
 import { STEP_DATA_ERROR_CODES, StepDataError, getDocStringSpec, getTableSpec, isDocStringSpec, isTableSpec, type SimpleStep } from "@autometa/gherkin";
-import type { NormalizedStepOptions } from "@autometa/scopes";
+import type { NormalizedStepOptions, StepExpression } from "@autometa/scopes";
 
 import { invalid } from "./errors";
 import type { NodeMeta } from "./registry";
+import { stepCall } from "./step-expression";
 import type { StepOptions } from "./types";
 
 /**
@@ -24,7 +25,7 @@ export interface StepDataPresence {
 /** The step a problem is about, as a message names it: the step definition's text. */
 export interface StepDataSubject {
   readonly keyword: string;
-  readonly expression: string;
+  readonly expression: StepExpression;
 }
 
 /**
@@ -33,7 +34,7 @@ export interface StepDataSubject {
  */
 export function undeclaredStepData(subject: StepDataSubject, options: StepOptions, presence: StepDataPresence): readonly StepDataError[] {
   const problems: StepDataError[] = [];
-  const named = `${subject.keyword}("${subject.expression}")`;
+  const named = stepCall(subject.keyword, subject.expression);
   if (presence.hasTable && options.table === undefined) {
     problems.push(
       new StepDataError(

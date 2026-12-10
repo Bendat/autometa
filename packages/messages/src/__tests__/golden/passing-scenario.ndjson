@@ -4,7 +4,7 @@
 {"pickle":{"id":"8","uri":"features/ordering.feature","location":{"line":7,"column":3},"astNodeIds":["4"],"tags":[],"name":"Order a single espresso","language":"en","steps":[{"id":"5","text":"the coffee bar is open","type":"Context","astNodeIds":["0"]},{"id":"6","text":"I order 1 espresso","type":"Action","astNodeIds":["2"]},{"id":"7","text":"the order total is 2.50 EUR","type":"Outcome","astNodeIds":["3"]}]}}
 {"stepDefinition":{"id":"def-open","pattern":{"source":"the coffee bar is open","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/bar.steps.ts","location":{"line":4}}}}
 {"stepDefinition":{"id":"def-order","pattern":{"source":"I order {int} {word}","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/bar.steps.ts","location":{"line":8}}}}
-{"stepDefinition":{"id":"def-total","pattern":{"source":"^the order total is (.*)$","type":"REGULAR_EXPRESSION"},"sourceReference":{"uri":"src/steps/bar.steps.ts","location":{"line":12}}}}
+{"stepDefinition":{"id":"def-total","pattern":{"source":"/^the order total is (.*)$/","type":"REGULAR_EXPRESSION"},"sourceReference":{"uri":"src/steps/bar.steps.ts","location":{"line":12}}}}
 {"hook":{"id":"hook-seed","name":"seed the till","sourceReference":{"uri":"src/hooks.ts","location":{"line":3}},"type":"BEFORE_TEST_CASE"}}
 {"hook":{"id":"hook-clean","name":"empty the till","sourceReference":{"uri":"src/hooks.ts","location":{"line":9}},"type":"AFTER_TEST_CASE"}}
 {"parameterType":{"id":"9","name":"price","regularExpressions":["\\d+\\.\\d{2}"],"preferForRegularExpressionMatch":false,"useForSnippets":true,"sourceReference":{"uri":"src/types.ts","location":{"line":2}}}}

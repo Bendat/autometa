@@ -14,6 +14,7 @@ import type {
   StepExpression,
 } from "@autometa/scopes";
 import type { ScenarioExecution } from "@autometa/test-builder";
+import { hasStringGroups } from "@autometa/test-builder";
 import type {
   SimplePickle,
   SimpleLocation,
@@ -417,6 +418,17 @@ export function createStepArgumentMatcher<World>(
   expression: StepExpression,
   registry: ParameterTypeRegistry
 ): StepArgumentMatcher<World> {
+  if (expression instanceof RegExp && hasStringGroups(expression)) {
+    // Every capture group is a string, `undefined` when an optional group did not take part. No parameter type
+    // converts a group, even one whose pattern is the same as a type's (D-100 1.2).
+    return (text) => {
+      const found = expression.exec(text);
+      if (!found) {
+        throw new Error(`Step '${text}' did not match expression ${String(expression)}`);
+      }
+      return found.slice(1);
+    };
+  }
   if (expression instanceof RegExp) {
     const evaluator = new RegularExpression(expression, registry);
     return (text, world) =>

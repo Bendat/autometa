@@ -268,7 +268,11 @@ export class MessagesMapper {
         stepDefinition: {
           id: definition.id,
           pattern: {
-            source: definition.expression instanceof RegExp ? definition.expression.source : definition.expression,
+            // A RegExp step is shown as /source/flags, as `autometa steps` shows it (D-100 1.2).
+            source:
+              definition.expression instanceof RegExp
+                ? `/${definition.expression.source}/${definition.expression.flags}`
+                : definition.expression,
             type:
               definition.expression instanceof RegExp
                 ? StepDefinitionPatternType.REGULAR_EXPRESSION

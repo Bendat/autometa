@@ -1,4 +1,5 @@
 import { CucumberExpression, RegularExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
+import { hasStringGroups } from "./string-groups";
 import { createDefaultParameterTypes } from "@autometa/cucumber-expressions";
 import type {
   ScopeExecutionAdapter,
@@ -816,6 +817,10 @@ export class TestPlanBuilder<World> {
 
   private createMatcher(expression: StepExpression): StepMatcher {
     if (expression instanceof RegExp) {
+      if (hasStringGroups(expression)) {
+        // A suite-tree step matches with its own pattern: no parameter type is consulted (D-100 1.2).
+        return (text: string) => expression.exec(text) !== null;
+      }
       const regex = new RegExp(expression.source, expression.flags);
       const evaluator = new RegularExpression(regex, this.parameterRegistry);
       return (text: string) => evaluator.match(text) !== null;

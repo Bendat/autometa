@@ -80,7 +80,7 @@ When("the order is sent", { timeout: 5000 }, async () => { /* ... */ });
 Then("the order is ready", function () { this.log("ready"); });
 ```
 
-`Given`, `When` and `Then` take an expression (a Cucumber expression), optional options, and a handler.
+`Given`, `When` and `Then` take an expression (a Cucumber expression) or a `RegExp`, optional options, and a handler.
 
 | Option | Type | Meaning |
 | --- | --- | --- |
@@ -92,6 +92,47 @@ Then("the order is ready", function () { this.log("ready"); });
 ```ts
 When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => { /* ... */ });
 ```
+
+### A RegExp step
+
+A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
+
+```ts
+import { defineSuite, type WorldOf } from "@autometa/suite-tree";
+
+const cafe = defineSuite({});
+const orders = cafe.group("orders");
+const { Given, Then } = orders;
+type Orders = WorldOf<typeof orders>;
+
+// Fixed arity, groups annotated: the form a v0 step has
+Given(/^a (\w+) cup of (\d+) shots$/i, (size: string, shots: string, world: Orders) => {
+  world.ensure(size.length).toBeGreaterThan(0);
+  world.ensure(Number(shots)).toBeGreaterThan(0);
+});
+
+// An optional group that did not take part is undefined: annotate it string | undefined
+Then(/^the total is (\d+)(?: (cents))?$/, (amount: string, unit: string | undefined, world: Orders) => {
+  world.ensure(Number(amount)).toBeGreaterThan(0);
+  void unit;
+});
+
+// `this` is the world in a function handler too
+Then(/^the bill is (\d+)$/, function (this: Orders, amount: string, world: Orders) {
+  this.ensure(Number(amount)).toBeGreaterThan(0);
+  void world;
+});
+```
+
+**Annotate the groups.** A `RegExp` does not say how many groups it has, so the typings have one overload per group count, 0 to 9. With several overloads TypeScript does not type an unannotated handler parameter, so write each group's type (`string`, or `string | undefined` for an optional group) and the world's type. A handler with ten or more groups takes them as a rest parameter: `(...args: [...string[], Orders])`, and casts them.
+
+A group annotated as anything but `string` is a type error, since a group is always text: convert it in the handler with `Number(...)`.
+
+If a handler is wrong, the error names the last overload, the text one (`RegExp is not assignable to parameter of type 'string'`), not the handler's own mismatch. Read the handler's parameters against the groups above.
+
+- **Flags.** `g` and `y` are refused when the step is registered, with [AM2502](./error-codes.md#am2502): both keep a position between matches, so the same text would match on one run and not on the next. `i`, `m`, `s` and `u` work as they do in JavaScript.
+- **Matching.** The pattern is matched against the whole text the feature gives. Anchor it with `^` and `$`, as the examples do: an unanchored pattern matches any text that contains a match.
+- **Reading.** A step's groups are shown, in `autometa steps`, the project manifest and the Messages stream, as `/source/flags` with the pattern type `REGULAR_EXPRESSION`.
 
 ### A step's table and doc string
 
@@ -393,6 +434,27 @@ const money = defineParameterType({
 ```
 
 `regexp` is one `RegExp` or an array. The transformer gets the regexp's capture groups as strings. The name must not contain `{`, `}`, `(`, `)`, `\` or `/`, and is unique across the tree ([AM2502](./error-codes.md#am2502) when it is not).
+
+### What a transformer gets
+
+A transformer is a pure function of the text it matches. It receives the regexp's capture groups as strings, and nothing else: not the world, and not any state of the run. Conversion happens before the step's handler runs, so the world the step will have does not exist yet. A value that depends on the run is looked up in the step, where the world is:
+
+```ts
+const cents = defineParameterType({
+  name: "cents",
+  regexp: /\d+\.\d{2}/,
+  transformer: (text) => Math.round(Number(text) * 100),
+});
+
+const { Then } = root.group("checkout", { parameterTypes: [cents] });
+
+// `rates` is a fixture the node or an ancestor declares (see Fixtures). The step reads it; the transformer does not.
+Then("the total in {word} is {cents}", (currency: string, cents: number, { app, ensure }) => {
+  ensure(cents).toBe(app.rates.toCents(currency));
+});
+```
+
+Table and doc-string converters are different: they receive the world, by design ([data tables](./data-tables.md)).
 
 ## `defineMatcher`
 

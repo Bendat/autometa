@@ -387,6 +387,25 @@ describe("run-level behaviour", () => {
     expect(envelopes.find((e) => e.testCase)?.testCase?.testSteps[0]?.hookId).toBe(hook?.id);
   });
 
+  it("writes a RegExp step's pattern as /source/flags, typed REGULAR_EXPRESSION, and a text step's as its text", () => {
+    const catalogue: DefinitionCatalogue = {
+      steps: [
+        { id: "d", expression: /^a (\w+) cup$/i, uri: "src/steps.ts", line: 3 },
+        { id: "e", expression: "a {word} cup", uri: "src/steps.ts", line: 4 },
+      ],
+      hooks: [],
+      parameterTypes: [],
+    };
+    const mapper = new MessagesMapper({ readSource: () => undefined, toUri: (path) => path });
+    const patterns = mapper
+      .start({ timestamp: 1, meta: META, catalogue })
+      .flatMap((e) => (e.stepDefinition ? [e.stepDefinition.pattern] : []));
+    expect(patterns).toEqual([
+      { source: "/^a (\\w+) cup$/i", type: "REGULAR_EXPRESSION" },
+      { source: "a {word} cup", type: "CUCUMBER_EXPRESSION" },
+    ]);
+  });
+
   it("rewrites definition and hook paths with toUri", () => {
     const catalogue: DefinitionCatalogue = {
       steps: [{ id: "d", expression: "x", uri: "/work/project/src/steps.ts", line: 3 }],

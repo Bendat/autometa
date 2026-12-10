@@ -1,9 +1,10 @@
-import { createStepArgumentMatcher, type StepArgumentMatcher } from "@autometa/executor/internal";
+import { createStepArgumentMatcher, withStringGroups, type StepArgumentMatcher } from "@autometa/executor/internal";
 import type { SimpleFeature } from "@autometa/gherkin";
 import type { LoadedProject } from "@autometa/project";
 import { selectEnvironment, type RcStep } from "@autometa/project/rc";
 import {
   createExpressionCompiler,
+  type ExpressionSpec,
   registryFrom,
   rowsThatRun,
   type ProjectModel,
@@ -280,7 +281,7 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
           let matcher = byDefinition.get(id);
           if (!matcher) {
             try {
-              matcher = createStepArgumentMatcher<object>(definition.expression, matcherRegistry);
+              matcher = createStepArgumentMatcher<object>(patternOf(definition.expression, model.steps[id]?.expression), matcherRegistry);
             } catch {
               continue;
             }
@@ -308,3 +309,12 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   }
   return { failures, checked, needsWorld: worldBound, unreachable };
 };
+
+/**
+ * The pattern bind converts with, as the run sees it. A suite-tree RegExp step (`groups: "strings"`, D-100 1.2) reaches the
+ * run marked by `withStringGroups`, so its groups stay strings and no parameter type is consulted; the collector hands bind
+ * the author's RegExp, so it is marked here too. Any other pattern is used as it is.
+ */
+function patternOf(expression: RcStep["expression"], spec: ExpressionSpec | undefined): RcStep["expression"] {
+  return expression instanceof RegExp && spec?.kind === "regexp" && spec.groups === "strings" ? withStringGroups(expression) : expression;
+}
