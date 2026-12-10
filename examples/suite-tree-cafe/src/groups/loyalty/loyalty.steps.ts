@@ -36,6 +36,13 @@ Then("the card shows {int} stamps for {word}", (stamps: number, holder: string, 
   ensure(state.card).toEqual({ holder, stamps, path: `/cards/${holder}`, key: state.card.key });
 });
 
+// A migration-style step, written as a RegExp as it was in Cucumber-JS: its groups arrive as strings, then the world, and
+// `this` is the world. No parameter type converts them, so the stamps are compared as the text the feature gives.
+Then(/^the card for (\w+) has (\d+) stamps$/, function (...args: unknown[]) {
+  const [holder, stamps] = args as [string, string];
+  this.ensure(this.state.card).toMatchObject({ holder, stamps: Number(stamps) });
+});
+
 // The service echoed the header it saw, so the client really sent the env's key; and the ledger kept only its name.
 Then("the service saw the key from the env and the ledger only the header's name", ({ state, env, ensure }) => {
   ensure(state.card.key).toBe(env.CAFE_LOYALTY_KEY);
