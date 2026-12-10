@@ -409,6 +409,26 @@ function getStepArgumentMatcher<World>(
 }
 
 /**
+ * The brand a pattern carries when its capture groups are strings (see {@link withStringGroups}). A symbol registered
+ * with `Symbol.for`, so a copy of this package in another module format sees the same mark.
+ */
+const STRING_GROUPS: unique symbol = Symbol.for("@autometa/executor/string-groups");
+
+/**
+ * A copy of `pattern` whose capture groups the run hands to the step as strings, and converts with no parameter type.
+ * Cucumber's own RegExp matching converts a group with a parameter type whose pattern is the group's, so a step written
+ * `/(\d{3})/` with a type `\d{3}` would transform it; a suite-tree step is not written that way (D-100 1.2). The copy
+ * keeps the author's pattern: `source` and `flags` are unchanged. A `g` or `y` flag is the caller's to refuse.
+ */
+export function withStringGroups(pattern: RegExp): RegExp {
+  const copy = new RegExp(pattern.source, pattern.flags);
+  Object.defineProperty(copy, STRING_GROUPS, { value: true });
+  return copy;
+}
+
+const hasStringGroups = (pattern: RegExp): boolean => (pattern as RegExp & { [STRING_GROUPS]?: boolean })[STRING_GROUPS] === true;
+
+/**
  * The argument conversion a run applies to a step: the expression's parameter types transform the
  * captured text (the handler is not called). Throws when the text does not match, or when a
  * transform throws. `autometa verify` uses it to check a feature's arguments without running anything.
@@ -417,6 +437,17 @@ export function createStepArgumentMatcher<World>(
   expression: StepExpression,
   registry: ParameterTypeRegistry
 ): StepArgumentMatcher<World> {
+  if (expression instanceof RegExp && hasStringGroups(expression)) {
+    // Every capture group is a string, `undefined` when an optional group did not take part. No parameter type
+    // converts a group, even one whose pattern is the same as a type's (D-100 1.2).
+    return (text) => {
+      const found = expression.exec(text);
+      if (!found) {
+        throw new Error(`Step '${text}' did not match expression ${String(expression)}`);
+      }
+      return found.slice(1);
+    };
+  }
   if (expression instanceof RegExp) {
     const evaluator = new RegularExpression(expression, registry);
     return (text, world) =>
