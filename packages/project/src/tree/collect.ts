@@ -330,17 +330,9 @@ export const collectTreeDefinitions = (
     for (const level of meta ? chainOf(meta) : []) {
       for (const type of level.own.parameterTypes) {
         parameterRegistry.defineParameterType(
-          new ParameterType(
-            type.name,
-            [...type.regexp],
-            Object,
-            // `this` is the world a match is made with, as the runtime gives it to the transformer.
-            function (this: unknown, ...groups: string[]) {
-              return type.transformer.apply(this, groups);
-            },
-            true,
-            false
-          )
+          // As suite-tree's `definitionOf` calls it when a feature runs (D-100 1.3): a pure function of the matched text, with
+          // no world, and the parameter-type record as `this`. A transformer that reads `this.app` fails here as it does there.
+          new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false)
         );
       }
     }

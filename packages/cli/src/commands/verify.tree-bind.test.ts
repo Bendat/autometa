@@ -33,7 +33,7 @@ const size = defineParameterType({
   },
 });
 
-// Reads the scenario's world, which verify has none of: left for the run, not a failure.
+// Reads the world, which a tree transformer never has (D-100 1.3): it throws on first use, in verify as in a run.
 const tier = defineParameterType({
   name: "tier",
   regexp: /[a-z]+/,
@@ -92,17 +92,23 @@ describe("verify: parameter types on a suite-tree project", () => {
       ["resolve", "ok"],
       ["bind", "failed"],
     ]);
-    expect(report.diagnostics.map((entry) => [entry.code, entry.location?.file, entry.location?.line])).toEqual([["AM2110", "features/coffee.feature", 7]]);
+    expect(report.diagnostics.map((entry) => [entry.code, entry.location?.file, entry.location?.line])).toEqual([
+      ["AM2110", "features/coffee.feature", 7],
+      ["AM2110", "features/coffee.feature", 10],
+    ]);
     expect(report.diagnostics[0]?.message).toContain('"huge" is not a size');
     expect(report.exitCode).toBe(4);
   });
 
-  it("leaves a transformer that reads the scenario's world for the run, as it does on a builder project", async () => {
+  it("fails a transformer that reads the world, as the run does, and still converts a pure one", async () => {
     const env = { ...process.env };
     delete env.AUTOMETA_ENVIRONMENT;
     const { report } = await verifyProject({ cwd: write(FILES), env, allStages: true });
 
-    expect(report.diagnostics.map((entry) => entry.location?.line)).toEqual([7]);
+    expect(report.diagnostics.map((entry) => [entry.code, entry.location?.line])).toEqual([
+      ["AM2110", 7],
+      ["AM2110", 10],
+    ]);
   });
 
   it("converts a global-scoped step on a sibling node with the owner's parameter type, not the feature node's", async () => {

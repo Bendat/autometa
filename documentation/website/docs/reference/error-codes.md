@@ -1187,7 +1187,7 @@ AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api
 
 **Status:** emitted. **Severity:** error. **Exit code:** `4` (`autometa verify`).
 
-**Meaning.** A step matches its expression, but the parameter type that converts one of its arguments throws, or returns a promise that rejects, for the text the feature gives it. A run would fail the step before calling its handler. `autometa verify` finds it in the `bind` stage by converting the arguments with the registry the step's own runner registered, for every example row of an outline (on a suite tree, the registry of the feature's own node). A conversion that reads the scenario's world cannot be judged without a scenario: it is left for the run and counted in the stage's `notes`, not reported as AM2110.
+**Meaning.** A step matches its expression, but the parameter type that converts one of its arguments throws, or returns a promise that rejects, for the text the feature gives it. A run would fail the step before calling its handler. `autometa verify` finds it in the `bind` stage by converting the arguments with the registry the step's own runner registered, for every example row of an outline (on a suite tree, the registry of the feature's own node). On a builder project, a conversion that reads the scenario's world cannot be judged without a scenario: it is left for the run and counted in the stage's `notes`, not reported as AM2110. A suite tree's transformer never has the world, so one that reads it is reported.
 
 **Emitted by.** `@autometa/cli` (`autometa verify`, `packages/cli/src/verify/bind.ts`).
 

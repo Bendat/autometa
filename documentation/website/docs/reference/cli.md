@@ -1504,7 +1504,7 @@ autometa verify [paths...] [options]
 
 A stage that did not run says why: `blocked-by:<stage>`. Without `--all-stages`, every stage after the first failing one is `blocked-by:` that stage. A warning does not fail a stage.
 
-Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. On a suite tree, `bind` converts with the parameter types of the feature's own node. It does not check hooks and fixtures yet: the current runner builds them per scenario, and a parameter type that reads the scenario's world is left for the run (the stage's `notes` count them).
+Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. On a suite tree, `bind` converts with the parameter types of the feature's own node. It does not check hooks and fixtures yet: the current runner builds them per scenario, and, on a builder project, a parameter type that reads the scenario's world is left for the run (the stage's `notes` count them). A suite tree's transformer never has the world, so one that reads it is reported.
 
 ### Options
 

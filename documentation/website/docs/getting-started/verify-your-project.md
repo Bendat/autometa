@@ -285,7 +285,7 @@ Scenario Outline: The courier delivers
 Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 19 ms
 ```
 
-A transformer that reads the scenario's world (`this.app`) cannot be judged without a scenario: `bind` leaves that step for the run, and says so in a note, instead of failing it.
+A tree's parameter transformer is a pure function of the matched text and never sees the world, in `bind` as in a run: one that reads `this.app` throws on its first use, so `bind` reports it as `AM2110` instead of passing a project that would fail.
 
 ## JSON for agents and CI
 
