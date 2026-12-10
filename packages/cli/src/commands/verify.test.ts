@@ -448,6 +448,33 @@ export const root = defineSuite({
     expect(stageStates(report)).toEqual({ parse: "ok", resolve: "ok", bind: "ok" });
     expect(report.exitCode).toBe(0);
   });
+
+  it("does not call a parameter type's transformer on a group whose text it would match, as a run does (Codex P2)", async () => {
+    const root = write("bind-tree-transformer", {
+      "autometa.config.ts": TREE_CONFIG,
+      "suite.ts": `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({
+  parameterTypes: [
+    defineParameterType({
+      name: "code",
+      regexp: /[A-Z]+/,
+      transformer: (): string => {
+        throw new Error("a RegExp step's group is never converted");
+      },
+    }),
+  ],
+});
+`,
+      "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
+      "groups/shop/steps.ts": `import { shop } from "./node";\n\nshop.Given(/^item ([A-Z]+)$/, () => {});\n`,
+      "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given item ABC\n",
+    });
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv() });
+
+    expect(stageStates(report)).toEqual({ parse: "ok", resolve: "ok", bind: "ok" });
+    expect(report.exitCode).toBe(0);
+  });
 });
 
 describe("verify: the bind stage", () => {
