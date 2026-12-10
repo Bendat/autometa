@@ -201,7 +201,11 @@ export type FactoryOf<Sp extends Spec, Out = unknown> = (world: FactoryWorld<Sp,
  * layer's) and fall back to this node's, through the `Sp2` default; nobody writes it.
  */
 export interface FixtureKit<Sp extends Spec> {
+  // The first signature takes a call with no options: its scope is `scenario` and nothing is left to infer. With only the
+  // second, `S` has no candidate but the return type, where the contextual `FixtureEntry` makes it the union `Scope`.
+  fixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2>;
   fixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
+  packageFixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2, 'top'>;
   packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
   override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp2, 'inherit'>;
   override<S extends Scope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;

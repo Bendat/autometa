@@ -613,7 +613,7 @@ A scenario's state is kept on the runner's own world for that scenario, and the 
 
 ### `state` in a fixture factory
 
-A scenario-scoped fixture's factory receives the same `state` a step has: the slots the node declares and those it inherits, typed by the slots.
+A scenario-scoped fixture's factory (the default: `fixture(factory)` with no `{ scope }`, a plain function, an `override(factory)`) receives the same `state` a step has: the slots the node declares and those it inherits, typed by the slots.
 
 ```ts
 const orders = root.group("orders", {

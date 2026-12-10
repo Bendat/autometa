@@ -1,6 +1,7 @@
 // Claim 19: a fixture factory's `state` holds the slots the node declares itself, as well as the ones it inherits (E1, E2).
 // The slots are a plain object of `slot<T>()` calls, so TypeScript knows them before it types the `fixtures` method.
 import type { Assert, Equal } from './schema';
+import type { Fx } from '@autometa/suite-tree';
 import { defineEnv, defineSuite, fixture, response, slot } from '@autometa/suite-tree';
 import type { CreateJobResponse } from './support';
 import { Clock, e } from './support';
@@ -22,7 +23,7 @@ const ownRoot = defineSuite({
         // @ts-expect-error  has() takes the name of a slot
         state.has('missing');
         return state.has('n');
-      }, { scope: 'scenario' }),
+      }),
     };
   },
 });
@@ -34,7 +35,7 @@ const arrowRoot = defineSuite({
     counter: fixture(({ state }) => {
       type _n = Assert<Equal<typeof state.n, number>>;
       return state.n;
-    }, { scope: 'scenario' }),
+    }),
   }),
 });
 type _arrow = Assert<Equal<typeof arrowRoot['~spec']['app']['counter']['out'], number>>;
@@ -59,14 +60,14 @@ const group = parent.group('with-state', {
           type _own = Assert<Equal<typeof state.own, number>>;
           type _inherited = Assert<Equal<typeof state.inherited, string>>;
           return state.own;
-        }, { scope: 'scenario' }),
+        }),
       },
       {
         second: fixture(({ state, app }) => {
           type _own = Assert<Equal<typeof state.own, number>>;
           type _first = Assert<Equal<typeof app.first, number>>;
           return `${state.inherited}${state.own}`;
-        }, { scope: 'scenario' }),
+        }),
       },
     );
   },
@@ -82,7 +83,7 @@ const module = group.module('with-more', {
         type _own = Assert<Equal<typeof state.own, number>>;
         type _inherited = Assert<Equal<typeof state.inherited, string>>;
         return state.deeper;
-      }, { scope: 'scenario' }),
+      }),
       // an override reads the node's own slot too
       first: override(({ state }) => state.own + Number(state.deeper)),
     };
@@ -95,7 +96,7 @@ const withEnv = parent.group('with-env', {
   env: () => ({}),
   state: { own: slot<number>() },
   fixtures({ fixture }) {
-    return { fromState: fixture(({ state }) => state.own, { scope: 'scenario' }) };
+    return { fromState: fixture(({ state }) => state.own) };
   },
 });
 type _env = Assert<Equal<typeof withEnv['~spec']['app']['fromState']['out'], number>>;
@@ -105,7 +106,7 @@ parent.group('sibling', {
   fixtures({ fixture }) {
     return {
       // @ts-expect-error  Property 'own' does not exist: this node declares no such slot
-      none: fixture(({ state }) => state.own, { scope: 'scenario' }),
+      none: fixture(({ state }) => state.own),
     };
   },
 });
@@ -120,6 +121,21 @@ defineSuite({
   },
 });
 
+// ---- a fixture with no scope option is scenario-scoped (D-69): it sees `state`; a feature-scoped one sees `feature`, not `state`
+const plainScopeRoot = defineSuite({
+  state: { n: slot<number>() },
+  fixtures({ fixture }) {
+    return {
+      plain: fixture(({ state, feature }) => `${feature.name}${state.n}`),
+      scenarioScoped: fixture(({ state }) => state.n, { scope: 'scenario' }),
+      perFeature: fixture(({ feature }) => feature.name, { scope: 'feature' }),
+      // @ts-expect-error  Property 'state' does not exist: the world of a feature-scoped fixture has no state
+      badFeature: fixture(({ state }) => state.n, { scope: 'feature' }),
+    };
+  },
+});
+type _plainScope = Assert<Equal<typeof plainScopeRoot['~spec']['app']['plain'], Fx<string, 'scenario'>>>;
+
 // ---- a conflicting slot is still reported where it is declared
 parent.group('conflict', {
   state: {
@@ -127,7 +143,7 @@ parent.group('conflict', {
     inherited: slot<number>(),
   },
   fixtures({ fixture }) {
-    return { x: fixture(({ state }) => state.inherited, { scope: 'scenario' }) };
+    return { x: fixture(({ state }) => state.inherited) };
   },
 });
 
@@ -144,3 +160,12 @@ const noState = defineSuite({
 });
 type _noState = Assert<Equal<typeof noState['~spec']['app']['mode']['out'], string>>;
 type _noStateCount = Assert<Equal<typeof noState['~spec']['app']['count']['out'], number>>;
+
+// ---- the module-level `fixture(...)` with no scope option is typed the same
+const moduleLevel = defineSuite({
+  state: { n: slot<number>() },
+  fixtures() {
+    return { plain: fixture(({ state }) => state.n) };
+  },
+});
+type _moduleLevel = Assert<Equal<typeof moduleLevel['~spec']['app']['plain'], Fx<number, 'scenario'>>>;

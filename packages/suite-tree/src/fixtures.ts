@@ -103,17 +103,21 @@ function factoryOf(call: string, factory: unknown): (world: never) => unknown {
  * }
  * ```
  */
+export function fixture<Sp extends Spec, T = unknown>(
+  factory: (world: FactoryWorld<Sp, "scenario">) => T
+): FixtureDef<Awaited<T>, "scenario", Sp>;
 export function fixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
   factory: (world: FactoryWorld<Sp, S>) => T,
   options?: { scope: S }
-): FixtureDef<Awaited<T>, S, Sp> {
+): FixtureDef<Awaited<T>, S, Sp>;
+export function fixture(factory: unknown, options?: unknown): unknown {
   const value: FixtureValue = Object.freeze({
     kind: "fixture" as const,
     scope: scopeOf("fixture(factory, options)", options) ?? "scenario",
     space: "app" as const,
     factory: factoryOf("fixture(factory, options)", factory),
   });
-  return value as unknown as FixtureDef<Awaited<T>, S, Sp>;
+  return value;
 }
 
 /**
@@ -124,17 +128,21 @@ export function fixture<Sp extends Spec, S extends Scope = "scenario", T = unkno
  * export const till = () => packageFixture(({ env }) => new Till(env.TILL_URL), { scope: "worker" });
  * ```
  */
+export function packageFixture<Sp extends Spec, T = unknown>(
+  factory: (world: FactoryWorld<Sp, "scenario">) => T
+): FixtureDef<Awaited<T>, "scenario", Sp, "top">;
 export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
   factory: (world: FactoryWorld<Sp, S>) => T,
   options?: { scope: S }
-): FixtureDef<Awaited<T>, S, Sp, "top"> {
+): FixtureDef<Awaited<T>, S, Sp, "top">;
+export function packageFixture(factory: unknown, options?: unknown): unknown {
   const value: FixtureValue = Object.freeze({
     kind: "fixture" as const,
     scope: scopeOf("packageFixture(factory, options)", options) ?? "scenario",
     space: "top" as const,
     factory: factoryOf("packageFixture(factory, options)", factory),
   });
-  return value as unknown as FixtureDef<Awaited<T>, S, Sp, "top">;
+  return value;
 }
 
 /**
