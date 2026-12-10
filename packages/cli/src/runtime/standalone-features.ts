@@ -17,7 +17,7 @@ import {
 import { createTreeEnvironment } from "@autometa/suite-tree";
 
 import { compileModules } from "../compiler/module-compiler";
-import { importUrl } from "../loaders/import-url";
+import { importFresh } from "../loaders/import-fresh";
 import { createCliRuntime } from "./cli-runtime";
 import { StepLoadError } from "./step-load-error";
 
@@ -150,8 +150,6 @@ const withDryRun = <T>(dryRun: boolean | undefined, register: () => T): T => {
 
 type Loaders = Readonly<Record<string, () => unknown>>;
 
-let bundleRuns = 0;
-
 interface CompiledLoaders {
   readonly loaders: Loaders;
   /** True when a step's call site in the bundle maps back to the file it was written in. */
@@ -181,12 +179,9 @@ const compileLoaders = async (
       lazy: true,
       ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
     });
-    // Each run imports the bundle under its own query, so its files evaluate afresh: the suite tree's registry is
-    // reset for every run, and a bundle another run in this process already evaluated would register nothing.
-    const bundle = (await import(`${importUrl(compiled.bundlePath)}?run=${++bundleRuns}`)) as {
-      loaders?: Loaders;
-      default?: Loaders;
-    };
+    // The suite tree's registry is reset for every run, so a bundle another run in this process already
+    // evaluated would register nothing: the bundle is imported afresh, in either format.
+    const bundle = (await importFresh(compiled.bundlePath)) as { loaders?: Loaders; default?: Loaders };
     // Call-site capture maps a bundle frame back through the bundle's inline source map, in any
     // cache folder. Another source map setting reports the bundle's own path as the file of every step.
     const sourcemap = executorConfig.builder?.sourcemap;
