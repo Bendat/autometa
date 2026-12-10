@@ -1,8 +1,8 @@
 @playbook @tables @docstrings
 Feature: One step can take a data table and a doc string
-  Gherkin 42 lets a step carry both arguments. `world.runtime.requireDataTable()`
-  reads the table and `world.runtime.getDocstring()` reads the doc string of the
-  same step, whichever of the two is written first.
+  Gherkin 42 lets a step carry both arguments. The step's `table` option reads the
+  table and its `docString` option reads the doc string of the same step, whichever
+  of the two is written first.
   # A comment between description lines is allowed (Gherkin 31) and is not part
   # of the description.
   Step code: src/steps/table-and-docstring.ts. None of these scenarios calls the API.
