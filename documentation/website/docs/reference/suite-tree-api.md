@@ -238,7 +238,7 @@ A step handler and a hook handler receive the same world.
 
 **`feature`.** `name` is the feature's name, `tags` the tags written on the feature itself (a scenario's tags are in `scenario.tags`, with the feature's), and `uri` the feature file's path **relative to the project root, with `/` between folders on every platform**: `"features/shop/orders.feature"`, never `C:\...\orders.feature`. It is the key the project manifest lists the feature under, so it is safe to key a map or name a file with.
 
-**`rule`.** On the world of `BeforeRule` and `AfterRule` only. `name` is the rule's name as written after `Rule:`, and `tags` are the rule's own tags followed by those of its feature, the tags a rule hook's `tags` option is matched against. Both are frozen. A scenario's or a step's world has no `rule` (read `scenario.tags`, which carries the rule's tags too), and neither has a feature hook's.
+**`rule`.** On the world of `BeforeRule` and `AfterRule` only. `name` is the rule's name as written after `Rule:`, and `tags` are its feature's tags followed by the rule's own (outer first, as in `scenario.tags`), the tags a rule hook's `tags` option is matched against. Both are frozen. A scenario's or a step's world has no `rule` (read `scenario.tags`, which carries the rule's tags too), and neither has a feature hook's.
 
 **`scenario.example`.** Present only when the scenario is one row of a scenario outline, and then it is `{ index, values }`: `index` counts from 0 in the row's own `Examples` table (the first row of a second `Examples:` table is `0` again), and `values` has the row's cells by header, as written, not converted: `{ size: "large", shots: "3" }`. A plain scenario has no `example` key at all.
 
