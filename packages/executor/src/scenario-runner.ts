@@ -14,6 +14,7 @@ import type {
   StepExpression,
 } from "@autometa/scopes";
 import type { ScenarioExecution } from "@autometa/test-builder";
+import { hasStringGroups } from "@autometa/test-builder";
 import type {
   SimplePickle,
   SimpleLocation,
@@ -407,26 +408,6 @@ function getStepArgumentMatcher<World>(
   );
   return matcher;
 }
-
-/**
- * The brand a pattern carries when its capture groups are strings (see {@link withStringGroups}). A symbol registered
- * with `Symbol.for`, so a copy of this package in another module format sees the same mark.
- */
-const STRING_GROUPS: unique symbol = Symbol.for("@autometa/executor/string-groups");
-
-/**
- * A copy of `pattern` whose capture groups the run hands to the step as strings, and converts with no parameter type.
- * Cucumber's own RegExp matching converts a group with a parameter type whose pattern is the group's, so a step written
- * `/(\d{3})/` with a type `\d{3}` would transform it; a suite-tree step is not written that way (D-100 1.2). The copy
- * keeps the author's pattern: `source` and `flags` are unchanged. A `g` or `y` flag is the caller's to refuse.
- */
-export function withStringGroups(pattern: RegExp): RegExp {
-  const copy = new RegExp(pattern.source, pattern.flags);
-  Object.defineProperty(copy, STRING_GROUPS, { value: true });
-  return copy;
-}
-
-const hasStringGroups = (pattern: RegExp): boolean => (pattern as RegExp & { [STRING_GROUPS]?: boolean })[STRING_GROUPS] === true;
 
 /**
  * The argument conversion a run applies to a step: the expression's parameter types transform the

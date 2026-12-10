@@ -566,9 +566,9 @@ export default defineConfig({
     const report = await stepsProject({ cwd: dir, env: cleanEnv() });
 
     expect(report.undefined).toEqual([]);
-    expect(report.unused.map((definition) => definition.expression)).toEqual([{ kind: "regexp", source: "^the till (\\d+) is open$", flags: "" }]);
+    expect(report.unused.map((definition) => definition.expression)).toEqual([{ kind: "regexp", source: "^the till (\\d+) is open$", flags: "", groups: "strings" }]);
     expect(formatStepsText(report)).toContain("When /^the till (\\d+) is open$/  [shop");
     const parsed = JSON.parse(JSON.stringify(report)) as { unused: { expression: unknown }[] };
-    expect(parsed.unused[0]?.expression).toEqual({ kind: "regexp", source: "^the till (\\d+) is open$", flags: "" });
+    expect(parsed.unused[0]?.expression).toEqual({ kind: "regexp", source: "^the till (\\d+) is open$", flags: "", groups: "strings" });
   });
 });

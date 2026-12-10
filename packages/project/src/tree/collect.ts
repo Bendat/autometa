@@ -263,7 +263,7 @@ export const collectTreeDefinitions = (
     expression:
       typeof registration.expression === "string"
         ? { kind: "cucumber", source: registration.expression }
-        : { kind: "regexp", source: registration.expression.source, flags: registration.expression.flags },
+        : { kind: "regexp", source: registration.expression.source, flags: registration.expression.flags, groups: "strings" },
     node: registration.node,
     source: sourceRef(registration.source, root),
     ...(registration.pack !== undefined ? { pack: registration.pack.name } : {}),

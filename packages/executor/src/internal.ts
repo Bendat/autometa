@@ -3,7 +3,8 @@
  * `verify`) can reuse executor helpers. Nothing exported here carries a semver promise: it may change or
  * disappear in any release, including a patch. Do not import it from your own code.
  */
-export { createStepArgumentMatcher, withStringGroups } from "./scenario-runner";
+export { createStepArgumentMatcher } from "./scenario-runner";
+export { withStringGroups } from "@autometa/test-builder";
 export type { StepArgumentMatcher } from "./scenario-runner";
 export { reportProcessHookFailure } from "./hook-failure";
 export type { FailedProcessHook } from "./hook-failure";

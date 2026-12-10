@@ -844,7 +844,7 @@ describe("a RegExp step (D-100 1.2)", () => {
     const loaded = await load(withShop("shop.Given(/^a shopper (\\w+)$/i, () => {});"));
     const model = resolveLoadedProject(loaded);
     expect(Object.values(model.steps).map((step) => [step.node, step.keyword, step.expression])).toEqual([
-      ["shop", "Given", { kind: "regexp", source: "^a shopper (\\w+)$", flags: "i" }],
+      ["shop", "Given", { kind: "regexp", source: "^a shopper (\\w+)$", flags: "i", groups: "strings" }],
     ]);
   });
 
@@ -856,6 +856,30 @@ describe("a RegExp step (D-100 1.2)", () => {
     );
     const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
     expect(plan.scenarios[0]?.steps.map((step) => step.status)).toEqual(["bound", "bound"]);
+    expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+  });
+
+  it("is planned as bound when its group also matches two parameter types' pattern, as a run matches it (Codex P2)", async () => {
+    const shared = `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({
+  parameterTypes: [
+    defineParameterType({ name: "code", regexp: /[A-Z]+/, transformer: (text: string) => text }),
+    defineParameterType({ name: "label", regexp: /[A-Z]+/, transformer: (text: string) => text }),
+  ],
+});
+`;
+    const loaded = await load(
+      project({
+        "autometa.config.ts": CONFIG,
+        "suite.ts": shared,
+        "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
+        "groups/shop/steps.ts": `import { shop } from "./node";\n\nshop.Given(/^item ([A-Z]+)$/, () => {});\n`,
+        "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given item ABC\n",
+      })
+    );
+    const plan = planProject(resolveLoadedProject(loaded), { live: loaded.live });
+    expect(plan.scenarios[0]?.steps.map((step) => step.status)).toEqual(["bound"]);
     expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
   });
 

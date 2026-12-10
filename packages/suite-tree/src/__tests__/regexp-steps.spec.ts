@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SuiteTreeError, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
+import { runFeature } from "./run-feature";
 
 /* D-100 1.2: a step's text may be a RegExp. Its groups arrive as strings, world last; no parameter type converts them. */
 
@@ -124,5 +125,33 @@ describe("a RegExp step", () => {
     expect(argumentsFor(built, 0, "hello Ada")).toEqual(["Ada"]);
     expect(built.steps).toHaveLength(1);
     void seen;
+  });
+});
+
+describe("a RegExp step and parameter types that share its group's pattern (Codex P2)", () => {
+  /** Two types with one pattern: Cucumber's own RegExp matching throws for a group that matches it. */
+  const sharedTypes = () => [
+    defineParameterType({ name: "code", regexp: /[A-Z]+/, transformer: (text: string) => `code:${text}` }),
+    defineParameterType({ name: "label", regexp: /[A-Z]+/, transformer: (text: string) => `label:${text}` }),
+  ];
+
+  it("runs the step, and its group reaches the handler as the text", async () => {
+    const root = defineSuite({ parameterTypes: sharedTypes() });
+    let seen: unknown[] = [];
+    root.Given(/^item ([A-Z]+)$/, (...received: unknown[]) => {
+      seen = received;
+    });
+    expect(await runFeature(root, "Feature: F\n  Scenario: s\n    Given item ABC\n")).toEqual([]);
+    expect(seen[0]).toBe("ABC");
+  });
+
+  it("gives an optional group that did not take part to the handler as undefined", async () => {
+    const root = defineSuite({ parameterTypes: sharedTypes() });
+    let seen: unknown[] = [];
+    root.Given(/^item(?: ([A-Z]+))?$/, (...received: unknown[]) => {
+      seen = received;
+    });
+    expect(await runFeature(root, "Feature: F\n  Scenario: s\n    Given item\n")).toEqual([]);
+    expect(seen[0]).toBeUndefined();
   });
 });

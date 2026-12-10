@@ -1,7 +1,8 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 import { describe, expect, it } from "vitest";
 
-import { createStepArgumentMatcher, withStringGroups } from "../scenario-runner";
+import { withStringGroups } from "@autometa/test-builder";
+import { createStepArgumentMatcher } from "../scenario-runner";
 
 describe("createStepArgumentMatcher", () => {
   it("handles an earlier async transform's rejection when a later transform throws", async () => {

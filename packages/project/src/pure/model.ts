@@ -23,7 +23,11 @@ export type SourceRef = {
 
 export type ExpressionSpec =
   | { readonly kind: "cucumber"; readonly source: string }
-  | { readonly kind: "regexp"; readonly source: string; readonly flags: string };
+  /**
+   * `groups: "strings"` is a suite-tree step (D-100 1.2): its groups are strings, and it matches with its own `exec`, so no
+   * parameter type is consulted. Without it (a builder step) the groups are converted as Cucumber converts them.
+   */
+  | { readonly kind: "regexp"; readonly source: string; readonly flags: string; readonly groups?: "strings" };
 
 export type StepKeyword = "Given" | "When" | "Then" | "Step";
 

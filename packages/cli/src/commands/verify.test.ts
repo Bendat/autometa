@@ -414,6 +414,42 @@ const bindProject = (name: string, feature: string): string =>
     "features/orders.feature": feature,
   });
 
+/** A suite tree whose root declares two parameter types with one pattern, and a RegExp step whose group matches it. */
+const TREE_CONFIG = `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/*.ts"] },
+    modules: { stepScoping: "scoped", groups: { shop: { root: "groups/shop" } } },
+  },
+});
+`;
+
+describe("verify: a RegExp step on a suite tree", () => {
+  it("binds a step whose group also matches two parameter types' pattern, as a run does (Codex P2)", async () => {
+    const root = write("bind-tree-shared", {
+      "autometa.config.ts": TREE_CONFIG,
+      "suite.ts": `import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({
+  parameterTypes: [
+    defineParameterType({ name: "code", regexp: /[A-Z]+/, transformer: (text: string) => text }),
+    defineParameterType({ name: "label", regexp: /[A-Z]+/, transformer: (text: string) => text }),
+  ],
+});
+`,
+      "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
+      "groups/shop/steps.ts": `import { shop } from "./node";\n\nshop.Given(/^item ([A-Z]+)$/, () => {});\n`,
+      "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given item ABC\n",
+    });
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv() });
+
+    expect(stageStates(report)).toEqual({ parse: "ok", resolve: "ok", bind: "ok" });
+    expect(report.exitCode).toBe(0);
+  });
+});
+
 describe("verify: the bind stage", () => {
   it("passes when every argument converts, without calling a handler", async () => {
     const root = bindProject(
