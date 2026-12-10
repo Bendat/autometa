@@ -949,7 +949,7 @@ What you select with `autometa run` reaches Playwright like this:
 | You pass | What happens |
 | --- | --- |
 | nothing | Every feature the spec files import runs. |
-| feature paths, folders or globs | The CLI expands them to absolute feature files and sets `AUTOMETA_FEATURES` (a JSON list). The loader imports every other feature as an empty module, so only the selected ones register tests. A selection that names no feature file stops the run with exit code 2 ([AM1019](error-codes.md#am1019)). A folder that exists is read literally, glob characters included. |
+| feature paths, folders or globs | The CLI expands them to absolute feature files, writes them to a JSON file for the run, and sets `AUTOMETA_FEATURES` to its path (a file, because a large selection would pass the size limit of one environment variable). The CLI removes the file when Playwright exits. The loader imports every other feature as an empty module, so only the selected ones register tests. A selection that names no feature file stops the run with exit code 2 ([AM1019](error-codes.md#am1019)). A folder that exists is read literally, glob characters included. |
 | `-g`, `-m` | The features of the selected groups and modules are carried the same way. |
 | `--tags` | `AUTOMETA_TAGS`, which the loader's bridge applies as it does under any runner. |
 | `--dry-run` | `AUTOMETA_DRY_RUN=1`. |
@@ -1013,7 +1013,7 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `AUTOMETA_PREFLIGHT` | Set to `0`, `false`, `no` or `off` to skip the [preflight](#the-preflight), as `--no-preflight` does. For one minor release. |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
-| `AUTOMETA_FEATURES` | JSON list of absolute feature file paths for the Playwright loader to run; it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. See [Playwright](#playwright). |
+| `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
 
