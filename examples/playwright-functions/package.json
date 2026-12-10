@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
-    "test:ui": "pnpm run test --ui",
-    "test:list": "pnpm run test --list",
+    "test": "autometa run",
+    "test:ui": "autometa run --watch",
+    "test:list": "autometa run --handover -- --list",
     "features": "pnpm run test",
     "features:ui": "pnpm run test:ui",
     "type-check": "tsc --project tsconfig.json --noEmit",

@@ -940,6 +940,31 @@ Modes:
 - Default ("native"/"auto"): delegate to the detected runner when available
 - `--standalone`: use the built-in runtime regardless of native runner presence
 
+#### Playwright
+
+Playwright only knows the spec files in its `testDir`, so `autometa run` never hands it a feature file: a path such as `features/a.feature` would match no test, and the run would report that none were found. It starts `playwright test` with your `playwright.config.*`, with `@autometa/playwright-loader/register` in `NODE_OPTIONS` (so the workers have it too). Your spec file imports the features, and the loader turns each import into tests.
+
+What you select with `autometa run` reaches Playwright like this:
+
+| You pass | What happens |
+| --- | --- |
+| nothing | Every feature the spec files import runs. |
+| feature paths, folders or globs | The CLI expands them to absolute feature files and sets `AUTOMETA_FEATURES` (a JSON list). The loader imports every other feature as an empty module, so only the selected ones register tests. A path that names no file stops the run with exit code 2 and a message. |
+| `-g`, `-m` | The features of the selected groups and modules are carried the same way. |
+| `--tags` | `AUTOMETA_TAGS`, which the loader's bridge applies as it does under any runner. |
+| `--dry-run` | `AUTOMETA_DRY_RUN=1`. |
+| `-e` | `AUTOMETA_ENVIRONMENT`. |
+| `--watch` | `playwright test --ui`. |
+| `--handover -- <args>` | The arguments go to Playwright as they are: `--project`, `--grep`, `--headed`, `--list`. |
+
+A feature that you select but no spec file imports is not run: Playwright reports "No tests found". Import it from a spec file.
+
+```bash
+autometa run                                       # every feature the spec files import
+autometa run features/checkout/*.feature           # only these
+autometa run --tags "@smoke" --handover -- --project=api
+```
+
 ### The project manifest
 
 Before `autometa run` starts Vitest, Jest or Playwright it writes the project as a **manifest** (schema `autometa.project/v1`) to `<cache folder>/manifests/<project key>/<rev>-<content hash>.json` (the project key is a hash of the project root, so checkouts that share a cache folder never share a manifest), then starts the runner with `AUTOMETA_MANIFEST` set to that file. Every worker reads the same project instead of finding the config and listing the roots again. The manifest records what the run resolved: the profile from `-e` (or `AUTOMETA_ENVIRONMENT`), the tag filter (`--tags` over `AUTOMETA_TAGS` over `CUCUMBER_FILTER_TAGS` over the config), and the selection from `-g`, `-m` and any feature paths. Each profile, tag filter and selection gets its own file.
@@ -988,6 +1013,7 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `AUTOMETA_PREFLIGHT` | Set to `0`, `false`, `no` or `off` to skip the [preflight](#the-preflight), as `--no-preflight` does. For one minor release. |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
+| `AUTOMETA_FEATURES` | JSON list of absolute feature file paths for the Playwright loader to run; it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
 
