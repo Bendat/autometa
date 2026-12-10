@@ -37,7 +37,7 @@ pnpm run type-check                    # tsc, including the type-level playbooks
 | `world.aliases`, `world.lifecycle` (shared by a feature's scenarios) | `app.shared`, a **feature-scoped fixture** |
 | `world.app` (client, memory service, stream manager, tag registry) | fixtures: `app.client`, `app.memory`, `app.streamManager`, `app.tags` |
 | `world.baseUrl` from `BREW_BUDDY_BASE_URL` | `env.BREW_BUDDY_BASE_URL` (`defineEnv`) |
-| `.assertionPlugins({ response, json })` | `assertions.facets`, built from the same plugins: `world.ensure.response.hasStatus(200)` |
+| `.assertionPlugins({ response, json })` | `assertions.facets`, each made with `defineFacet`: `world.ensure.response.hasStatus(200)`, and `world.ensure.not.response.hasStatus(404)` in place of a `hasStatusNot` |
 | `.parameterTypes([...])` | `parameterTypes` of the root, each from `defineParameterType` |
 | `BeforeScenario`, `AfterScenario`, `AfterStep`, `BeforeFeature` | `Before`, `After`, `AfterStep`, `BeforeFeature` on the root. `AfterStep` reads `step.status` (see `src/suite.ts`), which the shared `lifecycle-hooks` feature checks |
 | `world.runtime.requireDataTable()` | the step declares `{ table: tableOf() }`, and `world.table` is that table (`tableOf` comes from `src/suite.ts`) |
@@ -57,9 +57,6 @@ These parts of the example still work, but not the way the builder wrote them. E
 - **Step metadata.** `world.runtime.currentStep` held the feature, outline, example row and step definition, with source
   lines. The tree's world has `feature` (name, tags, uri), `scenario` (name, tags and the outline's `example`) and `step` (text,
   keyword, line), which `src/steps/debug.ts` prints. The outline's and the step definition's sources are not on the world.
-- **A world-bound assertion plugin** (`ensure.not.response...`, a plugin that reads the world). Facets are plain objects
-  that are the same for the whole run, so `src/suite.ts` hands each plugin a stand-in world that reads the running
-  scenario's client, and the one `.not` step uses `hasStatusNot`.
 
 ## What this demonstrates: waiting for asynchronous work with `poll`
 
@@ -205,7 +202,7 @@ stay about the scenario.
 ### Utilities
 
 - **`src/utils/json.ts`**: Provides robust JSON path resolution and value coercion, used for verifying API response structures.
-- **`src/utils/assertions.ts`**: The `response` and `json` assertion plugins that `src/suite.ts` turns into facets, and `requireResponse`.
+- **`src/utils/assertions.ts`**: The `response` and `json` facets (`defineFacet`, each typed with `FacetContext<ClientNeed>` for the scenario's `client` fixture), and `requireResponse`.
 - **`src/utils/sse.ts`**: A lightweight SSE client implementation that supports waiting for events and handling stream lifecycle.
 
 ### Testing

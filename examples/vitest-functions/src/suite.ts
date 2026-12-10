@@ -12,7 +12,7 @@
  * | `world.aliases`, `world.lifecycle`    | `app.shared`, a feature-scoped fixture                         |
  * | `app(CompositionRoot)` and its client | the `app.client`, `app.memory`, `app.streamManager` fixtures   |
  * | `world.baseUrl`                       | `env.BREW_BUDDY_BASE_URL`                                      |
- * | `assertionPlugins({ response, json })`| `assertions.facets`, from the same plugins                     |
+ * | `assertionPlugins({ response, json })`| `assertions.facets`, each made with `defineFacet`              |
  * | `.parameterTypes([...])`              | `parameterTypes`                                               |
  * | `BeforeScenario`, `AfterScenario`     | `Before`, `After`                                              |
  */
@@ -21,9 +21,6 @@ import {
   defineEnv,
   defineSuite,
   e,
-  ensure,
-  type AssertionPluginContext,
-  type EnsureOptions,
   type WorldOf,
 } from "@autometa/core";
 
@@ -31,7 +28,7 @@ import { BrewBuddyStreamManager } from "./services/stream-manager";
 import { TagRegistryService } from "./services/tag-registry.service";
 import { brewBuddyParameterTypes } from "./support/parameter-types";
 import { coordinates, orderJson, orderLine, priceBoard, receipt } from "./support/typed-tables";
-import { brewBuddyPlugins, type ResponseSource } from "./utils/assertions";
+import { json, response } from "./utils/assertions";
 import { BrewBuddyClient } from "./utils/http";
 import { BrewBuddyMemoryService } from "./utils/memory";
 import { createSharedState, scenarioSlots, type LifecycleStepRecord, type ScenarioState } from "./world";
@@ -45,26 +42,6 @@ const brewBuddyEnv = defineEnv({
   AUTOMETA_DEBUG: e.bool().default(false),
 });
 
-/**
- * The assertion plugins `response` and `json` (utils/assertions.ts) become facets: `world.ensure.response.hasStatus(200)`.
- * A facet is one object for the whole run, so it reads the client of the running scenario when it is called.
- */
-const runningClient = (): BrewBuddyClient => (root.current().app as { readonly client: BrewBuddyClient }).client;
-const runningScenario: ResponseSource = {
-  get lastResponse() {
-    return runningClient().lastResponse;
-  },
-  get lastResponseBody() {
-    return runningClient().lastResponseBody;
-  },
-};
-const pluginContext: AssertionPluginContext = {
-  ensure: Object.assign(<T>(value: T, options?: EnsureOptions) => ensure(value, options), {
-    always: <T>(value: T, options?: EnsureOptions) => ensure(value, options),
-  }),
-  isNot: false,
-};
-
 export const root = defineSuite({
   env: brewBuddyEnv,
   parameterTypes: brewBuddyParameterTypes,
@@ -73,10 +50,9 @@ export const root = defineSuite({
   docStringTypes: [orderJson, receipt],
   state: scenarioSlots,
   assertions: {
-    facets: {
-      response: brewBuddyPlugins.response(pluginContext)(runningScenario),
-      json: brewBuddyPlugins.json(pluginContext)(runningScenario),
-    },
+    // `defineFacet` makes each of these: `ensure.response.hasStatus(200)` and, negated, `ensure.not.response.hasStatus(404)`.
+    // Each needs the scenario's `client` fixture, which this node declares below, and reads it from the world it is built for.
+    facets: { response, json },
   },
   fixtures({ fixture, layers }) {
     return layers(
