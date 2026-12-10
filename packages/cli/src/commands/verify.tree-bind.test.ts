@@ -104,4 +104,54 @@ describe("verify: parameter types on a suite-tree project", () => {
 
     expect(report.diagnostics.map((entry) => entry.location?.line)).toEqual([7]);
   });
+
+  it("converts a global-scoped step on a sibling node with the owner's parameter type, not the feature node's", async () => {
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["steps/root.steps.ts", "groups/**/node.ts"] },
+    modules: { stepScoping: "global", groups: { a: { root: "groups/a", modules: [] }, b: { root: "groups/b", modules: [] } } },
+  },
+});
+`,
+      "steps/root.steps.ts": `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+`,
+      "groups/a/node.ts": `import { defineParameterType } from "@autometa/core";
+import { root } from "../../steps/root.steps";
+
+// The feature's own node: this transformer rejects everything.
+const drinkSize = defineParameterType({ name: "drinkSize", regexp: /[a-z]+/, transformer: (text) => { throw new Error(\`a rejects \${text}\`); } });
+export const a = root.group("a", { parameterTypes: [drinkSize] });
+`,
+      "groups/b/node.ts": `import { defineParameterType } from "@autometa/core";
+import { root } from "../../steps/root.steps";
+
+const drinkSize = defineParameterType({ name: "drinkSize", regexp: /[a-z]+/, transformer: (text) => text });
+export const b = root.group("b", { parameterTypes: [drinkSize] });
+b.Given("a {drinkSize} drink", () => undefined);
+`,
+      "groups/a/a.feature": `Feature: A
+
+  Scenario: Uses the step B owns
+    Given a tall drink
+`,
+    };
+    const dir = join(base, "global-owner");
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+    expect(report.exitCode).toBe(0);
+  });
 });

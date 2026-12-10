@@ -186,12 +186,13 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   const matchers = new Map<unknown, Map<StepId, StepArgumentMatcher<object>>>();
   const seen = new Set<string>();
   const world = absentWorld();
+  const environmentOfNode = (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf;
 
   for (const scenario of plan.scenarios) {
     // A suite tree has an environment for each node (its parameter types are its own and its ancestors'); the builder has one
     // for the root and one for each group.
     const environment =
-      (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf?.(scenario.node) ??
+      environmentOfNode?.(scenario.node) ??
       selectEnvironment(live, scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string });
     const registry = registryFrom(environment?.getPlan().parameterRegistry);
     const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
@@ -242,15 +243,21 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
         }
         try {
           // An expression that does not compile is matched as plain text, and `resolve` has warned (AM2106): nothing to convert.
-          let byDefinition = matchers.get(registry);
+          // A definition on a node outside the feature's chain (global scoping) converts with its owner's parameter types, as
+          // the run does: a type of the same name on the feature's node is another type.
+          const owner = model.steps[id]?.node ?? "root";
+          const onChain = owner === "root" || scenario.node === owner || scenario.node.startsWith(`${owner}/`);
+          const ownerEnvironment = onChain ? undefined : environmentOfNode?.(owner);
+          const matcherRegistry = (ownerEnvironment !== undefined ? registryFrom(ownerEnvironment.getPlan().parameterRegistry) : undefined) ?? registry;
+          let byDefinition = matchers.get(matcherRegistry);
           if (!byDefinition) {
             byDefinition = new Map();
-            matchers.set(registry, byDefinition);
+            matchers.set(matcherRegistry, byDefinition);
           }
           let matcher = byDefinition.get(id);
           if (!matcher) {
             try {
-              matcher = createStepArgumentMatcher<object>(definition.expression, registry);
+              matcher = createStepArgumentMatcher<object>(definition.expression, matcherRegistry);
             } catch {
               continue;
             }
