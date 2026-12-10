@@ -281,7 +281,7 @@ Cucumber Messages offers four places for a failure that has no scenario. Automet
 
 Allure's adapter is a cucumber-js formatter, so it sees these messages as cucumber-js emits them rather than by reading a file; the table is from reading its source. A `parseError` is meant for a Gherkin file that did not parse, which is a different failure, and no viewer above renders it. So the failed run hook is the only place all of them show. It is also close to what the schema describes: a `BEFORE_TEST_RUN` hook is something that must succeed before any scenario runs, and a feature that cannot be set up has failed that. JUnit's own counts (`tests`, `failures` on the `<testsuite>`) leave a failed run hook out, though its `<testcase>` and `<failure>` are written.
 
-Autometa adds the `feature-failure` attachment to the hook because the hook cannot say what the failure was about in a machine-readable way: the record names the feature, the node it was placed on and the diagnostic code (`AM2112`), so Autometa's own reports and your scripts need not parse a sentence. The Cucumber pretty formatter prints it with the other attachments. Pass `includeAttachments: false` there to hide it.
+Autometa adds the `feature-failure` attachment to the hook because the hook cannot say what the failure was about in a machine-readable way: the record names the feature, the node it was placed on and the diagnostic code (`AM2506`, for one), so Autometa's own reports and your scripts need not parse a sentence. The Cucumber pretty formatter prints it with the other attachments. Pass `includeAttachments: false` there to hide it.
 
 #### No test case is invented for it
 

@@ -371,7 +371,7 @@ A checklist:
 
 ## If you wrote rc builder code
 
-The release candidates of v1 offered a builder: `CucumberRunner.builder()...steps()`. The suite tree replaces it outright, with nothing between: the builder is not documented any more and will be removed, and a project cannot be both a builder project and a tree ([AM2503](../reference/error-codes.md#am2503)). There is no compatibility layer, so migrate in one pass. Most calls have a direct equivalent:
+The release candidates of v1 offered a builder: `CucumberRunner.builder()...steps()`. The suite tree replaces it outright, with nothing between, and the builder is removed: `CucumberRunner`, `@autometa/project/rc` and the builder's other exports are gone from the packages, and a project that still imports them fails to import. There is no compatibility layer and no deprecation period, so migrate in one pass, before you move to a release without the builder. The error codes only the builder could raise are retired: [AM2503](../reference/error-codes.md#am2503) (a project that mixed the builder with a tree), [AM2105](../reference/error-codes.md#am2105) (a step file registered on another group's environment) and [AM2112](../reference/error-codes.md#am2112) (no steps environment for a group). A group or module in `modules.groups` that the tree gives no node is now an empty node, and the plan warns with [AM2532](../reference/error-codes.md#am2532). Most calls have a direct equivalent:
 
 | Builder | Suite tree |
 | --- | --- |
@@ -390,6 +390,9 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `baseRunner.group("x")` | `root.group("x", { ... })` |
 | `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
 | `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |
+| `createRunnerBuilder`, `createDecoratorRunner`, `createGlobalRunner`, `getGlobalRunner` and the other global-runner helpers, `getCurrentRunnerSteps`, `WORLD_TOKEN` and `App` from `@autometa/runner` | Removed with the builder. `@autometa/runner` keeps `createRunner`, the runner context and parameter registry, and `coordinateRunnerFeature`, which the executor and the runner adapters use |
+| `@autometa/project/rc`, the collector for builder environments | Removed. `@autometa/project/tree` collects a suite tree's definitions, and `loadProject` does it for you |
+| `autometa({ legacy: true })` and `AUTOMETA_VITEST_LEGACY`, `AUTOMETA_JEST_LEGACY`, `AUTOMETA_PLAYWRIGHT_LEGACY` and `AUTOMETA_STANDALONE_LEGACY` | Removed with the code they chose. Each runner uses the project model |
 | `BeforeScenario` and `AfterScenario` | `Before` and `After` |
 | `BeforeFeature`, `AfterFeature`, `BeforeStep`, `AfterStep` | The same names, on a node |
 | `BeforeRule` and `AfterRule` | The same names, on a node. They run once for each `Rule:` of a feature file, after `BeforeFeature` and before `AfterFeature`, and never for a scenario outside a rule. The world is the feature's plus `rule` (`name` and `tags`), with no `state` and no `scenario`. See [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule) |

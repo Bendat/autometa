@@ -187,7 +187,7 @@ export default defineConfig({
 - Groups with no child modules can declare `modules: []` or omit `modules` (for example `{ root: "src/groups/health", modules: [] }`).
 - `autometa run -g <group>` and `autometa run -m <module>` narrow runs using `modules.groups` directly — `modules.relativeRoots` is not required on a suite tree.
 - A group or module the tree declares and `modules.groups` does not is [AM2504](../reference/error-codes.md#am2504).
-- A project is a tree project when importing its files made tree nodes. Mixing it with a builder environment is [AM2503](../reference/error-codes.md#am2503).
+- A group or module that `modules.groups` declares and the tree gives no node is an empty node: its features run on the nearest ancestor that has one, with that node's steps and hooks, and the plan warns with [AM2532](../reference/error-codes.md#am2532).
 
 ```gherkin title="src/groups/api/example/ordering.feature"
 Feature: The example module

@@ -16,8 +16,9 @@ Each section carries a **Status**:
 - `emitted`: the source emits it today.
 - `planned`: reserved by the registry, not emitted yet. The section describes the intent and may change.
 - `pending`: implemented in an open pull request, not on `main` yet.
+- `retired`: no release emits it any more. The section stays so that a link to it, and a search for the code, still land somewhere, and it says what replaced the code.
 
-A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a code in package source needs a section here, and a section marked `emitted` needs a code in the source.
+A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a code in package source needs a section here, and a section marked `emitted` needs a code in the source, and a section marked `retired` must not have one.
 
 ## Ranges
 
@@ -111,14 +112,14 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2102`](#am2102) | error | `@autometa/project` | emitted |
 | [`AM2103`](#am2103) | error | `@autometa/project` | emitted |
 | [`AM2104`](#am2104) | error | `@autometa/project` | emitted |
-| [`AM2105`](#am2105) | warning | `@autometa/project` | emitted |
+| [`AM2105`](#am2105) | warning | `@autometa/project` | retired |
 | [`AM2106`](#am2106) | warning | `@autometa/project` | emitted |
 | [`AM2107`](#am2107) | warning | `@autometa/project` | emitted |
 | [`AM2108`](#am2108) | error, warning | `@autometa/project` | emitted |
 | [`AM2109`](#am2109) | info | `@autometa/project` | emitted |
 | [`AM2110`](#am2110) | error | `@autometa/cli` | emitted |
 | [`AM2111`](#am2111) | error | `@autometa/cli` | emitted |
-| [`AM2112`](#am2112) | error | `@autometa/project` | emitted |
+| [`AM2112`](#am2112) | error | `@autometa/project` | retired |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2302`](#am2302) | error | `@autometa/suite-tree` | emitted |
@@ -133,7 +134,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
-| [`AM2503`](#am2503) | error | `@autometa/project` | emitted |
+| [`AM2503`](#am2503) | error | `@autometa/project` | retired |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
 | [`AM2506`](#am2506) | error | `@autometa/project` | emitted |
 | [`AM2507`](#am2507) | error | `@autometa/suite-tree` | emitted |
@@ -1111,11 +1112,11 @@ Move the definition up to the shared parent or the root, or export it from there
 
 ### `AM2105` {#am2105}
 
-**Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
+**Status:** retired. **Severity:** warning (when it was emitted).
 
-**Meaning.** A step file sits in one group's folder, but its steps are registered on the steps environment of another group, or of the root. A feature in the group's folder runs in the group's own environment and does not find them, which a run reports as an undefined step. Only checked under `stepScoping: scoped`, and only when the plan is given the live table (`planProject(model, { live })`; `autometa steps` always gives it). **Only the rc builder can raise it.** In a suite tree a step belongs to the node it was registered on, whichever folder its file is in, so there is no environment for a file to be registered on by mistake.
+**Meaning.** A step file sat in one group's folder, but its steps were registered on the steps environment of another group, or of the root, so a feature in the group's folder did not find them. Only the rc builder could raise it, and the rc builder is deleted (D-67). **Retired:** in a suite tree a step belongs to the node it was registered on, whichever folder its file is in, so there is no environment for a file to be registered on by mistake. Nothing replaces the code. A step a feature cannot see is [AM2101](#am2101), and a step file that no selected feature can see is a warning from the preflight.
 
-**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
+**Emitted by.** Nothing. `planProject` in `@autometa/project` used to return it in the plan's `diagnostics`.
 
 **Message.**
 
@@ -1123,9 +1124,9 @@ Move the definition up to the shared parent or the root, or export it from there
 AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "admin-api". Features on "shop" run in that group's own environment and do not find it.
 ```
 
-**Triggered by.** A file under `src/groups/shop/` whose steps an rc builder project registered on the `admin-api` group's environment. A suite tree cannot trigger it.
+**Triggered by.** Nothing in a current release. It needed a project written with the rc builder.
 
-**Fix.** Move the project to the suite tree, and register the step on the node the file's folder belongs to: import `Given` from that node (`import { Given } from "#groups/shop"`, where `#groups/*` is an import alias for the node files; [Write a project as a suite tree](../getting-started/suite-tree.md) sets it up). In an rc builder project, import the steps environment of the group the file's folder belongs to.
+**Fix.** Move the project to the suite tree ([Migrate to v1](../getting-started/migration-v1.md)), and register the step on the node the file's folder belongs to: import `Given` from that node.
 
 ### `AM2106` {#am2106}
 
@@ -1278,11 +1279,14 @@ Feature: Broken
 
 ### `AM2112` {#am2112}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `1` under `autometa run --standalone` (the feature fails and the run goes on); a native runner reports its own failure for the feature's file.
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** The files imported for a feature registered no steps environment at all: no node of a suite tree was made, and no rc builder environment was exported. The usual cause in a tree project is that no file under `roots.steps` calls `defineSuite()`, or that the file which does is not listed there or imported by one that is. Only that feature fails: the other features run, under the standalone runtime, Vitest, Jest and Playwright alike. A feature that cannot be placed at all is [AM2108](#am2108); this one was placed but has nowhere to run. The standalone runtime gives such a project an empty environment instead, so there each step is reported as undefined ([AM2101](#am2101)).
+**Meaning.** A feature's imported files registered no steps environment for the feature's group, so the feature failed. It was written for the rc builder, where each group had to export its own environment, and the rc builder is deleted (D-67). **Retired**, with two codes in its place:
 
-**Emitted by.** `featureEntry` in `@autometa/project/runtime`, as a `NoStepsEnvironmentError` with `code`, `uri` and `node`, for every native runner. Vitest's earlier transform throws the same message. Under `autometa run --standalone --format messages` a feature that fails this way is also written to `run.ndjson`, as a failed `BEFORE_TEST_RUN` hook with an `application/vnd.autometa.feature-failure+json` attachment (`code` `AM2112`, the feature's `uri` and its `node`), so a Cucumber Messages reader sees it ([where it appears](./messages.md#a-feature-that-fails-before-its-scenarios-run)). It has no test case.
+- A group or module that `modules.groups` names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node's steps and hooks, and the plan warns with [AM2532](#am2532). A feature on such a group no longer fails.
+- A project whose files made no suite tree at all (no `defineSuite()` ran, and nothing in the process can build an environment) stops the feature with [AM2506](#am2506) in Vitest, Jest and Playwright. The standalone runtime (`autometa run --standalone`) runs such a project on an empty tree instead, so each step is reported as undefined ([AM2101](#am2101)).
+
+**Emitted by.** Nothing. `featureEntry` in `@autometa/project/runtime` used to throw it as a `NoStepsEnvironmentError`, and the standalone runtime wrote it into the Messages stream as a `feature-failure` attachment.
 
 **Message.**
 
@@ -1290,49 +1294,9 @@ Feature: Broken
 AM2112: Autometa could not find a steps environment for this feature (node "api"). Groups with an environment: none. If you are using per-group environments, ensure each group exports a steps environment ("stepsEnvironment" or default export) under the configured step roots.
 ```
 
-The wording of the second sentence is from the rc builder; for a suite tree it means the files made no node.
+**Triggered by.** Nothing in a current release.
 
-**Triggered by.** A scoped project with a group, whose only step file never makes a node:
-
-```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
-
-export default defineConfig({
-  default: {
-    runner: "vitest",
-    roots: { features: ["features", "groups"], steps: ["steps/root.steps.ts"] },
-    modules: {
-      stepScoping: "scoped",
-      groups: { api: { root: "groups/api", modules: ["billing"] } },
-    },
-  },
-});
-```
-
-```ts title="steps/root.steps.ts"
-// Listed under roots.steps, but it declares no node: nothing registers a step.
-export const note = "no suite";
-```
-
-```gherkin title="groups/api/login.feature"
-Feature: Api login
-
-  Scenario: Sign in
-    Given the service is up
-```
-
-Under Vitest the feature's file fails with the message above. `autometa run --standalone` reports `Given the service is up` as an undefined step (AM2101).
-
-**Fix.** Make the tree in a file under `roots.steps`, and register the steps on its nodes:
-
-```ts title="steps/root.steps.ts"
-import { defineSuite } from "@autometa/core";
-
-export const root = defineSuite();
-export const { Given } = root;
-
-Given("the service is up", () => {});
-```
+**Fix.** For a group that should have its own steps or hooks, declare its node: `root.group("api")` in a node file that `roots.steps` lists (see [AM2532](#am2532)). For a project with no tree, call `defineSuite()` from `@autometa/core` in a file under `roots.steps` (see [AM2506](#am2506)).
 
 ### `AM2201` {#am2201}
 
@@ -1728,11 +1692,11 @@ AM2502  assertions.facets.till is not a facet: a facet is declared with defineFa
 
 ### `AM2503` {#am2503}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `3` (the project cannot be loaded).
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** The project's files register steps in two ways at once: through the rc builder (`CucumberRunner.steps()` or `runner.group(...).steps()`, which is being removed, and this code goes with it) and through a suite tree (`defineSuite`, `group`, `module`). A project is written one way or the other. Each way decides for itself which node a step belongs to and which world it runs in, so a project that mixes them has two answers. A load tells a tree project from a builder project by what its files leave behind: if importing them created a tree node, it is a tree project, and a builder environment or a step registered on one is the mix.
+**Meaning.** A project's files registered steps through the rc builder (`CucumberRunner.steps()` or `runner.group(...).steps()`) and through a suite tree at once. The rc builder is deleted (D-67), so a project cannot mix the two and the code has nothing to report. **Retired:** nothing replaces it. A project is a suite tree project, and a file that still imports `CucumberRunner` fails to import, because `@autometa/runner` no longer exports it.
 
-**Emitted by.** `@autometa/project` (`loadProject`, `packages/project/src/load.ts`), as a `ProjectError`.
+**Emitted by.** Nothing. `loadProject` in `@autometa/project` used to throw it as a `ProjectError`, with exit code `3`.
 
 **Message.**
 
@@ -1740,24 +1704,9 @@ AM2502  assertions.facets.till is not a facet: a facet is declared with defineFa
 AM2503 error: The project's files register steps through the builder (CucumberRunner.steps() or runner.group(...).steps()) and through a suite tree (defineSuite, group, module). Use one: move the steps to the tree, or declare no tree nodes.
 ```
 
-**Triggered by.** A tree beside a builder environment in one project:
+**Triggered by.** Nothing in a current release.
 
-```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
-
-export const root = defineSuite({});
-export const { Given } = root;
-Given("the cafe is open", () => {});
-```
-
-```ts title="src/steps/legacy.steps.ts"
-import { CucumberRunner } from "@autometa/runner";
-
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();   // AM2503
-stepsEnvironment.Given("the till is empty", () => {});
-```
-
-**Fix.** Move the builder's steps onto nodes of the tree (a step file imports `Given` from its node), or take the tree out. To migrate a project a node at a time, do it on a branch: the two models do not run side by side.
+**Fix.** Move the builder's steps onto nodes of the tree: a step file imports `Given` from its node. [Migrate to v1](../getting-started/migration-v1.md) maps each builder call to its suite-tree form.
 
 ### `AM2504` {#am2504}
 
@@ -1796,7 +1745,7 @@ or remove it from the tree.
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the feature cannot be loaded for a run).
 
-**Meaning.** A feature is placed on a suite tree, and the tree this process holds has nothing that can build an environment to run it in. The executor is installed by importing `@autometa/suite-tree`. It is missing when the copy of the package that declared the nodes is not the copy the host loaded, or when something cleared the tree's registry.
+**Meaning.** A feature is placed on a suite tree, and the tree this process holds has nothing that can build an environment to run it in: the project's files made no node, and no executor is installed either. The executor is installed by importing `@autometa/suite-tree`. It is missing when no file declared a root with `defineSuite()`, when the copy of the package that declared the nodes is not the copy the host loaded, or when something cleared the tree's registry. This is also what replaced the retired [AM2112](#am2112) for a project with no suite tree at all. The standalone runtime gives such a project an empty tree, so there each step is reported as undefined ([AM2101](#am2101)).
 
 **Emitted by.** `@autometa/project` (`finishTreeEntry`, `packages/project/src/runtime/tree-entry.ts`), as a `ProjectError`.
 
@@ -1806,9 +1755,15 @@ or remove it from the tree.
 AM2506 error: Feature "features/orders.feature" is on a suite tree, but the tree in this process has no executor. Import @autometa/suite-tree (or @autometa/core) from the project's own files, so the same copy that declared the nodes runs them.
 ```
 
-**Triggered by.** Two copies of `@autometa/suite-tree` in one process, for example a project that imports the package from a path the host's bundler resolves to a different file than Node's.
+A project whose files made no node says so instead:
 
-**Fix.** Import the package by its name from the project's own files, and keep one copy in `node_modules` (`pnpm why @autometa/suite-tree`).
+```text
+AM2506 error: Feature "features/orders.feature" has no suite tree to run on: the project's files made no node, and nothing in this process can build an environment. Declare the root with defineSuite() from @autometa/core in a file listed under roots.steps.
+```
+
+**Triggered by.** A project with features and no `defineSuite()` call under `roots.steps`, run by a native runner. Or two copies of `@autometa/suite-tree` in one process, for example a project that imports the package from a path the host's bundler resolves to a different file than Node's.
+
+**Fix.** Declare the root with `defineSuite()` in a file under `roots.steps`. If it is already there, import the package by its name from the project's own files, and keep one copy in `node_modules` (`pnpm why @autometa/suite-tree`).
 
 ### `AM2507` {#am2507}
 
