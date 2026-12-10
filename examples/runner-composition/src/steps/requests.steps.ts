@@ -1,15 +1,17 @@
-import { HTTPError, ensureHttp } from "@autometa/core";
+import { HTTPError, ensureHttp, type StepHandlerWorld } from "@autometa/core";
 
 import type { HttpMethodInput } from "../composition/http-app";
 import { Then, When, docStringOf, tableOf, type World } from "../suite";
 import { normalizeValue, resolveJsonPath } from "../support/json";
 
+// The request body is the step's doc string, when the feature gives one. Declared as a const so the step's world can be typed
+// from it: a RegExp step's handler is annotated, and `StepHandlerWorld` gives the world the step declares.
+const sendOptions = { docString: docStringOf().optional() };
+
 When(
   /^I send a (GET|POST|PATCH|DELETE|PUT) request to "([^"]+)"$/,
-  // The request body is the step's doc string, when the feature gives one.
-  { docString: docStringOf().optional() },
-  // A RegExp step's handler is typed by annotation: the world here also has the doc string the step declares.
-  async (method: string, route: string, world: World & { readonly docString: { readonly content: string } | undefined }) => {
+  sendOptions,
+  async (method: string, route: string, world: StepHandlerWorld<World, typeof sendOptions>) => {
     const { app, docString } = world;
     const payload = parseOptionalDocstring(docString?.content);
     const requestOptions = payload === undefined ? {} : { body: payload };

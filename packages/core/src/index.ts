@@ -194,6 +194,7 @@ export type {
   ModuleNode,
   NodeDecl,
   RootNode,
+  StepHandlerWorld,
   StepPack,
   StepWorld,
   SuiteTree,

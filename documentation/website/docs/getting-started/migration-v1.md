@@ -326,6 +326,19 @@ Then(/^the total is (\d+) cents$/, (cents: string, world: Checkout) => {
 
 If the handler is untyped, or its groups are not annotated, the typings report an error at the step, and the message names the text overload. Annotate the groups as above.
 
+A RegExp step that also declares a doc string or a table annotates its world with `StepHandlerWorld<W, O>`, the world the step gets for the options `O` it declares. A hand-written `Checkout & { docString: ... }` would have to match the declaration by hand. Declare the options as a `const` and pass its type (`checkout` as above):
+
+```ts title="src/steps/checkout.steps.ts"
+import type { StepHandlerWorld } from "@autometa/core";
+
+const { Then, docStringOf } = checkout;
+const receiptOptions = { docString: docStringOf() };
+
+Then(/^the receipt has (\d+) lines$/, receiptOptions, (lines: string, world: StepHandlerWorld<Checkout, typeof receiptOptions>) => {
+  world.ensure(world.docString.content.split("\n").length).toBe(Number(lines));
+});
+```
+
 `g` and `y` are refused when the step is registered ([AM2502](../reference/error-codes.md#am2502)): remove the flag. Anchor the pattern with `^` and `$`: a `RegExp` step matches any text that contains a match.
 
 ## 8. Run it

@@ -584,6 +584,29 @@ export type WithStepData<W, O> = Flat<W & {
   readonly table: O extends { readonly table: infer S } ? TableMember<S> : NoTable;
   readonly docString: O extends { readonly docString: infer S } ? DocStringMember<S> : NoDocString;
 }>;
+/**
+ * The world a step's handler receives, for the options `O` the step declares: the node's world `W`, with `table` and
+ * `docString` typed by those options. It is what `WithStepData` gives, under the name a handler annotates with.
+ *
+ * A RegExp step's overloads do not type its handler (one per group count, so the groups have no contextual type), so the
+ * handler annotates its world. Pass the options as a `const` and use its type, so the annotation is the world the step gets:
+ *
+ * ```ts
+ * const body = { docString: docStringOf() };
+ * When(/^I send (\d+) cups$/, body, (cups: string, world: StepHandlerWorld<World, typeof body>) => {
+ *   world.docString.content; // the declared doc string's content: string
+ * });
+ * ```
+ *
+ * - `O` is the options' own type (`typeof body`). Do not annotate the options with `StepOptions`: its `table` and
+ *   `docString` are optional, so the world would say the step declares neither.
+ * - `as const` is not needed for `table` or `docString`: their values (`tableOf(...)`, `docStringOf()`) are typed by their
+ *   own generics. It is needed for a `timeout` written as a duration string, which would otherwise widen to `string`:
+ *   `{ timeout: '5s' } as const`, or `satisfies StepOptions`. A `transpose: true` needs neither: `boolean` is its type.
+ * - A handler whose annotation claims a table or doc string the options do not declare is an error at the step.
+ * - With no options, or with `{}`, the world's `table` and `docString` are the `NoTable` and `NoDocString` messages.
+ */
+export type StepHandlerWorld<W, O> = WithStepData<W, O>;
 
 /**
  * A table type or a doc-string type must be registered on the step's node or an ancestor (D-41 5): `tableTypes: [orderLine]`.
