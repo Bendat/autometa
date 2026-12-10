@@ -1,5 +1,6 @@
-import { Given, Then, When, ensure } from "../../autometa/steps";
-import type { BrewBuddyWorld } from "../../world";
+import { ensure } from "@autometa/core";
+
+import { Given, Then, When, tableOf, type World } from "../../suite";
 import type { TagRegistryEntry } from "../../brew-buddy/services/tag-registry.service";
 
 const TAG_REGISTRY: TagRegistryEntry[] = [
@@ -16,48 +17,51 @@ const HTTP_TAG_SCENARIOS: readonly string[] = [
   "Capture payment and loyalty points",
 ];
 
-When("I inspect the tag registry", (world: BrewBuddyWorld) => {
-  world.app.tags.setRegistry(TAG_REGISTRY);
+When("I inspect the tag registry", (world: World) => {
+  world.app.client.tags.setRegistry(TAG_REGISTRY);
 });
 
-Then("I should see the following tag groups", (world: BrewBuddyWorld) => {
-  const table = world.runtime.requireTable("horizontal");
-  const expected = table.records<Record<string, string>>();
-  const actual = ensure(world.app.tags.registry, {
-    label: "Tag registry not initialised",
-  })
-    .toBeDefined()
-    .value as TagRegistryEntry[];
-  ensure(actual.length, {
-    label: `Expected ${expected.length} tag entries but found ${actual.length}.`,
-  }).toStrictEqual(expected.length);
-  expected.forEach((row) => {
-    const match = actual.find((entry) => entry.tag === row.tag);
-    const resolved = ensure(match, {
-      label: `Missing tag ${row.tag}`,
+Then(
+  "I should see the following tag groups",
+  { table: tableOf({ tag: "string", description: "string" }) },
+  (world) => {
+    const expected = world.table.hashes();
+    const actual = ensure(world.app.client.tags.registry, {
+      label: "Tag registry not initialised",
     })
       .toBeDefined()
-      .value as TagRegistryEntry;
-    ensure(resolved.description, {
-      label: `Description for tag ${row.tag} did not match.`,
-    }).toStrictEqual(row.description);
-  });
+      .value as TagRegistryEntry[];
+    ensure(actual.length, {
+      label: `Expected ${expected.length} tag entries but found ${actual.length}.`,
+    }).toStrictEqual(expected.length);
+    expected.forEach((row) => {
+      const match = actual.find((entry) => entry.tag === row.tag);
+      const resolved = ensure(match, {
+        label: `Missing tag ${row.tag}`,
+      })
+        .toBeDefined()
+        .value as TagRegistryEntry;
+      ensure(resolved.description, {
+        label: `Description for tag ${row.tag} did not match.`,
+      }).toStrictEqual(row.description);
+    });
+  }
+);
+
+Given("this scenario is intentionally skipped", (world: World) => {
+  world.app.client.tags.setExpression("@skip");
+  world.app.client.tags.setSelectedScenarios([]);
 });
 
-Given("this scenario is intentionally skipped", (world: BrewBuddyWorld) => {
-  world.app.tags.setExpression("@skip");
-  world.app.tags.setSelectedScenarios([]);
-});
-
-When("the runner evaluates tags", (world: BrewBuddyWorld) => {
-  if (world.app.tags.expression === "@skip") {
-    world.app.tags.setSelectedScenarios([]);
+When("the runner evaluates tags", (world: World) => {
+  if (world.app.client.tags.expression === "@skip") {
+    world.app.client.tags.setSelectedScenarios([]);
   }
 });
 
-Then("this scenario should not execute", (world: BrewBuddyWorld) => {
+Then("this scenario should not execute", (world: World) => {
   const scenarioName = currentScenarioName(world);
-  const selected = world.app.tags.selectedScenarios ?? [];
+  const selected = world.app.client.tags.selectedScenarios ?? [];
   if (selected.includes(scenarioName)) {
     throw new Error(
       `Scenario "${scenarioName}" should be skipped by tag evaluation.`
@@ -65,19 +69,19 @@ Then("this scenario should not execute", (world: BrewBuddyWorld) => {
   }
 });
 
-Given("this scenario is under investigation", (world: BrewBuddyWorld) => {
-  world.app.tags.setExpression("@only");
-  world.app.tags.setSelectedScenarios([]);
+Given("this scenario is under investigation", (world: World) => {
+  world.app.client.tags.setExpression("@only");
+  world.app.client.tags.setSelectedScenarios([]);
 });
 
-When("I run the suite with focus enabled", (world: BrewBuddyWorld) => {
+When("I run the suite with focus enabled", (world: World) => {
   const scenarioName = currentScenarioName(world);
-  world.app.tags.setSelectedScenarios([scenarioName]);
+  world.app.client.tags.setSelectedScenarios([scenarioName]);
 });
 
-Then("only this scenario should execute", (world: BrewBuddyWorld) => {
+Then("only this scenario should execute", (world: World) => {
   const scenarioName = currentScenarioName(world);
-  const selected = ensure(world.app.tags.selectedScenarios, {
+  const selected = ensure(world.app.client.tags.selectedScenarios, {
     label: "Focused execution did not record any scenarios.",
   })
     .toBeDefined()
@@ -92,24 +96,24 @@ Then("only this scenario should execute", (world: BrewBuddyWorld) => {
 
 When(
   "I run the features with tag expression {string}",
-  (expression: string, world: BrewBuddyWorld) => {
+  (expression: string, world: World) => {
     const normalized =
       typeof expression === "string"
         ? expression.trim()
         : String(expression ?? "").trim();
-    world.app.tags.setExpression(normalized);
+    world.app.client.tags.setExpression(normalized);
     if (normalized === "@http and not @skip") {
-      world.app.tags.setSelectedScenarios([...HTTP_TAG_SCENARIOS]);
+      world.app.client.tags.setSelectedScenarios([...HTTP_TAG_SCENARIOS]);
       return;
     }
-    world.app.tags.setSelectedScenarios([]);
+    world.app.client.tags.setSelectedScenarios([]);
   }
 );
 
 Then(
   "the selected scenarios should include {string}",
-  (scenarioName: string, world: BrewBuddyWorld) => {
-    const selected = ensure(world.app.tags.selectedScenarios, {
+  (scenarioName: string, world: World) => {
+    const selected = ensure(world.app.client.tags.selectedScenarios, {
       label: "No scenarios were recorded for the provided tag expression.",
     })
       .toBeDefined()
@@ -120,18 +124,7 @@ Then(
   }
 );
 
-function currentScenarioName(world: BrewBuddyWorld): string {
-  const metadata = world.runtime.getStepMetadata();
-  if (!metadata) {
-    return "Unknown scenario";
-  }
-  const outlineName = metadata.example?.name;
-  if (outlineName && outlineName.trim().length > 0) {
-    return outlineName;
-  }
-  const scenarioName = metadata.scenario?.name ?? metadata.outline?.name;
-  if (scenarioName && scenarioName.trim().length > 0) {
-    return scenarioName;
-  }
-  return "Unknown scenario";
+function currentScenarioName(world: World): string {
+  const scenarioName = world.scenario.name;
+  return scenarioName.trim().length > 0 ? scenarioName : "Unknown scenario";
 }

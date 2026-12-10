@@ -1,22 +1,24 @@
-import { ensure, Then, When } from "../../autometa/steps";
-import { HTTPError } from "@autometa/http";
-import { toPathExpectations } from "../../brew-buddy/domain/ensure/plugins";
-import type { BrewBuddyWorld } from "../../world";
+import { HTTPError } from "@autometa/core";
+
+import { Then, When, docStringOf, tableOf, type World } from "../../suite";
+import { toPathExpectations } from "../../brew-buddy/domain/ensure/facets";
 import type { HttpMethodInput } from "../../brew-buddy/domain/clients/client";
 import type { MenuItem } from "../../../../.api/src/types/domain.js";
 
 When(
   "I send a {httpMethod} request to {string}",
-  async (method: HttpMethodInput, route: string, world: BrewBuddyWorld) => {
-    const payload = parseOptionalDocstring(world.runtime.consumeDocstring());
+  // The request body is the step's doc string, when the feature gives one.
+  { docString: docStringOf().optional() },
+  async (method: HttpMethodInput, route: string, world) => {
+    const payload = parseOptionalDocstring(world.docString?.content);
     try {
       const segments = normalisePath(route);
-      const responsePromise = world.app.http
+      const responsePromise = world.app.client.http
         .route(...segments)
         .data(payload)
         .fetchWith(method);
 
-      await world.app.history.track(responsePromise);
+      await world.app.client.history.track(responsePromise);
     } catch (error) {
       // Swallow HTTP errors - status will be checked in Then steps.
       if (error instanceof HTTPError) {
@@ -27,60 +29,57 @@ When(
   }
 );
 
-Then("the response status should be {int}", (status: number, _world: BrewBuddyWorld) => {
-  ensure.response.hasStatus(status);
+Then("the response status should be {int}", (status: number, world: World) => {
+  world.ensure.response.hasStatus(status);
 });
 
-Then(
-  "the response status should not be {int}",
-  (status: number, _world: BrewBuddyWorld) => {
-    ensure.not.response.hasStatus(status);
-  }
-);
+Then("the response status should not be {int}", (status: number, world: World) => {
+  world.ensure.not.response.hasStatus(status);
+});
 
 Then(
   "the response header {string} should start with {string}",
-  (header: string, prefix: string, _world: BrewBuddyWorld) => {
-    ensure.response.hasHeader(header, (value: string) => value.startsWith(prefix));
+  (header: string, prefix: string, world: World) => {
+    world.ensure.response.hasHeader(header, (value: string) => value.startsWith(prefix));
+  }
+);
+
+// These two are RegExp steps: the groups arrive as strings, then the world.
+Then(
+  /^the response header "([^"]+)" should not equal "([^"]+)"$/,
+  (header: string, unexpected: string, world: World) => {
+    world.ensure.not.response.hasHeader(header, (value: string) => value === unexpected);
   }
 );
 
 Then(
-  /^the response header \"([^\"]+)\" should not equal \"([^\"]+)\"$/,
-  (...args: unknown[]) => {
-    const _world = args.pop() as BrewBuddyWorld;
-    const [header, unexpected] = args as [string, string];
-    ensure.response.hasHeaderNot(header, (value: string) => value === unexpected);
+  /^the response header "([^"]+)" should equal "([^"]+)"$/,
+  (header: string, expected: string, world: World) => {
+    world.ensure.response.hasHeader(header, (value: string) => value === expected);
   }
 );
 
 Then(
-  /^the response header \"([^\"]+)\" should equal \"([^\"]+)\"$/,
-  (...args: unknown[]) => {
-    const _world = args.pop() as BrewBuddyWorld;
-    const [header, expected] = args as [string, string];
-    ensure.response.hasHeader(header, (value: string) => value === expected);
+  "the response json should contain",
+  { table: tableOf({ path: "string", value: "string" }) },
+  (world) => {
+    const expectations = toPathExpectations(world.table.hashes());
+    world.ensure.json.contains(expectations);
   }
 );
-
-Then("the response json should contain", (world: BrewBuddyWorld) => {
-  const table = world.runtime.requireTable("horizontal");
-  const expectations = toPathExpectations(table.records());
-  ensure.json.contains(expectations);
-});
 
 Then(
   "the response json should contain an array at path {string}",
-  (path: string, _world: BrewBuddyWorld) => {
-    ensure.json.array(path);
+  (path: string, world: World) => {
+    world.ensure.json.array(path);
   }
 );
 
 Then(
   "the response json should match the default menu snapshot",
-  (world: BrewBuddyWorld) => {
-    ensure.response.hasStatus(200);
-    const body = world.app.history.lastResponseBody as
+  (world: World) => {
+    world.ensure.response.hasStatus(200);
+    const body = world.app.client.history.lastResponseBody as
       | { items?: unknown[] }
       | unknown[];
 
@@ -97,14 +96,13 @@ Then(
     }
 
     const menuSnapshot = items.filter(isMenuItem) as MenuItem[];
-    world.scenario.menuSnapshot = menuSnapshot;
+    world.state.menuSnapshot = menuSnapshot;
   }
 );
 
-Then(/^each recipe should include fields (.+)$/, (...args: unknown[]) => {
-  const world = args.pop() as BrewBuddyWorld;
-  const [fieldsRaw] = args as [string];
-  const matches = Array.from(fieldsRaw.matchAll(/\"([^\"]+)\"/g))
+// A RegExp step: its group arrives as a string, then the world.
+Then(/^each recipe should include fields (.+)$/, (fieldsRaw: string, world: World) => {
+  const matches = Array.from(fieldsRaw.matchAll(/"([^"]+)"/g))
     .map(([, field]) => field)
     .filter(
       (field): field is string => typeof field === "string" && field.length > 0
@@ -114,7 +112,7 @@ Then(/^each recipe should include fields (.+)$/, (...args: unknown[]) => {
     throw new Error(`Expected at least one quoted field name in: ${fieldsRaw}`);
   }
 
-  const body = world.app.history.lastResponseBody as { recipes?: unknown } | undefined;
+  const body = world.app.client.history.lastResponseBody as { recipes?: unknown } | undefined;
   if (!body || typeof body !== "object") {
     throw new Error("Expected response body to be an object containing recipes");
   }

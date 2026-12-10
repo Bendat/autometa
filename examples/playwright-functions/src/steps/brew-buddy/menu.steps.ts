@@ -1,37 +1,26 @@
-import type { TableRecord, TableValue } from "@autometa/gherkin";
-import { Given, Then, When, ensure } from "../../autometa/steps";
+import { ensure } from "@autometa/core";
+
+import { Given, Then, When, tableOf, type World } from "../../suite";
 import type { MenuItem } from "../../../../.api/src/types/domain.js";
-import { type BrewBuddyWorld } from "../../world";
-import type {
-  MenuFieldInput,
-  MenuPriceUpdate,
-} from "../../brew-buddy/capabilities/menu/menu.service";
+import type { MenuFieldInput, MenuPriceUpdate } from "../../brew-buddy/capabilities/menu/menu.service";
+import { recall } from "../../world";
+import type { MenuExpectation } from "../../utils/regions";
 
-class MenuExpectation {
-  name = "";
-  price = 0;
-  size = "";
-}
+/** The default menu, one row per drink: the price is a number, converted before the step runs. */
+const menuExpectations = tableOf({ name: "string", price: "float", size: "string" });
 
-type MenuFieldRow = TableRecord & {
-  readonly field: string;
-  readonly value: TableValue;
-};
+/** A drink's fields, as `field | value` rows; the menu service reads each value by the field it belongs to. */
+const menuFields = tableOf({ field: "string", value: "string" });
 
-type PriceUpdateRow = TableRecord & {
-  readonly name: string;
-  readonly price: number;
-};
+const priceChanges = tableOf({ name: "string", price: "float" });
 
 When("I request the menu listing", async (world) => {
-  await world.app.menu.requestListing();
+  await world.app.client.menu.requestListing();
 });
 
-Then("the menu should include the default drinks", (world) => {
-  const table = world.runtime.requireTable("horizontal");
-  const expectations = table.asInstances(MenuExpectation);
+Then("the menu should include the default drinks", { table: menuExpectations }, (world) => {
   const items = ensureMenuItems(world);
-  for (const expectation of expectations) {
+  for (const expectation of world.table.hashes()) {
     const item = findMenuItem(world, items, expectation.name);
     ensure(item.price, {
       label: `Price mismatch for ${expectation.name}.`,
@@ -49,18 +38,19 @@ Then("the menu should contain at least one item", (world) => {
   }).toBeTruthy();
 });
 
-Given("I create a seasonal drink named {string}", async (name, world) => {
-  const fields = world.runtime
-    .requireTable("horizontal")
-    .records<MenuFieldRow>();
-  const inputs: MenuFieldInput[] = fields.map((row) => ({
-    field: String(row.field),
-    value: row.value,
-  }));
+Given(
+  "I create a seasonal drink named {string}",
+  { table: menuFields },
+  async (name, world) => {
+    const inputs: MenuFieldInput[] = world.table.hashes().map((row) => ({
+      field: row.field,
+      value: row.value,
+    }));
 
-  await world.app.menu.createSeasonalDrink(name, inputs);
-  ensure.response.hasStatus(201);
-});
+    await world.app.client.menu.createSeasonalDrink(name, inputs);
+    world.ensure.response.hasStatus(201);
+  }
+);
 
 Then(
   "the menu should include an item named {string} with price {float} and size {string}",
@@ -73,12 +63,12 @@ Then(
     ensure(item.size, {
       label: `Size mismatch for ${name}.`,
     }).toStrictEqual(size);
-    world.app.memory.rememberLastMenuItem(item);
+    world.app.client.memory.rememberLastMenuItem(item);
   }
 );
 
 Then("the seasonal flag should be set to true", (world) => {
-  const item = ensure(world.scenario.lastMenuItem, {
+  const item = ensure(recall(world.state, "lastMenuItem"), {
     label: "No menu item stored for assertion",
   })
     .toBeDefined()
@@ -103,42 +93,40 @@ Given(
       size: string;
       season: string;
     };
-    await world.app.history.track(world.app.menuClient.create(payload));
-    ensure.response.hasStatus(201);
+    await world.app.client.history.track(world.app.client.menuClient.create(payload));
+    world.ensure.response.hasStatus(201);
   }
 );
 
 When("I retire the drink named {string}", async (name, world) => {
-  await world.app.menu.retireDrink(name);
-  ensure.response.hasStatus(204);
+  await world.app.client.menu.retireDrink(name);
+  world.ensure.response.hasStatus(204);
 });
 
 Then("the menu should not include {string}", async (name, world) => {
-  const items = await world.app.menu.requestListing();
+  const items = await world.app.client.menu.requestListing();
   ensure(
     items.some((item) => item.name.toLowerCase() === name.toLowerCase()),
     { label: `Menu should not include ${name}.` }
   ).toBeFalsy();
 });
 
-Given("the following menu price changes are pending", (world) => {
-  const records = world.runtime
-    .requireTable("horizontal")
-    .records<PriceUpdateRow>();
-  world.scenario.priceUpdates = records.map((record) => ({
-    name: String(record.name),
-    price: Number(record.price),
-  }));
-});
+Given(
+  "the following menu price changes are pending",
+  { table: priceChanges },
+  (world) => {
+    world.state.priceUpdates = world.table.hashes();
+  }
+);
 
 When("I apply the bulk price update", async (world) => {
-  const updates = world.scenario.priceUpdates ?? [];
-  await world.app.menu.applyBulkPriceUpdate(updates as MenuPriceUpdate[]);
-  ensure.response.hasStatus(200);
+  const updates = recall(world.state, "priceUpdates") ?? [];
+  await world.app.client.menu.applyBulkPriceUpdate(updates as MenuPriceUpdate[]);
+  world.ensure.response.hasStatus(200);
 });
 
 Then("each price change should be reflected in the latest menu", (world) => {
-  const updates = world.scenario.priceUpdates ?? [];
+  const updates = recall(world.state, "priceUpdates") ?? [];
   const items = ensureMenuItems(world);
   for (const update of updates) {
     const item = findMenuItem(world, items, update.name);
@@ -149,22 +137,23 @@ Then("each price change should be reflected in the latest menu", (world) => {
 });
 
 Given('the seasonal schedule for {menuRegion} is configured', (region, world) => {
-  // Store selection on the scenario so parameter types can validate downstream.
-  world.scenario.region = region;
+  // Store selection on the scenario so the regional steps can validate against it.
+  world.state.region = region;
 });
 
 When('I request the menu listing for {menuRegion}', async (region, world) => {
-  await world.app.menu.requestListingForRegion(region);
+  await world.app.client.menu.requestListingForRegion(region);
 });
 
 Then('the regional menu should include {menuSelection}', (expectation, world) => {
+  assertRegionFits(world, expectation);
   const snapshot = ensureMenuItems(world);
   const item = findMenuItem(world, snapshot, expectation.beverage);
-  world.app.memory.rememberLastMenuItem(item);
+  world.app.client.memory.rememberLastMenuItem(item);
 });
 
 Then('the seasonal flag should reflect {menuSeasonal}', (expected, world) => {
-  const resolved = ensure(world.scenario.lastMenuItem, {
+  const resolved = ensure(recall(world.state, "lastMenuItem"), {
     label: "No menu item stored for seasonal assertion",
   })
     .toBeDefined()
@@ -175,27 +164,37 @@ Then('the seasonal flag should reflect {menuSeasonal}', (expected, world) => {
 });
 
 Then("the menu snapshot should be available on the world context", (world) => {
-  const snapshot = world.scenario.menuSnapshot ?? [];
+  const snapshot = recall(world.state, "menuSnapshot") ?? [];
   ensure(Array.isArray(snapshot), {
     label: "Menu snapshot should be stored as an array.",
   }).toBeTruthy();
 });
 
 Then("the last tracked menu item should be {string}", (name, world) => {
-  ensure(world.scenario.lastMenuItem?.name, {
+  ensure(recall(world.state, "lastMenuItem")?.name, {
     label: "Scenario item mismatch on world context.",
   }).toStrictEqual(name);
 });
 
-function ensureMenuItems(world: BrewBuddyWorld): MenuItem[] {
-  return world.app.menu.snapshot();
+/**
+ * What the builder's `{menuSelection}` transformer checked from inside: the beverage must belong to the region the
+ * scenario chose, and the first beverage named chooses the region when none was.
+ */
+function assertRegionFits(world: World, expectation: MenuExpectation): void {
+  const activeRegion = recall(world.state, "region");
+  if (activeRegion && activeRegion !== expectation.region) {
+    throw new Error(`Beverage ${expectation.beverage} is not available in the ${activeRegion} region`);
+  }
+  if (!activeRegion) {
+    world.state.region = expectation.region;
+  }
 }
 
-function findMenuItem(
-  world: BrewBuddyWorld,
-  items: MenuItem[],
-  name: string
-): MenuItem {
+function ensureMenuItems(world: World): MenuItem[] {
+  return world.app.client.menu.snapshot();
+}
+
+function findMenuItem(world: World, items: MenuItem[], name: string): MenuItem {
   return ensure(
     items.find((item) => item.name.toLowerCase() === name.toLowerCase()),
     { label: `Menu item ${name} not found` }
@@ -203,6 +202,3 @@ function findMenuItem(
     .toBeDefined()
     .value as MenuItem;
 }
-
-// Use `ensure(value).toBeCloseTo(expected, precision)` from `@autometa/assertions`
-// instead of bespoke numeric assertions.
