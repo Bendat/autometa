@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "autometa run",
-    "test:ui": "autometa run --watch",
-    "test:list": "autometa run --dry-run",
-    "features": "autometa run",
-    "features:ui": "autometa run --watch",
+    "test": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
+    "test:ui": "pnpm run test --ui",
+    "test:list": "pnpm run test --list",
+    "features": "pnpm run test",
+    "features:ui": "pnpm run test:ui",
     "type-check": "tsc --project tsconfig.json --noEmit",
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
