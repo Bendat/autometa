@@ -44,10 +44,10 @@ export interface LifecycleMetrics {
 const runnerCompositionEnv = defineEnv({
   // The API the scenarios call. Set in the process environment or a `.env` file, or the default is used.
   BREW_BUDDY_BASE_URL: e.url().default("http://localhost:4000"),
-  // Any of these switches the lifecycle hooks' logging on.
+  // Either of these switches the lifecycle hooks' logging on. `AUTOMETA_DEBUG` is not one: it is Autometa's own, and
+  // declaring it here would refuse the values Autometa accepts for it.
   AUTOMETA_LIFECYCLE_DEBUG: e.bool().default(false),
   AUTOMETA_LIFECYCLE_LOGS: e.bool().default(false),
-  AUTOMETA_DEBUG: e.bool().default(false),
 });
 
 export const root = defineSuite({
@@ -81,13 +81,9 @@ export const { Given, When, Then, Before, AfterStep, BeforeFeature, AfterFeature
 /** The world a step or hook of this suite receives, as a type a helper or a RegExp step can name. */
 export type World = WorldOf<typeof root>;
 
-/** Whether the lifecycle hooks log what they record: any of the three switches. */
-function lifecycleLogging(env: {
-  readonly AUTOMETA_LIFECYCLE_DEBUG: boolean;
-  readonly AUTOMETA_LIFECYCLE_LOGS: boolean;
-  readonly AUTOMETA_DEBUG: boolean;
-}): boolean {
-  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS || env.AUTOMETA_DEBUG;
+/** Whether the lifecycle hooks log what they record: either switch. */
+function lifecycleLogging(env: { readonly AUTOMETA_LIFECYCLE_DEBUG: boolean; readonly AUTOMETA_LIFECYCLE_LOGS: boolean }): boolean {
+  return env.AUTOMETA_LIFECYCLE_DEBUG || env.AUTOMETA_LIFECYCLE_LOGS;
 }
 
 // Lifecycle hooks (features/lifecycle-hooks.feature). Feature hooks see the feature-scoped `app.lifecycle`, not the
