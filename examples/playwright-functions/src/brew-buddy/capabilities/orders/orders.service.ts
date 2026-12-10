@@ -1,7 +1,7 @@
 import { HTTPError } from "@autometa/http";
-import { createEnsureFactory, ensure } from "@autometa/assertions";
+import { ensure } from "@autometa/core";
 
-import type { BrewBuddyWorldBase } from "../../../world";
+import { recall, type ScenarioState } from "../../../world";
 import type { Order, OrderInput } from "../../../../../.api/src/types/domain.js";
 
 import { HttpHistoryService } from "../../http/http-history.service";
@@ -13,39 +13,30 @@ import {
   buildPaymentDetails,
   resolveDrink,
 } from "./order-builders";
-import { pickOrderItemOverrides, readOrderOverrides } from "./order-overrides";
+import {
+  pickOrderItemOverrides,
+  readOrderOverrides,
+  type OrderDetailsTable,
+} from "./order-overrides";
 import { parseOrder } from "./order-parsers";
-import { orderAssertionsPlugin } from "../../domain/ensure/order.plugin";
-
-const orderEnsurePlugins = {
-  order: orderAssertionsPlugin<BrewBuddyWorldBase>(),
-} as const;
 
 export interface PlaceOrderResult {
   readonly order?: Order;
   readonly errorStatus?: number;
 }
 
+/** Orders: placing them, and checking what the API recorded (the `ordering` fixture of `suite.ts`). */
 export class OrdersService {
-  private static readonly ensureFactory = createEnsureFactory<
-    BrewBuddyWorldBase,
-    typeof orderEnsurePlugins
-  >(ensure, orderEnsurePlugins);
-
-  // World reference is injected lazily via the test container.
-  private world!: BrewBuddyWorldBase;
-
   constructor(
     private readonly history: HttpHistoryService,
     private readonly memory: BrewBuddyMemoryService,
-    private readonly orders: OrderClient
+    private readonly orders: OrderClient,
+    private readonly state: ScenarioState
   ) {}
 
-  placeOrderForDrink(drink: string): Promise<void> {
-    const world = this.requireWorld();
-
-    const table = world.runtime.consumeTable("vertical");
-    const overrides = table ? readOrderOverrides(table) : {};
+  /** Places an order for `drink`, with the details the feature gave it, if it gave any. */
+  placeOrderForDrink(drink: string, details?: OrderDetailsTable): Promise<void> {
+    const overrides = details ? readOrderOverrides(details) : {};
 
     const itemOverrides = pickOrderItemOverrides(overrides);
 
@@ -56,10 +47,8 @@ export class OrdersService {
     });
   }
 
-  placeAndPayFromTable(): Promise<void> {
-    const world = this.requireWorld();
-
-    const overrides = readOrderOverrides(world.runtime.requireTable("vertical"));
+  placeAndPayFromTable(details: OrderDetailsTable): Promise<void> {
+    const overrides = readOrderOverrides(details);
     const drink = resolveDrink(undefined, overrides);
     const itemOverrides = pickOrderItemOverrides(overrides);
     const payment = buildPaymentDetails(overrides);
@@ -77,9 +66,7 @@ export class OrdersService {
   }
 
   rememberTicketFromLastResponse(): void {
-    const world = this.requireWorld();
-
-    ensure(world.scenario.lastOrderError, {
+    ensure(recall(this.state, "lastOrderError"), {
       label: "Expected the most recent order request to succeed but an error was recorded.",
     }).toBeUndefined();
 
@@ -104,24 +91,20 @@ export class OrdersService {
     ensure(order.status, { label: "order status" }).toStrictEqual(expectedStatus);
   }
 
-  async assertMilk(expected: string): Promise<void> {
+  /**
+   * Fetches the recorded order again, so the scenario's `order` is what the API holds now. The preference checks
+   * (`ensure.order.milkIs`, `ensure.order.sweetenerIs`) read it from there.
+   */
+  async refreshRecordedOrder(): Promise<void> {
     await this.fetchOrder(this.requireRecordedOrder().ticket);
-    this.ensure().order.milkIs(expected);
-  }
-
-  async assertSweetener(expected: string): Promise<void> {
-    await this.fetchOrder(this.requireRecordedOrder().ticket);
-    this.ensure().order.sweetenerIs(expected);
   }
 
   recordExpectedOrderFailure(): void {
-    const world = this.requireWorld();
-    world.scenario.expectOrderFailure = true;
+    this.state.expectOrderFailure = true;
   }
 
   requireLastOrderError(): { status: number | undefined; body: unknown } {
-    const world = this.requireWorld();
-    return ensure(world.scenario.lastOrderError, {
+    return ensure(recall(this.state, "lastOrderError"), {
       label: "No order error has been recorded for the current scenario.",
     })
       .toBeDefined()
@@ -160,8 +143,6 @@ export class OrdersService {
     readonly includeLoyalty: boolean;
     readonly payment?: OrderInput["payment"];
   }): Promise<void> {
-    const world = this.requireWorld();
-
     const item = buildOrderItem(args.drink, args.itemOverrides);
     const payload: OrderInput = { items: [item] };
 
@@ -170,13 +151,13 @@ export class OrdersService {
     }
 
     if (args.includeLoyalty) {
-      const loyaltyEmail = world.scenario.loyaltyAccount?.email;
+      const loyaltyEmail = recall(this.state, "loyaltyAccount")?.email;
       if (loyaltyEmail) {
         payload.loyaltyEmail = loyaltyEmail;
       }
     }
 
-    world.scenario.lastOrderError = undefined;
+    this.state.lastOrderError = undefined;
 
     try {
       await this.history.track(this.orders.create(payload));
@@ -186,22 +167,22 @@ export class OrdersService {
     } catch (error) {
       const status =
         error instanceof HTTPError ? error.response?.status : undefined;
-      world.scenario.lastOrderError = {
+      this.state.lastOrderError = {
         status,
         body: this.history.lastResponseBody,
       };
 
-      if (!world.scenario.expectOrderFailure || status === undefined) {
+      if (!recall(this.state, "expectOrderFailure") || status === undefined) {
         throw error;
       }
 
-      world.scenario.expectOrderFailure = false;
+      this.state.expectOrderFailure = false;
       return;
     }
 
     const order = parseOrder(this.history.lastResponseBody);
     this.recordOrder(order);
-    world.scenario.expectOrderFailure = false;
+    this.state.expectOrderFailure = false;
   }
 
   private recordOrder(order: Order): void {
@@ -210,8 +191,7 @@ export class OrdersService {
   }
 
   private requireRecordedOrder(): Order {
-    const world = this.requireWorld();
-    return ensure(world.scenario.order, {
+    return ensure(recall(this.state, "order"), {
       label: "No order has been recorded for the current scenario.",
     })
       .toBeDefined()
@@ -227,17 +207,5 @@ export class OrdersService {
     const order = parseOrder(this.history.lastResponseBody);
     this.recordOrder(order);
     return order;
-  }
-
-  private requireWorld(): BrewBuddyWorldBase {
-    return ensure(this.world, {
-      label: "OrdersService is missing world scope binding",
-    })
-      .toBeDefined()
-      .value;
-  }
-
-  private ensure() {
-    return OrdersService.ensureFactory(this.requireWorld());
   }
 }

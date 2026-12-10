@@ -3,7 +3,7 @@ import { HTTPError, type HTTPResponse } from "@autometa/http";
 /**
  * Scenario-scoped HTTP response history.
  *
- * Keeps the latest response/error accessible for assertion plugins and steps.
+ * Keeps the latest response/error accessible for assertion facets and steps.
  */
 export class HttpHistoryService {
   lastResponse?: HTTPResponse<unknown>;

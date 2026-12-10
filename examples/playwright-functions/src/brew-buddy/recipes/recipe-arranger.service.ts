@@ -2,7 +2,7 @@ import { HTTPError } from "@autometa/http";
 
 import { HttpHistoryService } from "../http/http-history.service";
 import type { BrewBuddyMemoryService } from "../state/memory.service";
-import { RecipeClient, toRecipeSlug } from "../api/recipe-client";
+import { RecipeClient, toRecipeSlug } from "../domain/clients/recipe-client";
 import { RecipeCatalogService } from "./recipe-catalog.service";
 
 /**

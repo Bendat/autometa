@@ -5,55 +5,53 @@ import type {
   Order,
   Recipe,
 } from "../../../../.api/src/types/domain";
-import type { BrewBuddyWorldBase } from "../../world";
+import type { Aliases, ScenarioState } from "../../world";
 
+/**
+ * What a scenario remembers between steps: the scenario's state slots, and the aliases its feature shares.
+ * Both arrive through the constructor (the `memory` fixture of `suite.ts`).
+ */
 export class BrewBuddyMemoryService {
-  // World reference is injected lazily via the test container.
-  private world!: BrewBuddyWorldBase;
-
-  private get state(): BrewBuddyWorldBase {
-    const world = this.world;
-    if (!world) {
-      throw new Error("BrewBuddyMemoryService is missing world scope binding");
-    }
-    return world;
-  }
+  constructor(
+    private readonly state: ScenarioState,
+    private readonly aliases: Aliases
+  ) {}
 
   rememberMenuSnapshot(items: MenuItem[]): void {
-    this.state.scenario.menuSnapshot = items;
+    this.state.menuSnapshot = items;
   }
 
   rememberLastMenuItem(item: MenuItem): void {
-    this.state.scenario.lastMenuItem = item;
+    this.state.lastMenuItem = item;
   }
 
   rememberOrder(order: Order): void {
-    this.state.scenario.order = order;
-    this.state.aliases.orders.set(order.ticket, order);
+    this.state.order = order;
+    this.aliases.orders.set(order.ticket, order);
   }
 
   setTicketAlias(alias: string, ticket: string): void {
-    this.state.aliases.tickets.set(alias, ticket);
+    this.aliases.tickets.set(alias, ticket);
   }
 
   resolveTicket(reference: string): string {
-    return this.state.aliases.tickets.get(reference) ?? reference;
+    return this.aliases.tickets.get(reference) ?? reference;
   }
 
   rememberLoyalty(account: LoyaltyAccount): void {
-    this.state.scenario.loyaltyAccount = account;
+    this.state.loyaltyAccount = account;
   }
 
   rememberInventory(inventory: InventoryItem): void {
-    this.state.scenario.lastInventory = inventory;
+    this.state.lastInventory = inventory;
   }
 
   rememberRecipeSlug(name: string, slug: string): void {
-    this.state.aliases.recipes.set(name.toLowerCase(), slug);
+    this.aliases.recipes.set(name.toLowerCase(), slug);
   }
 
   resolveRecipeSlug(name: string): string {
-    return this.state.aliases.recipes.get(name.toLowerCase()) ?? name;
+    return this.aliases.recipes.get(name.toLowerCase()) ?? name;
   }
 
   rememberRecipes(recipes: Recipe[]): void {
@@ -63,6 +61,6 @@ export class BrewBuddyMemoryService {
   }
 
   rememberBrewRatio(ratio: string): void {
-    this.state.scenario.brewRatio = ratio;
+    this.state.brewRatio = ratio;
   }
 }

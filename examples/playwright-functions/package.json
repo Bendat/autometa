@@ -13,17 +13,13 @@
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
   "dependencies": {
-    "@autometa/assertions": "workspace:*",
-    "@autometa/config": "workspace:*",
-    "@autometa/cucumber-expressions": "workspace:*",
+    "@autometa/core": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
     "@autometa/playwright-loader": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
-    "@autometa/injection": "workspace:*",
     "@autometa/runner": "workspace:*",
-    "@autometa/scopes": "workspace:*",
     "@cucumber/cucumber-expressions": "^16.1.2",
     "@cucumber/gherkin": "^43.1.0",
     "@cucumber/messages": "^35.0.0",

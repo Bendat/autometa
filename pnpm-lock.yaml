@@ -468,15 +468,9 @@ importers:
 
   examples/playwright-functions:
     dependencies:
-      '@autometa/assertions':
+      '@autometa/core':
         specifier: workspace:*
-        version: link:../../packages/assertions
-      '@autometa/config':
-        specifier: workspace:*
-        version: link:../../packages/config
-      '@autometa/cucumber-expressions':
-        specifier: workspace:*
-        version: link:../../packages/cucumber-expressions
+        version: link:../../packages/core
       '@autometa/executor':
         specifier: workspace:*
         version: link:../../packages/executor
@@ -486,9 +480,6 @@ importers:
       '@autometa/http':
         specifier: workspace:*
         version: link:../../packages/http
-      '@autometa/injection':
-        specifier: workspace:*
-        version: link:../../packages/injection
       '@autometa/playwright-executor':
         specifier: workspace:*
         version: link:../../packages/playwright-executor
@@ -498,9 +489,6 @@ importers:
       '@autometa/runner':
         specifier: workspace:*
         version: link:../../packages/runner
-      '@autometa/scopes':
-        specifier: workspace:*
-        version: link:../../packages/scopes
       '@cucumber/cucumber-expressions':
         specifier: ^16.1.2
         version: 16.1.2
