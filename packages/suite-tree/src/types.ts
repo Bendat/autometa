@@ -201,7 +201,11 @@ export type FactoryOf<Sp extends Spec, Out = unknown> = (world: FactoryWorld<Sp,
  * layer's) and fall back to this node's, through the `Sp2` default; nobody writes it.
  */
 export interface FixtureKit<Sp extends Spec> {
+  // The first signature takes a call with no options: its scope is `scenario` and nothing is left to infer. With only the
+  // second, `S` has no candidate but the return type, where the contextual `FixtureEntry` makes it the union `Scope`.
+  fixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2>;
   fixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
+  packageFixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2, 'top'>;
   packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
   override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp2, 'inherit'>;
   override<S extends Scope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;
@@ -823,12 +827,18 @@ export type AnyNode = NodeBase<NodeKind, any>;
 export type NodeOf<Kd extends 'group' | 'module', S extends Spec> = Kd extends 'group' ? GroupNode<S> : ModuleNode<S>;
 
 /**
- * What a fixture factory's world is typed from: the parent's spec plus this node's own env. TypeScript infers a
- * `fixture(...)` or `override(...)` call from the contextual type of the whole `fixtures` slot, and can only do that for
- * type parameters it already has a candidate for. So the slots a factory can see are the parent's, plus `env`,
- * and a node without its own env takes the second signature below (section 4 of the doc).
+ * What a fixture factory's world is typed from: the parent's spec plus this node's own env and its own state slots.
+ * TypeScript infers a `fixture(...)` or `override(...)` call from the contextual type of the whole `fixtures` slot, and
+ * can only do that for type parameters it already has a candidate for. `env` and `state` are plain values (`defineEnv`,
+ * `slot<T>()`), so they are known before the `fixtures` method is typed; the other slots are not read here. A node without
+ * its own env takes the second signature below (section 4 of the doc).
+ *
+ * A node that declares no `state` has no candidate for `CS`, and TypeScript stands in `never` for it while it infers the
+ * `fixture(...)` calls. That `never` would make the whole spec non-inferrable (those calls would then be typed from the
+ * bare `Spec`), so `Ctx` is a conditional: it turns that `never` into a node with no slots. It has to be a conditional
+ * and not an argument, since an alias instantiated with that `never` is itself non-inferrable.
  */
-export type Ctx<P extends Spec, CE> = ExtendSpec<P, CE, {}, [], [], [], {}, {}, {}, []>;
+export type Ctx<P extends Spec, CE, CS = {}> = [CS] extends [never] ? ExtendSpec<P, CE, {}, [], [], [], {}, {}, {}, []> : ExtendSpec<P, CE, CS, [], [], [], {}, {}, {}, []>;
 
 /** Everything a node can declare. Every slot has its final type from day one (D-66). */
 export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F, U extends readonly AnyPack[]> {
@@ -847,7 +857,7 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
    * Write a method, `fixtures() { return {...}; }`. A function is checked after the node's env is inferred, and an
    * object literal is not: TypeScript resolves `override(...)` inside an object before it knows the env.
    */
-  readonly fixtures?: (this: void, kit: FixtureKit<Ctx<P, CE>>) => F;
+  readonly fixtures?: (this: void, kit: FixtureKit<Ctx<P, CE, CS>>) => F;
   readonly use?: U & CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, []>, U>;
 }
 
@@ -855,7 +865,7 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
   /** A node with its own env. */
   <const N extends string, CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<P, CE>> | Layered<any> = FixtureDecl<Ctx<P, CE>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<P, CE, CS>> | Layered<any> = FixtureDecl<Ctx<P, CE, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
     /** `env`: inline `(parent) => ({...})`, or a schema value extended from the parent's (env-module-aware 3.2, 3.3). */
     def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
@@ -863,7 +873,7 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
   /** A node that adds no env keys: it keeps every inherited one. */
   <const N extends string, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<P, {}>> | Layered<any> = FixtureDecl<Ctx<P, {}>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<P, {}, CS>> | Layered<any> = FixtureDecl<Ctx<P, {}, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
     def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F>
   ): NodeOf<Kd, ExtendSpec<P, {}, CS, CP, CT, CD, CM, CA, F, U>>;
@@ -873,12 +883,12 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
 export interface DefineSuite {
   <CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<EmptySpec, CE>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, CE>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<EmptySpec, CE, CS>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, CE, CS>>, const U extends readonly AnyPack[] = []>(
     def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvSchema<CE> }
   ): RootNode<ExtendSpec<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   <CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<EmptySpec, {}>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, {}>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<EmptySpec, {}, CS>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, {}, CS>>, const U extends readonly AnyPack[] = []>(
     def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F>
   ): RootNode<ExtendSpec<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
