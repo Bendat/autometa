@@ -1643,7 +1643,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`), a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1664,6 +1664,20 @@ export const cafe = root.group("cafe", { parameterTypes: [again] });   // AM2502
 ```
 
 **Fix.** Use the inherited one, or pick another name. A sibling may register the same name; an ancestor and a descendant may not.
+
+**Also triggered by.** A facet that is a plain object. A facet is made with `defineFacet`, and the message says to wrap it:
+
+```ts title="src/suite.ts"
+export const root = defineSuite({
+  assertions: { facets: { till: { isClosed: (till: { open: boolean }) => {} } } },   // AM2502
+});
+```
+
+```text
+AM2502  assertions.facets.till is not a facet: a facet is declared with defineFacet(...), and a plain object is not accepted. Wrap it: till: defineFacet((ctx) => ({ ...its methods })), where ctx is { ensure, isNot, world }.
+```
+
+**Fix.** `const till = defineFacet(({ ensure }) => ({ isClosed: (till: { open: boolean }) => ensure(till.open).toBe(false) }))`. See [Facets](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions).
 
 ### `AM2503` {#am2503}
 

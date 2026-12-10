@@ -1407,7 +1407,7 @@ for an unexpected error that ended the scope), `matcher`, `label`, `message` and
 ### Limits
 
 - `toBe` and `toContain` use identity, so they do not take matcher values (use `toEqual` / `toContainEqual`).
-- On a suite-tree world, a facet cannot take the name `soft`, `all`, `eventually` or `not`
+- On a suite-tree world, a facet cannot take the name `soft`, `all`, `eventually`, `not`, `always`, `world` or `http`
   ([AM2502](./error-codes.md#am2502)).
 - Every aggregated failure includes its full diff, so a block with many failures on large objects is long. Prefer
   small, targeted subjects for soft checks.
@@ -1799,7 +1799,7 @@ ensure(array).not.toHaveLength(0);
 
 ### Facets and negation
 
-A facet declared on a suite-tree node (`assertions: { facets: { ... } }`) is a plain object on the world's `ensure`: `ensure.till.isClosed(till)`. Its methods throw to fail, and `ensure.not` does not turn them around. Write the opposite as a method of its own (`isOpen`). `ensure(value).not...` on the chain works as shown above. A facet that follows `ensure.not.<facet>` negation is a plugin of the rc builder, which is being removed.
+A facet declared on a suite-tree node (`assertions: { facets: { till } }`, with `till` made by `defineFacet`) is on the world's `ensure` as `ensure.till.isClosed(till)`, and again, negated, as `ensure.not.till.isClosed(till)`. The factory is given an `ensure` that is already negated under `not` (`ensure(x)` is `ensure(x).not`), so a facet written on it negates with no code of its own, and an `isNot` flag for a check written by hand. See [Assertion plugins](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions) and [`defineFacet`](./suite-tree-api.md#definefacet). `ensure(value).not...` on the chain works as shown above.
 
 The HTTP facet that `httpAssertionsPlugin` from `@autometa/http` provides (`ensure.http(response)`, `ensure.not.http(response)`) also reads the [exchange ledger](./http-client.md#the-exchange-ledger): `ensure.http.last({ method, path, operationId })` runs the same matchers over the response of the last call of the running scenario that matches the filter, so a step can assert on a call another step made. Putting `ensure.http` on the suite tree's own `ensure` is a separate change.
 

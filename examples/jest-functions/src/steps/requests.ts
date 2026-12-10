@@ -33,7 +33,7 @@ Then(
 Then(
   "the response status should not be {int}",
   (status: number, world: World) => {
-    world.ensure.response.hasStatusNot(status);
+    world.ensure.not.response.hasStatus(status);
   }
 );
 
@@ -47,7 +47,7 @@ Then(
 Then(
   "the response header {string} should not equal {string}",
   (header: string, unexpected: string, world: World) => {
-    world.ensure.response.hasHeaderNot(header, (value) => value === unexpected);
+    world.ensure.not.response.hasHeader(header, (value) => value === unexpected);
   }
 );
 

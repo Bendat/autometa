@@ -14,6 +14,7 @@ import { checkStepData } from "./step-data";
 import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
+import { isFacet } from "./define";
 import { ENSURE_MEMBERS } from "./world-assertions";
 import type {
   AnyNode,
@@ -28,6 +29,7 @@ import type {
   ModuleNode,
   Spec,
   StepOptions,
+  FacetDef,
   MatcherDef,
   ParameterType,
   TableTypeLike,
@@ -331,12 +333,18 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
       throw invalid(`assertions.matchers: "${name}" is inherited. A matcher cannot be replaced; pick another name.`);
     }
   }
-  for (const name of Object.keys(facets)) {
+  for (const [name, facet] of Object.entries(facets)) {
     if (ENSURE_MEMBERS.includes(name)) {
-      throw invalid(`assertions.facets: "${name}" is a member of ensure itself (${ENSURE_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
+      throw invalid(`assertions.facets: "${name}" is reserved by ensure (${ENSURE_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
     }
     if (inheritedFacet(name)) {
       throw invalid(`assertions.facets: "${name}" is inherited. A facet cannot be replaced; pick another name.`);
+    }
+    if (!isFacet(facet)) {
+      throw invalid(
+        `assertions.facets.${name} is not a facet: a facet is declared with defineFacet(...), and a plain object is not accepted. ` +
+          `Wrap it: ${name}: defineFacet((ctx) => ({ ...its methods })), where ctx is { ensure, isNot, world }.`
+      );
     }
   }
   const mode = assertions["mode"];
@@ -375,7 +383,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     tableTypes: Object.freeze([...tableTypes]),
     docStringTypes: Object.freeze([...docStringTypes]),
     matchers: Object.freeze({ ...matchers }) as Record<string, MatcherDef>,
-    facets: Object.freeze({ ...facets }) as Record<string, object>,
+    facets: Object.freeze({ ...facets }) as Record<string, FacetDef>,
     assertionMode: mode ?? parent?.own.assertionMode ?? "hard",
     state,
     fixtures: fixtures.records,

@@ -1,0 +1,346 @@
+import { EnsureAggregateError, EnsureError } from "@autometa/assertions";
+import { clearSecrets } from "@autometa/env";
+import { runInStepScope } from "@autometa/executor";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { SuiteTreeError, defineFacet, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { createTreeEnvironment } from "../executor";
+import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+/**
+ * Facets (D-95 1.7 and 6.10): `defineFacet((ctx) => ({ ...methods }))` is the one way to declare one. `ensure.<facet>` is the
+ * factory's result with `isNot: false`, `ensure.not.<facet>` with `isNot: true`, and under `not` the context's `ensure` is
+ * already negated. The factory runs once for each world and polarity, lazily.
+ */
+
+interface Built {
+  readonly steps: readonly { readonly handler: (world: unknown, ...args: unknown[]) => unknown }[];
+  readonly hooks: readonly { readonly handler: (context: { world: unknown }) => unknown }[];
+}
+
+const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
+
+const build = (node: unknown): Built => {
+  const meta = readNode(node) as NodeMeta;
+  const registrations = getRegistry().registrations;
+  return createTreeEnvironment({
+    feature: { name: "Feature", tags: [], uri: "features/test.feature" },
+    node: meta.path,
+    chain: chainOf(meta),
+    steps: registrations.filter((entry) => entry.kind === "step") as StepRegistration[],
+    hooks: registrations.filter((entry) => entry.kind === "hook") as HookRegistration[],
+  }) as unknown as Built;
+};
+
+const failure = async (run: () => unknown): Promise<any> => {
+  try {
+    await run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a failure");
+};
+
+/** Runs one step the way the executor does: inside a step scope, so soft failures are collected and reported at its end. */
+const inStep = (body: (world: Record<string, any>) => unknown, declaration: object): Promise<unknown> => {
+  resetRegistry();
+  const root = defineSuite(declaration);
+  root.Given("a check", body as never);
+  return runInStepScope(async () => build(root).steps[0]?.handler({}));
+};
+
+/** A facet written on the context's `ensure`, with no code of its own for `not`. */
+const equals = defineFacet(({ ensure }) => ({
+  value: (actual: number, expected: number) => ensure(actual).toBe(expected),
+}));
+
+beforeEach(() => {
+  resetRegistry();
+  clearSecrets();
+});
+afterEach(() => clearSecrets());
+
+describe("declaring a facet", () => {
+  it("defineFacet makes a facet, and needs a factory", () => {
+    expect(equals.kind).toBe("facet");
+    expect(() => defineFacet(undefined as never)).toThrow(/AM2502.*defineFacet needs a function/);
+  });
+
+  it("refuses a plain object, with AM2502 and the way to write it", () => {
+    for (const plain of [{}, { is: (code: number) => code }]) {
+      const error = (() => {
+        try {
+          defineSuite({ assertions: { facets: { status: plain } } } as never);
+        } catch (thrown) {
+          return thrown as SuiteTreeError;
+        }
+        throw new Error("expected the declaration to fail");
+      })();
+      expect(error).toBeInstanceOf(SuiteTreeError);
+      expect(error.code).toBe("AM2502");
+      expect(error.message).toContain('assertions.facets.status is not a facet');
+      expect(error.message).toContain("defineFacet");
+    }
+  });
+
+  it("refuses a plain object on a group too", () => {
+    const root = defineSuite();
+    expect(() => root.group("a", { assertions: { facets: { status: { is: () => 1 } } } } as never)).toThrow(/AM2502.*defineFacet/);
+  });
+
+  it("refuses the names of ensure, inherited names, and a factory that returns no object", async () => {
+    for (const name of ["soft", "all", "eventually", "not", "always", "world", "http"]) {
+      expect(() => defineSuite({ assertions: { facets: { [name]: equals } } })).toThrow(/AM2502.*reserved by ensure/);
+    }
+    const root = defineSuite({ assertions: { facets: { equals } } });
+    expect(() => root.group("a", { assertions: { facets: { equals } } } as never)).toThrow(/AM2502.*inherited/);
+    const error = await failure(() => inStep(({ ensure }) => ensure.broken, { assertions: { facets: { broken: defineFacet(() => 5 as never) } } }));
+    expect(error).toBeInstanceOf(SuiteTreeError);
+    expect(error.message).toContain('The facet "broken" returned 5');
+  });
+});
+
+describe("ensure.<facet> and ensure.not.<facet>", () => {
+  const declaration = { assertions: { facets: { equals } } };
+
+  it("is the facet as written, and passes when the check does", async () => {
+    await inStep(({ ensure }) => ensure.equals.value(2, 2), declaration);
+    const error = await failure(() => inStep(({ ensure }) => ensure.equals.value(2, 3), declaration));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.actual).toBe(2);
+  });
+
+  it("negates a facet written on `ctx.ensure`: passes where the positive fails, and the reverse", async () => {
+    await inStep(({ ensure }) => ensure.not.equals.value(2, 3), declaration);
+    const error = await failure(() => inStep(({ ensure }) => ensure.not.equals.value(2, 2), declaration));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.message).toContain("not to be strictly equal");
+  });
+
+  it("hands `isNot` to the factory: false for `ensure.<facet>`, true under `not`", async () => {
+    const polarity = defineFacet(({ isNot }) => ({ isNot }));
+    const seen: boolean[] = [];
+    await inStep(({ ensure }) => seen.push(ensure.polarity.isNot, ensure.not.polarity.isNot), { assertions: { facets: { polarity } } });
+    expect(seen).toEqual([false, true]);
+  });
+
+  it("serves a check written by hand with `isNot`", async () => {
+    const lists = defineFacet(({ isNot }) => ({
+      isEmpty: (list: readonly unknown[]) => {
+        if ((list.length === 0) === isNot) {
+          throw new Error(`expected the list ${isNot ? "not " : ""}to be empty`);
+        }
+      },
+    }));
+    const lists_ = { assertions: { facets: { lists } } };
+    await inStep(({ ensure }) => {
+      ensure.lists.isEmpty([]);
+      ensure.not.lists.isEmpty([1]);
+    }, lists_);
+    expect((await failure(() => inStep(({ ensure }) => ensure.lists.isEmpty([1]), lists_))).message).toBe("expected the list to be empty");
+    expect((await failure(() => inStep(({ ensure }) => ensure.not.lists.isEmpty([]), lists_))).message).toBe("expected the list not to be empty");
+  });
+
+  it("keeps `ensure.always` out of the negation, for a precondition", async () => {
+    const guarded = defineFacet(({ ensure }) => ({
+      value: (actual: number | undefined, expected: number) => ensure(ensure.always(actual).toBeDefined().value as number).toBe(expected),
+    }));
+    const declared = { assertions: { facets: { guarded } } };
+    await inStep(({ ensure }) => ensure.not.guarded.value(1, 2), declared);
+    // `undefined` fails the precondition under `not` as it does outside it: only the check after it is inverted
+    const error = await failure(() => inStep(({ ensure }) => ensure.not.guarded.value(undefined, 2), declared));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.message).not.toContain(".not.toBeDefined");
+  });
+
+  it("is a member of every node below the one that declares it, and not of one above", async () => {
+    resetRegistry();
+    const root = defineSuite();
+    const group = root.group("shop", { assertions: { facets: { equals } } });
+    const module = group.module("orders");
+    const seen: string[] = [];
+    group.Given("a group step", ({ ensure }: any) => seen.push(typeof ensure.equals.value, typeof ensure.not.equals.value));
+    module.Given("a module step", ({ ensure }: any) => seen.push(typeof ensure.equals.value, typeof ensure.not.equals.value));
+    root.Given("a root step", ({ ensure }: any) => seen.push(typeof ensure.equals, typeof ensure.not.equals));
+    await runInStepScope(async () => {
+      await build(group).steps[0]?.handler({});
+      await build(module).steps[1]?.handler({});
+      await build(root).steps[2]?.handler({});
+    });
+    expect(seen).toEqual(["function", "function", "function", "function", "undefined", "undefined"]);
+  });
+});
+
+describe("a facet's ensure follows the node's mode", () => {
+  const soft = { assertions: { mode: "soft", facets: { equals } } };
+  const hard = { assertions: { facets: { equals } } };
+
+  it("collects in a soft node, under `not` too, and the step fails with all of them", async () => {
+    const error = await failure(() =>
+      inStep(({ ensure }) => {
+        ensure.equals.value(1, 2);
+        ensure.not.equals.value(3, 3);
+        ensure.equals.value(4, 4);
+        ensure.not.equals.value(5, 6);
+      }, soft)
+    );
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures.map((entry: { error: { actual: unknown } }) => entry.error.actual)).toEqual([1, 3]);
+  });
+
+  it("stops at the first failure in a hard node", async () => {
+    const error = await failure(() =>
+      inStep(({ ensure }) => {
+        ensure.not.equals.value(3, 3);
+        ensure.equals.value(1, 2);
+      }, hard)
+    );
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.actual).toBe(3);
+  });
+
+  it("collects in an ensure.all block of a hard node, with the facet's failures in it", async () => {
+    const error = await failure(() =>
+      inStep(async ({ ensure }) => {
+        await ensure.all(async () => {
+          ensure.equals.value(1, 2);
+          ensure.not.equals.value(3, 3);
+        });
+      }, hard)
+    );
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures).toHaveLength(2);
+  });
+});
+
+describe("ctx.world", () => {
+  const worldOf = defineFacet(({ world }) => ({ world: () => world }));
+
+  it("is the world of the step that reads the facet", async () => {
+    let received: unknown;
+    let facetWorld: unknown;
+    await inStep((world) => {
+      received = world;
+      facetWorld = world["ensure"].worldOf.world();
+    }, { assertions: { facets: { worldOf } } });
+    expect(facetWorld).toBe(received);
+  });
+
+  it("is the same world under `not`", async () => {
+    let same = false;
+    await inStep((world) => {
+      same = world["ensure"].not.worldOf.world() === world["ensure"].worldOf.world();
+    }, { assertions: { facets: { worldOf } } });
+    expect(same).toBe(true);
+  });
+
+  it("is the hook's world in a hook, and the step's in a step", async () => {
+    resetRegistry();
+    const root = defineSuite({ assertions: { facets: { worldOf } } });
+    const seen: { hook?: unknown; hookFacet?: unknown; step?: unknown; stepFacet?: unknown } = {};
+    root.Before((world: any) => {
+      seen.hook = world;
+      seen.hookFacet = world.ensure.worldOf.world();
+    });
+    root.Given("a step", (world: any) => {
+      seen.step = world;
+      seen.stepFacet = world.ensure.worldOf.world();
+    });
+    const built = build(root);
+    await runInStepScope(async () => {
+      await built.hooks[0]?.handler({ world: {} });
+      await built.steps[0]?.handler({});
+    });
+    expect(seen.hookFacet).toBe(seen.hook);
+    expect(seen.stepFacet).toBe(seen.step);
+    expect(seen.hook).not.toBeUndefined();
+  });
+
+  it("is the world of the node the step runs on, when the facet is declared above it", async () => {
+    resetRegistry();
+    const root = defineSuite({ assertions: { facets: { worldOf } } });
+    const module = root.group("shop").module("orders");
+    let received: unknown;
+    let facetWorld: unknown;
+    module.Given("a step", (world: any) => {
+      received = world;
+      facetWorld = world.ensure.worldOf.world();
+    });
+    await runInStepScope(async () => build(module).steps[0]?.handler({}));
+    expect(facetWorld).toBe(received);
+  });
+
+  it("gives the facet what the world has, such as a fixture of the node", async () => {
+    const lifecycle = defineFacet(({ world }: { world: { app: { stages: string[] } } } & Record<string, any>) => ({
+      stages: () => world.app.stages,
+    }));
+    let stages: unknown;
+    await inStep(
+      (world) => {
+        stages = world["ensure"].lifecycle.stages();
+      },
+      {
+        assertions: { facets: { lifecycle } },
+        fixtures: ({ fixture }: any) => ({ stages: fixture(() => ["start"]) }),
+      }
+    );
+    expect(stages).toEqual(["start"]);
+  });
+});
+
+describe("when the factory runs", () => {
+  const counting = (): { readonly facet: ReturnType<typeof defineFacet>; readonly calls: () => number } => {
+    let calls = 0;
+    const facet = defineFacet(() => {
+      calls += 1;
+      return { ok: () => true };
+    });
+    return { facet, calls: () => calls };
+  };
+
+  it("not before the facet is read", async () => {
+    const { facet, calls } = counting();
+    await inStep(({ ensure }) => void ensure(1).toBe(1), { assertions: { facets: { counted: facet } } });
+    expect(calls()).toBe(0);
+  });
+
+  it("once for each polarity of a world, however often it is read", async () => {
+    const { facet, calls } = counting();
+    await inStep(({ ensure }) => {
+      for (let read = 0; read < 3; read += 1) {
+        ensure.counted.ok();
+      }
+      expect(calls()).toBe(1);
+      for (let read = 0; read < 3; read += 1) {
+        ensure.not.counted.ok();
+      }
+    }, { assertions: { facets: { counted: facet } } });
+    expect(calls()).toBe(2);
+  });
+
+  it("once for each world: a second step of the same scenario shares it, another scenario builds its own", async () => {
+    resetRegistry();
+    const { facet, calls } = counting();
+    const root = defineSuite({ assertions: { facets: { counted: facet } } });
+    root.Given("one", ({ ensure }: any) => ensure.counted.ok());
+    root.Given("two", ({ ensure }: any) => ensure.counted.ok());
+    const built = build(root);
+    const scenario = {};
+    await runInStepScope(async () => {
+      await built.steps[0]?.handler(scenario);
+      await built.steps[1]?.handler(scenario);
+    });
+    expect(calls()).toBe(1);
+    await runInStepScope(async () => built.steps[0]?.handler({}));
+    expect(calls()).toBe(2);
+  });
+
+  it("builds a facet only for the world that reads it, and not the others of the same node", async () => {
+    const { facet: first, calls: firstCalls } = counting();
+    const { facet: second, calls: secondCalls } = counting();
+    await inStep(({ ensure }) => ensure.one.ok(), { assertions: { facets: { one: first, two: second } } });
+    expect([firstCalls(), secondCalls()]).toEqual([1, 0]);
+  });
+});

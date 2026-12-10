@@ -55,7 +55,7 @@ the other examples.
 | `world.aliases`, `world.lifecycle` | `app.shared`, a feature-scoped fixture |
 | `world.app` (client, memory, stream manager, tag registry) | fixtures `app.client`, `app.memory`, `app.streamManager`, `app.tags` |
 | `world.baseUrl` | `env.BREW_BUDDY_BASE_URL` |
-| `.assertionPlugins({ response, json })` | `assertions.facets`: `world.ensure.response.hasStatus(200)` |
+| `.assertionPlugins({ response, json })` | `assertions.facets`, each made with `defineFacet`: `world.ensure.response.hasStatus(200)`, and `world.ensure.not.response.hasStatus(404)` in place of a `hasStatusNot` |
 | `BeforeScenario`, `AfterScenario` | `Before`, `After` (the stream manager closes itself with `cleanup.add`) |
 | `world.runtime.requireTable("horizontal")` | `{ table: tableOf() }` in the step's options, and `world.table.hashes()` (`tableOf` comes from `src/suite.ts`) |
 

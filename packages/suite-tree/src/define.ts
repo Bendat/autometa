@@ -1,5 +1,5 @@
 import { invalid } from "./errors";
-import type { MatcherDef, ParameterType } from "./types";
+import type { FacetContext, FacetDef, MatcherDef, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
 export interface ParameterTypeDefinition<N extends string, T> {
@@ -100,4 +100,45 @@ export function defineMatcher<S, const A extends readonly unknown[] = []>(defini
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
   }
   return Object.freeze({ kind: "matcher" as const, check: definition.check }) as unknown as MatcherDef<S, A>;
+}
+
+/** The run-time half of a facet: what `defineFacet` keeps of the factory. */
+export interface FacetRuntime {
+  readonly factory: (context: FacetContext<any>) => object;
+}
+
+/** Whether `value` is what `defineFacet` returns: the one thing a node's `assertions.facets` takes. */
+export function isFacet(value: unknown): value is FacetDef & FacetRuntime {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === "facet" &&
+    typeof (value as { factory?: unknown }).factory === "function"
+  );
+}
+
+/**
+ * A family of checks that reads like a namespace of `ensure`: `ensure.response.hasStatus(200)`. It is the only way to
+ * declare one (`assertions: { facets: { response } }`). The factory runs once for each world and polarity, the first time
+ * the facet is read, and is given:
+ *
+ * - `ensure`: the world's, already negated under `ensure.not.<facet>`, so a facet written on it needs no negation code of
+ *   its own. It follows the node's mode (a soft node collects). `ensure.always` is never negated, for a precondition.
+ * - `isNot`: whether the facet is read through `ensure.not`, for a check written by hand.
+ * - `world`: the world `ensure` belongs to, typed by what the facet needs. Annotate the context with it.
+ *
+ * ```ts
+ * export const response = defineFacet(({ ensure, world }: FacetContext<{ app: { client: Client } }>) => ({
+ *   hasStatus: (code: number) => ensure(world.app.client.lastResponse.status).toBe(code),
+ * }));
+ * // declared as `assertions: { facets: { response } }`:
+ * //   ensure.response.hasStatus(200)       passes when the status is 200
+ * //   ensure.not.response.hasStatus(404)   passes when it is not 404
+ * ```
+ */
+export function defineFacet<Need = {}, M extends object = object>(factory: (context: FacetContext<Need>) => M): FacetDef<M, Need> {
+  if (typeof factory !== "function") {
+    throw invalid("defineFacet needs a function: defineFacet((ctx) => ({ ...methods })), where ctx is { ensure, isNot, world }.");
+  }
+  return Object.freeze({ kind: "facet" as const, factory }) as unknown as FacetDef<M, Need>;
 }

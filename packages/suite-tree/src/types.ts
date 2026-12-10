@@ -109,9 +109,65 @@ export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any
   readonly '~matcher': { readonly subject: S; readonly args: A };
 }
 export type MatcherDecl = Record<string, MatcherDef>;
-export type FacetDecl = Record<string, object>;
 export type AssertionName<Key, Inherited, What extends string> = Key extends keyof Inherited ? `${What} ${Key & string} is inherited: pick another name` : never;
 export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyof P ? AssertionName<K, P, What> : C[K] };
+
+/**
+ * A facet: `defineFacet((ctx) => ({ ...methods }))` (D-95 1.7). `M` is what `ensure.<name>` is, and `W` is the world the
+ * facet needs of the node it is declared on, as the annotation of its context says (`FacetContext<{ app: {...} }>`). Both
+ * are phantoms: the node reads them and nothing at run time does.
+ */
+export interface FacetDef<M = any, W = any> {
+  readonly kind: 'facet';
+  readonly '~facet': { readonly methods: M; readonly need: W };
+}
+export type FacetDecl = Record<string, FacetDef>;
+export declare const FACET_NEED: unique symbol;
+/**
+ * What `ensure.<facet>` is when the node that declares the facet does not provide what the facet needs: not the facet, a
+ * message, the way a fixture of too narrow a scope is (`ScopeError`). The facet's methods are not on it, so using it is a
+ * compile error whose text names the facet and the missing piece.
+ */
+export interface FacetNeedError<Message extends string> { readonly [FACET_NEED]: Message }
+/**
+ * What a node's facets are on `ensure`: the methods each `defineFacet` factory returns, or a message naming what the
+ * facet needs of the node's world and the node does not provide, as a step pack's need is checked (`CheckPack`). `S` is the
+ * node's spec without its facets (they cannot be part of what they are checked against).
+ *
+ * The check is made where the facet is used, not where it is declared: a check in the declaration is evaluated before a
+ * `fixtures() { ... }` method has been inferred, and would refuse a need the node's own fixtures provide.
+ */
+export type FacetMethods<CA, S extends Spec> = {
+  readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, infer W>
+    ? [MissingKeys<W, StepWorld<S>>] extends [never] ? M
+      : FacetNeedError<`facet ${K & string} needs ${Join<MissingKeys<W, StepWorld<S>>>}, which this node does not provide`>
+    : never;
+};
+/** The names `ensure` has itself, or reserves: a facet cannot take one. */
+export type ReservedFacetName = 'soft' | 'all' | 'eventually' | 'not' | 'always' | 'world' | 'http';
+export type NoFacetClashes<P, C> = {
+  [K in keyof C]: K extends ReservedFacetName ? `facet ${K & string} is reserved by ensure: pick another name`
+    : K extends keyof P ? AssertionName<K, P, 'facet'> : C[K];
+};
+/**
+ * The assertion engine's `ensure` as a facet sees it: the polarity of the facet is already in it, so under `ensure.not.<facet>`
+ * `ensure(x)` is `ensure(x).not`. `always` is the other polarity's twin for what must not be inverted (a precondition).
+ */
+export type FacetEnsure = (<T>(subject: T, options?: EnsureOptions) => Chain<T, {}>) & {
+  readonly always: <T>(subject: T, options?: EnsureOptions) => Chain<T, {}>;
+};
+/**
+ * What a facet's factory is given. `world` is the world its `ensure` belongs to (the running step's or hook's), and is typed
+ * by what the facet needs of it, written on the annotation: `defineFacet(({ world }: FacetContext<{ app: { lifecycle: string[] } }>) => ...)`.
+ * The node the facet is declared on has to provide that, and a node that does not is a compile error naming the facet. With
+ * no annotation `world` is `{}`.
+ */
+export interface FacetContext<Need = {}> {
+  /** True under `ensure.not.<facet>`: for a check written by hand, since `ensure` is already negated there. */
+  readonly isNot: boolean;
+  readonly ensure: FacetEnsure;
+  readonly world: Need;
+}
 
 // ---- fixtures (E3, D-30, D-69)
 /** Package fixtures sit at the top of the world; your own sit under `app` (D-23). */
@@ -329,7 +385,7 @@ export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends 
   readonly tables: Flat<P['tables'] & NamedMap<CT>>;
   readonly docs: Flat<P['docs'] & NamedMap<CD>>;
   readonly matchers: Flat<P['matchers'] & CM>;
-  readonly facets: Flat<P['facets'] & CA>;
+  readonly facets: Flat<P['facets'] & FacetMethods<CA, ExtendSpec<P, CE, CS, CP, CT, CD, CM, {}, F0, []>>>;
   readonly own: {
     readonly env: ChangedEnvKeys<P['env'], CE>; readonly state: keyof CS & string; readonly fixtures: keyof F & string;
     readonly parameterTypes: CP[number]['name']; readonly tableTypes: CT[number]['name']; readonly docStringTypes: CD[number]['name'];
@@ -403,6 +459,8 @@ export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T
   readonly soft: (<T>(subject: T, options?: EnsureOptions) => Chain<T, M, false, true>) & { readonly eventually: SoftStatics['eventually'] };
   readonly all: EnsureStatics['all'];
   readonly eventually: EnsureStatics['eventually'];
+  /** The same facets, negated: `ensure.not.response.hasStatus(404)` passes when the status is not 404. */
+  readonly not: { readonly [K in keyof Fa]: Fa[K] };
 } & Fa;
 /** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */
 export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
@@ -693,7 +751,6 @@ export type CheckPack<S extends Spec, Pk> =
       : `step pack ${N} needs ${Join<MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>>}, which this node does not provide`
     : never;
 export type CheckPacks<S extends Spec, U extends readonly unknown[]> = { [I in keyof U]: CheckPack<S, U[I]> };
-
 // ============================================================== 7. nodes
 export type NodeKind = 'root' | 'group' | 'module';
 
@@ -758,7 +815,7 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
   readonly docStringTypes?: CD & NoNameConflicts<P['docs'], CD>;
   readonly assertions?: {
     readonly matchers?: CM & NoDups<P['matchers'], CM, 'matcher'>;
-    readonly facets?: CA & NoDups<P['facets'], CA, 'facet'>;
+    readonly facets?: CA & NoFacetClashes<P['facets'], CA>;
     readonly mode?: 'hard' | 'soft';
   };
   /** D-31: a named requirement set from config, or keys of this node's env that must all be present. */

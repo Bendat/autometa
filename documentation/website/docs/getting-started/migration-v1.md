@@ -370,6 +370,8 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `useForSnippets` and `preferForRegexpMatch` on a parameter type | Not options in 1.0: a definition takes `name`, `regexp` and `transformer`. Adding them after 1.0 is additive, and [issue 692](https://github.com/Bendat/autometa/issues/692) tracks it |
 | Several runners, or several roots, in one process | One root per project. A second `defineSuite()` from another file is an error ([AM2533](../reference/error-codes.md#am2533), a load error, exit code 3). A second project or profile runs in its own process |
 | `.assertionPlugins({ ... })` and `ensure` from the environment | `assertions: { matchers, facets, mode }` on a node, and `ensure` from the world. See [Assertion plugins](assertion-plugins) |
+| An assertion plugin, `({ ensure, isNot }) => (world) => facet` | `defineFacet(({ ensure, isNot, world }) => facet)`, declared as `assertions: { facets: { name: facet } }`. The context is the same, and `world` is the running step's, so a plugin that read the world needs no stand-in. Annotate the context with what it needs: `FacetContext<{ app: { client: Client } }>`. A plain object in `facets` is [AM2502](../reference/error-codes.md#am2502) |
+| `hasStatusNot(...)` and other `...Not` methods of a plugin | Delete them. `ensure.not.<facet>.hasStatus(...)` runs the facet with `isNot: true` and its `ensure` negated. See [Facets](assertion-plugins#facets-a-namespace-of-assertions) |
 | `baseRunner.group("x")` | `root.group("x", { ... })` |
 | `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
 | `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   SuiteTreeError,
+  defineFacet,
   defineMatcher,
   defineParameterType,
   defineEnv,
@@ -50,6 +51,13 @@ describe("the suite tree through @autometa/core", () => {
     const root = defineSuite({ parameterTypes: [size], assertions: { matchers: { toBeSmall } } });
     expect(root.decl.own.parameterTypes).toEqual(["size"]);
     expect(root.decl.own.matchers).toEqual(["toBeSmall"]);
+  });
+
+  it("defineFacet makes a facet a node takes, and a plain object is not one", () => {
+    const till = defineFacet(({ ensure }) => ({ isClosed: (open: number) => ensure(open).toBe(-1) }));
+    const root = defineSuite({ assertions: { facets: { till } } });
+    expect(root.decl.own.facets).toEqual(["till"]);
+    expect(() => defineSuite({ assertions: { facets: { till: { isClosed: () => undefined } } } } as never)).toThrow(/AM2502.*defineFacet/);
   });
 
   it("defineParameterType keeps the builder's form: (registry, definition), and .many", () => {

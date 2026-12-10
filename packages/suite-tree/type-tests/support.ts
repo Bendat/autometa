@@ -1,5 +1,5 @@
 // Stand-ins for things that live in other packages or in the user's own code. Declarations only.
-import type { FixtureDef } from '@autometa/suite-tree';
+import type { FacetDef, FixtureDef } from '@autometa/suite-tree';
 
 // @autometa/env: the real e.* builders, so the claims below run against their types (env-module-aware 3.1)
 export { e } from '@autometa/env';
@@ -27,8 +27,8 @@ export declare function connect(url: string): Db;
 export declare class CatalogueService { constructor(http: HttpClient); search(text: string): Promise<string[]> }
 export interface AiJudge { judge(question: string): Promise<boolean> }
 export interface SearchFacet { results(text: string): Promise<string[]> }
-export declare const aiFacet: AiJudge;
-export declare const searchFacet: SearchFacet;
+export declare const aiFacet: FacetDef<AiJudge, {}>;
+export declare const searchFacet: FacetDef<SearchFacet, {}>;
 
 // a shop's clients and repositories (fixture-siblings.md): what the layered fixtures build
 export interface Order { readonly reference: string; readonly status: 'placed' | 'shipped' | 'cancelled'; readonly total: number }

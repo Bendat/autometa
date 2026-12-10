@@ -169,6 +169,7 @@ export type {
 // `defineParameterType({ name, regexp, transformer })` and the builder's `defineParameterType(registry, definition)`.
 export {
   defineEnv,
+  defineFacet,
   defineParameterType,
   defineStepPack,
   defineSuite,
@@ -188,6 +189,7 @@ export type {
   EnvOf,
   EnvSchema,
   EnvVar,
+  FacetContext,
   GroupNode,
   ModuleNode,
   NodeDecl,
