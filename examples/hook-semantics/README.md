@@ -127,10 +127,6 @@ asserts exactly how each one fails.
 - **The standalone runner and the process hooks.** The example runs on Vitest and Jest only. A failed
   `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook, and the summary line that names it in
   `autometa run --standalone`, are not part of it; `examples/cli-tags-dry-run` has them.
-- **The line in a hook's timeout message.** Both runners transform the step files before they run, so the
-  `:NN` in `Before hook "warm cache" (src/timeouts.steps.ts:NN)` is the line of the transformed code, not of the
-  file as written. The integration test checks the kind, the name and the project-relative file (with `/`), and
-  that a line is there.
 
 ## Adopting it in your own suite
 
@@ -197,7 +193,7 @@ overruns fails like one that threw: a `Before` hook stops the scenario, and ever
 Before({ name: "warm cache", timeout: "100ms" }, async () => {
   await warmCache();
 });
-// Before hook "warm cache" (src/timeouts.steps.ts:35) timed out after 100ms
+// Before hook "warm cache" (src/timeouts.steps.ts:34) timed out after 100ms
 ```
 
 `BeforeRule` and `AfterRule` run once for each `Rule:` and read `rule.name` and
