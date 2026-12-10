@@ -220,9 +220,25 @@ export interface SimpleRule {
   location?: SimpleLocation;
 }
 
+/**
+ * What a step keyword does, whatever language the feature is written in: `context` for Given,
+ * `action` for When, `outcome` for Then, `conjunction` for And and But, and `unknown` for `*`.
+ */
+export type SimpleStepKeywordType =
+  | 'context'
+  | 'action'
+  | 'outcome'
+  | 'conjunction'
+  | 'unknown';
+
 export interface SimpleStep {
   id: string;
   keyword: string;
+  /**
+   * The role of the keyword as the Gherkin parser classified it in the feature's language
+   * (`Dado` is `context` in Portuguese). Absent on steps built by hand.
+   */
+  keywordType?: SimpleStepKeywordType;
   text: string;
   docString?: SimpleDocString;
   dataTable?: string[][];
