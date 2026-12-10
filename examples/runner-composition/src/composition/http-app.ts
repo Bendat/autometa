@@ -1,8 +1,4 @@
-import { createToken } from "@autometa/injection";
-import { HTTP, HTTPError, type HTTPResponse } from "@autometa/http";
-import { App, WORLD_TOKEN, type AppFactoryContext } from "@autometa/runner";
-
-import type { RunnerCompositionWorldBase } from "../world";
+import { HTTPError, type HTTPResponse, type HttpClient } from "@autometa/core";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
 export type HttpMethodInput = HttpMethod | Lowercase<HttpMethod>;
@@ -14,34 +10,23 @@ export interface RequestOptions {
   readonly updateHistory?: boolean;
 }
 
-export const HTTP_CLIENT = createToken<HTTP>("brew-buddy.http-client");
-
+/**
+ * The app of one scenario, built by the `api` fixture of the suite (see `suite.ts`): the request helper the steps call
+ * as `app.api`. It wraps the `http` client the tree gives it, adds the headers every call sends, and remembers the last
+ * response, or the error that replaced it.
+ */
 export class BrewBuddyHttpApp {
-  readonly http: HTTP;
-
-  private _world?: RunnerCompositionWorldBase;
+  readonly http: HttpClient;
 
   lastResponse?: HTTPResponse<unknown>;
   lastResponseBody?: unknown;
   lastResponseHeaders?: Record<string, string>;
   lastError?: unknown;
 
-  constructor(http: HTTP) {
+  constructor(http: HttpClient) {
     this.http = http
       .sharedHeader("accept", "application/json")
       .sharedAllowPlainText(true);
-  }
-
-  set world(world: RunnerCompositionWorldBase) {
-    this._world = world;
-    this.http.url(world.baseUrl);
-  }
-
-  get world(): RunnerCompositionWorldBase {
-    if (!this._world) {
-      throw new Error("App world is not set");
-    }
-    return this._world;
   }
 
   request(method: HttpMethodInput, path: string, options: RequestOptions = {}) {
@@ -95,22 +80,7 @@ export class BrewBuddyHttpApp {
   }
 }
 
-export function registerApp(compose: AppFactoryContext<RunnerCompositionWorldBase>): void {
-  compose
-    .registerFactory(HTTP_CLIENT, () => HTTP.create())
-    .registerClass(BrewBuddyHttpApp, {
-      deps: [HTTP_CLIENT],
-      inject: {
-        world: { token: WORLD_TOKEN },
-      },
-    });
-}
-
-export const CompositionRoot = App.compositionRoot(BrewBuddyHttpApp, {
-  setup: registerApp,
-});
-
-async function dispatch(client: HTTP, method: HttpMethodInput) {
+async function dispatch(client: HttpClient, method: HttpMethodInput) {
   switch (method.toLowerCase()) {
     case "get":
       return client.get();

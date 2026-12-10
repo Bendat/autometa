@@ -541,12 +541,6 @@ importers:
       '@autometa/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
     devDependencies:
       '@autometa/cli':
         specifier: workspace:*
