@@ -59,7 +59,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -91,6 +91,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1016`](#am1016) | error | `@autometa/cli` | emitted |
 | [`AM1017`](#am1017) | error | `@autometa/cli` | emitted |
 | [`AM1018`](#am1018) | error | `@autometa/test-builder` | emitted |
+| [`AM1019`](#am1019) | error | `@autometa/cli` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -600,6 +601,28 @@ AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a
 ```
 
 **Fix.** Run through `autometa run` again, which plans the project and writes a new manifest. Or unset `AUTOMETA_MANIFEST`, so the runner resolves the project itself and matches each step. If the manifest is current, the plan and the runner disagree about which steps are visible (for example a step file the adapter does not load, such as a `roots.support` file under an adapter that skips support roots): fix the project so every file that registers steps is loaded by every runner.
+
+### `AM1019` {#am1019}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2`.
+
+**Meaning.** `autometa run` under the Playwright runner was given feature paths, folders or globs, and none of them names a `.feature` file. Playwright is not started: a run with no tests would pass, so a typo in a path would look like success. A folder that exists is read literally, glob characters included (`features/[api]` is that folder, not a character class); a path that does not exist is read as a glob. The paths select among the features the project's Playwright spec files import; they do not add features Playwright does not know.
+
+**Emitted by.** `@autometa/cli` (`selectedFeatureFiles` in `packages/cli/src/orchestrator/index.ts`).
+
+**Message.**
+
+```text
+AM1019 error: No feature files match "features/odrers". With the Playwright runner, `autometa run` selects among the features your Playwright spec files import.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run features/odrers      # a typo: no such folder, and as a glob it matches nothing
+```
+
+**Fix.** Check the path (`pnpm exec autometa list` prints every feature file the project has), quote a glob so the shell does not expand it first (`"features/**/*.feature"`), or run without paths to select every feature the spec files import.
 
 ### `AM1101` {#am1101}
 

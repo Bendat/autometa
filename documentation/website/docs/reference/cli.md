@@ -949,7 +949,7 @@ What you select with `autometa run` reaches Playwright like this:
 | You pass | What happens |
 | --- | --- |
 | nothing | Every feature the spec files import runs. |
-| feature paths, folders or globs | The CLI expands them to absolute feature files and sets `AUTOMETA_FEATURES` (a JSON list). The loader imports every other feature as an empty module, so only the selected ones register tests. A path that names no file stops the run with exit code 2 and a message. |
+| feature paths, folders or globs | The CLI expands them to absolute feature files and sets `AUTOMETA_FEATURES` (a JSON list). The loader imports every other feature as an empty module, so only the selected ones register tests. A selection that names no feature file stops the run with exit code 2 ([AM1019](error-codes.md#am1019)). A folder that exists is read literally, glob characters included. |
 | `-g`, `-m` | The features of the selected groups and modules are carried the same way. |
 | `--tags` | `AUTOMETA_TAGS`, which the loader's bridge applies as it does under any runner. |
 | `--dry-run` | `AUTOMETA_DRY_RUN=1`. |
