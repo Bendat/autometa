@@ -1,10 +1,11 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * The variable `autometa run` writes the feature files it selected to, as a JSON list of absolute paths.
- * Playwright cannot be handed feature files (it only knows the project's spec files, which import
- * them), so the loader reads the selection and leaves every other feature out.
+ * The variable `autometa run` sets to the path of a JSON file that lists the feature files it selected,
+ * as absolute paths. Playwright cannot be handed feature files (it only knows the project's spec files,
+ * which import them), so the loader reads the selection and leaves every other feature out. The list
+ * travels in a file because a large selection would pass the size limit of one environment variable.
  */
 export const FEATURES_ENV_VAR = "AUTOMETA_FEATURES";
 
@@ -17,26 +18,46 @@ const forms = (file: string): string[] => {
   }
 };
 
+/** Selections already read, by file path: every feature import asks, and the file does not change. */
+const cache = new Map<string, ReadonlySet<string>>();
+
 /**
  * The selected feature files, or `undefined` when the run selects none (every feature the spec files
  * import runs). Each file is held under its real path as well, so a symlinked folder (`/var` and
- * `/private/var` on macOS) still matches.
+ * `/private/var` on macOS) still matches. The file is read once per process.
  */
 export function readSelection(env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> | undefined {
-  const raw = env[FEATURES_ENV_VAR]?.trim();
-  if (!raw) {
+  const path = env[FEATURES_ENV_VAR]?.trim();
+  if (!path) {
     return undefined;
+  }
+  const cached = cache.get(path);
+  if (cached) {
+    return cached;
+  }
+  const selection = new Set(readList(path).flatMap(forms));
+  cache.set(path, selection);
+  return selection;
+}
+
+function readList(path: string): string[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    const reason = (error as NodeJS.ErrnoException).code ?? String(error);
+    throw new Error(`[autometa] ${FEATURES_ENV_VAR} names "${path}", which cannot be read (${reason}). \`autometa run\` sets it to a file it writes for the run.`);
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(text);
   } catch {
     parsed = undefined;
   }
   if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== "string")) {
-    throw new Error(`[autometa] ${FEATURES_ENV_VAR} must be a JSON list of feature file paths; \`autometa run\` sets it.`);
+    throw new Error(`[autometa] ${FEATURES_ENV_VAR} must name a JSON file holding a list of feature file paths; "${path}" does not. \`autometa run\` sets it.`);
   }
-  return new Set((parsed as string[]).flatMap(forms));
+  return parsed as string[];
 }
 
 /** Whether a feature file is in the selection (always, when there is none). */

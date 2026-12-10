@@ -78,9 +78,9 @@ describe("buildRunnerEnv manifestPath", () => {
 });
 
 describe("buildRunnerEnv features", () => {
-  it("sets AUTOMETA_FEATURES to the selected feature files as a JSON list", () => {
-    expect(buildRunnerEnv({ features: ["/repo/a.feature", "/repo/b c.feature"] })).toEqual({
-      AUTOMETA_FEATURES: JSON.stringify(["/repo/a.feature", "/repo/b c.feature"]),
+  it("sets AUTOMETA_FEATURES to the file that lists the selected feature files", () => {
+    expect(buildRunnerEnv({ featuresFile: "/tmp/autometa-features-x/features.json" })).toEqual({
+      AUTOMETA_FEATURES: "/tmp/autometa-features-x/features.json",
     });
   });
 

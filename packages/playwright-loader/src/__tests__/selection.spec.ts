@@ -25,6 +25,14 @@ afterEach(() => {
   delete process.env[FEATURES_ENV_VAR];
 });
 
+let lists = 0;
+/** Writes a selection file, as `autometa run` does, and returns its path. */
+const listFile = (content: unknown): string => {
+  const file = join(dir, `selection-${lists++}.json`);
+  writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
+  return file;
+};
+
 const loadFeature = async (name: string): Promise<string> => {
   const result = await load(
     pathToFileURL(join(dir, name)).href,
@@ -42,13 +50,22 @@ describe("readSelection", () => {
     expect(readSelection({ [FEATURES_ENV_VAR]: "  " })).toBeUndefined();
   });
 
-  it("reads the JSON list the CLI writes", () => {
-    expect(readSelection({ [FEATURES_ENV_VAR]: JSON.stringify([join(dir, "a.feature")]) })?.size).toBe(1);
+  it("reads the JSON list in the file the CLI writes", () => {
+    expect(readSelection({ [FEATURES_ENV_VAR]: listFile([join(dir, "a.feature")]) })?.has(join(dir, "a.feature"))).toBe(true);
   });
 
-  it("rejects a value that is not a list of paths, naming the variable", () => {
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: "not json" })).toThrow(/AUTOMETA_FEATURES/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: "{\"a\":1}" })).toThrow(/AUTOMETA_FEATURES/u);
+  it("reads the file once, however many features ask", () => {
+    const file = listFile([join(dir, "a.feature")]);
+    const first = readSelection({ [FEATURES_ENV_VAR]: file });
+    writeFileSync(file, JSON.stringify([join(dir, "b.feature")]));
+
+    expect(readSelection({ [FEATURES_ENV_VAR]: file })).toBe(first);
+  });
+
+  it("rejects a file that is missing or is not a list of paths, naming the variable", () => {
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: join(dir, "missing.json") })).toThrow(/AUTOMETA_FEATURES names .*missing\.json.*ENOENT/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile("not json") })).toThrow(/AUTOMETA_FEATURES must name a JSON file/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) })).toThrow(/AUTOMETA_FEATURES must name a JSON file/u);
   });
 });
 
@@ -57,7 +74,7 @@ describe("isSelected", () => {
     const link = join(tmpdir(), `pw-selection-link-${process.pid}`);
     symlinkSync(dir, link);
     try {
-      const selection = readSelection({ [FEATURES_ENV_VAR]: JSON.stringify([join(link, "a.feature")]) });
+      const selection = readSelection({ [FEATURES_ENV_VAR]: listFile([join(link, "a.feature")]) });
       expect(isSelected(join(dir, "a.feature"), selection)).toBe(true);
       expect(isSelected(join(dir, "b.feature"), selection)).toBe(false);
     } finally {
@@ -72,7 +89,7 @@ describe("isSelected", () => {
 
 describe("the loader with a selection", () => {
   it("leaves an unselected feature out: its import registers no tests", async () => {
-    process.env[FEATURES_ENV_VAR] = JSON.stringify([join(dir, "a.feature")]);
+    process.env[FEATURES_ENV_VAR] = listFile([join(dir, "a.feature")]);
 
     expect((await loadFeature("b.feature")).trim()).toBe("export {};");
     expect(await loadFeature("a.feature")).toContain("test.describe");

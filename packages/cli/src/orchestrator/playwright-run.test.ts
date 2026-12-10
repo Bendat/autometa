@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,8 @@ vi.mock("node:child_process", () => ({ spawn: spawnMock }));
 import { orchestrate } from "./index";
 
 let dir: string;
+/** The selection file's list, read while Playwright "runs": the CLI removes the file afterwards. */
+let selection: string[] | undefined;
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "pw-run-"));
@@ -27,13 +29,18 @@ afterAll(() => {
 
 beforeEach(() => {
   spawnMock.mockReset();
-  spawnMock.mockImplementation(() => ({
-    on(event: string, handler: (value?: unknown) => void) {
-      if (event === "close") {
-        queueMicrotask(() => handler(0));
-      }
-    },
-  }));
+  selection = undefined;
+  spawnMock.mockImplementation((_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+    const file = options.env.AUTOMETA_FEATURES;
+    selection = file ? (JSON.parse(readFileSync(file, "utf8")) as string[]) : undefined;
+    return {
+      on(event: string, handler: (value?: unknown) => void) {
+        if (event === "close") {
+          queueMicrotask(() => handler(0));
+        }
+      },
+    };
+  });
 });
 
 const config = { runner: "playwright", roots: { features: ["features"], steps: ["steps"] } } as ExecutorConfig;
@@ -45,7 +52,7 @@ const args = (): string[] => {
   return all.slice(all.indexOf("test"));
 };
 const env = (): NodeJS.ProcessEnv => spawnMock.mock.calls[0]?.[2]?.env;
-const selected = (): string[] => JSON.parse(env().AUTOMETA_FEATURES as string) as string[];
+const selected = (): string[] => selection ?? [];
 
 describe("the Playwright command line", () => {
   it("passes no feature files to Playwright, which only knows the project's spec files", async () => {
@@ -65,6 +72,14 @@ describe("the Playwright command line", () => {
     await run();
 
     expect(env().NODE_OPTIONS).toContain("--import @autometa/playwright-loader/register");
+  });
+
+  it("carries the selection in a file AUTOMETA_FEATURES names, and removes it after the run", async () => {
+    await run({ patterns: ["features/a.feature"] });
+
+    const file = env().AUTOMETA_FEATURES as string;
+    expect(file).toMatch(/features\.json$/u);
+    expect(existsSync(file)).toBe(false);
   });
 
   it("carries a feature file argument as AUTOMETA_FEATURES, as an absolute path", async () => {

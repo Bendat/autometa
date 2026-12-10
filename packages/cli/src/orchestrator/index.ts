@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { isAbsolute, join, parse, posix as pathPosix, resolve, sep } from "node:path";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
@@ -79,13 +80,13 @@ export function buildRunnerEnv(options: {
   /** The project manifest the runner should read. Set as `AUTOMETA_MANIFEST`. */
   readonly manifestPath?: string;
   /**
-   * The feature files this run selected, absolute. Set as `AUTOMETA_FEATURES` (a JSON list) for
-   * Playwright, which cannot be handed feature files: its loader leaves the others out.
+   * A JSON file listing the feature files this run selected. Set as `AUTOMETA_FEATURES` for Playwright,
+   * which cannot be handed feature files: its loader leaves the others out.
    */
-  readonly features?: readonly string[];
+  readonly featuresFile?: string;
 }): NodeJS.ProcessEnv {
   return {
-    ...(options.features ? { [PLAYWRIGHT_FEATURES_ENV]: JSON.stringify(options.features) } : {}),
+    ...(options.featuresFile ? { [PLAYWRIGHT_FEATURES_ENV]: options.featuresFile } : {}),
     ...(options.configPath && options.configPath.trim().length > 0
       ? { AUTOMETA_CONFIG: resolve(options.configPath.trim()) }
       : {}),
@@ -618,8 +619,8 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
 
   // Playwright is given no feature files. It only knows the project's spec files, which import the
   // features (the loader turns each import into tests), so a feature path as a filter matches nothing.
-  // A selection travels to the loader instead, as AUTOMETA_FEATURES; the loader leaves the other
-  // features out. No selection runs everything the spec files import. Arguments after `--` reach
+  // A selection travels to the loader instead, in a file AUTOMETA_FEATURES names (a large selection
+  // would pass the size limit of one environment variable); the loader leaves the other features out. No selection runs everything the spec files import. Arguments after `--` reach
   // Playwright as they are (`--grep`, `--project`).
   const args: string[] = ["test"];
   const features = selectFeatures ? await selectedFeatureFiles(patterns, cwd) : undefined;
@@ -646,14 +647,27 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
     ? existingNodeOptions
     : [existingNodeOptions, loaderImportFlag].filter(Boolean).join(" ").trim();
 
-  const result = await spawnRunner("playwright", args, {
-    cwd,
-    env: {
-      NODE_OPTIONS: nodeOptions,
-      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), ...(features ? { features } : {}) }),
-    },
-  });
-  return { ...result, runner: "playwright" };
+  const selection = features ? writeSelection(features) : undefined;
+  try {
+    const result = await spawnRunner("playwright", args, {
+      cwd,
+      env: {
+        NODE_OPTIONS: nodeOptions,
+        ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), ...(selection ? { featuresFile: selection.file } : {}) }),
+      },
+    });
+    return { ...result, runner: "playwright" };
+  } finally {
+    selection?.remove();
+  }
+}
+
+/** Writes the selected feature files to a JSON file of their own, for this run only. */
+function writeSelection(features: readonly string[]): { readonly file: string; readonly remove: () => void } {
+  const folder = mkdtempSync(join(tmpdir(), "autometa-features-"));
+  const file = join(folder, "features.json");
+  writeFileSync(file, JSON.stringify(features));
+  return { file, remove: () => rmSync(folder, { recursive: true, force: true }) };
 }
 
 /**
