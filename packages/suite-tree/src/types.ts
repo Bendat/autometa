@@ -863,8 +863,9 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
 }
 
 /**
- * The packs of `use` against a node's spec, written on the `use` slot itself (D-75): each pack that needs what the node
- * lacks becomes the message naming every missing piece, so the compiler reports it on the `use` line.
+ * The packs of `use` against a node's spec (D-75): each pack that needs what the node lacks becomes the message naming
+ * every missing piece. The compiler reports it on the node's declaration, not the `use` line, because it does not
+ * elaborate an error into the union {@link PackAndFixtureChecks} is.
  *
  * It cannot always be written there. A node with a `fixtures` method is checked twice. TypeScript first checks the call
  * without the method, which it can type only once the node's env is known, and `F` still stands at its default: the
