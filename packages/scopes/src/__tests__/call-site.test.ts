@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { runInThisContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { parseFormattedFrame } from "../call-site";
 import { createScopes } from "../index";
 import type { SourceRef } from "../types";
 
@@ -113,6 +115,22 @@ describe("step files compiled by the CLI", () => {
     const source = scopes.plan().root.steps[0]?.source;
     expect(source?.file).toBe(join(base, "mapped", "src", "steps", "menu.steps.ts"));
     expect(source?.line).toBe(41);
+  });
+
+  it("does not ask a runner's prepareStackTrace for a frame an inline map already mapped", () => {
+    const bundle = writeBundle(true);
+    const { register } = createRequire(import.meta.url)(bundle) as { register: (scopes: Scopes) => void };
+    const before = Error.prepareStackTrace;
+    const host = vi.fn((_error: Error, frames: NodeJS.CallSite[]) => frames);
+    const scopes = createScopes();
+    try {
+      Error.prepareStackTrace = host;
+      register(scopes);
+    } finally {
+      Error.prepareStackTrace = before;
+    }
+    expect(host).not.toHaveBeenCalled();
+    expect(scopes.plan().root.steps[0]?.source?.line).toBe(41);
   });
 
   it("keeps the bundle frame, never the registering library, when the bundle has no source map", () => {
@@ -285,5 +303,140 @@ describe("folders named like Autometa's own", () => {
   it("exports captureCallSite for the packages that register on a user's behalf", async () => {
     const { captureCallSite } = await import("../index");
     expect(captureCallSite()).toMatchObject({ file: expect.any(String) });
+  });
+});
+
+describe("reading a frame from a runner's formatted stack", () => {
+  const stack = (...lines: string[]): string => ["Error", ...lines.map((line) => `    ${line}`)].join("\n");
+
+  it("reads a named frame, with its line and column", () => {
+    expect(parseFormattedFrame(stack("at Object.<anonymous> (/repo/src/a.steps.ts:35:11)"))).toEqual({
+      file: "/repo/src/a.steps.ts",
+      line: 35,
+      column: 11,
+    });
+  });
+
+  it("reads an anonymous frame, and an async or constructor one", () => {
+    expect(parseFormattedFrame(stack("at /repo/src/a.steps.ts:7:3"))).toMatchObject({ line: 7, column: 3 });
+    expect(parseFormattedFrame(stack("at async run (/repo/src/a.steps.ts:8:4)"))).toMatchObject({ line: 8 });
+    expect(parseFormattedFrame(stack("at new Suite (/repo/src/a.steps.ts:9:5)"))).toMatchObject({ line: 9 });
+  });
+
+  it("reads a frame without a column", () => {
+    const frame = parseFormattedFrame(stack("at fn (/repo/src/a.steps.ts:12)"));
+    expect(frame).toEqual({ file: "/repo/src/a.steps.ts", line: 12 });
+  });
+
+  it("keeps the drive letter of a Windows path, so its line and column are not read from the drive", () => {
+    const named = parseFormattedFrame(stack("at fn (C:\\repo\\src\\a.steps.ts:35:11)"));
+    const bare = parseFormattedFrame(stack("at C:\\repo\\src\\a.steps.ts:4:2"));
+    expect(named).toMatchObject({ line: 35, column: 11 });
+    expect(bare).toMatchObject({ line: 4, column: 2 });
+    // On Windows the path is absolute and kept as written; elsewhere it is not a path and is resolved like any relative one.
+    expect(named?.file.endsWith("a.steps.ts")).toBe(true);
+    if (process.platform === "win32") {
+      expect(named?.file).toBe("C:\\repo\\src\\a.steps.ts");
+    }
+  });
+
+  it("turns a file URL into a path", () => {
+    const url = pathToFileURL(projectFile("src", "a.steps.ts")).href;
+    expect(parseFormattedFrame(stack(`at fn (${url}:21:6)`))).toEqual({
+      file: projectFile("src", "a.steps.ts"),
+      line: 21,
+      column: 6,
+    });
+  });
+
+  it("keeps a folder name with spaces and brackets", () => {
+    expect(parseFormattedFrame(stack("at /repo/my app (copy)/a.steps.ts:5:1"))).toMatchObject({
+      file: "/repo/my app (copy)/a.steps.ts",
+      line: 5,
+    });
+    expect(parseFormattedFrame(stack("at fn (/repo/my app (copy)/a.steps.ts:5:1)"))).toMatchObject({
+      file: "/repo/my app (copy)/a.steps.ts",
+      line: 5,
+    });
+  });
+
+  it("reads only the first frame", () => {
+    expect(parseFormattedFrame(stack("at a (/x/one.ts:1:1)", "at b (/x/two.ts:2:2)"))).toMatchObject({ line: 1 });
+  });
+
+  it("gives nothing for a stack it cannot read", () => {
+    expect(parseFormattedFrame("Error")).toBeUndefined();
+    expect(parseFormattedFrame(stack("at <anonymous>"))).toBeUndefined();
+    expect(parseFormattedFrame(stack("at fn (native)"))).toBeUndefined();
+  });
+});
+
+describe("a runner that maps stacks itself", () => {
+  const stepsFile = projectFile("src", "steps", "mapped.steps.ts");
+  const register = userFile(stepsFile, `scopes.given("a mapped step", () => undefined);`);
+
+  /** A `prepareStackTrace` like the one Vitest and Jest install: it formats a stack with every frame moved by `shift` lines. */
+  const installHost = (format: (frames: NodeJS.CallSite[]) => unknown): (() => void) => {
+    const before = Error.prepareStackTrace;
+    Error.prepareStackTrace = (_error, frames) => format(frames);
+    return () => {
+      Error.prepareStackTrace = before;
+    };
+  };
+  const shifted = (shift: number) => (frames: NodeJS.CallSite[]) =>
+    `Error\n${frames
+      .map((frame) => `    at ${frame.getFunctionName() ?? "<anonymous>"} (${frame.getFileName()}:${(frame.getLineNumber() ?? 0) + shift}:9)`)
+      .join("\n")}`;
+
+  const capture = (): SourceRef | undefined => {
+    const scopes = createScopes();
+    register(scopes);
+    return scopes.plan().root.steps[0]?.source;
+  };
+
+  it("records the line and column the runner maps the frame to", () => {
+    const restore = installHost(shifted(33));
+    try {
+      expect(capture()).toEqual({ file: stepsFile, line: 35, column: 9 });
+    } finally {
+      restore();
+    }
+  });
+
+  it("records the position the engine gives when the runner returns something else than a string", () => {
+    const restore = installHost((frames) => frames);
+    try {
+      expect(capture()).toMatchObject({ file: stepsFile, line: 2 });
+    } finally {
+      restore();
+    }
+  });
+
+  it("records the position the engine gives when the runner throws or formats a line that cannot be read", () => {
+    let restore = installHost(() => {
+      throw new Error("no map");
+    });
+    try {
+      expect(capture()).toMatchObject({ file: stepsFile, line: 2 });
+    } finally {
+      restore();
+    }
+    restore = installHost(() => "Error\n    at <anonymous>");
+    try {
+      expect(capture()).toMatchObject({ file: stepsFile, line: 2 });
+    } finally {
+      restore();
+    }
+  });
+
+  it("leaves the runner's function in place afterwards", () => {
+    const restore = installHost(shifted(0));
+    const installed = Error.prepareStackTrace;
+    try {
+      capture();
+      expect(Error.prepareStackTrace).toBe(installed);
+    } finally {
+      restore();
+    }
   });
 });
