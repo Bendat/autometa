@@ -2,6 +2,7 @@ import { relative } from "node:path";
 
 import { stateUnset } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type ScenarioState, type SlotRef, type StepRegistration, type HookRegistration } from "./registry";
+import { stepText } from "./step-expression";
 
 /**
  * The state of scenarios (E2): one store per scenario, found by the runner's own world of that scenario. A scenario's
@@ -83,7 +84,7 @@ const settersOf = (slot: SlotRef): string => {
     if (!assignsSlot(registration.handler.toString(), slot.name)) {
       continue;
     }
-    const what = registration.kind === "step" ? `"${registration.expression}"` : `the ${registration.hook} hook of "${registration.node}"`;
+    const what = registration.kind === "step" ? stepText(registration.expression) : `the ${registration.hook} hook of "${registration.node}"`;
     found.push(`${what}${where(registration.source)}`);
   }
   if (found.length === 0) {

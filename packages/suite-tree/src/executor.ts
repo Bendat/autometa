@@ -10,7 +10,7 @@ import {
   tryGetStepScope,
   type HookLifecycleMetadata,
 } from "@autometa/executor";
-import { reportProcessHookFailure } from "@autometa/executor/internal";
+import { reportProcessHookFailure, withStringGroups } from "@autometa/executor/internal";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
@@ -809,10 +809,13 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     }
     return out;
   };
+  // A RegExp step has no parameter types in its text, so it keeps its own pattern (as a copy whose groups are strings, D-100 1.2).
   const expressions = request.steps.map((registration) =>
-    chain.some((node) => node.path === registration.node)
-      ? registration.expression
-      : aliasedExpression(registration.expression, chainTo(registration.owner))
+    typeof registration.expression !== "string"
+      ? withStringGroups(registration.expression)
+      : chain.some((node) => node.path === registration.node)
+        ? registration.expression
+        : aliasedExpression(registration.expression, chainTo(registration.owner))
   );
   const environment = createRunner<object>({
     worldFactory: async () => ({}),
@@ -945,8 +948,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         );
       });
     const timeout = registration.options.timeout;
-    return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string, h: typeof handler, o?: object) => object)(
-      expressions[position] as string,
+    return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string | RegExp, h: typeof handler, o?: object) => object)(
+      expressions[position] as string | RegExp,
       handler,
       timeout !== undefined ? { timeout } : {}
     );

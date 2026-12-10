@@ -4,6 +4,7 @@ import { FEATURE_LEVEL_HOOKS, invalid, packNeedsNotMet, stepTagsRefused, packNam
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { checkStepOptions } from "./options";
 import { checkStepData } from "./step-data";
+import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { packAttached } from "./scenario-state";
 import { registerPackSlotRefs } from "./internal";
 import type {
@@ -239,23 +240,27 @@ export function defineStepPack(...args: unknown[]): unknown {
       const stepOptions = hasOptions ? optionsOrHandler : {};
       const handler = hasOptions ? maybeHandler : optionsOrHandler;
       if (!open) {
-        throw invalid(`${keyword}("${String(expression)}") was called on the step pack "${name}" after its register function returned. Register every step while the pack is defined.`);
+        throw invalid(`${keyword}(${expression instanceof RegExp ? String(expression) : `"${String(expression)}"`}) was called on the step pack "${name}" after its register function returned. Register every step while the pack is defined.`);
       }
-      if (typeof expression !== "string" || expression.trim() === "") {
-        throw invalid(`${keyword}(...) in the step pack "${name}" needs the step text as its first argument.`);
+      if (!isStepExpression(expression)) {
+        throw invalid(`${keyword}(...) in the step pack "${name}" needs the step text as its first argument: a string, or a RegExp.`);
+      }
+      const named = `${stepCall(keyword, expression)} in the step pack "${name}"`;
+      if (expression instanceof RegExp) {
+        checkRegExpStep(named, expression);
       }
       if (hasOptions && !isRecord(stepOptions)) {
-        throw invalid(`${keyword}("${expression}") in the step pack "${name}": options go between the text and the handler, as an object.`);
+        throw invalid(`${named}: options go between the text and the handler, as an object.`);
       }
       if (hasOptions && isRecord(stepOptions) && "tags" in stepOptions) {
-        throw stepTagsRefused(`${keyword}("${expression}") in the step pack "${name}"`);
+        throw stepTagsRefused(named);
       }
       if (hasOptions && isRecord(stepOptions)) {
-        checkStepOptions(`${keyword}("${expression}") in the step pack "${name}"`, stepOptions);
-        checkStepData(`${keyword}("${expression}") in the step pack "${name}"`, stepOptions, undefined);
+        checkStepOptions(named, stepOptions);
+        checkStepData(named, stepOptions, undefined);
       }
       if (typeof handler !== "function") {
-        throw invalid(`${keyword}("${expression}") in the step pack "${name}" needs a handler function as its last argument.`);
+        throw invalid(`${named} needs a handler function as its last argument.`);
       }
       steps.push(
         Object.freeze({

@@ -11,6 +11,7 @@ import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
 import { checkStepData } from "./step-data";
+import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import { ENSURE_MEMBERS } from "./world-assertions";
@@ -433,21 +434,25 @@ function stepFunction(meta: NodeMeta, keyword: StepKeyword) {
     const hasOptions = typeof optionsOrHandler !== "function";
     const options = hasOptions ? optionsOrHandler : {};
     const handler = hasOptions ? maybeHandler : optionsOrHandler;
-    if (typeof expression !== "string" || expression.trim() === "") {
-      throw invalid(`${keyword}(...) on "${path}" needs the step text as its first argument.`);
+    if (!isStepExpression(expression)) {
+      throw invalid(`${keyword}(...) on "${path}" needs the step text as its first argument: a string, or a RegExp.`);
+    }
+    const named = `${stepCall(keyword, expression)} on "${path}"`;
+    if (expression instanceof RegExp) {
+      checkRegExpStep(named, expression);
     }
     if (hasOptions && !isRecord(options)) {
-      throw invalid(`${keyword}("${expression}") on "${path}": options go between the text and the handler, as an object.`);
+      throw invalid(`${named}: options go between the text and the handler, as an object.`);
     }
     if (hasOptions && isRecord(options) && "tags" in options) {
-      throw stepTagsRefused(`${keyword}("${expression}") on "${path}"`);
+      throw stepTagsRefused(named);
     }
     if (hasOptions && isRecord(options)) {
-      checkStepOptions(`${keyword}("${expression}") on "${path}"`, options);
-      checkStepData(`${keyword}("${expression}") on "${path}"`, options, chainOf(meta));
+      checkStepOptions(named, options);
+      checkStepData(named, options, chainOf(meta));
     }
     if (typeof handler !== "function") {
-      throw invalid(`${keyword}("${expression}") on "${path}" needs a handler function as its last argument.`);
+      throw invalid(`${named} needs a handler function as its last argument.`);
     }
     record({
       kind: "step",

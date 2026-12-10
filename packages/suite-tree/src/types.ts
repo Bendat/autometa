@@ -551,8 +551,20 @@ export type CheckStepOptions<O, TableNames extends string, DocNames extends stri
  * `Given`, `When`, `Then`: arguments first, the world last, `this` bound to it (E1). Options sit in the middle (D-27), and
  * the table and doc string they declare type the world's `table` and `docString` (data-tables DT4). `TableNames` and
  * `DocNames` are the registered table and doc-string type names the options may select.
+ *
+ * A `RegExp` step (D-100 1.2) takes the same options. Its capture groups arrive as strings, and an optional group that did
+ * not take part is `undefined`; no parameter type converts them. A RegExp's type does not say how many groups it has, so
+ * its handler takes them as a rest parameter: `(...args: [...string[], World])`, or `function (this: World, ...args)`.
+ * The `g` and `y` flags are refused when it is registered. The RegExp overloads come first, so a step written as text still
+ * reports its errors against the text overloads.
  */
 export interface StepFn<PM, W, TableNames extends string = string, DocNames extends string = string> {
+  (pattern: RegExp, handler: Handler<string[], WithStepData<W, {}>>): void;
+  <const O extends StepOptions>(
+    pattern: RegExp,
+    options: O & CheckStepOptions<O, TableNames, DocNames>,
+    handler: Handler<string[], WithStepData<W, O>>
+  ): void;
   <const E extends string>(expression: CheckExpr<E, PM>, handler: Handler<ArgsOf<E, PM>, WithStepData<W, {}>>): void;
   <const E extends string, const O extends StepOptions>(
     expression: CheckExpr<E, PM>,
