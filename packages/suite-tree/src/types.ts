@@ -554,11 +554,34 @@ export type CheckStepOptions<O, TableNames extends string, DocNames extends stri
  *
  * A `RegExp` step (D-100 1.2) takes the same options. Its capture groups arrive as strings, and an optional group that did
  * not take part is `undefined`; no parameter type converts them. A RegExp's type does not say how many groups it has, so
- * its handler takes them as a rest parameter: `(...args: [...string[], World])`, or `function (this: World, ...args)`.
+ * there is one overload per group count, 0 to 9, each typed with the groups as `string`. The handler is then written with
+ * its groups annotated: `(card: string, stamps: string, world: World) => ...`. A handler with ten or more groups falls to
+ * the last overload, which takes them as a rest parameter: `(...args: [...string[], World])`. With several overloads
+ * TypeScript does not type an unannotated handler parameter, so a fixed-arity handler annotates its groups.
  * The `g` and `y` flags are refused when it is registered. The RegExp overloads come first, so a step written as text still
  * reports its errors against the text overloads.
  */
 export interface StepFn<PM, W, TableNames extends string = string, DocNames extends string = string> {
+  (pattern: RegExp, handler: Handler<[], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string, string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string, string, string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string, string, string, string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string, string, string, string, string, string], WithStepData<W, {}>>): void;
+  (pattern: RegExp, handler: Handler<[string, string, string, string, string, string, string, string, string], WithStepData<W, {}>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string, string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string, string, string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string, string, string, string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string, string, string, string, string, string], WithStepData<W, O>>): void;
+  <const O extends StepOptions>(pattern: RegExp, options: O & CheckStepOptions<O, TableNames, DocNames>, handler: Handler<[string, string, string, string, string, string, string, string, string], WithStepData<W, O>>): void;
   (pattern: RegExp, handler: Handler<string[], WithStepData<W, {}>>): void;
   <const O extends StepOptions>(
     pattern: RegExp,

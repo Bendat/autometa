@@ -98,26 +98,40 @@ When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => {
 A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
 
 ```ts
-const cafe = defineSuite({});
-const { Given, Then } = cafe;
+import { defineSuite, type WorldOf } from "@autometa/suite-tree";
 
-Given(/^a (\w+) cup of (\d+) shots$/i, function (...args: unknown[]) {
-  const [size, shots] = args as [string, string];
-  this.log(`a ${size} cup with ${Number(shots)} shots`);
+const cafe = defineSuite({});
+const orders = cafe.group("orders");
+const { Given, Then } = orders;
+type Orders = WorldOf<typeof orders>;
+
+// Fixed arity, groups annotated: the form a v0 step has
+Given(/^a (\w+) cup of (\d+) shots$/i, (size: string, shots: string, world: Orders) => {
+  world.ensure(size.length).toBeGreaterThan(0);
+  world.ensure(Number(shots)).toBeGreaterThan(0);
 });
 
-// `unit` is `undefined` when the optional group did not take part
-Then(/^the total is (\d+)(?: (cents))?$/, function (...args: unknown[]) {
-  const [amount, unit] = args as [string, string | undefined];
-  this.ensure(Number(amount)).toBeGreaterThan(0);
+// An optional group that did not take part is undefined: annotate it string | undefined
+Then(/^the total is (\d+)(?: (cents))?$/, (amount: string, unit: string | undefined, world: Orders) => {
+  world.ensure(Number(amount)).toBeGreaterThan(0);
   void unit;
+});
+
+// `this` is the world in a function handler too
+Then(/^the bill is (\d+)$/, function (this: Orders, amount: string, world: Orders) {
+  this.ensure(Number(amount)).toBeGreaterThan(0);
+  void world;
 });
 ```
 
-The handler takes the groups as a rest parameter: a `RegExp` does not say how many groups it has, so a fixed list of parameters cannot be typed. Write `(...args: [...string[], WorldOf<typeof node>])` for the typed world, or `function (...args: unknown[])` and cast the groups, as the example does.
+**Annotate the groups.** A `RegExp` does not say how many groups it has, so the typings have one overload per group count, 0 to 9. With several overloads TypeScript does not type an unannotated handler parameter, so write each group's type (`string`, or `string | undefined` for an optional group) and the world's type. A handler with ten or more groups takes them as a rest parameter: `(...args: [...string[], Orders])`, and casts them.
+
+A group annotated as anything but `string` is a type error, since a group is always text: convert it in the handler with `Number(...)`.
+
+If a handler is wrong, the error names the last overload, the text one (`RegExp is not assignable to parameter of type 'string'`), not the handler's own mismatch. Read the handler's parameters against the groups above.
 
 - **Flags.** `g` and `y` are refused when the step is registered, with [AM2502](./error-codes.md#am2502): both keep a position between matches, so the same text would match on one run and not on the next. `i`, `m`, `s` and `u` work as they do in JavaScript.
-- **Matching.** The pattern is matched against the whole text the feature gives. Anchor it with `^` and `$`, as the example does: an unanchored pattern matches any text that contains a match.
+- **Matching.** The pattern is matched against the whole text the feature gives. Anchor it with `^` and `$`, as the examples do: an unanchored pattern matches any text that contains a match.
 - **Reading.** A step's groups are shown, in `autometa steps`, the project manifest and the Messages stream, as `/source/flags` with the pattern type `REGULAR_EXPRESSION`.
 
 ### A step's table and doc string

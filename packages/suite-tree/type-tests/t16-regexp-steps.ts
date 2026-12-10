@@ -1,6 +1,7 @@
 // D-100 1.2: a step's text may be a RegExp. Its capture groups arrive as strings, then the world (`this` too); options go in
-// the middle, as for a text step. A RegExp's type does not say how many groups it has, so the handler takes them as a rest
-// parameter: `(...args: [...string[], World])`. No parameter type converts a group.
+// the middle, as for a text step. There is one overload per group count (0 to 9), so a fixed-arity handler with annotated
+// groups types its world; a handler with ten or more groups, or one that takes them as a rest parameter, falls to the last
+// overload. No parameter type converts a group.
 import type { Assert, Equal } from './schema';
 import { defineParameterType, defineSuite, defineStepPack, type WorldOf } from '@autometa/suite-tree';
 import { tableOf } from '@autometa/gherkin';
@@ -42,6 +43,65 @@ When(/^the order is placed (\d+)$/, { table: tableOf({ drink: 'string' }) }, fun
   void this.table.hashes();
   // @ts-expect-error  a step that declares no doc string has none to read
   void this.docString.content;
+});
+
+// ---- fixed arity, annotated groups, the world last (the form v0 users write)
+Given(/^the card for (\w+) has (\d+) stamps$/, (card: string, stamps: string, world: W) => {
+  type _world = Assert<Equal<typeof world, W>>;
+  void world.app;
+  void card.length;
+  void stamps.length;
+});
+
+// ---- an optional group that did not take part is undefined: annotate it string | undefined
+Given(/^a (\w+)( again)?$/, (name: string, again: string | undefined, world: W) => {
+  void world.app;
+  void name.length;
+  void again;
+});
+
+// ---- a world-only handler, no groups
+Given(/^nothing$/, (world: W) => {
+  void world.app;
+});
+
+// ---- a `this`-typed function handler with fixed arity
+Given(/^l (\w+) (\w+)$/, function (this: W, a: string, b: string, world: W) {
+  void this.app;
+  void a.length;
+  void b.length;
+  void world.app;
+});
+
+// ---- a group annotated number is refused: the groups are strings
+// @ts-expect-error  a group is a string, so an annotated number parameter does not match any overload
+Given(/^n (\d+)$/, (n: number, world: W) => {
+  void n;
+  void world;
+});
+
+// ---- nine groups still take the fixed-arity overload
+Given(/^(\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+)$/, (a: string, b: string, c: string, d: string, e: string, f: string, g: string, h: string, i: string, world: W) => {
+  void [a, b, c, d, e, f, g, h, i];
+  void world.app;
+});
+
+// ---- ten groups fall through to the rest form (no fixed-arity overload has ten)
+Given(/^(\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+) (\w+)$/, (...args: [...string[], W]) => {
+  void args;
+});
+
+// ---- options in the middle with a declared table: the world's table is typed by the declaration
+When(/^I order (\d+) cups$/, { table: tableOf({ drink: 'string' }) }, (cups: string, world: W & { readonly table: { hashes(): { drink: string }[] } }) => {
+  void cups;
+  void world.table.hashes();
+});
+
+// ---- options in the middle with a fixed-arity handler and a timeout
+Given(/^a timed (\w+) (\d+)$/, { timeout: '5s' }, (word: string, count: string, world: W) => {
+  void word.length;
+  void count.length;
+  void world.app;
 });
 
 // ---- a misspelt option on a RegExp step is refused, as on a text step

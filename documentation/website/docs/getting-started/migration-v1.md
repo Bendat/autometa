@@ -308,7 +308,7 @@ A name is unique across the tree, so two types may not share one ([AM2502](../re
 
 ### A step written as a RegExp
 
-A step whose text is a `RegExp` keeps working, with the same options as an expression step (D-100 1.2). Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
+A step whose text is a `RegExp` keeps working, with the same options as an expression step (D-100 1.2). Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. Annotate each group as `string` (or `string | undefined` for an optional one), and the world last, as in the v0 step below. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
 
 ```ts title="src/steps/checkout.steps.ts"
 // Cucumber-JS
@@ -316,12 +316,14 @@ Then(/^the total is (\d+) cents$/, function (this: World, cents: string) {
   // ...
 });
 
-// v1, on a suite-tree node: the groups are strings, then the world
-Then(/^the total is (\d+) cents$/, function (...args: unknown[]) {
-  const [cents] = args as [string];
-  this.ensure(Number(cents)).toBeGreaterThan(0);
+// v1, on a suite-tree node: the group is a string, then the world
+// (`checkout` is the node the step sits on, and `Checkout` is its world: `type Checkout = WorldOf<typeof checkout>`)
+Then(/^the total is (\d+) cents$/, (cents: string, world: Checkout) => {
+  world.ensure(Number(cents)).toBeGreaterThan(0);
 });
 ```
+
+If the handler is untyped, or its groups are not annotated, the typings report an error at the step, and the message names the text overload. Annotate the groups as above.
 
 `g` and `y` are refused when the step is registered ([AM2502](../reference/error-codes.md#am2502)): remove the flag. Anchor the pattern with `^` and `$`: a `RegExp` step matches any text that contains a match.
 
