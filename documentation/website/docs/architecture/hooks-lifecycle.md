@@ -550,9 +550,34 @@ To read the individual errors from a combined error in your own code (for exampl
 const causes = Array.isArray((error as Error).cause) ? ((error as Error).cause as Error[]) : [error];
 ```
 
+### Recorded source locations
+
+A failure, a timeout and the Messages stream name where a hook or step was written as `file:line`. That location is the line
+and column you wrote, on every runner. Vitest and Jest transform step files before they run, so the position the engine
+reports is in the transformed code; Autometa asks the host runner (Vitest or Jest) to map the frame through its own
+source map. The standalone runtime maps its bundles the same way.
+
+```ts title="src/timeouts.steps.ts"
+import { Before } from "./suite";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+Before({ name: "warm cache", timeout: "100ms" }, async () => {
+  await sleep(400);
+});
+```
+
+```text
+Before hook "warm cache" (src/timeouts.steps.ts:5) timed out after 100ms
+```
+
+The line is the one the `Before(` call is on, whether you run Vitest, Jest or the standalone runtime. When a host cannot map a
+frame (it has no source map for the file, or installs nothing that formats stacks), the location falls back to the
+position in the transformed code: the file is still right, the line may be off.
+
 ## Step timeouts
 
-A step takes a `timeout` option, a number of milliseconds, between the expression and the handler. Hooks have no timeout option of their own: the scenario timeout bounds a scenario including its hooks.
+A step takes a `timeout` option, between the expression and the handler: a number of milliseconds or a duration string such as `"5s"` or `"200ms"`. A hook takes the same `timeout` in its options ([Hook options](../reference/suite-tree-api.md#hook-options)); the scenario timeout still bounds a scenario including its hooks.
 
 ```ts
 When("the report is generated", { timeout: 5000 }, async ({ app }) => {

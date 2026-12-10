@@ -370,21 +370,21 @@ export function describeHookSemantics(runner: FixtureRunner): void {
       });
 
       // The failure names the hook kind and name, and the file it was written in (relative to the project, with forward
-      // slashes) with a line. The line is only checked to be there: the runners give the position in the code they
-      // transformed (types stripped, comments gone), not in the file as written.
-      const hookTimeout = (kind: string, name: string): RegExp =>
-        new RegExp(`${kind} hook "${name}" \\(src/timeouts\\.steps\\.ts:[1-9]\\d*\\) timed out after 100ms`);
+      // slashes) with the line it was written on. Both runners transform the step files, so the line is mapped back through
+      // the runner's source map: it is the line in the file as written, not in the transformed code.
+      const hookTimeout = (kind: string, name: string, line: number): RegExp =>
+        new RegExp(`${kind} hook "${name}" \\(src/timeouts\\.steps\\.ts:${line}\\) timed out after 100ms`);
 
       it("fails a Before hook that overruns its own timeout, naming the hook and its source", () => {
         const title = "A hook that overruns its own timeout fails and is named";
         const message = failureOf(run, title).replace(/\\/g, "/");
-        expect(message).toMatch(hookTimeout("Before", "warm cache"));
+        expect(message).toMatch(hookTimeout("Before", "warm cache", 34));
         // The scenario stopped at the hook, so no step ran. Its After hook still ran, and was told that the scenario failed
         // with the timeout error.
         const [first, outcome, ...rest] = journalFor(run, title).map((name) => name.replace(/\\/g, "/"));
         expect(first).toBe("always");
         expect(outcome?.startsWith("outcome: failed (")).toBe(true);
-        expect(outcome).toMatch(hookTimeout("Before", "warm cache"));
+        expect(outcome).toMatch(hookTimeout("Before", "warm cache", 34));
         expect(rest).toEqual([]);
       });
 
@@ -392,7 +392,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         const title = "A timed-out After hook does not stop the hooks after it";
         expect(scenario(run, title).status).toBe("failed");
         const message = failureOf(run, title).replace(/\\/g, "/");
-        expect(message).toMatch(hookTimeout("After", "flush metrics"));
+        expect(message).toMatch(hookTimeout("After", "flush metrics", 44));
         expect(journalFor(run, title)).toEqual([
           "always",
           "step: the scenario carries on",
@@ -531,7 +531,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         const title = "A forgotten await fails the step, naming the matcher and the line";
         const message = failureOf(run, title);
         expect(message).toMatch(
-          /AM5001: un-awaited assertion 'eventually\.toMatchObject' at \S*async-assertions\.steps\.ts:\d+/
+          /AM5001: un-awaited assertion 'eventually\.toMatchObject' at \S*async-assertions\.steps\.ts:136\b/
         );
         expect(message).toContain("add `await` before it");
         // the step ran to its end without waiting; the check was stopped with it
@@ -551,7 +551,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         const title = "A forgotten resolves is caught even when the check would have failed";
         const message = failureOf(run, title);
         expect(message).toMatch(
-          /AM5001: un-awaited assertion 'resolves\.toMatchObject' at \S*async-assertions\.steps\.ts:\d+/
+          /AM5001: un-awaited assertion 'resolves\.toMatchObject' at \S*async-assertions\.steps\.ts:144\b/
         );
         expect(message).toContain("it had already failed: ");
       });
