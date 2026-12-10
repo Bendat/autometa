@@ -95,8 +95,9 @@ Then(
   }
 );
 
+// A RegExp step: its group arrives as a string, then the world.
 Then(
-  "each recipe should include fields {}",
+  /^each recipe should include fields (.+)$/,
   (fieldsRaw: string, world: World) => {
     const matches = Array.from(fieldsRaw.matchAll(/"([^"]+)"/g))
       .map(([, field]) => field)
