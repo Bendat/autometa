@@ -583,9 +583,13 @@ export async function selectedFeatureFiles(patterns: readonly string[], cwd: str
     }
   }
   if (files.size === 0) {
-    throw new Error(
-      `No feature files match ${patterns.map((pattern) => `"${pattern}"`).join(", ")}. ` +
-        "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import."
+    throw Object.assign(
+      new Error(
+        `No feature files match ${patterns.map((pattern) => `"${pattern}"`).join(", ")}. ` +
+          "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import."
+      ),
+      // A usage error, as for an invalid tag expression: the message is printed, not a stack trace.
+      { exitCode: 2 }
     );
   }
   return [...files].sort();

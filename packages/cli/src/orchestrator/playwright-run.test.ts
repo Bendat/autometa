@@ -83,7 +83,10 @@ describe("the Playwright command line", () => {
   });
 
   it("stops with a clear error when the selection names no feature file", async () => {
-    await expect(run({ patterns: ["features/missing.feature"] })).rejects.toThrow(/No feature files match/u);
+    await expect(run({ patterns: ["features/missing.feature"] })).rejects.toMatchObject({
+      message: expect.stringMatching(/No feature files match/u),
+      exitCode: 2,
+    });
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
