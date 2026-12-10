@@ -15,7 +15,7 @@
     "@autometa/examples-hook-semantics",
     "@autometa/examples-jest-functions",
     "@autometa/examples-modules-optional-roots",
-    "@autometa/examples-parameter-types-preset",
+    "@autometa/examples-parameter-types",
     "@autometa/examples-playwright-functions",
     "@autometa/examples-runner-composition",
     "@autometa/examples-suite-tree-cafe",
