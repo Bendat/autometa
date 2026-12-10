@@ -188,10 +188,11 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   const world = absentWorld();
 
   for (const scenario of plan.scenarios) {
-    const environment = selectEnvironment(
-      live,
-      scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string }
-    );
+    // A suite tree has an environment for each node (its parameter types are its own and its ancestors'); the builder has one
+    // for the root and one for each group.
+    const environment =
+      (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf?.(scenario.node) ??
+      selectEnvironment(live, scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string });
     const registry = registryFrom(environment?.getPlan().parameterRegistry);
     const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
 

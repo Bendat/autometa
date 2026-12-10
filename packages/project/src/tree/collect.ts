@@ -330,7 +330,17 @@ export const collectTreeDefinitions = (
     for (const level of meta ? chainOf(meta) : []) {
       for (const type of level.own.parameterTypes) {
         parameterRegistry.defineParameterType(
-          new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false)
+          new ParameterType(
+            type.name,
+            [...type.regexp],
+            Object,
+            // `this` is the world a match is made with, as the runtime gives it to the transformer.
+            function (this: unknown, ...groups: string[]) {
+              return type.transformer.apply(this, groups);
+            },
+            true,
+            false
+          )
         );
       }
     }

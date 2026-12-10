@@ -1,0 +1,107 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { verifyProject } from "./verify";
+
+/**
+ * `verify`'s bind stage on a suite-tree project: a parameter type a node declares converts the arguments the features give,
+ * with the parameter types of the feature's own node, and a transformer that throws is AM2110 at the feature line.
+ */
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const scratch = join(packageDir, ".conformance", "verify-tree-bind");
+
+const FILES: Record<string, string> = {
+  "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/root.steps.ts"] } },
+});
+`,
+  "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/core";
+
+const size = defineParameterType({
+  name: "size",
+  regexp: /[a-z]+/,
+  transformer(text) {
+    if (!["small", "large"].includes(text)) {
+      throw new Error(\`"\${text}" is not a size\`);
+    }
+    return text;
+  },
+});
+
+// Reads the scenario's world, which verify has none of: left for the run, not a failure.
+const tier = defineParameterType({
+  name: "tier",
+  regexp: /[a-z]+/,
+  transformer(this: { app: { tiers: Record<string, number> } }, text) {
+    return this.app.tiers[text];
+  },
+});
+
+export const root = defineSuite({ parameterTypes: [size, tier] });
+export const { Given } = root;
+
+Given("a {size} coffee", () => undefined);
+Given("a {tier} refill", () => undefined);
+`,
+  "features/coffee.feature": `Feature: Coffee
+
+  Scenario: A size that converts
+    Given a large coffee
+
+  Scenario: A size that does not
+    Given a huge coffee
+
+  Scenario: A transformer that needs the world
+    Given a gold refill
+`,
+};
+
+let base: string;
+
+beforeAll(() => {
+  mkdirSync(scratch, { recursive: true });
+  base = mkdtempSync(join(scratch, "case-"));
+});
+
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+const write = (files: Record<string, string>): string => {
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(base, ...path.split("/"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content, "utf8");
+  }
+  return base;
+};
+
+describe("verify: parameter types on a suite-tree project", () => {
+  it("fails the bind stage with AM2110 for the step whose argument does not convert, at the feature line", async () => {
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: write(FILES), env, allStages: true });
+
+    expect(report.stages.map((stage) => [stage.name, "skipped" in stage ? stage.skipped : stage.ok ? "ok" : "failed"])).toEqual([
+      ["parse", "ok"],
+      ["resolve", "ok"],
+      ["bind", "failed"],
+    ]);
+    expect(report.diagnostics.map((entry) => [entry.code, entry.location?.file, entry.location?.line])).toEqual([["AM2110", "features/coffee.feature", 7]]);
+    expect(report.diagnostics[0]?.message).toContain('"huge" is not a size');
+    expect(report.exitCode).toBe(4);
+  });
+
+  it("leaves a transformer that reads the scenario's world for the run, as it does on a builder project", async () => {
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: write(FILES), env, allStages: true });
+
+    expect(report.diagnostics.map((entry) => entry.location?.line)).toEqual([7]);
+  });
+});
