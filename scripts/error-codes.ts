@@ -3,6 +3,9 @@
  * against package source. Pure: it takes the page text and the source files and returns the
  * problems it finds, so each rule can be tested on fixtures (`error-codes.spec.ts`).
  *
+ * A `retired` section keeps the page's entry for a code that nothing emits any more, so a link to it
+ * and a search for it still land somewhere. Source that emits a retired code is a stale marker.
+ *
  * Environment variables share the `AUTOMETA_` prefix, so the caller passes the names to skip.
  */
 
@@ -32,7 +35,7 @@ export interface CodeInSource {
   readonly where: string;
 }
 
-export const STATUSES = ["emitted", "planned", "pending"] as const;
+export const STATUSES = ["emitted", "planned", "pending", "retired"] as const;
 export const SECTION_LABELS = [
   "**Status:**",
   "**Meaning.**",
@@ -138,7 +141,7 @@ export function checkRegistry(input: {
           message: `${code} is marked emitted but no package source emits it`,
         });
       }
-      if ((section.status === "planned" || section.status === "pending") && inSource) {
+      if ((section.status === "planned" || section.status === "pending" || section.status === "retired") && inSource) {
         problems.push({
           rule: "stale-marker",
           code,

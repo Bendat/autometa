@@ -23,10 +23,6 @@ const ENV_VARS = new Set([
   "AUTOMETA_KIT_TRACE",
   "AUTOMETA_MANIFEST",
   "AUTOMETA_PREFLIGHT",
-  "AUTOMETA_VITEST_LEGACY",
-  "AUTOMETA_JEST_LEGACY",
-  "AUTOMETA_PLAYWRIGHT_LEGACY",
-  "AUTOMETA_STANDALONE_LEGACY",
   "AUTOMETA_TAGS",
 ]);
 
@@ -115,7 +111,15 @@ describe("checkRegistry rules (fixtures)", () => {
     expect(rulesOf(section("AUTOMETA_FOO", "pending"), src('"AUTOMETA_FOO"'))).toEqual(["stale-marker"]);
   });
 
-  it("unknown-status: a status that is not emitted, planned or pending", () => {
+  it("retired: a section no source emits is consistent", () => {
+    expect(rulesOf(section("AM1001", "retired"), src("export {};"))).toEqual([]);
+  });
+
+  it("stale-marker: a retired section whose code source emits again", () => {
+    expect(rulesOf(section("AM1001", "retired"), src('"AM1001"'))).toEqual(["stale-marker"]);
+  });
+
+  it("unknown-status: a status that is not emitted, planned, pending or retired", () => {
     expect(rulesOf(section("AM1001", "shipped"), src('"AM1001"'))).toEqual(["unknown-status"]);
   });
 
