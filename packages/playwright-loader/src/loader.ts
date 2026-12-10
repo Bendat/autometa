@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve as resolvePath, dirname } from "node:path";
 
 import { generateBridgeCode } from "./bridge-generator.js";
+import { isSelected, readSelection } from "./selection.js";
 
 interface ResolveContext {
   conditions: string[];
@@ -112,6 +113,13 @@ export async function load(
   // Check if this is a feature file we need to transform
   if (context.format === "autometa-feature") {
     const filePath = fileURLToPath(url);
+
+    // `autometa run` named the features to run (AUTOMETA_FEATURES): the others import as an empty module,
+    // so the spec file that imports them registers no tests for them.
+    if (!isSelected(filePath, readSelection())) {
+      return { format: "module", shortCircuit: true, source: "export {};\n" };
+    }
+
     const featureContent = readFileSync(filePath, "utf-8");
 
     // Use process.cwd() as the project root for package resolution.

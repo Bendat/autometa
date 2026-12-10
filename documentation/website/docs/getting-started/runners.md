@@ -119,8 +119,19 @@ The option wins over the variable, so `{ legacy: false }` stays on the new path.
 **Install**
 ```bash
 pnpm add -D @playwright/test
-pnpm add @autometa/playwright-executor @autometa/playwright-loader
+pnpm add @autometa/playwright-executor @autometa/playwright-loader @autometa/runner
 ```
+
+The loader's generated module imports `@autometa/runner` and `@autometa/playwright-executor` from your project, so both are dependencies even though no file of yours imports them.
+
+**Run**
+```bash
+pnpm exec autometa run                          # every feature the spec files import
+pnpm exec autometa run src/features/login.feature
+pnpm exec autometa run --handover -- --project=api
+```
+
+`autometa run` starts Playwright with your config and the loader registered and gives it no feature files. A feature you name is carried to the loader, which leaves the other imports out. See [Playwright](../reference/cli.md#playwright).
 
 **Entry spec**
 ```ts title="src/features.spec.ts"

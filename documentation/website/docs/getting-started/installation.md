@@ -178,8 +178,10 @@ Execute `pnpm vitest --run` or add `"features": "vitest run"` to your scripts.
 
 ```bash
 pnpm add -D @playwright/test
-pnpm add @autometa/playwright-executor @autometa/playwright-loader
+pnpm add @autometa/playwright-executor @autometa/playwright-loader @autometa/runner
 ```
+
+`@autometa/runner` is needed even though no file of yours imports it: the module the loader generates for each feature imports it from your project (and `@autometa/playwright-executor` too), so both must be installed there.
 
 ### 2. Create `autometa.config.ts`
 
@@ -227,13 +229,15 @@ Wire the loader by passing `--import @autometa/playwright-loader/register` to No
 ### 4. Run the features
 
 ```bash
-node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test
+pnpm autometa run
 ```
 
-or let the CLI compile the `.feature` files and execute them through Playwright:
+The CLI starts `playwright test` with your `playwright.config.ts` and the loader registered, and passes it no feature files: Playwright runs your spec file, and the spec file imports the features. Name features to run only some of them (`pnpm autometa run src/features/ordering.feature`), or use `--tags`, `-g` and `-m`; the loader leaves the others out. Pass Playwright's own flags after `--handover --` (`pnpm autometa run --handover -- --project=api`). See [Playwright](../reference/cli.md#playwright) for how each option reaches it.
+
+To run Playwright yourself, register the loader:
 
 ```bash
-pnpm autometa run
+node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test
 ```
 
 The CLI searches upward from the folder you run it in for `autometa.config.{ts,mts,cts,js,mjs,cjs}` or `autometa.<name>.config.*`, so it also works from a subfolder. The folder that holds the config is the project root, and the config's relative paths resolve against it.

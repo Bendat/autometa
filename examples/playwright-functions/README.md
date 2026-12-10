@@ -96,8 +96,11 @@ playwright-functions/
 From this package directory:
 
 ```bash
-# Run the feature tests on Playwright
+# Run the feature tests on Playwright (`autometa run`: your playwright.config.ts, the loader registered)
 pnpm test
+
+# Run one feature: the loader leaves the features you did not name out
+pnpm exec autometa run ../.features/http/recipe-resource.feature
 
 # Run with UI mode (interactive)
 pnpm test:ui

@@ -1,11 +1,16 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { isAbsolute, join, parse, posix as pathPosix, resolve, sep } from "node:path";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
-import { expandFilePatterns } from "../utils/glob";
+import { toPosix } from "@autometa/project/pure";
+import { escapeGlob, expandFilePatterns } from "../utils/glob";
 import { runnerExitCode } from "./runner-exit-code";
+
+/** The variable `@autometa/playwright-loader` reads the selected feature files from. */
+export const PLAYWRIGHT_FEATURES_ENV = "AUTOMETA_FEATURES";
 
 export type RunnerType = "vitest" | "jest" | "playwright" | "default";
 
@@ -74,8 +79,14 @@ export function buildRunnerEnv(options: {
   readonly configPath?: string;
   /** The project manifest the runner should read. Set as `AUTOMETA_MANIFEST`. */
   readonly manifestPath?: string;
+  /**
+   * A JSON file listing the feature files this run selected. Set as `AUTOMETA_FEATURES` for Playwright,
+   * which cannot be handed feature files: its loader leaves the others out.
+   */
+  readonly featuresFile?: string;
 }): NodeJS.ProcessEnv {
   return {
+    ...(options.featuresFile ? { [PLAYWRIGHT_FEATURES_ENV]: options.featuresFile } : {}),
     ...(options.configPath && options.configPath.trim().length > 0
       ? { AUTOMETA_CONFIG: resolve(options.configPath.trim()) }
       : {}),
@@ -386,7 +397,7 @@ export async function orchestrate(options: OrchestratorOptions): Promise<Orchest
     case "jest":
       return spawnJest({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), watch, verbose });
     case "playwright":
-      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), watch, verbose });
+      return spawnPlaywright({ cwd, patterns: filteredPatterns, runnerArgs, dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), watch, verbose, selectFeatures: patterns.length > 0 || selectedFeatures !== undefined || (groups?.length ?? 0) > 0 || (modules?.length ?? 0) > 0 });
     case "default":
       // Return indicator that we should use the standalone runtime
       return { success: true, exitCode: 0, runner: "default" };
@@ -404,6 +415,8 @@ interface SpawnRunnerOptions {
   readonly manifestPath?: string;
   readonly watch: boolean;
   readonly verbose: boolean;
+  /** Playwright only: the run names features (paths, globs, groups or modules) rather than the whole project. */
+  readonly selectFeatures?: boolean;
 }
 
 /**
@@ -547,6 +560,54 @@ export function fileFilter(absolute: string, pathApi: Pick<typeof import("node:p
   return `^${rootPattern}${segments.map(escape).join(separator)}$`;
 }
 
+/** No feature file matches the paths or globs given to a Playwright run. */
+export const AM1019 = "AM1019";
+
+/**
+ * The feature files a run names, absolute: a file as written, a folder (every `.feature` under it) or a
+ * glob. Throws when they name no file, so a typo is an error and not a run with no tests.
+ */
+export async function selectedFeatureFiles(patterns: readonly string[], cwd: string): Promise<string[]> {
+  const kind = (path: string): "file" | "folder" | undefined => {
+    try {
+      const stat = statSync(resolve(cwd, path));
+      return stat.isFile() ? "file" : stat.isDirectory() ? "folder" : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const files = new Set<string>();
+  for (const pattern of patterns) {
+    const found = kind(pattern);
+    const expanded =
+      found === "file"
+        ? [pattern]
+        : await expandFilePatterns([found === "folder" ? folderGlob(pattern) : pattern], cwd);
+    for (const file of expanded) {
+      files.add(resolve(cwd, file));
+    }
+  }
+  if (files.size === 0) {
+    throw Object.assign(
+      new Error(
+        `${AM1019} error: No feature files match ${patterns.map((pattern) => `"${toPosix(pattern)}"`).join(", ")}. ` +
+          "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import."
+      ),
+      // A usage error, as for an invalid tag expression: the message is printed, not a stack trace.
+      { code: AM1019, exitCode: 2 }
+    );
+  }
+  return [...files].sort();
+}
+
+/**
+ * Every `.feature` under a folder that exists. Its name is a literal path, so glob characters in it
+ * (`features/[api]`) are escaped, and only the part added after it is a glob.
+ */
+function folderGlob(folder: string): string {
+  return pathPosix.join(escapeGlob(toPosix(folder)), "**/*.feature");
+}
+
 /**
  * Spawns Playwright with the autometa loader.
  * 
@@ -554,15 +615,15 @@ export function fileFilter(absolute: string, pathApi: Pick<typeof import("node:p
  * We use `npx playwright test` with appropriate flags.
  */
 async function spawnPlaywright(options: SpawnRunnerOptions): Promise<OrchestratorResult> {
-  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, manifestPath, watch, verbose } = options;
+  const { cwd, patterns, runnerArgs, dryRun, tags, environment, configPath, manifestPath, watch, verbose, selectFeatures } = options;
 
+  // Playwright is given no feature files. It only knows the project's spec files, which import the
+  // features (the loader turns each import into tests), so a feature path as a filter matches nothing.
+  // A selection travels to the loader instead, in a file AUTOMETA_FEATURES names (a large selection
+  // would pass the size limit of one environment variable); the loader leaves the other features out. No selection runs everything the spec files import. Arguments after `--` reach
+  // Playwright as they are (`--grep`, `--project`).
   const args: string[] = ["test"];
-
-  // Add pattern filters if provided (Playwright uses grep or file patterns)
-  if (patterns.length > 0) {
-    // Playwright accepts file patterns directly after 'test'
-    args.push(...(await nativeRunnerFilters(patterns, cwd)));
-  }
+  const features = selectFeatures ? await selectedFeatureFiles(patterns, cwd) : undefined;
 
   // Watch mode - Playwright uses --ui for interactive mode
   // Note: --ui opens a browser UI, which may not be ideal for all use cases
@@ -586,14 +647,27 @@ async function spawnPlaywright(options: SpawnRunnerOptions): Promise<Orchestrato
     ? existingNodeOptions
     : [existingNodeOptions, loaderImportFlag].filter(Boolean).join(" ").trim();
 
-  const result = await spawnRunner("playwright", args, {
-    cwd,
-    env: {
-      NODE_OPTIONS: nodeOptions,
-      ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}) }),
-    },
-  });
-  return { ...result, runner: "playwright" };
+  const selection = features ? writeSelection(features) : undefined;
+  try {
+    const result = await spawnRunner("playwright", args, {
+      cwd,
+      env: {
+        NODE_OPTIONS: nodeOptions,
+        ...buildRunnerEnv({ dryRun, ...(tags ? { tags } : {}), ...(environment ? { environment } : {}), ...(configPath ? { configPath } : {}), ...(manifestPath ? { manifestPath } : {}), ...(selection ? { featuresFile: selection.file } : {}) }),
+      },
+    });
+    return { ...result, runner: "playwright" };
+  } finally {
+    selection?.remove();
+  }
+}
+
+/** Writes the selected feature files to a JSON file of their own, for this run only. */
+function writeSelection(features: readonly string[]): { readonly file: string; readonly remove: () => void } {
+  const folder = mkdtempSync(join(tmpdir(), "autometa-features-"));
+  const file = join(folder, "features.json");
+  writeFileSync(file, JSON.stringify(features));
+  return { file, remove: () => rmSync(folder, { recursive: true, force: true }) };
 }
 
 /**

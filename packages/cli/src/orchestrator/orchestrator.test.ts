@@ -77,6 +77,18 @@ describe("buildRunnerEnv manifestPath", () => {
   });
 });
 
+describe("buildRunnerEnv features", () => {
+  it("sets AUTOMETA_FEATURES to the file that lists the selected feature files", () => {
+    expect(buildRunnerEnv({ featuresFile: "/tmp/autometa-features-x/features.json" })).toEqual({
+      AUTOMETA_FEATURES: "/tmp/autometa-features-x/features.json",
+    });
+  });
+
+  it("sets nothing when no selection is made", () => {
+    expect(buildRunnerEnv({})).toEqual({});
+  });
+});
+
 describe("orchestrate", () => {
   beforeEach(() => {
     spawnMock.mockReset();
