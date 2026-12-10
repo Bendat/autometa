@@ -11,10 +11,10 @@ const SOURCE = `Feature: Signing in
     Given the sign-in page is open
 `;
 
-class NoStepsEnvironmentError extends Error {
+class NoSuiteTreeError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "NoStepsEnvironmentError";
+    this.name = "NoSuiteTreeError";
   }
 }
 
@@ -25,9 +25,9 @@ describe("a feature that failed before its scenarios ran (D-63, issue 617)", () 
   const failures = [
     {
       uri: URI,
-      code: "AM2112",
+      code: "AM2506",
       node: "api",
-      error: new NoStepsEnvironmentError('AM2112: Autometa could not find a steps environment for this feature (node "api").'),
+      error: new NoSuiteTreeError('AM2506: Feature has no suite tree to run on.'),
     },
   ];
 
@@ -54,9 +54,9 @@ describe("a feature that failed before its scenarios ran (D-63, issue 617)", () 
     expect(finished?.testRunHookStartedId).toBe(started?.id);
     expect(finished?.result).toMatchObject({
       status: "FAILED",
-      exception: { type: "NoStepsEnvironmentError", message: expect.stringContaining("AM2112") },
+      exception: { type: "NoSuiteTreeError", message: expect.stringContaining("AM2506") },
     });
-    expect(finished?.result.message).toContain("AM2112");
+    expect(finished?.result.message).toContain("AM2506");
   });
 
   it("invents no test case: the failed feature has no testCase and no testCaseStarted", () => {
@@ -75,9 +75,9 @@ describe("a feature that failed before its scenarios ran (D-63, issue 617)", () 
     expect(JSON.parse(attachment?.body ?? "{}")).toEqual({
       version: 1,
       uri: URI,
-      code: "AM2112",
+      code: "AM2506",
       node: "api",
-      message: expect.stringContaining("AM2112"),
+      message: expect.stringContaining("AM2506"),
     });
   });
 

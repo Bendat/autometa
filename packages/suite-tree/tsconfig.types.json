@@ -29,6 +29,9 @@
   ],
   "references": [
     {
+      "path": "../assertions/tsconfig.types.json"
+    },
+    {
       "path": "../env/tsconfig.types.json"
     },
     {
@@ -38,16 +41,16 @@
       "path": "../executor/tsconfig.types.json"
     },
     {
+      "path": "../gherkin/tsconfig.types.json"
+    },
+    {
       "path": "../runner/tsconfig.types.json"
     },
     {
       "path": "../scopes/tsconfig.types.json"
     },
     {
-      "path": "../assertions/tsconfig.types.json"
-    },
-    {
-      "path": "../gherkin/tsconfig.types.json"
+      "path": "../events/tsconfig.types.json"
     }
   ]
 }

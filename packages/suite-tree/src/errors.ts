@@ -4,7 +4,7 @@ import { AutomationError } from "@autometa/errors";
  * Codes of the `AM25xx` family, "suite tree". See the error-code reference for each.
  *
  * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind).
- * - `AM2503`, `AM2504`: the project collector's (`@autometa/project`): a tree mixed with the builder, a node the config lacks.
+ * - `AM2504`: the project collector's (`@autometa/project`): a node the config lacks.
  * - `AM2507`: a state slot is read in a scenario before anything set it.
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
  * - `AM2509`: a node redeclares an inherited state slot as another kind of slot, or with another phrase.

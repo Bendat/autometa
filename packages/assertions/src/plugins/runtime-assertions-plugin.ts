@@ -179,12 +179,8 @@ type WorldWithRuntime = {
 /**
  * Standard assertion plugin that provides step-runtime helpers as `ensure.runtime.*`.
  *
- * Register via the runner:
- *
- * ```ts
- * const runner = CucumberRunner.builder()
- *   .assertionPlugins({ runtime: runtimeAssertionsPlugin<MyWorld>() });
- * ```
+ * A plugin is a function from the world to a set of assertions; the world must expose `runtime`
+ * (`StepRuntimeHelpers`). A suite tree declares its assertions as facets on a node instead.
  */
 export const runtimeAssertionsPlugin = <
   World extends WorldWithRuntime,

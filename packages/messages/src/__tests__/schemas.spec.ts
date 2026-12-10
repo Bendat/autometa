@@ -65,8 +65,8 @@ describe("record schemas", () => {
     ],
     [
       FEATURE_FAILURE_MEDIA_TYPE,
-      { version: 1, uri: "groups/api/login.feature", code: "AM2112", node: "api", message: "AM2112: no steps environment" },
-      featureFailureAttachment({ version: 1, uri: "groups/api/login.feature", code: "AM2112", node: "api", message: "AM2112: no steps environment" }),
+      { version: 1, uri: "groups/api/login.feature", code: "AM2506", node: "api", message: "AM2506: no suite tree" },
+      featureFailureAttachment({ version: 1, uri: "groups/api/login.feature", code: "AM2506", node: "api", message: "AM2506: no suite tree" }),
     ],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;

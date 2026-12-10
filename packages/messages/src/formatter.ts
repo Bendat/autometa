@@ -22,7 +22,7 @@ export interface MessagesFormatterOptions extends MapperOptions {
   readonly features?: readonly string[];
   readonly catalogue?: DefinitionCatalogue;
   /**
-   * Features that failed before their scenarios ran (no steps environment, a feature that cannot be
+   * Features that failed before their scenarios ran (no suite tree, a feature that cannot be
    * placed). Each is written as a failed test-run hook, so the stream shows it.
    */
   readonly featureFailures?: readonly FeatureFailure[];

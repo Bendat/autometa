@@ -38,8 +38,8 @@ export const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+
 export const SCENARIO_OUTCOME_MEDIA_TYPE = "application/vnd.autometa.scenario-outcome+json";
 
 /**
- * Why a feature failed before any of its scenarios ran (D-63): no steps environment for its node
- * (`AM2112`), or a feature that cannot be placed (`AM2108`). The feature has no test case, so the
+ * Why a feature failed before any of its scenarios ran (D-63): no suite tree to run on
+ * (`AM2506`), or a feature that cannot be placed (`AM2108`). The feature has no test case, so the
  * record rides on the failed test-run hook that reports it. Emitted by this package.
  */
 export const FEATURE_FAILURE_MEDIA_TYPE = "application/vnd.autometa.feature-failure+json";
@@ -154,7 +154,7 @@ export interface FeatureFailureRecord {
   readonly version: 1;
   /** The feature file, relative to the project root, with forward slashes. */
   readonly uri: string;
-  /** The diagnostic code, for example `AM2112` or `AM2108`, when the failure has one. */
+  /** The diagnostic code, for example `AM2506` or `AM2108`, when the failure has one. */
   readonly code?: string;
   /** The node the feature was placed on (`root`, `api`, `api/billing`), when it was placed. */
   readonly node?: string;
