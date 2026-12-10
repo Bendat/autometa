@@ -146,7 +146,7 @@ export type FacetMethods<CA, S extends Spec> = {
 /** The names `ensure` has itself, or reserves: a facet cannot take one. */
 export type ReservedFacetName = 'soft' | 'all' | 'eventually' | 'not' | 'always' | 'world' | 'http';
 export type NoFacetClashes<P, C> = {
-  [K in keyof C]: K extends ReservedFacetName ? `facet ${K & string} is a member of ensure itself: pick another name`
+  [K in keyof C]: K extends ReservedFacetName ? `facet ${K & string} is reserved by ensure: pick another name`
     : K extends keyof P ? AssertionName<K, P, 'facet'> : C[K];
 };
 /**

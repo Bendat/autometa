@@ -1033,9 +1033,9 @@ describe("names a node cannot take", () => {
     }
   });
 
-  it("refuses a facet named like a member of ensure, with AM2502", () => {
+  it("refuses a facet named like a reserved member of ensure, with AM2502", () => {
     for (const name of ["soft", "all", "eventually", "not"]) {
-      expect(() => defineSuite({ assertions: { facets: { [name]: defineFacet(() => ({})) } } })).toThrow(/AM2502.*member of ensure itself/);
+      expect(() => defineSuite({ assertions: { facets: { [name]: defineFacet(() => ({})) } } })).toThrow(/AM2502.*reserved by ensure/);
     }
   });
 

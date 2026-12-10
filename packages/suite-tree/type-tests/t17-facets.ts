@@ -46,16 +46,16 @@ root.When('the root', ({ ensure }) => {
 defineSuite({ assertions: { facets: { plain: { hasStatus: (code: number) => code } } } });
 
 // ---- the names of `ensure` are reserved
-// @ts-expect-error  facet not is a member of ensure itself: pick another name
+// @ts-expect-error  facet not is reserved by ensure: pick another name
 defineSuite({ assertions: { facets: { not: status } } });
-// @ts-expect-error  facet soft is a member of ensure itself: pick another name
+// @ts-expect-error  facet soft is reserved by ensure: pick another name
 defineSuite({ assertions: { facets: { soft: status } } });
-// @ts-expect-error  facet all is a member of ensure itself: pick another name
+// @ts-expect-error  facet all is reserved by ensure: pick another name
 defineSuite({ assertions: { facets: { all: status } } });
-// @ts-expect-error  facet eventually is a member of ensure itself: pick another name
+// @ts-expect-error  facet eventually is reserved by ensure: pick another name
 defineSuite({ assertions: { facets: { eventually: status } } });
 
-// @ts-expect-error  facet http is a member of ensure itself: pick another name
+// @ts-expect-error  facet http is reserved by ensure: pick another name
 defineSuite({ assertions: { facets: { http: status } } });
 
 // ---- an inherited name is taken

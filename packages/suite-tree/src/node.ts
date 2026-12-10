@@ -335,7 +335,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   }
   for (const [name, facet] of Object.entries(facets)) {
     if (ENSURE_MEMBERS.includes(name)) {
-      throw invalid(`assertions.facets: "${name}" is a member of ensure itself (${ENSURE_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
+      throw invalid(`assertions.facets: "${name}" is reserved by ensure (${ENSURE_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
     }
     if (inheritedFacet(name)) {
       throw invalid(`assertions.facets: "${name}" is inherited. A facet cannot be replaced; pick another name.`);

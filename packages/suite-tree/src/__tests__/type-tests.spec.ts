@@ -149,7 +149,7 @@ describe("what the compiler says about facets (slice 5)", () => {
     );
     expect(messages).toHaveLength(7);
     for (const name of ["not", "soft", "all", "eventually", "always", "world", "http"]) {
-      expect(messages.some((message) => message.includes(`facet ${name} is a member of ensure itself: pick another name`))).toBe(true);
+      expect(messages.some((message) => message.includes(`facet ${name} is reserved by ensure: pick another name`))).toBe(true);
     }
   });
 
