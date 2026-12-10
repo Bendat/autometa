@@ -20,6 +20,11 @@ import type { SourceRef } from "./types";
  * through it to the user's own file and line, whatever folder it is in (a custom `--cache-dir`
  * included). The file is read at most once. When the map cannot be read the bundle frame is kept, then (only if
  * the stack holds nothing else) an Autometa frame, so a definition always has some location.
+ *
+ * Under Vitest and Jest the step file is transformed in memory, and the runner keeps the map: it installs its own
+ * `Error.prepareStackTrace`, which formats a stack through that map. The raw frame is a position in the transformed code,
+ * so the selected frame is handed to the runner's function and the position is read back from the line it formats. Node's
+ * own formatting (no function installed) is left alone: the standalone runtime has no in-memory map.
  */
 export function captureCallSite(options: CaptureOptions = {}): SourceRef | undefined {
   const prepare = Error.prepareStackTrace;
@@ -32,14 +37,17 @@ export function captureCallSite(options: CaptureOptions = {}): SourceRef | undef
     const error = new Error();
     capture(error, captureCallSite);
     const frames = error.stack as unknown as readonly NodeJS.CallSite[] | undefined;
+    // Put the host's function back before it is called below.
+    Error.prepareStackTrace = prepare;
     if (!frames) {
       return undefined;
     }
 
-    const selected = selectRelevantFrame(frames, options.registeredBy === "library");
-    if (!selected) {
+    const chosen = selectRelevantFrame(frames, options.registeredBy === "library");
+    if (!chosen) {
       return undefined;
     }
+    const selected = chosen.mapped || typeof prepare !== "function" ? chosen.info : mapThroughHost(prepare, error, chosen);
 
     return {
       file: selected.file,
@@ -68,8 +76,68 @@ interface StackFrameInfo {
   readonly column?: number;
 }
 
-function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boolean): StackFrameInfo | undefined {
-  const library: StackFrameInfo[] = [];
+interface ChosenFrame {
+  readonly info: StackFrameInfo;
+  /** The frame as the engine gave it, which the host's own `prepareStackTrace` can map. */
+  readonly raw: NodeJS.CallSite;
+  /** True when an inline source map already mapped it. */
+  readonly mapped: boolean;
+}
+
+type HostPrepare = (error: Error, stack: NodeJS.CallSite[]) => unknown;
+
+/**
+ * Asks the runner's `Error.prepareStackTrace` (Vitest and Jest install one that applies their transform's source map)
+ * to format the one selected frame, and reads the position back. A runner that returns something else than a string, throws
+ * or formats a line this cannot read leaves the frame as the engine gave it.
+ */
+function mapThroughHost(prepare: HostPrepare, error: Error, chosen: ChosenFrame): StackFrameInfo {
+  try {
+    const formatted = prepare(error, [chosen.raw]);
+    if (typeof formatted === "string") {
+      return parseFormattedFrame(formatted) ?? chosen.info;
+    }
+  } catch {
+    // The runner could not map it: keep the position the engine gave.
+  }
+  return chosen.info;
+}
+
+/**
+ * Reads the position from a stack as a runner formats it: the first `    at ...` line, either `at name (location)` or
+ * `at location`, where location is `file:line:column`, with or without the column. The file may be a path (POSIX or
+ * Windows, with its drive letter) or a `file://` URL. Returns `undefined` for anything else.
+ */
+export function parseFormattedFrame(stack: string): StackFrameInfo | undefined {
+  for (const raw of stack.split("\n")) {
+    const line = raw.trim();
+    if (!line.startsWith("at ")) {
+      continue;
+    }
+    let location = line.slice(3);
+    if (location.endsWith(")")) {
+      const open = location.indexOf(" (");
+      if (open !== -1) {
+        location = location.slice(open + 2, -1);
+      }
+    }
+    const match = /^(.+?):(\d+)(?::(\d+))?$/.exec(location);
+    if (!match) {
+      return undefined;
+    }
+    const file = normalizeStackPath(match[1] as string);
+    const lineNumber = Number(match[2]);
+    return {
+      file,
+      line: lineNumber,
+      ...(match[3] !== undefined ? { column: Number(match[3]) } : {}),
+    };
+  }
+  return undefined;
+}
+
+function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boolean): ChosenFrame | undefined {
+  const library: ChosenFrame[] = [];
 
   for (const frame of frames) {
     const fileName = frame.getFileName?.();
@@ -96,14 +164,15 @@ function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boo
     };
 
     if (forLibrary ? isRegisteringPackageFrame(comparable) : isAutometaPackageFrame(comparable)) {
-      library.push(info);
+      library.push({ info, raw: frame, mapped: false });
       continue;
     }
 
     // The first frame outside Autometa is the user's. When it is a bundle (a file with an inline
     // source map, wherever the CLI put it) it is mapped back to the source file; when the map
     // cannot be read the bundle frame stays, as anything further up the stack is the loader's.
-    return mapBundleFrame(info) ?? info;
+    const bundle = mapBundleFrame(info);
+    return { info: bundle ?? info, raw: frame, mapped: bundle !== undefined };
   }
 
   return library[0];
