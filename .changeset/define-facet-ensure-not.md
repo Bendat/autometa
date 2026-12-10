@@ -1,6 +1,6 @@
 ---
 "@autometa/suite-tree": major
-"@autometa/core": minor
+"@autometa/core": major
 ---
 
 `defineFacet`, `ensure.not.<facet>` and `ctx.world`: a facet is declared with `defineFacet((ctx) => ({ ...methods }))`, the only way to declare one, and `@autometa/core` exports `defineFacet` and the `FacetContext` type.
