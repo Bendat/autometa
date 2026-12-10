@@ -577,7 +577,7 @@ position in the transformed code: the file is still right, the line may be off.
 
 ## Step timeouts
 
-A step takes a `timeout` option, a number of milliseconds, between the expression and the handler. Hooks have no timeout option of their own: the scenario timeout bounds a scenario including its hooks.
+A step takes a `timeout` option, between the expression and the handler: a number of milliseconds or a duration string such as `"5s"` or `"200ms"`. A hook takes the same `timeout` in its options ([Hook options](../reference/suite-tree-api.md#hook-options)); the scenario timeout still bounds a scenario including its hooks.
 
 ```ts
 When("the report is generated", { timeout: 5000 }, async ({ app }) => {
