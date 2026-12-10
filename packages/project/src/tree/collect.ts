@@ -12,7 +12,15 @@ import {
 } from "../pure/core";
 import { toProjectPath, type LiveDefinitions } from "../rc";
 import type { RcHook, RcStep } from "../rc/types";
-import type { TreeHookRegistration, TreeNodeMeta, TreeRegistry, TreeSourceRef, TreeStepRegistration } from "./types";
+import type {
+  TreeHookRegistration,
+  TreeNodeMeta,
+  TreeRegistry,
+  TreeSourceRef,
+  TreeStepDataPresence,
+  TreeStepDataProblem,
+  TreeStepRegistration,
+} from "./types";
 
 /**
  * Where the suite tree keeps what its nodes declared and registered. `@autometa/suite-tree` stores it on
@@ -96,6 +104,11 @@ export interface TreeDefinitions {
 export interface TreeLive extends LiveDefinitions {
   readonly tree: TreeDefinitions;
   readonly environmentOf: (node: NodeId) => TreeNodeEnvironment | undefined;
+  /**
+   * What a feature step's table and doc string get wrong against the definition `id` (`AM2301`, `AM2302`, `AM2309`), as the
+   * step's start would fail it. Absent when the loaded suite-tree cannot say.
+   */
+  readonly stepDataProblems?: ((id: StepId, presence: TreeStepDataPresence) => readonly TreeStepDataProblem[]) | undefined;
 }
 
 const declaredNodeIds = (index: ScopeIndex): Set<NodeId> => {
@@ -317,6 +330,8 @@ export const collectTreeDefinitions = (
     for (const level of meta ? chainOf(meta) : []) {
       for (const type of level.own.parameterTypes) {
         parameterRegistry.defineParameterType(
+          // As suite-tree's `definitionOf` calls it when a feature runs (D-100 1.3): a pure function of the matched text, with
+          // no world, and the parameter-type record as `this`. A transformer that reads `this.app` fails here as it does there.
           new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false)
         );
       }
@@ -366,6 +381,16 @@ export const collectTreeDefinitions = (
   const nodeOf = new Map<StepId, NodeId>(stepDefinitions.map((step) => [step.id, step.node] as const));
   const hookIdOf = new Map<RcHook, string>(hookDefinitions.map((hook) => [hook, hook.id] as const));
 
+  const registrationOf = new Map<StepId, TreeStepRegistration>(stepDefinitions.map((step) => [step.id, step.registration] as const));
+  const check = registry.stepDataProblems;
+  const stepDataProblems =
+    check === undefined
+      ? undefined
+      : (id: StepId, presence: TreeStepDataPresence): readonly TreeStepDataProblem[] => {
+          const registration = registrationOf.get(id);
+          return registration === undefined ? [] : check(registration, presence);
+        };
+
   return {
     root,
     index,
@@ -380,5 +405,6 @@ export const collectTreeDefinitions = (
     hookIdOf,
     tree,
     environmentOf,
+    ...(stepDataProblems !== undefined ? { stepDataProblems } : {}),
   };
 };

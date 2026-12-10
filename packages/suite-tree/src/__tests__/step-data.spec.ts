@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineParameterType, defineStepPack, defineSuite, resetRegistry } from "../index";
 import { endEpoch, epochOf } from "../fixture-runtime";
-import { undeclaredStepData, undeclaredStepDataError } from "../step-data";
+import { stepDataProblems, undeclaredStepData, undeclaredStepDataError } from "../step-data";
 import { runFeature } from "./feature-harness";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -430,6 +430,33 @@ describe("undeclaredStepData, the check slice 3b runs at plan time", () => {
     expect(together?.message.startsWith("AM2302: ")).toBe(true);
     expect(together?.message).toContain("AM2309");
     expect(undeclaredStepDataError([])).toBeUndefined();
+  });
+});
+
+describe("stepDataProblems, the plan's check of a bound step", () => {
+  const subject = { keyword: "Given", expression: "I place these orders" };
+  const none = { hasTable: false, hasDocString: false };
+
+  it("adds a declaration the feature does not meet to what an undeclared one finds", () => {
+    expect(stepDataProblems(subject, {}, none)).toEqual([]);
+    expect(stepDataProblems(subject, { table: tableOf(), docString: docStringOf() }, none).map((problem) => problem.code)).toEqual(["AM2301", "AM2309"]);
+    expect(stepDataProblems(subject, {}, { hasTable: true, hasDocString: true }).map((problem) => problem.code)).toEqual(["AM2302", "AM2309"]);
+    expect(stepDataProblems(subject, { table: tableOf().optional(), docString: docStringOf().optional() }, none)).toEqual([]);
+    expect(stepDataProblems(subject, { table: tableOf(), docString: docStringOf() }, { hasTable: true, hasDocString: true })).toEqual([]);
+  });
+
+  it("says what the step's start says for a missing table and doc string", async () => {
+    const root = defineSuite({});
+    root.Given("I place these orders", { table: root.tableOf() }, () => undefined);
+    root.Given("I send a note", { docString: root.docStringOf() }, () => undefined);
+    const [table, docString] = [
+      stepDataProblems(subject, { table: tableOf() }, none)[0],
+      stepDataProblems({ keyword: "Given", expression: "I send a note" }, { docString: docStringOf() }, none)[0],
+    ];
+    const tableFailure = await runFeature(root, feature("    Given I place these orders\n"));
+    const docStringFailure = await runFeature(root, feature("    Given I send a note\n"));
+    expect(tableFailure.map(String).join("\n")).toContain(table?.message ?? "no table message");
+    expect(docStringFailure.map(String).join("\n")).toContain(docString?.message ?? "no doc string message");
   });
 });
 

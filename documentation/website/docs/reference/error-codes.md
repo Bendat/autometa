@@ -1187,7 +1187,7 @@ AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api
 
 **Status:** emitted. **Severity:** error. **Exit code:** `4` (`autometa verify`).
 
-**Meaning.** A step matches its expression, but the parameter type that converts one of its arguments throws, or returns a promise that rejects, for the text the feature gives it. A run would fail the step before calling its handler. `autometa verify` finds it in the `bind` stage by converting the arguments with the registry the step's own runner registered, for every example row of an outline. A conversion that reads the scenario's world cannot be judged without a scenario: it is left for the run and counted in the stage's `notes`, not reported as AM2110.
+**Meaning.** A step matches its expression, but the parameter type that converts one of its arguments throws, or returns a promise that rejects, for the text the feature gives it. A run would fail the step before calling its handler. `autometa verify` finds it in the `bind` stage by converting the arguments with the registry the step's own runner registered, for every example row of an outline (on a suite tree, the registry of the feature's own node). On a builder project, a conversion that reads the scenario's world cannot be judged without a scenario: it is left for the run and counted in the stage's `notes`, not reported as AM2110. A suite tree's transformer never has the world, so one that reads it is reported.
 
 **Emitted by.** `@autometa/cli` (`autometa verify`, `packages/cli/src/verify/bind.ts`).
 
@@ -1303,7 +1303,7 @@ Given("the service is up", () => {});
 
 ## AM23xx: step data (tables and doc strings)
 
-Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. The same codes are reserved for the plan-time version of each check, which looks at the step and the feature before the run. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. `AM2301`, `AM2302` and `AM2309` are also raised at plan time, from `autometa verify` and the plan: the plan binds each feature step to its definition and checks the table and doc string the feature step has against the definition's options, with the same code and message, at the feature file's line. The other codes read cells and run converters, so they are raised when the step starts. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
 
 ### `AM2301` {#am2301}
 
@@ -1329,6 +1329,8 @@ When("I place these orders", { table: tableOf({ drink: "string" }) }, handler);
 When I place these orders   # no table under the step
 ```
 
+**Plan time.** `autometa verify` reports it in the `resolve` stage, at the feature step's line, when the step binds to a definition that declares a table that is not `.optional()` and the feature gives none. The message names the feature step and the definition's file and line. A run without `verify` fails the step with the same code when it starts.
+
 **Fix.** Put the table under the step, or declare it optional with `.optional()`.
 
 ### `AM2302` {#am2302}
@@ -1338,6 +1340,8 @@ When I place these orders   # no table under the step
 **Meaning.** The feature step has a table, and the step definition declares none. A step that declares no table has none: `table` on its world is not a table (its type is a message that says what to add), so the step would be reading a table it never asked for.
 
 **Emitted by.** `@autometa/suite-tree` (`undeclaredStepData` in `packages/suite-tree/src/step-data.ts`; the code is `STEP_DATA_ERROR_CODES.tableNotDeclared` in `@autometa/gherkin`), when the step starts: after its hooks, before its handler and before any table is read. A step that gets both a table and a doc string it does not declare fails with one error that names both.
+
+**Plan time.** `autometa verify` and the plan report it too, before anything runs: the `resolve` stage binds each step to its definition and checks the feature step's table against that definition's own options (a step on a node outside the feature's chain, under `stepScoping: global`, is checked against its own). The finding is an error at the feature step's file and line, and it fails `verify` (exit 4). The message adds the feature step's line and the definition's file and line. The run's preflight prints it and goes on, as for an undefined step, and the scenario fails with the same code when the step starts.
 
 **Message.**
 
@@ -1515,7 +1519,7 @@ AM2308: The row schema is asynchronous; table schemas must validate synchronousl
 
 **Meaning.** The doc string and the step definition disagree, in either direction. The step declares a doc string (not optional), and the feature step has none; or the feature step has a doc string, and the step declares none.
 
-**Emitted by.** `@autometa/gherkin` for the missing doc string (code in `packages/gherkin/src/step-data/errors.ts`; raised in `packages/gherkin/src/step-data/doc-string.ts`), and `@autometa/suite-tree` for the undeclared one (`undeclaredStepData` in `packages/suite-tree/src/step-data.ts`), when the step runs, before its handler. The undeclared case is checked when the step starts, so it comes before anything is converted.
+**Emitted by.** `@autometa/gherkin` for the missing doc string (code in `packages/gherkin/src/step-data/errors.ts`; raised in `packages/gherkin/src/step-data/doc-string.ts`), and `@autometa/suite-tree` for the undeclared one (`undeclaredStepData` in `packages/suite-tree/src/step-data.ts`), when the step runs, before its handler. The undeclared case is checked when the step starts, so it comes before anything is converted. Both cases are also found at plan time: `autometa verify` reports them in the `resolve` stage, at the feature step's line, naming the definition, and exits 4. A run without `verify` fails the step with the same code when it starts.
 
 **Message.** The declared doc string is missing:
 

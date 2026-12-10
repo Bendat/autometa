@@ -55,6 +55,42 @@ export function undeclaredStepData(subject: StepDataSubject, options: StepOption
   return problems;
 }
 
+/**
+ * The problems a feature step has with the table and doc string a step declares, found without running it: what
+ * {@link undeclaredStepData} finds, and a declaration that is not `.optional()` while the feature gives nothing (`AM2301` for
+ * a table, `AM2309` for a doc string, with the message the step's start gives). This is what the plan reads for a bound step,
+ * so `autometa verify` reports before a run what the run would fail with. The converters are not run and no cell is read:
+ * a table that does not fit its columns is found when the step starts.
+ */
+export function stepDataProblems(subject: StepDataSubject, options: StepOptions, presence: StepDataPresence): readonly StepDataError[] {
+  const problems: StepDataError[] = [...undeclaredStepData(subject, options, presence)];
+  if (!presence.hasTable && options.table !== undefined && isTableSpec(options.table)) {
+    const { name, optional } = getTableSpec(options.table);
+    if (!optional) {
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.tableMissing,
+          `The step declares a table${name === undefined ? "" : ` (${name})`}, but this step has none. ` +
+            `Put the table under the step in the feature file, or make it optional: ${name ?? "tableOf(...)"}.optional()`
+        )
+      );
+    }
+  }
+  if (!presence.hasDocString && options.docString !== undefined && isDocStringSpec(options.docString)) {
+    const { name, optional } = getDocStringSpec(options.docString);
+    if (!optional) {
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.docStringMissing,
+          `The step declares a doc string, but this step has none. ` +
+            `Put the doc string under the step in the feature file, or make it optional: ${name ?? "docStringOf(...)"}.optional()`
+        )
+      );
+    }
+  }
+  return problems;
+}
+
 /** One error for what {@link undeclaredStepData} found: the only one as it is, two as one message with a line each. */
 export function undeclaredStepDataError(problems: readonly StepDataError[]): StepDataError | undefined {
   const [first, second] = problems;

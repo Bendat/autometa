@@ -6,6 +6,9 @@ import {
   AM2103,
   AM2104,
   AM2108,
+  AM2301,
+  AM2302,
+  AM2309,
   exitCodeOfDiagnostics,
   type ProjectDiagnostic,
 } from "@autometa/project";
@@ -20,7 +23,7 @@ export const PREFLIGHT_ENV_VAR = "AUTOMETA_PREFLIGHT";
  * The step diagnostics of the plan. Until 1.0 they are printed and the run goes on, so the scenarios
  * that use them fail as they do today (Q-56, D-46).
  */
-const STEP_CODES: ReadonlySet<string> = new Set([AM2101, AM2102, AM2103, AM2104]);
+const STEP_CODES: ReadonlySet<string> = new Set([AM2101, AM2102, AM2103, AM2104, AM2301, AM2302, AM2309]);
 
 /**
  * Whether `autometa run` runs its preflight. `--no-preflight` is `flag === false`. The environment

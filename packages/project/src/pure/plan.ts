@@ -9,6 +9,9 @@ import {
   AM2106,
   AM2107,
   AM2109,
+  AM2301,
+  AM2302,
+  AM2309,
   type ProjectDiagnostic,
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
@@ -47,6 +50,14 @@ export type PlanLive = {
    * compiled against its own node's environment, whichever feature uses it.
    */
   readonly environmentOf?: ((node: NodeId) => PlanLiveEnvironment | undefined) | undefined;
+  /**
+   * What a feature step's table and doc string get wrong against the definition `id` (a suite tree: its options declare
+   * them). Each message starts with its code, as the step's own error does when it starts. The plan reports them for a
+   * bound step (AM2301, AM2302, AM2309). Absent for a project written with the builder, whose steps declare none.
+   */
+  readonly stepDataProblems?:
+    | ((id: StepId, presence: { readonly hasTable: boolean; readonly hasDocString: boolean }) => readonly { readonly code: string; readonly message: string }[])
+    | undefined;
 };
 
 export type PlanOptions = {
@@ -522,6 +533,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     usage.set(id, entry);
   };
   const reported = new Set<string>();
+  const reportedData = new Set<string>();
   let missingText = false;
 
   // Definitions that any scenario of the project refers to, selected or not: "unused" is about the project.
@@ -571,6 +583,9 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
             reported.add(key);
             diagnostics.push(stepFinding(model, feature.uri, feature.node, use, step));
           }
+        }
+        if (step.status === "bound" && live?.stepDataProblems !== undefined) {
+          diagnostics.push(...stepDataFindings(model, live.stepDataProblems, feature, use, step, reportedData));
         }
         return step;
       });
@@ -692,6 +707,55 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     diagnostics: [...stepFindings, ...definitionFindings],
     limits,
   };
+};
+
+/** The message of a step-data problem without the code it starts with: the finding carries the code itself. */
+const withoutCode = (message: string, code: string): string => (message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message);
+
+const DATA_CODES: Readonly<Record<string, ProjectDiagnostic["code"]>> = { AM2301, AM2302, AM2309 };
+
+/**
+ * AM2301, AM2302, AM2309 for one bound step: the table or doc string the feature step has (or lacks) against what the
+ * definition it binds to declares, found by the suite tree from the definition's options, as the step's start would fail
+ * it. An outline step is checked against every definition its rows bind to. One finding per step line and definition
+ * and code, however many scenarios a Background step runs in.
+ */
+const stepDataFindings = (
+  model: ProjectModel,
+  problemsOf: NonNullable<PlanLive["stepDataProblems"]>,
+  feature: { readonly uri: string; readonly node: NodeId },
+  use: ScenarioStep,
+  step: PlanStep,
+  reportedData: Set<string>
+): ProjectDiagnostic[] => {
+  const found: ProjectDiagnostic[] = [];
+  const presence = { hasTable: use.table === true, hasDocString: use.docString === true };
+  const ids = Array.from(new Set([step.step, ...(step.steps ?? [])].filter((id): id is StepId => id !== undefined)));
+  for (const id of ids) {
+    const definition = model.steps[id];
+    for (const problem of problemsOf(id, presence)) {
+      const code = DATA_CODES[problem.code];
+      const key = `${feature.uri}:${use.line}:${id}:${problem.code}`;
+      if (code === undefined || reportedData.has(key)) {
+        continue;
+      }
+      reportedData.add(key);
+      const written = `${use.written} ${use.text}`;
+      found.push({
+        code,
+        severity: "error",
+        message:
+          `${withoutCode(problem.message, problem.code)} ` +
+          `Feature step: ${feature.uri}:${use.line}. Definition: ${definition ? describeStep(definition) : "not recorded by the plan"}.`,
+        uri: feature.uri,
+        line: use.line,
+        step: written,
+        node: feature.node,
+        candidates: [id],
+      });
+    }
+  }
+  return found;
 };
 
 /** The finding for one undefined, ambiguous or out-of-scope step. */
