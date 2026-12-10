@@ -224,4 +224,65 @@ b.Given("I order a {drinkSize} coffee", () => undefined);
       expect(report.diagnostics.map((entry) => entry.code)).toContain("AM2101");
     });
   });
+
+  it("converts an outline row with the definition the plan bound, not the deepest node that matches", async () => {
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts", "groups/**/node.ts"] },
+    modules: { stepScoping: "global", groups: { shop: { root: "groups/shop", modules: [] } } },
+  },
+});
+`,
+      "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/core";
+
+const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text });
+export const root = defineSuite({ parameterTypes: [size] });
+export const { Given } = root;
+Given("a {size} coffee", () => undefined);
+`,
+      "groups/shop/node.ts": `import { defineParameterType } from "@autometa/core";
+import { root } from "../../steps/root.steps";
+
+const girth = defineParameterType({
+  name: "girth",
+  regexp: /large|huge/,
+  transformer: (text) => {
+    if (text === "large") {
+      throw new Error("shop rejects large");
+    }
+    return text;
+  },
+});
+export const shop = root.group("shop", { parameterTypes: [girth] });
+shop.Given("a {girth} coffee", () => undefined);
+`,
+      "features/sizes.feature": `Feature: Sizes
+
+  Scenario Outline: A coffee
+    Given a <size> coffee
+
+    Examples:
+      | size  |
+      | small |
+      | large |
+      | huge  |
+`,
+    };
+    const dir = join(base, "outline-plan-bound");
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics.filter((entry) => entry.severity === "error" && entry.message.includes("shop rejects large"))).toEqual([]);
+    expect(report.diagnostics.filter((entry) => entry.code === "AM2110")).toEqual([]);
+  });
 });

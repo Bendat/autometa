@@ -235,26 +235,36 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
       const texts = rows.length > 0 ? rows : [step.example ?? step.text];
       const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
       for (const text of texts) {
-        // Rows can bind to different definitions: of those that match this text, the plan's rule picks the most specific node.
-        const matching: StepId[] = ids.filter((candidate) => {
-          const spec = model.steps[candidate]?.expression;
-          if (spec === undefined || !liveById.has(candidate)) {
-            return false;
-          }
-          // The expression is compiled with the types of the node that owns the definition, as the run does.
-          const own = registryOfDefinition(candidate) ?? registry;
-          let compileOwn = compilers.get(own);
-          if (!compileOwn) {
-            compileOwn = createExpressionCompiler(own);
-            compilers.set(own, compileOwn);
-          }
-          return compileOwn(spec).matches(text);
-        });
-        const id = matching.reduce<StepId | undefined>(
-          (best, candidate) =>
-            best === undefined || rankOf(model.steps[candidate]?.node ?? "root") > rankOf(model.steps[best]?.node ?? "root") ? candidate : best,
-          undefined
-        );
+        // The definition the plan bound this row to (`plan.bindings`): the plan's scoping rules decide, and bind only converts.
+        // A step the plan could not record (an outline with more distinct texts than the model keeps, or a feature with no step
+        // text) is matched here, by the most specific node.
+        const recorded = plan.bindings?.[scenario.uri]?.[step.line];
+        const bound = recorded === undefined || "unrecorded" in recorded ? undefined : "rows" in recorded ? (recorded.rows[text] ?? null) : recorded.step;
+        const matching: StepId[] =
+          bound !== undefined
+            ? []
+            : ids.filter((candidate) => {
+                const spec = model.steps[candidate]?.expression;
+                if (spec === undefined || !liveById.has(candidate)) {
+                  return false;
+                }
+                // The expression is compiled with the types of the node that owns the definition, as the run does.
+                const own = registryOfDefinition(candidate) ?? registry;
+                let compileOwn = compilers.get(own);
+                if (!compileOwn) {
+                  compileOwn = createExpressionCompiler(own);
+                  compilers.set(own, compileOwn);
+                }
+                return compileOwn(spec).matches(text);
+              });
+        const id =
+          bound !== undefined
+            ? (bound ?? undefined)
+            : matching.reduce<StepId | undefined>(
+                (best, candidate) =>
+                  best === undefined || rankOf(model.steps[candidate]?.node ?? "root") > rankOf(model.steps[best]?.node ?? "root") ? candidate : best,
+                undefined
+              );
         const definition = id !== undefined ? liveById.get(id) : undefined;
         if (id === undefined || definition === undefined) {
           continue;
