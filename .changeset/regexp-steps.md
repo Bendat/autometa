@@ -1,7 +1,7 @@
 ---
 "@autometa/suite-tree": minor
-"@autometa/messages": minor
-"@autometa/test-builder": patch
+"@autometa/messages": major
+"@autometa/test-builder": minor
 "@autometa/project": patch
 "@autometa/executor": patch
 ---
