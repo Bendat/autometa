@@ -1,0 +1,5 @@
+---
+"@autometa/runner": major
+---
+
+Remove the RC builder (D-67). `CucumberRunner` and its static steps global, `createRunnerBuilder` and the builder's types (`RunnerBuilder`, `DerivableRunnerBuilder`, `RunnerStepsSurface`, `RunnerDecoratorsSurface`, `RunnerBindingsSurface`, the `App` composition helpers, `WORLD_TOKEN`), the decorator runner (`createDecoratorRunner`), the global runner (`createGlobalRunner`, `getGlobalRunner`, `configureGlobalRunner` and the other global-runner helpers), `getCurrentRunnerSteps` and its setters, and `bindingsTS()` are gone, with no shim and no deprecation period. The package keeps `createRunner`, `RunnerContext`, the parameter registry adapter, `coordinateRunnerFeature` and the step-data and pending helpers re-exported from `@autometa/executor`: the suite tree's executor and the runner adapters use them. The package no longer depends on `@autometa/assertions` or `@autometa/injection`. Write the project as a suite tree. See the migration guide (`getting-started/migration-v1`, "If you wrote rc builder code").

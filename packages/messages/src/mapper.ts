@@ -96,14 +96,14 @@ export interface MapperOptions {
 
 /**
  * A feature that failed before any of its scenarios ran, so there is no pickle to carry the failure
- * (D-63): no steps environment for its node (`AM2112`), or a feature that cannot be placed (`AM2108`).
+ * (D-63): no suite tree to run on (`AM2506`), or a feature that cannot be placed (`AM2108`).
  */
 export interface FeatureFailure {
   /** The feature file, relative to the project root. */
   readonly uri: string;
   /** What went wrong. An `Error` gives the exception its type and stack trace. */
   readonly error: unknown;
-  /** The diagnostic code, such as `AM2112`, when the error carries one. */
+  /** The diagnostic code, such as `AM2506`, when the error carries one. */
   readonly code?: string;
   /** The node the feature was placed on, when it was placed. */
   readonly node?: string;

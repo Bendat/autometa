@@ -12,7 +12,7 @@ import {
 
 import type { ScopePlan } from "@autometa/scopes";
 
-import { createGlobalRunner, createRunner } from "../index";
+import { createRunner } from "../index";
 
 interface World {
   readonly seen: unknown[];
@@ -127,8 +127,8 @@ describe("declaring a table and a doc string in step options", () => {
     expect((converted.table as unknown as { value: unknown }).value).toEqual(["Lx2"]);
   });
 
-  it("keeps tableOf.schema working through the global runner", () => {
-    const runner = createGlobalRunner<World>();
+  it("keeps tableOf.schema working through the runner", () => {
+    const runner = createRunner<World>();
     const schema = { "~standard": { version: 1, vendor: "t", validate: () => ({ value: {} }) } } as StandardSchemaV1<Record<string, string>, object>;
     expect(isTableSpec(runner.tableOf.schema(schema))).toBe(true);
     expect(isTableSpec(runner.tableOf({ n: "int" }))).toBe(true);

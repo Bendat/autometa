@@ -21,7 +21,7 @@ let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
-  linkWorkspacePackages(scratch, ["runner", "suite-tree"]);
+  linkWorkspacePackages(scratch, ["suite-tree"]);
   base = mkdtempSync(join(scratch, "model-"));
 });
 
@@ -57,7 +57,9 @@ describe.each(conformanceProjects.map((project) => [project.name, project] as co
     expect(model.definitions).toBe(true);
     // The model is data: it survives a JSON round trip unchanged.
     expect(JSON.parse(JSON.stringify(model))).toEqual(model);
-    expect(summarizeModel(model).diagnostics).toEqual([...(project.expect.model.diagnostics ?? [])].sort());
+    expect(summarizeModel(model).diagnostics).toEqual(
+      [...(project.expect.model.diagnostics ?? []), ...(project.expect.model.definitionsDiagnostics ?? [])].sort()
+    );
   });
 
   it("plans to what the project states, with the live table and without it", async () => {

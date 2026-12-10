@@ -15,7 +15,7 @@ import { runFeatures } from "./run";
  * recorded: the profile, the tag filter and the selection this run resolved.
  *
  * The scratch folders sit under `packages/cli/.conformance`, below this package's `node_modules`,
- * which holds `@autometa/config`, `@autometa/runner` and `@autometa/project` for the files in them.
+ * which holds `@autometa/config`, `@autometa/suite-tree` and `@autometa/project` for the files in them.
  * The Vitest plugin is loaded from the sibling package's source, and the executor it generates
  * imports is linked into the scratch folder. The orchestrator starts `vitest` from the PATH, which a
  * package script (`pnpm test`) extends with this package's `node_modules/.bin`.
@@ -55,10 +55,10 @@ const FEATURE = `Feature: Orders
 const STEPS = `import { appendFileSync } from "node:fs";
 
 import { getProject } from "@autometa/project/runtime";
-import { CucumberRunner } from "@autometa/runner";
+import { defineSuite } from "@autometa/suite-tree";
 
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("the worker reads the project", async () => {
   const project = await getProject();

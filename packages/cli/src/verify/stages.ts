@@ -386,7 +386,7 @@ const resolve: StageDef = {
  * one the project loaded; every bound step's parameter types convert the arguments the feature gives
  * (every example row of an outline) with the registry the step's own runner uses, and a transform that
  * throws is AM2110. No handler, hook or fixture factory is called. Hooks and fixtures are not modelled
- * by the RC builder, so they are not checked yet; a conversion that reads the scenario's world is left
+ * here, so they are not checked yet; a conversion that reads the scenario's world is left
  * for the run and counted in the stage's notes.
  */
 const bindStage: StageDef = {

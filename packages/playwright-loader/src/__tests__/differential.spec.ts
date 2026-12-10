@@ -17,19 +17,16 @@ import {
 } from "@autometa/project/testing";
 
 /**
- * The differential run. Every conformance project is driven through a real Playwright process four ways:
+ * The differential run. Every conformance project is driven through a real Playwright process three ways:
  *
- * - `legacy`: the bridge the loader generated before the manifest (the temporary opt-out);
- * - `no-manifest`: the new bridge, resolving the project in the worker from the config alone;
- * - `static-manifest`: the new bridge, reading a manifest written without step definitions;
- * - `definitions-manifest`: the new bridge, reading a manifest that lists every step, which the
+ * - `no-manifest`: the bridge resolves the project in the worker from the config alone;
+ * - `static-manifest`: the bridge reads a manifest written without step definitions;
+ * - `definitions-manifest`: the bridge reads a manifest that lists every step, which the
  *   worker checks (AM1010) against what it registers.
  *
- * The new modes must report exactly what the legacy path reports, scenario for scenario and trace
- * entry for trace entry, and must meet the project's expectations. Where the legacy path is the one
- * that is wrong (`LEGACY_DIFFERS`) the differential records how: legacy must fail the expectations,
- * the new modes must meet them, and the entry is removed if legacy ever stops failing. The parity
- * table is printed so the pull request can quote it.
+ * Each mode must meet the project's expectations, and the two manifest modes must report exactly what
+ * `no-manifest` reports, scenario for scenario and trace entry for trace entry. The parity table is
+ * printed so the pull request can quote it.
  *
  * The loader under test is the built one (`dist`), as Node loads it from `--import`; run
  * `pnpm --filter @autometa/playwright-loader build` after changing it.
@@ -41,23 +38,7 @@ const registerUrl = pathToFileURL(join(packageDir, "dist", "register.js")).href;
 const workDir = join(packageDir, ".conformance", "playwright");
 const playwrightBin = join(dirname(createRequire(import.meta.url).resolve("@playwright/test/package.json")), "cli.js");
 
-/**
- * Projects the legacy bridge gets wrong, and why. They are the behaviour changes of this switch. The
- * legacy bridge expands the step roots (so folders and globs work) but loads every file it finds,
- * whatever the feature's group, and registers the feature in the first steps environment it finds.
- */
-const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
-  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "scope/scoped-groups": "legacy loads every group's step files and runs each feature in the first environment, so the other group's features lose their steps and out-of-scope steps are visible",
-  "scope/global-groups": "legacy runs every feature in the first steps environment, so the other group's features lose their steps",
-  "scope/hoisted-directory": "legacy never places a feature, so the feature in an undeclared group runs instead of failing with AM2108",
-  "resolution/support-root": "legacy never imports roots.support",
-  "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
-  "hooks/order": "legacy runs hooks in the order the files registered them",
-};
-
-const MODES = ["legacy", "no-manifest", "static-manifest", "definitions-manifest"] as const;
+const MODES = ["no-manifest", "static-manifest", "definitions-manifest"] as const;
 type Mode = (typeof MODES)[number];
 
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -147,7 +128,7 @@ interface Drive {
   /** Change the project's files after the manifest is written. */
   readonly afterManifest?: (dir: string) => void;
   readonly directory?: string;
-  /** Extra environment for the Playwright process, such as AUTOMETA_PLAYWRIGHT_LEGACY. */
+  /** Extra environment for the Playwright process, such as AUTOMETA_TAGS. */
   readonly env?: NodeJS.ProcessEnv;
   /** Extra files, such as a different config, added to the project. */
   readonly extraFiles?: Readonly<Record<string, string>>;
@@ -185,7 +166,6 @@ const driveProject = async (
     // Playwright keeps a transform cache in the temp folder. Runs in parallel share it, and on Windows
     // one run can read a file another is still writing, so each project gets its own.
     PWTEST_CACHE_DIR: join(dir, ".pw-cache"),
-    ...(mode === "legacy" ? { AUTOMETA_PLAYWRIGHT_LEGACY: "1" } : {}),
     ...drive.env,
   };
 
@@ -245,12 +225,7 @@ const sorted = (hostRun: HostRun): HostRun => ({
   trace: [...hostRun.trace].sort(),
 });
 
-const withLegacyKnown = (project: ConformanceProject, mode: Mode): ConformanceProject => {
-  const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
-  return differs ? { ...project, known: { ...project.known, playwright: differs } } : project;
-};
-
-describe("playwright differential: the manifest path agrees with the legacy path", () => {
+describe("playwright differential: the manifest modes agree with the run that has none", () => {
   const runs = new Map<string, HostRun & { output: string }>();
   const key = (project: ConformanceProject, mode: Mode): string => `${project.name}|${mode}`;
 
@@ -277,7 +252,7 @@ describe("playwright differential: the manifest path agrees with the legacy path
           const hostRun = runs.get(key(project, mode));
           expect(hostRun, "the run exists").toBeDefined();
           if (!hostRun) return;
-          const cell = judgeRun(withLegacyKnown(project, mode), "playwright", mode, hostRun);
+          const cell = judgeRun(project, "playwright", mode, hostRun);
           expect(
             cell.outcome === "pass" || cell.outcome === "known",
             `${cell.outcome}: ${(cell.detail ?? []).join("; ")}\n${hostRun.output}`
@@ -285,11 +260,8 @@ describe("playwright differential: the manifest path agrees with the legacy path
         });
       }
 
-      for (const mode of MODES.filter((candidate) => candidate !== "legacy")) {
-        // Where legacy is wrong the check above proves it fails and the new modes pass, so the
-        // new modes are held to each other instead.
-        const reference = LEGACY_DIFFERS[project.name] ? "no-manifest" : "legacy";
-        if (mode === reference) continue;
+      for (const mode of MODES.filter((candidate) => candidate !== "no-manifest")) {
+        const reference = "no-manifest";
         it(`${mode} reports exactly what ${reference} reports`, () => {
           const wanted = runs.get(key(project, reference));
           const other = runs.get(key(project, mode));
@@ -307,7 +279,7 @@ describe("playwright differential: the manifest path agrees with the legacy path
     for (const project of conformanceProjects) {
       for (const mode of MODES) {
         const hostRun = runs.get(key(project, mode));
-        if (hostRun) cells.push(judgeRun(withLegacyKnown(project, mode), "playwright", mode, hostRun));
+        if (hostRun) cells.push(judgeRun(project, "playwright", mode, hostRun));
       }
     }
     const table = renderParityTable(cells);
@@ -319,7 +291,7 @@ describe("playwright differential: the manifest path agrees with the legacy path
 describe("playwright and the manifest: failures name their code", () => {
   const scoped = conformanceProjects.find((project) => project.name === "scope/scoped-groups") as ConformanceProject;
   const rename = (dir: string): void => {
-    const file = join(dir, "steps", "root.steps.ts");
+    const file = join(dir, "suite.ts");
     writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
   };
 
@@ -329,7 +301,7 @@ describe("playwright and the manifest: failures name their code", () => {
       afterManifest: rename,
     });
     expect(outcome.output).toContain("AM1010");
-    expect(outcome.output).toContain("steps/root.steps.ts");
+    expect(outcome.output).toContain("suite.ts");
     expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(false);
   }, 180_000);
 
@@ -365,24 +337,7 @@ describe("playwright and the manifest: failures name their code", () => {
   }, 180_000);
 });
 
-describe("playwright loader: the temporary opt-out", () => {
-  const scoped = conformanceProjects.find((project) => project.name === "scope/scoped-groups") as ConformanceProject;
-  const passedTitles = (scenarios: HostRun["scenarios"]): string[] =>
-    scenarios.filter((scenario) => scenario.status === "passed").map((scenario) => `${scenario.file}::${scenario.title}`).sort();
-
-  it("AUTOMETA_PLAYWRIGHT_LEGACY selects the legacy bridge, and its absence the new one", async () => {
-    const legacy = await driveProject(scoped, "no-manifest", {
-      directory: join(workDir, "env-legacy"),
-      env: { AUTOMETA_PLAYWRIGHT_LEGACY: "1" },
-    });
-    const current = await driveProject(scoped, "no-manifest", { directory: join(workDir, "env-current") });
-    expect(passedTitles(current.scenarios)).toEqual(passedTitles(scoped.expect.scenarios));
-    // Legacy gets the other group's two features wrong and lets the two out-of-scope scenarios through.
-    expect(passedTitles(legacy.scenarios)).not.toEqual(passedTitles(scoped.expect.scenarios));
-  }, 180_000);
-});
-
-describe("playwright loader: what differs from the legacy bridge outside the kit", () => {
+describe("playwright loader: behaviour outside the kit", () => {
   const base: ConformanceProject = {
     name: "extra/config-and-spec-files",
     group: "behaviour",
@@ -399,13 +354,12 @@ export default defineConfig({
   default: { runner: "playwright", roots: { features: ["features"], steps: ["steps"] }, test: { tagFilter: "@keep" } },
 });
 `,
-      "steps/base-runner.ts": `import { CucumberRunner } from "@autometa/runner";
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+      "steps/suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+export const root = defineSuite({});
+export const { Given } = root;
 `,
-      "steps/main.steps.ts": `import { baseRunner } from "./base-runner";
+      "steps/main.steps.ts": `import { Given } from "./suite";
 import { trace } from "../support/trace";
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
 Given("a step runs", () => trace("step"));
 `,
       // A test of the step code itself, next to it. It is not a step file and must never be imported.
@@ -427,11 +381,9 @@ export {};
     expect: { model: { features: {} }, scenarios: [], trace: [] },
   };
 
-  it("applies the config's test.tagFilter, which the legacy bridge never read", async () => {
-    const legacy = await driveProject(base, "legacy", { directory: join(workDir, "extra-legacy") });
+  it("applies the config's test.tagFilter", async () => {
     const current = await driveProject(base, "no-manifest", { directory: join(workDir, "extra-current") });
-    // Legacy ran with an empty config, so both scenarios ran; the new bridge honours @keep.
-    expect(legacy.trace.filter((label) => label === "step")).toHaveLength(2);
+    // Both scenarios are in the feature; the bridge honours @keep.
     expect(current.trace.filter((label) => label === "step")).toHaveLength(1);
     expect(current.scenarios.filter((scenario) => scenario.status === "passed")).toEqual([
       { file: "features/tagged.feature", title: "kept", status: "passed" },

@@ -10,12 +10,10 @@ examples/
   .features/          # Authoritative feature files shared by all examples
   events-di-tags/     # Event listeners with DI resolve() + tags; step reporter playbook (vitest)
   jest-functions/     # Jest-based step definitions using functional style
-  jest-decorators/    # Jest-based step definitions using decorator APIs
   parameter-types/    # Parameter types pasted onto a suite tree's root, run under Vitest and Jest (self-contained)
   runner-composition/ # The HTTP app composed as suite-tree fixtures, run by standalone and Vitest (shared http features)
   suite-tree-cafe/    # A project written as a suite tree, run by standalone, Vitest, Jest and Playwright (self-contained)
   vitest-functions/   # Vitest step definitions using functional style
-  vitest-decorators/  # Vitest step definitions using decorator APIs
 ```
 
   ### Quick tip: `.not` everywhere

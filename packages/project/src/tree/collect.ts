@@ -10,8 +10,8 @@ import {
   type StepId,
   type StepInput,
 } from "../pure/core";
-import { toProjectPath, type LiveDefinitions } from "../rc";
-import type { RcHook, RcStep } from "../rc/types";
+import { toProjectPath, type LiveDefinitions } from "../run/live";
+import type { RunHook, RunStep } from "../run/types";
 import type {
   TreeHookRegistration,
   TreeNodeMeta,
@@ -64,18 +64,18 @@ export const withTreeRegistry = <T>(work: () => Promise<T>): Promise<T> => {
 
 /**
  * True when the loaded files declared a suite tree: some node was created with `defineSuite`, `group` or
- * `module`. This is how a project is told from one built with the builder; a project may use either, not both.
+ * `module`. A project with none has no steps and no hooks.
  */
 export const isTreeProject = (registry: TreeRegistry | undefined): registry is TreeRegistry =>
   registry !== undefined && registry.nodes.size > 0;
 
-/** A step definition as the plan and the hosts read it (the builder's `RcStep`), made from a tree registration. */
-export interface TreeStep extends RcStep {
+/** A step definition as the plan and the hosts read it (a `RunStep`), made from a tree registration. */
+export interface TreeStep extends RunStep {
   readonly registration: TreeStepRegistration;
   readonly node: NodeId;
 }
 
-export interface TreeHook extends RcHook {
+export interface TreeHook extends RunHook {
   readonly registration: TreeHookRegistration;
   readonly node: NodeId;
 }
@@ -100,7 +100,7 @@ export interface TreeDefinitions {
   readonly environmentOf: (node: NodeId) => TreeNodeEnvironment | undefined;
 }
 
-/** What the collector hands the loader: the same shape the builder's collector does, plus the tree's own. */
+/** What the collector hands the loader: the model's inputs and the live definitions, plus the tree's own. */
 export interface TreeLive extends LiveDefinitions {
   readonly tree: TreeDefinitions;
   readonly environmentOf: (node: NodeId) => TreeNodeEnvironment | undefined;
@@ -354,7 +354,7 @@ export const collectTreeDefinitions = (
       return known;
     }
     // Nearest node first, registration order within a node: an environment offers its own definitions before the ones
-    // it inherits, as the builder's does, so the nearer of two matching definitions wins.
+    // it inherits, so the nearer of two matching definitions wins.
     const levels = chainOf(meta).map((level) => level.path).reverse();
     const environment: TreeNodeEnvironment = {
       getPlan: () => ({
@@ -380,9 +380,9 @@ export const collectTreeDefinitions = (
     environmentOf,
   };
 
-  const idOf = new Map<RcStep, StepId>(stepDefinitions.map((step) => [step, step.id] as const));
+  const idOf = new Map<RunStep, StepId>(stepDefinitions.map((step) => [step, step.id] as const));
   const nodeOf = new Map<StepId, NodeId>(stepDefinitions.map((step) => [step.id, step.node] as const));
-  const hookIdOf = new Map<RcHook, string>(hookDefinitions.map((hook) => [hook, hook.id] as const));
+  const hookIdOf = new Map<RunHook, string>(hookDefinitions.map((hook) => [hook, hook.id] as const));
 
   const registrationOf = new Map<StepId, TreeStepRegistration>(stepDefinitions.map((step) => [step.id, step.registration] as const));
   const check = registry.stepDataProblems;
@@ -397,8 +397,6 @@ export const collectTreeDefinitions = (
   return {
     root,
     index,
-    environments: [],
-    allEnvironments: [],
     steps: stepInputs,
     hooks: hookInputs,
     definitions: stepDefinitions,

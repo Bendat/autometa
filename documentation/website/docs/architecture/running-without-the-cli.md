@@ -243,41 +243,9 @@ Two behaviours differ from the earlier transform:
 - A feature's uri (shown in dry-run output) is relative to the project root, the folder holding the config, not to the Vite root. They are the same unless the config sits above the Vite root.
 - The list of step files is read when the dev server starts and refreshed when a file is added or removed while it watches. A step file added while a worker is running is picked up on that worker's next run.
 
-### Going back for one release
+### How the modes are checked against each other
 
-The earlier transform, which reads the config inside the Vite process and loads every step file with `import.meta.glob`, is kept for one minor release. Use either switch:
-
-```ts title="vitest.config.ts"
-export default defineConfig({
-  plugins: [autometa({ legacy: true })],
-});
-```
-
-```bash
-AUTOMETA_VITEST_LEGACY=1 pnpm exec vitest run
-```
-
-The option wins over the variable, so `autometa({ legacy: false })` stays on the new path. If you need the switch, please open an issue saying why: the old path will be removed.
-
-### How the two are checked against each other
-
-The conformance kit (`@autometa/project/testing`) holds ten small projects: config naming, profiles, step roots, scoped and global groups, hoisted directories and the order of equal-rank steps. A test in `packages/vitest-plugins` writes each to disk and runs a real Vitest process over it four ways: the old transform, the new transform with no manifest, with a static manifest and with a manifest that lists every step. The new modes must report the same scenarios and the same trace of step handlers as the old one.
-
-| Case | legacy | no manifest | static manifest | definitions manifest |
-| --- | --- | --- | --- | --- |
-| `resolution/named-config` | pass | pass | pass | pass |
-| `resolution/profile-default` | pass | pass | pass | pass |
-| `resolution/profile-env-var` | pass | pass | pass | pass |
-| `resolution/support-root` | known | pass | pass | pass |
-| `scope/scoped-groups` | pass | pass | pass | pass |
-| `scope/global-groups` | pass | pass | pass | pass |
-| `scope/hoisted-directory` | pass | pass | pass | pass |
-| `scope/equal-rank-tie` | pass | pass | pass | pass |
-| `scope/single-environment` | known | pass | pass | pass |
-| `hooks/order` | known | pass | pass | pass |
-| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
-
-`known` in the legacy column is a case the old transform gets wrong: it never imports `roots.support`, it runs a group's feature in the only environment whatever its node, and it runs hooks in the order the files registered them. The new modes pass all eleven.
+The conformance kit (`@autometa/project/testing`) holds small projects: config naming, profiles, step roots, scoped and global groups, hoisted directories, a group the tree gives no node, and the order of equal-rank steps and of hooks. A test in `packages/vitest-plugins` writes each to disk and runs a real Vitest process over it three ways: with no manifest, with a static manifest and with a manifest that lists every step. Each mode must meet the project's expectations, and the modes must report the same scenarios and the same trace of step handlers as each other.
 
 ## Jest
 
@@ -304,39 +272,9 @@ Behaviour that differs from the earlier transformer:
 - **Support roots load.** The earlier transformer never required `roots.support`; the new one does, between the events and the steps, as every runner now does.
 - **Unplaceable features fail with `AM2108`**, naming the group a `@scope` tag or folder names that the config does not declare.
 
-### Going back for one release
+### How the modes are checked against each other
 
-The earlier transformer is kept for one minor release. Use either switch:
-
-```js title="jest.config.cjs"
-"^.+\\.feature$": ["@autometa/jest-transformer", { legacy: true }],
-```
-
-```bash
-AUTOMETA_JEST_LEGACY=1 pnpm jest
-```
-
-The option wins over the variable. The two transformers keep separate Jest cache entries.
-
-### How the two are checked against each other
-
-A test in `packages/jest-transformer` writes each conformance project to disk and runs a real Jest process over it four ways, as the Vitest test does: the earlier transformer, and the new one with no manifest, with a static manifest and with a manifest that lists every step. For every project the new modes must meet the project's expectations and report the same scenarios and trace as each other. Where the earlier transformer reports something else, the test records how, and fails if it ever stops differing.
-
-| Case | legacy | no manifest | static manifest | definitions manifest |
-| --- | --- | --- | --- | --- |
-| `resolution/named-config` | known | pass | pass | pass |
-| `resolution/profile-default` | pass | pass | pass | pass |
-| `resolution/profile-env-var` | pass | pass | pass | pass |
-| `resolution/support-root` | known | pass | pass | pass |
-| `scope/scoped-groups` | known | pass | pass | pass |
-| `scope/global-groups` | known | pass | pass | pass |
-| `scope/hoisted-directory` | known | pass | pass | pass |
-| `scope/equal-rank-tie` | known | pass | pass | pass |
-| `scope/single-environment` | known | pass | pass | pass |
-| `hooks/order` | known | pass | pass | pass |
-| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
-
-`known` in the legacy column is a case the earlier transformer gets wrong: `named-config` and `equal-rank-tie` list a step folder with no `index` file, which it could not load, and the three scope cases list globs it skipped and have no scoping. `hooks/order`, `single-environment` and `support-root` are known in the legacy column too: legacy runs hooks in file order, uses the only environment for any group, and never loads support roots. `hooks/teardown-unwinds-setup` passes in the legacy column too: it needs only the reversed teardown, which every path shares. The two cases where both agree (`profile-default`, `profile-env-var`) give identical scenarios and traces. The `examples/jest-functions` suite, run as a dry run, reports the same 54 tests with the same statuses under both.
+A test in `packages/jest-transformer` writes each conformance project to disk and runs a real Jest process over it three ways, as the Vitest test does: with no manifest, with a static manifest and with a manifest that lists every step. For every project each mode must meet the project's expectations, and the modes must report the same scenarios and trace as each other. The `examples/jest-functions` suite, run as a dry run, lists its tests with their statuses.
 
 ## Playwright
 
@@ -363,33 +301,9 @@ Behaviour that differs from the previous bridge:
 - **Support roots load.** The earlier bridge never imported `roots.support`; the new one does, between the events and the steps, as every runner now does.
 - **Unplaceable features fail with `AM2108`.**
 
-### Going back for one release
+### How the modes are checked against each other
 
-The previous bridge is kept for one minor release. The loader is registered without options, so there is one switch, the variable:
-
-```bash
-AUTOMETA_PLAYWRIGHT_LEGACY=1 pnpm playwright test
-```
-
-### How the two are checked against each other
-
-A test in `packages/playwright-loader` writes each conformance project to disk and runs a real Playwright process over each of its features, four ways as for Jest: the previous bridge, and the new one with no manifest, with a static manifest and with a manifest that lists every step. The new modes must meet the project's expectations and report the same scenarios and trace as each other; where the previous bridge reports something else the test records how, and fails if it ever stops differing.
-
-| Case | legacy | no manifest | static manifest | definitions manifest |
-| --- | --- | --- | --- | --- |
-| `resolution/named-config` | pass | pass | pass | pass |
-| `resolution/profile-default` | pass | pass | pass | pass |
-| `resolution/profile-env-var` | pass | pass | pass | pass |
-| `resolution/support-root` | known | pass | pass | pass |
-| `scope/scoped-groups` | known | pass | pass | pass |
-| `scope/global-groups` | known | pass | pass | pass |
-| `scope/hoisted-directory` | known | pass | pass | pass |
-| `scope/equal-rank-tie` | pass | pass | pass | pass |
-| `scope/single-environment` | known | pass | pass | pass |
-| `hooks/order` | known | pass | pass | pass |
-| `hooks/teardown-unwinds-setup` | pass | pass | pass | pass |
-
-`known` in the legacy column is a case the previous bridge gets wrong: the scope cases (no scoping, one environment, and no placement of the feature in an undeclared group). `hooks/order`, `single-environment` and `support-root` are known in the legacy column too, for the same reasons as under Jest. Where both agree, including `named-config` (the previous bridge expands folders, unlike the Jest transformer's), scenarios and traces are identical. The `examples/playwright-functions` suite, listed as a dry run, reports the same 16 tests with the same statuses under both.
+A test in `packages/playwright-loader` writes each conformance project to disk and runs a real Playwright process over each of its features, three ways as for Jest: with no manifest, with a static manifest and with a manifest that lists every step. Each mode must meet the project's expectations, and the modes must report the same scenarios and trace as each other. The `examples/playwright-functions` suite, listed as a dry run, lists its tests with their statuses.
 
 ## The standalone runtime
 
@@ -449,38 +363,14 @@ The one exception is a `builder.sourcemap` other than `inline`: every step would
 ### What differs from the earlier runtime
 
 - **A step file that no feature can see is not imported.** The earlier runtime bundled and ran every file up front, so a group's step file that throws at import stopped a run in which no feature of that group was selected (`AM1109`). Now it runs only when a feature needs it. A file that fails to compile still stops the run, as before, and the message names the file that threw instead of every file in the bundle.
-- **The node decides.** Under `stepScoping: "scoped"` a feature runs with the steps and hooks of its own node and the nodes above it, and the tree builds that environment for each feature from what its nodes registered. A step belongs to the node it was **registered on**, so a group's step file that imports `Given` from the root puts the step on the root, and the group's features see it as any root step. The "no steps environment" error ([AM2112](../reference/error-codes.md#am2112)) and the warning about a step file registered on another node's environment ([AM2105](../reference/error-codes.md#am2105)) belong to the rc builder, which is being removed; a tree cannot raise either.
+- **The node decides.** Under `stepScoping: "scoped"` a feature runs with the steps and hooks of its own node and the nodes above it, and the tree builds that environment for each feature from what its nodes registered. A step belongs to the node it was **registered on**, so a group's step file that imports `Given` from the root puts the step on the root, and the group's features see it as any root step. A group the config declares and the tree gives no node is an empty node: its features run on the nearest ancestor that has one, and the plan warns with [AM2532](../reference/error-codes.md#am2532). [AM2112](../reference/error-codes.md#am2112) (no steps environment for a group) and [AM2105](../reference/error-codes.md#am2105) (a step file registered on another group's environment) were the rc builder's, and are retired.
 - **A feature outside the project root** has the uri `../shared/a.feature` in plans and messages, as every other host writes it; the earlier runtime wrote the absolute path.
 - **`-g` and `-m` are unchanged.** They narrow the step roots (when the config has `modules.relativeRoots`) and, without explicit paths, the feature roots to the selected groups; the runtime passes them to the project load. A native runner still loads every module's roots and uses scoping to keep them apart.
-- **A feature that cannot be placed ([AM2108](../reference/error-codes.md#am2108)) fails that feature and the run goes on**, as under the adapters. The earlier runtime stopped the whole run with exit code 2; that is still what `AUTOMETA_STANDALONE_LEGACY=1` does. The console report names it as a failed entry titled by its uri, the exit code is 1, and `--format messages` writes it as a [failed test-run hook](../reference/messages.md#a-feature-that-fails-before-its-scenarios-run). The conformance kit's `scope/hoisted-directory` passes on this host.
+- **A feature that cannot be placed ([AM2108](../reference/error-codes.md#am2108)) fails that feature and the run goes on**, as under the adapters. The earlier runtime stopped the whole run with exit code 2. The console report names it as a failed entry titled by its uri, the exit code is 1, and `--format messages` writes it as a [failed test-run hook](../reference/messages.md#a-feature-that-fails-before-its-scenarios-run). The conformance kit's `scope/hoisted-directory` passes on this host.
 - **A project with features and no step files** still runs and reports each step as undefined.
 
-### Going back for one release
+### How the modes are checked against each other
 
-The earlier discovery and scoping code is kept for one minor release:
+A test in `packages/cli` writes each conformance project to disk and runs the built CLI (`autometa run --standalone`, as you would) two ways: with no manifest, where the run's own preflight supplies the project model, and reading a static manifest. Each run's scenarios come from its own Cucumber Messages output (`--format messages`) and its step handlers' trace. Each mode must meet each project's expectations, and the manifest run must report the same scenarios, the same trace and the same exit code as the run without one.
 
-```bash
-AUTOMETA_STANDALONE_LEGACY=1 pnpm exec autometa run --standalone
-```
-
-`1`, `true`, `yes` and `on` select it; anything else leaves the project model on. If you need the switch, please open an issue saying why: the old path will be removed.
-
-### How the two are checked against each other
-
-A test in `packages/cli` writes each conformance project to disk and runs the built CLI (`autometa run --standalone`, as you would) three ways: the earlier code, the project model with no manifest, and the project model reading a static manifest. Each run's scenarios come from its own Cucumber Messages output (`--format messages`) and its step handlers' trace. The new modes must meet each project's expectations and report the same scenarios, the same trace and the same exit code as the earlier code.
-
-| Case | legacy | no manifest | static manifest |
-| --- | --- | --- | --- |
-| `resolution/named-config` | pass | pass | pass |
-| `resolution/profile-default` | pass | pass | pass |
-| `resolution/profile-env-var` | pass | pass | pass |
-| `resolution/support-root` | pass | pass | pass |
-| `scope/scoped-groups` | pass | pass | pass |
-| `scope/global-groups` | pass | pass | pass |
-| `scope/hoisted-directory` | known | known | known |
-| `scope/single-environment` | known | pass | pass |
-| `scope/equal-rank-tie` | pass | pass | pass |
-| `hooks/order` | known | pass | pass |
-| `hooks/teardown-unwinds-setup` | pass | pass | pass |
-
-`known` is a feature that cannot run. In `scope/hoisted-directory` it is an unplaceable feature: the run stops before any scenario instead of failing one feature, in the earlier code and in the new. In `scope/single-environment` it is the legacy column only: the earlier runtime stops the whole run when a group has no steps environment, where the project model fails that group's feature and runs the rest. `hooks/order` is known in the legacy column only: the earlier runtime runs hooks in the order the files registered them, where the project model runs the root's, then the group's, then the module's, and unwinds them in teardown. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.
+`scope/hoisted-directory` is a feature that cannot be placed: the run stops before any scenario instead of failing one feature, and the kit records that as `known`. The same test covers what the kit does not: `-g` narrowing, a step file no feature can see, a group that shares the root's environment, a project with no step files, `--dry-run` and `--tags`.

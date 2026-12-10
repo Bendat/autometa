@@ -26,7 +26,7 @@ autometa run [options] [patterns...]
 | `-e, --environment <environment>` | Select a named environment (profile) from `environments` in your config. The selection also reaches the Vitest, Jest or Playwright process the CLI starts, through `AUTOMETA_ENVIRONMENT`. See [Environments (profiles)](#environments-profiles). |
 | `-g, --group <group>` | Filter module groups to include (affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
-| `-f, --format <format>` | Writes an extra output. The only format is `messages[:path]`, which writes the run as [Cucumber Messages](./messages.md) (NDJSON), by default to `reports/run.ndjson`; a path is relative to the folder you run from. A feature that fails before any scenario runs (such as [AM2112](./error-codes.md#am2112)) is written as a failed test-run hook, [so viewers show it](./messages.md#a-feature-that-fails-before-its-scenarios-run). Standalone runtime only: under a native runner, or with `--dry-run`, nothing is written and [AM3104](./error-codes.md#am3104) warns. An unsupported value stops the run with [AM1012](./error-codes.md#am1012). |
+| `-f, --format <format>` | Writes an extra output. The only format is `messages[:path]`, which writes the run as [Cucumber Messages](./messages.md) (NDJSON), by default to `reports/run.ndjson`; a path is relative to the folder you run from. A feature that fails before any scenario runs (such as [AM2506](./error-codes.md#am2506), a project with no suite tree) is written as a failed test-run hook, [so viewers show it](./messages.md#a-feature-that-fails-before-its-scenarios-run). Standalone runtime only: under a native runner, or with `--dry-run`, nothing is written and [AM3104](./error-codes.md#am3104) warns. An unsupported value stops the run with [AM1012](./error-codes.md#am1012). |
 | `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
@@ -509,11 +509,11 @@ env:
   AUTOMETA_ENVIRONMENT: ci
 ```
 
-#### `AUTOMETA_MANIFEST` and the `*_LEGACY` variables
+#### `AUTOMETA_MANIFEST`
 
 `AUTOMETA_MANIFEST` names a project manifest for a runner to read instead of resolving the project itself. `autometa run` sets it for the Vitest, Jest or Playwright process it starts, after writing a manifest (see [The project manifest](#the-project-manifest)); a value you set yourself is left alone and passed on. The Vitest plugin, the Jest transformer and the Playwright loader honour it. A missing or unreadable manifest stops the run with [AM1011](./error-codes.md#am1011); a manifest that no longer matches the step files (one changed, added or deleted) stops the feature with [AM1010](./error-codes.md#am1010). Leave it unset to resolve the project in the worker. See [Running without the CLI](../architecture/running-without-the-cli.md).
 
-`AUTOMETA_VITEST_LEGACY=1` makes the Vitest plugin use the transform it shipped before the manifest. It exists for one minor release; the `legacy` option of `autometa()` does the same and wins over the variable. `AUTOMETA_JEST_LEGACY=1` does the same for the Jest transformer, and the transformer's `legacy` option wins over it (see [Jest](../architecture/running-without-the-cli.md#jest)). `AUTOMETA_PLAYWRIGHT_LEGACY=1` does the same for the Playwright loader, which has no options to carry the choice (see [Playwright](../architecture/running-without-the-cli.md#playwright)). `AUTOMETA_STANDALONE_LEGACY=1` makes the CLI's built-in runtime (`--standalone`, or no native runner found) use the step-file discovery and scoping code it had before it moved onto the project model (see [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime)); it also lasts one minor release, and `0`, `false` or an empty value leave the new path on. The standalone runtime reads `AUTOMETA_MANIFEST` too, and checks a manifest that lists step definitions as the adapters do.
+The standalone runtime reads `AUTOMETA_MANIFEST` too, and checks a manifest that lists step definitions as the adapters do.
 
 #### Precedence
 
@@ -1412,7 +1412,7 @@ An unknown group or module is an error ([AM1201](./error-codes.md#am1201) to [AM
 | Ambiguous | [AM2102](./error-codes.md#am2102) | a step that two or more definitions on the same node match; a run takes the first |
 | Out of scope | [AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104) | a definition matches, but on a node the feature does not see; AM2104 when it is in a sibling module |
 | Unused | [AM2109](./error-codes.md#am2109) | a definition on a selected node that no scenario of the project uses |
-| Warnings | [AM2105](./error-codes.md#am2105), [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | a step file registered on another group's environment (only the rc builder can raise this), an expression that does not compile, a definition written twice; each names the file and line of the definition |
+| Warnings | [AM2106](./error-codes.md#am2106), [AM2107](./error-codes.md#am2107), and the model's own (an empty selection, [AM1205](./error-codes.md#am1205)) | an expression that does not compile, a definition written twice; each names the file and line of the definition |
 | Loading warnings | [AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105) | a step, support or event file connected, read an environment variable, started a process, wrote a file or left a timer running while it was imported. Printed as in the preflight, one block per code with the files under it. They are warnings until 1.0, so `--strict` exits `4` |
 | Not checked | none | a file that was stopped half-way (a blocked connect, say) may define steps nobody saw, so an undefined step under the nodes it feeds is left out. The text report lists the file under **Not checked** and JSON has it in `unchecked` |
 
@@ -1530,7 +1530,7 @@ autometa verify [paths...] [options]
 
 A stage that did not run says why: `blocked-by:<stage>`. Without `--all-stages`, every stage after the first failing one is `blocked-by:` that stage. A warning does not fail a stage.
 
-Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. On a suite tree, `bind` converts with the parameter types of the feature's own node. It does not check hooks and fixtures yet: the current runner builds them per scenario, and, on a builder project, a parameter type that reads the scenario's world is left for the run (the stage's `notes` count them). A suite tree's transformer never has the world, so one that reads it is reported.
+Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. On a suite tree, `bind` converts with the parameter types of the feature's own node. It does not check hooks and fixtures yet: the current runner builds them per scenario. A suite tree's transformer never has the world, so one that reads it is reported.
 
 ### Options
 

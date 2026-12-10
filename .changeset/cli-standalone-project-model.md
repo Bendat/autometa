@@ -12,4 +12,3 @@ feat(cli): the standalone runtime places features and picks step files through t
 - A step file no feature can see is no longer imported, so one that throws no longer stops the run with `AM1109`. The error now names the file that failed, not every file.
 - A group feature whose group exports no steps environment runs in the only environment loaded, instead of stopping with "No steps environment found for group". With several environments and none for the group, the error names the node and the groups that have one.
 - A project with features and no step files still runs and reports undefined steps.
-- Temporary, for one minor release: `AUTOMETA_STANDALONE_LEGACY=1` goes back to the earlier code.

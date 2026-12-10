@@ -34,16 +34,13 @@
  * - `AM2102`: a step matches more than one definition on the same node (ambiguous step).
  * - `AM2103`: a step matches a definition that is not in scope for the node its feature runs on.
  * - `AM2104`: the same, where the definition is in a sibling module under the same parent (a group or a module).
- * - `AM2105`: a step file's folder implies one node, but its steps are registered on another node's environment.
  * - `AM2106`: a Cucumber expression that does not compile.
  * - `AM2107`: two definitions with the same expression on one node.
  * - `AM2108`: a feature cannot be placed on the node its path or `@scope` tag names.
  * - `AM2109`: a step definition no selected scenario uses.
- * - `AM2112`: a feature's node has no steps environment (thrown as `NoStepsEnvironmentError`; the feature fails, the run goes on).
  * - `AM2301`: a step declares a table the feature step does not give (plan time, from `verify`; the same code when the step starts).
  * - `AM2302`: a feature step has a table, and the step definition it binds to declares none (plan time and step start).
  * - `AM2309`: a doc string the step declares and the feature step does not give, or one the feature step gives and the definition does not declare.
- * - `AM2503`: the project's files register through the builder and through the suite tree (`ProjectError`, a load error).
  * - `AM2504`: the suite tree declares a node the config does not (the node's steps cannot be placed).
  * - `AM2519`: a fixture's text reads a name its own layer overrides (a warning; the read is `AM2518` when it runs).
  * - `AM2523`: a node's `requires` names a requirement set the config's `env.requirements` does not define.
@@ -77,16 +74,13 @@ export const AM2101 = "AM2101";
 export const AM2102 = "AM2102";
 export const AM2103 = "AM2103";
 export const AM2104 = "AM2104";
-export const AM2105 = "AM2105";
 export const AM2106 = "AM2106";
 export const AM2107 = "AM2107";
 export const AM2108 = "AM2108";
 export const AM2109 = "AM2109";
-export const AM2112 = "AM2112";
 export const AM2301 = "AM2301";
 export const AM2302 = "AM2302";
 export const AM2309 = "AM2309";
-export const AM2503 = "AM2503";
 export const AM2504 = "AM2504";
 export const AM2506 = "AM2506";
 export const AM2519 = "AM2519";
@@ -121,16 +115,13 @@ export type ProjectDiagnosticCode =
   | typeof AM2102
   | typeof AM2103
   | typeof AM2104
-  | typeof AM2105
   | typeof AM2106
   | typeof AM2107
   | typeof AM2108
   | typeof AM2109
-  | typeof AM2112
   | typeof AM2301
   | typeof AM2302
   | typeof AM2309
-  | typeof AM2503
   | typeof AM2504
   | typeof AM2506
   | typeof AM2519

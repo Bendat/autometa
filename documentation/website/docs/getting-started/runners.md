@@ -87,24 +87,6 @@ Each `.feature` file becomes a small module that asks the project which step fil
 
 The `roots.steps` entries are expanded the way the CLI and the Vitest plugin expand them: a folder loads every code file in it, and a glob loads what it matches. With `stepScoping: "scoped"` a feature loads only its own group's step files and the root's, and runs on its own node of the suite tree.
 
-**Going back for one release**
-
-The previous transformer is kept for one minor release. Switch to it with the option or the variable:
-
-```js title="jest.config.cjs"
-module.exports = {
-  transform: {
-    "^.+\\.feature$": ["@autometa/jest-transformer", { legacy: true }],
-  },
-};
-```
-
-```bash
-AUTOMETA_JEST_LEGACY=1 pnpm jest
-```
-
-The option wins over the variable, so `{ legacy: false }` stays on the new path. If you need the switch, please open an issue saying why: the old path will be removed. What differs between the two is listed under [Jest](../architecture/running-without-the-cli.md#jest) in "Running without the CLI".
-
 </TabItem>
 <TabItem value="playwright">
 
@@ -157,16 +139,6 @@ Each `.feature` import becomes a small ES module that asks the project which ste
 
 The `roots.steps` entries are expanded as before. With `stepScoping: "scoped"` a feature now loads only its own group's step files and the root's, and runs on its own node of the suite tree. The resolved Autometa config (`test.tagFilter`, `test.timeout`, and the rest) now reaches the executor; `AUTOMETA_TAGS` still overrides the tag filter at run time. Files in a steps root named `*.spec.*` or `*.test.*`, and anything under `node_modules`, are not imported as step files.
 
-**Going back for one release**
-
-The previous bridge is kept for one minor release. The loader is registered without options, so the switch is the variable:
-
-```bash
-AUTOMETA_PLAYWRIGHT_LEGACY=1 pnpm playwright test
-```
-
-If you need the switch, please open an issue saying why: the old path will be removed. What differs between the two is listed under [Playwright](../architecture/running-without-the-cli.md#playwright) in "Running without the CLI".
-
 </TabItem>
 <TabItem value="standalone">
 
@@ -212,16 +184,6 @@ You can also point the runtime at a manifest, as the other runners do:
 AUTOMETA_MANIFEST=ci/project.json pnpm exec autometa run --standalone
 ```
 
-**Going back for one release**
-
-The runtime's earlier step-file discovery and scoping code is kept for one minor release:
-
-```bash
-AUTOMETA_STANDALONE_LEGACY=1 pnpm exec autometa run --standalone
-```
-
-If you need the switch, please open an issue saying why: the old path will be removed. What differs between the two is listed under [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime) in "Running without the CLI".
-
 </TabItem>
 </Tabs>
 
@@ -261,7 +223,6 @@ A file named by `AUTOMETA_CONFIG` that does not exist stops the run with `AM1001
 With Vitest, the config can sit above the Vite root (for example `/repo/autometa.config.ts` with the Vite root at `/repo/tests`). Its step roots, event roots and module group roots still resolve against the config's folder; see [A config above the Vite root](../reference/cli.md#a-config-above-the-vite-root).
 
 The Jest transformer no longer reads the config when it transforms; each feature resolves it when it loads, so switching `AUTOMETA_CONFIG` needs no cache clearing. A missing config shows up as a failed suite with `AM1001`. The Playwright loader behaves the same way: with no config at all it used to fall back to default step folders and now stops with `AM1001`.
-
 
 ## What the loader does
 

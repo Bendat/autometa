@@ -40,6 +40,11 @@ export interface ExpectedModel {
   readonly visible?: Readonly<Record<string, readonly string[]>>;
   /** The codes `diagnostics` must hold, sorted. Defaults to none. */
   readonly diagnostics?: readonly string[];
+  /**
+   * Codes a load with definitions adds to `diagnostics`: they need the suite tree the step files declare, which
+   * a static load does not read (a group the tree gives no node, `AM2532`).
+   */
+  readonly definitionsDiagnostics?: readonly string[];
   /** The profile the project resolves under. */
   readonly profile?: string;
   /** What the plan must say, checked on the load with definitions. Defaults to a plan with nothing unresolved. */

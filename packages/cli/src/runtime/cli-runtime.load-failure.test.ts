@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { createCliRuntime } from "./cli-runtime";
 
-describe("a feature that failed to load (D-63, AM2112)", () => {
+describe("a feature that failed to load (D-63, AM2506)", () => {
   const register = (focus: "focused" | "plain") => {
     const { runtime, execute } = createCliRuntime();
     runtime.suite("Feature: Focused", () => {
       (focus === "focused" ? runtime.test.only : runtime.test)("a chosen scenario", () => undefined);
     });
-    runtime.loadFailure?.("groups/api/login.feature", new Error("AM2112: no steps environment"));
+    runtime.loadFailure?.("groups/api/login.feature", new Error("AM2506: no suite tree"));
     runtime.suite("Feature: Other", () => {
       runtime.test("an unfocused scenario", () => undefined);
     });
@@ -34,7 +34,7 @@ describe("a feature that failed to load (D-63, AM2112)", () => {
 
   it("is not made pending by a dry run", async () => {
     const { runtime, execute } = createCliRuntime({ dryRun: true });
-    runtime.loadFailure?.("groups/api/login.feature", new Error("AM2112: no steps environment"));
+    runtime.loadFailure?.("groups/api/login.feature", new Error("AM2506: no suite tree"));
     const summary = await execute();
     expect(summary.failed).toBe(1);
     expect(summary.success).toBe(false);

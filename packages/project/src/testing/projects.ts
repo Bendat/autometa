@@ -17,9 +17,11 @@ export const trace = (label: string): void => {
 };
 `;
 
-const BASE_RUNNER = `import { CucumberRunner } from "@autometa/runner";
+/** The root of a project written as a suite tree: one `defineSuite` call, imported by every node and step file. */
+const SUITE = `import { defineSuite } from "@autometa/suite-tree";
 
-export const baseRunner = CucumberRunner.builder().withWorld({}).derivable();
+export const root = defineSuite({});
+export const { Given } = root;
 `;
 
 const config = (body: string): string =>
@@ -30,44 +32,57 @@ const feature = (header: string, scenarios: readonly (readonly [title: string, s
     .map(([title, steps]) => `  Scenario: ${title}\n${steps.map((step) => `    ${step}`).join("\n")}\n`)
     .join("\n")}`;
 
-/** The steps and groups every "groups" project shares: a root environment and two group environments. */
+/** The steps and nodes every "groups" project shares: a root, two groups and a module in each, every step on the node its file declares. */
 const groupFiles = {
   "support/trace.ts": TRACE,
-  "steps/base-runner.ts": BASE_RUNNER,
-  "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
-import { trace } from "../support/trace";
+  "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
 
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("the service is up", () => trace("root:service-up"));
 Given("a user is signed in", () => trace("root:signed-in"));
 `,
-  "groups/api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
-import { trace } from "../../support/trace";
+  "groups/api/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("api").steps();
-export const { Given } = stepsEnvironment;
+export const api = root.group("api", {});
+export const { Given } = api;
+`,
+  "groups/api/api.steps.ts": `import { trace } from "../../support/trace";
+import { Given } from "./node";
 
 Given("an api admin signs in", () => trace("api:admin"));
 Given("a user is signed in", () => trace("api:signed-in"));
 `,
-  "groups/api/billing/steps/billing.steps.ts": `import { Given } from "../../autometa.steps";
-import { trace } from "../../../../support/trace";
+  "groups/api/billing/node.ts": `import { api } from "../node";
+
+export const billing = api.module("billing", {});
+export const { Given } = billing;
+`,
+  "groups/api/billing/billing.steps.ts": `import { trace } from "../../../support/trace";
+import { Given } from "./node";
 
 Given("an invoice is due", () => trace("api/billing:invoice-due"));
 `,
-  "groups/shop/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
-import { trace } from "../../support/trace";
+  "groups/shop/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("shop").steps();
-export const { Given } = stepsEnvironment;
+export const shop = root.group("shop", {});
+export const { Given } = shop;
+`,
+  "groups/shop/shop.steps.ts": `import { trace } from "../../support/trace";
+import { Given } from "./node";
 
 Given("a shopper arrives", () => trace("shop:shopper"));
 Given("a user is signed in", () => trace("shop:signed-in"));
 `,
-  "groups/shop/cart/steps/cart.steps.ts": `import { Given } from "../../autometa.steps";
-import { trace } from "../../../../support/trace";
+  "groups/shop/cart/node.ts": `import { shop } from "../node";
+
+export const cart = shop.module("cart", {});
+export const { Given } = cart;
+`,
+  "groups/shop/cart/cart.steps.ts": `import { trace } from "../../../support/trace";
+import { Given } from "./node";
 
 Given("the cart has an item", () => trace("shop/cart:item"));
 `,
@@ -79,7 +94,7 @@ const groupsConfig = (scoping: "scoped" | "global", hoisted: "tag" | "directory"
     runner: "vitest",
     roots: {
       features: ${JSON.stringify(features)},
-      steps: ["steps/root.steps.ts", "groups/**/autometa.steps.ts", "groups/**/steps/*.steps.ts"],
+      steps: ["suite.ts", "groups/**/node.ts", "groups/**/*.steps.ts"],
     },
     modules: {
       stepScoping: "${scoping}",
@@ -161,6 +176,19 @@ const groupTrace = [
   "shop:shopper",
 ] as const;
 
+/**
+ * Under global scoping every step is visible to every feature, and the tree runs it: the root feature that uses an
+ * api step and the shop feature that does too both pass, where under scoped scoping each fails with AM2103.
+ */
+const globalScenarios = groupScenarios.map((scenario) => ({ ...scenario, status: "passed" as const }));
+
+const globalTrace = [
+  ...groupTrace,
+  // features/leak.feature and groups/shop/crossover.feature, each running the api group's step
+  "api:admin",
+  "api:admin",
+] as const;
+
 const groupPlacement = {
   "features/hoisted.feature": { node: "api/billing", origin: "scope-tag" },
   "features/leak.feature": { node: "root", origin: "root" },
@@ -176,7 +204,7 @@ const scopedGroups: ConformanceProject = {
   name: "scope/scoped-groups",
   group: "scope",
   summary:
-    "stepScoping scoped: a module sees its group's and the root's steps, a group never sees a sibling's, and the same sentence defined in the root and two groups runs the feature's own.",
+    "stepScoping scoped: a module sees its group's and the root's steps, a group never sees a sibling's, and the same sentence defined in the root and two groups runs the feature's own. Written as a suite tree: a root, two groups and a module in each, every step on the node its file declares.",
   files: {
     ...groupFiles,
     "autometa.config.ts": groupsConfig("scoped", "tag", ["features", "groups"]),
@@ -220,103 +248,11 @@ const scopedGroups: ConformanceProject = {
   },
 };
 
-/**
- * The same project as `scope/scoped-groups`, written as a suite tree: a root, two groups and a module in each,
- * every step registered on the node its file declares. Its model must equal the builder's (same placements, same
- * visible steps, same plan); `suite-tree-differential.spec.ts` holds the two to each other.
- */
-const treeFiles = {
-  "support/trace.ts": TRACE,
-  "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
-import { trace } from "./support/trace";
-
-export const root = defineSuite({});
-export const { Given } = root;
-
-Given("the service is up", () => trace("root:service-up"));
-Given("a user is signed in", () => trace("root:signed-in"));
-`,
-  "groups/api/node.ts": `import { root } from "../../suite";
-
-export const api = root.group("api", {});
-export const { Given } = api;
-`,
-  "groups/api/api.steps.ts": `import { trace } from "../../support/trace";
-import { Given } from "./node";
-
-Given("an api admin signs in", () => trace("api:admin"));
-Given("a user is signed in", () => trace("api:signed-in"));
-`,
-  "groups/api/billing/node.ts": `import { api } from "../node";
-
-export const billing = api.module("billing", {});
-export const { Given } = billing;
-`,
-  "groups/api/billing/billing.steps.ts": `import { trace } from "../../../support/trace";
-import { Given } from "./node";
-
-Given("an invoice is due", () => trace("api/billing:invoice-due"));
-`,
-  "groups/shop/node.ts": `import { root } from "../../suite";
-
-export const shop = root.group("shop", {});
-export const { Given } = shop;
-`,
-  "groups/shop/shop.steps.ts": `import { trace } from "../../support/trace";
-import { Given } from "./node";
-
-Given("a shopper arrives", () => trace("shop:shopper"));
-Given("a user is signed in", () => trace("shop:signed-in"));
-`,
-  "groups/shop/cart/node.ts": `import { shop } from "../node";
-
-export const cart = shop.module("cart", {});
-export const { Given } = cart;
-`,
-  "groups/shop/cart/cart.steps.ts": `import { trace } from "../../../support/trace";
-import { Given } from "./node";
-
-Given("the cart has an item", () => trace("shop/cart:item"));
-`,
-} as const;
-
-const treeConfig = config(`{
-  default: {
-    runner: "vitest",
-    roots: {
-      features: ["features", "groups"],
-      steps: ["suite.ts", "groups/**/node.ts", "groups/**/*.steps.ts"],
-    },
-    modules: {
-      stepScoping: "scoped",
-      hoistedFeatures: { scope: "tag", strict: true },
-      groups: {
-        api: { root: "groups/api", modules: ["billing"] },
-        shop: { root: "groups/shop", modules: ["cart"] },
-      },
-    },
-  },
-}`);
-
-const treeScopedGroups: ConformanceProject = {
-  name: "scope/tree-scoped-groups",
-  group: "scope",
-  summary:
-    "scope/scoped-groups written as a suite tree: nodes declare their steps, a module sees its group's and the root's, and the model, the visible steps and the plan equal the builder project's.",
-  files: {
-    ...treeFiles,
-    "autometa.config.ts": treeConfig,
-    ...placedFeatures,
-    "features/hoisted.feature": hoistedTag,
-  },
-  expect: scopedGroups.expect,
-};
-
 const globalGroups: ConformanceProject = {
   name: "scope/global-groups",
   group: "scope",
   summary:
-    "stepScoping global: every step is visible to every feature of the same steps environment, and each feature still runs in its own group's environment.",
+    "stepScoping global: every step is visible to every feature and runs for it, the feature's own node's first, so a root feature can use a group's step.",
   files: {
     ...groupFiles,
     "autometa.config.ts": groupsConfig("global", "tag", ["features", "groups"]),
@@ -327,20 +263,21 @@ const globalGroups: ConformanceProject = {
     model: {
       features: groupPlacement,
       visible: {
+        // The root's own steps first, then every other node's in the order the step files register them.
         root: [
+          "the service is up",
+          "a user is signed in",
           "an api admin signs in",
           "a user is signed in",
           "an invoice is due",
-          "the service is up",
-          "a user is signed in",
+          "the cart has an item",
           "a shopper arrives",
           "a user is signed in",
-          "the cart has an item",
         ],
       },
     },
-    scenarios: groupScenarios,
-    trace: groupTrace,
+    scenarios: globalScenarios,
+    trace: globalTrace,
   },
 };
 
@@ -391,31 +328,30 @@ const singleEnvironment: ConformanceProject = {
   name: "scope/single-environment",
   group: "scope",
   summary:
-    "A scoped project that exports one steps environment resolves like any other (D-53 item 4): the node decides, so the root's features run in it and a group's feature, whose group has no environment, fails with AM2112 instead of borrowing the only one.",
+    "A group the config declares and the suite tree gives no node is an empty node (D-100 item 7): a feature placed on it runs on the nearest declared node, here the root, with that node's steps, and the plan warns with AM2532. It replaces the builder's AM2112, where the feature failed.",
   files: {
     "support/trace.ts": TRACE,
-    "steps/base-runner.ts": BASE_RUNNER,
-    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
-import { trace } from "../support/trace";
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
 
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
+export const root = defineSuite({});
+export const { Given } = root;
 
 Given("the service is up", () => trace("root:service-up"));
 `,
     "autometa.config.ts": config(`{
   default: {
     runner: "vitest",
-    roots: { features: ["features", "groups"], steps: ["steps/root.steps.ts"] },
+    roots: { features: ["features", "groups"], steps: ["suite.ts"] },
     modules: {
       stepScoping: "scoped",
       groups: { api: { root: "groups/api", modules: ["billing"] } },
     },
   },
 }`),
-    "features/smoke.feature": feature("Feature: Smoke", [["the only environment serves the root", ["Given the service is up"]]]),
+    "features/smoke.feature": feature("Feature: Smoke", [["the root's node serves the root", ["Given the service is up"]]]),
     "groups/api/login.feature": feature("Feature: Api login", [
-      ["a group without an environment does not borrow the root's", ["Given the service is up"]],
+      ["a group without a node runs on the root's", ["Given the service is up"]],
     ]),
   },
   expect: {
@@ -424,23 +360,25 @@ Given("the service is up", () => trace("root:service-up"));
         "features/smoke.feature": { node: "root", origin: "root" },
         "groups/api/login.feature": { node: "api", origin: "path" },
       },
+      definitionsDiagnostics: ["AM2532"],
     },
     scenarios: [
-      { file: "features/smoke.feature", title: "the only environment serves the root", status: "passed" },
-      // The feature fails while it is collected, so the host reports the file, not a scenario.
-      { file: "groups/api/login.feature", title: "groups/api/login.feature", status: "failed" },
+      { file: "features/smoke.feature", title: "the root's node serves the root", status: "passed" },
+      { file: "groups/api/login.feature", title: "a group without a node runs on the root's", status: "passed" },
     ],
-    trace: ["root:service-up"],
+    trace: ["root:service-up", "root:service-up"],
   },
 };
 
-const HOOK_NAMES = ["BeforeFeature", "BeforeScenario", "BeforeStep", "AfterStep", "AfterScenario", "AfterFeature"] as const;
+const HOOK_NAMES = ["BeforeFeature", "Before", "BeforeStep", "AfterStep", "After", "AfterFeature"] as const;
 
-/** One file's hooks, each tracing `<hook>:<node>`; `env` is the steps environment they register on. */
-const hookFile = (importEnv: string, node: string, traceImport: string): string => `${importEnv}
+/** One file's hooks, each tracing `<hook>:<node>`; `node` is the node they register on. */
+const hookFile = (nodeImport: string, nodeName: string, label: string, traceImport: string): string => `${nodeImport}
 ${traceImport}
 
-${HOOK_NAMES.map((name) => `${name}(() => trace("${name}:${node}"));`).join("\n")}
+const { ${HOOK_NAMES.join(", ")} } = ${nodeName};
+
+${HOOK_NAMES.map((name) => `${name}(() => trace("${name}:${label}"));`).join("\n")}
 `;
 
 const hookOrder: ConformanceProject = {
@@ -450,29 +388,21 @@ const hookOrder: ConformanceProject = {
     "Setup hooks run root, group, module and teardown hooks unwind them: module, group, root (D-53 item 5, D-63). The module's hook file loads first and the root's last, so registration order alone would give the opposite; it holds for the feature, scenario and step hooks, before and after.",
   files: {
     "support/trace.ts": TRACE,
-    "steps/base-runner.ts": BASE_RUNNER,
-    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+    "suite.ts": SUITE,
+    "steps/root-hooks.ts": hookFile(`import { root } from "../suite";`, "root", "root", `import { trace } from "../support/trace";`),
+    "groups/api/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.steps();
+export const api = root.group("api", {});
 `,
-    "steps/root-hooks.steps.ts": hookFile(
-      `import { stepsEnvironment } from "./root.steps";\nconst { ${HOOK_NAMES.join(", ")} } = stepsEnvironment;`,
-      "root",
-      `import { trace } from "../support/trace";`
-    ),
-    "groups/api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+    "groups/api/hooks.ts": hookFile(`import { api } from "./node";`, "api", "group", `import { trace } from "../../support/trace";`),
+    "groups/api/billing/node.ts": `import { api } from "../node";
 
-export const stepsEnvironment = baseRunner.group("api").steps();
+export const billing = api.module("billing", {});
 `,
-    "groups/api/hooks.steps.ts": hookFile(
-      `import { stepsEnvironment } from "./autometa.steps";\nconst { ${HOOK_NAMES.join(", ")} } = stepsEnvironment;`,
-      "group",
-      `import { trace } from "../../support/trace";`
-    ),
-    "groups/api/billing/steps/billing.steps.ts": `import { stepsEnvironment } from "../../autometa.steps";
-import { trace } from "../../../../support/trace";
+    "groups/api/billing/billing.steps.ts": `import { billing } from "./node";
+import { trace } from "../../../support/trace";
 
-const { Given, ${HOOK_NAMES.join(", ")} } = stepsEnvironment;
+const { Given, ${HOOK_NAMES.join(", ")} } = billing;
 
 ${HOOK_NAMES.map((name) => `${name}(() => trace("${name}:module"));`).join("\n")}
 Given("an invoice is due", () => trace("step:invoice-due"));
@@ -485,11 +415,12 @@ Given("an invoice is due", () => trace("step:invoice-due"));
       // The module's file is listed first and the root's last: registration order alone would run
       // the module's hooks before the group's and the root's.
       steps: [
-        "groups/api/billing/steps/billing.steps.ts",
-        "groups/api/hooks.steps.ts",
-        "groups/api/autometa.steps.ts",
-        "steps/root-hooks.steps.ts",
-        "steps/root.steps.ts",
+        "groups/api/billing/billing.steps.ts",
+        "groups/api/billing/node.ts",
+        "groups/api/hooks.ts",
+        "groups/api/node.ts",
+        "steps/root-hooks.ts",
+        "suite.ts",
       ],
     },
     modules: {
@@ -508,9 +439,9 @@ Given("an invoice is due", () => trace("step:invoice-due"));
       "BeforeFeature:root",
       "BeforeFeature:group",
       "BeforeFeature:module",
-      "BeforeScenario:root",
-      "BeforeScenario:group",
-      "BeforeScenario:module",
+      "Before:root",
+      "Before:group",
+      "Before:module",
       "BeforeStep:root",
       "BeforeStep:group",
       "BeforeStep:module",
@@ -518,9 +449,9 @@ Given("an invoice is due", () => trace("step:invoice-due"));
       "AfterStep:module",
       "AfterStep:group",
       "AfterStep:root",
-      "AfterScenario:module",
-      "AfterScenario:group",
-      "AfterScenario:root",
+      "After:module",
+      "After:group",
+      "After:root",
       "AfterFeature:module",
       "AfterFeature:group",
       "AfterFeature:root",
@@ -538,47 +469,43 @@ const teardownUnwindsSetup: ConformanceProject = {
     "support/connection.ts": `/** A stand-in for a connection: opened by the root's setup and used by the group's. */
 export const connection = { open: false };
 `,
-    "steps/base-runner.ts": BASE_RUNNER,
-    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
-
-export const stepsEnvironment = baseRunner.steps();
-`,
-    "steps/root-hooks.steps.ts": `import { stepsEnvironment } from "./root.steps";
+    "suite.ts": SUITE,
+    "steps/root-hooks.ts": `import { root } from "../suite";
 import { connection } from "../support/connection";
 import { trace } from "../support/trace";
 
-const { BeforeScenario, AfterScenario } = stepsEnvironment;
+const { Before, After } = root;
 
-BeforeScenario("open the connection", () => {
+Before(() => {
   connection.open = true;
   trace("root:open");
 });
-AfterScenario("close the connection", () => {
+After(() => {
   connection.open = false;
   trace("root:close");
 });
 `,
-    "groups/api/autometa.steps.ts": `import { baseRunner } from "../../steps/base-runner";
+    "groups/api/node.ts": `import { root } from "../../suite";
 
-export const stepsEnvironment = baseRunner.group("api").steps();
-export const { Given } = stepsEnvironment;
+export const api = root.group("api", {});
+export const { Given } = api;
 `,
-    "groups/api/hooks.steps.ts": `import { stepsEnvironment } from "./autometa.steps";
+    "groups/api/hooks.ts": `import { api } from "./node";
 import { connection } from "../../support/connection";
 import { trace } from "../../support/trace";
 
-const { BeforeScenario, AfterScenario } = stepsEnvironment;
+const { Before, After } = api;
 
-BeforeScenario("use the connection", () => {
+Before(() => {
   if (!connection.open) throw new Error("the connection is not open yet");
   trace("api:use");
 });
-AfterScenario("flush through the connection", () => {
+After(() => {
   if (!connection.open) throw new Error("the connection was closed before the group's teardown");
   trace("api:flush");
 });
 `,
-    "groups/api/steps/api.steps.ts": `import { Given } from "../autometa.steps";
+    "groups/api/steps/api.steps.ts": `import { Given } from "../node";
 import { trace } from "../../../support/trace";
 
 Given("an order is placed", () => trace("api:order"));
@@ -592,10 +519,10 @@ Given("an order is placed", () => trace("api:order"));
       // run the root's teardown first.
       steps: [
         "groups/api/steps/api.steps.ts",
-        "groups/api/hooks.steps.ts",
-        "groups/api/autometa.steps.ts",
-        "steps/root-hooks.steps.ts",
-        "steps/root.steps.ts",
+        "groups/api/hooks.ts",
+        "groups/api/node.ts",
+        "steps/root-hooks.ts",
+        "suite.ts",
       ],
     },
     modules: {
@@ -618,18 +545,15 @@ const equalRankTie: ConformanceProject = {
   name: "scope/equal-rank-tie",
   group: "scope",
   summary:
-    "Two definitions of one sentence at the same rank: the one registered first wins (D-49), also when it is registered after nine others, where the RC's counter ids (step-9, step-10) stop sorting in registration order as text.",
+    "Two definitions of one sentence at the same rank: the one registered first wins (D-49), also when it is registered after nine others, where ids that are counters (step-9, step-10) would stop sorting in registration order as text.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
   default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
 }`),
-    "steps/base-runner.ts": BASE_RUNNER,
-    "steps/ties.steps.ts": `import { baseRunner } from "./base-runner";
+    "steps/suite.ts": SUITE,
+    "steps/ties.steps.ts": `import { Given } from "./suite";
 import { trace } from "../support/trace";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
 
 Given("a tied step", () => trace("tie:first"));
 Given("a tied step", () => trace("tie:second"));
@@ -670,23 +594,17 @@ Given("a late tied step", () => trace("late:second"));
 const profileFiles = {
   "support/trace.ts": TRACE,
   "autometa.config.ts": config(`{
-  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/default.steps.ts"] } },
-  environments: { alt: { roots: { steps: ["steps/alt.steps.ts"] } } },
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/suite.ts", "steps/default.steps.ts"] } },
+  environments: { alt: { roots: { steps: ["steps/suite.ts", "steps/alt.steps.ts"] } } },
 }`),
-  "steps/base-runner.ts": BASE_RUNNER,
-  "steps/default.steps.ts": `import { baseRunner } from "./base-runner";
+  "steps/suite.ts": SUITE,
+  "steps/default.steps.ts": `import { Given } from "./suite";
 import { trace } from "../support/trace";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
 
 Given("a profile step", () => trace("profile:default"));
 `,
-  "steps/alt.steps.ts": `import { baseRunner } from "./base-runner";
+  "steps/alt.steps.ts": `import { Given } from "./suite";
 import { trace } from "../support/trace";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
 
 Given("a profile step", () => trace("profile:alt"));
 `,
@@ -738,12 +656,9 @@ const namedConfig: ConformanceProject = {
     "autometa.e2e.config.ts": config(`{
   default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
 }`),
-    "steps/base-runner.ts": BASE_RUNNER,
-    "steps/named.steps.ts": `import { baseRunner } from "./base-runner";
+    "steps/suite.ts": SUITE,
+    "steps/named.steps.ts": `import { Given } from "./suite";
 import { trace } from "../support/trace";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
 
 Given("the named config was found", () => trace("named:found"));
 `,
@@ -766,19 +681,16 @@ const supportRoot: ConformanceProject = {
     "autometa.config.ts": config(`{
   default: {
     runner: "vitest",
-    roots: { features: ["features"], steps: ["steps/root.steps.ts"], support: ["support-steps"] },
+    roots: { features: ["features"], steps: ["steps/suite.ts", "steps/root.steps.ts"], support: ["support-steps"] },
   },
 }`),
-    "steps/base-runner.ts": BASE_RUNNER,
-    "steps/root.steps.ts": `import { baseRunner } from "./base-runner";
+    "steps/suite.ts": SUITE,
+    "steps/root.steps.ts": `import { Given } from "./suite";
 import { trace } from "../support/trace";
-
-export const stepsEnvironment = baseRunner.steps();
-export const { Given } = stepsEnvironment;
 
 Given("a step from the steps root", () => trace("steps:root"));
 `,
-    "support-steps/extra.steps.ts": `import { Given } from "../steps/root.steps";
+    "support-steps/extra.steps.ts": `import { Given } from "../steps/suite";
 import { trace } from "../support/trace";
 
 Given("a step from the support root", () => trace("support:extra"));
@@ -1141,16 +1053,5 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   equalRankTie,
   hookOrder,
   teardownUnwindsSetup,
-  treeScopedGroups,
   treeWorld,
 ];
-
-/** The builder project each tree project mirrors, by name. `suite-tree-differential.spec.ts` holds the two to each other. */
-export const treeMirrors: Readonly<Record<string, string>> = {
-  "scope/tree-scoped-groups": "scope/scoped-groups",
-};
-
-/** The kit's suite-tree projects: the ones of `conformanceProjects` that have a builder twin. */
-export const treeConformanceProjects: readonly ConformanceProject[] = conformanceProjects.filter(
-  (project) => project.name in treeMirrors
-);

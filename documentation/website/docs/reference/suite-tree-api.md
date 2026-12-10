@@ -949,7 +949,7 @@ env: {
 | Code | When |
 | --- | --- |
 | [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, and a `use` or a pack that is not valid, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
-| [AM2503](./error-codes.md#am2503) | a project that mixes a tree with the rc builder, which is being removed |
+| [AM2503](./error-codes.md#am2503) | retired: a project that mixed a tree with the rc builder, which is removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
 | [AM2507](./error-codes.md#am2507) | a state slot, or a pack's slot, read before anything set it |

@@ -1,5 +1,5 @@
 // Claim 6: assertion plugins keep their types through every level. A module that adds a plugin does not erase an
-// ancestor's. (The RC builder's extendWorld/extendApp reset facet types: spike convention 7.)
+// ancestor's.
 import type { Assert, Equal } from './schema';
 import type { WorldOf } from '@autometa/suite-tree';
 import { defineMatcher } from '@autometa/suite-tree';

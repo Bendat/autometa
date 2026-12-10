@@ -1,8 +1,8 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { PLAYWRIGHT_LEGACY_ENV_VAR, generateBridgeCode } from "../bridge-generator";
+import { generateBridgeCode } from "../bridge-generator";
 import type { ProjectHandle } from "@autometa/project/runtime";
 
 import { explicitFiles, isNotStepFile } from "../runtime";
@@ -12,18 +12,6 @@ const FEATURE = "Feature: Deep\n  Scenario: S\n    Given a step\n";
 const featurePath = join(root, "deep.feature");
 
 describe("the bridge that asks the project", () => {
-  const saved = process.env[PLAYWRIGHT_LEGACY_ENV_VAR];
-  beforeEach(() => {
-    delete process.env[PLAYWRIGHT_LEGACY_ENV_VAR];
-  });
-  afterEach(() => {
-    if (saved === undefined) {
-      delete process.env[PLAYWRIGHT_LEGACY_ENV_VAR];
-    } else {
-      process.env[PLAYWRIGHT_LEGACY_ENV_VAR] = saved;
-    }
-  });
-
   it("generates a module that calls loadFeature and pastes nothing about the project", () => {
     const code = generateBridgeCode(featurePath, FEATURE, root);
     expect(code).toContain("await loadFeature({");
@@ -31,10 +19,11 @@ describe("the bridge that asks the project", () => {
     // The module uses forward slashes on every platform.
     expect(code).toContain(JSON.stringify(featurePath.replace(/\\/gu, "/")));
     expect(code).toContain(JSON.stringify(root.replace(/\\/gu, "/")));
-    // The legacy module carried the step patterns, the debug dump and the resolved roots.
+    // The module carries no step patterns and no resolved roots.
     expect(code).not.toContain("loadStepModules");
     expect(code).not.toContain("found-steps");
     expect(code).not.toContain("stepPatterns");
+    expect(code).not.toContain("CucumberRunner");
   });
 
   it("does not read the config when it generates, so a missing config is the test's failure", () => {
@@ -51,21 +40,10 @@ describe("the bridge that asks the project", () => {
     expect(specifier).toContain("runtime.");
   });
 
-  it("keeps the runtime tag filter override the legacy bridge had", () => {
+  it("keeps the runtime tag filter override", () => {
     const code = generateBridgeCode(featurePath, FEATURE, root);
     expect(code).toContain("AUTOMETA_TAGS");
     expect(code).toContain("CUCUMBER_FILTER_TAGS");
-  });
-
-  it("generates the legacy bridge for legacy: true or AUTOMETA_PLAYWRIGHT_LEGACY, and the option wins", () => {
-    expect(generateBridgeCode(featurePath, FEATURE, root, { legacy: true })).toContain("found-steps");
-
-    process.env[PLAYWRIGHT_LEGACY_ENV_VAR] = "1";
-    expect(generateBridgeCode(featurePath, FEATURE, root)).toContain("found-steps");
-    expect(generateBridgeCode(featurePath, FEATURE, root, { legacy: false })).toContain("await loadFeature({");
-
-    process.env[PLAYWRIGHT_LEGACY_ENV_VAR] = "off";
-    expect(generateBridgeCode(featurePath, FEATURE, root)).toContain("await loadFeature({");
   });
 });
 

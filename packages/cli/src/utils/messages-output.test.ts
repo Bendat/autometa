@@ -57,50 +57,6 @@ describe("parseFormatSpecs", () => {
 });
 
 describe("buildCatalogue", () => {
-  const environment = (steps: unknown[], hooks: unknown[]) =>
-    ({
-      getPlan: () => ({
-        stepsById: new Map((steps as { id: string }[]).map((step) => [step.id, step])),
-        hooksById: new Map((hooks as { id: string }[]).map((hook) => [hook.id, hook])),
-      }),
-    }) as never;
-  const toProjectPath = (file: string) => file.replace("/repo/", "");
-
-  it("lists steps and hooks once, relative to the project root", () => {
-    const step = { id: "s1", expression: "I order {int} espresso", source: { file: "/repo/src/steps/orders.ts", line: 8 } };
-    const hook = { id: "h1", type: "beforeScenario", description: "reset", source: { file: "/repo/src/hooks.ts", line: 3 } };
-    expect(buildCatalogue([environment([step], [hook]), environment([step], [hook])], toProjectPath)).toEqual({
-      steps: [{ id: "s1", expression: "I order {int} espresso", uri: "src/steps/orders.ts", line: 8 }],
-      hooks: [{ id: "h1", kind: "beforeScenario", name: "reset", uri: "src/hooks.ts", line: 3 }],
-    });
-  });
-
-  it("names a definition by the id the project model gives it, not the builder's counter, and lists it once", () => {
-    const step = { id: "step-7", expression: "I order {int} espresso", source: { file: "/repo/src/steps/orders.ts", line: 8 } };
-    const copy = { ...step, id: "step-31" };
-    const hook = { id: "hook-2", type: "beforeScenario", description: "reset" };
-    const ids = new Map<object, string>([
-      [step, "3f9a1c0b7d21"],
-      [copy, "3f9a1c0b7d21"],
-      [hook, "a41c88e02f6d"],
-    ]);
-    expect(buildCatalogue([environment([step], [hook]), environment([copy], [hook])], toProjectPath, ids)).toEqual({
-      steps: [{ id: "3f9a1c0b7d21", expression: "I order {int} espresso", uri: "src/steps/orders.ts", line: 8 }],
-      hooks: [{ id: "a41c88e02f6d", kind: "beforeScenario", name: "reset" }],
-    });
-  });
-
-  it("leaves out a source that lies outside the project", () => {
-    const step = { id: "s1", expression: "x", source: { file: "../packages/scopes/dist/index.cjs", line: 572 } };
-    const hook = { id: "h1", type: "afterStep" };
-    expect(buildCatalogue([environment([step], [hook])], (file) => file)).toEqual({
-      steps: [{ id: "s1", expression: "x" }],
-      hooks: [{ id: "h1", kind: "afterStep" }],
-    });
-  });
-});
-
-describe("buildCatalogue for a suite tree", () => {
   const toProjectPath = (file: string) => file.replace("/repo/", "");
   const plan = (steps: { id: string }[], hooks: { id: string }[]) => ({
     stepsById: new Map(steps.map((step) => [step.id, step])) as never,
@@ -109,26 +65,26 @@ describe("buildCatalogue for a suite tree", () => {
 
   it("lists what the feature plans carry, once each, with the project-relative reference the plan records", () => {
     const step = { id: "3f9a1c0b7d21", expression: "I order {int} espresso", source: { file: "/repo/src/suite.ts", line: 8 } };
-    const hook = { id: "a41c88e02f6d", type: "beforeScenario", source: { file: "/repo/src/suite.ts", line: 12 } };
+    const hook = { id: "a41c88e02f6d", type: "beforeScenario", description: "reset", source: { file: "/repo/src/suite.ts", line: 12 } };
     // Two features share the same definitions: the plans hold the same ids.
-    expect(buildCatalogue([], toProjectPath, new Map(), [plan([step], [hook]), plan([{ ...step }], [{ ...hook }])])).toEqual({
+    expect(buildCatalogue([plan([step], [hook]), plan([{ ...step }], [{ ...hook }])], toProjectPath)).toEqual({
       steps: [{ id: "3f9a1c0b7d21", expression: "I order {int} espresso", uri: "src/suite.ts", line: 8 }],
-      hooks: [{ id: "a41c88e02f6d", kind: "beforeScenario", uri: "src/suite.ts", line: 12 }],
+      hooks: [{ id: "a41c88e02f6d", kind: "beforeScenario", name: "reset", uri: "src/suite.ts", line: 12 }],
     });
   });
 
   it("leaves a reference outside the project out", () => {
     const step = { id: "s1", expression: "x", source: { file: "../packages/http/dist/index.cjs", line: 4 } };
-    expect(buildCatalogue([], (file) => file, new Map(), [plan([step], [])])).toEqual({
+    const hook = { id: "h1", type: "afterStep" };
+    expect(buildCatalogue([plan([step], [hook])], (file) => file)).toEqual({
       steps: [{ id: "s1", expression: "x" }],
-      hooks: [],
+      hooks: [{ id: "h1", kind: "afterStep" }],
     });
   });
 });
 
 describe("buildCatalogue on Windows paths", () => {
-  const environment = (step: unknown) =>
-    ({ getPlan: () => ({ stepsById: new Map([["s1", step]]), hooksById: new Map() }) }) as never;
+  const plan = (step: unknown) => ({ stepsById: new Map([["s1", step]]), hooksById: new Map() }) as never;
 
   it.each([
     ["backslashes", "..\\..\\packages\\scopes\\dist\\index.cjs"],
@@ -137,12 +93,12 @@ describe("buildCatalogue on Windows paths", () => {
     ["an absolute path", "/shared/steps.ts"],
   ])("leaves out a source outside the project written with %s", (_name, file) => {
     const step = { id: "s1", expression: "x", source: { file, line: 1 } };
-    expect(buildCatalogue([environment(step)], (value) => value).steps).toEqual([{ id: "s1", expression: "x" }]);
+    expect(buildCatalogue([plan(step)], (value) => value).steps).toEqual([{ id: "s1", expression: "x" }]);
   });
 
   it("keeps a project source written with backslashes, as forward slashes", () => {
     const step = { id: "s1", expression: "x", source: { file: "src\\steps\\orders.ts", line: 4 } };
-    expect(buildCatalogue([environment(step)], (value) => value).steps).toEqual([
+    expect(buildCatalogue([plan(step)], (value) => value).steps).toEqual([
       { id: "s1", expression: "x", uri: "src/steps/orders.ts", line: 4 },
     ]);
   });
@@ -194,7 +150,7 @@ describe("startMessagesOutput", () => {
       projectRoot: dir,
       features: ["login.feature"],
       catalogue: {},
-      featureFailures: [{ uri: "login.feature", code: "AM2112", node: "api", error: new Error("AM2112: no steps environment") }],
+      featureFailures: [{ uri: "login.feature", code: "AM2506", node: "api", error: new Error("AM2506: no suite tree") }],
     });
     output?.finish({ success: false });
     const lines = readFileSync(join(dir, "run.ndjson"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
@@ -211,7 +167,7 @@ describe("startMessagesOutput", () => {
       "testRunFinished",
     ]);
     expect(lines.find((line) => line.testRunHookFinished).testRunHookFinished.result.status).toBe("FAILED");
-    expect(JSON.parse(lines.find((line) => line.attachment).attachment.body)).toMatchObject({ uri: "login.feature", code: "AM2112", node: "api" });
+    expect(JSON.parse(lines.find((line) => line.attachment).attachment.body)).toMatchObject({ uri: "login.feature", code: "AM2506", node: "api" });
     expect(lines.at(-1).testRunFinished.success).toBe(false);
   });
 

@@ -28,7 +28,6 @@ const environmentKeys = [
   "AUTOMETA_CONFIG",
   "AUTOMETA_DRY_RUN",
   "AUTOMETA_PREFLIGHT",
-  "AUTOMETA_STANDALONE_LEGACY",
   TOKEN_KEY,
 ];
 
@@ -425,34 +424,6 @@ root.Given("the till is open", ({ app }: any) => { void app.till; });
       const text = JSON.stringify(messages);
       expect(text).toContain(MASK);
       expect(text).not.toContain(SECRET);
-    }, 60_000);
-  });
-
-  describe("a builder project", () => {
-    const BUILDER_STEPS = (hook: string): string => `import { CucumberRunner } from "@autometa/runner";
-
-const held = () => (globalThis as any)["${HELD}"];
-
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-const { Given, AfterScenario, ${hook} } = stepsEnvironment;
-Given("the till is open", () => { held().steps.push("step"); });
-AfterScenario(() => { held().afters.push("after"); });
-${hook}(() => { throw new Error("${BOOM}"); });
-`;
-
-    it("fails the scenarios when a BeforeFeature hook throws", async () => {
-      scaffold(BUILDER_STEPS("BeforeFeature"));
-      const { summary } = await run();
-      expect(summary).toMatchObject({ total: 3, passed: 0, failed: 3, success: false });
-      expect(summary.scenarios.map((scenario) => scenario.error?.message)).toEqual([BOOM, BOOM, BOOM]);
-      expect(held().steps).toEqual([]);
-    }, 60_000);
-
-    it("fails the run when an AfterFeature hook throws", async () => {
-      scaffold(BUILDER_STEPS("AfterFeature"));
-      const { summary, console: output } = await run();
-      expect(summary).toMatchObject({ total: 3, passed: 3, failed: 0, success: false });
-      expect(output).toContain(BOOM);
     }, 60_000);
   });
 });

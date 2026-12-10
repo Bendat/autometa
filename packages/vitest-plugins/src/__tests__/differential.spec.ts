@@ -17,16 +17,16 @@ import {
 } from "@autometa/project/testing";
 
 /**
- * The differential run. Every conformance project is driven through a real Vitest process four ways:
+ * The differential run. Every conformance project is driven through a real Vitest process three ways:
  *
- * - `legacy`: the transform the plugin shipped before the manifest (the temporary opt-out);
- * - `no-manifest`: the new transform, resolving the project in the worker from the config alone;
- * - `static-manifest`: the new transform, reading a manifest written without step definitions;
- * - `definitions-manifest`: the new transform, reading a manifest that lists every step, which the
+ * - `no-manifest`: the transform resolves the project in the worker from the config alone;
+ * - `static-manifest`: the transform reads a manifest written without step definitions;
+ * - `definitions-manifest`: the transform reads a manifest that lists every step, which the
  *   worker checks (AM1010) against what it registers.
  *
- * The new modes must report exactly what the legacy path reports, scenario for scenario and trace
- * entry for trace entry. The parity table is printed so the pull request can quote it.
+ * Each mode must meet the project's expectations, and the two manifest modes must report exactly what
+ * `no-manifest` reports, scenario for scenario and trace entry for trace entry. The parity table is
+ * printed so the pull request can quote it.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,26 +35,14 @@ const sourceEntry = join(packageDir, "src", "index.ts").replace(/\\/gu, "/");
 const workDir = join(packageDir, ".conformance", "vitest");
 const vitestBin = join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs");
 
-/**
- * Conformance cases where the legacy transform (the temporary opt-out) disagrees with the model on
- * purpose. Legacy must fail the expectations, and the new modes are held to each other instead.
- */
-const LEGACY_DIFFERS: Readonly<Record<string, string>> = {
-  "resolution/support-root": "legacy never imports roots.support",
-  "scope/single-environment": "legacy runs a group's feature in the only environment, whatever its node",
-  "scope/tree-scoped-groups": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "behaviour/tree-world": "the earlier code knows nothing of a suite tree, so a tree's steps are never registered",
-  "hooks/order": "legacy runs hooks in the order the files registered them",
-};
-
-const MODES = ["legacy", "no-manifest", "static-manifest", "definitions-manifest"] as const;
+const MODES = ["no-manifest", "static-manifest", "definitions-manifest"] as const;
 type Mode = (typeof MODES)[number];
 
 const VITEST_CONFIG = `import { defineConfig } from "vitest/config";
 import { autometa } from ${JSON.stringify(sourceEntry)};
 
 export default defineConfig({
-  plugins: [autometa({ legacy: process.env.KIT_LEGACY === "1" })],
+  plugins: [autometa()],
   test: { include: ["**/*.feature"], pool: "forks", reporters: ["json"] },
 });
 `;
@@ -117,7 +105,6 @@ const driveProject = async (
     ...project.env,
     AUTOMETA_KIT_TRACE: traceFile,
     AUTOMETA_CACHE_DIR: join(dir, ".cache"),
-    KIT_LEGACY: mode === "legacy" ? "1" : "0",
   };
 
   const manifest = drive.manifest ?? (mode === "static-manifest" ? "static" : mode === "definitions-manifest" ? "definitions" : undefined);
@@ -163,7 +150,7 @@ const sorted = (hostRun: HostRun): HostRun => ({
   trace: [...hostRun.trace].sort(),
 });
 
-describe("vitest differential: the manifest path agrees with the legacy path", () => {
+describe("vitest differential: the manifest modes agree with the run that has none", () => {
   const runs = new Map<string, HostRun & { output: string }>();
   const key = (project: ConformanceProject, mode: Mode): string => `${project.name}|${mode}`;
 
@@ -190,16 +177,13 @@ describe("vitest differential: the manifest path agrees with the legacy path", (
           const hostRun = runs.get(key(project, mode));
           expect(hostRun, "the run exists").toBeDefined();
           if (!hostRun) return;
-          const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
-          const judged = differs ? { ...project, known: { ...project.known, vitest: differs } } : project;
-          const cell = judgeRun(judged, "vitest", mode, hostRun);
+          const cell = judgeRun(project, "vitest", mode, hostRun);
           expect(cell.outcome === "pass" || cell.outcome === "known", `${cell.outcome}: ${(cell.detail ?? []).join("; ")}\n${hostRun.output}`).toBe(true);
         });
       }
 
-      for (const mode of MODES.filter((candidate) => candidate !== "legacy")) {
-        const reference = LEGACY_DIFFERS[project.name] ? "no-manifest" : "legacy";
-        if (mode === reference) continue;
+      for (const mode of MODES.filter((candidate) => candidate !== "no-manifest")) {
+        const reference = "no-manifest";
         it(`${mode} reports exactly what ${reference} reports`, () => {
           const wanted = runs.get(key(project, reference));
           const other = runs.get(key(project, mode));
@@ -218,8 +202,7 @@ describe("vitest differential: the manifest path agrees with the legacy path", (
       for (const mode of MODES) {
         const hostRun = runs.get(key(project, mode));
         if (hostRun) {
-          const differs = mode === "legacy" ? LEGACY_DIFFERS[project.name] : undefined;
-          cells.push(judgeRun(differs ? { ...project, known: { ...project.known, vitest: differs } } : project, "vitest", mode, hostRun));
+          cells.push(judgeRun(project, "vitest", mode, hostRun));
         }
       }
     }
@@ -236,12 +219,12 @@ describe("vitest and the manifest: failures name their code", () => {
     const outcome = await driveProject(scoped, "definitions-manifest", {
       directory: join(workDir, "stale"),
       afterManifest: (dir) => {
-        const file = join(dir, "steps", "root.steps.ts");
+        const file = join(dir, "suite.ts");
         writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
       },
     });
     expect(outcome.output).toContain("AM1010");
-    expect(outcome.output).toContain("steps/root.steps.ts");
+    expect(outcome.output).toContain("suite.ts");
     expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(false);
   }, 120_000);
 
@@ -249,7 +232,7 @@ describe("vitest and the manifest: failures name their code", () => {
     const outcome = await driveProject(scoped, "static-manifest", {
       directory: join(workDir, "static-edit"),
       afterManifest: (dir) => {
-        const file = join(dir, "steps", "root.steps.ts");
+        const file = join(dir, "suite.ts");
         writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
       },
     });

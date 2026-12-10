@@ -14,7 +14,7 @@ import { PreflightError, runPreflight, type PreflightOptions, type PreflightResu
 /**
  * The preflight on real projects: a config, features and step files in a scratch folder under
  * `packages/cli/.conformance`, below this package's `node_modules`, which holds `@autometa/config`,
- * `@autometa/runner` and `@autometa/project` for the files in them.
+ * `@autometa/suite-tree` and `@autometa/project` for the files in them.
  */
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -26,9 +26,9 @@ export default defineConfig({
 });
 `;
 
-const ENV = `import { CucumberRunner } from "@autometa/runner";
-export const stepsEnvironment = CucumberRunner.builder().withWorld({}).steps();
-export const { Given, When, Then } = stepsEnvironment;
+const ENV = `import { defineSuite } from "@autometa/suite-tree";
+export const root = defineSuite({});
+export const { Given, When, Then } = root;
 `;
 
 const BASKET = `${ENV}Given("a basket", () => {});
