@@ -9,8 +9,8 @@ sidebar_position: 12
 | Stage | What it proves | Costs |
 | --- | --- | --- |
 | `parse` | the config loads, every step and support file imports, every feature parses, and `-g`, `-m`, `-t` and the paths name something that exists | about the time `autometa steps` takes |
-| `resolve` | every step in the selected scenarios has exactly one definition its feature can see: not undefined, not ambiguous, not out of scope | milliseconds |
-| `bind` | the parameter types convert the arguments the features give them, for every row of an outline (not yet for a suite tree: see [Parameter types and `bind`](#parameter-types-and-bind)) | milliseconds |
+| `resolve` | every step in the selected scenarios has exactly one definition its feature can see: not undefined, not ambiguous, not out of scope. On a suite tree it also checks the step's table and doc string against the options of the definition it binds to: [tables and doc strings](#tables-and-doc-strings) | milliseconds |
+| `bind` | the parameter types convert the arguments the features give them, for every row of an outline: see [Parameter types and `bind`](#parameter-types-and-bind) | milliseconds |
 
 `verify` is built on the checks you may already know: `parse` is what [`autometa steps`](./check-your-steps.md) and the [preflight](./preflight.md) load, `resolve` is `steps`' undefined, ambiguous and out-of-scope findings (the same text, the same codes), and `bind` runs the conversion `autometa run` does before it calls a step. No handler, hook or fixture runs. The command reference is [`autometa verify`](../reference/cli.md#autometa-verify). Stages for types, lint, integrity and running the affected scenarios are planned and are not there yet ([what it does not check](#what-it-does-not-check-yet)).
 
@@ -92,15 +92,12 @@ Profile: default
   resolve  ok       9 ms
   bind     ok       0 ms
 
-Notes
-  bind: 8 steps could not be checked: no parameter registry was reachable for them.
-
 Checked 8 steps in 2 scenarios across 2 features.
 ok: nothing to fix.
 rev dcd6daab3ffa
 ```
 
-The exit code is `0`, and there is no `Rerun` line because there is nothing to rerun. The note under `bind` is about trees: see [Parameter types and `bind`](#parameter-types-and-bind).
+The exit code is `0`, and there is no `Rerun` line because there is nothing to rerun.
 
 ## Verify only what you changed
 
@@ -141,9 +138,6 @@ Changed since HEAD: 1 file, reaching 1 feature.
   resolve  ok       13 ms
   bind     ok       0 ms
 
-Notes
-  bind: 6 steps could not be checked: no parameter registry was reachable for them.
-
 Checked 6 steps in 2 scenarios across 1 feature.
 ok: nothing to fix.
 rev a676fcdbf8ca
@@ -151,11 +145,69 @@ rev a676fcdbf8ca
 
 The project is loaded whole, because a step file anywhere may define what the feature uses; only the resolve and bind stages are narrowed to the reached features. `--since <ref>` compares with a branch or commit instead of `HEAD`: `autometa verify --since origin/main` is what changed on this branch since it left `main`, whatever `main` has gained since. `-g`, `-m`, `-t` and paths narrow the same set further.
 
+## Tables and doc strings
+
+On a suite tree a step declares the table and doc string it reads, in its options, and a step that declares none has none ([AM2302](../reference/error-codes.md#am2302) for a table, [AM2309](../reference/error-codes.md#am2309) for a doc string). A run fails such a scenario when the step starts. `verify` finds the same mismatches before anything runs: the `resolve` stage binds each step to its definition, then checks what the feature step has under it against the definition's options. Three findings, each an error at the feature file's line, with the code the step's start gives:
+
+| Code | The feature | The definition |
+| --- | --- | --- |
+| [`AM2302`](../reference/error-codes.md#am2302) | gives the step a table | declares none |
+| [`AM2309`](../reference/error-codes.md#am2309) | gives the step a doc string | declares none |
+| [`AM2301`](../reference/error-codes.md#am2301), [`AM2309`](../reference/error-codes.md#am2309) | gives no table, or no doc string | declares one that is not `.optional()` |
+
+A step that declares `tableOf().optional()` or `docStringOf().optional()` is fine either way. The check is against the definition the step binds to, so a step defined on a node outside the feature's chain (under `stepScoping: global`) is checked against its own options.
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+export const { Given, Then, tableOf } = root;
+
+Given("these refills are due", { table: tableOf() }, () => {});
+Then("the shop shows today's opening hours", () => {});
+```
+
+```gherkin title="src/features/refills.feature"
+Feature: Refills
+
+  Scenario: A table the step does not declare
+    Given these refills are due
+      | drink | size |
+      | Latte | L    |
+    Then the shop shows today's opening hours
+      | day    | hours       |
+      | Monday | 08:00-17:00 |
+```
+
+```bash
+pnpm exec autometa verify
+```
+
+```text
+Profile: default
+
+  parse    ok       201 ms
+  resolve  failed   7 ms      1 finding
+  bind     skipped  blocked-by:resolve
+
+Steps whose table or doc string does not fit their definition (1)
+  src/features/refills.feature
+    line 7  Then the shop shows today's opening hours
+      AM2302: Then("the shop shows today's opening hours") has a table in the feature, but its definition declares none. Declare it in the step's options, { table: tableOf() }, or remove the table from the feature. Feature step: src/features/refills.feature:7. Definition: Then "the shop shows today's opening hours" on the root (src/suite.ts:7).
+
+Checked 2 steps in 1 scenario across 1 feature.
+Not ok (exit 4).
+Rerun: autometa verify
+rev 5d0e2c1b7a94
+```
+
+`--json` carries the same finding with its `location` (the feature file and line) and, under `details`, the step and the definition's file and line. The preflight of `autometa run` prints the finding too and goes on, as it does for an undefined step; the scenario then fails with the same code when the step starts, and `--no-preflight` shows only that failure.
+
 ## Parameter types and `bind`
 
 A step can match its expression and still fail when a run starts: the parameter type that converts the argument can throw. `bind` is the stage that converts every argument, for every example row of an outline, without calling a handler.
 
-`bind` does not yet convert the parameters of a suite tree. It says so in a note (`8 steps could not be checked: no parameter registry was reachable for them`) and passes, so a `{weekday}` that rejects a value shows up when the scenario runs. This small project has a `{weekday}` type that rejects anything that is not a delivery day:
+On a suite tree, `bind` converts each argument with the parameter types of the feature's own node: the types the node declares and the ones above it. This small project has a `{weekday}` type that rejects anything that is not a delivery day:
 
 ```ts title="src/suite.ts"
 import { defineParameterType, defineSuite } from "@autometa/core";
@@ -202,17 +254,21 @@ Profile: default
 
   parse    ok       262 ms
   resolve  ok       6 ms
-  bind     ok       0 ms
+  bind     failed   0 ms      1 finding
 
-Notes
-  bind: 2 steps could not be checked: no parameter registry was reachable for them.
+Step arguments that do not convert (1)
+  src/features/delivery.feature
+    line 5  When the courier delivers on blursday
+      AM2110: "blursday" is not a delivery day
+      defined at src/suite.ts:20
 
 Checked 2 steps in 1 scenario across 1 feature.
-ok: nothing to fix.
+Not ok (exit 4).
+Rerun: autometa verify
 rev bf77e95fc9c4
 ```
 
-`resolve` passed because `the courier delivers on blursday` matches `{weekday}`, which is only a pattern. The conversion runs with the scenario:
+`resolve` passed because `the courier delivers on blursday` matches `{weekday}`, which is only a pattern. `bind` converts the argument and finds what the run would: the transformer throws, so the finding is [AM2110](../reference/error-codes.md#am2110), at the feature line and with the definition's file and line. A run without `verify` fails the same row when the scenario starts:
 
 ```bash
 pnpm exec autometa run --standalone
@@ -229,7 +285,7 @@ Scenario Outline: The courier delivers
 Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 19 ms
 ```
 
-The note is a limit of `verify`, not a finding: the exit code stays `0`. Until `bind` reads a tree, keep a parameter type's conversion simple, and cover a type that can reject a value with a scenario of its own.
+A transformer that reads the scenario's world (`this.app`) cannot be judged without a scenario: `bind` leaves that step for the run, and says so in a note, instead of failing it.
 
 ## JSON for agents and CI
 
@@ -385,5 +441,5 @@ With `--json`, the document is on standard output for every exit code, including
 - **The `types`, `lint`, `guard` and `run` stages.** Planned: `tsc` scoped to the changed files, the lint rules, the integrity diff, and running only the affected scenarios. The stage list is open, so they appear in `stages` when they exist.
 - **Hooks and fixtures.** `bind` converts step arguments. It does not check that hooks and fixtures resolve, because the current runner builds them per scenario.
 - **Machine-readable fixes.** `fixes` is empty today.
-- **Tables and doc strings** against what a step declares, as for `autometa steps`.
+- **What a table's cells hold.** The `resolve` stage checks that a step has the table or doc string it declares, and none it does not. A cell that does not fit its column, or a doc string that is not the JSON it declares, is found when the step starts, because the converters run user code.
 - **A stage selector** (`--stages`) and a token-lean text format for agents.

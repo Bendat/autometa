@@ -330,7 +330,7 @@ pnpm exec autometa steps --json src/groups/counter/tabs
 }
 ```
 
-Fields are stable and no absolute path appears, so the output can be diffed or cached. Read `counts` for the totals, and `undefined`, `ambiguous` and `outOfScope` for the findings (each with `feature`, `line`, `step`, `node`, and for the last two the `candidates`), `unused` for the definitions, `warnings` for the rest, and `limits` for anything the check could not know. The [CLI reference](../reference/cli.md#autometa-steps) lists every field.
+Fields are stable and no absolute path appears, so the output can be diffed or cached. Read `counts` for the totals, and `undefined`, `ambiguous` and `outOfScope` for the findings (each with `feature`, `line`, `step`, `node`, and for the last two the `candidates`), `stepData` for a table or doc string that does not fit the definition its step binds to (a suite tree: `AM2302`, `AM2309`, `AM2301`; each with a `message`), `unused` for the definitions, `warnings` for the rest, and `limits` for anything the check could not know. The [CLI reference](../reference/cli.md#autometa-steps) lists every field.
 
 A one-line summary in a CI log, with `jq`:
 

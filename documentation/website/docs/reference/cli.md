@@ -860,7 +860,7 @@ The report goes to standard error, so what a run writes to standard output is un
 | A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
 | A feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and the run continues. That feature fails (the others run), under every runner. Under `--strict` it stops. | `1` when the run ends (the feature failed), or `4` under `--strict` |
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
-| An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
+| An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a table or doc string that does not fit its step's definition ([AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
 | The same, under `--strict` | Prints it and stops. | `4` |
 | Information | Printed, and it never stops a run. | unchanged |
 
@@ -1441,8 +1441,9 @@ No undefined, ambiguous or out-of-scope steps, and no unused definitions.
 | `profile`, `tags` | The profile in effect, and the tag expression that narrowed the scenarios (`null` when none applies). |
 | `selection` | `{ groups, modules, paths }` as given. Paths are relative to the project root. |
 | `wholeProject` | `false` when `-g`, `-m`, `-t` or a path narrowed the project. |
-| `counts` | `scenarios` and `steps` checked (a Background step counts once for each scenario it runs in), `definitions` in the project, and the number of `undefined`, `ambiguous`, `outOfScope`, `unused` and `warnings`. |
+| `counts` | `scenarios` and `steps` checked (a Background step counts once for each scenario it runs in), `definitions` in the project, and the number of `undefined`, `ambiguous`, `outOfScope`, `stepData`, `unused` and `warnings`. |
 | `undefined`, `ambiguous`, `outOfScope` | Findings: `{ code, feature, line, step, node, candidates? }`. `feature` is relative to the project root; `step` is the step as written (for an outline, the example text that failed); `node` is the node the feature runs on. `candidates` (ambiguous and out of scope) are definitions, in the order a run tries them. |
+| `stepData` | Steps whose table or doc string does not fit the definition they bind to (suite tree: [AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)): `{ code, feature, line, step, node, message, candidates }`, where `candidates` is the one definition and `message` names the feature step and the definition. |
 | `unused` | Definitions no scenario uses. |
 | `warnings` | `{ code, message, file?, line?, node? }`. |
 | `limits` | What the check could not know, as sentences. Empty when it checked everything it can. |
@@ -1498,12 +1499,12 @@ autometa verify [paths...] [options]
 | Stage | What it proves | Built on |
 | --- | --- | --- |
 | `parse` | the config loads and its keys are known; every event, support and step file imports (in [introspection mode](./project-api.md#introspection-mode), as `steps` does, with the detectors as warnings); every feature file parses; `-g`, `-m`, `-t` and the paths name something that exists; a selected feature on a config group or module with no node is a warning ([AM2532](./error-codes.md#am2532)) | `loadProject` and `resolveLoadedProject` |
-| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings | [`planProject`](./project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
+| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; on a suite tree, a step whose feature gives it a table or doc string its definition does not declare ([AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), or lacks one it declares and does not make `.optional()` ([AM2301](./error-codes.md#am2301), [AM2309](./error-codes.md#am2309)), is an error at the feature's line; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings | [`planProject`](./project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
 | `bind` | for every bound step, the parameter types of the step's own runner convert the arguments the feature gives (every example row of an outline), exactly as a run does before it calls the handler; a transform that throws or rejects is [AM2110](./error-codes.md#am2110) | the executor's argument conversion, and the live table |
 
 A stage that did not run says why: `blocked-by:<stage>`. Without `--all-stages`, every stage after the first failing one is `blocked-by:` that stage. A warning does not fail a stage.
 
-Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. `bind` does not check hooks and fixtures yet: the current runner builds them per scenario, and a parameter type that reads the scenario's world is left for the run (the stage's `notes` count them).
+Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-readable fixes, `--stages`, and a token-lean `--format agent`. The stage list is open, so each appears in `stages` when it exists. On a suite tree, `bind` converts with the parameter types of the feature's own node. It does not check hooks and fixtures yet: the current runner builds them per scenario, and a parameter type that reads the scenario's world is left for the run (the stage's `notes` count them).
 
 ### Options
 
