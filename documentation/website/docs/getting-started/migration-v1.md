@@ -306,6 +306,25 @@ export const root = defineSuite({ parameterTypes: [colour, size] });
 
 A name is unique across the tree, so two types may not share one ([AM2502](../reference/error-codes.md#am2502)).
 
+### A step written as a RegExp
+
+A step whose text is a `RegExp` keeps working, with the same options as an expression step (D-100 1.2). Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
+
+```ts title="src/steps/checkout.steps.ts"
+// Cucumber-JS
+Then(/^the total is (\d+) cents$/, function (this: World, cents: string) {
+  // ...
+});
+
+// v1, on a suite-tree node: the groups are strings, then the world
+Then(/^the total is (\d+) cents$/, function (...args: unknown[]) {
+  const [cents] = args as [string];
+  this.ensure(Number(cents)).toBeGreaterThan(0);
+});
+```
+
+`g` and `y` are refused when the step is registered ([AM2502](../reference/error-codes.md#am2502)): remove the flag. Anchor the pattern with `^` and `$`: a `RegExp` step matches any text that contains a match.
+
 ## 8. Run it
 
 ```bash
