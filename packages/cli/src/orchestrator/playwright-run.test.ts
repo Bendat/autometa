@@ -84,10 +84,23 @@ describe("the Playwright command line", () => {
 
   it("stops with a clear error when the selection names no feature file", async () => {
     await expect(run({ patterns: ["features/missing.feature"] })).rejects.toMatchObject({
-      message: expect.stringMatching(/No feature files match/u),
+      message: expect.stringMatching(/^AM1019 error: No feature files match "features\/missing\.feature"/u),
+      code: "AM1019",
       exitCode: 2,
     });
     expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("reads a folder's name literally, so glob characters in it select only that folder", async () => {
+    // As a glob, `[api]` is a character class that matches the folder `a`, not `[api]`.
+    mkdirSync(join(dir, "literal", "[api]"), { recursive: true });
+    mkdirSync(join(dir, "literal", "a"), { recursive: true });
+    writeFileSync(join(dir, "literal", "[api]", "c.feature"), "");
+    writeFileSync(join(dir, "literal", "a", "d.feature"), "");
+
+    await run({ patterns: ["literal/[api]"] });
+
+    expect(selected()).toEqual([join(dir, "literal", "[api]", "c.feature")]);
   });
 
   it("carries a group or module selection (the features it resolved) the same way", async () => {

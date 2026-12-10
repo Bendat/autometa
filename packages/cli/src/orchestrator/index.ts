@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
-import { expandFilePatterns } from "../utils/glob";
+import { escapeGlob, expandFilePatterns } from "../utils/glob";
 import { runnerExitCode } from "./runner-exit-code";
 
 /** The variable `@autometa/playwright-loader` reads the selected feature files from. */
@@ -558,6 +558,9 @@ export function fileFilter(absolute: string, pathApi: Pick<typeof import("node:p
   return `^${rootPattern}${segments.map(escape).join(separator)}$`;
 }
 
+/** No feature file matches the paths or globs given to a Playwright run. */
+export const AM1019 = "AM1019";
+
 /**
  * The feature files a run names, absolute: a file as written, a folder (every `.feature` under it) or a
  * glob. Throws when they name no file, so a typo is an error and not a run with no tests.
@@ -577,7 +580,7 @@ export async function selectedFeatureFiles(patterns: readonly string[], cwd: str
     const expanded =
       found === "file"
         ? [pattern]
-        : await expandFilePatterns([found === "folder" ? pathPosix.join(pattern.replace(/\\/gu, "/"), "**/*.feature") : pattern], cwd);
+        : await expandFilePatterns([found === "folder" ? folderGlob(pattern) : pattern], cwd);
     for (const file of expanded) {
       files.add(resolve(cwd, file));
     }
@@ -585,14 +588,22 @@ export async function selectedFeatureFiles(patterns: readonly string[], cwd: str
   if (files.size === 0) {
     throw Object.assign(
       new Error(
-        `No feature files match ${patterns.map((pattern) => `"${pattern}"`).join(", ")}. ` +
+        `${AM1019} error: No feature files match ${patterns.map((pattern) => `"${pattern}"`).join(", ")}. ` +
           "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import."
       ),
       // A usage error, as for an invalid tag expression: the message is printed, not a stack trace.
-      { exitCode: 2 }
+      { code: AM1019, exitCode: 2 }
     );
   }
   return [...files].sort();
+}
+
+/**
+ * Every `.feature` under a folder that exists. Its name is a literal path, so glob characters in it
+ * (`features/[api]`) are escaped, and only the part added after it is a glob.
+ */
+function folderGlob(folder: string): string {
+  return pathPosix.join(escapeGlob(folder.replace(/\\/gu, "/")), "**/*.feature");
 }
 
 /**

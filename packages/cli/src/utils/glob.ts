@@ -1,6 +1,14 @@
 import fg from "fast-glob";
 import { isAbsolute, resolve, sep } from "node:path";
 
+/**
+ * A path as a glob that matches only that file. `autometa run` expands every feature argument with
+ * fast-glob, so `case[1].feature` would match `case1.feature`. Each special character goes in a character
+ * class (`[[]`), which fast-glob reads the same on every platform; a backslash escape would not survive
+ * Windows path handling.
+ */
+export const escapeGlob = (path: string): string => path.replace(/[*?[\]{}()+]/gu, "[$&]");
+
 export async function expandFilePatterns(
   patterns: readonly string[] | undefined,
   cwd: string

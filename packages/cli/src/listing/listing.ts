@@ -1,4 +1,7 @@
 import type { ProjectModel } from "@autometa/project/pure";
+import { escapeGlob } from "../utils/glob";
+
+export { escapeGlob };
 
 /** The `schema` value of the JSON listing. It changes only when a field is removed or changes meaning. */
 export const LISTING_SCHEMA = "autometa.list/v1";
@@ -94,13 +97,6 @@ export interface BuildListingOptions {
   readonly baseArgs?: readonly string[] | undefined;
 }
 
-/**
- * A path as a glob that matches only that file. `autometa run` expands every feature argument with
- * fast-glob, so `case[1].feature` would match `case1.feature`. Each special character goes in a character
- * class (`[[]`), which fast-glob reads the same on every platform; a backslash escape would not survive
- * Windows path handling.
- */
-export const escapeGlob = (path: string): string => path.replace(/[*?[\]{}()+]/gu, "[$&]");
 
 /**
  * A feature path as a `run` argument: glob-escaped, and with `./` in front when it starts with `-`, so
