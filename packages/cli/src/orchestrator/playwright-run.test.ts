@@ -91,6 +91,13 @@ describe("the Playwright command line", () => {
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
+  it("writes the paths in AM1019 with forward slashes, as written on any platform", async () => {
+    await expect(run({ patterns: ["features\\missing.feature"] })).rejects.toMatchObject({
+      message: expect.stringContaining('No feature files match "features/missing.feature"'),
+      code: "AM1019",
+    });
+  });
+
   it("reads a folder's name literally, so glob characters in it select only that folder", async () => {
     // As a glob, `[api]` is a character class that matches the folder `a`, not `[api]`.
     mkdirSync(join(dir, "literal", "[api]"), { recursive: true });

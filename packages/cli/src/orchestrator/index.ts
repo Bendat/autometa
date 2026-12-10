@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
+import { toPosix } from "@autometa/project/pure";
 import { escapeGlob, expandFilePatterns } from "../utils/glob";
 import { runnerExitCode } from "./runner-exit-code";
 
@@ -588,7 +589,7 @@ export async function selectedFeatureFiles(patterns: readonly string[], cwd: str
   if (files.size === 0) {
     throw Object.assign(
       new Error(
-        `${AM1019} error: No feature files match ${patterns.map((pattern) => `"${pattern}"`).join(", ")}. ` +
+        `${AM1019} error: No feature files match ${patterns.map((pattern) => `"${toPosix(pattern)}"`).join(", ")}. ` +
           "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import."
       ),
       // A usage error, as for an invalid tag expression: the message is printed, not a stack trace.
@@ -603,7 +604,7 @@ export async function selectedFeatureFiles(patterns: readonly string[], cwd: str
  * (`features/[api]`) are escaped, and only the part added after it is a glob.
  */
 function folderGlob(folder: string): string {
-  return pathPosix.join(escapeGlob(folder.replace(/\\/gu, "/")), "**/*.feature");
+  return pathPosix.join(escapeGlob(toPosix(folder)), "**/*.feature");
 }
 
 /**
