@@ -309,23 +309,26 @@ describe("folders named like Autometa's own", () => {
 describe("reading a frame from a runner's formatted stack", () => {
   const stack = (...lines: string[]): string => ["Error", ...lines.map((line) => `    ${line}`)].join("\n");
 
+  const file = projectFile("src", "a.steps.ts");
+  const spaced = projectFile("my app (copy)", "a.steps.ts");
+
   it("reads a named frame, with its line and column", () => {
-    expect(parseFormattedFrame(stack("at Object.<anonymous> (/repo/src/a.steps.ts:35:11)"))).toEqual({
-      file: "/repo/src/a.steps.ts",
+    expect(parseFormattedFrame(stack(`at Object.<anonymous> (${file}:35:11)`))).toEqual({
+      file,
       line: 35,
       column: 11,
     });
   });
 
   it("reads an anonymous frame, and an async or constructor one", () => {
-    expect(parseFormattedFrame(stack("at /repo/src/a.steps.ts:7:3"))).toMatchObject({ line: 7, column: 3 });
-    expect(parseFormattedFrame(stack("at async run (/repo/src/a.steps.ts:8:4)"))).toMatchObject({ line: 8 });
-    expect(parseFormattedFrame(stack("at new Suite (/repo/src/a.steps.ts:9:5)"))).toMatchObject({ line: 9 });
+    expect(parseFormattedFrame(stack(`at ${file}:7:3`))).toMatchObject({ line: 7, column: 3 });
+    expect(parseFormattedFrame(stack(`at async run (${file}:8:4)`))).toMatchObject({ line: 8 });
+    expect(parseFormattedFrame(stack(`at new Suite (${file}:9:5)`))).toMatchObject({ line: 9 });
   });
 
   it("reads a frame without a column", () => {
-    const frame = parseFormattedFrame(stack("at fn (/repo/src/a.steps.ts:12)"));
-    expect(frame).toEqual({ file: "/repo/src/a.steps.ts", line: 12 });
+    const frame = parseFormattedFrame(stack(`at fn (${file}:12)`));
+    expect(frame).toEqual({ file, line: 12 });
   });
 
   it("keeps the drive letter of a Windows path, so its line and column are not read from the drive", () => {
@@ -341,21 +344,21 @@ describe("reading a frame from a runner's formatted stack", () => {
   });
 
   it("turns a file URL into a path", () => {
-    const url = pathToFileURL(projectFile("src", "a.steps.ts")).href;
+    const url = pathToFileURL(file).href;
     expect(parseFormattedFrame(stack(`at fn (${url}:21:6)`))).toEqual({
-      file: projectFile("src", "a.steps.ts"),
+      file,
       line: 21,
       column: 6,
     });
   });
 
   it("keeps a folder name with spaces and brackets", () => {
-    expect(parseFormattedFrame(stack("at /repo/my app (copy)/a.steps.ts:5:1"))).toMatchObject({
-      file: "/repo/my app (copy)/a.steps.ts",
+    expect(parseFormattedFrame(stack(`at ${spaced}:5:1`))).toMatchObject({
+      file: spaced,
       line: 5,
     });
-    expect(parseFormattedFrame(stack("at fn (/repo/my app (copy)/a.steps.ts:5:1)"))).toMatchObject({
-      file: "/repo/my app (copy)/a.steps.ts",
+    expect(parseFormattedFrame(stack(`at fn (${spaced}:5:1)`))).toMatchObject({
+      file: spaced,
       line: 5,
     });
   });
