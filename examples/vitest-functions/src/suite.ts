@@ -31,7 +31,7 @@ import { coordinates, orderJson, orderLine, priceBoard, receipt } from "./suppor
 import { json, response } from "./utils/assertions";
 import { BrewBuddyClient } from "./utils/http";
 import { BrewBuddyMemoryService } from "./utils/memory";
-import { createSharedState, scenarioSlots, type LifecycleStepRecord, type ScenarioState } from "./world";
+import { createSharedState, scenarioSlots, type LifecycleStepRecord } from "./world";
 
 /** What the Brew Buddy steps read from the environment. */
 const brewBuddyEnv = defineEnv({
@@ -64,7 +64,7 @@ export const root = defineSuite({
         // One client per scenario, aimed at the API the environment names.
         client: ({ env }) => new BrewBuddyClient(HTTP.create(), env.BREW_BUDDY_BASE_URL),
         // A factory is typed from what its node inherits, so the node's own slots are not on its `state` type.
-        memory: ({ state, app }) => new BrewBuddyMemoryService(state as unknown as ScenarioState, app.shared.aliases),
+        memory: ({ state, app }) => new BrewBuddyMemoryService(state, app.shared.aliases),
         // Closes the stream a scenario opened when the scenario ends.
         streamManager: ({ cleanup }) => {
           const manager = new BrewBuddyStreamManager();
