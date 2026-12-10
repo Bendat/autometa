@@ -520,3 +520,104 @@ describe("a step on a node outside the feature's chain (global scoping): its tab
     expect(seen).toEqual([["m"]]);
   });
 });
+
+describe("a converter that reads a fixture through its world", () => {
+  const NOTE = '    Given I read this note\n      """\n      Two oat milk, one decaf.\n      """\n';
+  const later = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
+  // The handler of each step below does not name the fixture: only the converter does, through `this`.
+  const fixtures = ({ fixture }: any) => ({
+    menu: fixture(async () => {
+      await later(10);
+      return "latte";
+    }, { scope: "feature" }),
+    till: fixture(() => "till-3", { scope: "feature" }),
+  });
+
+  it("gets an asynchronous feature-scoped fixture ready before a registered doc-string transformer runs", async () => {
+    const seen: unknown[] = [];
+    const tagged = defineDocStringType({
+      name: "tagged",
+      transformer: function (this: any, content: string) {
+        return `${this.app.menu}: ${content}`;
+      },
+    });
+    const root = defineSuite({ docStringTypes: [tagged], fixtures });
+    root.Given("I read this note", { docString: tagged }, ({ docString }: any) => {
+      seen.push(docString.value);
+    });
+    expect(await runFeature(root, feature(NOTE))).toEqual([]);
+    expect(seen).toEqual(["latte: Two oat milk, one decaf."]);
+  });
+
+  it("gets a synchronous fixture too, and an asynchronous one through an inline transformer's world", async () => {
+    const seen: unknown[] = [];
+    const tagged = defineDocStringType({
+      name: "tagged",
+      transformer: function (this: any, content: string) {
+        return `${this.app.till}: ${content.length}`;
+      },
+    });
+    const root = defineSuite({ docStringTypes: [tagged], fixtures });
+    root.Given("I read this note", { docString: tagged }, ({ docString }: any) => {
+      seen.push(docString.value);
+    });
+    expect(await runFeature(root, feature(NOTE))).toEqual([]);
+    expect(seen).toEqual(["till-3: 24"]);
+  });
+
+  it("gets the fixtures ready before a registered table type's whole-table, row and entry converters run", async () => {
+    const seen: unknown[] = [];
+    const whole = defineTableType({
+      name: "whole",
+      table: function (this: any, table: any) {
+        return `${this.app.menu}/${table.rows().length}`;
+      },
+    });
+    const perRow = defineTableType({
+      name: "perRow",
+      row: function (this: any, cells: string[]) {
+        return `${this.app.menu}:${cells[0]}`;
+      },
+    });
+    const perEntry = defineTableType({
+      name: "perEntry",
+      columns: { drink: "string" },
+      entry: function (this: any, row: any) {
+        return `${this.app.menu}+${row.drink}`;
+      },
+    });
+    const root = defineSuite({ tableTypes: [whole, perRow, perEntry], fixtures });
+    const rows = "      | drink      |\n      | Flat White |\n      | Latte      |\n";
+    root.Given("a whole table", { table: whole }, ({ table }: any) => void seen.push(table.value));
+    root.Given("a row table", { table: perRow }, ({ table }: any) => void seen.push(table.value));
+    root.Given("an entry table", { table: perEntry }, ({ table }: any) => void seen.push(table.value));
+    const steps = `    Given a whole table\n${rows}    And a row table\n${rows}    And an entry table\n${rows}`;
+    expect(await runFeature(root, feature(steps))).toEqual([]);
+    expect(seen).toEqual(["latte/2", ["latte:drink", "latte:Flat White", "latte:Latte"], ["latte+Flat White", "latte+Latte"]]);
+  });
+
+  it("still does not run the handler when the step ended while the converter's fixtures were being prepared", async () => {
+    let ran = false;
+    const slowMenu = ({ fixture }: any) => ({
+      menu: fixture(async () => {
+        await later(150);
+        return "latte";
+      }, { scope: "feature" }),
+    });
+    const tagged = defineDocStringType({
+      name: "tagged",
+      transformer: function (this: any, content: string) {
+        return `${this.app.menu}: ${content}`;
+      },
+    });
+    const root = defineSuite({ docStringTypes: [tagged], fixtures: slowMenu });
+    root.Given("I read this note", { timeout: 30, docString: tagged }, () => {
+      ran = true;
+    });
+    const failures = await runFeature(root, feature(NOTE));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/timed out/i);
+    await later(250);
+    expect(ran).toBe(false);
+  });
+});

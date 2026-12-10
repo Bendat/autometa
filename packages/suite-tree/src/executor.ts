@@ -20,7 +20,7 @@ import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
-import { readStepData, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
+import { converterFunctions, readStepData, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
 type ParameterRegistry = Parameters<typeof readStepData>[2];
@@ -183,13 +183,21 @@ const runHandler = (
   world: object,
   invocation: Invocation,
   handler: (...args: never[]) => unknown,
-  call: () => unknown
+  call: () => unknown,
+  // Other functions that run with the world as `this` before the handler (a step's data converters): their fixtures are prepared too.
+  alsoReading: readonly ((...args: never[]) => unknown)[] = []
 ): unknown => {
   const info = fixtureInfo.get(world);
   if (info === undefined || (info.view.app.size === 0 && info.view.top.size === 0)) {
     return call();
   }
-  return prepare(info.context, handler, info.view, info.reader).then(() => {
+  const { context, view, reader } = info;
+  return (async () => {
+    await prepare(context, handler, view, reader);
+    for (const converter of alsoReading) {
+      await prepare(context, converter, view, reader);
+    }
+  })().then(() => {
     if (invocation.ended) {
       throw endedBeforeReady(`the ${invocation.scope === "scenario" ? "step or hook" : `${invocation.scope}-scoped hook`} of "${invocation.node}"`);
     }
@@ -936,7 +944,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
             } finally {
               declaredData.delete(raw);
             }
-          })
+          }, converterFunctions(registration.options))
         );
       });
     const timeout = registration.options.timeout;

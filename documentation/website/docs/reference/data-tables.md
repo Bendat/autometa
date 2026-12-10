@@ -118,6 +118,9 @@ When("I place these order lines", { table: orderLine }, ({ table }) => {
 A step that names a type its node and its ancestors do not list is a compile error ([AM2502](./error-codes.md#am2502)
 where it is not type-checked).
 
+A converter runs before the handler with the step's world as `this`, so it can read the node's fixtures (`this.app.menu`). The
+fixtures it names are made first, as the handler's are, so an asynchronous one is ready when the converter reads it.
+
 ### Doc strings
 
 `docStringOf` is for the doc string what `tableOf` is for the table. The step reads an object: `content` is the text,
