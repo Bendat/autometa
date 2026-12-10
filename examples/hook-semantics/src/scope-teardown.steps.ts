@@ -1,31 +1,25 @@
-import { record, targetOf } from "./journal";
-import { AfterFeature, AfterRule } from "./runner";
+import { record } from "./journal";
+import { AfterFeature, AfterRule } from "./suite";
 
-// Feature and rule teardown (features/scope-teardown.feature). The failing hook
-// has the higher order, so it runs first; the hook after it must still run.
+// Feature and rule teardown (features/scope-teardown.feature). In each pair the failing hook has the higher order, so it
+// runs first; the hook after it must still run. An AfterFeature or AfterRule hook runs once its scenarios are done, so
+// its failure belongs to no scenario: the runner reports it against the feature's suite. The journal's scope is the
+// feature's name or the rule's, and the message names the one it failed for.
 
-AfterRule("rule: flaky teardown", (context) => {
-  record(targetOf(context), "rule: flaky teardown", "threw");
-  throw new Error(`rule teardown failed for "${targetOf(context)}"`);
-})
-  .tags("@scope-teardown")
-  .order(2);
+AfterRule({ name: "rule: flaky teardown", tags: "@scope-teardown", order: 2 }, ({ rule }) => {
+  record(rule.name, "rule: flaky teardown", "threw");
+  throw new Error(`rule teardown failed for "${rule.name}"`);
+});
 
-AfterRule("rule: close connection", (context) => {
-  record(targetOf(context), "rule: close connection");
-})
-  .tags("@scope-teardown")
-  .order(1);
+AfterRule({ name: "rule: close connection", tags: "@scope-teardown", order: 1 }, ({ rule }) => {
+  record(rule.name, "rule: close connection");
+});
 
-AfterFeature("feature: flaky teardown", (context) => {
-  record(targetOf(context), "feature: flaky teardown", "threw");
-  throw new Error(`feature teardown failed for "${targetOf(context)}"`);
-})
-  .tags("@scope-teardown")
-  .order(2);
+AfterFeature({ name: "feature: flaky teardown", tags: "@scope-teardown", order: 2 }, ({ feature }) => {
+  record(feature.name, "feature: flaky teardown", "threw");
+  throw new Error(`feature teardown failed for "${feature.name}"`);
+});
 
-AfterFeature("feature: close connection", (context) => {
-  record(targetOf(context), "feature: close connection");
-})
-  .tags("@scope-teardown")
-  .order(1);
+AfterFeature({ name: "feature: close connection", tags: "@scope-teardown", order: 1 }, ({ feature }) => {
+  record(feature.name, "feature: close connection");
+});

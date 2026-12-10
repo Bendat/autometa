@@ -1,11 +1,13 @@
 import { defineConfig } from "@autometa/core/config";
 
+// A project written as a suite tree: `src/suite.ts` is the root (every feature in `features/` is on it), and the
+// `*.steps.ts` files add their steps and hooks to it.
 export default defineConfig({
   default: {
     runner: process.env.HOOK_SEMANTICS_RUNNER === "jest" ? "jest" : "vitest",
     roots: {
       features: ["./features"],
-      steps: ["./src/steps.ts"],
+      steps: ["./src/suite.ts", "./src/*.steps.ts"],
     },
     events: ["./src/hook-errors.events.ts"],
     test: {

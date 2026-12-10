@@ -2,8 +2,8 @@
 Feature: Per-step and per-hook timeouts
   A step or hook can declare its own `timeout`. When it runs longer, it fails
   with an ExecutionTimeoutError that names the step (keyword and text) or the
-  hook (type, description and source). The handler cannot be cancelled; its
-  result is abandoned.
+  hook (kind, name and the file and line it was written on). The handler
+  cannot be cancelled; its result is abandoned.
 
   Without a timeout of its own, a step or hook is bounded only by the scenario
   timeout, which comes from `test.timeout` in autometa.config.ts (1500ms here).
@@ -15,8 +15,8 @@ Feature: Per-step and per-hook timeouts
     "the inventory service answers after {int}ms"    timeout 200ms
     "the report service answers after {int}ms"       no timeout
     "the archive service answers after {int}ms"      timeout 5s
-    BeforeScenario "warm cache"   only @slow-setup, timeout 100ms, takes 400ms
-    AfterScenario "flush metrics" only @slow-teardown, timeout 100ms, takes 400ms
+    Before "warm cache"   only @slow-setup, timeout 100ms, takes 400ms
+    After "flush metrics" only @slow-teardown, timeout 100ms, takes 400ms
 
   Scenarios tagged @expected-failure fail on purpose. The integration test
   checks their error messages.
