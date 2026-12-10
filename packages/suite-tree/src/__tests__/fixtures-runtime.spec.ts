@@ -2,7 +2,7 @@ import { runInStepScope } from "@autometa/executor";
 import { registerTestListener, resetEventBus, type HookDescriptor } from "@autometa/events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry, slot } from "../index";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
 import { endCurrentEpoch, endEpoch, epochOf } from "../fixture-runtime";
@@ -117,6 +117,39 @@ describe("scenario fixtures", () => {
     await feature.steps[0]?.handler(world);
     await feature.steps[1]?.handler(world);
     expect(read).toBe("HELLO");
+  });
+
+  it("hold the slots of their own node as well as the inherited ones, typed so, in a factory and in an override", async () => {
+    const root = defineSuite({ state: { inherited: slot<string>() } });
+    const group = root.group("with-own-slots", {
+      state: { own: slot<number>() },
+      fixtures: ({ layers }) =>
+        layers(
+          { seeded: ({ state }) => { state.own = 2; return `${state.inherited}-${state.own}`; } },
+          { sum: ({ state, app }) => `${app.seeded}:${state.own + 1}` },
+        ),
+    });
+    const module = group.module("with-more", {
+      state: { deeper: slot<boolean>() },
+      fixtures: ({ override }) => ({ seeded: override(({ state }) => `${state.inherited}/${state.own}/${String(state.deeper)}`) }),
+    });
+    const seen: unknown[] = [];
+    group.Given("an inherited slot", ({ state }) => { state.inherited = "hi"; });
+    group.When("the fixtures are read", ({ app }) => { seen.push(app.seeded, app.sum); });
+    module.Given("every slot is set", ({ state }) => { state.inherited = "hi"; state.own = 5; state.deeper = true; });
+    module.When("the override is read", ({ app }) => { seen.push(app.seeded); });
+
+    const first = build(group);
+    const world = {};
+    await first.steps[0]?.handler(world);
+    await first.steps[1]?.handler(world);
+    expect(seen).toEqual(["hi-2", "hi-2:3"]);
+
+    const second = build(module);
+    const deeper = {};
+    await second.steps[2]?.handler(deeper);
+    await second.steps[3]?.handler(deeper);
+    expect(seen[2]).toBe("hi/5/true");
   });
 
   it("are waited for when their factory is asynchronous, if the step names them", async () => {
