@@ -1,4 +1,4 @@
-import { INTROSPECTION_CODES } from "@autometa/project";
+import { AM2301, AM2302, AM2309, INTROSPECTION_CODES } from "@autometa/project";
 import type { ExpressionSpec, ProjectDiagnostic, ProjectModel, ProjectPlan, StepDef } from "@autometa/project/pure";
 
 import { introspectionBlocks, uncheckedLines, type Unchecked } from "./introspection-text";
@@ -37,6 +37,15 @@ export interface StepFinding {
   readonly candidates?: readonly DefinitionRef[];
 }
 
+/**
+ * A step whose table or doc string does not fit the definition it binds to (`AM2301`, `AM2302`, `AM2309`): the feature gives
+ * one the definition does not declare, or lacks one it declares and does not make optional. `feature` is relative to the project root.
+ */
+export interface StepDataFinding extends StepFinding {
+  /** The plan's message, which names the feature step and the definition. */
+  readonly message: string;
+}
+
 /** A finding about the project or a definition that is not one of the three step kinds (AM2105 to AM2107, and the model's warnings). */
 export interface ReportWarning {
   readonly code: string;
@@ -71,12 +80,16 @@ export interface StepsReport {
     readonly undefined: number;
     readonly ambiguous: number;
     readonly outOfScope: number;
+    /** Steps whose table or doc string does not fit their definition. */
+    readonly stepData: number;
     readonly unused: number;
     readonly warnings: number;
   };
   readonly undefined: readonly StepFinding[];
   readonly ambiguous: readonly StepFinding[];
   readonly outOfScope: readonly StepFinding[];
+  /** Steps whose table or doc string does not fit the definition they bind to (AM2301, AM2302, AM2309). Absent in a report written before they were checked. */
+  readonly stepData: readonly StepDataFinding[];
   readonly unused: readonly DefinitionRef[];
   readonly warnings: readonly ReportWarning[];
   /** What the plan could not know, in sentences. */
@@ -86,6 +99,9 @@ export interface StepsReport {
 }
 
 const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
+
+/** The codes of a table or doc string that does not fit its step definition. */
+export const STEP_DATA_CODES: readonly string[] = [AM2301, AM2302, AM2309];
 
 const definitionRef = (step: StepDef): DefinitionRef => ({
   id: step.id,
@@ -130,6 +146,9 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
   const undefinedSteps = of("AM2101");
   const ambiguous = of("AM2102");
   const outOfScope = of("AM2103", "AM2104");
+  const stepData: StepDataFinding[] = plan.diagnostics
+    .filter((entry) => STEP_DATA_CODES.includes(entry.code) && entry.uri !== undefined)
+    .map((entry) => ({ ...finding(entry), message: entry.message }));
   const unused = plan.unused
     .map((id) => model.steps[id])
     .filter((step): step is StepDef => step !== undefined)
@@ -164,12 +183,14 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
       undefined: undefinedSteps.length,
       ambiguous: ambiguous.length,
       outOfScope: outOfScope.length,
+      stepData: stepData.length,
       unused: unused.length,
       warnings: warnings.length,
     },
     undefined: undefinedSteps,
     ambiguous,
     outOfScope,
+    stepData,
     unused,
     warnings,
     limits: plan.limits,
@@ -184,8 +205,8 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
  * (AM2109) and never fails.
  */
 export const exitCodeFor = (report: StepsReport, strict: boolean): number => {
-  const { undefined: missing, ambiguous, outOfScope, warnings } = report.counts;
-  return strict && missing + ambiguous + outOfScope + warnings > 0 ? STRICT_EXIT_CODE : 0;
+  const { undefined: missing, ambiguous, outOfScope, stepData, warnings } = report.counts;
+  return strict && missing + ambiguous + outOfScope + stepData + warnings > 0 ? STRICT_EXIT_CODE : 0;
 };
 
 export const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -234,6 +255,16 @@ export const formatStepFindings = (report: StepsReport): string[] => {
     `${entry.code}: ${runsOn(entry)}, which does not see:`,
     ...candidates(entry),
   ]);
+  // The message names the feature step and the definition; the section already names the feature and the line.
+  if (report.stepData.length > 0) {
+    lines.push("", `Steps whose table or doc string does not fit their definition (${report.stepData.length})`);
+    for (const [feature, entries] of groupByFeature(report.stepData)) {
+      lines.push(`  ${feature}`);
+      for (const entry of entries as StepDataFinding[]) {
+        lines.push(`    line ${entry.line}  ${entry.step}`, `      ${entry.code}: ${entry.message.split("\n").join("\n        ")}`);
+      }
+    }
+  }
   return lines;
 };
 
@@ -277,7 +308,7 @@ export const formatStepsText = (report: StepsReport): string => {
     }
   }
 
-  const found = counts.undefined + counts.ambiguous + counts.outOfScope;
+  const found = counts.undefined + counts.ambiguous + counts.outOfScope + counts.stepData;
   if (found === 0 && counts.unused === 0 && counts.warnings === 0) {
     lines.push("No undefined, ambiguous or out-of-scope steps, and no unused definitions.");
   } else if (found === 0) {

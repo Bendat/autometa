@@ -20,7 +20,7 @@ import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
-import { converterFunctions, readStepData, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
+import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
 type ParameterRegistry = Parameters<typeof readStepData>[2];
@@ -1101,6 +1101,8 @@ const executor: TreeExecutor = { createEnvironment: createTreeEnvironment };
 export const installExecutor = (): void => {
   const registry = getRegistry();
   registry.executor = executor;
+  registry.stepDataProblems = (registration, presence) =>
+    stepDataProblems({ keyword: registration.keyword, expression: registration.expression }, registration.options, presence);
   // The world of the step or hook whose async context this is: it works in every hook, not only where the runner opens its own world context.
   registry.currentWorld = () => invocations.getStore()?.world;
   // The state of the scenario the running step or hook belongs to; a feature-scoped hook has none.

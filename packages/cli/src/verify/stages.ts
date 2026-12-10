@@ -15,7 +15,7 @@ import { toPosix } from "@autometa/project/pure";
 import { dropUnverifiable } from "../preflight";
 import { StepLoadError } from "../runtime/step-load-error";
 import { introspectionBlocks, uncheckedLines } from "../steps/introspection-text";
-import { buildStepsReport, formatStepFindings, plural, type ReportWarning, type StepFinding } from "../steps/report";
+import { buildStepsReport, formatStepFindings, plural, type ReportWarning, type StepDataFinding, type StepFinding } from "../steps/report";
 import { selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 
@@ -273,6 +273,22 @@ const stepFinding = (finding: StepFinding): RawDiagnostic => {
   };
 };
 
+/** A table or doc string that does not fit the definition its step binds to (AM2301, AM2302, AM2309), with the definition named. */
+const stepDataDiagnostic = (finding: StepDataFinding): RawDiagnostic => {
+  const definition = finding.candidates?.[0];
+  return {
+    code: finding.code,
+    severity: "error",
+    message: finding.message.split("\n")[0] ?? finding.message,
+    location: { file: finding.feature, line: finding.line },
+    scope: finding.node,
+    details: {
+      step: finding.step,
+      ...(definition?.file !== undefined ? { definition: { file: definition.file, ...(definition.line !== undefined ? { line: definition.line } : {}) } } : {}),
+    },
+  };
+};
+
 const warningDiagnostic = (warning: ReportWarning): RawDiagnostic => {
   const { line, rest } = firstLine(warning.message);
   return {
@@ -353,7 +369,11 @@ const resolve: StageDef = {
     notes.push(...report.limits);
     return {
       ran: {
-        diagnostics: [...[...report.undefined, ...report.ambiguous, ...report.outOfScope].map(stepFinding), ...warnings.map(warningDiagnostic)],
+        diagnostics: [
+          ...[...report.undefined, ...report.ambiguous, ...report.outOfScope].map(stepFinding),
+          ...report.stepData.map(stepDataDiagnostic),
+          ...warnings.map(warningDiagnostic),
+        ],
         lines,
         notes,
       },

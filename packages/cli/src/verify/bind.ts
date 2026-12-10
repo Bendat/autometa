@@ -186,14 +186,24 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   const matchers = new Map<unknown, Map<StepId, StepArgumentMatcher<object>>>();
   const seen = new Set<string>();
   const world = absentWorld();
+  const environmentOfNode = (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf;
 
   for (const scenario of plan.scenarios) {
-    const environment = selectEnvironment(
-      live,
-      scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string }
-    );
+    // A suite tree has an environment for each node (its parameter types are its own and its ancestors'); the builder has one
+    // for the root and one for each group.
+    const environment =
+      environmentOfNode?.(scenario.node) ??
+      selectEnvironment(live, scenario.node === "root" ? { kind: "root" } : { kind: "group", group: scenario.node.split("/")[0] as string });
     const registry = registryFrom(environment?.getPlan().parameterRegistry);
     const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
+    // A definition on a node outside the feature's chain (global scoping) uses its owner's parameter types, as the run does: a
+    // type of the same name on the feature's node is another type. `undefined` for a definition on the chain.
+    const registryOfDefinition = (definition: StepId): ReturnType<typeof registryFrom> => {
+      const owner = model.steps[definition]?.node ?? "root";
+      const onChain = owner === "root" || scenario.node === owner || scenario.node.startsWith(`${owner}/`);
+      const ownerEnvironment = onChain ? undefined : environmentOfNode?.(owner);
+      return ownerEnvironment !== undefined ? registryFrom(ownerEnvironment.getPlan().parameterRegistry) : undefined;
+    };
 
     for (const [position, step] of scenario.steps.entries()) {
       if (step.status !== "bound" || step.step === undefined) {
@@ -225,31 +235,52 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
       const texts = rows.length > 0 ? rows : [step.example ?? step.text];
       const ids = Array.from(new Set([step.step, ...(step.steps ?? [])]));
       for (const text of texts) {
-        // Rows can bind to different definitions: of those that match this text, the plan's rule picks the most specific node.
-        const matching: StepId[] = ids.filter((candidate) => {
-          const spec = model.steps[candidate]?.expression;
-          return spec !== undefined && liveById.has(candidate) && compile?.(spec).matches(text) === true;
-        });
-        const id = matching.reduce<StepId | undefined>(
-          (best, candidate) =>
-            best === undefined || rankOf(model.steps[candidate]?.node ?? "root") > rankOf(model.steps[best]?.node ?? "root") ? candidate : best,
-          undefined
-        );
+        // The definition the plan bound this row to (`plan.bindings`): the plan's scoping rules decide, and bind only converts.
+        // A step the plan could not record (an outline with more distinct texts than the model keeps, or a feature with no step
+        // text) is matched here, by the most specific node.
+        const recorded = plan.bindings?.[scenario.uri]?.[step.line];
+        const bound = recorded === undefined || "unrecorded" in recorded ? undefined : "rows" in recorded ? (recorded.rows[text] ?? null) : recorded.step;
+        const matching: StepId[] =
+          bound !== undefined
+            ? []
+            : ids.filter((candidate) => {
+                const spec = model.steps[candidate]?.expression;
+                if (spec === undefined || !liveById.has(candidate)) {
+                  return false;
+                }
+                // The expression is compiled with the types of the node that owns the definition, as the run does.
+                const own = registryOfDefinition(candidate) ?? registry;
+                let compileOwn = compilers.get(own);
+                if (!compileOwn) {
+                  compileOwn = createExpressionCompiler(own);
+                  compilers.set(own, compileOwn);
+                }
+                return compileOwn(spec).matches(text);
+              });
+        const id =
+          bound !== undefined
+            ? (bound ?? undefined)
+            : matching.reduce<StepId | undefined>(
+                (best, candidate) =>
+                  best === undefined || rankOf(model.steps[candidate]?.node ?? "root") > rankOf(model.steps[best]?.node ?? "root") ? candidate : best,
+                undefined
+              );
         const definition = id !== undefined ? liveById.get(id) : undefined;
         if (id === undefined || definition === undefined) {
           continue;
         }
         try {
           // An expression that does not compile is matched as plain text, and `resolve` has warned (AM2106): nothing to convert.
-          let byDefinition = matchers.get(registry);
+          const matcherRegistry = registryOfDefinition(id) ?? registry;
+          let byDefinition = matchers.get(matcherRegistry);
           if (!byDefinition) {
             byDefinition = new Map();
-            matchers.set(registry, byDefinition);
+            matchers.set(matcherRegistry, byDefinition);
           }
           let matcher = byDefinition.get(id);
           if (!matcher) {
             try {
-              matcher = createStepArgumentMatcher<object>(definition.expression, registry);
+              matcher = createStepArgumentMatcher<object>(definition.expression, matcherRegistry);
             } catch {
               continue;
             }

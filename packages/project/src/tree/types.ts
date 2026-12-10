@@ -123,6 +123,11 @@ export interface TreeRegistry {
   readonly registrations: readonly (TreeStepRegistration | TreeHookRegistration)[];
   /** Installed by `@autometa/suite-tree`: builds the executable environment of a feature. */
   readonly executor?: TreeExecutorLike | undefined;
+  /**
+   * Installed by `@autometa/suite-tree`: what a feature step's table and doc string get wrong against the step that handles
+   * it (`AM2301`, `AM2302`, `AM2309`), from the registration's options. Each message starts with its code. Absent in an older suite-tree.
+   */
+  readonly stepDataProblems?: ((registration: TreeStepRegistration, presence: TreeStepDataPresence) => readonly TreeStepDataProblem[]) | undefined;
   /** Where the tree resolves env from: the project's root, the profile and the config's `env` block. Set when a feature's entry is built. */
   envContext?: TreeEnvContext | undefined;
 }
@@ -133,4 +138,17 @@ export interface TreeEnvContext {
   readonly environment: string;
   readonly requirements: Readonly<Record<string, unknown>>;
   readonly onMissing: "skip" | "fail";
+}
+
+/** What a feature step has under it. */
+export interface TreeStepDataPresence {
+  readonly hasTable: boolean;
+  readonly hasDocString: boolean;
+}
+
+/** A table or doc string a feature step gives (or lacks) that its step definition does not fit. */
+export interface TreeStepDataProblem {
+  readonly code: string;
+  /** Starts with the code, as the step's own error does: `AM2302: ...`. */
+  readonly message: string;
 }

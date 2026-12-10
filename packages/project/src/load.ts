@@ -230,6 +230,8 @@ const toScenarioStep = (
     ...(expansions && expansions.length > 0 ? { expansions } : {}),
     ...(expansions && expansions.length > 0 && blocks ? { expansionBlocks: blocks } : {}),
     ...(truncated ? { expansionsTruncated: true as const } : {}),
+    ...(step.dataTable !== undefined ? { table: true as const } : {}),
+    ...(step.docString !== undefined ? { docString: true as const } : {}),
   };
 };
 

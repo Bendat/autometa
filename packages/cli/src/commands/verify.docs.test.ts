@@ -131,15 +131,24 @@ describe("the verify guide's examples are the real thing", () => {
     expect(normalise(changed.text)).toBe(normalise(outputAfter("pnpm exec autometa verify --changed")));
   });
 
-  it("prints what the guide shows for a parameter type that throws on a row, which `bind` cannot check in a suite tree yet", async () => {
+  it("prints what the guide shows for a parameter type that throws on a row, which `bind` finds in a suite tree", async () => {
     // The section shows the suite and the feature; the config and `package.json` are the project's, from the steps guide.
     const projectFiles = filesIn(steps).filter(([path]) => path === "package.json" || path === "autometa.config.ts");
     const root = materialise(join(base, "bind"), [...projectFiles, ...filesIn(section("Parameter types and `bind`"))]);
     const run = await verifyProject({ cwd: root, env: cleanEnv() });
-    expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify", 3)));
+    expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify", 4)));
     expect(run.report.stages.map((stage) => stage.name)).toEqual(["parse", "resolve", "bind"]);
-    // `bind` cannot read a suite tree's parameter types yet: it says so in a note and passes.
-    expect(run.report.exitCode).toBe(0);
+    expect(run.report.diagnostics.map((entry) => entry.code)).toEqual(["AM2110"]);
+    expect(run.report.exitCode).toBe(4);
+  });
+
+  it("prints what the guide shows for a table the step does not declare, which `resolve` finds in a suite tree", async () => {
+    const projectFiles = filesIn(steps).filter(([path]) => path === "package.json" || path === "autometa.config.ts");
+    const root = materialise(join(base, "tables"), [...projectFiles, ...filesIn(section("Tables and doc strings"))]);
+    const run = await verifyProject({ cwd: root, env: cleanEnv() });
+    expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify", 3)));
+    expect(run.report.diagnostics.map((entry) => entry.code)).toEqual(["AM2302"]);
+    expect(run.report.exitCode).toBe(4);
   });
 
   it("keeps the command lines in the guide", () => {

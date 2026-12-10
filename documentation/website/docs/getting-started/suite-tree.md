@@ -207,7 +207,7 @@ Check the project first. It runs no scenario:
 pnpm exec autometa verify
 ```
 
-`parse` and `resolve` check a tree as they check any project: every file imports, every step in a feature has one definition its node can see. The `bind` stage does not yet convert a tree's parameters, and says so in a note (`22 steps could not be checked: no parameter registry was reachable for them`). A `{drink}` that does not convert shows up when the scenario runs.
+`parse` and `resolve` check a tree as they check any project: every file imports, every step in a feature has one definition its node can see. The `bind` stage converts each argument with the parameter types of the feature's node, so a `{drink}` that rejects a value is found before the run ([AM2110](../reference/error-codes.md#am2110)). `resolve` also checks each bound step's table and doc string against what the definition declares ([AM2302](../reference/error-codes.md#am2302), [AM2309](../reference/error-codes.md#am2309), [AM2301](../reference/error-codes.md#am2301)).
 
 Then run it on any host. The project does not change between them.
 
@@ -537,7 +537,7 @@ When(
 - `tableOf()` with no columns gives a table of strings, as the feature file has them. `tableOf({ ... })` converts each cell with the parameter type its column names, and fails the step with an error that names the cell when one does not fit. Add `.optional()` to either declaration for a step that runs with or without one: the member is then `undefined` when the feature gives none.
 - `{ transpose: true }` reads a vertical table, the keys in its first column, as if rows and columns were swapped.
 - A table type (`defineTableType`) or a doc-string type (`defineDocStringType`) is registered where a node is declared, `tableTypes: [orderLine]`, and a step of that node or one below it names it: `{ table: orderLine }` gives `table.value`, the converted value.
-- **Undeclared means none.** A step that declares no table has no table: `table` on its world is a message type, so `table.hashes()` is a compile error that says what to add, and a feature that gives the step a table fails it when it starts ([AM2302](../reference/error-codes.md#am2302)), or a doc string ([AM2309](../reference/error-codes.md#am2309)). A table or doc string a step declares and the feature does not give is [AM2301](../reference/error-codes.md#am2301) or [AM2309](../reference/error-codes.md#am2309) unless it is `.optional()`.
+- **Undeclared means none.** A step that declares no table has no table: `table` on its world is a message type, so `table.hashes()` is a compile error that says what to add, and a feature that gives the step a table fails it when it starts ([AM2302](../reference/error-codes.md#am2302)), or a doc string ([AM2309](../reference/error-codes.md#am2309)); `autometa verify` reports the same mismatch before a run, at the feature's line. A table or doc string a step declares and the feature does not give is [AM2301](../reference/error-codes.md#am2301) or [AM2309](../reference/error-codes.md#am2309) unless it is `.optional()`.
 
 The [data tables reference](../reference/data-tables.md) has the accessors and the typed tables, and the [API reference](../reference/suite-tree-api.md#a-steps-table-and-doc-string) the options.
 
