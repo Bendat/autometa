@@ -1,9 +1,10 @@
 # Modules discovery example (multi-group)
 
-This example exists to exercise Autometa's **modules** feature:
+This example exists to exercise Autometa's **modules** feature, on the v1 suite tree:
 
 - multiple module **groups** (friendly ids, each with a filesystem root)
 - module-relative discovery for `features` and `steps`
+- a **nested module**: a submodule of a module, `backoffice/orders/cancellations`
 - CLI filtering via:
   - `-g/--group <group>` (repeatable)
   - `-m/--module <module>` (repeatable; optionally scoped as `group/module` or `group:module`)
@@ -33,30 +34,51 @@ If you intentionally want a hoisted feature file to behave as-if it belongs to a
 
 ## Layout
 
-- Root step environment: `src/autometa/root.steps.ts`
-- Group step environments:
-  - `src/groups/brew-buddy/autometa.steps.ts`
-  - `src/groups/backoffice/autometa.steps.ts`
+The suite tree: one root, a node for each group and module, and the step files that use them.
 
-Common steps and hooks are registered once on the base runner's own environment and
-inherited natively by every `baseRunner.group(...)` environment:
+```text
+src/
+  suite.ts                              the root: defineSuite(), with the root steps and hooks
+  audit-log.ts, lifecycle.ts            a service the root's fixture builds, and the hook trace
+  groups/brew-buddy/
+    node.ts                             the group and its modules (menu, orders)
+    autometa.steps.ts                   the group's steps and hooks
+    app.ts, services/                   the group's fixture and its service
+    menu/steps/menu.steps.ts            steps of the menu module
+    orders/steps/orders.steps.ts        steps of the orders module
+  groups/backoffice/
+    node.ts                             the group, its modules, and the nested cancellations submodule
+    autometa.steps.ts                   the group's steps and hooks
+    reports/steps/*.steps.ts            steps of the reports module
+    orders/steps/orders.steps.ts        steps of the orders module
+    orders/cancellations/steps/*.ts     steps of the cancellations submodule
+  hoisted/steps.ts                      the root of the `hoisted` environment
+```
 
-- `src/autometa/base-runner.ts` (world, app, assertion plugins, parameter types; configured before any `group(...)`)
-- `src/autometa/common.steps.ts` (shared steps plus a `BeforeScenario`/`AfterScenario` pair; no installer needed)
-- `src/autometa/lifecycle.ts` (the `{trail}` parameter type, the `ensure.lifecycle` plugin, the hook trace)
-- `src/autometa/platform.ts` (the base composition root: `PlatformApp` and its `AuditLog` service)
-- Group roots:
-  - `src/groups/brew-buddy/*`
-  - `src/groups/backoffice/*`
+Each module directory holds its features in `.features/**/*.feature` and its steps in `steps/**/*.steps.ts`.
 
-Each module directory contains:
+Every group and module is declared in a `node.ts`, and each step file imports its node and defines its steps on it. The
+config lists the root, the group nodes and the group step files in `roots.steps`. Each module's own step files are
+found through `modules.relativeRoots.steps`.
 
-- `.features/**/*.feature`
-- `steps/**/*.steps.ts`
+## From the builder to the suite tree
 
-This example also includes a nested "submodule" under Backoffice:
+This example was a builder project: a base runner that the groups derived from, an `app` composition root, and an
+assertion plugin. The tree replaces each part:
 
-- `backoffice/orders/cancellations`
+| Builder                                   | Suite tree                                                     |
+| ----------------------------------------- | -------------------------------------------------------------- |
+| `CucumberRunner.builder<BaseWorld>()`     | `defineSuite({ ... })` in `src/suite.ts`                       |
+| `.withWorld(defaults)`, `world.state`     | `state: { name: slot<T>() }` on the node, read as `state.name` |
+| `.app(platformCompositionRoot)`           | `fixtures()`: `audit` on the root, read as `app.audit`         |
+| `baseRunner.group("brew-buddy")`          | `root.group("brew-buddy", { ... })` in `groups/brew-buddy/node.ts` |
+| `.extendApp(App.compositionRoot(...))`    | the group's own `fixtures()`: `brewBuddyApp`                   |
+| `.assertionPlugins({ lifecycle })`        | `assertions: { facets: { lifecycle } }`, made with `defineFacet` |
+| `.parameterTypes([...])`                  | `parameterTypes: [defineParameterType(...)]`                   |
+| `common.steps.ts` on `baseRunner.steps()` | steps and hooks on the root, inherited by every node           |
+| `BeforeScenario`, `AfterScenario`         | `Before`, `After`, with `{ name, order }` as the first argument |
+| a module, found by its folder             | `group.module("name")` in the group's `node.ts`                |
+| a submodule, listed under `submodules`    | `module.module("name")`, the submodule of a module             |
 
 ## What this demonstrates (group environments playbook)
 
@@ -69,39 +91,59 @@ same behaviour from the inside.
 
 | Behaviour | Where it is shown | Checked by |
 | --- | --- | --- |
-| Root steps registered on `baseRunner.steps()` work in every group without re-registration | `common.steps.ts` (`the common steps are loaded`, `the lifecycle so far is {trail}`), used by brew-buddy and backoffice features | every group scenario passes; `-g brew-buddy` / `-g backoffice` tests |
-| Root hooks run in every group, once per scenario | `common.steps.ts` `BeforeScenario` / `AfterScenario` | exact lifecycle per scenario, e.g. `root:before > brew-buddy:before > brew-buddy:after > root:after` |
-| Hook order: with equal `order`, inherited hooks run before group hooks for Before, and after them for After (teardown unwinds setup) | brew-buddy hooks have the default order | brew-buddy lifecycle; `the brew-buddy setup ran after the root setup` |
-| An explicit `order` still wins over inheritance | backoffice `BeforeScenario(..., { order: 1 })` | backoffice lifecycle `backoffice:before > root:before > backoffice:after > root:after` |
-| Parameter types from `.parameterTypes(...)` on the base runner work in root and group steps | `{trail}` in `lifecycle.ts`, used by `common.steps.ts` and brew-buddy steps | `the brew-buddy app audits {trail}` / `the brew-buddy audit log is {trail}` |
-| Assertion plugins survive `.extendWorld(...)` / `.extendApp(...)` (typed and at runtime) | `ensure.lifecycle` in brew-buddy and backoffice steps | `pnpm type-check`; `the brew-buddy setup ran after the root setup`, `the backoffice setup ran before the root setup` |
-| A group's `extendApp(App.compositionRoot(...))` yields the group's app, built on the base app's services | `src/groups/brew-buddy/autometa.steps.ts` (`BrewBuddyApp` depends on the base `AuditLog`) | `the brew-buddy app is available` |
-| Groups that do not extend the app get the base app | backoffice | `the platform app is available` |
-| Each scenario gets a fresh world and app | brew-buddy menu feature: two scenarios each audit and check an exact log | `Each scenario gets its own world and app`; exact lifecycle in every scenario |
+| Root steps on the root node work in every group and module without re-registration | `src/suite.ts` (`the common steps are loaded`, `the lifecycle so far is {trail}`), used by brew-buddy and backoffice features | every group scenario passes; `-g brew-buddy` / `-g backoffice` runs |
+| Root hooks run once per scenario, around each node's hooks | `src/suite.ts` `Before` / `After` (`record root setup`, `record root teardown`) | exact lifecycle per scenario, e.g. `root:before > brew-buddy:before > brew-buddy:after > root:after` |
+| Hook order: with equal `order`, the root's `Before` runs before a group's, and the group's `After` before the root's | brew-buddy hooks have the default order | brew-buddy lifecycle; `the brew-buddy setup ran after the root setup` |
+| An explicit `order` still wins over inheritance | backoffice `Before({ name, order: 1 }, ...)` | backoffice lifecycle `backoffice:before > root:before > backoffice:after > root:after` |
+| Parameter types on the root work in root and group steps | `{trail}` in `src/suite.ts`, used by root and brew-buddy steps | `the brew-buddy app audits {trail}` / `the brew-buddy audit log is {trail}` |
+| Facets on the root reach every node, as `ensure.<facet>` | `ensure.lifecycle.is` in `src/suite.ts`, used by brew-buddy and backoffice steps | `pnpm type-check`; `the brew-buddy setup ran after the root setup`, `the backoffice setup ran before the root setup` |
+| A group's fixture is built on a root fixture | `brewBuddyApp` in `src/groups/brew-buddy/node.ts`, reads `app.audit` | `the brew-buddy app is available` |
+| A group with no fixture of its own reads the root's | backoffice reads the root's `audit` | `the platform app is available` |
+| Each scenario gets fresh state and fixtures | brew-buddy menu feature: two scenarios each audit and check an exact log | `Each scenario gets its own world and app`; exact lifecycle in every scenario |
+| A nested module is a `module.module(...)` node | `backoffice/node.ts` (`cancellations`), listed under `orders` in the config | `Discover backoffice/orders/cancellations steps and features` |
 | `-g` and `-m` select only that group/module, and the inherited behaviour still applies | CLI flags | `-g backoffice -m reports`, `-m brew-buddy/menu`, hoisted `@scope(backoffice:reports)` feature tests |
 | Group-local steps stay in their group | `src/groups/backoffice/reports/.negative/brew-buddy-step-in-backoffice.feature` (expected to fail) | exit code 1, `No step definition matched` for the brew-buddy step, the root step before it passes |
 
 Minimal adoption code:
 
 ```ts
-// base-runner.ts: configure shared things before any group(...) call
-export const baseRunner = CucumberRunner.builder<BaseWorld>()
-  .expressionMap<SharedExpressionTypes>()
-  .withWorld<BaseWorld>(defaults)
-  .app(platformCompositionRoot)
-  .assertionPlugins(sharedAssertionPlugins)
-  .parameterTypes(sharedParameterTypes)
-  .derivable();
+// src/suite.ts: the root. Root steps, hooks, parameter types, facets, state and fixtures are inherited by every node.
+import { defineFacet, defineParameterType, defineSuite, slot, type FacetContext } from "@autometa/core";
 
-// common.steps.ts: register shared steps and hooks once, on the base runner
-const { Given, BeforeScenario } = baseRunner.steps();
+export const root = defineSuite({
+  parameterTypes: [trail],
+  assertions: { facets: { lifecycle } },
+  state: { rootLoaded: slot<boolean>() },
+  fixtures() {
+    return {
+      lifecycle: (): string[] => [],
+      audit: () => new AuditLog(),
+    };
+  },
+});
+export const { Given, Then, Before, After } = root;
 
-// groups/<name>/autometa.steps.ts: one environment per group
-export const stepsEnvironment = baseRunner
-  .group("brew-buddy")
-  .extendWorld<BrewBuddyWorld>({ brewBuddy: { seen: [] } })
-  .extendApp(App.compositionRoot(BrewBuddyApp, { deps: [BrewBuddyService, AuditLog], setup }))
-  .steps();
+Before({ name: "record root setup" }, ({ app, scenario }) => {
+  recordLifecycle(app.lifecycle, scenario.name, "root:before");
+});
+
+// src/groups/brew-buddy/node.ts: a group, with its own state and fixture, and its module.
+export const brewBuddy = root.group("brew-buddy", {
+  state: { brewBuddyLoaded: slot<boolean>() },
+  fixtures() {
+    return { brewBuddyApp: ({ app }) => new BrewBuddyApp(new BrewBuddyService(), app.audit) };
+  },
+});
+export const menu = brewBuddy.module("menu", { state: { brewBuddyMenuSeen: slot<boolean>() } });
+export const { Given, When, Then, Before, After } = brewBuddy;
+
+// src/groups/brew-buddy/menu/steps/menu.steps.ts: a module's step file imports its node.
+import { menu } from "../../node";
+
+const { Given, Then } = menu;
+Given("the brew-buddy menu module is discoverable", ({ state }) => {
+  state.brewBuddyMenuSeen = true;
+});
 ```
 
 ## Try it

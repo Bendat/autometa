@@ -1,9 +1,11 @@
-import { Given, Then, ensure, type BaseWorld } from "../../autometa.steps";
+import { orders } from "../../node";
 
-Given("the brew-buddy orders module is discoverable", function (this: BaseWorld) {
-  this.state["brew-buddy:orders:seen"] = true;
+const { Given, Then } = orders;
+
+Given("the brew-buddy orders module is discoverable", ({ state }) => {
+  state.brewBuddyOrdersSeen = true;
 });
 
-Then("the brew-buddy orders module steps should run", function (this: BaseWorld) {
-  ensure(this.state["brew-buddy:orders:seen"]).toStrictEqual(true);
+Then("the brew-buddy orders module steps should run", ({ state, ensure }) => {
+  ensure(state.brewBuddyOrdersSeen).toStrictEqual(true);
 });

@@ -5,8 +5,10 @@ export default defineConfig({
     runner: "vitest",
     roots: {
       features: ["src/features/**/*.feature"],
+      // The root, then each group's node (its modules are declared there), then each group's own steps.
       steps: [
-        "src/autometa/root.steps.ts",
+        "src/suite.ts",
+        "src/groups/**/node.ts",
         "src/groups/**/autometa.steps.ts",
       ],
     },
