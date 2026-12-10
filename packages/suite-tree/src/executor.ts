@@ -15,6 +15,7 @@ import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
+import type { FacetRuntime } from "./define";
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
@@ -131,10 +132,10 @@ const matchersOf = (chain: readonly NodeMeta[]): Record<string, { check: (...arg
   return all;
 };
 
-const facetsOf = (chain: readonly NodeMeta[]): Record<string, object> => {
-  const all: Record<string, object> = {};
+const facetsOf = (chain: readonly NodeMeta[]): Record<string, FacetRuntime> => {
+  const all: Record<string, FacetRuntime> = {};
   for (const node of chain) {
-    Object.assign(all, node.own.facets);
+    Object.assign(all, node.own.facets as unknown as Record<string, FacetRuntime>);
   }
   return all;
 };
@@ -215,15 +216,16 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     }
     return running !== undefined && running.raw === raw ? running : frame.idle;
   };
+  const world: Record<string, unknown> = {};
   const { ensure, is } = buildAssertions(matchersOf(chain), facetsOf(chain), modeOf(chain), {
     track: (pending) => {
       invocation().attachments.push(pending);
     },
     collect: (fn) => invocation().collect(fn),
+    world: () => world,
   });
 
   const runtime = createStepRuntime(raw);
-  const world: Record<string, unknown> = {};
   const define = (name: string, descriptor: PropertyDescriptor): void => {
     Object.defineProperty(world, name, { enumerable: true, configurable: false, ...descriptor });
   };

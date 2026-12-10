@@ -3,7 +3,7 @@ import { clearSecrets } from "@autometa/env";
 import { runInStepScope } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { defineFacet, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -23,7 +23,7 @@ import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 const toBeEven = defineMatcher({ check: (actual: number) => ({ pass: actual % 2 === 0 }) });
 const toBeSoon = defineMatcher({ check: async (actual: number) => ({ pass: actual < 10 }) });
 // A facet built on the imported `ensure`: it collects in a block, and throws where nothing collects.
-const till = { isClosed: (open: number): void => void importedEnsure(open).toBe(-1) };
+const till = defineFacet(() => ({ isClosed: (open: number): void => void importedEnsure(open).toBe(-1) }));
 const matchers = { toBeEven, toBeSoon };
 const hard = { assertions: { matchers, facets: { till } } };
 const softNode = { assertions: { mode: "soft", matchers, facets: { till } } };

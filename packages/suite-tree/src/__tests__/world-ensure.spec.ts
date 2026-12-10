@@ -7,7 +7,7 @@ import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { runInStepScope } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineFacet, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
 import type { EnvContext, HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -298,7 +298,7 @@ describe("the node's matchers on the world's ensure", () => {
 
   it("keep the facets the node declares", async () => {
     const received: unknown[] = [];
-    await inStep(({ ensure }) => received.push(ensure.status.is(200)), { assertions: { facets: { status: { is: (code: number) => code } } } });
+    await inStep(({ ensure }) => received.push(ensure.status.is(200)), { assertions: { facets: { status: defineFacet(() => ({ is: (code: number) => code })) } } });
     expect(received).toEqual([200]);
   });
 });
@@ -1035,7 +1035,7 @@ describe("names a node cannot take", () => {
 
   it("refuses a facet named like a member of ensure, with AM2502", () => {
     for (const name of ["soft", "all", "eventually", "not"]) {
-      expect(() => defineSuite({ assertions: { facets: { [name]: {} } } })).toThrow(/AM2502.*member of ensure itself/);
+      expect(() => defineSuite({ assertions: { facets: { [name]: defineFacet(() => ({})) } } })).toThrow(/AM2502.*member of ensure itself/);
     }
   });
 

@@ -6,7 +6,7 @@ import { createStepArgumentMatcher } from "@autometa/executor/internal";
 import { docStringOf } from "@autometa/gherkin";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineMatcher, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, response } from "../index";
+import { SuiteTreeError, defineFacet, defineMatcher, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, response } from "../index";
 import { getStepContext } from "../internal";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
@@ -141,7 +141,7 @@ describe("ensure", () => {
   it("offers a facet under `ensure`", async () => {
     const received: unknown[] = [];
     await run(({ ensure }) => received.push(ensure.status.is(200)), {
-      assertions: { facets: { status: { is: (code: number) => code } } },
+      assertions: { facets: { status: defineFacet(() => ({ is: (code: number) => code })) } },
     });
     expect(received).toEqual([200]);
   });

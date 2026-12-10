@@ -4,6 +4,7 @@ import type { MatcherDef, ParameterType } from "../types";
 import {
   isTreeParameterTypeDefinition,
   SuiteTreeError,
+  defineFacet,
   defineMatcher,
   defineParameterType,
   defineSuite,
@@ -15,6 +16,7 @@ import {
 
 const statusCode = defineParameterType({ name: "statusCode", regexp: /\d{3}/, transformer: (text) => Number(text) });
 const toBeEven = defineMatcher({ check: (actual: number) => ({ pass: actual % 2 === 0 }) });
+const search = defineFacet(() => ({ results: (text: string) => [text] }));
 
 function failure(run: () => unknown): SuiteTreeError {
   try {
@@ -135,7 +137,7 @@ describe("parameter types, table types, doc-string types and matchers", () => {
       parameterTypes: [statusCode],
       tableTypes: [{ kind: "tableType", name: "orderLine" }],
       docStringTypes: [{ kind: "docStringType", name: "note" }],
-      assertions: { matchers: { toBeEven }, facets: { search: {} }, mode: "soft" },
+      assertions: { matchers: { toBeEven }, facets: { search }, mode: "soft" },
     });
     expect(root.decl.own).toMatchObject({
       parameterTypes: ["statusCode"],
@@ -171,12 +173,12 @@ describe("parameter types, table types, doc-string types and matchers", () => {
   });
 
   it("names are unique down a branch, and free across siblings (AM2502)", () => {
-    const root = defineSuite({ parameterTypes: [statusCode], assertions: { matchers: { toBeEven }, facets: { search: {} } } });
+    const root = defineSuite({ parameterTypes: [statusCode], assertions: { matchers: { toBeEven }, facets: { search } } });
     const again = defineParameterType({ name: "statusCode", regexp: /\d{3}/, transformer: (s) => s });
     expect(failure(() => root.group("a", { parameterTypes: [again] } as never)).message).toContain("already registered");
     expect(failure(() => root.group("a", { parameterTypes: [again, again] } as never)).code).toBe("AM2502");
     expect(failure(() => root.group("a", { assertions: { matchers: { toBeEven } } } as never)).message).toContain("inherited");
-    expect(failure(() => root.group("a", { assertions: { facets: { search: {} } } } as never)).message).toContain("inherited");
+    expect(failure(() => root.group("a", { assertions: { facets: { search } } } as never)).message).toContain("inherited");
     const mine = defineParameterType({ name: "mine", regexp: /x/, transformer: (s) => s });
     expect(() => root.group("a", { parameterTypes: [mine] })).not.toThrow();
     expect(() => root.group("b", { parameterTypes: [mine] })).not.toThrow();

@@ -9,6 +9,7 @@ import {
 } from "@autometa/assertions";
 
 import { invalid } from "./errors";
+import type { FacetRuntime } from "./define";
 
 /**
  * The world's `ensure` and `is`. There is one assertion engine, `@autometa/assertions`: what is built here is that
@@ -21,7 +22,9 @@ import { invalid } from "./errors";
  *   `ensure.soft` and `ensure.all` ones too, exactly as a built-in is, and one with a built-in's name replaces it in all of
  *   them. It is also a value on `is` (`is.toBeEven()`) that `toEqual` and `toMatchObject` understand at any depth. It fails
  *   with the package's `EnsureError`, so a failure looks the same whoever defined the matcher.
- * - A facet the node declared is a member of `ensure`.
+ * - A facet the node declared (`defineFacet`) is a member of `ensure`, and again of `ensure.not`. Its factory runs the first
+ *   time a polarity is read, once for this world, and is given that polarity's `ensure` (negated under `not`, in the node's
+ *   mode), `isNot` and the world `ensure` belongs to.
  * - The node's assertion mode makes `ensure(subject)` the engine's `ensure.soft(subject)`, made in the scope the invocation
  *   collects in (`withStep` opens an `ensure.all` scope for a soft node's step or hook): a failure is collected there, and the
  *   step or hook fails with all of them when it ends, from inside the redaction that wraps it. A block the step opened
@@ -45,6 +48,8 @@ export interface AssertionsHost {
    * by `fn` takes its sink from; outside a soft invocation it runs `fn` as it is.
    */
   collect<R>(fn: () => R): R;
+  /** The world this `ensure` belongs to: what a facet's `world` is. Read when a facet is built, never before the world is. */
+  world(): object;
 }
 
 export interface WorldAssertions {
@@ -100,7 +105,7 @@ type Chain = Record<string, any>;
 
 export const buildAssertions = (
   matchers: Readonly<Record<string, MatcherImpl>>,
-  facets: Readonly<Record<string, object>>,
+  facets: Readonly<Record<string, FacetRuntime>>,
   mode: "hard" | "soft",
   host: AssertionsHost
 ): WorldAssertions => {
@@ -140,11 +145,44 @@ export const buildAssertions = (
   // A soft node's `ensure` is the engine's soft chain that reads as a hard one does (`.value` is the subject), so the engine
   // carries that through `.not`, the matchers, `resolves` and `rejects` itself, and its promises are the engine's own.
   const readableChain = (subject: unknown, options?: unknown): Chain => scoped(() => engine.soft.readable(subject, options as never) as Chain);
-  const ensure = Object.assign(
-    isSoft ? readableChain : hardChain,
-    { soft, all: engine.all, eventually: isSoft ? softEventually : engine.eventually },
-    facets
-  );
+  const ensure = Object.assign(isSoft ? readableChain : hardChain, {
+    soft,
+    all: engine.all,
+    eventually: isSoft ? softEventually : engine.eventually,
+  });
+
+  // A facet's `ensure`: this world's own (so it follows the node's mode and collects in the step's scope), negated under
+  // `ensure.not`. `always` is the same chain with no negation, for a precondition that must hold either way.
+  const positive = Object.assign((subject: unknown, options?: unknown): Chain => ensure(subject, options as never) as Chain, {
+    always: (subject: unknown, options?: unknown): Chain => ensure(subject, options as never) as Chain,
+  });
+  const negated = Object.assign((subject: unknown, options?: unknown): Chain => (ensure(subject, options as never) as Chain)["not"], {
+    always: positive.always,
+  });
+  const notEnsure: Record<string, unknown> = {};
+  /** A facet is built when it is first read, for the polarity read: the world it needs may not exist yet when `ensure` does. */
+  const lazily = (target: object, isNot: boolean): void => {
+    for (const [name, facet] of Object.entries(facets)) {
+      let built: object | undefined;
+      Object.defineProperty(target, name, {
+        enumerable: true,
+        configurable: false,
+        get: (): object => {
+          if (built === undefined) {
+            const made = facet.factory(Object.freeze({ isNot, ensure: isNot ? negated : positive, world: host.world() }) as never);
+            if ((typeof made !== "object" && typeof made !== "function") || made === null) {
+              throw invalid(`The facet "${name}" returned ${show(made)}: its factory returns an object of checks, defineFacet((ctx) => ({ ...methods })).`);
+            }
+            built = made;
+          }
+          return built;
+        },
+      });
+    }
+  };
+  lazily(ensure, false);
+  lazily(notEnsure, true);
+  Object.defineProperty(ensure, "not", { value: Object.freeze(notEnsure), enumerable: true, configurable: false });
 
   /** `is.<matcher>(...args)` is a value for the expected side of `toEqual`: it stands for whatever passes the matcher. */
   const own: Record<string, (...args: unknown[]) => unknown> = {};
