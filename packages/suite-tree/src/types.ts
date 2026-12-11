@@ -389,7 +389,7 @@ export interface EmptySpec extends Spec {
 
 /** The node's own declaration, one generic per slot (a function-valued slot cannot share one with another). */
 /** F defaults to its own constraint (an index signature) so TypeScript types the factories from it; no fixtures means that default. */
-export type Declared<F> = F extends Layered<any> ? Unlayered<F> : F extends { readonly [fixturesPending]: true } ? {} : NamedKeysOnly<F>;
+export type Declared<F> = F extends Layered<any> ? Unlayered<F> : F extends { readonly [fixturesPending]: true } ? {} : string extends keyof F ? NamedKeysOnly<F> : F;
 /**
  * `F` without its index signatures. A `fixtures` method may return a dictionary type: its named keys are what the node
  * provides, and the index signature provides nothing the checks can name. Left in, it would stand for every key, and
