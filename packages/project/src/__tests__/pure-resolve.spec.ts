@@ -6,6 +6,7 @@ import {
   explain,
   formatExplanation,
   resolveProject,
+  shortHash,
   type ProjectInput,
   type StepInput,
 } from "../pure";
@@ -442,5 +443,47 @@ describe("tags on an Examples block", () => {
     // Every block runs: nothing to record. No block runs: the outline is not selected, and nothing is recorded.
     expect(outline("@api")?.keptBlocks).toBeUndefined();
     expect(outline("@smoke and @slow")?.keptBlocks).toBeUndefined();
+  });
+});
+
+describe("RegExp step ids and flags", () => {
+  const menu = { kind: "regexp" as const, source: "^the menu$" };
+  const regexp = (flags: string, file: string): StepInput => ({
+    keyword: "Given",
+    expression: { kind: "regexp", source: "^the menu$", flags },
+    source: { file, line: 3 },
+  });
+
+  it("gives a flagged RegExp an id of its own, apart from the flagless RegExp of the same source", () => {
+    expect(deriveStepId("root", "Given", { ...menu, flags: "i" })).not.toBe(deriveStepId("root", "Given", { ...menu, flags: "" }));
+    expect(deriveStepId("root", "Given", { ...menu, flags: "i" })).not.toBe(deriveStepId("root", "Given", { ...menu, flags: "m" }));
+  });
+
+  it("keeps a flagless RegExp's id byte-identical: the hash of node, keyword, kind and source", () => {
+    expect(deriveStepId("root", "Given", { ...menu, flags: "" })).toBe(shortHash("root", "Given", "regexp", "^the menu$"));
+  });
+
+  it("does not let a flagged RegExp collide with a flagless one whose source ends in the flag letter", () => {
+    const flagless = deriveStepId("root", "Given", { kind: "regexp", source: "^the menu$|i", flags: "" });
+    expect(flagless).not.toBe(deriveStepId("root", "Given", { ...menu, flags: "i" }));
+  });
+
+  it("does not number a flagged RegExp as a repeat of the flagless one with the same source", () => {
+    const model = resolveProject({ ...input, steps: [regexp("", "src/a.ts"), regexp("i", "src/b.ts")] });
+    const ids = Object.keys(model.steps);
+    expect(ids).toHaveLength(2);
+    expect(ids.every((id) => !id.includes("-"))).toBe(true);
+  });
+
+  it("gives each of the two the same id whichever is registered first", () => {
+    const forward = resolveProject({ ...input, steps: [regexp("", "src/a.ts"), regexp("i", "src/b.ts")] });
+    const backward = resolveProject({ ...input, steps: [regexp("i", "src/b.ts"), regexp("", "src/a.ts")] });
+    expect(Object.keys(forward.steps).sort()).toEqual(Object.keys(backward.steps).sort());
+    const idOfFlagged = (model: typeof forward) => Object.values(model.steps).find((step) => step.expression.kind === "regexp" && step.expression.flags === "i")?.id;
+    expect(idOfFlagged(forward)).toBe(idOfFlagged(backward));
+  });
+
+  it("leaves Cucumber expression ids as they were", () => {
+    expect(deriveStepId("root", "Given", { kind: "cucumber", source: "the menu" })).toBe(shortHash("root", "Given", "cucumber", "the menu"));
   });
 });
