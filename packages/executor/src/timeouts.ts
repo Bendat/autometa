@@ -126,6 +126,15 @@ export const timeoutToMilliseconds = (
   owner?: string
 ): number | undefined => normalizeSpec(spec, owner);
 
+/**
+ * Whether work started at `startedAt` (a `performance.now()` reading) finished past `milliseconds`. The timer that
+ * enforces a limit cannot see this on its own: a handler that never awaits settles in a microtask, which runs before the
+ * timer's macrotask, so the race is already won. The clock is read again when the work settles, and work that finished
+ * over its limit has timed out, whatever it returned or threw.
+ */
+export const finishedOverLimit = (startedAt: number, milliseconds: number): boolean =>
+  performance.now() - startedAt > milliseconds;
+
 export type TimeoutSubject = "hook" | "step";
 
 /** Raised when a hook or step handler exceeds its configured timeout. */

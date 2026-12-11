@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { finishedOverLimit } from "./timeouts";
+
 /**
  * What a step finishes with, handed to every finalizer.
  */
@@ -194,10 +196,10 @@ export async function runInStepScope<T>(
         } catch (error) {
           settled = { error };
         }
-        // The timer alone is not enough: the event loop caches its clock for the tick, so a handler that blocks
-        // synchronously and then settles before the timer fires would pass. The clock is read again when the
+        // The timer alone is not enough: a handler that never awaits settles in a microtask, which runs before the
+        // timer's macrotask, so the race is already won when the timer could fire. The clock is read again when the
         // handler settles, and a handler that finishes over its limit has timed out, whatever it returned or threw.
-        if (performance.now() - began > timeout.milliseconds) {
+        if (finishedOverLimit(began, timeout.milliseconds)) {
           timedOut = true;
           throw timeout.createError();
         }
