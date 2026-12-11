@@ -82,6 +82,10 @@ const messageOf = (name: string, outcome: unknown, negated: boolean): string | u
   return text;
 };
 
+/** What a check asked the failure to show in place of the subject (`actual`) and as what was expected (`expected`). */
+const shownOf = (outcome: unknown): { readonly actual?: unknown; readonly expected?: unknown } =>
+  typeof outcome === "object" && outcome !== null ? (outcome as { actual?: unknown; expected?: unknown }) : {};
+
 const show = (value: unknown): string => inspect(value, { depth: 3, breakLength: Infinity, maxArrayLength: 10 });
 const callOf = (name: string, args: readonly unknown[]): string => `${name}(${args.map(show).join(", ")})`;
 
@@ -92,12 +96,14 @@ const failureOf = (
   subject: unknown,
   negated: boolean,
   label: string | undefined,
-  reason: string | undefined
+  reason: string | undefined,
+  shown: { readonly actual?: unknown; readonly expected?: unknown } = {}
 ): EnsureError =>
   new EnsureError({
     matcher: name,
     message: [`expect(received)${negated ? ".not" : ""}.${callOf(name, args)}`, reason ?? `Expected value ${negated ? "not " : ""}to pass ${callOf(name, args)}`].join("\n\n"),
-    actual: subject,
+    actual: "actual" in shown && shown.actual !== undefined ? shown.actual : subject,
+    ...("expected" in shown && shown.expected !== undefined ? { expected: shown.expected } : {}),
     ...(label !== undefined ? { receivedLabel: label } : {}),
   });
 
@@ -124,7 +130,7 @@ export const buildAssertions = (
     adapted[name] = (subject, context, ...args) => {
       const judge = (outcome: unknown): void => {
         if (verdictOf(outcome) === context.isNot) {
-          throw failureOf(name, args, subject, context.isNot, context.label, messageOf(name, outcome, context.isNot));
+          throw failureOf(name, args, subject, context.isNot, context.label, messageOf(name, outcome, context.isNot), shownOf(outcome));
         }
       };
       const outcome = matcher.check(subject, ...args);

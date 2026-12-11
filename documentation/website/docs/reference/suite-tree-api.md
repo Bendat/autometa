@@ -490,7 +490,7 @@ const toBeBetween = defineMatcher({
 });
 ```
 
-`check` returns `{ pass: boolean, message? }` or a promise of it (`MatcherVerdict`). The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)`, `ensure(5).not.toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
+`check` returns `{ pass: boolean, message?, actual?, expected? }` or a promise of it (`MatcherVerdict`). The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)`, `ensure(5).not.toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
 
 `message` says why a check failed. It is text, or a function of whether the check was negated, and it replaces the generic `Expected value to pass ...` line of the failure when the check fails:
 
@@ -502,6 +502,58 @@ const toBeOnTheMenu = defineMatcher({
   }),
 });
 ```
+
+`check` may also return `actual` and `expected`, which say what a failure shows. `Received:` is `actual` when the verdict has one, and the whole subject when it does not; `Expected:` is `expected`, and is left out when there is none. Return them when the subject is large or carries what must not be printed. Both are only read when the check fails:
+
+```ts
+type Reply = { status: number; request: { headers: Record<string, string> } };
+
+const toHaveStatus = defineMatcher({
+  check: (actual: Reply, expected: number) => ({
+    pass: actual.status === expected,
+    actual: actual.status,   // not the reply, which carries its request's headers
+    expected,
+  }),
+});
+
+// ensure(reply).toHaveStatus(200) fails with:
+//   Expected: 200
+//   Received: 500
+```
+
+### `Narrowing`: what a matcher proves
+
+`defineMatcher<S, A, N>` takes a third type parameter, `N extends Narrowing`, for a matcher that proves something about its subject. It defaults to `never`: a matcher that does not name one is exactly as it was. `Narrowing` is `{ subject; args; to }`, and a matcher says what it proves by extending it, writing `to` in terms of `this['subject']` (the type the chain holds) and `this['args']` (the arguments of the call, captured as literals):
+
+```ts
+import { defineMatcher, type Narrowing } from "@autometa/core";
+
+type Reply = { status: 200; data: string } | { status: 404; reason: string };
+type WithStatus<R, S> = R extends { status: S } ? R : never;
+
+interface StatusNarrowing extends Narrowing {
+  readonly to: WithStatus<this["subject"], this["args"][0]>;
+}
+
+const toHaveStatus = defineMatcher<{ status: number }, [expected: number], StatusNarrowing>({
+  check: (actual, expected) => ({ pass: actual.status === expected, actual: actual.status, expected }),
+});
+
+// declared on a node: assertions: { matchers: { toHaveStatus } }
+Then("the order is created", ({ state, ensure }) => {
+  const body = ensure(state.reply).toHaveStatus(200).value.data;   // `.value` is the 200 member: `data` is a string
+});
+```
+
+The narrowing applies where a failed check ends the step, so only on a hard, positive chain:
+
+| Chain | The subject after the matcher |
+| --- | --- |
+| `ensure(x).m()` | narrowed |
+| `ensure(x).not.m()` | as it was (a pass proves the opposite) |
+| `ensure.soft(x).m()`, and a node in soft mode | as it was (a soft chain goes on after a failure) |
+
+The node's own matchers stay on the narrowed chain, offered by the narrowed subject: after `toHaveStatus(404)` the chain is a `404` reply, and a matcher that needs `data` is not offered. Nothing changes at run time: the type is the only thing a narrowing adds. `Narrowing` is for package authors writing matchers that prove something; a project's own matchers rarely need it.
 
 A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
 

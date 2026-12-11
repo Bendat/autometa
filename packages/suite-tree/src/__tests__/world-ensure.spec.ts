@@ -440,6 +440,51 @@ describe("a node's assertion mode on the world's ensure", () => {
   });
 });
 
+describe("what a verdict shows: `actual` and `expected` (D-101)", () => {
+  type Reply = { status: number; request: { headers: { authorization: string } } };
+  const reply: Reply = { status: 500, request: { headers: { authorization: "Bearer x" } } };
+  const toHaveStatus = defineMatcher({
+    check: (actual: Reply, expected: number) => ({ pass: actual.status === expected, actual: actual.status, expected }),
+  });
+  const toBeQuiet = defineMatcher({ check: (actual: Reply) => ({ pass: actual.status < 300 }) });
+  const declaration = { assertions: { matchers: { toHaveStatus, toBeQuiet } } };
+
+  it("prints exactly what the check returned, and not the subject", async () => {
+    const error = await failure(() => inStep(({ ensure }) => ensure(reply).toHaveStatus(200), declaration));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(error.actual).toBe(500);
+    expect(error.expected).toBe(200);
+    expect(error.message).toContain("Received: 500");
+    expect(error.message).toContain("Expected: 200");
+    expect(error.message).not.toContain("authorization");
+    expect(error.message).not.toContain("Bearer x");
+  });
+
+  it("shows the same under `.not`, `ensure.soft` and `ensure.all`", async () => {
+    const negated = await failure(() => inStep(({ ensure }) => ensure(reply).not.toHaveStatus(500), declaration));
+    expect(negated.message).toContain("Received: 500");
+    expect(negated.message).not.toContain("Bearer x");
+    const soft = await failure(() => inStep(({ ensure }) => ensure.soft(reply).toHaveStatus(200), declaration));
+    expect(soft.message).toContain("Received: 500");
+    expect(soft.message).not.toContain("Bearer x");
+  });
+
+  it("is kept when the check is asynchronous", async () => {
+    const later = defineMatcher({ check: async (actual: Reply) => ({ pass: false, actual: actual.status }) });
+    const error = await failure(() => inStep(({ ensure }) => ensure(reply).toBeLater(), { assertions: { matchers: { toBeLater: later } } }));
+    expect(error.message).toContain("Received: 500");
+    expect(error.message).not.toContain("Bearer x");
+  });
+
+  it("prints the subject as before when the check returns neither", async () => {
+    const error = await failure(() => inStep(({ ensure }) => ensure({ status: 500 }).toBeQuiet(), declaration));
+    expect(error.actual).toEqual({ status: 500 });
+    expect(error.expected).toBeUndefined();
+    expect(error.message).toContain("Received: { status: 500 }");
+    expect(error.message).not.toContain("Expected:");
+  });
+});
+
 describe("a matcher's failure message (D-93)", () => {
   const MENU = ["espresso", "latte", "cortado"];
   const toBeOnTheMenu = defineMatcher({

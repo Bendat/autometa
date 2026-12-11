@@ -527,7 +527,9 @@ describe("the cost of type-checking a large suite", () => {
     // a `fixtures` method returns is checked): 192,462 (6% more than 181,683), still under 200,000. Measured again when an
     // anchored pack's need left out `ensure` and `is` (`AnchorNeed`, D-75): 129,939 over the control (small 687,777 and large
     // 722,057 against 592,118 without), where the same suite measured 190,192 before that change. The steps and layers
-    // measurements do not move. The bound stays at 200,000, and the ratio bound at 1.4.
+    // measurements do not move. The bound stays at 200,000, and the ratio bound at 1.4. Measured again when a matcher could
+    // narrow its subject (`Narrowing`, D-101): the packs figure stays at 129,939 over the control, the steps figure went from
+    // 31,545 to 31,785 and the layers figure from 36,431 to 36,671 (one more conditional in `NodeMatchers`, under 1%).
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.
