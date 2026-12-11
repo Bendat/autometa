@@ -93,6 +93,29 @@ Then("the order is ready", function () { this.log("ready"); });
 When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => { /* ... */ });
 ```
 
+**What the step's `timeout` covers.** The limit runs from the moment the step starts to the moment it ends, and the step
+is more than its handler. Inside the limit are, in order: building the fixtures the step reads that are not built yet
+(a scenario fixture is built on its first read), converting the step's table and doc string through the types it
+declares, the handler itself, and waiting for its asynchronous checks (an `ensure` on a matcher whose `check` returns
+a promise). A slow fixture factory or a slow table converter therefore counts against the step that first needs it:
+
+```ts
+const root = defineSuite({
+  fixtures({ fixture }) {
+    return { catalogue: fixture(async () => loadCatalogue()) }; // takes about 2s the first time
+  },
+});
+
+// The first step that reads `catalogue` pays for building it: 2s of the 3s are spent before the handler starts.
+root.Given("the catalogue is open", { timeout: "3s" }, async ({ catalogue }) => {
+  await catalogue.open();
+});
+```
+
+Give that step a limit that includes the build, or build the fixture earlier (a `feature` or `worker` scope, or a
+`Before` hook that reads it). A converter or fixture still running when the limit is up finds its `signal` aborted, and
+the step's handler does not start.
+
 ### A RegExp step
 
 A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
