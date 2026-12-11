@@ -65,7 +65,14 @@ extendEnsure({ matchers: { fail: () => undefined } });
 extendEnsure({ matchers: { toEqual: (subject, context, expected) => { /* a case-insensitive toEqual */ } } }); // fine
 ```
 
-**A soft chain that reads as a hard one.** `ensure.soft(subject)` has no `.value`. A host whose own `ensure` is soft (a suite-tree soft node's) uses `ensure.soft.readable(subject)`: the failures are collected as `ensure.soft` collects them, and `.value` is the subject as it stands, also on the chains `.not`, a matcher, `resolves` and `rejects` give back. The chain's promises are the engine's own (an un-awaited `resolves` still fails the step with AM5001).
+**A hard chain that is collected.** `ensure.soft(subject)` has no `.value`. A host whose own `ensure` collects (a suite-tree soft node's) uses `ensure.soft.readable(subject)`: a hard chain whose failure is collected as `ensure.soft` collects it. A failed check ends the chain: what is chained after it does not run, and `.value` of it throws the failure (listed once). `.value` after checks that passed is the subject, also on the chains `.not`, a matcher, `resolves` and `rejects` give back.
+
+```ts
+ensure.all(() => {
+  ensure.soft.readable("abc").toContain("x").toContain("y"); // reports toContain("x") only
+  ensure.soft.readable(undefined as string | undefined).toBeDefined().value.length; // throws the toBeDefined failure
+});
+``` The chain's promises are the engine's own (an un-awaited `resolves` still fails the step with AM5001).
 
 An asynchronous matcher's verdict belongs to the `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise, even for a synchronous callback: `await` it; a step that does not fails with `AM5001`). Outside a block the verdict goes to the extension's `track(verdict)` function; with none, the call throws a `TypeError` that says to use a block. In the callback of `toSatisfyAll` and `toSatisfyAny`, which need each element's verdict at once, an asynchronous matcher throws a `TypeError`. `insideAll()` says whether a block is running, for a host that collects in a scope of its own.
 
@@ -1327,7 +1334,8 @@ If `status` and `items` fail, the error lists both and the ticket check still ra
 ```
 
 - **Return value**: when nothing fails, `ensure.all` returns what the callback returned, so it can build a value.
-  Checks inside use hard `ensure`, so `.value` and narrowing work.
+  Checks inside use hard `ensure`, so `.value` and narrowing work. A failed check ends its own chain: the rest of that
+  chain does not run, and `.value` of it throws the failure, which ends the block with everything collected so far.
 
   ```ts
   const { id, status } = ensure.all(() => {

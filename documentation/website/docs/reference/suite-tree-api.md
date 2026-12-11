@@ -445,7 +445,15 @@ For set-up shared by every row of an outline, use a feature-scoped fixture; ther
 
 A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:`, `Received:` and a diff. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`, `Matcher: toBeEven`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
 
-In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: the step fails at its end with an `EnsureAggregateError` (`2 assertions failed`, each failure numbered, with its own text, in `failures`). A step's own thrown error is listed last. Only the node's `ensure` is soft: the imported `ensure` stays hard. `toEqual` compares as the library does: a property that is `undefined` equals a missing one, and a hole in a sparse array equals `undefined`; use `toStrictEqual` for the strict comparison.
+In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: the step fails at its end with an `EnsureAggregateError` (`2 assertions failed`, each failure numbered, with its own text, in `failures`). A step's own thrown error is listed last. A failed check ends its own chain: `ensure(x).a().b()` reports `a` and does not run `b`, and `.value` of a chain whose check failed throws that failure and ends the step. Write one statement per check, or `ensure.soft(x)`, to report every check:
+
+```ts
+ensure(reply).toHaveStatus(200).toHaveHeader("etag");   // reports toHaveStatus only; toHaveHeader does not run
+ensure(reply).toHaveStatus(200);                         // one statement per check: both are reported
+ensure(reply).toHaveHeader("etag");
+ensure.soft(reply).toHaveStatus(200).toHaveHeader("etag"); // or a soft chain: every check runs, no `.value`
+```
+ Only the node's `ensure` is soft: the imported `ensure` stays hard. `toEqual` compares as the library does: a property that is `undefined` equals a missing one, and a hole in a sparse array equals `undefined`; use `toStrictEqual` for the strict comparison.
 
 An asynchronous matcher (`check` returns a promise) is awaited before the step ends.
 
@@ -545,15 +553,38 @@ Then("the order is created", ({ state, ensure }) => {
 });
 ```
 
-The narrowing applies where a failed check ends the step, so only on a hard, positive chain:
+The narrowing is on the chain the matcher returns, and that chain is only used after the check passed:
 
 | Chain | The subject after the matcher |
 | --- | --- |
-| `ensure(x).m()` | narrowed |
+| `ensure(x).m()` | narrowed. On a node in soft mode and inside `ensure.all` too: there a failed check is collected, the chain ends (what is chained after it does not run), and `.value` of it throws the failure |
 | `ensure(x).not.m()` | as it was (a pass proves the opposite) |
-| `ensure.soft(x).m()`, and a node in soft mode | as it was (a soft chain goes on after a failure) |
+| `ensure.soft(x).m()` | as it was (a soft chain runs every check, and has no `.value`) |
 
-The node's own matchers stay on the narrowed chain, offered by the narrowed subject: after `toHaveStatus(404)` the chain is a `404` reply, and a matcher that needs `data` is not offered. Nothing changes at run time: the type is the only thing a narrowing adds. `Narrowing` is for package authors writing matchers that prove something; a project's own matchers rarely need it.
+On a node in soft mode a narrowed `.value` is safe to read:
+
+```ts
+// the reply is a 500, in a node with assertions: { mode: "soft" }
+When("the order is read", ({ state, ensure }) => {
+  ensure(state.reply).toHaveStatus(200).value.data.length;
+  // the step fails with the status failure, listed once: the chain ended at the failed check, `.value` threw it,
+  // so there is no "Cannot read properties of undefined"
+});
+```
+
+The node's own matchers stay on the narrowed chain, offered by the narrowed subject: after `toHaveStatus(404)` the chain is a `404` reply, and a matcher that needs `data` is not offered. Nothing changes at run time: the type is the only thing a narrowing adds. A matcher that narrows gives its verdict synchronously: an asynchronous `check` with a `Narrowing` is a compile error, because the chain is returned before the verdict arrives. An asynchronous matcher without a `Narrowing` is as it was, and never narrows: `.value` after it is the subject as it was, and a matcher chained after it runs at once (the step or block waits for its verdict).
+
+```ts
+const toBeStored = defineMatcher<{ status: number }, [where: string]>({
+  check: async (actual, where) => ({ pass: await store.has(where, actual.status) }),   // fine: it names no Narrowing
+});
+const toHaveStatus = defineMatcher<{ status: number }, [expected: number], StatusNarrowing>({
+  check: async (actual, expected) => ({ pass: actual.status === expected }),
+  // compile error: Property 'pass' is missing in type 'Promise<...>' but required in type 'MatcherVerdict'
+});
+```
+
+`Narrowing` is for package authors writing matchers that prove something; a project's own matchers rarely need it.
 
 A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
 

@@ -2,7 +2,7 @@
 // own matchers stay on the narrowed chain. A matcher that says nothing is as it was.
 import type { Assert, Equal } from './schema';
 import { defineMatcher, defineSuite } from '@autometa/suite-tree';
-import type { Narrowing } from '@autometa/suite-tree';
+import type { MatcherVerdict, Narrowing } from '@autometa/suite-tree';
 
 type Ok = { readonly status: 200; readonly data: string };
 type Failed = { readonly status: 500; readonly error: string };
@@ -66,4 +66,34 @@ const below = node.group('below', {}).module('m', {});
 below.When('inherited', ({ ensure }) => {
   const reply = { status: 200, data: 'x' } as Reply;
   const data: string = ensure(reply).toHaveStatus(200).value.data;
+});
+
+// Claim 20b (D-102): a matcher that narrows gives its verdict synchronously. An asynchronous one says nothing about the
+// subject, so it cannot narrow: the chain is returned before the verdict arrives.
+export const lateStatus = defineMatcher<{ readonly status: number }, [expected: number], StatusNarrowing>({
+  // @ts-expect-error  a matcher that narrows cannot be asynchronous: the chain is returned before the verdict
+  check: async (actual, expected) => ({ pass: actual.status === expected }),
+});
+export const maybeLate = defineMatcher<{ readonly status: number }, [expected: number], StatusNarrowing>({
+  // @ts-expect-error  nor one whose verdict may be a promise
+  check: (actual, expected): MatcherVerdict | Promise<MatcherVerdict> => ({ pass: actual.status === expected }),
+});
+
+// an asynchronous matcher that says nothing is as it was, inferred or written out
+const toBeSoon = defineMatcher({ check: async (n: number) => ({ pass: n < 10 }) });
+const toBeStored = defineMatcher<{ readonly status: number }, [where: string]>({
+  check: async (actual, where) => ({ pass: where !== '' && actual.status > 0 }),
+});
+const toBeWithin = defineMatcher({
+  check: (n: number, low: number, high: number): MatcherVerdict | Promise<MatcherVerdict> => ({ pass: n >= low && n <= high }),
+});
+
+const asyncNode = defineSuite({ assertions: { matchers: { toHaveStatus, toBeSoon, toBeStored, toBeEven, toBeWithin } } });
+asyncNode.When('an asynchronous matcher never narrows', ({ ensure }) => {
+  const reply = { status: 200, data: 'x' } as Reply;
+  const data: string = ensure(reply).toHaveStatus(200).value.data;
+  const stored = ensure(reply).toBeStored('s3');
+  type _stored = Assert<Equal<typeof stored.value, Reply>>;
+  const n = ensure(4 as number).toBeSoon().toBeEven().toBeWithin(1, 5);
+  type _n = Assert<Equal<typeof n.value, number>>;
 });

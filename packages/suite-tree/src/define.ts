@@ -111,9 +111,13 @@ export interface MatcherRuntime {
  *   check: (actual) => ({ pass: actual.ok, actual: actual.ok, expected: true }),
  * });
  * ```
+ *
+ * A matcher that says what it proves gives its verdict at once: `check` returns the verdict, not a promise of one (a
+ * compile error otherwise). The chain is returned before an asynchronous verdict arrives, so it could not say what was
+ * proved.
  */
 export function defineMatcher<S, const A extends readonly unknown[] = [], N extends Narrowing = never>(definition: {
-  check: (actual: S, ...args: A) => MatcherVerdict | Promise<MatcherVerdict>;
+  check: (actual: S, ...args: A) => [N] extends [never] ? MatcherVerdict | Promise<MatcherVerdict> : MatcherVerdict;
 }): MatcherDef<S, A, N> {
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");

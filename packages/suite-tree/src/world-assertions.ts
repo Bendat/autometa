@@ -30,8 +30,8 @@ import type { FacetRuntime } from "./define";
  *   step or hook fails with all of them when it ends, from inside the redaction that wraps it. A block the step opened
  *   itself (`ensure.all(...)`) is the innermost scope while it runs, and reports its own failures. The imported `ensure` is
  *   not touched: a node's mode is the node's own `ensure`. A soft node's `ensure` is the engine's `ensure.soft.readable`:
- *   its `.value` is the subject as it stands, so the chain reads as the hard one does (it cannot say what a failed check
- *   would have narrowed it to). The world wraps none of the engine's chains or promises.
+ *   a hard chain whose failure is collected: a failed check ends its chain and the step goes on at the next statement, and
+ *   `.value` of a chain whose check failed throws that failure. The world wraps none of the engine's chains or promises.
  */
 
 /** What a declared matcher is at run time: the `check` of `defineMatcher`. */

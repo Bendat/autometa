@@ -7,7 +7,8 @@ import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { runInStepScope } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineFacet, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineFacet, defineMatcher, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import type { Narrowing } from "../index";
 import { createTreeEnvironment } from "../executor";
 import type { EnvContext, HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -61,6 +62,7 @@ const inStep = (body: (world: Record<string, any>) => unknown, declaration: obje
 
 let dir: string;
 beforeEach(() => {
+  seen.length = 0;
   resetRegistry();
   clearSecrets();
   dir = mkdtempSync(join(tmpdir(), "tree-ensure-"));
@@ -385,20 +387,24 @@ describe("a node's assertion mode on the world's ensure", () => {
     expect(error.failures).toHaveLength(2);
   });
 
-  it("collects in the executor's own step scope too, with the node's matchers and `.value`", async () => {
+  it("collects in the executor's own step scope too, with the node's matchers; a failed check ends its chain", async () => {
+    const reached: string[] = [];
     const error = await failure(() =>
       inStep(
         ({ ensure }) => {
           ensure(3).toBeEven();
-          const shown = ensure(5).toBeGreaterThan(9).value;
+          const shown = ensure(5).toBeGreaterThan(1).value;
           expect(shown).toBe(5);
           ensure.soft(1).toBe(2);
+          ensure(5).toBeGreaterThan(9).value;
+          reached.push("after a failed check read its value");
         },
         { assertions: { mode: "soft", matchers: { toBeEven } } }
       )
     );
+    expect(reached).toEqual([]);
     expect(error).toBeInstanceOf(EnsureAggregateError);
-    expect(error.failures.map((entry: { matcher: string }) => entry.matcher)).toEqual(["toBeEven", "toBeGreaterThan", "toBe"]);
+    expect(error.failures.map((entry: { matcher: string }) => entry.matcher)).toEqual(["toBeEven", "toBe", "toBeGreaterThan"]);
   });
 
   it("leaves the imported `ensure` hard: it still stops the step, and is listed with what was collected", async () => {
@@ -1166,5 +1172,105 @@ describe("a secret in an assertion", () => {
     const text = everywhere(error).join("\n");
     expect(text).not.toContain("hunter2hunter2");
     expect(text).toContain("‹TOKEN›");
+  });
+});
+
+
+type Ok = { readonly status: 200; readonly data: string[] };
+type Failed = { readonly status: 500; readonly error: string };
+type Reply = Ok | Failed;
+type ByStatus<R, E> = number extends E ? R : R extends { readonly status: E } ? R : never;
+interface StatusNarrowing extends Narrowing {
+  readonly to: ByStatus<this["subject"], this["args"][0]>;
+}
+const toHaveStatus = defineMatcher<{ readonly status: number }, [expected: number], StatusNarrowing>({
+  check: (actual, expected) => ({ pass: actual.status === expected, actual: actual.status, expected }),
+});
+const seen: string[] = [];
+const toHaveData = defineMatcher({
+  check: (actual: { readonly data: string[] }) => {
+    seen.push("toHaveData");
+    return { pass: actual.data.length > 0 };
+  },
+});
+const failed: Reply = { status: 500, error: "boom" };
+const run = (node: unknown): Promise<any> => failure(() => runInStepScope(async () => build(node).steps[0]?.handler({})));
+
+describe("a narrowed chain where failures are collected (D-102)", () => {
+  it("a soft node: .value of the narrowed chain throws the status failure, not a TypeError; listed once", async () => {
+    const root = defineSuite({ assertions: { mode: "soft", matchers: { toHaveStatus, toHaveData } } });
+    const reached: string[] = [];
+    root.Given("a reply", ({ ensure }) => {
+      ensure(1).toBe(2);
+      reached.push("after a collected failure");
+      const count = ensure(failed as Reply).toHaveStatus(200).value.data.length;
+      reached.push(`count ${count}`);
+    });
+    const error = await run(root);
+    expect(reached).toEqual(["after a collected failure"]);
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures.map((f: any) => [f.kind, f.matcher])).toEqual([["assertion", "toBe"], ["assertion", "toHaveStatus"]]);
+    expect(error.failures[1].error).toBeInstanceOf(EnsureError);
+  });
+
+  it("a soft node, inherited: the same, and a matcher chained after the failed one does not run", async () => {
+    const root = defineSuite({ assertions: { mode: "soft", matchers: { toHaveStatus, toHaveData } } });
+    const below = root.group("below", {}).module("m", {});
+    const reached: string[] = [];
+    below.Given("a reply", ({ ensure }) => {
+      ensure(failed as Reply).toHaveStatus(200).toHaveData();
+      reached.push("next statement");
+      ensure(failed as Reply).toHaveStatus(500);
+      reached.push("a passing narrowed chain");
+      const message: string = ensure(failed as Reply).toHaveStatus(500).value.error;
+      reached.push(message);
+    });
+    const error = await run(below);
+    expect(seen).toEqual([]);
+    expect(reached).toEqual(["next statement", "a passing narrowed chain", "boom"]);
+    expect(error.failures.map((f: any) => f.matcher)).toEqual(["toHaveStatus"]);
+  });
+
+  it("a hard node inside ensure.all: the same", async () => {
+    const root = defineSuite({ assertions: { matchers: { toHaveStatus, toHaveData } } });
+    const reached: string[] = [];
+    root.Given("a reply", ({ ensure }) => {
+      ensure.all(() => {
+        ensure(failed as Reply).toHaveStatus(200).toHaveData();
+        reached.push("next statement");
+        const count = ensure(failed as Reply).toHaveStatus(200).value.data.length;
+        reached.push(`count ${count}`);
+      });
+    });
+    const error = await run(root);
+    expect(seen).toEqual([]);
+    expect(reached).toEqual(["next statement"]);
+    expect(error.failures.map((f: any) => [f.kind, f.matcher])).toEqual([["assertion", "toHaveStatus"], ["assertion", "toHaveStatus"]]);
+  });
+
+  it("ensure.soft on any node: every check runs, nothing narrows", async () => {
+    const root = defineSuite({ assertions: { matchers: { toHaveStatus } } });
+    root.Given("a reply", ({ ensure }) => {
+      ensure.soft(failed as Reply).toHaveStatus(200).toHaveStatus(201);
+    });
+    const error = await run(root);
+    expect(error.failures.map((f: any) => f.matcher)).toEqual(["toHaveStatus", "toHaveStatus"]);
+  });
+  it("a pack anchored on a hard node, attached to a soft node below: typed hard, collected at run time, and safe", async () => {
+    const root = defineSuite({ assertions: { matchers: { toHaveStatus, toHaveData } } });
+    const reached: string[] = [];
+    const pack = defineStepPack(root, "reads-value", ({ Given }) => {
+      Given("a reply", ({ ensure }) => {
+        ensure(1).toBe(2);
+        reached.push("after a collected failure");
+        const count = ensure(failed as Reply).toHaveStatus(200).value.data.length;
+        reached.push(`count ${count}`);
+      });
+    });
+    const below = root.group("soft-below", { assertions: { mode: "soft" }, use: [pack] });
+    const error = await run(below);
+    expect(reached).toEqual(["after a collected failure"]);
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures.map((f: any) => [f.kind, f.matcher])).toEqual([["assertion", "toBe"], ["assertion", "toHaveStatus"]]);
   });
 });

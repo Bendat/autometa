@@ -461,6 +461,22 @@ describe("a pack's need against fixtures returned as a dictionary type", () => {
   });
 });
 
+describe("what the compiler says about narrowing matchers (D-102)", () => {
+  it("refuses an asynchronous check on a matcher that names a Narrowing, and says the verdict is required", () => {
+    const messages = diagnosticsOf(
+      [
+        "import { defineMatcher } from '@autometa/suite-tree';",
+        "import type { Narrowing } from '@autometa/suite-tree';",
+        "interface Same extends Narrowing { readonly to: this['subject'] }",
+        "defineMatcher<{ readonly status: number }, [], Same>({ check: async (actual) => ({ pass: actual.status === 200 }) });",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Promise<");
+    expect(messages[0]).toContain("required in type 'MatcherVerdict'");
+  });
+});
+
 describe("the cost of type-checking a large suite", () => {
   const generated: string[] = [];
   afterAll(() => {

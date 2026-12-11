@@ -471,7 +471,7 @@ type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean> = string 
     ? ([N] extends [never] ? (...args: A) => Chain<T, M, Negated, Soft>
       : <const A2 extends A>(...args: A2) => Chain<Proved<N, T, A2, Negated, Soft>, M, Negated, Soft>) : never;
 };
-/** What the chain's subject is after a narrowing matcher passed: narrowed on a hard, positive chain, and as it was under `.not` or on a soft chain (a soft chain goes on after a failure, so it proves nothing). */
+/** What the chain's subject is after a narrowing matcher passed: narrowed on a positive `ensure(...)` chain, also where its failure is collected (a soft node, `ensure.all`): there a failed check ends the chain and `.value` throws the failure. As it was under `.not`, and on an `ensure.soft` chain, which runs every check and so proves nothing. */
 type Proved<N extends Narrowing, T, A, Negated extends boolean, Soft extends boolean> = Soft extends true ? T : Negated extends true ? T : Narrow<N, T, A>;
 type Toggle<Negated extends boolean> = Negated extends true ? false : true;
 /** The chain of `@autometa/assertions` for a subject: hard or soft (`ensure.soft`), negated or not. */

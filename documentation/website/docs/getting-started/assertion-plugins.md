@@ -318,7 +318,7 @@ export const reports = root.group("reports", {
   ```
 - A step that throws an error of its own after some failures was collected fails with the failures and the error, the error last. Nothing is lost.
 - It covers the node's own `ensure`, and `ensure.soft`. The `ensure` you import (below) stays hard: a `try` around it still catches its failure.
-- A soft chain has no `.value` in the library, because a failed check does not narrow the subject. On a soft node's `ensure` the chain reads like the hard one, and `.value` is the subject as it stands.
+- A soft chain has no `.value` in the library, because a failed check does not narrow the subject. A soft node's `ensure(x)` is a hard chain whose failure is collected: it has `.value`, a failed check ends that chain, and `.value` of a chain whose check failed throws the failure, so the step stops where it needed a value it does not have.
 - The error is the library's `EnsureAggregateError` however the failures were collected (`ensure.soft`, `ensure.all` or a soft node). It has `failures`, one for each, with its `matcher`, `message` and the original `error`.
 
 ## Facets: a namespace of assertions
