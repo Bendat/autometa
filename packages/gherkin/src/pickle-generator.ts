@@ -248,8 +248,8 @@ export class PickleGenerator {
       id: step.id,
       text: step.text,
       keyword: step.keyword,
-      keywordType: this.getKeywordType(step.keyword),
-      type: this.getStepType(step.keyword),
+      keywordType: step.keywordType ?? this.getKeywordType(step.keyword),
+      type: this.getStepType(step),
       location: step.location || { line: 1, column: 1 },
       astNodeIds: [step.id],
       scenario: scenarioRef,
@@ -303,8 +303,8 @@ export class PickleGenerator {
     return 'unknown';
   }
 
-  private getStepType(keyword: string): 'context' | 'action' | 'outcome' {
-    const keywordType = this.getKeywordType(keyword);
+  private getStepType(step: SimpleStep): 'context' | 'action' | 'outcome' {
+    const keywordType = step.keywordType ?? this.getKeywordType(step.keyword);
     
     switch (keywordType) {
       case 'context': return 'context';
