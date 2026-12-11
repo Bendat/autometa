@@ -105,6 +105,35 @@ AM2502  Given("a slow cup") on "shop": unknown option "timout" (did you mean "ti
 
 Before, the key was ignored and the step ran with no limit. Every unknown key is in one message, so two typos are fixed in one run. A step's `tags` has its own message (steps take no tags). In TypeScript the same mistake in a variable reads `'timout' is not a step option: the options are timeout, table, transpose and docString`.
 
+**What the step's `timeout` covers.** The limit runs from the moment the step starts to the moment it ends, and the step
+is more than its handler. Inside the limit are, in order: building the fixtures the step reads that are not built yet
+(a scenario fixture is built on its first read), converting the step's table and doc string through the types it
+declares, the handler itself, and waiting for its asynchronous checks (an `ensure` on a matcher whose `check` returns
+a promise). A slow fixture factory or a slow table converter therefore counts against the step that first needs it:
+
+```ts
+const root = defineSuite({
+  fixtures({ fixture }) {
+    return { catalogue: fixture(async () => loadCatalogue()) }; // takes about 2s the first time
+  },
+});
+
+// The first step that reads `catalogue` pays for building it: 2s of the 3s are spent before the handler starts.
+root.Given("the catalogue is open", { timeout: "3s" }, async ({ app }) => {
+  await app.catalogue.open();
+});
+```
+
+Give that step a limit that includes the build, or build the fixture earlier (a `feature` or `worker` scope, or a
+`Before` hook that reads it). When the limit is up while the step waits, the step fails and its handler does not start.
+What was still running is cancelled by its own `signal`, and the two signals differ:
+
+- a table or doc-string converter's `signal` belongs to the step: it aborts when the step ends, and no converter runs
+  after that;
+- a fixture factory's `signal` belongs to the fixture's scope, not to the step that first read it: it aborts when that
+  scope ends. A scenario fixture's factory can go on until the scenario ends, and a `worker` fixture's until the worker
+  ends. The step's timeout does not stop fixture work; give a slow factory its own limit if it needs one.
+
 ### A RegExp step
 
 A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
