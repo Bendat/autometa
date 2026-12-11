@@ -1,6 +1,7 @@
 import { InvalidDurationError, parseDurationString } from "@autometa/executor";
 
 import { invalid } from "./errors";
+import { refuseUnknownKeys } from "./unknown-keys";
 
 /**
  * The options of a step and of a hook, read once when they are registered (D-100 6.2, 6.3, 6.5). The executor reads a
@@ -52,14 +53,46 @@ export function checkHookName(where: string, name: unknown): void {
   }
 }
 
-/** A step's options: `timeout` is checked here; `tags` is refused by the caller (AM2502 with its own text). */
+/** The options of a step, on a node and in a step pack. `tags` is not one (D-98): the callers refuse it first, with its own text. */
+export const STEP_OPTION_KEYS = ["timeout", "table", "transpose", "docString"] as const;
+
+/** The options of a hook, of every kind. */
+export const HOOK_OPTION_KEYS = ["name", "tags", "order", "timeout"] as const;
+
+/** A hook's `tags`: a tag expression in a string. An empty string is allowed (the executor reads it as none). */
+export function checkHookTags(where: string, tags: unknown): void {
+  if (tags !== undefined && typeof tags !== "string") {
+    throw invalid(`${where}: tags must be a tag expression in a string, such as "@slow and not @wip", not ${typeof tags}.`);
+  }
+}
+
+/** A hook's `order`: a finite number. */
+export function checkHookOrder(where: string, order: unknown): void {
+  if (order !== undefined && (typeof order !== "number" || !Number.isFinite(order))) {
+    throw invalid(`${where}: order must be a number, not ${typeof order === "number" ? String(order) : typeof order}.`);
+  }
+}
+
+/**
+ * A step's options: no key the step does not have (the callers refuse `tags` before, with its own text), then `timeout`.
+ * What `table`, `transpose` and `docString` say is checked with the step's data (`checkStepData`).
+ */
 export function checkStepOptions(where: string, options: Readonly<Record<string, unknown>>): void {
+  refuseUnknownKeys(where, "option", options, STEP_OPTION_KEYS, { name: "a step's text is its name", order: "a hook's option" });
   checkTimeout(where, options["timeout"]);
 }
 
-/** A hook's options: `name` and `timeout`. */
+/** A hook's options: no key a hook does not have, then `name`, `tags`, `order` and `timeout`. */
 export function checkHookOptions(where: string, options: Readonly<Record<string, unknown>>): void {
+  refuseUnknownKeys(where, "option", options, HOOK_OPTION_KEYS, {
+    table: "a step's option",
+    docString: "a step's option",
+    transpose: "a step's option",
+    description: "a hook is named with name",
+  });
   checkHookName(where, options["name"]);
+  checkHookTags(where, options["tags"]);
+  checkHookOrder(where, options["order"]);
   checkTimeout(where, options["timeout"]);
 }
 

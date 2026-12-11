@@ -778,9 +778,16 @@ export interface HookOptions {
    */
   readonly timeout?: number | DurationString;
 }
+/**
+ * Checks a hook's options key by key after inference, as `CheckStepOptions` does a step's (D-104): a key that is not a
+ * hook option is an error that names the four, in a literal and in a variable or a spread too.
+ */
+export type CheckHookOptions<O> = {
+  [K in keyof O]: K extends keyof HookOptions ? O[K] : { readonly error: `'${K & string}' is not a hook option: the options are name, tags, order and timeout` };
+};
 export interface HookFn<W> {
   (handler: (this: W, world: W) => unknown): void;
-  (options: HookOptions, handler: (this: W, world: W) => unknown): void;
+  <const O extends HookOptions>(options: O & CheckHookOptions<O>, handler: (this: W, world: W) => unknown): void;
 }
 
 // ---- step packs (E8, D-75, D-83)

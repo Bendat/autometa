@@ -549,6 +549,8 @@ describe("the cost of type-checking a large suite", () => {
     // Measured again when a facet's chain became one of either polarity (`FacetChain`, D-103): steps 31,785 to 31,848, layers
     // 36,671 to 36,734, packs 129,940 over the control. No bound changed. Measured again when a package fixture could bring
     // matchers and facets (D-101): none of the three figures moved, so a node without such a fixture pays nothing for it.
+    // Measured again when a hook's options became checked key by key (`CheckHookOptions`, D-104): the stress suite registers no
+    // hook with options and its figures move by 4 to 20 (packs 129,956 over the control); a hook that passes options costs about 95.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.
