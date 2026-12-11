@@ -792,3 +792,77 @@ describe("cancellation when the step has ended", () => {
     ).resolves.toMatchObject({ value: "{}" });
   });
 });
+
+describe("unknown keys in a type definition are refused", () => {
+  const convert = () => 1;
+
+  it("defineTableType names a near miss and the keys it takes", () => {
+    expect(() =>
+      defineTableType({ name: "drinks", row: convert, extraColumn: ["x"] } as never)
+    ).toThrow(
+      new TypeError(
+        "defineTableType('drinks'): unknown key 'extraColumn' (did you mean 'extraColumns'?). The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
+      )
+    );
+  });
+
+  it("defineTableType lists two unknown keys in the order written, with no near miss", () => {
+    expect(() =>
+      defineTableType({ name: "t", row: convert, zzz: 1, aaa: 2 } as never)
+    ).toThrow(
+      new TypeError(
+        "defineTableType('t'): unknown keys 'zzz' and 'aaa'. The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
+      )
+    );
+  });
+
+  it("defineDocStringType names a near miss in a different case", () => {
+    expect(() =>
+      defineDocStringType({ name: "receipt", contenttype: "json", transformer: convert } as never)
+    ).toThrow(
+      new TypeError(
+        "defineDocStringType('receipt'): unknown key 'contenttype' (did you mean 'contentType'?). The keys are 'name', 'contentType', 'transformer' and 'schema'."
+      )
+    );
+  });
+
+  it("defineDocStringType refuses a foreign key with no near miss", () => {
+    expect(() =>
+      defineDocStringType({ name: "receipt", transformer: convert, zebra: 1 } as never)
+    ).toThrow(
+      new TypeError(
+        "defineDocStringType('receipt'): unknown key 'zebra'. The keys are 'name', 'contentType', 'transformer' and 'schema'."
+      )
+    );
+  });
+
+  it("tableOf(columns, options) names a near miss and the only option", () => {
+    expect(() => tableOf({ drink: "string" }, { extraColumn: "ignore" } as never)).toThrow(
+      new TypeError(
+        "tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'."
+      )
+    );
+  });
+
+  it("tableOf.schema(schema, options) names a near miss and the only option", () => {
+    expect(() =>
+      tableOf.schema(schemaOf((value) => value), { header: {} } as never)
+    ).toThrow(
+      new TypeError(
+        "tableOf.schema(schema, options): unknown option 'header' (did you mean 'headers'?). The only option is 'headers'."
+      )
+    );
+  });
+
+  it("still accepts every known key", () => {
+    expect(() =>
+      defineTableType({ name: "ok", columns: { drink: "string" }, extraColumns: "ignore", entry: convert })
+    ).not.toThrow();
+    expect(() =>
+      defineDocStringType({ name: "ok", contentType: "text/plain", transformer: convert })
+    ).not.toThrow();
+    expect(() => defineDocStringType({ name: "ok", contentType: "json", schema: schemaOf((v) => v) })).not.toThrow();
+    expect(() => tableOf({ drink: "string" }, { extraColumns: "ignore" })).not.toThrow();
+    expect(() => tableOf.schema(schemaOf((v) => v), { headers: { "Reports To": "reportsTo" } })).not.toThrow();
+  });
+});

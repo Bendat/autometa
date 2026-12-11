@@ -14,6 +14,7 @@ import {
   type StandardSchemaV1,
 } from "./standard-schema";
 import type { NoValue } from "./table-spec";
+import { refuseUnknownKeys } from "./suggest";
 
 /**
  * A step's doc string as the step receives it: its text, and the content type written after the
@@ -181,6 +182,12 @@ export const defineDocStringType: DefineDocStringType = ((definition: {
     throw new TypeError("defineDocStringType needs a non-empty name.");
   }
   const { name } = definition;
+  refuseUnknownKeys(`defineDocStringType('${name}')`, "key", definition, [
+    "name",
+    "contentType",
+    "transformer",
+    "schema",
+  ]);
   if ((definition.transformer === undefined) === (definition.schema === undefined)) {
     throw new TypeError(
       `defineDocStringType('${name}') needs exactly one of transformer or schema.`

@@ -4,6 +4,7 @@ import {
   type InferSchemaOutput,
   type StandardSchemaV1,
 } from "./standard-schema";
+import { refuseUnknownKeys } from "./suggest";
 
 // ---------------------------------------------------------------------------------------------
 // Cell types
@@ -386,6 +387,9 @@ function baseInternals(): TableSpecInternals {
 
 function createTableOf<M>(): TableOf<M> {
   const tableOf = ((columns?: Columns, options?: TableSpecOptions) => {
+    if (options !== undefined) {
+      refuseUnknownKeys("tableOf(columns, options)", "option", options, ["extraColumns"]);
+    }
     if (columns === undefined) {
       return createSpec(baseInternals());
     }
@@ -400,6 +404,9 @@ function createTableOf<M>(): TableOf<M> {
     rowSchema: StandardSchemaV1,
     options?: { readonly headers?: Readonly<Record<string, string>> }
   ) => {
+    if (options !== undefined) {
+      refuseUnknownKeys("tableOf.schema(schema, options)", "option", options, ["headers"]);
+    }
     if (!isStandardSchema(rowSchema)) {
       throw new TypeError("tableOf.schema(...) needs a Standard Schema.");
     }
@@ -452,6 +459,12 @@ export const defineTableType: DefineTableType = ((definition: {
   readonly table?: TableSpecInternals["tableFn"];
 }) => {
   const name = requireName(definition.name);
+  refuseUnknownKeys(
+    `defineTableType('${name}')`,
+    "key",
+    definition,
+    ["name", "columns", "extraColumns", "entry", "row", "table"]
+  );
   const given = [definition.entry, definition.row, definition.table].filter(
     (converter) => converter !== undefined
   );
