@@ -639,9 +639,9 @@ Things to know:
 
 - Handlers cannot be cancelled: a timed-out handler may keep running in the background, but its result is ignored.
   Pass your own `AbortSignal` or client timeout when the work must actually stop. A step's `signal` is aborted when the step ends.
-- A handler that never awaits fails too when it overruns. A synchronous loop that runs past the limit and then returns
-  (or throws) times the step out, as an async handler that is still waiting does. The clock is read again when the
-  handler settles, so a step that finishes within its limit passes:
+- A handler that never awaits fails too when it overruns, for steps and for hooks. A synchronous loop that runs past the
+  limit and then returns (or throws) times the step or hook out, as an async handler that is still waiting does. The
+  clock is read again when the handler settles, so one that finishes within its limit passes:
 
   ```ts
   When("the cache is rebuilt", { timeout: "20ms" }, () => {

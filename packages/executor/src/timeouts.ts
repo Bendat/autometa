@@ -170,16 +170,38 @@ export async function withTimeout<T>(
   if (timeoutMs === undefined) {
     return await fn();
   }
+  const milliseconds: number = timeoutMs;
+  const began = performance.now();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      reject(new ExecutionTimeoutError(subject, label, timeoutMs));
-    }, timeoutMs);
+      reject(new ExecutionTimeoutError(subject, label, milliseconds));
+    }, milliseconds);
   });
 
+  // The handler's outcome is read when it settles: a handler that finishes over its limit has timed out, whatever it
+  // returned or threw (see finishedOverLimit). A handler abandoned after the timer may settle later; that must not be an
+  // unhandled rejection.
+  const running = (async (): Promise<T> => {
+    let settled: { readonly value: T } | { readonly error: unknown };
+    try {
+      settled = { value: await Promise.resolve().then(fn) };
+    } catch (error) {
+      settled = { error };
+    }
+    if (finishedOverLimit(began, milliseconds)) {
+      throw new ExecutionTimeoutError(subject, label, milliseconds);
+    }
+    if ("error" in settled) {
+      throw settled.error;
+    }
+    return settled.value;
+  })();
+  running.catch(() => undefined);
+
   try {
-    return await Promise.race([Promise.resolve().then(fn), timeout]);
+    return await Promise.race([running, timeout]);
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
