@@ -533,7 +533,7 @@ const toHaveStatus = defineMatcher({
 
 ### `Narrowing`: what a matcher proves
 
-`defineMatcher<S, A, N>` takes a third type parameter, `N extends Narrowing`, for a matcher that proves something about its subject. It defaults to `never`: a matcher that does not name one is exactly as it was. `Narrowing` is `{ subject; args; to }`, and a matcher says what it proves by extending it, writing `to` in terms of `this['subject']` (the type the chain holds) and `this['args']` (the arguments of the call, captured as literals):
+`defineMatcher<S, A, N>` takes a third type parameter, `N extends Narrowing`, for a matcher that proves something about its subject. It defaults to `never`: a matcher that does not name one is exactly as it was. The type `MatcherDef<S, A, N>` has the same default, so a matcher annotated `MatcherDef<number>` or `MatcherDef<number, [n: number]>` never narrows; a list that accepts matchers of every kind is `AnyMatcherDef` (`MatcherDef<any, any, any>`). `Narrowing` is `{ subject; args; to }`, and a matcher says what it proves by extending it, writing `to` in terms of `this['subject']` (the type the chain holds) and `this['args']` (the arguments of the call, captured as literals):
 
 ```ts
 import { defineMatcher, type Narrowing } from "@autometa/core";

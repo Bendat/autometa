@@ -2,7 +2,7 @@
 // own matchers stay on the narrowed chain. A matcher that says nothing is as it was.
 import type { Assert, Equal } from './schema';
 import { defineMatcher, defineSuite } from '@autometa/suite-tree';
-import type { MatcherVerdict, Narrowing } from '@autometa/suite-tree';
+import type { MatcherDef, MatcherVerdict, Narrowing } from '@autometa/suite-tree';
 
 type Ok = { readonly status: 200; readonly data: string };
 type Failed = { readonly status: 500; readonly error: string };
@@ -96,4 +96,14 @@ asyncNode.When('an asynchronous matcher never narrows', ({ ensure }) => {
   type _stored = Assert<Equal<typeof stored.value, Reply>>;
   const n = ensure(4 as number).toBeSoon().toBeEven().toBeWithin(1, 5);
   type _n = Assert<Equal<typeof n.value, number>>;
+});
+
+// a matcher annotated with one or two type arguments proves nothing: the subject keeps its type
+const annotatedEven: MatcherDef<number> = defineMatcher({ check: (n: number) => ({ pass: n % 2 === 0 }) });
+const annotatedNode = defineSuite({ assertions: { matchers: { annotatedEven } } });
+annotatedNode.When('an annotated matcher', ({ ensure }) => {
+  const v = ensure(4 as number).annotatedEven().value;
+  type _v = Assert<Equal<typeof v, number>>;
+  // @ts-expect-error  still a number, not `any`
+  ensure(4 as number).annotatedEven().value.nonexistent();
 });

@@ -1,6 +1,6 @@
 import type { SchemaValue } from "@autometa/env";
 import type { SourceRef, StepExpression } from "@autometa/scopes";
-import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, MatcherDef, FacetDef, TableTypeLike, DocStringTypeLike } from "./types";
+import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, AnyMatcherDef, FacetDef, TableTypeLike, DocStringTypeLike } from "./types";
 
 /**
  * What a node holds at run time, beside its `decl`: the values a collector and the executor need, which the
@@ -23,7 +23,7 @@ export interface NodeMeta {
     readonly parameterTypes: readonly ParameterType[];
     readonly tableTypes: readonly TableTypeLike[];
     readonly docStringTypes: readonly DocStringTypeLike[];
-    readonly matchers: Readonly<Record<string, MatcherDef>>;
+    readonly matchers: Readonly<Record<string, AnyMatcherDef>>;
     readonly facets: Readonly<Record<string, FacetDef>>;
     readonly assertionMode: "hard" | "soft";
     /** The state slots this node declares (`slot<T>()`, `response<T>(phrase)`), by name. */

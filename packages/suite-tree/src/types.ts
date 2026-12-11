@@ -115,11 +115,17 @@ export type NoNameConflicts<PMap, L extends NamedList> = {
 export interface Narrowing { readonly subject: unknown; readonly args: readonly unknown[]; readonly to: unknown }
 /** The type a narrowing `N` gives a subject `T` checked with arguments `A`. */
 export type Narrow<N extends Narrowing, T, A> = (N & { readonly subject: T; readonly args: A })['to'];
-export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = any> {
+/**
+ * A matcher's definition. `N` is what it proves (see {@link Narrowing}); a definition written with one or two type arguments
+ * proves nothing and does not narrow. A list that holds matchers of every kind is `MatcherDef<any, any, any>` ({@link AnyMatcherDef}).
+ */
+export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = never> {
   readonly kind: 'matcher';
   readonly '~matcher': { readonly subject: S; readonly args: A; readonly narrows: N };
 }
-export type MatcherDecl = Record<string, MatcherDef>;
+/** Any matcher, narrowing or not: what a node's or pack's matcher list holds. */
+export type AnyMatcherDef = MatcherDef<any, any, any>;
+export type MatcherDecl = Record<string, AnyMatcherDef>;
 export type AssertionName<Key, Inherited, What extends string> = Key extends keyof Inherited ? `${What} ${Key & string} is inherited: pick another name` : never;
 export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyof P ? AssertionName<K, P, What> : C[K] };
 
