@@ -11,6 +11,14 @@ import { createExecution, runFirstScenario } from "./lifecycle-fixtures";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Blocks the event loop for `ms`, without awaiting anything. */
+const spin = (ms: number): void => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    // busy-wait
+  }
+};
+
 const capture = async (promise: Promise<unknown>): Promise<unknown> => {
   try {
     await promise;
@@ -208,6 +216,25 @@ describe("step timeouts", () => {
 
   it("does not time out steps without a timeout", async () => {
     expect(await runStep({}, () => sleep(30))).toBeUndefined();
+  });
+
+  it("fails a step that never awaits and finishes over its limit", async () => {
+    const error = await runStep({ timeout: 20 }, () => {
+      spin(150);
+      return Promise.resolve();
+    });
+
+    expect((error as Error).message).toBe('Step "Given a slow step" timed out after 20ms');
+    expect(((error as Error).cause as Error | undefined) ?? error).toBeInstanceOf(ExecutionTimeoutError);
+  });
+
+  it("passes a synchronous step that finishes inside its limit", async () => {
+    expect(
+      await runStep({ timeout: 500 }, () => {
+        spin(5);
+        return Promise.resolve();
+      })
+    ).toBeUndefined();
   });
 });
 
