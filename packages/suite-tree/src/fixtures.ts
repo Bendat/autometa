@@ -5,6 +5,7 @@ import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertion
 import { isFacet } from "./define";
 import { fixtureName, invalid, overrideNarrows } from "./errors";
 import type { BroughtAssertions, FixtureRecord, FixtureView, LaterFixture, NarrowerRead } from "./registry";
+import { refuseUnknownKeys } from "./unknown-keys";
 import { wordsIn } from "./words";
 import { ENSURE_OWN_MEMBERS } from "./world-assertions";
 import type {
@@ -86,9 +87,17 @@ interface LayersValue {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function scopeOf(call: string, options: unknown): Scope | undefined {
+/** The options of `fixture` and `override`: only a scope. `packageFixture` also takes `assertions` (D-101). */
+const FIXTURE_OPTION_KEYS: readonly string[] = ["scope"];
+const PACKAGE_FIXTURE_OPTION_KEYS: readonly string[] = ["scope", "assertions"];
+
+/** The scope an options argument names, after refusing any key the call does not take (D-104); `known` is that call's list. */
+function scopeOf(call: string, options: unknown, known: readonly string[]): Scope | undefined {
   if (options === undefined) {
     return undefined;
+  }
+  if (isRecord(options)) {
+    refuseUnknownKeys(call, "option", options, known);
   }
   const scope = isRecord(options) ? options["scope"] : undefined;
   if (!SCOPES.includes(scope as Scope)) {
@@ -181,7 +190,7 @@ export function fixture(factory: unknown, options?: unknown): unknown {
   refuseAssertions("fixture(factory, options)", options);
   const value: FixtureValue = Object.freeze({
     kind: "fixture" as const,
-    scope: scopeOf("fixture(factory, options)", options) ?? "scenario",
+    scope: scopeOf("fixture(factory, options)", options, FIXTURE_OPTION_KEYS) ?? "scenario",
     space: "app" as const,
     factory: factoryOf("fixture(factory, options)", factory),
   });
@@ -228,12 +237,15 @@ export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T 
 ): FixtureDef<Awaited<T>, S, Sp, "top">;
 export function packageFixture(factory: unknown, options?: unknown): unknown {
   const call = "packageFixture(factory, options)";
+  if (isRecord(options)) {
+    refuseUnknownKeys(call, "option", options, PACKAGE_FIXTURE_OPTION_KEYS);
+  }
   const brings = isRecord(options) && "assertions" in options ? broughtOf(call, options["assertions"]) : undefined;
   // `{ assertions }` alone is a scenario fixture: the scope is read from the options only when it is there.
   const scopeOption = brings !== undefined && isRecord(options) && !("scope" in options) ? undefined : options;
   const value: FixtureValue = Object.freeze({
     kind: "fixture" as const,
-    scope: scopeOf(call, scopeOption) ?? "scenario",
+    scope: scopeOf(call, scopeOption, PACKAGE_FIXTURE_OPTION_KEYS) ?? "scenario",
     space: "top" as const,
     factory: factoryOf(call, factory),
     ...(brings !== undefined ? { brings } : {}),
@@ -262,7 +274,7 @@ export function override(factory: unknown, options?: unknown): unknown {
   refuseAssertions("override(factory, options)", options);
   const value: OverrideValue = Object.freeze({
     kind: "override" as const,
-    scope: scopeOf("override(factory, options)", options) ?? "inherit",
+    scope: scopeOf("override(factory, options)", options, FIXTURE_OPTION_KEYS) ?? "inherit",
     factory: factoryOf("override(factory, options)", factory),
   });
   return value;

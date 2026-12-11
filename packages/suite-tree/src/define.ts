@@ -1,4 +1,5 @@
 import { invalid } from "./errors";
+import { refuseUnknownKeys } from "./unknown-keys";
 import type { FacetContext, FacetDef, MatcherDef, Narrowing, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
@@ -10,6 +11,9 @@ export interface ParameterTypeDefinition<N extends string, T> {
 
 /** The characters Cucumber Expressions reserve in a parameter name: `{name}` could not be written with them. */
 const RESERVED_NAME_CHARACTERS = ["{", "}", "(", ")", "\\", "/"];
+
+/** The keys of a parameter type's definition (D-104): Cucumber's `useForSnippets` and `preferForRegexpMatch` are not among them. */
+const PARAMETER_TYPE_KEYS = ["name", "regexp", "transformer"] as const;
 
 export function isTreeParameterTypeDefinition(value: unknown): value is ParameterTypeDefinition<string, unknown> {
   return (
@@ -36,7 +40,16 @@ export function isTreeParameterTypeDefinition(value: unknown): value is Paramete
 export function defineParameterType<const N extends string, T>(
   definition: ParameterTypeDefinition<N, T>
 ): ParameterType<N, Awaited<T>> {
+  if (typeof definition !== "object" || definition === null || Array.isArray(definition)) {
+    throw invalid("defineParameterType needs a definition: { name, regexp, transformer }.");
+  }
   const { name, regexp, transformer } = definition;
+  refuseUnknownKeys(
+    typeof name === "string" ? `defineParameterType("${name}")` : "defineParameterType",
+    "key",
+    definition as unknown as Readonly<Record<string, unknown>>,
+    PARAMETER_TYPE_KEYS
+  );
   if (typeof name !== "string" || name.trim() === "") {
     throw invalid("defineParameterType needs a non-empty name.");
   }
@@ -122,6 +135,7 @@ export function defineMatcher<S, const A extends readonly unknown[] = [], N exte
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
   }
+  refuseUnknownKeys("defineMatcher", "key", definition, ["check"], { message: "check returns the message, with its verdict" });
   return Object.freeze({ kind: "matcher" as const, check: definition.check }) as unknown as MatcherDef<S, A, N>;
 }
 

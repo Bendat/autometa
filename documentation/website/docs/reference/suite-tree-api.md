@@ -93,6 +93,18 @@ Then("the order is ready", function () { this.log("ready"); });
 When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => { /* ... */ });
 ```
 
+**A key the options do not have is refused** when the step is registered, [AM2502](./error-codes.md#am2502), in TypeScript and at run time (so in a JavaScript project, and for options built in a variable too). The message names the step, the key, the nearest option and the four there are:
+
+```ts
+Given("a slow cup", { timout: 5000 }, async () => { /* ... */ });
+```
+
+```text
+AM2502  Given("a slow cup") on "shop": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.
+```
+
+Before, the key was ignored and the step ran with no limit. Every unknown key is in one message, so two typos are fixed in one run. A step's `tags` has its own message (steps take no tags). In TypeScript the same mistake in a variable reads `'timout' is not a step option: the options are timeout, table, transpose and docString`.
+
 ### A RegExp step
 
 A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
@@ -255,8 +267,8 @@ Every hook, of all the kinds in the table above, takes the same options: `{ name
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `name` | `string`, not empty | names the hook in its failures and timeouts, in the hook events, in the Messages stream (`hook.name`) and in the report. Without one, a failure names the hook's kind and where it was written |
-| `tags` | `string` | a tag expression: the hook runs only for the scenarios it matches |
-| `order` | `number` | where the hook runs among the others (default `5`); see Hook order below |
+| `tags` | a string | a tag expression: the hook runs only for the scenarios it matches. Anything but a string is [AM2502](./error-codes.md#am2502) |
+| `order` | a finite number | where the hook runs among the others (default `5`); see Hook order below. Anything else (`"first"`, `NaN`, `Infinity`) is [AM2502](./error-codes.md#am2502) |
 | `timeout` | `number \| DurationString` | how long the hook may run, in milliseconds or as a [duration string](#timeouts-and-duration-strings). A hook with no `timeout` has no limit of its own |
 
 ```ts
@@ -275,6 +287,29 @@ root.Before({ tags: "@cafe and not @closed", order: 1 }, ({ log }) => log("the c
 ```
 
 A name, a `timeout` that is not above zero, a malformed string, or a `{ duration, unit }` object is refused when the hook is registered, with [AM2502](./error-codes.md#am2502), and the message says how to write it. The name must be a string with something in it. TypeScript rejects the same things at compile time: `{ name: 42 }`, `{ timeout: "30sec" }`, `{ timeout: { duration: 5, unit: "s" } }` and `Before("warm cache", fn)` do not compile.
+
+**A key a hook does not have is refused** when it is registered, [AM2502](./error-codes.md#am2502), in TypeScript and at run time, for options held in a variable or a spread too (as a step's are). The message names the hook, every unknown key, the nearest option when one is a typo away, and the four there are:
+
+```ts
+const slow = { name: "warm cache", timout: 5000 };
+Before(slow, warm);
+```
+
+```text
+'timout' is not a hook option: the options are name, tags, order and timeout
+```
+
+That is the compile error. In a JavaScript project the call stops when the file loads:
+
+```text
+AM2502  Before(...) on "root": unknown option "timout" (did you mean "timeout"?). The options are name, tags, order and timeout.
+```
+
+A key that belongs to a step (`table`, `docString`, `transpose`) is named as such, and `description` is answered with "a hook is named with name":
+
+```text
+AM2502  Before(...) on "root": unknown options "tag" (did you mean "tags"?), "table" (a step's option) and "retries". The options are name, tags, order and timeout.
+```
 
 **A hook that overruns.** A hook that has not finished when its `timeout` is up fails **exactly as a hook that threw**. A hook that never awaits (a synchronous loop that runs past the limit) fails the same way when it settles over its limit. The hook's `signal` aborts (the code the hook started goes on running, because JavaScript cannot cancel it, but it finds its `signal` aborted). Which hooks run next is the same rule as for a hook that threw: after a failed `Before`, `BeforeStep`, `BeforeFeature` or `BeforeRule` the later hooks of that kind do not run, and every `After`, `AfterStep`, `AfterFeature` and `AfterRule` hook still runs. A `BeforeAll`, `BeforeRun`, `AfterAll` or `AfterRun` that overruns fails the process's set-up or end the way one that threw does; a later feature that waits for the same set-up sees the same failure, and the hook's time counts from when it started, not from when each feature meets it. After a timed-out `Before`, `After` sees `scenario.status` of `'failed'` and the timeout error in `scenario.error`, as it does after a `Before` that threw. All ten kinds take `timeout`, the process hooks too; none accepts it and ignores it.
 
@@ -459,6 +494,12 @@ ensure.soft(reply).toHaveStatus(200).toHaveHeader("etag"); // or a soft chain: e
 
 An asynchronous matcher (`check` returns a promise) is awaited before the step ends.
 
+A key beside `check` is refused, [AM2502](./error-codes.md#am2502). The message belongs to the verdict `check` returns, not to the definition:
+
+```text
+AM2502  defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.
+```
+
 ## `defineParameterType`
 
 ```ts
@@ -470,6 +511,12 @@ const money = defineParameterType({
 ```
 
 `regexp` is one `RegExp` or an array. The transformer gets the regexp's capture groups as strings. The name must not contain `{`, `}`, `(`, `)`, `\` or `/`, and is unique across the tree ([AM2502](./error-codes.md#am2502) when it is not).
+
+A key the definition does not take is refused, [AM2502](./error-codes.md#am2502). Cucumber's `useForSnippets` and `preferForRegexpMatch` are not options here, and `transform` beside `transformer` is a typo:
+
+```text
+AM2502  defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.
+```
 
 ### What a transformer gets
 
@@ -755,7 +802,7 @@ export const bills = api.module("bills", { use: [orderSteps] });
 
 | Call | Returns | Notes |
 | --- | --- | --- |
-| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately |
+| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately. A pack's steps take the same options as a node's, refused the same way: `Given("a slow cup", { timout: 5000 }, fn)` in the pack `cafe` is `AM2502  Given("a slow cup") in the step pack "cafe": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.` |
 | `defineStepPack(node, name, register)` | an anchored pack | takes the world and the parameter types of `node` as they are, and attaches to `node` and the nodes below it |
 | `defineStepPack(node, name, { state }, register)` | an anchored pack with state | as above, with private state |
 | `need<T>()` | a marker | `requires.world`: what a pack's steps read from the world. Checked at the node the pack is attached to |
@@ -824,6 +871,14 @@ export const cafe = root.group("cafe", {
 | `packageFixture(factory, { scope })` | a fixture that is placed at the top of the world (`world.<name>`) next to `app`, so that a step pack's fixtures do not collide with a project's. [`httpClient`](./http-client.md#the-httpclient-fixture) is built on it |
 | `packageFixture(factory, { scope, assertions })` | the same, and it [brings matchers and facets](#a-package-fixture-that-brings-assertions) to the node that declares it and every node below |
 | `layers({...}, {...})` | up to four objects, in order. A fixture in a layer reads the node's inherited fixtures and those of the layers above it |
+
+A key an options argument does not take is refused, [AM2502](./error-codes.md#am2502): `fixture`, `override` and `packageFixture` take `scope` (and `packageFixture` also `assertions`). The message names the call and the nearest option when the key is a typo:
+
+```text
+AM2502  fixture(factory, options): unknown option "lazy". The only option is scope.
+AM2502  override(factory, options): unknown option "scop" (did you mean "scope"?). The only option is scope.
+AM2502  packageFixture(factory, options): unknown option "lazy". The options are scope and assertions.
+```
 
 ### A package fixture that brings assertions
 
