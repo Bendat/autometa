@@ -528,6 +528,17 @@ deriveScenarioId("src/groups/shop/cart/checkout.feature", "parser-id-7");
 
 The same text on another node is a different step, with a different id.
 
+A RegExp's flags are part of its expression, so they are part of its id. `/^the menu$/` and `/^the menu$/i` match different text, and they are two steps with two ids:
+
+```ts
+const menu = { kind: "regexp" as const, source: "^the menu$" };
+
+deriveStepId("shop/cart", "Given", { ...menu, flags: "" });   // unchanged: the id a flagless RegExp always had
+deriveStepId("shop/cart", "Given", { ...menu, flags: "i" });   // a different id, from the same source
+```
+
+A flagless RegExp and a Cucumber expression keep the id they had before flags were part of the id. A RegExp with flags gets a new id, so a project that uses one changes that id once, on the first load after upgrading. A flagged RegExp is not a repeat of the flagless one: its id has no `-2`, whichever is registered first. The duplicate check ([AM2107](./error-codes.md#am2107)) already compares flags, so the two are not reported as the same definition.
+
 ## Using it from a script
 
 Everything above takes data, so any loader can feed it. A sketch that lists where each feature of a project runs, reading files with your own code:

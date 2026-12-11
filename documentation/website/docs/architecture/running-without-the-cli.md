@@ -183,7 +183,7 @@ A static manifest (config and file lists only) lists no steps. Workers then comp
 
 ## Definition and hook ids are the same everywhere
 
-The runner numbers each step and hook as its file registers it (`step-12`, `hook-3`), so two processes that registered different files first disagree about which number a definition has. A worker therefore never hands those numbers on. The plan a feature runs against carries the id the project model gives each definition: a short hash of its node, keyword and expression (a hook's: node, kind, description and tags), with `-2`, `-3` on a repeat in the same node. It is the id in the manifest's `steps` and `hooks`, in `planProject`'s output, in `definitionId` and `hookId` on the executor's events, and in the `stepDefinition` and `hook` messages of `--format messages`.
+The runner numbers each step and hook as its file registers it (`step-12`, `hook-3`), so two processes that registered different files first disagree about which number a definition has. A worker therefore never hands those numbers on. The plan a feature runs against carries the id the project model gives each definition: a short hash of its node, keyword and expression (a RegExp's flags are part of its expression, so `/x/i` and `/x/` are two ids; a hook's: node, kind, description and tags), with `-2`, `-3` on a repeat in the same node. It is the id in the manifest's `steps` and `hooks`, in `planProject`'s output, in `definitionId` and `hookId` on the executor's events, and in the `stepDefinition` and `hook` messages of `--format messages`.
 
 ```ts title="the same id in two processes"
 import { featureEntry } from "@autometa/project/runtime";
