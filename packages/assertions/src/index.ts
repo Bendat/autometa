@@ -10,6 +10,7 @@ export {
   type Ensure,
   type EnsureChain,
   type EnsureEachOptions,
+  type EnsureEitherChain,
   type EnsureNegatedChain,
   type EnsureOptions,
   type EnsureStatics,

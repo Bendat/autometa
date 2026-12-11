@@ -709,6 +709,12 @@ export type SoftChainInternal<T, Negated extends boolean> = ChainMethods<T, Nega
 
 export type EnsureChain<T> = EnsureChainInternal<T, false>;
 export type EnsureNegatedChain<T> = EnsureChainInternal<T, true>;
+/**
+ * A hard chain that is negated or not, for code that is handed one and cannot tell which (a facet of the suite tree is
+ * read through `ensure.<facet>` and `ensure.not.<facet>`). A check that passed proves nothing about the subject, so no
+ * matcher narrows it and `.value` is the subject as it was given; `.not` is another chain of the same kind.
+ */
+export type EnsureEitherChain<T> = EnsureChainInternal<T, boolean>;
 
 /** The chain `ensure.soft(subject)` returns: failures are collected, and there is no `.value`. */
 export type SoftChain<T> = SoftChainInternal<T, false>;

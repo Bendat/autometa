@@ -5,7 +5,7 @@ import {
 } from "@autometa/suite-tree";
 
 export { defineEnv, defineFacet, defineMatcher, defineStepPack, defineSuite, e, fixture, need, override, packageFixture, response, slot, SuiteTreeError } from "@autometa/suite-tree";
-export type { AnyNode, DurationString, EnvOf, EnvSchema, EnvVar, FacetContext, GroupNode, MatcherVerdict, ModuleNode, NodeDecl, Narrowing, RootNode, StepHandlerWorld, StepPack, StepWorld, WorldOf } from "@autometa/suite-tree";
+export type { AnyNode, DurationString, EnvOf, EnvSchema, EnvVar, FacetChain, FacetContext, GroupNode, MatcherVerdict, ModuleNode, NodeDecl, Narrowing, RootNode, StepHandlerWorld, StepPack, StepWorld, WorldOf } from "@autometa/suite-tree";
 /** Every type of the suite tree, under one name: `SuiteTree.ParameterType`, `SuiteTree.NodeKind`, ... */
 export type * as SuiteTree from "@autometa/suite-tree";
 

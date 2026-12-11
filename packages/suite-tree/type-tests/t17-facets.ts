@@ -1,5 +1,5 @@
 // Claim 17: facets (D-95 1.7, 6.10). `defineFacet` is the one way to declare one. `ensure.not.<facet>` has the same type as
-// `ensure.<facet>`; `FacetContext<Need>` types the context's `world` by what the facet needs, and the node checks the need.
+// `ensure.<facet>` (true of both: a facet's chain says neither polarity, claim 22); `FacetContext<Need>` types the context's `world` by what the facet needs, and the node checks the need.
 import type { Assert, Equal } from './schema';
 import { defineFacet, defineSuite } from '@autometa/suite-tree';
 import type { FacetContext, FacetNeedError } from '@autometa/suite-tree';
