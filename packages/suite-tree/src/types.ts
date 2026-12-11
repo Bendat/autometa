@@ -504,7 +504,7 @@ export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T
 } & Fa;
 /** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */
 export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
-  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A> ? (...args: A) => Matcher<Sub> : never;
+  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A, any> ? (...args: A) => Matcher<Sub> : never;
 });
 
 /** The state as a step reads and writes it: property syntax (D-24). */

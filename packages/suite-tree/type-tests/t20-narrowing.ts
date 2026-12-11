@@ -107,3 +107,11 @@ annotatedNode.When('an annotated matcher', ({ ensure }) => {
   // @ts-expect-error  still a number, not `any`
   ensure(4 as number).annotatedEven().value.nonexistent();
 });
+
+// a matcher that narrows is still a matcher value on `is`, for the expected side of a deep comparison
+node.When('a narrowing matcher on is', ({ ensure, is }) => {
+  const asExpected = is.toHaveStatus(200);
+  ensure({ reply: { status: 200, data: 'x' } }).toMatchObject({ reply: asExpected });
+  // @ts-expect-error  the matcher's arguments are still checked
+  is.toHaveStatus('200');
+});
