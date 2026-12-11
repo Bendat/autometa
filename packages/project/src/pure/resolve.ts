@@ -29,14 +29,25 @@ import { absolutePath, isPathUnder, normalizePath, relativePath } from "./paths"
 import { selectNodes } from "./select";
 import { createTagMatcher } from "./tags";
 
-/** The model's step id: a short hash of node, keyword, expression kind and source, plus an ordinal for repeats. */
+/**
+ * The part of an expression an id is derived from. A RegExp with flags carries them (`regexp/i`), since `/x/` and
+ * `/x/i` match different text. A flagless RegExp and a Cucumber expression keep the kind they always had, so their
+ * ids do not change.
+ */
+const expressionKindOf = (expression: { readonly kind: string; readonly flags?: string }): string =>
+  expression.kind === "regexp" && expression.flags ? `regexp/${expression.flags}` : expression.kind;
+
+/**
+ * The model's step id: a short hash of node, keyword, expression kind (with a RegExp's flags) and source, plus an
+ * ordinal for repeats.
+ */
 export const deriveStepId = (
   node: NodeId,
   keyword: string,
-  expression: { readonly kind: string; readonly source: string },
+  expression: { readonly kind: string; readonly source: string; readonly flags?: string },
   ordinal = 1
 ): StepId => {
-  const base = shortHash(node, keyword, expression.kind, expression.source);
+  const base = shortHash(node, keyword, expressionKindOf(expression), expression.source);
   return ordinal > 1 ? `${base}-${ordinal}` : base;
 };
 
@@ -58,7 +69,7 @@ export const deriveStepIds = (
   return steps.map((step) => {
     const file = step.source?.file;
     const node = step.node ?? nodeIdOf(file ? nodeForFile(index, file) : { kind: "root" });
-    const key = `${node}|${step.keyword}|${step.expression.kind}|${step.expression.source}`;
+    const key = `${node}|${step.keyword}|${expressionKindOf(step.expression)}|${step.expression.source}`;
     const ordinal = (seen.get(key) ?? 0) + 1;
     seen.set(key, ordinal);
     return { node, id: deriveStepId(node, step.keyword, step.expression, ordinal) };

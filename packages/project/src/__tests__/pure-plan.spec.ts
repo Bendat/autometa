@@ -324,6 +324,20 @@ describe("planProject: definitions", () => {
     expect(twins[0]?.candidates).toHaveLength(2);
   });
 
+  it("does not report a flagged and a flagless RegExp of one source as duplicates (no AM2107), and gives them two ids", () => {
+    const menu = (flags: string, file: string): StepInput => ({
+      keyword: "Given",
+      expression: { kind: "regexp", source: "^the menu$", flags },
+      source: { file, line: 3 },
+    });
+    const model = build(
+      [menu("", "src/steps/a.ts"), menu("i", "src/steps/b.ts")],
+      [{ uri: "features/k.feature", scenarios: [[use("the menu", 3)]] }]
+    );
+    expect(planProject(model).diagnostics.filter((entry) => entry.code === "AM2107")).toEqual([]);
+    expect(Object.keys(model.steps)).toHaveLength(2);
+  });
+
   it("reports a Cucumber expression that does not compile, and matches it as plain text (AM2106)", () => {
     const registry = new ParameterTypeRegistry();
     const live = liveWith(registry);
