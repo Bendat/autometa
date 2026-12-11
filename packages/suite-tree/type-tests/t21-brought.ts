@@ -4,7 +4,7 @@
 // package's: a matcher that narrows, matchers that do not, and a facet that returns a chain.
 import type { Assert, Equal } from './schema';
 import { defineFacet, defineMatcher, defineSuite, packageFixture } from '@autometa/suite-tree';
-import type { BringingFixtureDef, Chain, FactoryWorld, FixtureDef, MatcherDecl, Narrowing, Scope, Spec } from '@autometa/suite-tree';
+import type { BringingFixtureDef, Chain, FacetContext, FacetNeedError, FactoryWorld, FixtureDef, MatcherDecl, Narrowing, Scope, Spec } from '@autometa/suite-tree';
 
 // ---- stand-ins for a package: replies with a code, a matcher that narrows by it, and a facet that finds the last reply
 type Ok = { readonly code: 200; readonly data: { readonly id: string } };
@@ -176,3 +176,61 @@ const unscopedKit = defineSuite({ fixtures({ packageFixture: pf }) { return { un
 unscopedKit.Then('the kit, options in a variable without one', ({ ensure }) => { ensure(reply).toHaveCode(200); ensure.till.last({ path: '/' }); });
 const moduleSuite = defineSuite({ fixtures() { return { till: packageFixture(() => new Till(), scopedOptions) }; } });
 moduleSuite.Then('the module-level function too', ({ ensure }) => { ensure(reply).toHaveCode(200); ensure.till.last({ path: '/' }); });
+
+// ---- a brought facet is checked as a declared one is: what it needs of the world has to be on the node that declares the fixture
+// (claim 17, `FacetMethods`). `needing` reads `app.clock`; a package that brings it puts that on the node's contract.
+declare class Clock { now(): Date }
+const today = defineFacet(({ world }: FacetContext<{ app: { clock: Clock } }>) => ({ isToday: (): boolean => world.app.clock.now() instanceof Date }));
+const freshFor = <Sp extends Spec = Spec>(world: (w: FactoryWorld<Sp, 'scenario'>) => Till) =>
+  packageFixture<Sp, 'scenario', Till, {}, { readonly today: typeof today }>(world, { assertions: { from: '@acme/clocked', facets: { today } } });
+// met: the node's own fixtures provide `app.clock`, as a method or in an earlier layer
+defineSuite({
+  fixtures({ fixture, packageFixture: pf }) {
+    return { clock: fixture(() => new Clock()), clocked: pf(() => new Till(), { assertions: { from: '@acme/clocked', facets: { today } } }) };
+  },
+}).Then('the need is met by the node\'s own fixture', ({ ensure }) => {
+  ensure.today.isToday();
+  ensure.not.today.isToday();
+});
+defineSuite({
+  fixtures: ({ fixture, layers }) => layers({ clock: fixture(() => new Clock()) }, { clocked: freshFor(() => new Till()) }),
+}).Then('and in a layer', ({ ensure }) => { ensure.today.isToday(); });
+// met: the node inherits `app.clock` from above
+const clockRoot = defineSuite({ fixtures({ fixture }) { return { clock: fixture(() => new Clock()) }; } });
+clockRoot.group('brings it below', { fixtures() { return { clocked: freshFor(() => new Till()) }; } }).Then('inherited need', ({ ensure }) => { ensure.today.isToday(); });
+// not met: the node has no clock. The facet is an error that names it and the missing piece, the same text as a declared one
+defineSuite({ fixtures() { return { clocked: freshFor(() => new Till()) }; } }).Then('lacks it', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.today, FacetNeedError<'facet today needs app.clock, which this node does not provide'>>>;
+  // @ts-expect-error  facet today needs app.clock, which this node does not provide
+  ensure.today.isToday();
+  // @ts-expect-error  the same under `not`
+  ensure.not.today.isToday();
+});
+// the kit's packageFixture is checked the same
+defineSuite({
+  fixtures({ packageFixture: pf }) { return { clocked: pf(() => new Till(), { assertions: { from: '@acme/clocked', facets: { today } } }) }; },
+}).Then('the kit, lacking it', ({ ensure }) => {
+  // @ts-expect-error  facet today needs app.clock, which this node does not provide
+  ensure.today.isToday();
+});
+// the type has to be the one the facet needs
+defineSuite({
+  fixtures({ fixture }) { return { clock: fixture(() => 1), clocked: freshFor(() => new Till()) }; },
+}).Then('wrong type', ({ ensure }) => {
+  // @ts-expect-error  facet today needs app.clock, which this node does not provide
+  ensure.today.isToday();
+});
+// the need is the declaring node's: a node below that has the clock does not make a facet brought above it work
+const clockedAbove = defineSuite({ fixtures() { return { clocked: freshFor(() => new Till()) }; } });
+clockedAbove.group('has-clock', { fixtures({ fixture }) { return { clock: fixture(() => new Clock()) }; } }).Then('below', ({ ensure }) => {
+  // @ts-expect-error  facet today needs app.clock of the node the fixture is declared on, which has none
+  ensure.today.isToday();
+});
+// a brought facet with no need is offered as before, and a node with a facet of its own keeps both checks
+defineSuite({ fixtures() { return { clocked: freshFor(() => new Till()), till: till(() => ({ shop: 'a' })) }; }, assertions: { facets: { own: tillFacet } } })
+  .Then('a mix', ({ ensure }) => {
+    ensure.till.last({ path: '/' });
+    ensure.own.last({ path: '/' });
+    // @ts-expect-error  facet today needs app.clock, which this node does not provide
+    ensure.today.isToday();
+  });

@@ -212,11 +212,13 @@ export interface FixtureDef<Out, S extends Scope, Sp, Sx extends Space = 'app'> 
 }
 /**
  * What a package fixture brings to the nodes that declare it (D-101): the matchers and the facets of its `assertions` option.
- * `matchers` is the record of `defineMatcher` values as written, and `facets` is each facet's methods, keyed by name.
+ * `matchers` is the record of `defineMatcher` values as written, and `facets` is the record of `defineFacet` values as written,
+ * with what each needs of the node's world: the node that declares the fixture checks it, as it does a facet of its own
+ * (`FacetMethods`).
  */
 export interface Brings<CM = {}, CA = {}> {
   readonly matchers: CM;
-  readonly facets: { readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, any> ? M : never };
+  readonly facets: CA;
 }
 export declare const FX_BRINGS: unique symbol;
 /**
@@ -231,6 +233,7 @@ export type BroughtOf<E> = E extends { readonly [FX_BRINGS]: infer B } ? B : nev
 /** What the fixtures of a declaration bring, as a union of `Brings`: `never` when none does. */
 export type Brought<F> = BroughtOf<F[keyof F]>;
 export type BroughtMatchers<F> = [Brought<F>] extends [never] ? {} : UnionToIntersection<Brought<F> extends { readonly matchers: infer M } ? M : never>;
+/** The facet definitions the fixtures bring, by name: `ExtendSpec` turns them into methods, or into a need error, as it does the node's own. */
 export type BroughtFacets<F> = [Brought<F>] extends [never] ? {} : UnionToIntersection<Brought<F> extends { readonly facets: infer Fa } ? Fa : never>;
 /** `override(factory)` or `override(fixture(factory, { scope }))`. */
 export interface OverrideDef<Out, Sp, S extends Scope | 'inherit' = 'inherit'> {
@@ -460,7 +463,7 @@ export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends 
   readonly tables: Flat<P['tables'] & NamedMap<CT>>;
   readonly docs: Flat<P['docs'] & NamedMap<CD>>;
   readonly matchers: Flat<P['matchers'] & CM & BroughtMatchers<F>>;
-  readonly facets: Flat<P['facets'] & FacetMethods<CA, ExtendSpec<P, CE, CS, CP, CT, CD, CM, {}, F0, []>> & BroughtFacets<F>>;
+  readonly facets: Flat<P['facets'] & FacetMethods<CA & BroughtFacets<F>, ExtendSpec<P, CE, CS, CP, CT, CD, CM, {}, F0, []>>>;
   readonly own: {
     readonly env: ChangedEnvKeys<P['env'], CE>; readonly state: keyof CS & string; readonly fixtures: keyof F & string;
     readonly parameterTypes: CP[number]['name']; readonly tableTypes: CT[number]['name']; readonly docStringTypes: CD[number]['name'];

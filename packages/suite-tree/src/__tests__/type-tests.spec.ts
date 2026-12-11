@@ -571,7 +571,11 @@ describe("the cost of type-checking a large suite", () => {
     // previous test on top: 746,050 against 615,876 without them, 130,174 over (the plain suite measures 129,939, so the fixture
     // adds 235 to the anchored-pack check) and 1.211 times. If one of these fails, diff the types against the design's prototype:
     // the cost can only come from `NodeMatchers`, the two `ExtendSpec` slots or the `own` keys, and the plain-suite figures of the
-    // other tests must not move.
+    // other tests must not move. Measured again when a brought facet kept its definition, so that the node checks its need as it
+    // does a declared one's (`FacetMethods`): on a machine whose compiler counted the plain suite 1,790 lower than above, the
+    // figures were 17,490 over the control before and 17,412 after, the packs 130,175 over before and 130,168 after (1.212 times
+    // both). The check costs nothing the stress suite can see: the one brought facet needs nothing, and a need is a comparison of
+    // two small objects.
     expect(large.instantiations - control.instantiations).toBeLessThan(30_000);
     expect(large.instantiations - small.instantiations).toBeLessThan(80_000);
     expect(packs.instantiations - large.instantiations).toBeLessThan(200_000);
