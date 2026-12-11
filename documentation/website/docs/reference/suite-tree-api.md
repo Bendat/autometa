@@ -119,14 +119,20 @@ const root = defineSuite({
 });
 
 // The first step that reads `catalogue` pays for building it: 2s of the 3s are spent before the handler starts.
-root.Given("the catalogue is open", { timeout: "3s" }, async ({ catalogue }) => {
-  await catalogue.open();
+root.Given("the catalogue is open", { timeout: "3s" }, async ({ app }) => {
+  await app.catalogue.open();
 });
 ```
 
 Give that step a limit that includes the build, or build the fixture earlier (a `feature` or `worker` scope, or a
-`Before` hook that reads it). A converter or fixture still running when the limit is up finds its `signal` aborted, and
-the step's handler does not start.
+`Before` hook that reads it). When the limit is up while the step waits, the step fails and its handler does not start.
+What was still running is cancelled by its own `signal`, and the two signals differ:
+
+- a table or doc-string converter's `signal` belongs to the step: it aborts when the step ends, and no converter runs
+  after that;
+- a fixture factory's `signal` belongs to the fixture's scope, not to the step that first read it: it aborts when that
+  scope ends. A scenario fixture's factory can go on until the scenario ends, and a `worker` fixture's until the worker
+  ends. The step's timeout does not stop fixture work; give a slow factory its own limit if it needs one.
 
 ### A RegExp step
 
