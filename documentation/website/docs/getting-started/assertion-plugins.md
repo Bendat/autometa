@@ -385,6 +385,8 @@ export const json = defineFacet(({ ensure }) => ({
 }));
 ```
 
+That is also why `received` comes from `ensure.always`: the facet's own `ensure(body)` is negated under `ensure.not.json`, so its chain proves nothing about the body, and `ensure(body).toBeDefined().value` is still typed as possibly `undefined`. A method can return its chain (`at: (path: string) => ensure(read(path))`), and a step can go on from it both ways (`ensure.not.json.at("total").toBe(0)`); that chain does not narrow either.
+
 ### A facet that needs the world
 
 A facet reads what the running step's world holds through `world` in its context, typed by what you annotate the context with. Write only what the facet needs:
