@@ -409,6 +409,58 @@ describe("a pack's need met by the node's own fixtures (D-71, D-75)", () => {
   });
 });
 
+describe("a pack's need against fixtures returned as a dictionary type", () => {
+  const header = [
+    "import { defineStepPack, defineSuite, need } from '@autometa/suite-tree';",
+    "import type { HttpClient } from './support';",
+    "declare const client: HttpClient;",
+    "const top = defineStepPack('top-http', { requires: { world: need<{ http: HttpClient }>() } }, () => {});",
+    "const status = defineStepPack('http-status', { requires: { world: need<{ app: { http: HttpClient } }>() } }, () => {});",
+  ];
+
+  it("reports a need the dictionary does not provide, as it does for any other fixtures", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "defineSuite({}).group('dictionary', {",
+        "  fixtures(): Record<string, () => number> { return {}; },",
+        "  use: [top],",
+        "});",
+        "defineSuite({}).group('dictionary-app', {",
+        "  fixtures(): Record<string, () => number> { return {}; },",
+        "  use: [status],",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('"step pack top-http needs http, which this node does not provide"');
+    expect(messages[1]).toContain('"step pack http-status needs app.http, which this node does not provide"');
+  });
+
+  it("passes a dictionary that names the needed key beside the index signature, or one that inherits it, and still fails one that names another", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "type Provided = { [name: string]: () => HttpClient | number; http: () => HttpClient };",
+        "defineSuite({}).group('named', {",
+        "  fixtures(): Provided { return { http: () => client }; },",
+        "  use: [status],",
+        "});",
+        "defineSuite({ fixtures({ fixture }) { return { http: fixture(() => client) }; } }).group('inherits', {",
+        "  fixtures(): Record<string, () => number> { return {}; },",
+        "  use: [status],",
+        "});",
+        "defineSuite({}).group('named-other', {",
+        "  fixtures(): Provided & { clock: () => number } { return { http: () => client, clock: () => 1 }; },",
+        "  use: [top],",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('"step pack top-http needs http, which this node does not provide"');
+  });
+});
+
 describe("the cost of type-checking a large suite", () => {
   const generated: string[] = [];
   afterAll(() => {
@@ -471,7 +523,8 @@ describe("the cost of type-checking a large suite", () => {
     // 2,402,830 against 1,305,102, 1.84 times, about 26,000 per anchored attachment. The bounds are about 1.5 to 2 times
     // the measured numbers, so an attachment check that grew by half would fail. Measured again when a pack's need could
     // be met by the node's own `fixtures` (the check became two branches): 177,740 instantiations over the control before,
-    // 181,683 after (2% more), so that bound is 200,000.
+    // 181,683 after (2% more), so that bound is 200,000. Measured once more when the default of `F` became a brand (so that a dictionary
+    // a `fixtures` method returns is checked): 192,462 (6% more than 181,683), still under 200,000.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.

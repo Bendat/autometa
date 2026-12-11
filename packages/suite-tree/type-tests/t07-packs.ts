@@ -64,6 +64,16 @@ bare.group('half', { fixtures({ fixture }) { return { http: fixture(() => ({}) a
 // @ts-expect-error  step pack app-http needs app.http, which this node does not provide: a `clock` is not an `http`
 bare.group('wrong-fixture', { fixtures({ fixture }) { return { clock: fixture(() => ({}) as Clock) }; }, use: [appHttpPack] });
 
+// ---- fixtures returned as a dictionary type provide only the keys they name, not every key
+// @ts-expect-error  step pack app-http needs app.http, which this node does not provide: an index signature names no key
+bare.group('dictionary', { fixtures(): Record<string, () => number> { return {}; }, use: [appHttpPack] });
+bare.group('dictionary-with-key', {
+  fixtures(): { [name: string]: () => HttpClient | number; http: () => HttpClient } {
+    return { http: () => ({}) as HttpClient };
+  },
+  use: [appHttpPack],
+});
+
 // ---- a pack with several needs lists all that are missing
 export const bigPack = defineStepPack(
   'big',
