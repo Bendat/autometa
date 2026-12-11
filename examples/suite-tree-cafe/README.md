@@ -17,6 +17,7 @@ src/
   ../.env                     the values the committed project runs with (demo values only; `.env.local` is git-ignored)
   packs/stamp-card.ts         a step pack: steps that need `http`, and a slot of its own
   till.ts                     a stand-in for the till the orders module prices with
+  printer.ts                  a package-style fixture that brings a matcher and a facet (`packageFixture` with `assertions`)
   stub.ts, db.ts              the stand-in services (a cafe API and a loyalty service) and the database the fixtures build
   journal.ts                  what the scenario did so far, for the ordering examples; and what the rule hooks did
   features/
@@ -32,7 +33,7 @@ src/
     orders/{data.steps.ts, note.ts}                          the same module's steps that declare a table and a doc string
     orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
     bills/{node.ts, bills.steps.ts, stamp-line.ts, bills.feature}   module api/bills: an override of `http` to a route, in layers, and the stampCard pack
-    tabs/{node.ts, tabs.steps.ts, tabs.feature}               module api/tabs: the worker's `db`, a scenario fixture
+    tabs/{node.ts, tabs.steps.ts, tabs.feature, receipts.feature}   module api/tabs: the worker's `db`, a scenario fixture, a package fixture that brings assertions
   groups/loyalty/
     node.ts, loyalty.steps.ts, loyalty.feature                group "loyalty": requires CAFE_LOYALTY_KEY, a secret
     gold/{node.ts, gold.steps.ts, gold.feature}               module loyalty/gold: requires CAFE_GOLD_CARD, which nothing sets: skipped
@@ -81,6 +82,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A module's call goes to the root's base URL; a group overrides `http` to another service (`groups/loyalty/node.ts`) and a module to a route (`bills`) | `the orders module calls the cafe at the root's base URL` |
 | A worker fixture shared by two scenarios of one worker, closed when the worker ends | `db` in `suite.ts`, `groups/api/tabs` |
 | A scenario fixture with a teardown that runs after the scenario | `tab` in `groups/api/tabs/node.ts` |
+| A package fixture that brings a matcher and a facet: the module declares the fixture and no `assertions`, and its steps use `ensure(...).toFitTheTape()` and `ensure.tape.shows(...)`, negated too | `printer.ts`, `groups/api/tabs/receipts.feature` |
 | An override of `http` for one module (the module next door keeps the root's), and a client built from the overridden one with `layers` | `groups/api/bills/node.ts` |
 | A typed `env` from `defineEnv`, with a default (`CAFE_NAME`) and a value from `.env`; a fixture reads it too (`http` is built from `CAFE_URL`) | `suite.ts`, `.env`, `the cafe is called {string}` |
 | A key the root leaves optional, made required in a group with `parent.KEY.required()`, so the group's `env.KEY` is a `string` | `groups/loyalty/node.ts` |

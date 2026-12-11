@@ -3,6 +3,7 @@ import { captureCallSite } from "@autometa/scopes";
 import { FEATURE_LEVEL_HOOKS, invalid, packNeedsNotMet, stepTagsRefused, packNameTaken, responsePhraseTaken, stateUnavailable } from "./errors";
 import { getRegistry, type NodeMeta, type PackMeta, type PackStep, type SlotRef, type StateSlot, type StepKeyword } from "./registry";
 import { checkStepOptions } from "./options";
+import { didYouMean } from "./unknown-keys";
 import { checkStepData } from "./step-data";
 import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { packAttached } from "./scenario-state";
@@ -96,7 +97,7 @@ function readRequires(pack: string, value: unknown): string[] {
   }
   for (const key of Object.keys(value)) {
     if (key !== "world" && key !== "parameterTypes") {
-      throw invalid(`defineStepPack("${pack}"): unknown key "${key}" in requires. The keys are world and parameterTypes.`);
+      throw invalid(`defineStepPack("${pack}"): unknown key "${key}" in requires.${didYouMean(key, ["world", "parameterTypes"])} The keys are world and parameterTypes.`);
     }
   }
   const world = value["world"];
@@ -214,7 +215,7 @@ export function defineStepPack(...args: unknown[]): unknown {
   for (const key of Object.keys(options ?? {})) {
     if (!allowed.includes(key)) {
       throw invalid(
-        `defineStepPack("${name}"): unknown option "${key}". The options are ${allowed.join(" and ")}` +
+        `defineStepPack("${name}"): unknown option "${key}".${didYouMean(key, allowed)} The options are ${allowed.join(" and ")}` +
           `${anchored ? ". An anchored pack needs what its anchor node provides, so it has no requires" : ""}.`
       );
     }

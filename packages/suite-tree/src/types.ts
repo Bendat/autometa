@@ -210,6 +210,31 @@ export interface FixtureDef<Out, S extends Scope, Sp, Sx extends Space = 'app'> 
   readonly space: Sx;
   readonly [FX_WORLD]?: (spec: Sp) => Out;
 }
+/**
+ * What a package fixture brings to the nodes that declare it (D-101): the matchers and the facets of its `assertions` option.
+ * `matchers` is the record of `defineMatcher` values as written, and `facets` is the record of `defineFacet` values as written,
+ * with what each needs of the node's world: the node that declares the fixture checks it, as it does a facet of its own
+ * (`FacetMethods`).
+ */
+export interface Brings<CM = {}, CA = {}> {
+  readonly matchers: CM;
+  readonly facets: CA;
+}
+export declare const FX_BRINGS: unique symbol;
+/**
+ * A package fixture that brings assertions: `packageFixture(factory, { assertions: { from, matchers, facets } })`. A subtype of the
+ * plain package fixture with one more phantom, which the node reads to put the matchers and facets on its chain. `FixtureDef`
+ * itself keeps its four parameters, so nothing that reads a fixture changes.
+ */
+export interface BringingFixtureDef<Out, S extends Scope, Sp, B extends Brings> extends FixtureDef<Out, S, Sp, 'top'> {
+  readonly [FX_BRINGS]: B;
+}
+export type BroughtOf<E> = E extends { readonly [FX_BRINGS]: infer B } ? B : never;
+/** What the fixtures of a declaration bring, as a union of `Brings`: `never` when none does. */
+export type Brought<F> = BroughtOf<F[keyof F]>;
+export type BroughtMatchers<F> = [Brought<F>] extends [never] ? {} : UnionToIntersection<Brought<F> extends { readonly matchers: infer M } ? M : never>;
+/** The facet definitions the fixtures bring, by name: `ExtendSpec` turns them into methods, or into a need error, as it does the node's own. */
+export type BroughtFacets<F> = [Brought<F>] extends [never] ? {} : UnionToIntersection<Brought<F> extends { readonly facets: infer Fa } ? Fa : never>;
 /** `override(factory)` or `override(fixture(factory, { scope }))`. */
 export interface OverrideDef<Out, Sp, S extends Scope | 'inherit' = 'inherit'> {
   readonly kind: 'override';
@@ -234,6 +259,11 @@ export interface FixtureKit<Sp extends Spec> {
   fixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2>;
   fixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
   packageFixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2, 'top'>;
+  // The one that reads `assertions` is before the plain scoped one: options in a variable fit both, and the first would drop what is brought.
+  packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp, const CM extends MatcherDecl = {}, const CA extends FacetDecl = {}>(
+    factory: (world: FactoryWorld<Sp2, S>) => T,
+    options: { scope?: S; assertions: { from: string; matchers?: CM; facets?: CA } }
+  ): BringingFixtureDef<Awaited<T>, S, Sp2, Brings<CM, CA>>;
   packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
   override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp2, 'inherit'>;
   override<S extends Scope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;
@@ -432,12 +462,12 @@ export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends 
   readonly params: Flat<P['params'] & NamedMap<CP>>;
   readonly tables: Flat<P['tables'] & NamedMap<CT>>;
   readonly docs: Flat<P['docs'] & NamedMap<CD>>;
-  readonly matchers: Flat<P['matchers'] & CM>;
-  readonly facets: Flat<P['facets'] & FacetMethods<CA, ExtendSpec<P, CE, CS, CP, CT, CD, CM, {}, F0, []>>>;
+  readonly matchers: Flat<P['matchers'] & CM & BroughtMatchers<F>>;
+  readonly facets: Flat<P['facets'] & FacetMethods<CA & BroughtFacets<F>, ExtendSpec<P, CE, CS, CP, CT, CD, CM, {}, F0, []>>>;
   readonly own: {
     readonly env: ChangedEnvKeys<P['env'], CE>; readonly state: keyof CS & string; readonly fixtures: keyof F & string;
     readonly parameterTypes: CP[number]['name']; readonly tableTypes: CT[number]['name']; readonly docStringTypes: CD[number]['name'];
-    readonly matchers: keyof CM & string; readonly facets: keyof CA & string; readonly packs: U[number]['name'];
+    readonly matchers: (keyof CM | keyof BroughtMatchers<F>) & string; readonly facets: (keyof CA | keyof BroughtFacets<F>) & string; readonly packs: U[number]['name'];
     readonly overrides: OverrideKeys<F>;
   };
 };
@@ -748,9 +778,16 @@ export interface HookOptions {
    */
   readonly timeout?: number | DurationString;
 }
+/**
+ * Checks a hook's options key by key after inference, as `CheckStepOptions` does a step's (D-104): a key that is not a
+ * hook option is an error that names the four, in a literal and in a variable or a spread too.
+ */
+export type CheckHookOptions<O> = {
+  [K in keyof O]: K extends keyof HookOptions ? O[K] : { readonly error: `'${K & string}' is not a hook option: the options are name, tags, order and timeout` };
+};
 export interface HookFn<W> {
   (handler: (this: W, world: W) => unknown): void;
-  (options: HookOptions, handler: (this: W, world: W) => unknown): void;
+  <const O extends HookOptions>(options: O & CheckHookOptions<O>, handler: (this: W, world: W) => unknown): void;
 }
 
 // ---- step packs (E8, D-75, D-83)
@@ -1006,8 +1043,14 @@ export interface NodeDecl<K extends NodeKind, S extends Spec> {
     readonly parameterTypes: readonly S['own']['parameterTypes'][];
     readonly tableTypes: readonly S['own']['tableTypes'][];
     readonly docStringTypes: readonly S['own']['docStringTypes'][];
+    /** Every matcher the node has of its own: those it declares and those its package fixtures bring. */
     readonly matchers: readonly S['own']['matchers'][];
     readonly facets: readonly S['own']['facets'][];
+    /**
+     * What the node's package fixtures brought (D-101), by the fixture's key: the package, and the names added to `matchers` and
+     * `facets` above. A fixture that added nothing, because the name was already there, is not listed.
+     */
+    readonly brought: { readonly [Fixture in string]?: { readonly from: string; readonly matchers: readonly string[]; readonly facets: readonly string[] } };
     readonly packs: readonly S['own']['packs'][];
     readonly requires?: string | readonly string[];
     readonly assertionMode: 'hard' | 'soft';
