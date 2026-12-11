@@ -47,7 +47,7 @@ When("the order is sent", { timeout: 5000 }, async () => {
 });
 ```
 
-`timeout` is the step's own timeout in milliseconds, and it is the only option a step takes. A step takes no `tags`: to have a step only in some scenarios, put it on the group or module whose features use it. A hook takes `tags` and `order` (`Before({ tags: "@cafe and not @closed", order: 10 }, ...)`). The [reference](../reference/suite-tree-api.md#steps) lists them.
+`timeout` is the step's own timeout in milliseconds, and it is the only option a step takes. A step takes no `tags`: to have a step only in some scenarios, put it on the group or module whose features use it. A hook takes `tags` and `order` (`Before({ tags: "@cafe and not @closed", order: 10 }, ...)`). A key an options object does not have (`{ timout: 5000 }`) is refused when the file loads, with the nearest option in the message ([AM2502](../reference/error-codes.md#am2502)). The [reference](../reference/suite-tree-api.md#steps) lists the options.
 
 ### Hooks
 

@@ -7,6 +7,7 @@ import type { SourceRef } from "@autometa/scopes";
 import { FEATURE_LEVEL_HOOKS, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { checkHookOptions, checkStepOptions } from "./options";
+import { didYouMean } from "./unknown-keys";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { record, getRegistry, type BroughtRecord, type FixtureRecord, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
@@ -358,7 +359,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const declaration = def ?? {};
   for (const key of Object.keys(declaration)) {
     if (!SLOTS.includes(key)) {
-      throw invalid(`Unknown slot "${key}" in a node's declaration. The slots are ${SLOTS.join(", ")}. Hooks are registered with the node's Before, After, BeforeAll ... functions.`);
+      throw invalid(`Unknown slot "${key}" in a node's declaration.${didYouMean(key, SLOTS)} The slots are ${SLOTS.join(", ")}. Hooks are registered with the node's Before, After, BeforeAll ... functions.`);
     }
   }
   const derived = deriveEnv(declaration["env"], parent?.env ?? EMPTY_ENV, path);
@@ -413,7 +414,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const assertions = recordOf("assertions", declaration["assertions"]);
   for (const key of Object.keys(assertions)) {
     if (!ASSERTION_KEYS.includes(key)) {
-      throw invalid(`Unknown key "${key}" in assertions. The keys are ${ASSERTION_KEYS.join(", ")}.`);
+      throw invalid(`Unknown key "${key}" in assertions.${didYouMean(key, ASSERTION_KEYS)} The keys are ${ASSERTION_KEYS.join(", ")}.`);
     }
   }
   const matchers = recordOf("assertions.matchers", assertions["matchers"]);
