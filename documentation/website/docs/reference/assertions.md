@@ -1557,6 +1557,10 @@ Matcher: eventually.toMatchObject
 
 The error is an `EventuallyError` (an `EnsureError`) with `attempts`, `elapsedMs`, `reason` (`"timeout"` or
 `"attempts"`), `lastValue`, `lastError` and `lastFailure`, for reporters and for code that wants the facts.
+`Last value:` and the error's `actual` are what the failed matcher showed of the last value: the value itself for the
+built-in matchers, and a custom matcher's verdict `actual` for one that chose less (an HTTP matcher shows a response's
+status or the header asked about, never the response, which holds its request's headers). `lastValue` holds the value as
+it was, for code; it is not enumerable, so a reporter that prints the error does not print it.
 
 #### Options
 

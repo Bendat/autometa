@@ -182,6 +182,30 @@ describe("httpClient(...) brings the HTTP matchers", () => {
     expect(printed(error)).not.toContain("cookie-do-not-print");
   });
 
+  it("prints neither the token nor the cookie when an eventual toHaveStatus runs out of attempts", async () => {
+    const root = defineSuite({
+      fixtures: () => ({
+        http: httpClient({ baseUrl: "https://api.example.test", headers: { authorization: "Bearer tkn-do-not-print" }, transport: transportOf([{ status: 503, headers: { "set-cookie": "sid=cookie-do-not-print" } }]) }),
+      }),
+    } as never) as any;
+    const error = await failure(() =>
+      runOn(root, async ({ ensure, http }) => {
+        await ensure.eventually(() => http.route("v1", "jobs").get().catch((e: any) => e.response), { attempts: 1 }).toHaveStatus(200);
+      })
+    );
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(printed(error)).toContain("did not pass after 1 attempt");
+    expect(printed(error)).toContain("Expected response status to be 200");
+    // What the matcher shows of the response (its status), not the response, which holds its request.
+    expect((error as EnsureError & { actual?: unknown }).actual).toBe(503);
+    // The error itself, as a reporter would inspect it: the raw last value is kept, but not enumerable, so not printed.
+    expect(inspect(error, { depth: 6 })).not.toContain("tkn-do-not-print");
+    expect(printed(error)).not.toMatch(/authorization|set-cookie/i);
+    expect(printed(error)).not.toContain("tkn-do-not-print");
+    expect(printed(error)).not.toContain("cookie-do-not-print");
+    expect(printed(error)).not.toContain("api.example.test");
+  });
+
   it("reads a list of two numbers as either", async () => {
     const root = rootWith([{ status: 250 }]);
     const error = await failure(() => runOn(root, async ({ ensure, http }) => ensure(await http.route("v1", "jobs").get()).toHaveStatus([200, 299])));
