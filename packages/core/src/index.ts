@@ -189,6 +189,7 @@ export type {
   EnvOf,
   EnvSchema,
   EnvVar,
+  FacetChain,
   FacetContext,
   GroupNode,
   MatcherVerdict,
