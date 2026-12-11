@@ -67,6 +67,24 @@ export class StepDataError extends Error {
   }
 }
 
+/** The code of a table or doc-string definition that is not valid. In `AM23xx`, with the declared-data codes. */
+export const STEP_DATA_DEFINITION_ERROR_CODE = "AM2313";
+
+/**
+ * Raised where a table or doc-string type, spec or its options are defined (`tableOf`, `tableOf.schema`,
+ * `docStringOf.json`, `defineTableType`, `defineDocStringType`) and the definition is not valid: a key the call does
+ * not take, a missing name, a schema that is not a Standard Schema. Thrown when the file loads, not when a step runs.
+ * It is a `TypeError`; the message starts with the code, `AM2313: ...`.
+ */
+export class StepDataDefinitionError extends TypeError {
+  readonly code = STEP_DATA_DEFINITION_ERROR_CODE;
+
+  constructor(message: string) {
+    super(`${STEP_DATA_DEFINITION_ERROR_CODE}: ${message}`);
+    this.name = "StepDataDefinitionError";
+  }
+}
+
 /** Combines several problems found in one table into one error, each on its own line. */
 export function combineStepDataErrors(
   problems: readonly StepDataError[],

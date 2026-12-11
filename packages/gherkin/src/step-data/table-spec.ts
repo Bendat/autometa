@@ -4,6 +4,7 @@ import {
   type InferSchemaOutput,
   type StandardSchemaV1,
 } from "./standard-schema";
+import { StepDataDefinitionError } from "./errors";
 import { refuseUnknownKeys } from "./suggest";
 
 // ---------------------------------------------------------------------------------------------
@@ -307,10 +308,10 @@ export function isTableSpec(value: unknown): value is AnyTableSpec {
   return typeof value === "object" && value !== null && TABLE_SPEC in value;
 }
 
-/** The internals of a table spec; throws a `TypeError` for anything else. */
+/** The internals of a table spec; throws a `StepDataDefinitionError` (AM2313) for anything else. */
 export function getTableSpec(spec: unknown): TableSpecInternals {
   if (!isTableSpec(spec)) {
-    throw new TypeError(
+    throw new StepDataDefinitionError(
       "A step's table option must come from tableOf(...), tableOf.schema(...) or defineTableType(...)."
     );
   }
@@ -322,7 +323,7 @@ const EXTRA_COLUMN_MODES = ["error", "ignore"] as const;
 function normaliseOptions(options: TableSpecOptions | undefined): "error" | "ignore" {
   const mode = options?.extraColumns ?? "error";
   if (!EXTRA_COLUMN_MODES.includes(mode)) {
-    throw new TypeError(
+    throw new StepDataDefinitionError(
       `extraColumns must be "error" or "ignore", but it is ${JSON.stringify(mode)}.`
     );
   }
@@ -350,12 +351,12 @@ function normaliseColumns(columns: Readonly<Record<string, unknown>>): ColumnSpe
     if (typeof definition === "object" && definition !== null && "type" in definition) {
       const options = definition as ColumnOptions;
       if (!isColumnType(options.type)) {
-        throw new TypeError(
+        throw new StepDataDefinitionError(
           `Column '${key}': type must be a parameter-type name, a parameter type or a Standard Schema.`
         );
       }
       if (options.header !== undefined && typeof options.header !== "string") {
-        throw new TypeError(`Column '${key}': header must be a string.`);
+        throw new StepDataDefinitionError(`Column '${key}': header must be a string.`);
       }
       return {
         key,
@@ -364,7 +365,7 @@ function normaliseColumns(columns: Readonly<Record<string, unknown>>): ColumnSpe
         optional: options.optional === true,
       };
     }
-    throw new TypeError(
+    throw new StepDataDefinitionError(
       `Column '${key}': expected a parameter-type name, a parameter type, a Standard Schema or { type, header?, optional? }.`
     );
   });
@@ -408,7 +409,7 @@ function createTableOf<M>(): TableOf<M> {
       refuseUnknownKeys("tableOf.schema(schema, options)", "option", options, ["headers"]);
     }
     if (!isStandardSchema(rowSchema)) {
-      throw new TypeError("tableOf.schema(...) needs a Standard Schema.");
+      throw new StepDataDefinitionError("tableOf.schema(...) needs a Standard Schema.");
     }
     return createSpec({
       ...baseInternals(),
@@ -445,7 +446,7 @@ export function createTableOfFor<M>(): TableOf<M> {
 
 function requireName(name: unknown): string {
   if (typeof name !== "string" || name.trim() === "") {
-    throw new TypeError("defineTableType needs a non-empty name.");
+    throw new StepDataDefinitionError("defineTableType needs a non-empty name.");
   }
   return name;
 }
@@ -469,13 +470,13 @@ export const defineTableType: DefineTableType = ((definition: {
     (converter) => converter !== undefined
   );
   if (given.length !== 1) {
-    throw new TypeError(
+    throw new StepDataDefinitionError(
       `defineTableType('${name}') needs exactly one of entry (with columns), row or table.`
     );
   }
   if (definition.entry !== undefined) {
     if (definition.columns === undefined) {
-      throw new TypeError(`defineTableType('${name}'): entry needs the columns it reads.`);
+      throw new StepDataDefinitionError(`defineTableType('${name}'): entry needs the columns it reads.`);
     }
     return createSpec({
       ...baseInternals(),

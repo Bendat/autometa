@@ -1,3 +1,5 @@
+import { StepDataDefinitionError } from "./errors";
+
 /** The edit distance between two words, ignoring case. */
 function distance(a: string, b: string): number {
   const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
@@ -40,7 +42,7 @@ function list(words: readonly string[]): string {
 }
 
 /**
- * Refuses the keys of `given` that `known` does not hold, all in one `TypeError`: the call, each
+ * Refuses the keys of `given` that `known` does not hold, all in one `StepDataDefinitionError` (AM2313): the call, each
  * unknown key with the nearest known key, then the keys the call takes. `noun` is "option" for an
  * options argument and "key" for a definition.
  */
@@ -62,7 +64,7 @@ export function refuseUnknownKeys(
     known.length === 1
       ? `The only ${noun} is '${known[0]}'`
       : `The ${noun}s are ${list(known.map((key) => `'${key}'`))}`;
-  throw new TypeError(
+  throw new StepDataDefinitionError(
     `${where}: unknown ${noun}${unknown.length === 1 ? "" : "s"} ${list(said)}. ${takes}.`
   );
 }

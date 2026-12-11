@@ -4,9 +4,12 @@ import {
   defineDocStringType,
   defineTableType,
   docStringOf,
+  getDocStringSpec,
+  getTableSpec,
   resolveDocString,
   resolveTable,
   StepDataCancelledError,
+  StepDataDefinitionError,
   StepDataError,
   tableOf,
   type CellTypeResolver,
@@ -797,11 +800,18 @@ describe("unknown keys in a type definition are refused", () => {
   const convert = () => 1;
 
   it("defineTableType names a near miss and the keys it takes", () => {
+    const thrown = thrownBy(() =>
+      defineTableType({ name: "drinks", row: convert, extraColumn: ["x"] } as never)
+    );
+    expect(thrown).toBeInstanceOf(StepDataDefinitionError);
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect((thrown as StepDataDefinitionError).code).toBe("AM2313");
+    expect((thrown as Error).name).toBe("StepDataDefinitionError");
     expect(() =>
       defineTableType({ name: "drinks", row: convert, extraColumn: ["x"] } as never)
     ).toThrow(
       new TypeError(
-        "defineTableType('drinks'): unknown key 'extraColumn' (did you mean 'extraColumns'?). The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
+        "AM2313: defineTableType('drinks'): unknown key 'extraColumn' (did you mean 'extraColumns'?). The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
       )
     );
   });
@@ -811,7 +821,7 @@ describe("unknown keys in a type definition are refused", () => {
       defineTableType({ name: "t", row: convert, zzz: 1, aaa: 2 } as never)
     ).toThrow(
       new TypeError(
-        "defineTableType('t'): unknown keys 'zzz' and 'aaa'. The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
+        "AM2313: defineTableType('t'): unknown keys 'zzz' and 'aaa'. The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
       )
     );
   });
@@ -821,7 +831,7 @@ describe("unknown keys in a type definition are refused", () => {
       defineDocStringType({ name: "receipt", contenttype: "json", transformer: convert } as never)
     ).toThrow(
       new TypeError(
-        "defineDocStringType('receipt'): unknown key 'contenttype' (did you mean 'contentType'?). The keys are 'name', 'contentType', 'transformer' and 'schema'."
+        "AM2313: defineDocStringType('receipt'): unknown key 'contenttype' (did you mean 'contentType'?). The keys are 'name', 'contentType', 'transformer' and 'schema'."
       )
     );
   });
@@ -831,7 +841,7 @@ describe("unknown keys in a type definition are refused", () => {
       defineDocStringType({ name: "receipt", transformer: convert, zebra: 1 } as never)
     ).toThrow(
       new TypeError(
-        "defineDocStringType('receipt'): unknown key 'zebra'. The keys are 'name', 'contentType', 'transformer' and 'schema'."
+        "AM2313: defineDocStringType('receipt'): unknown key 'zebra'. The keys are 'name', 'contentType', 'transformer' and 'schema'."
       )
     );
   });
@@ -839,7 +849,7 @@ describe("unknown keys in a type definition are refused", () => {
   it("tableOf(columns, options) names a near miss and the only option", () => {
     expect(() => tableOf({ drink: "string" }, { extraColumn: "ignore" } as never)).toThrow(
       new TypeError(
-        "tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'."
+        "AM2313: tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'."
       )
     );
   });
@@ -849,7 +859,7 @@ describe("unknown keys in a type definition are refused", () => {
       tableOf.schema(schemaOf((value) => value), { header: {} } as never)
     ).toThrow(
       new TypeError(
-        "tableOf.schema(schema, options): unknown option 'header' (did you mean 'headers'?). The only option is 'headers'."
+        "AM2313: tableOf.schema(schema, options): unknown option 'header' (did you mean 'headers'?). The only option is 'headers'."
       )
     );
   });
@@ -866,3 +876,96 @@ describe("unknown keys in a type definition are refused", () => {
     expect(() => tableOf.schema(schemaOf((v) => v), { headers: { "Reports To": "reportsTo" } })).not.toThrow();
   });
 });
+
+describe("a definition that is not valid is AM2313", () => {
+  const convert = () => 1;
+  const cases: readonly [string, () => unknown, string][] = [
+    [
+      "defineTableType with an empty name",
+      () => defineTableType({ name: "", row: convert } as never),
+      "AM2313: defineTableType needs a non-empty name.",
+    ],
+    [
+      "defineTableType with no converter",
+      () => defineTableType({ name: "t" } as never),
+      "AM2313: defineTableType('t') needs exactly one of entry (with columns), row or table.",
+    ],
+    [
+      "defineTableType with entry and no columns",
+      () => defineTableType({ name: "t", entry: convert } as never),
+      "AM2313: defineTableType('t'): entry needs the columns it reads.",
+    ],
+    [
+      "tableOf with a column that is not a type",
+      () => tableOf({ a: 1 } as never),
+      "AM2313: Column 'a': expected a parameter-type name, a parameter type, a Standard Schema or { type, header?, optional? }.",
+    ],
+    [
+      "tableOf with a column type that is not a type",
+      () => tableOf({ a: { type: 1 } } as never),
+      "AM2313: Column 'a': type must be a parameter-type name, a parameter type or a Standard Schema.",
+    ],
+    [
+      "tableOf with a header that is not a string",
+      () => tableOf({ a: { type: "string", header: 1 } } as never),
+      "AM2313: Column 'a': header must be a string.",
+    ],
+    [
+      "tableOf with an extraColumns that is neither error nor ignore",
+      () => tableOf({ a: "string" }, { extraColumns: "drop" } as never),
+      'AM2313: extraColumns must be "error" or "ignore", but it is "drop".',
+    ],
+    [
+      "tableOf.schema with a value that is not a Standard Schema",
+      () => tableOf.schema({} as never),
+      "AM2313: tableOf.schema(...) needs a Standard Schema.",
+    ],
+    [
+      "getTableSpec with a value that is not a table spec",
+      () => getTableSpec({}),
+      "AM2313: A step's table option must come from tableOf(...), tableOf.schema(...) or defineTableType(...).",
+    ],
+    [
+      "docStringOf.json with a value that is not a Standard Schema",
+      () => docStringOf.json({} as never),
+      "AM2313: docStringOf.json(...) needs a Standard Schema.",
+    ],
+    [
+      "defineDocStringType with an empty name",
+      () => defineDocStringType({ name: "" } as never),
+      "AM2313: defineDocStringType needs a non-empty name.",
+    ],
+    [
+      "defineDocStringType with neither transformer nor schema",
+      () => defineDocStringType({ name: "d" } as never),
+      "AM2313: defineDocStringType('d') needs exactly one of transformer or schema.",
+    ],
+    [
+      "defineDocStringType with a schema that is not a Standard Schema",
+      () => defineDocStringType({ name: "d", schema: {} } as never),
+      "AM2313: defineDocStringType('d'): schema must be a Standard Schema.",
+    ],
+    [
+      "getDocStringSpec with a value that is not a doc-string spec",
+      () => getDocStringSpec({}),
+      "AM2313: A step's docString option must come from docStringOf(...), docStringOf.json(...) or defineDocStringType(...).",
+    ],
+  ];
+
+  it.each(cases)("%s", (_label, call, message) => {
+    const thrown = thrownBy(call);
+    expect(thrown).toBeInstanceOf(StepDataDefinitionError);
+    expect((thrown as StepDataDefinitionError).code).toBe("AM2313");
+    expect((thrown as Error).message).toBe(message);
+  });
+});
+
+/** The value a call throws, or undefined when it does not throw. */
+function thrownBy(call: () => unknown): unknown {
+  try {
+    call();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
