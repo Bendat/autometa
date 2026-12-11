@@ -14,6 +14,7 @@ import {
   isTreeProject,
   readTreeRegistry,
   resetTreeRegistry,
+  type TreeNodeMeta,
   type TreeRegistry,
 } from "../tree";
 import { createScopeIndex } from "../pure/core";
@@ -105,6 +106,40 @@ cart.AfterStep({ tags: "@slow", order: 3 }, () => {});
       ["shop/cart", "AfterStep", ["@slow"], 3],
     ]);
     expect(model.diagnostics).toEqual([]);
+  });
+
+  it("hands the collector what a node's package fixtures brought, by fixture, beside its matchers and facets", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `import { defineFacet, defineMatcher, defineSuite, packageFixture } from "@autometa/suite-tree";
+
+const toBeEven = defineMatcher({ check: (actual: number) => ({ pass: actual % 2 === 0 }) });
+const till = defineFacet(({ ensure }) => ({ takings: (amount: number) => ensure(amount).toBeGreaterThan(0) }));
+
+export const root = defineSuite({
+  fixtures() {
+    return { till: packageFixture(() => 1, { assertions: { from: "@acme/till", matchers: { toBeEven }, facets: { till } } }) };
+  },
+});
+export const { Given, When, Then, Before } = root;
+`,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+export const cart = shop.module("cart", {});
+`,
+    });
+    const loaded = await load(dir);
+    const nodes = (loaded.live as unknown as { tree: { nodes: ReadonlyMap<string, TreeNodeMeta> } }).tree.nodes;
+    const rootOwn = nodes.get("root")?.own;
+    expect(Object.keys(rootOwn?.matchers ?? {})).toEqual(["toBeEven"]);
+    expect(Object.keys(rootOwn?.facets ?? {})).toEqual(["till"]);
+    expect((rootOwn?.brought ?? []).map((entry) => [entry.fixture, entry.from, Object.keys(entry.matchers), Object.keys(entry.facets)])).toEqual([
+      ["till", "@acme/till", ["toBeEven"], ["till"]],
+    ]);
+    // inherited by the nodes below, which brought nothing themselves
+    expect(nodes.get("shop")?.own.brought).toEqual([]);
+    expect(nodes.get("shop/cart")?.own.brought).toEqual([]);
   });
 
   it("compiles an expression against the parameter types of its node and the nodes above it", async () => {

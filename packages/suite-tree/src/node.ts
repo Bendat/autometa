@@ -7,15 +7,16 @@ import type { SourceRef } from "@autometa/scopes";
 import { FEATURE_LEVEL_HOOKS, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { checkHookOptions, checkStepOptions } from "./options";
+import { didYouMean } from "./unknown-keys";
 import { PROCESS_HOOKS } from "./process-hooks";
-import { record, getRegistry, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
+import { record, getRegistry, type BroughtRecord, type FixtureRecord, type FixtureView, type NodeMeta, type PackMeta, type StateSlot, type StepKeyword } from "./registry";
 import { readPacks } from "./packs";
 import { checkStepData } from "./step-data";
 import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
 import { seesSlot, slotsSeenBy } from "./scenario-state";
 import { isFacet } from "./define";
-import { ENSURE_MEMBERS } from "./world-assertions";
+import { ENSURE_MEMBERS, ENSURE_OWN_MEMBERS } from "./world-assertions";
 import type {
   AnyNode,
   DefineSuite,
@@ -134,6 +135,106 @@ function inheritedKey(parent: NodeMeta | undefined, pick: (meta: NodeMeta) => Re
     }
     return false;
   };
+}
+
+/** Who has a matcher or facet name already: the node or ancestor that declared it, or the fixture that brought it. */
+interface Holder {
+  readonly node: string;
+  readonly value: unknown;
+  /** Set when a package fixture brought it: the package, and the fixture's key. */
+  readonly from?: string;
+  readonly fixture?: string;
+}
+
+const hasOwn = (record: object, name: string): boolean => Object.prototype.hasOwnProperty.call(record, name);
+
+/** The nearest ancestor that has `name` on its chain, brought or declared. */
+function holderAbove(kind: "matchers" | "facets", name: string, parent: NodeMeta | undefined): Holder | undefined {
+  for (let node = parent; node !== undefined; node = node.parent) {
+    const brought = node.own.brought.find((entry) => hasOwn(entry[kind], name));
+    if (brought !== undefined) {
+      return { node: node.path, value: brought[kind][name], from: brought.from, fixture: brought.fixture };
+    }
+    if (hasOwn(node.own[kind], name)) {
+      return { node: node.path, value: node.own[kind][name] };
+    }
+  }
+  return undefined;
+}
+
+/** For the inherited-name error: where an inherited name was brought from, when a package fixture brought it. */
+function broughtNote(kind: "matchers" | "facets", name: string, parent: NodeMeta | undefined): string {
+  const holder = holderAbove(kind, name, parent);
+  return holder?.from === undefined ? "" : ` It was brought by ${describeHolder(holder)}.`;
+}
+
+/** How a holder reads in a message: "the fixture "http" of "root" (from "@autometa/http")", or "the declaration of "root"". */
+const describeHolder = (holder: Holder): string =>
+  holder.from === undefined ? `the declaration of "${holder.node}"` : `the fixture "${holder.fixture ?? ""}" of "${holder.node}" (from "${holder.from}")`;
+
+/**
+ * What the node's package fixtures bring to its chain (D-101 2.2). A name is added to the node's own matchers or facets
+ * unless it is already there:
+ *
+ * 1. Brought by two fixtures with the same `from`: the first stays, silently.
+ * 2. Brought, and the node or an ancestor declares the same value: it stays as declared, silently.
+ * 3. Brought, and the node or an ancestor declares a different value: AM2502.
+ * 4. Brought by two packages (`from` differs): AM2502, naming both.
+ *
+ * (A node that declares a name an ancestor brought is the inherited-name error, as it is for any inherited name.)
+ */
+function bringAssertions(
+  path: string,
+  parent: NodeMeta | undefined,
+  declared: { readonly matchers: Readonly<Record<string, unknown>>; readonly facets: Readonly<Record<string, unknown>> },
+  fixtures: readonly FixtureRecord[]
+): {
+  readonly matchers: Record<string, AnyMatcherDef>;
+  readonly facets: Record<string, FacetDef>;
+  readonly brought: readonly BroughtRecord[];
+} {
+  const added = { matchers: {} as Record<string, AnyMatcherDef>, facets: {} as Record<string, FacetDef> };
+  const earlier = { matchers: new Map<string, Holder>(), facets: new Map<string, Holder>() };
+  const brought: BroughtRecord[] = [];
+  const what = { matchers: "matcher", facets: "facet" } as const;
+  for (const fixture of fixtures) {
+    const brings = fixture.brings;
+    if (brings === undefined) {
+      continue;
+    }
+    const mine = { matchers: {} as Record<string, AnyMatcherDef>, facets: {} as Record<string, FacetDef> };
+    for (const kind of ["matchers", "facets"] as const) {
+      for (const [name, value] of Object.entries(brings[kind])) {
+        if (kind === "facets" && ENSURE_OWN_MEMBERS.includes(name)) {
+          throw invalid(`fixtures on "${path}": the fixture "${fixture.name}" brings the facet "${name}", which ensure keeps for itself (${ENSURE_OWN_MEMBERS.join(", ")}). Pick another name.`);
+        }
+        const holder: Holder | undefined = hasOwn(declared[kind], name)
+          ? { node: path, value: declared[kind][name] }
+          : (earlier[kind].get(name) ?? holderAbove(kind, name, parent));
+        if (holder !== undefined) {
+          const where = `fixtures on "${path}": the fixture "${fixture.name}" (from "${brings.from}") brings the ${what[kind]} "${name}", but ${describeHolder(holder)} has it`;
+          if (holder.from !== undefined && holder.from !== brings.from) {
+            throw invalid(`${where}, brought by another package. One package must bring it, or one must rename it.`);
+          }
+          if (holder.from === undefined && holder.value !== value) {
+            const hint =
+              kind === "matchers"
+                ? `If it is the package's own, drop it from assertions.matchers there: the fixture brings it.`
+                : `If it is the package's own, drop it from assertions.facets there: the fixture brings it.`;
+            throw invalid(`${where}, as a different ${what[kind]}. A name belongs to one ${what[kind]}. ${hint}`);
+          }
+          continue;
+        }
+        (mine[kind] as Record<string, unknown>)[name] = value;
+        (added[kind] as Record<string, unknown>)[name] = value;
+        earlier[kind].set(name, { node: path, value, from: brings.from, fixture: fixture.name });
+      }
+    }
+    if (Object.keys(mine.matchers).length > 0 || Object.keys(mine.facets).length > 0) {
+      brought.push(Object.freeze({ fixture: fixture.name, from: brings.from, matchers: Object.freeze(mine.matchers), facets: Object.freeze(mine.facets) }));
+    }
+  }
+  return { matchers: added.matchers, facets: added.facets, brought: Object.freeze(brought) };
 }
 
 /** The slot an ancestor declared under `name`: the nearest one, with the node that declares it. */
@@ -258,7 +359,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const declaration = def ?? {};
   for (const key of Object.keys(declaration)) {
     if (!SLOTS.includes(key)) {
-      throw invalid(`Unknown slot "${key}" in a node's declaration. The slots are ${SLOTS.join(", ")}. Hooks are registered with the node's Before, After, BeforeAll ... functions.`);
+      throw invalid(`Unknown slot "${key}" in a node's declaration.${didYouMean(key, SLOTS)} The slots are ${SLOTS.join(", ")}. Hooks are registered with the node's Before, After, BeforeAll ... functions.`);
     }
   }
   const derived = deriveEnv(declaration["env"], parent?.env ?? EMPTY_ENV, path);
@@ -313,7 +414,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   const assertions = recordOf("assertions", declaration["assertions"]);
   for (const key of Object.keys(assertions)) {
     if (!ASSERTION_KEYS.includes(key)) {
-      throw invalid(`Unknown key "${key}" in assertions. The keys are ${ASSERTION_KEYS.join(", ")}.`);
+      throw invalid(`Unknown key "${key}" in assertions.${didYouMean(key, ASSERTION_KEYS)} The keys are ${ASSERTION_KEYS.join(", ")}.`);
     }
   }
   const matchers = recordOf("assertions.matchers", assertions["matchers"]);
@@ -330,7 +431,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
       throw invalid(`assertions.matchers: "${name}" is a member of every ensure(...) chain (${reservedMatcherNames().join(", ")}); a matcher cannot take it. Pick another name.`);
     }
     if (inheritedMatcher(name)) {
-      throw invalid(`assertions.matchers: "${name}" is inherited. A matcher cannot be replaced; pick another name.`);
+      throw invalid(`assertions.matchers: "${name}" is inherited. A matcher cannot be replaced; pick another name.${broughtNote("matchers", name, parent)}`);
     }
   }
   for (const [name, facet] of Object.entries(facets)) {
@@ -338,7 +439,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
       throw invalid(`assertions.facets: "${name}" is reserved by ensure (${ENSURE_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
     }
     if (inheritedFacet(name)) {
-      throw invalid(`assertions.facets: "${name}" is inherited. A facet cannot be replaced; pick another name.`);
+      throw invalid(`assertions.facets: "${name}" is inherited. A facet cannot be replaced; pick another name.${broughtNote("facets", name, parent)}`);
     }
     if (!isFacet(facet)) {
       throw invalid(
@@ -352,8 +453,13 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     throw invalid(`assertions.mode must be "hard" or "soft", not ${JSON.stringify(mode)}.`);
   }
 
+  // D-101: what the node's package fixtures bring is on its chain as if it had declared it, so the executor and the packs read one list.
+  const bringing = bringAssertions(path, parent, { matchers, facets }, fixtures.records);
+  const allMatchers = { ...matchers, ...bringing.matchers };
+  const allFacets = { ...facets, ...bringing.facets };
+
   if (Array.isArray(declaration["use"])) {
-    const matcherNames = new Set<string>(Object.keys(matchers));
+    const matcherNames = new Set<string>(Object.keys(allMatchers));
     for (let ancestor = parent; ancestor !== undefined; ancestor = ancestor.parent) {
       for (const name of Object.keys(ancestor.own.matchers)) {
         matcherNames.add(name);
@@ -382,8 +488,9 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     parameterTypes: Object.freeze([...parameterTypes]),
     tableTypes: Object.freeze([...tableTypes]),
     docStringTypes: Object.freeze([...docStringTypes]),
-    matchers: Object.freeze({ ...matchers }) as Record<string, AnyMatcherDef>,
-    facets: Object.freeze({ ...facets }) as Record<string, FacetDef>,
+    matchers: Object.freeze(allMatchers) as Record<string, AnyMatcherDef>,
+    facets: Object.freeze(allFacets) as Record<string, FacetDef>,
+    brought: bringing.brought,
     assertionMode: mode ?? parent?.own.assertionMode ?? "hard",
     state,
     fixtures: fixtures.records,
@@ -419,6 +526,14 @@ function makeDecl(kind: NodeKind, name: string, parent: NodeMeta | undefined, ow
       docStringTypes: Object.freeze(own.docStringTypes.map((entry) => entry.name)),
       matchers: Object.freeze(Object.keys(own.matchers)),
       facets: Object.freeze(Object.keys(own.facets)),
+      brought: Object.freeze(
+        Object.fromEntries(
+          own.brought.map((entry) => [
+            entry.fixture,
+            Object.freeze({ from: entry.from, matchers: Object.freeze(Object.keys(entry.matchers)), facets: Object.freeze(Object.keys(entry.facets)) }),
+          ])
+        )
+      ),
       packs: Object.freeze(own.packs.map((pack) => pack.name)),
       ...(own.requires !== undefined ? { requires: own.requires } : {}),
       assertionMode: own.assertionMode,

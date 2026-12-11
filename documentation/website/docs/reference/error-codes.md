@@ -1654,7 +1654,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`: the last is kept for the facet a package fixture brings), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, a package fixture's `assertions` option that is malformed or clashes with a name already on the chain (see "Also triggered by" below), an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step, hook or fixture option, or a key of a `defineParameterType` or `defineMatcher` definition, that the call does not take (the message lists the ones it does, and the nearest when the key is a typo), a hook `tags` that is not a string or `order` that is not a finite number, a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1689,6 +1689,63 @@ AM2502  assertions.facets.till is not a facet: a facet is declared with defineFa
 ```
 
 **Fix.** `const till = defineFacet(({ ensure }) => ({ isClosed: (till: { open: boolean }) => ensure(till.open).toBe(false) }))`. See [Facets](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions).
+
+**Also triggered by.** A package fixture whose `assertions` option is not valid, or that brings a name another already has (a [package fixture that brings assertions](./suite-tree-api.md#a-package-fixture-that-brings-assertions)). It is refused where it is declared when the option is malformed, and where the node is created when the names clash:
+
+- `assertions` with no `from` (or an empty one), a `matchers` entry that `defineMatcher` did not make, a `facets` entry that `defineFacet` did not make, a key other than `from`, `matchers` and `facets`, a matcher named like a member of every `ensure(...)` chain, or a facet named like a member of `ensure` itself (`soft`, `all`, `eventually`, `not`, `always`, `world`). `http` is the one reserved facet name a package fixture may bring.
+- `assertions` given to `fixture(...)` or `override(...)`. Only a package fixture brings assertions.
+- A brought name that the node or an ancestor declares as a different matcher or facet.
+- A brought name that another package (a different `from`) brings too, on the same node or on an ancestor.
+
+```ts title="src/suite.ts"
+const mine = defineMatcher({ check: (actual: Reply) => ({ pass: actual.status === 200 }) });
+
+export const root = defineSuite({
+  assertions: { matchers: { toHaveStatus: mine } },                  // a different matcher under the package's name
+  fixtures() {
+    return { http: packageFixture(() => new Client(), { assertions: { from: "@acme/client", matchers: clientMatchers } }) };   // AM2502
+  },
+});
+```
+
+```text
+AM2502  fixtures on "root": the fixture "http" (from "@acme/client") brings the matcher "toHaveStatus", but the declaration of "root" has it, as a different matcher. A name belongs to one matcher. If it is the package's own, drop it from assertions.matchers there: the fixture brings it.
+```
+
+```text
+AM2502  fixtures on "root": the fixture "second" (from "@acme/shelf") brings the matcher "toBeEven", but the fixture "first" of "root" (from "@acme/till") has it, brought by another package. One package must bring it, or one must rename it.
+```
+
+```text
+AM2502  fixture(factory, options): only a package fixture brings assertions. Declare yours in the node's `assertions`: assertions: { matchers, facets }.
+```
+
+**Fix.** Drop the declaration from the node's `assertions`: the fixture brings it. Two packages that bring one name cannot share a chain until one of them renames it. A node below one that has a name brought cannot declare it either: that is the inherited-name error above, and the message says which fixture brought it.
+
+**Also triggered by.** An option or a definition key that the call does not take. It was ignored once: `{ timout: 5000 }` ran the step with no limit. It is refused where it is written, for a step's and a hook's options, for the options of `fixture`, `packageFixture` and `override`, and for the keys of a `defineParameterType` or `defineMatcher` definition:
+
+```ts title="src/suite.ts"
+const slow = { name: "warm cache", timout: 5000 };
+root.Before(slow, warm);   // a compile error in TypeScript, AM2502 at run time
+```
+
+```text
+AM2502  Before(...) on "root": unknown option "timout" (did you mean "timeout"?). The options are name, tags, order and timeout.
+```
+
+```text
+AM2502  fixture(factory, options): unknown option "lazy". The only option is scope.
+AM2502  defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.
+AM2502  defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.
+```
+
+A hook's `tags` that is not a string, and an `order` that is not a finite number, are refused in the same place:
+
+```text
+AM2502  Before(...) on "root": order must be a number, not string.
+```
+
+**Fix.** `timeout`. The options a call takes are in [the API reference](./suite-tree-api.md#hook-options). An unknown slot, key or option that already stopped a node or a step pack now also names the nearest one: `Unknown slot "fixures" in a node's declaration. Did you mean "fixtures"?`
 
 ### `AM2503` {#am2503}
 

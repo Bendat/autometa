@@ -29,12 +29,23 @@ export interface TreeNodeMeta {
     readonly docStringTypes: readonly { readonly name: string }[];
     readonly matchers: Readonly<Record<string, unknown>>;
     readonly facets: Readonly<Record<string, unknown>>;
+    /** What the node's package fixtures brought into `matchers` and `facets`, by the fixture's key (D-101). Absent in an older suite-tree. */
+    readonly brought?: readonly TreeBrought[] | undefined;
     readonly assertionMode: "hard" | "soft";
     /** The fixtures the node declares: all the plan reads of them. Absent in an older suite-tree. */
     readonly fixtures?: readonly TreeFixture[] | undefined;
     /** A requirement set's name, or keys of the node's env (D-31). Absent in an older suite-tree. */
     readonly requires?: string | readonly string[] | undefined;
   };
+}
+
+/** What one package fixture of a node added to its chain: the package, and the matchers and facets it added. */
+export interface TreeBrought {
+  /** The key of the fixture on the node. */
+  readonly fixture: string;
+  readonly from: string;
+  readonly matchers: Readonly<Record<string, unknown>>;
+  readonly facets: Readonly<Record<string, unknown>>;
 }
 
 /** A scope, as the suite tree names it. `run` is the widest, `scenario` the narrowest (D-69). */
