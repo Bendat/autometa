@@ -234,3 +234,11 @@ defineSuite({ fixtures() { return { clocked: freshFor(() => new Till()), till: t
     // @ts-expect-error  facet today needs app.clock, which this node does not provide
     ensure.today.isToday();
   });
+
+// a facet may need the fixture that brings it: it is on the node that declares it, so that need is met
+const needsTill = defineFacet(({ world }: FacetContext<{ till: Till }>) => ({ ready: (): boolean => world.till !== undefined }));
+defineSuite({
+  fixtures() {
+    return { till: packageFixture(() => new Till(), { assertions: { from: '@acme/till', facets: { own: needsTill } } }) };
+  },
+}).Then('needs itself', ({ ensure }) => { ensure.own.ready(); });
