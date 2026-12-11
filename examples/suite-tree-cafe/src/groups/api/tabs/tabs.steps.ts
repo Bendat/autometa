@@ -20,3 +20,25 @@ Given("a tab is open", ({ app, ensure }) => {
 Then("the tab of {string} was closed", (scenario: string, { ensure }) => {
   ensure(sightings.closedTabs.includes(scenario)).toBe(true);
 });
+
+// `printer` is a package fixture, so it is at the top of the world, not under `app`. It brought `toFitTheTape` and `ensure.tape`:
+// this node's `assertions` declares neither.
+When("the tab prints {string}", (line: string, { printer }) => {
+  printer.print(line);
+});
+
+Then("the last line fits the tape", ({ printer, ensure }) => {
+  ensure(printer.last()).toFitTheTape();
+});
+
+Then("the last line does not fit the tape", ({ printer, ensure }) => {
+  ensure(printer.last()).not.toFitTheTape();
+});
+
+Then("the tape shows {string}", (line: string, { printer, ensure }) => {
+  ensure.tape.shows(printer, line);
+});
+
+Then("the tape does not show {string}", (line: string, { printer, ensure }) => {
+  ensure.not.tape.shows(printer, line);
+});

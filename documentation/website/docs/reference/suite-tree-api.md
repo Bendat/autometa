@@ -895,6 +895,8 @@ root.decl.own.brought;    // { till: { from: "@acme/till", matchers: ["toBeOpen"
 
 A fixture that added nothing, because every name was already there, is not listed.
 
+The cafe example has a small one to read and run: `printerFixture()` in [`examples/suite-tree-cafe/src/printer.ts`](https://github.com/Bendat/autometa/blob/main/examples/suite-tree-cafe/src/printer.ts) is a package fixture written as a package would write it, with a matcher (`toFitTheTape`) and a facet (`ensure.tape.shows`). The `api/tabs` module declares `printer: printerFixture()` and nothing in its `assertions`, and [`receipts.feature`](https://github.com/Bendat/autometa/blob/main/examples/suite-tree-cafe/src/groups/api/tabs/receipts.feature) has steps that use both.
+
 ### What a factory receives
 
 A factory receives the world a fixture can read, with `app` holding the fixtures visible where the factory is declared: the inherited ones and those of earlier layers. Not its own layer, a later layer, or itself.
