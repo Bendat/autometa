@@ -297,3 +297,7 @@ When("I place an order for {string}", { table: tableOf(), transpose: true }, (dr
   // options is { size: "M", shots: "2" }
 });
 ```
+
+## Playbook: a feature in Portuguese keywords
+
+`features/dialects/portuguese-menu.feature` starts with `# language: pt` and writes its keywords in Portuguese (`Funcionalidade`, `Cenário`, `Dado`, `Quando`, `Então`, `E`, `Mas`). Each step reuses an existing English step from `src/steps/menu.ts` and `src/steps/requests.ts`, so only the keywords change. The runner maps `Dado` to Given, `Quando` to When, and `Então`, `E` and `Mas` to Then, by each step's `keywordType`. The scenario runs through the Vitest adapter like the English features, and it calls the Brew Buddy API.
