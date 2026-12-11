@@ -1,0 +1,7 @@
+---
+"@autometa/suite-tree": minor
+"@autometa/core": minor
+"@autometa/project": minor
+---
+
+A package fixture can bring assertions. `packageFixture(factory, { scope?, assertions: { from, matchers?, facets? } })` puts the matchers (`defineMatcher` values) and facets (`defineFacet` values) of a package on the chain of the node that declares the fixture, and of every node below it, as if each had declared them: `ensure(x).toBeOpen()`, `is.toBeOpen()` and `ensure.takings.today(...)` work with nothing to register in the project. `from` is the package's name and is required. The same fixture brought twice, by the same package or declared with the same value by the node, is one matcher; a different value under the name, or a second package bringing it, is `AM2502`, naming the fixtures. `fixture(...)` and `override(...)` take no `assertions` (a type error, and `AM2502` where types are not checked), and an `override` of a package fixture keeps what the fixture brought. The new type `BringingFixtureDef` is what such a fixture returns. A node's `own.matchers` and `own.facets` hold what it brought as well as what it declared, and `NodeDecl.own.brought` (and `NodeMeta.own.brought`, read by `@autometa/project`'s collector as `TreeNodeMeta.own.brought`) says which fixture brought which names, from which package. `http` stays a facet name a node cannot declare, and a package fixture may bring it. No package brings anything yet.

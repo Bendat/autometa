@@ -500,7 +500,7 @@ const toBeBetween = defineMatcher({
 });
 ```
 
-`check` returns `{ pass: boolean, message?, actual?, expected? }` or a promise of it (`MatcherVerdict`). The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`) and call `ensure(5).toBeBetween(1, 10)`, `ensure(5).not.toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
+`check` returns `{ pass: boolean, message?, actual?, expected? }` or a promise of it (`MatcherVerdict`). The first parameter is the value under test and the rest are the arguments the call passes. Declare it on a node (`assertions: { matchers: { toBeBetween } }`), or have a [package fixture bring it](#a-package-fixture-that-brings-assertions), and call `ensure(5).toBeBetween(1, 10)`, `ensure(5).not.toBeBetween(1, 10)` or `is.toBeBetween(1, 10)`.
 
 `message` says why a check failed. It is text, or a function of whether the check was negated, and it replaces the generic `Expected value to pass ...` line of the failure when the check fails:
 
@@ -647,7 +647,7 @@ const lists = defineFacet(({ isNot }) => ({
 }));
 ```
 
-**Names.** `not`, `soft`, `all`, `eventually`, `always`, `world` and `http` are members of `ensure` (or reserved for it: `ensure.http` is to be a built-in) and a facet cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](./error-codes.md#am2502) when the declaration is not type-checked.
+**Names.** `not`, `soft`, `all`, `eventually`, `always`, `world` and `http` are members of `ensure` (or reserved for it: `http` is the facet that [a package fixture brings](#a-package-fixture-that-brings-assertions)) and a facet a node declares cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](./error-codes.md#am2502) when the declaration is not type-checked.
 
 ## `current()`
 
@@ -819,7 +819,78 @@ export const cafe = root.group("cafe", {
 | `override(factory)` | replaces an inherited fixture of the same name and keeps its scope |
 | `override(factory, { scope })` | replaces it and may widen the scope (`scenario` to `worker`). Narrowing is a compile error and [AM2512](./error-codes.md#am2512) at run time |
 | `packageFixture(factory, { scope })` | a fixture that is placed at the top of the world (`world.<name>`) next to `app`, so that a step pack's fixtures do not collide with a project's. [`httpClient`](./http-client.md#the-httpclient-fixture) is built on it |
+| `packageFixture(factory, { scope, assertions })` | the same, and it [brings matchers and facets](#a-package-fixture-that-brings-assertions) to the node that declares it and every node below |
 | `layers({...}, {...})` | up to four objects, in order. A fixture in a layer reads the node's inherited fixtures and those of the layers above it |
+
+### A package fixture that brings assertions
+
+For package authors. A package that gives a project a fixture often gives it assertions about what the fixture produces: a client and a matcher for its replies, a page and a facet for what is on it. `packageFixture` takes them in an `assertions` option, so a project writes nothing but the fixture:
+
+```ts title="@acme/till: src/index.ts"
+import { defineFacet, defineMatcher, packageFixture } from "@autometa/core";
+
+export const tillMatchers = {
+  toBeOpen: defineMatcher({ check: (actual: Till) => ({ pass: actual.open }) }),
+  toHaveTotal: defineMatcher({
+    check: (actual: Till, expected: number) => ({ pass: actual.total === expected, actual: actual.total, expected }),
+  }),
+};
+
+const takings = defineFacet(({ ensure }) => ({
+  today: (till: Till) => ensure(till.takings).toBeGreaterThan(0),
+}));
+
+export const tillFixture = (options: TillOptions) =>
+  packageFixture(({ env }) => new Till(env.TILL_URL, options), {
+    scope: "worker",
+    assertions: { from: "@acme/till", matchers: tillMatchers, facets: { takings } },
+  });
+```
+
+```ts title="a project: src/suite.ts"
+export const root = defineSuite({
+  fixtures() {
+    return { till: tillFixture({ currency: "EUR" }) };
+  },
+});
+
+// in any step on the root, or on a node below it:
+Then("the till is open and has taken nothing", ({ till, ensure }) => {
+  ensure(till).toBeOpen().toHaveTotal(0);
+  ensure.not.takings.today(till);
+});
+```
+
+The node that declares the fixture has the matchers and facets as if it had declared them in its own `assertions`, and every node below inherits them. They are on the chain and on `is` (`is.toBeOpen()`) like any matcher of the node, and `ensure.takings` is typed like any facet. The fixture's key and its scope do not matter. A node with no such fixture has none of them, and a tree of a project that never uses the package pays nothing: a node that has no bringing fixture is type-checked exactly as before.
+
+| `assertions` key | What it takes |
+| --- | --- |
+| `from` | the package's name (`"@acme/till"`). Required, and not empty. It tells two fixtures of one package apart from two packages that clash |
+| `matchers` | an object of [`defineMatcher`](#definematcher) values: the same objects the package exports, never copies |
+| `facets` | an object of [`defineFacet`](#definefacet) values |
+
+Only `packageFixture` takes the option. `fixture(...)` and `override(...)` do not: TypeScript rejects the key, and a call that is not type-checked fails with [AM2502](./error-codes.md#am2502) ("only a package fixture brings assertions; declare yours in the node's `assertions`"). An `override(...)` of a package fixture brings nothing of its own, and what the fixture it replaces brought stays: it was brought to the node that declared the fixture, which is above the override.
+
+**When a name is brought twice, or is already there.** A name is on a chain once:
+
+| The name is brought, and ... | What happens |
+| --- | --- |
+| another fixture of the same `from` on the chain brings it too (two clients, or the package loaded twice, once as ESM and once as CommonJS) | one matcher, and the first stays. Silent |
+| the node or an ancestor declares the **same value** in `assertions` (a tree that opted in with `...tillMatchers` and has the fixture too) | one matcher. Silent |
+| the node or an ancestor declares a **different value** under that name | [AM2502](./error-codes.md#am2502), naming the fixture, its `from` and the node. If the declared one is the package's own, drop it from `assertions` there: the fixture brings it |
+| another package (a different `from`) brings it | [AM2502](./error-codes.md#am2502), naming both fixtures |
+| a node **below** the one that has it declares it | the usual inherited-name error: "is inherited. A matcher cannot be replaced; pick another name" (a compile error, and [AM2502](./error-codes.md#am2502) when not type-checked), with where it was brought from |
+
+A brought matcher may not take a name `ensure` chains keep for themselves (`not`, `value`, `tap`, ...), and a brought facet may not be called `soft`, `all`, `eventually`, `not`, `always` or `world`: the package fixture is refused when it is declared, with [AM2502](./error-codes.md#am2502). `http` is the one name a facet cannot take on a node and a package fixture can: it is kept for the facet `@autometa/http` brings. A brought facet's own need of the node's world is not checked against the node: the fixture is what it needs.
+
+What a node brought is recorded where the tree is read: the node's `own.matchers` and `own.facets` hold what it brought as well as what it declared (so the executor and `format-failure` read one list), and its declaration, which the collector reads, lists the names in `matchers` and `facets` and adds `brought`, by the fixture's key, with the package and the names:
+
+```ts
+root.decl.own.matchers;   // ["toBeOpen", "toHaveTotal"]
+root.decl.own.brought;    // { till: { from: "@acme/till", matchers: ["toBeOpen", "toHaveTotal"], facets: ["takings"] } }
+```
+
+A fixture that added nothing, because every name was already there, is not listed.
 
 ### What a factory receives
 
@@ -1055,7 +1126,7 @@ env: {
 
 | Code | When |
 | --- | --- |
-| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, and a `use` or a pack that is not valid, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
+| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
 | [AM2503](./error-codes.md#am2503) | retired: a project that mixed a tree with the rc builder, which is removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
