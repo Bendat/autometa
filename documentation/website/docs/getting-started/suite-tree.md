@@ -251,7 +251,7 @@ import "./groups/api/api.feature";
 import "./groups/api/orders/orders.feature";
 ```
 
-The packages the feature files import at run time must be dependencies of the project: `@autometa/executor`, `@autometa/runner`, `@autometa/gherkin`, `@autometa/scopes`, and the executor of the host (`@autometa/vitest-executor`, `@autometa/jest-executor` or `@autometa/playwright-executor`).
+The packages the generated feature modules import at run time must be dependencies of the project: `@autometa/runner`, and the executor of the host (`@autometa/vitest-executor`, `@autometa/jest-executor` or `@autometa/playwright-executor`).
 
 ## Sharing state between steps
 

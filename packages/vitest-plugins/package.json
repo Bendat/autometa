@@ -63,7 +63,6 @@
     "vitest": "1.4.0"
   },
   "peerDependencies": {
-    "@autometa/gherkin": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/vitest-executor": "workspace:*",
     "vite": "^5.0.0 || ^6.0.0",
