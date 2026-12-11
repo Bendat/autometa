@@ -461,6 +461,22 @@ describe("a pack's need against fixtures returned as a dictionary type", () => {
   });
 });
 
+describe("what the compiler says about narrowing matchers (D-102)", () => {
+  it("refuses an asynchronous check on a matcher that names a Narrowing, and says the verdict is required", () => {
+    const messages = diagnosticsOf(
+      [
+        "import { defineMatcher } from '@autometa/suite-tree';",
+        "import type { Narrowing } from '@autometa/suite-tree';",
+        "interface Same extends Narrowing { readonly to: this['subject'] }",
+        "defineMatcher<{ readonly status: number }, [], Same>({ check: async (actual) => ({ pass: actual.status === 200 }) });",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Promise<");
+    expect(messages[0]).toContain("required in type 'MatcherVerdict'");
+  });
+});
+
 describe("the cost of type-checking a large suite", () => {
   const generated: string[] = [];
   afterAll(() => {
@@ -527,7 +543,9 @@ describe("the cost of type-checking a large suite", () => {
     // a `fixtures` method returns is checked): 192,462 (6% more than 181,683), still under 200,000. Measured again when an
     // anchored pack's need left out `ensure` and `is` (`AnchorNeed`, D-75): 129,939 over the control (small 687,777 and large
     // 722,057 against 592,118 without), where the same suite measured 190,192 before that change. The steps and layers
-    // measurements do not move. The bound stays at 200,000, and the ratio bound at 1.4.
+    // measurements do not move. The bound stays at 200,000, and the ratio bound at 1.4. Measured again when a matcher could
+    // narrow its subject (`Narrowing`, D-101): the packs figure stays at 129,939 over the control, the steps figure went from
+    // 31,545 to 31,785 and the layers figure from 36,431 to 36,671 (one more conditional in `NodeMatchers`, under 1%).
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.

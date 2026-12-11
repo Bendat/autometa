@@ -5,6 +5,7 @@ import {
   EnsureError,
   createDefaultEnsureFactory,
   ensure,
+  extendEnsure,
   is,
   type SoftFailure,
 } from "../index";
@@ -19,7 +20,9 @@ function aggregateOf(run: () => unknown): EnsureAggregateError {
   throw new Error("expected an EnsureAggregateError");
 }
 
-async function aggregateOfAsync(run: () => Promise<unknown>): Promise<EnsureAggregateError> {
+async function aggregateOfAsync(
+  run: () => Promise<unknown>
+): Promise<EnsureAggregateError> {
   try {
     await run();
   } catch (error) {
@@ -84,8 +87,16 @@ describe("ensure.all", () => {
         ensure.soft(3, { label: "three" }).toBe(30);
       })
     );
-    expect(error.failures.map((failure) => failure.label)).toEqual(["one", "two", "three"]);
-    expect(error.failures.map((failure) => failure.matcher)).toEqual(["toBe", "toBe", "toBe"]);
+    expect(error.failures.map((failure) => failure.label)).toEqual([
+      "one",
+      "two",
+      "three",
+    ]);
+    expect(error.failures.map((failure) => failure.matcher)).toEqual([
+      "toBe",
+      "toBe",
+      "toBe",
+    ]);
   });
 
   it("lists every failure, in order, in one message", () => {
@@ -160,7 +171,10 @@ describe("ensure.all", () => {
       })
     );
     expect(error.failures).toHaveLength(2);
-    expect(error.failures.map((failure) => failure.label)).toEqual(["n (index 2)", "n (index 3)"]);
+    expect(error.failures.map((failure) => failure.label)).toEqual([
+      "n (index 2)",
+      "n (index 3)",
+    ]);
   });
 
   it("keeps .value readable on a hard chain inside the block", () => {
@@ -171,11 +185,18 @@ describe("ensure.all", () => {
   it("a failed navigation is recorded once and the rest of that chain is skipped", () => {
     const error = aggregateOf(() =>
       ensure.all(() => {
-        ensure(5 as unknown as { x: number }).prop("x").toBe(1).toBe(2).not.toBeNull();
+        ensure(5 as unknown as { x: number })
+          .prop("x")
+          .toBe(1)
+          .toBe(2)
+          .not.toBeNull();
         ensure("after").toBe("before");
       })
     );
-    expect(error.failures.map((failure) => failure.matcher)).toEqual(["prop", "toBe"]);
+    expect(error.failures.map((failure) => failure.matcher)).toEqual([
+      "prop",
+      "toBe",
+    ]);
   });
 
   it("works with .rejects.toThrow inside an async block", async () => {
@@ -232,11 +253,18 @@ describe("ensure.all", () => {
         })
       );
       expect(order).toEqual(["after timer", "end"]);
-      expect(error.failures.map((failure) => failure.label)).toEqual(["a", "b", "c"]);
+      expect(error.failures.map((failure) => failure.label)).toEqual([
+        "a",
+        "b",
+        "c",
+      ]);
     });
 
     it("keeps concurrent blocks apart", async () => {
-      const run = async (name: string, delay: number): Promise<EnsureAggregateError> =>
+      const run = async (
+        name: string,
+        delay: number
+      ): Promise<EnsureAggregateError> =>
         aggregateOfAsync(() =>
           ensure.all(async () => {
             await new Promise((resolve) => setTimeout(resolve, delay));
@@ -246,8 +274,14 @@ describe("ensure.all", () => {
           })
         );
       const [slow, fast] = await Promise.all([run("slow", 8), run("fast", 1)]);
-      expect(slow.failures.map((failure) => failure.label)).toEqual(["slow", "slow-soft"]);
-      expect(fast.failures.map((failure) => failure.label)).toEqual(["fast", "fast-soft"]);
+      expect(slow.failures.map((failure) => failure.label)).toEqual([
+        "slow",
+        "slow-soft",
+      ]);
+      expect(fast.failures.map((failure) => failure.label)).toEqual([
+        "fast",
+        "fast-soft",
+      ]);
     });
 
     it("rejects with the original error when the async callback rejects and nothing was collected", async () => {
@@ -298,7 +332,9 @@ describe("ensure.all", () => {
       const last = error.failures[2] as SoftFailure;
       expect(last.error).toBe(boom);
       expect(last.matcher).toBeUndefined();
-      expect(last.message).toBe("TypeError: cannot read properties of undefined");
+      expect(last.message).toBe(
+        "TypeError: cannot read properties of undefined"
+      );
       expect((error as { cause?: unknown }).cause).toBe(boom);
       expect(error.message).toContain("3) unexpected error");
     });
@@ -313,19 +349,30 @@ describe("ensure.all", () => {
           });
         })
       );
-      expect(error.failures.map((failure) => failure.kind)).toEqual(["assertion", "error"]);
+      expect(error.failures.map((failure) => failure.kind)).toEqual([
+        "assertion",
+        "error",
+      ]);
     });
 
     it("an EnsureError thrown directly (not through a chain) counts as a failure", () => {
-      const direct = new EnsureError({ matcher: "custom", message: "custom failure" });
+      const direct = new EnsureError({
+        matcher: "custom",
+        message: "custom failure",
+      });
       const error = aggregateOf(() =>
         ensure.all(() => {
           ensure(1).toBe(2);
           throw direct;
         })
       );
-      expect(error.failures.map((failure) => failure.matcher)).toEqual(["toBe", "custom"]);
-      expect(error.failures.every((failure) => failure.kind === "assertion")).toBe(true);
+      expect(error.failures.map((failure) => failure.matcher)).toEqual([
+        "toBe",
+        "custom",
+      ]);
+      expect(
+        error.failures.every((failure) => failure.kind === "assertion")
+      ).toBe(true);
       expect((error as { cause?: unknown }).cause).toBeUndefined();
     });
   });
@@ -374,11 +421,9 @@ describe("ensure.all", () => {
           });
         })
       );
-      expect(error.failures.map((failure) => failure.label ?? failure.kind)).toEqual([
-        "outer",
-        "inner",
-        "error",
-      ]);
+      expect(
+        error.failures.map((failure) => failure.label ?? failure.kind)
+      ).toEqual(["outer", "inner", "error"]);
       expect(error.failures[2]?.error).toBe(boom);
     });
 
@@ -392,7 +437,10 @@ describe("ensure.all", () => {
           ensure(2, { label: "outer" }).toBe(3);
         })
       );
-      expect(error.failures.map((failure) => failure.label)).toEqual(["inner", "outer"]);
+      expect(error.failures.map((failure) => failure.label)).toEqual([
+        "inner",
+        "outer",
+      ]);
     });
 
     it("an inner block that fails on its own, with no outer block collecting, throws", () => {
@@ -438,11 +486,17 @@ describe("ensure.soft", () => {
         ensure.soft(() => JSON.parse("{")).toThrow(TypeError);
       })
     );
-    expect(error.failures.map((failure) => failure.matcher)).toEqual(["toThrow", "toThrow"]);
+    expect(error.failures.map((failure) => failure.matcher)).toEqual([
+      "toThrow",
+      "toThrow",
+    ]);
   });
 
   it("has no .value at run time either, and is not thenable", async () => {
-    const chain = ensure.soft(5) as unknown as { value?: unknown; then?: unknown };
+    const chain = ensure.soft(5) as unknown as {
+      value?: unknown;
+      then?: unknown;
+    };
     expect(chain.value).toBeUndefined();
     expect("then" in chain && chain.then !== undefined).toBe(false);
     await expect(Promise.resolve(chain)).resolves.toBe(chain);
@@ -453,12 +507,16 @@ describe("ensure.soft", () => {
     const error = aggregateOf(() =>
       ensure.all(() => {
         ensure.soft(5).not.toBe(5);
-        ensure.soft({ a: { b: 2 } })
+        ensure
+          .soft({ a: { b: 2 } })
           .tap((value) => tapped.push(value))
           .prop("a")
           .prop("b")
           .toBe(3);
-        ensure.soft([1, 2]).map((n) => n * 2).toEqual([2, 5]);
+        ensure
+          .soft([1, 2])
+          .map((n) => n * 2)
+          .toEqual([2, 5]);
       })
     );
     expect(tapped).toEqual([{ a: { b: 2 } }]);
@@ -477,10 +535,16 @@ describe("ensure.soft", () => {
   it("keeps matcher failures from narrowing: a failed toBeDefined does not stop later checks", () => {
     const error = aggregateOf(() =>
       ensure.all(() => {
-        ensure.soft(undefined as string | undefined).toBeDefined().toBe("x");
+        ensure
+          .soft(undefined as string | undefined)
+          .toBeDefined()
+          .toBe("x");
       })
     );
-    expect(error.failures.map((failure) => failure.matcher)).toEqual(["toBeDefined", "toBe"]);
+    expect(error.failures.map((failure) => failure.matcher)).toEqual([
+      "toBeDefined",
+      "toBe",
+    ]);
   });
 
   it("supports rejects.toThrow", async () => {
@@ -500,6 +564,154 @@ describe("ensure.soft", () => {
         throw boom;
       })
     ).toThrow(boom);
+  });
+});
+
+describe("a hard chain whose failure is collected", () => {
+  it("in ensure.all: what is chained after the failed check does not run, the next statement does", () => {
+    const error = aggregateOf(() =>
+      ensure.all(() => {
+        ensure("abc").toContain("x").toContain("y").not.toBe("abc");
+        ensure(1).toBe(2);
+      })
+    );
+    expect(error.failures.map((f) => f.matcher)).toEqual(["toContain", "toBe"]);
+  });
+
+  it("in ensure.all: .value of a chain whose check failed throws that failure, listed once, and ends the block", () => {
+    const reached: string[] = [];
+    const error = aggregateOf(() =>
+      ensure.all(() => {
+        ensure(1).toBe(2);
+        const maybe = undefined as { id: number } | undefined;
+        const id = ensure(maybe).toBeDefined().value.id; // would be a TypeError
+        reached.push(String(id));
+      })
+    );
+    expect(reached).toEqual([]);
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures.map((f) => f.matcher)).toEqual([
+      "toBe",
+      "toBeDefined",
+    ]);
+    expect(error.failures.every((f) => f.kind === "assertion")).toBe(true);
+  });
+
+  it("in ensure.all: .value after a passing check is the subject; the root chain's .value is always the subject", () => {
+    const seen = ensure.all(() => ensure({ id: 5 }).toBeDefined().value.id);
+    expect(seen).toBe(5);
+    const error = aggregateOf(() =>
+      ensure.all(() => {
+        const chain = ensure(3);
+        chain.toBe(4);
+        expect(chain.value).toBe(3);
+      })
+    );
+    expect(error.failures).toHaveLength(1);
+  });
+
+  it("ensure.soft.readable (a soft node's ensure): the same", () => {
+    const reached: string[] = [];
+    const error = aggregateOf(() =>
+      ensure.all(() => {
+        ensure.soft.readable("abc").toContain("x").toContain("y");
+        ensure.soft.readable(1).toBe(1);
+        reached.push("second statement");
+        const v = ensure.soft
+          .readable(undefined as string | undefined)
+          .toBeDefined().value.length;
+        reached.push(String(v));
+      })
+    );
+    expect(reached).toEqual(["second statement"]);
+    expect(error.failures.map((f) => f.matcher)).toEqual([
+      "toContain",
+      "toBeDefined",
+    ]);
+  });
+
+  it("ensure.soft is as it was: every check of the chain runs, and there is no .value", () => {
+    const error = aggregateOf(() =>
+      ensure.all(() => {
+        const chain = ensure.soft("abc").toContain("x").toContain("y");
+        expect((chain as unknown as { value: unknown }).value).toBeUndefined();
+      })
+    );
+    expect(error.failures.map((f) => f.matcher)).toEqual([
+      "toContain",
+      "toContain",
+    ]);
+  });
+
+  it("a custom matcher chained after a failed one does not see a subject it was not typed for", () => {
+    const calls: string[] = [];
+    const ext = extendEnsure({
+      matchers: {
+        toHaveStatus: (subject: { status: number }, _ctx, expected: number) => {
+          calls.push("toHaveStatus");
+          if (subject.status !== expected)
+            throw new EnsureError({
+              matcher: "toHaveStatus",
+              message: `status ${subject.status}`,
+              actual: subject.status,
+            });
+        },
+        toHaveData: (subject: { data: string }) => {
+          calls.push("toHaveData");
+          subject.data.length; // a TypeError on the 500 reply
+        },
+      },
+    });
+    // The subject is a reply the second matcher was not typed for, which is the point.
+    type ReplyChain = {
+      toHaveStatus(n: number): ReplyChain;
+      toHaveData(): ReplyChain;
+    };
+    const asReply = (chain: unknown): ReplyChain => chain as ReplyChain;
+    const error = aggregateOf(() =>
+      ext.all(() => {
+        asReply(ext({ status: 500 }))
+          .toHaveStatus(200)
+          .toHaveData();
+        asReply(ext.soft.readable({ status: 500 }))
+          .toHaveStatus(200)
+          .toHaveData();
+      })
+    );
+    expect(calls).toEqual(["toHaveStatus", "toHaveStatus"]);
+    expect(error.failures.map((f) => f.kind)).toEqual([
+      "assertion",
+      "assertion",
+    ]);
+  });
+
+  it("resolves: the chain after a failed awaited check is over too", async () => {
+    let error: EnsureAggregateError | undefined;
+    const reached: string[] = [];
+    try {
+      await ensure.all(async () => {
+        const chain = await ensure(
+          Promise.resolve(undefined as string | undefined)
+        ).resolves.toBeDefined();
+        const n = (chain as unknown as { value: string }).value.length;
+        reached.push(String(n));
+      });
+    } catch (e) {
+      error = e as EnsureAggregateError;
+    }
+    expect(reached).toEqual([]);
+    expect(error?.failures.map((f) => f.matcher)).toEqual(["toBeDefined"]);
+  });
+
+  it("nested blocks list the failure once", () => {
+    const error = aggregateOf(() =>
+      ensure.all(() => {
+        ensure.all(() => {
+          ensure(undefined as string | undefined).toBeDefined().value.length;
+        });
+      })
+    );
+    expect(error.failures.map((f) => f.matcher)).toEqual(["toBeDefined"]);
   });
 });
 

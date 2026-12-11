@@ -104,11 +104,28 @@ export type NoNameConflicts<PMap, L extends NamedList> = {
 };
 
 // ---- assertions (assertions.md AS2): matchers on the chain, facets as namespaces under `ensure`
-export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[]> {
+/**
+ * What a matcher proves about its subject when it passes (D-101): extend it and say what the subject becomes.
+ * `subject` and `args` are filled in where the matcher is called, so `to` may be written in terms of both:
+ *
+ * ```ts
+ * interface IsDefinedNarrowing extends Narrowing { readonly to: NonNullable<this['subject']> }
+ * ```
+ */
+export interface Narrowing { readonly subject: unknown; readonly args: readonly unknown[]; readonly to: unknown }
+/** The type a narrowing `N` gives a subject `T` checked with arguments `A`. */
+export type Narrow<N extends Narrowing, T, A> = (N & { readonly subject: T; readonly args: A })['to'];
+/**
+ * A matcher's definition. `N` is what it proves (see {@link Narrowing}); a definition written with one or two type arguments
+ * proves nothing and does not narrow. A list that holds matchers of every kind is `MatcherDef<any, any, any>` ({@link AnyMatcherDef}).
+ */
+export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = never> {
   readonly kind: 'matcher';
-  readonly '~matcher': { readonly subject: S; readonly args: A };
+  readonly '~matcher': { readonly subject: S; readonly args: A; readonly narrows: N };
 }
-export type MatcherDecl = Record<string, MatcherDef>;
+/** Any matcher, narrowing or not: what a node's or pack's matcher list holds. */
+export type AnyMatcherDef = MatcherDef<any, any, any>;
+export type MatcherDecl = Record<string, AnyMatcherDef>;
 export type AssertionName<Key, Inherited, What extends string> = Key extends keyof Inherited ? `${What} ${Key & string} is inherited: pick another name` : never;
 export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyof P ? AssertionName<K, P, What> : C[K] };
 
@@ -456,9 +473,12 @@ export interface StepResultInfo extends StepInfo {
  * as one, not member by member. A node typed `any` (the constraint of `AnyNode`) has no particular matchers.
  */
 type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {} : {
-  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A>
-    ? (...args: A) => Chain<T, M, Negated, Soft> : never;
+  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A, infer N>
+    ? ([N] extends [never] ? (...args: A) => Chain<T, M, Negated, Soft>
+      : <const A2 extends A>(...args: A2) => Chain<Proved<N, T, A2, Negated, Soft>, M, Negated, Soft>) : never;
 };
+/** What the chain's subject is after a narrowing matcher passed: narrowed on a positive `ensure(...)` chain, also where its failure is collected (a soft node, `ensure.all`): there a failed check ends the chain and `.value` throws the failure. As it was under `.not`, and on an `ensure.soft` chain, which runs every check and so proves nothing. */
+type Proved<N extends Narrowing, T, A, Negated extends boolean, Soft extends boolean> = Soft extends true ? T : Negated extends true ? T : Narrow<N, T, A>;
 type Toggle<Negated extends boolean> = Negated extends true ? false : true;
 /** The chain of `@autometa/assertions` for a subject: hard or soft (`ensure.soft`), negated or not. */
 type EngineChain<T, Negated extends boolean, Soft extends boolean> = Soft extends true
@@ -484,7 +504,7 @@ export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T
 } & Fa;
 /** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */
 export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
-  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A> ? (...args: A) => Matcher<Sub> : never;
+  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A, any> ? (...args: A) => Matcher<Sub> : never;
 });
 
 /** The state as a step reads and writes it: property syntax (D-24). */

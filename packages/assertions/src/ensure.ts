@@ -750,6 +750,8 @@ export interface EnsureStatics {
   /**
    * Block form: every failed assertion inside `callback`, hard `ensure(...)` and soft alike, is
    * collected, and at the end of the block one `EnsureAggregateError` lists them all in order.
+   * A plain `ensure(...)` in the block is still a hard chain: its first failed check ends that chain, and the block
+   * goes on at the next statement.
    * Returns the callback's value when nothing failed (a promise, for an async callback).
    */
   all<R>(callback: () => Promise<R>): Promise<R>;
@@ -762,9 +764,9 @@ export interface SoftStatics {
   /** Like `ensure.eventually`, but a failure is collected into the step (or `ensure.all` block). */
   eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T>;
   /**
-   * Like `ensure.soft(subject)`, but the chain reads as a hard one does: `.value` is the subject as it stands (also on the
-   * chains `.not`, a matcher, `resolves` and `rejects` give back). For a host whose own `ensure` is soft; the failures are
-   * collected exactly as `ensure.soft` collects them.
+   * A hard chain whose failure is collected: a failed check is collected exactly as `ensure.soft` collects it, and ends
+   * the chain. What is chained after the failed check does not run, and reading `.value` from it throws the failure.
+   * `.value` after checks that passed is the subject. For a host whose own `ensure` collects.
    */
   readable<T>(subject: T, options?: EnsureOptions): EnsureChain<T>;
 }
@@ -878,8 +880,8 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
       isChain,
     }) as SoftChain<T>;
   };
-  // A soft chain that reads as the hard one does: failures are collected, and `.value` is the subject as it stands, also on
-  // the chains `not`, the matchers, `resolves` and `rejects` give back.
+  // A hard chain whose failure is collected: a failed check ends the chain, `.value` of that chain throws the failure, and
+  // `.value` after checks that passed is the subject. For a host whose own `ensure` collects.
   const readable = <T>(subject: T, options: EnsureOptions = {}): EnsureChain<T> =>
     softCall(subject, options, true) as unknown as EnsureChain<T>;
 

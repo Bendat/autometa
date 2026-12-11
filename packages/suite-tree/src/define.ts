@@ -1,5 +1,5 @@
 import { invalid } from "./errors";
-import type { FacetContext, FacetDef, MatcherDef, ParameterType } from "./types";
+import type { FacetContext, FacetDef, MatcherDef, Narrowing, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
 export interface ParameterTypeDefinition<N extends string, T> {
@@ -69,6 +69,15 @@ export function defineParameterType<const N extends string, T>(
 export interface MatcherVerdict {
   readonly pass: boolean;
   readonly message?: string | ((negated: boolean) => string);
+  /**
+   * What the failure shows after `Received:`, instead of the whole subject. Return it when the subject is big or carries
+   * what should not be printed: a matcher on an HTTP response returns the status, not the response with its request.
+   * Only read when the check fails. Without the key the failure shows the subject; a key set to `undefined` (a missing
+   * header, say) shows no `Received:` line, never the subject.
+   */
+  readonly actual?: unknown;
+  /** What the failure shows after `Expected:`. Without it the failure has no `Expected:` line. */
+  readonly expected?: unknown;
 }
 
 /** The run-time half of a matcher. */
@@ -92,14 +101,28 @@ export interface MatcherRuntime {
  *   }),
  * });
  * ```
+ *
+ * A matcher can say what it proves, so the chain's subject is narrowed after it passes (hard, positive chains only), and
+ * what a failure shows instead of the whole subject:
+ *
+ * ```ts
+ * interface OkNarrowing extends Narrowing { readonly to: Extract<this['subject'], { ok: true }> }
+ * export const toBeOk = defineMatcher<Result, [], OkNarrowing>({
+ *   check: (actual) => ({ pass: actual.ok, actual: actual.ok, expected: true }),
+ * });
+ * ```
+ *
+ * A matcher that says what it proves gives its verdict at once: `check` returns the verdict, not a promise of one (a
+ * compile error otherwise). The chain is returned before an asynchronous verdict arrives, so it could not say what was
+ * proved.
  */
-export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
-  check: (actual: S, ...args: A) => MatcherVerdict | Promise<MatcherVerdict>;
-}): MatcherDef<S, A> {
+export function defineMatcher<S, const A extends readonly unknown[] = [], N extends Narrowing = never>(definition: {
+  check: (actual: S, ...args: A) => [N] extends [never] ? MatcherVerdict | Promise<MatcherVerdict> : MatcherVerdict;
+}): MatcherDef<S, A, N> {
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
   }
-  return Object.freeze({ kind: "matcher" as const, check: definition.check }) as unknown as MatcherDef<S, A>;
+  return Object.freeze({ kind: "matcher" as const, check: definition.check }) as unknown as MatcherDef<S, A, N>;
 }
 
 /** The run-time half of a facet: what `defineFacet` keeps of the factory. */

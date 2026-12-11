@@ -29,9 +29,14 @@ describe("ensure.soft in a step", () => {
     expect(reached).toEqual(["second check", "end of handler"]);
     expect(error).toBeInstanceOf(EnsureAggregateError);
     const failures = (error as EnsureAggregateError).failures;
-    expect(failures.map((failure) => failure.label)).toEqual(["issues", "name"]);
+    expect(failures.map((failure) => failure.label)).toEqual([
+      "issues",
+      "name",
+    ]);
     expect(failures.map((failure) => failure.index)).toEqual([0, 1]);
-    expect((error as Error).message.startsWith("2 assertions failed")).toBe(true);
+    expect((error as Error).message.startsWith("2 assertions failed")).toBe(
+      true
+    );
   });
 
   it("passes the step when every soft check passes", async () => {
@@ -51,10 +56,9 @@ describe("ensure.soft in a step", () => {
         ensure.soft(2, { label: "after" }).toBe(3);
       })
     );
-    expect((error as EnsureAggregateError).failures.map((failure) => failure.label)).toEqual([
-      "before",
-      "after",
-    ]);
+    expect(
+      (error as EnsureAggregateError).failures.map((failure) => failure.label)
+    ).toEqual(["before", "after"]);
   });
 
   it("keeps plain ensure hard in a step: the first failure throws at once, with no aggregate", async () => {
@@ -79,7 +83,10 @@ describe("ensure.soft in a step", () => {
     expect(error).toBeInstanceOf(EnsureAggregateError);
     const failures = (error as EnsureAggregateError).failures;
     expect(failures.map((failure) => failure.label)).toEqual(["soft", "hard"]);
-    expect(failures.map((failure) => failure.kind)).toEqual(["assertion", "assertion"]);
+    expect(failures.map((failure) => failure.kind)).toEqual([
+      "assertion",
+      "assertion",
+    ]);
   });
 
   it("lists a precondition error (not an assertion) last, with the soft failures before it", async () => {
@@ -92,7 +99,10 @@ describe("ensure.soft in a step", () => {
     );
     const aggregate = error as EnsureAggregateError;
     expect(aggregate).toBeInstanceOf(EnsureAggregateError);
-    expect(aggregate.failures.map((failure) => failure.kind)).toEqual(["assertion", "error"]);
+    expect(aggregate.failures.map((failure) => failure.kind)).toEqual([
+      "assertion",
+      "error",
+    ]);
     expect(aggregate.failures[1]?.error).toBe(precondition);
     expect((aggregate as { cause?: unknown }).cause).toBe(precondition);
   });
@@ -136,10 +146,9 @@ describe("ensure.soft in a step", () => {
     const aggregate = error as EnsureAggregateError;
     expect(aggregate).toBeInstanceOf(EnsureAggregateError);
     // the step lists its own soft failure, then the block's aggregated failure as the thrown error
-    expect(aggregate.failures.map((failure) => failure.label ?? failure.kind)).toEqual([
-      "step-level",
-      "block",
-    ]);
+    expect(
+      aggregate.failures.map((failure) => failure.label ?? failure.kind)
+    ).toEqual(["step-level", "block"]);
   });
 
   it("each step gets its own collection", async () => {
@@ -154,9 +163,28 @@ describe("ensure.soft in a step", () => {
         ensure.soft(1, { label: "second" }).toBe(2);
       })
     );
-    const [a, b] = (await Promise.all([first, second])) as EnsureAggregateError[];
+    const [a, b] = (await Promise.all([
+      first,
+      second,
+    ])) as EnsureAggregateError[];
     expect(a?.failures.map((failure) => failure.label)).toEqual(["first"]);
     expect(b?.failures.map((failure) => failure.label)).toEqual(["second"]);
+  });
+
+  it("a readable soft chain's .value after a failed check throws the failure, listed once", async () => {
+    const reached: string[] = [];
+    const error = await failureOf(() =>
+      runInStepScope(() => {
+        const maybe = undefined as { id: number } | undefined;
+        const id = ensure.soft.readable(maybe).toBeDefined().value.id;
+        reached.push(String(id));
+      })
+    );
+    expect(reached).toEqual([]);
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(
+      (error as EnsureAggregateError).failures.map((failure) => failure.matcher)
+    ).toEqual(["toBeDefined"]);
   });
 
   it("outside a step the same call is hard", async () => {

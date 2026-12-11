@@ -65,7 +65,11 @@ export class Collector implements FailureSink {
     this.add(toPendingFailure(error));
   }
 
+  /** A failure this scope already holds is not listed again: `.value` of a chain that failed throws the recorded failure. */
   public add(failure: PendingSoftFailure): void {
+    if (this.slots.some((slot) => slot !== undefined && slot.error === failure.error)) {
+      return;
+    }
     this.slots.push(failure);
   }
 
@@ -197,7 +201,10 @@ function currentStepCollector(): Collector | undefined {
     const failures = [...collector.failures];
     if (outcome.threw) {
       for (const failure of pendingFailuresOf(outcome.error)) {
-        failures.push({ ...failure, index: failures.length });
+        // Already collected (the step read `.value` from a chain whose check failed): listed once.
+        if (!failures.some((held) => held.error === failure.error)) {
+          failures.push({ ...failure, index: failures.length });
+        }
       }
     }
     return new EnsureAggregateError(failures, outcome.threw ? { cause: outcome.error } : {});

@@ -7,9 +7,11 @@ export interface CollectingChainOptions {
   /** Where a failed matcher goes instead of being thrown. */
   readonly sink: FailureSink;
   /**
-   * Whether `.value` is readable. Soft chains (`ensure.soft`) hide it: a failed check does not
-   * throw, so the value is not guaranteed to be what the chain would have narrowed it to. A
-   * plain `ensure(...)` inside `ensure.all` keeps it, as the chain it is.
+   * Whether the chain is a hard one whose failure is collected: a plain `ensure(...)` inside `ensure.all`, or the `ensure`
+   * of a host that collects (`ensure.soft.readable`). It has `.value`, and it is still a hard chain: its first failed
+   * check ends it. What is chained after that check does not run (its subject is not what the chain was typed as), and
+   * reading `.value` from it throws the failure, so nothing is read from a proof that failed. The code goes on at the
+   * next statement. A soft chain (`ensure.soft`) runs every check and has no `.value`.
    */
   readonly exposeValue: boolean;
   /** Recognises a hard chain, so a method's returned chain can be wrapped too. */
@@ -27,7 +29,8 @@ type AnyFunction = (...args: unknown[]) => unknown;
  */
 export function collectingChain(hard: object, options: CollectingChainOptions): object {
   const wrap = (chain: object): object => collectingChain(chain, options);
-  const dead = (): object => deadChain();
+  // What a failed check leaves behind. A hard chain that is collected ends there, and says why when `.value` is read.
+  const dead = (failure?: unknown): object => deadChain(options.exposeValue && failure instanceof EnsureError ? failure : undefined);
 
   const settle = (result: unknown, self: object): unknown => {
     if (result === hard) {
@@ -65,9 +68,9 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
                   if (kind === "resolves") {
                     // Carry on with the resolved value when there was one, else with nothing.
                     const resolved = resolvedChainAtFailure(error);
-                    return recordOrThrow(error, options.sink, resolved ? wrap(resolved) : dead());
+                    return recordOrThrow(error, options.sink, resolved && !options.exposeValue ? wrap(resolved) : dead(error));
                   }
-                  return recordOrThrow(error, options.sink, proxy);
+                  return recordOrThrow(error, options.sink, options.exposeValue ? dead(error) : proxy);
                 }
               },
               call
@@ -105,7 +108,7 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
                 eachOptions
               );
             } catch (error) {
-              return recordOrThrow(error, options.sink, dead());
+              return recordOrThrow(error, options.sink, dead(error));
             }
             return proxy;
           };
@@ -116,7 +119,7 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
           try {
             result = (member as AnyFunction).apply(hard, args);
           } catch (error) {
-            const next = NAVIGATION.has(String(property)) ? dead() : proxy;
+            const next = options.exposeValue || NAVIGATION.has(String(property)) ? dead(error) : proxy;
             return recordOrThrow(error, options.sink, next);
           }
           return settle(result, proxy);
@@ -140,11 +143,16 @@ function recordOrThrow<Next>(error: unknown, sink: FailureSink, next: Next): Nex
  * a non-array). The failure that explains it is already recorded, so every further call is a
  * no-op that returns the same chain instead of piling up failures about a missing value.
  */
-export function deadChain(): object {
+export function deadChain(failure?: EnsureError): object {
   const self: object = new Proxy(
     {},
     {
       get(_target, property) {
+        if (property === "value" && failure !== undefined) {
+          // A hard chain that was collected: the check this value depends on failed. The failure is thrown as it is (it is
+          // already recorded, and a scope lists it once), so the code that needs the value stops here.
+          throw failure;
+        }
         if (typeof property === "symbol" || property === "then" || property === "value") {
           return undefined;
         }
