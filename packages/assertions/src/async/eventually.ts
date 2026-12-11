@@ -27,7 +27,7 @@ export class EventuallyError extends EnsureError {
    * printed: a matcher chooses what of a failing value is shown (`actual`), and that may be less than the value (an HTTP
    * response holds its request's headers).
    */
-  public declare readonly lastValue?: unknown;
+  public readonly lastValue?: unknown;
   /** What the producer threw on its last attempt, when it threw. */
   public readonly lastError?: unknown;
   /** The matcher's own failure for the last value, when the last attempt returned one. */
