@@ -6,18 +6,23 @@
  * and `@autometa/env`, which are optional peer dependencies of the package.
  */
 import { packageFixture } from "@autometa/suite-tree";
-import type { FactoryWorld, FixtureDef, Scope, Spec } from "@autometa/suite-tree";
+import type { BringingFixtureDef, Brings, FactoryWorld, Scope, Spec } from "@autometa/suite-tree";
 import { HTTP, type HTTPClientConfig } from "../http";
 import { ledgerPlugin } from "../ledger/ledger";
 import type { HTTPPlugin } from "../plugins";
 import type { HTTPTransport } from "../transport";
 import { capturePlugin, type CaptureOptions } from "./capture";
+import { httpFacet, httpMatchers, type HttpMatchers } from "./matchers";
 import { maskCause, maskRequest, maskResponse, maskText } from "./redaction";
 
 export { capturePlugin, type CaptureOptions } from "./capture";
+export { httpMatchers, type HttpMatchers, type NarrowByStatus, type StatusNarrowing } from "./matchers";
 
 /** The client a `httpClient(...)` fixture gives a step: `world.http`, and what `http.with({ ... })` returns. */
 export type HttpClient = HTTP;
+
+/** What `httpClient(...)` brings to its node and the nodes below: the four HTTP matchers, and the `http` facet (`ensure.http.last(...)`). */
+export type HttpBrings = Brings<HttpMatchers, { readonly http: typeof httpFacet }>;
 
 /** What `httpClient(...)` takes. The settings are those of `HTTP.create`; `signal` is the scope's, added to yours. */
 export interface HttpClientOptions extends HTTPClientConfig {
@@ -66,12 +71,17 @@ const installErrorView = (): void => {
  *   This happens after the scope's cleanups and teardowns have run (the last of them), so a cleanup can still call the
  *   client, for example to delete what a step created. A client of a scenario does not outlive its scenario.
  *
+ * - **The HTTP matchers.** `toHaveStatus`, `toHaveHeader`, `toBeCacheable` and `toHaveCorrelationId` are on `ensure(...)` (and `is`)
+ *   of the node that declares the client and of every node below it, and `ensure.http.last({ method, path, operationId })`
+ *   asserts on the last call this scenario made that matches. A tree with no client opts in to the matchers with
+ *   `assertions: { matchers: { ...httpMatchers } }`.
+ *
  * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL }))`.
  */
 export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">(
   options: HttpClientOptions | ((world: FactoryWorld<Sp, S>) => HttpClientOptions | Promise<HttpClientOptions>) = {},
   settings?: { scope: S }
-): FixtureDef<HTTP, S, Sp, "top"> {
+): BringingFixtureDef<HTTP, S, Sp, HttpBrings> {
   const build = (resolved: HttpClientOptions, world: FactoryWorld<Sp, S>): HTTP => {
     installErrorView();
     const { plugins, capture, signal, ...config } = resolved;
@@ -104,7 +114,10 @@ export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">
     Object.defineProperty(factory, Symbol.for("@autometa/suite-tree/wraps"), { value: [options] });
   }
   Object.defineProperty(factory, Symbol.for("@autometa/http/client-fixture"), { value: true });
-  return packageFixture<Sp, S, HTTP | Promise<HTTP>>(factory, settings);
+  return packageFixture<Sp, S, HTTP | Promise<HTTP>, HttpMatchers, { readonly http: typeof httpFacet }>(factory, {
+    ...settings,
+    assertions: { from: "@autometa/http", matchers: httpMatchers, facets: { http: httpFacet } },
+  });
 }
 
 const isPromise = <T>(value: T | Promise<T>): value is Promise<T> =>

@@ -127,3 +127,126 @@ describe("httpClient(...) in a suite tree, as the compiler sees it", () => {
     expect(messages.join("\n")).toContain("Property 'http' does not exist on type");
   }, 180_000);
 });
+
+/** What the compiler says about the HTTP matchers `httpClient(...)` brings: where they are, what they narrow, what `ensure.http` is. */
+const matcherHeader = [
+  "import { defineSuite } from '@autometa/suite-tree';",
+  "import { HTTPResponse } from './index';",
+  "import { lastHttpResponse } from './ledger/ledger';",
+  "import { httpClient, httpMatchers } from './runner/index';",
+  "type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;",
+  "type Assert<T extends true> = T;",
+  "type Job = { jobId: string };",
+  "type Problem = { code: string };",
+  "type CreateJobRes = HTTPResponse<Job, 202> | HTTPResponse<Problem, 400 | 404>;",
+  "declare const created: CreateJobRes;",
+  "const root = defineSuite({ fixtures() { return { http: httpClient({ baseUrl: 'https://one.example' }) }; } });",
+];
+
+describe("the HTTP matchers httpClient(...) brings, as the compiler sees them", () => {
+  it("has them on the node with the client and the nodes below, and narrows a response the step holds", () => {
+    const messages = diagnosticsOf(
+      [
+        ...matcherHeader,
+        "const group = root.group('jobs');",
+        "root.Then('narrowing', ({ ensure, is }) => {",
+        "  const accepted = ensure(created).toHaveStatus(202).value;",
+        "  type A = Assert<Equal<typeof accepted, HTTPResponse<Job, 202>>>;",
+        "  const failed = ensure(created).toHaveStatus('4xx').value;",
+        "  type B = Assert<Equal<typeof failed, HTTPResponse<Problem, 400 | 404>>>;",
+        "  const either = ensure(created).toHaveStatus([202, 404]).value;",
+        "  type C = Assert<Equal<typeof either, HTTPResponse<Job, 202> | HTTPResponse<Problem, 404>>>;",
+        "  const named = ensure(created).toHaveStatus('Accepted').value;",
+        "  type D = Assert<Equal<typeof named, CreateJobRes>>;",
+        "  const negated = ensure(created).not.toHaveStatus(202).value;",
+        "  type E = Assert<Equal<typeof negated, CreateJobRes>>;",
+        "  const id = ensure(created).toHaveStatus(202).toHaveHeader('location', /jobs/).value.data.jobId;",
+        "  type F = Assert<Equal<typeof id, string>>;",
+        "  ensure(created).toBeCacheable({ maxAge: { min: 30 } }).toHaveCorrelationId('x-request-id');",
+        "  ensure({ res: created }).toMatchObject({ res: is.toHaveStatus(202) });",
+        "});",
+        "root.Then('a root step', ({ ensure }) => { ensure(created).toHaveStatus(202); });",
+        "group.Then('a step below', ({ ensure }) => { ensure(created).toHaveStatus(202).value.data.jobId; });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  }, 180_000);
+
+  it("narrows nothing on a soft chain, and has no matchers on a number or on a tree without the client", () => {
+    const messages = diagnosticsOf(
+      [
+        ...matcherHeader,
+        "root.Then('soft', ({ ensure }) => {",
+        "  const soft = ensure.soft(created).toHaveStatus(202);",
+        "  // @ts-expect-error a soft chain has no .value",
+        "  soft.value;",
+        "  // @ts-expect-error not a response",
+        "  ensure(42).toHaveStatus(200);",
+        "});",
+        "const plain = defineSuite({ fixtures() { return { clock: () => new Date() }; } });",
+        "plain.Then('no client', ({ ensure }) => {",
+        "  // @ts-expect-error no client, no HTTP matchers",
+        "  ensure(created).toHaveStatus(202);",
+        "  // @ts-expect-error and no ledger query",
+        "  ensure.http;",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  }, 180_000);
+
+  it("gives a tree with no client the matchers by ...httpMatchers, and no ensure.http", () => {
+    const messages = diagnosticsOf(
+      [
+        ...matcherHeader,
+        "const own = defineSuite({ fixtures() { return { clock: () => new Date() }; }, assertions: { matchers: { ...httpMatchers } } });",
+        "own.Then('opted in', ({ ensure }) => {",
+        "  const job = ensure(created).toHaveStatus(202).value.data;",
+        "  type A = Assert<Equal<typeof job, Job>>;",
+        "  // @ts-expect-error no client, no ledger query",
+        "  ensure.http;",
+        "});",
+        "const both = defineSuite({ assertions: { matchers: { ...httpMatchers } }, fixtures() { return { http: httpClient() }; } });",
+        "both.Then('both', ({ ensure }) => { ensure.http.last({ method: 'GET' }).toHaveStatus(200); });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  }, 180_000);
+
+  it("types ensure.http.last as a chain that proves nothing, under ensure.not too, and refuses ensure.http(res)", () => {
+    const messages = diagnosticsOf(
+      [
+        ...matcherHeader,
+        "root.Then('last', ({ ensure }) => {",
+        "  const filter = { method: 'POST', path: '/v1/jobs' };",
+        "  const reply = ensure.http.last(filter).toHaveStatus(200).value;",
+        "  type A = Assert<Equal<typeof reply, HTTPResponse<unknown>>>;",
+        "  const negated = ensure.not.http.last(filter).toHaveStatus(200).value;",
+        "  type B = Assert<Equal<typeof negated, HTTPResponse<unknown>>>;",
+        "  type C = Assert<Equal<typeof ensure.not.http, typeof ensure.http>>;",
+        "  ensure.not.http.last(filter).not.toHaveStatus(404).toHaveHeader('etag');",
+        "  ensure.http.last(filter, { label: 'the job' }).toBeCacheable().toHaveCorrelationId();",
+        "  // the world's chain narrows, on a response the step looks up itself",
+        "  const held = ensure(lastHttpResponse(filter)).toHaveStatus(200).value;",
+        "  type D = Assert<Equal<typeof held, HTTPResponse<unknown, 200>>>;",
+        "  // @ts-expect-error ensure.http is not callable: ensure(res).toHaveStatus(...) is the way",
+        "  ensure.http(created);",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  }, 180_000);
+
+  it("keeps a user facet from taking the name http, with or without the client", () => {
+    const messages = diagnosticsOf(
+      [
+        ...matcherHeader,
+        "import { defineFacet } from '@autometa/suite-tree';",
+        "const mine = defineFacet(() => ({ last: () => 1 }));",
+        "// @ts-expect-error http is the client's facet",
+        "defineSuite({ assertions: { facets: { http: mine } } });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  }, 180_000);
+});

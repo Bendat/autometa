@@ -61,8 +61,16 @@ export {
 } from "@autometa/http";
 // The HTTP client as a fixture of the suite tree. It is the same function as `@autometa/http/runner`'s; imported from
 // here, a project that has core needs nothing else installed for it.
-export { httpClient, capturePlugin } from "@autometa/http/runner";
-export type { HttpClient, HttpClientOptions, CaptureOptions } from "@autometa/http/runner";
+export { httpClient, httpMatchers, capturePlugin } from "@autometa/http/runner";
+export type {
+  HttpClient,
+  HttpClientOptions,
+  HttpBrings,
+  HttpMatchers,
+  NarrowByStatus,
+  StatusNarrowing,
+  CaptureOptions,
+} from "@autometa/http/runner";
 export type {
   HTTPCreateOptions,
   HeaderPrimitive,
