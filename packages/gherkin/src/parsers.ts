@@ -11,7 +11,8 @@ import {
   SimpleScenario, 
   SimpleScenarioOutline, 
   SimpleRule, 
-  SimpleStep, 
+  SimpleStep,
+  SimpleStepKeywordType,
   SimpleExampleGroup,
   SimpleLocation,
   SimpleComment,
@@ -327,12 +328,23 @@ function convertRule(rule: messages.Rule, ancestorTags: string[]): SimpleRule {
   return simpleRule;
 }
 
+function convertKeywordType(
+  keywordType: messages.StepKeywordType | undefined
+): SimpleStepKeywordType | undefined {
+  return keywordType ? (keywordType.toLowerCase() as SimpleStepKeywordType) : undefined;
+}
+
 function convertStep(step: messages.Step): SimpleStep {
   const result: SimpleStep = {
     id: generateId(step),
     keyword: step.keyword || '',
     text: step.text || ''
   };
+
+  const keywordType = convertKeywordType(step.keywordType);
+  if (keywordType) {
+    result.keywordType = keywordType;
+  }
 
   const location = convertLocation(step.location);
   if (location) {
@@ -417,6 +429,7 @@ function generateCompiledScenarios(scenarioOutline: SimpleScenarioOutline): Simp
         const interpolatedStep: SimpleStep = {
           id: generateId({ text: interpolateString(step.text, paramMap) }),
           keyword: step.keyword,
+          ...(step.keywordType && { keywordType: step.keywordType }),
           text: interpolateString(step.text, paramMap)
         };
 

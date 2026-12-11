@@ -224,6 +224,30 @@ Given("I order {int} {word}", (count: number, drink: string) => { /* never runs 
 
 Both definitions match `Given I order 12 flat whites` at the same rank, so the first one runs. Use `pnpm exec autometa steps` (or `autometa verify`) to list every such overlap as an ambiguous step ([AM2102](../reference/error-codes.md#am2102)). See [Check your steps](check-your-steps) for the report, and for steps defined on a node the feature cannot see.
 
+### Features in another language
+
+A feature file can be written in any language Gherkin supports. Start it with a `# language:` comment naming the language, and use that language's keywords. Steps are defined as usual, with `Given`, `When` and `Then`:
+
+```gherkin
+# language: pt
+Funcionalidade: Café
+
+  Cenário: Pedir um espresso
+    Dado the coffee bar is open
+    Quando I order 1 espresso
+    E I order 1 flat white
+    Então the order total is 5.50 EUR
+```
+
+```ts
+// src/suite.ts
+root.Given("the coffee bar is open", () => { /* ... */ });
+root.When("I order {int} {word}", (count: number, drink: string) => { /* ... */ });
+root.Then("the order total is {float} EUR", (total: number) => { /* ... */ });
+```
+
+Autometa reads what each keyword does from the Gherkin parser, so it does not matter that the word is `Dado` and not `Given`. `Dado` runs a `Given` definition, `Quando` a `When` and `Então` a `Then`. A conjunction (`E`, `Mas`, `And`, `But`) and `*` take any definition, as they do in English. The step text is matched as written, in whatever language it is in. This works the same on every runner. In a step's `keyword` metadata you get the word as it is written in the file (`"Dado "`).
+
 ## Detailed step inputs (tables, doc strings, scenario metadata)
 
 ### Data tables

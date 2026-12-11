@@ -779,11 +779,8 @@ export class TestPlanBuilder<World> {
    * keyword takes only a definition of its own. One rule, used by matching and by a recorded binding.
    */
   private keywordAccepts(step: SimpleStep, definition: StepDefinition<World>): boolean {
-    const rawKeyword = normalizeKeyword(step.keyword ?? "");
-    if (isFlexibleKeyword(rawKeyword)) {
-      return true;
-    }
-    return definition.keyword === normalizeGherkinStepKeyword(rawKeyword);
+    const keyword = resolveGherkinStepKeyword(step);
+    return keyword === undefined || definition.keyword === keyword;
   }
 
   private findMatchingStepDefinition(
@@ -948,13 +945,8 @@ export class TestPlanBuilder<World> {
   }
 
   private resolveStepKeyword(step: SimpleStep): StepKeyword {
-    const raw = normalizeKeyword(step.keyword ?? "");
-    if (isFlexibleKeyword(raw)) {
-      return "And";
-    }
-
     try {
-      return normalizeGherkinStepKeyword(raw);
+      return resolveGherkinStepKeyword(step) ?? "And";
     } catch {
       return "Given";
     }
@@ -975,7 +967,7 @@ export class TestPlanBuilder<World> {
       return { sameType: [], differentType: [] };
     }
 
-    const desiredKeyword = this.tryNormalizeKeyword(step.keyword);
+    const desiredKeyword = this.tryNormalizeKeyword(step);
 
     const candidates = definitions
       .map((definition) => ({
@@ -1029,18 +1021,13 @@ export class TestPlanBuilder<World> {
     return { sameType, differentType };
   }
 
-  private tryNormalizeKeyword(keyword: string | undefined): StepKeyword | undefined {
-    if (!keyword) {
-      return undefined;
-    }
-
-    const raw = normalizeKeyword(keyword);
-    if (isFlexibleKeyword(raw)) {
+  private tryNormalizeKeyword(step: SimpleStep): StepKeyword | undefined {
+    if (!step.keyword && !step.keywordType) {
       return undefined;
     }
 
     try {
-      return normalizeGherkinStepKeyword(raw);
+      return resolveGherkinStepKeyword(step);
     } catch {
       return undefined;
     }
@@ -1108,6 +1095,30 @@ function isParameterTypeRegistry(value: unknown): value is ParameterTypeRegistry
     typeof registry.lookupByTypeName === "function" &&
     typeof registry.defineParameterType === "function"
   );
+}
+
+/**
+ * The kind of definition a Gherkin step asks for, or `undefined` when it takes any: `And`, `But` and
+ * `*`, and their translations. The parser classifies a keyword in the feature's own language
+ * (`Dado` is a context, `E` a conjunction), so that classification decides when the step carries it.
+ * A step built by hand, without one, is read as the English keyword it names.
+ */
+function resolveGherkinStepKeyword(step: SimpleStep): StepKeyword | undefined {
+  switch (step.keywordType) {
+    case "context":
+      return "Given";
+    case "action":
+      return "When";
+    case "outcome":
+      return "Then";
+    case "conjunction":
+    case "unknown":
+      return undefined;
+    default: {
+      const raw = normalizeKeyword(step.keyword ?? "");
+      return isFlexibleKeyword(raw) ? undefined : normalizeGherkinStepKeyword(raw);
+    }
+  }
 }
 
 function normalizeGherkinStepKeyword(keyword: string): StepKeyword {

@@ -444,6 +444,47 @@ Feature: Complex Shopping Cart
   });
 
   describe('Localized Keywords Support', () => {
+    it('should classify step keywords of any dialect by the role the parser gives them', () => {
+      const portuguese = `# language: pt
+Funcionalidade: Café
+  Cenário: Pedir
+    Dado o balcão aberto
+    Quando eu peço um espresso
+    E eu peço outro
+    Então o total é 5
+    Mas não há troco
+    * e mais um
+`;
+      const simple = parseGherkin(portuguese);
+      const scenario = simple.elements?.[0] as SimpleScenario;
+      expect(scenario.steps.map((step) => step.keywordType)).toEqual([
+        'context',
+        'action',
+        'conjunction',
+        'outcome',
+        'conjunction',
+        'unknown',
+      ]);
+    });
+
+    it('should keep the keyword type on the steps compiled from an outline', () => {
+      const portuguese = `# language: pt
+Funcionalidade: Café
+  Esquema do Cenário: Pedir
+    Dado o balcão aberto
+    Quando eu peço <n>
+
+    Exemplos:
+      | n |
+      | 1 |
+`;
+      const simple = parseGherkin(portuguese);
+      const outline = simple.elements?.[0] as SimpleScenarioOutline;
+      const compiled = outline.compiledScenarios[0];
+      expect(outline.steps.map((step) => step.keywordType)).toEqual(['context', 'action']);
+      expect(compiled?.steps.map((step) => step.keywordType)).toEqual(['context', 'action']);
+    });
+
     it('should correctly parse French gherkin with localized keywords', () => {
       const frenchGherkin = `# language: fr
 @fonctionnalité-tag
