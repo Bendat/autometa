@@ -57,8 +57,14 @@ export interface WorldAssertions {
   readonly is: object;
 }
 
-/** The names of `ensure` beside the call. A facet cannot take one of them. `http` is reserved for the HTTP assertions, which are to become a built-in of `ensure`. */
-export const ENSURE_MEMBERS: readonly string[] = ["soft", "all", "eventually", "not", "always", "world", "http"];
+/** The names `ensure` has itself, beside the call. No facet may take one of them, not even a package fixture's. */
+export const ENSURE_OWN_MEMBERS: readonly string[] = ["soft", "all", "eventually", "not", "always", "world"];
+
+/** The facet names reserved for what a package fixture brings. A facet a node declares cannot take one; a package fixture's `assertions.facets` can (`http`, which `httpClient` brings, D-101). */
+export const PACKAGE_FACET_NAMES: readonly string[] = ["http"];
+
+/** Every name a facet declared on a node cannot take: `ensure`'s own members, and the names reserved for a package fixture's facets. */
+export const ENSURE_MEMBERS: readonly string[] = [...ENSURE_OWN_MEMBERS, ...PACKAGE_FACET_NAMES];
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
 
