@@ -1,12 +1,22 @@
 // Fixtures, as a node declares them (E3, D-30, D-69, D-71, D-73, D-74, D-81): `fixture`, `packageFixture`, `override` and
 // `layers`, and the reading of a node's `fixtures` slot into records. Nothing here builds a fixture: that is fixture-scopes.ts.
+import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertions";
+
+import { isFacet } from "./define";
 import { fixtureName, invalid, overrideNarrows } from "./errors";
-import type { FixtureRecord, FixtureView, LaterFixture, NarrowerRead } from "./registry";
+import type { BroughtAssertions, FixtureRecord, FixtureView, LaterFixture, NarrowerRead } from "./registry";
 import { wordsIn } from "./words";
+import { ENSURE_OWN_MEMBERS } from "./world-assertions";
 import type {
+  AnyMatcherDef,
+  BringingFixtureDef,
+  Brings,
+  FacetDecl,
+  FacetDef,
   FactoryWorld,
   FixtureDef,
   Layered,
+  MatcherDecl,
   OverrideDef,
   Scope,
   Spec,
@@ -60,6 +70,8 @@ interface FixtureValue {
   readonly scope: Scope;
   readonly space: "app" | "top";
   readonly factory: (world: never) => unknown;
+  /** Only a package fixture with an `assertions` option has this. */
+  readonly brings?: BroughtAssertions;
 }
 interface OverrideValue {
   readonly kind: "override";
@@ -83,6 +95,61 @@ function scopeOf(call: string, options: unknown): Scope | undefined {
     throw invalid(`${call}: the options are { scope }, and scope is one of ${SCOPES.join(", ")}${scope === undefined ? "" : `, not ${JSON.stringify(scope)}`}.`);
   }
   return scope as Scope;
+}
+
+/** Only a package fixture brings assertions (D-101): `fixture(...)` and `override(...)` refuse the option, in JavaScript, where TypeScript has already refused it. */
+function refuseAssertions(call: string, options: unknown): void {
+  if (isRecord(options) && "assertions" in options) {
+    throw invalid(`${call}: only a package fixture brings assertions. Declare yours in the node's \`assertions\`: assertions: { matchers, facets }.`);
+  }
+}
+
+/**
+ * The `assertions` option of `packageFixture` (D-101): `{ from, matchers?, facets? }`. `from` names the package, `matchers` are
+ * `defineMatcher` values and `facets` are `defineFacet` values, and none may take a name `ensure` keeps for itself.
+ */
+function broughtOf(call: string, value: unknown): BroughtAssertions {
+  if (!isRecord(value)) {
+    throw invalid(`${call}: assertions is { from, matchers?, facets? }: the package the fixture is from, and what it brings.`);
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "from" && key !== "matchers" && key !== "facets") {
+      throw invalid(`${call}: unknown key "${key}" in assertions. The keys are from, matchers, facets.`);
+    }
+  }
+  const from = value["from"];
+  if (typeof from !== "string" || from.trim() === "") {
+    throw invalid(`${call}: assertions needs \`from\`, the name of the package the fixture is from ("@autometa/http"). It is how a matcher brought twice is told apart from a clash.`);
+  }
+  const matchers = value["matchers"] ?? {};
+  if (!isRecord(matchers)) {
+    throw invalid(`${call}: assertions.matchers must be an object of defineMatcher(...) values.`);
+  }
+  for (const [name, matcher] of Object.entries(matchers)) {
+    if (!isRecord(matcher) || matcher["kind"] !== "matcher") {
+      throw invalid(`${call}: assertions.matchers.${name} is not a matcher: build it with defineMatcher(...).`);
+    }
+    if (isReservedMatcherName(name)) {
+      throw invalid(`${call}: assertions.matchers: "${name}" is a member of every ensure(...) chain (${reservedMatcherNames().join(", ")}); a matcher cannot take it. Pick another name.`);
+    }
+  }
+  const facets = value["facets"] ?? {};
+  if (!isRecord(facets)) {
+    throw invalid(`${call}: assertions.facets must be an object of defineFacet(...) values.`);
+  }
+  for (const [name, facet] of Object.entries(facets)) {
+    if (!isFacet(facet)) {
+      throw invalid(`${call}: assertions.facets.${name} is not a facet: build it with defineFacet((ctx) => ({ ...its methods })).`);
+    }
+    if (ENSURE_OWN_MEMBERS.includes(name)) {
+      throw invalid(`${call}: assertions.facets: "${name}" is reserved by ensure (${ENSURE_OWN_MEMBERS.join(", ")}); a facet cannot take it. Pick another name.`);
+    }
+  }
+  return Object.freeze({
+    from,
+    matchers: Object.freeze({ ...matchers }) as Readonly<Record<string, AnyMatcherDef>>,
+    facets: Object.freeze({ ...facets }) as Readonly<Record<string, FacetDef>>,
+  });
 }
 
 function factoryOf(call: string, factory: unknown): (world: never) => unknown {
@@ -111,6 +178,7 @@ export function fixture<Sp extends Spec, S extends Scope = "scenario", T = unkno
   options?: { scope: S }
 ): FixtureDef<Awaited<T>, S, Sp>;
 export function fixture(factory: unknown, options?: unknown): unknown {
+  refuseAssertions("fixture(factory, options)", options);
   const value: FixtureValue = Object.freeze({
     kind: "fixture" as const,
     scope: scopeOf("fixture(factory, options)", options) ?? "scenario",
@@ -127,20 +195,48 @@ export function fixture(factory: unknown, options?: unknown): unknown {
  * ```ts
  * export const till = () => packageFixture(({ env }) => new Till(env.TILL_URL), { scope: "worker" });
  * ```
+ *
+ * A package fixture can also bring assertions (D-101): the matchers and facets of the package, put on the chain of the node
+ * that declares the fixture and of every node below it, as if each had declared them. `from` is the package's name.
+ *
+ * ```ts
+ * export const till = () =>
+ *   packageFixture(({ env }) => new Till(env.TILL_URL), {
+ *     scope: "worker",
+ *     assertions: { from: "@acme/till", matchers: tillMatchers, facets: { till: tillFacet } },
+ *   });
+ * ```
  */
 export function packageFixture<Sp extends Spec, T = unknown>(
   factory: (world: FactoryWorld<Sp, "scenario">) => T
 ): FixtureDef<Awaited<T>, "scenario", Sp, "top">;
+// The signature that reads `assertions` comes before the plain scoped one: options held in a variable, with a scope and
+// assertions, are also a `{ scope }`, and the first overload that fits would drop what the fixture brings from the type.
+export function packageFixture<
+  Sp extends Spec,
+  S extends Scope = "scenario",
+  T = unknown,
+  const CM extends MatcherDecl = {},
+  const CA extends FacetDecl = {},
+>(
+  factory: (world: FactoryWorld<Sp, S>) => T,
+  options: { scope?: S; assertions: { from: string; matchers?: CM; facets?: CA } }
+): BringingFixtureDef<Awaited<T>, S, Sp, Brings<CM, CA>>;
 export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
   factory: (world: FactoryWorld<Sp, S>) => T,
   options?: { scope: S }
 ): FixtureDef<Awaited<T>, S, Sp, "top">;
 export function packageFixture(factory: unknown, options?: unknown): unknown {
+  const call = "packageFixture(factory, options)";
+  const brings = isRecord(options) && "assertions" in options ? broughtOf(call, options["assertions"]) : undefined;
+  // `{ assertions }` alone is a scenario fixture: the scope is read from the options only when it is there.
+  const scopeOption = brings !== undefined && isRecord(options) && !("scope" in options) ? undefined : options;
   const value: FixtureValue = Object.freeze({
     kind: "fixture" as const,
-    scope: scopeOf("packageFixture(factory, options)", options) ?? "scenario",
+    scope: scopeOf(call, scopeOption) ?? "scenario",
     space: "top" as const,
-    factory: factoryOf("packageFixture(factory, options)", factory),
+    factory: factoryOf(call, factory),
+    ...(brings !== undefined ? { brings } : {}),
   });
   return value;
 }
@@ -163,6 +259,7 @@ export function override<Sp extends Spec, S extends Scope, T = unknown>(
   options: { scope: S }
 ): OverrideDef<Awaited<T>, Sp, S>;
 export function override(factory: unknown, options?: unknown): unknown {
+  refuseAssertions("override(factory, options)", options);
   const value: OverrideValue = Object.freeze({
     kind: "override" as const,
     scope: scopeOf("override(factory, options)", options) ?? "inherit",
@@ -361,6 +458,8 @@ export function readFixtures(
             name, space: replaced.space, scope, override: true,
             replaces: replaced, node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later, shadowed, readsShadowed: mentioned(value.factory, shadowed),
             readsNarrower: narrowerReads(value.factory as (...args: never[]) => unknown, seen, scope, name),
+            // What the overridden fixture brought stays: it was brought to the node that declared it, which is above this one.
+            brings: undefined,
           })
         );
         continue;
@@ -373,6 +472,7 @@ export function readFixtures(
           name, space: value.space, scope: value.scope, override: false, replaces: undefined,
           node, layer: index, factory: value.factory as (world: any) => unknown, view: seen, later, shadowed, readsShadowed: mentioned(value.factory, shadowed),
           readsNarrower: narrowerReads(value.factory as (...args: never[]) => unknown, seen, value.scope, name),
+          brings: value.brings,
         })
       );
     }

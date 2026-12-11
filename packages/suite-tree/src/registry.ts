@@ -23,8 +23,12 @@ export interface NodeMeta {
     readonly parameterTypes: readonly ParameterType[];
     readonly tableTypes: readonly TableTypeLike[];
     readonly docStringTypes: readonly DocStringTypeLike[];
+    /** What the node declares in `assertions.matchers`, and what its package fixtures brought (`brought`): the executor reads both as one. */
     readonly matchers: Readonly<Record<string, AnyMatcherDef>>;
+    /** What the node declares in `assertions.facets`, and what its package fixtures brought. */
     readonly facets: Readonly<Record<string, FacetDef>>;
+    /** What the node's package fixtures added to `matchers` and `facets`, by fixture (D-101): where each came from. */
+    readonly brought: readonly BroughtRecord[];
     readonly assertionMode: "hard" | "soft";
     /** The state slots this node declares (`slot<T>()`, `response<T>(phrase)`), by name. */
     readonly state: Readonly<Record<string, StateSlot>>;
@@ -80,6 +84,29 @@ export interface FixtureView {
 }
 
 /**
+ * What a package fixture brings (`packageFixture(factory, { assertions })`, D-101): the matchers and facets it puts on the
+ * chain of the node that declares it, and of every node below, and the package they come from.
+ */
+export interface BroughtAssertions {
+  /** The package's name (`@autometa/http`): two fixtures with the same `from` bring one set. */
+  readonly from: string;
+  readonly matchers: Readonly<Record<string, AnyMatcherDef>>;
+  readonly facets: Readonly<Record<string, FacetDef>>;
+}
+
+/**
+ * What one fixture of a node added to the node's chain. Only the names that were added: a name the node, or an ancestor,
+ * already had (the same value, or the same package's) is not repeated.
+ */
+export interface BroughtRecord {
+  /** The key of the fixture on the node that declares it. */
+  readonly fixture: string;
+  readonly from: string;
+  readonly matchers: Readonly<Record<string, AnyMatcherDef>>;
+  readonly facets: Readonly<Record<string, FacetDef>>;
+}
+
+/**
  * One fixture as a node declares it. A record is created once, when its node is, and an instance of it lives in a scope's
  * store keyed by the record itself: two nodes that override the same name hold two records and two instances.
  */
@@ -108,6 +135,8 @@ export interface FixtureRecord {
   readonly readsShadowed: readonly string[];
   /** The fixtures of a narrower scope than this one that the factory's text names (D-99): what the plan warns about (AM2531). */
   readonly readsNarrower: readonly NarrowerRead[];
+  /** What the fixture brings to its node's chain: only a package fixture with an `assertions` option does (D-101). An override brings nothing. */
+  readonly brings: BroughtAssertions | undefined;
 }
 
 /**

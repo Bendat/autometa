@@ -485,11 +485,11 @@ describe("the cost of type-checking a large suite", () => {
     }
   });
 
-  function measure(stepsPerModule: number, siblings = "0", packs = "0"): { diagnostics: string[]; instantiations: number } {
-    const out = join(typeTests, "stress", `suite.gen.${stepsPerModule}.${siblings}.${packs}.ts`);
+  function measure(stepsPerModule: number, siblings = "0", packs = "0", brings = "0"): { diagnostics: string[]; instantiations: number } {
+    const out = join(typeTests, "stress", `suite.gen.${stepsPerModule}.${siblings}.${packs}.${brings}.ts`);
     generated.push(out);
     execFileSync(process.execPath, [join(typeTests, "stress", "gen.mjs")], {
-      env: { ...process.env, STEPS_PER_MODULE: String(stepsPerModule), SIBLINGS: siblings, PACKS: packs, OUT: out },
+      env: { ...process.env, STEPS_PER_MODULE: String(stepsPerModule), SIBLINGS: siblings, PACKS: packs, BRINGS: brings, OUT: out },
       stdio: "pipe",
     });
     expect(existsSync(out)).toBe(true);
@@ -547,11 +547,38 @@ describe("the cost of type-checking a large suite", () => {
     // narrow its subject (`Narrowing`, D-101): the packs figure stays at 129,939 over the control, the steps figure went from
     // 31,545 to 31,785 and the layers figure from 36,431 to 36,671 (one more conditional in `NodeMatchers`, under 1%).
     // Measured again when a facet's chain became one of either polarity (`FacetChain`, D-103): steps 31,785 to 31,848, layers
-    // 36,671 to 36,734, packs 129,940 over the control. No bound changed.
+    // 36,671 to 36,734, packs 129,940 over the control. No bound changed. Measured again when a package fixture could bring
+    // matchers and facets (D-101): none of the three figures moved, so a node without such a fixture pays nothing for it.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.
     expect(large.instantiations / small.instantiations).toBeLessThan(1.15);
     expect(large.instantiations / control.instantiations).toBeLessThan(1.4);
+  }, 240_000);
+
+  it("costs little where the root's client brings matchers and a facet, and steps use them (D-101)", () => {
+    const small = measure(5, "0", "0", "1");
+    const large = measure(10, "0", "0", "1");
+    const control = measure(10);
+    const packs = measure(10, "0", "1", "1");
+    for (const result of [small, large, control, packs]) {
+      expect(result.diagnostics).toEqual([]);
+    }
+    // Measured on TypeScript 5.9.3 when this was written: the same suite with a root client that brings four matchers (one narrows
+    // the reply by its status) and a facet, and one step in ten reading them (30 steps), against the suite with a plain client:
+    // large 615,876 and control 598,508, 17,368 more for the whole 300-step suite, and the 150 steps between small and large
+    // 46,518 against 31,785 (the 30 steps that use what is brought are dearer than the 270 that do not). With the packs of the
+    // previous test on top: 746,050 against 615,876 without them, 130,174 over (the plain suite measures 129,939, so the fixture
+    // adds 235 to the anchored-pack check) and 1.211 times. If one of these fails, diff the types against the design's prototype:
+    // the cost can only come from `NodeMatchers`, the two `ExtendSpec` slots or the `own` keys, and the plain-suite figures of the
+    // other tests must not move. Measured again when a brought facet kept its definition, so that the node checks its need as it
+    // does a declared one's (`FacetMethods`): on a machine whose compiler counted the plain suite 1,790 lower than above, the
+    // figures were 17,490 over the control before and 17,412 after, the packs 130,175 over before and 130,168 after (1.212 times
+    // both). The check costs nothing the stress suite can see: the one brought facet needs nothing, and a need is a comparison of
+    // two small objects.
+    expect(large.instantiations - control.instantiations).toBeLessThan(30_000);
+    expect(large.instantiations - small.instantiations).toBeLessThan(80_000);
+    expect(packs.instantiations - large.instantiations).toBeLessThan(200_000);
+    expect(packs.instantiations / large.instantiations).toBeLessThan(1.4);
   }, 240_000);
 });
