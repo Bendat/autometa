@@ -8,6 +8,7 @@ import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { packAttached } from "./scenario-state";
 import { registerPackSlotRefs } from "./internal";
 import type {
+  AnchorNeed,
   AnyNode,
   Need,
   PackNeedOf,
@@ -182,14 +183,14 @@ export function defineStepPack<const N extends string, A extends AnyNode>(
   anchor: A,
   name: N,
   register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, {}, keyof A["~spec"]["tables"] & string, keyof A["~spec"]["docs"] & string>) => void | undefined
-): StepPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>>;
+): StepPack<N, AnchorNeed<A["~spec"]>, ParamMap<A["~spec"]>>;
 /** An anchored pack with private state of its own. */
 export function defineStepPack<const N extends string, A extends AnyNode, S extends StateDecl>(
   anchor: A,
   name: N,
   options: { state: S },
   register: (steps: PackSteps<StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>, keyof A["~spec"]["tables"] & string, keyof A["~spec"]["docs"] & string>) => void | undefined
-): StepPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>;
+): StepPack<N, AnchorNeed<A["~spec"]>, ParamMap<A["~spec"]>, PackStateOf<S>>;
 export function defineStepPack(...args: unknown[]): unknown {
   const anchor = nodeMetaOf(args[0]);
   const anchored = anchor !== undefined;

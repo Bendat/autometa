@@ -524,7 +524,10 @@ describe("the cost of type-checking a large suite", () => {
     // the measured numbers, so an attachment check that grew by half would fail. Measured again when a pack's need could
     // be met by the node's own `fixtures` (the check became two branches): 177,740 instantiations over the control before,
     // 181,683 after (2% more), so that bound is 200,000. Measured once more when the default of `F` became a brand (so that a dictionary
-    // a `fixtures` method returns is checked): 192,462 (6% more than 181,683), still under 200,000.
+    // a `fixtures` method returns is checked): 192,462 (6% more than 181,683), still under 200,000. Measured again when an
+    // anchored pack's need left out `ensure` and `is` (`AnchorNeed`, D-75): 129,939 over the control (small 687,777 and large
+    // 722,057 against 592,118 without), where the same suite measured 190,192 before that change. The steps and layers
+    // measurements do not move. The bound stays at 200,000, and the ratio bound at 1.4.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.
