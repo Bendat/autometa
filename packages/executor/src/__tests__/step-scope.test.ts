@@ -197,19 +197,20 @@ describe("runInStepScope with a timeout", () => {
       runInStepScope(
         async () => {
           tryGetStepScope()?.onStepEnd(finalizer);
-          const until = Date.now() + 80;
+          const until = Date.now() + 300;
           while (Date.now() < until) {
             // busy-wait: synchronous work cannot be interrupted
           }
-          await new Promise((resolve) => setTimeout(resolve, 400));
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         },
-        { milliseconds: 120, createError: timeoutError }
+        { milliseconds: 300, createError: timeoutError }
       )
     ).rejects.toThrow("step timed out");
-    // A timer started before the sync part fires at about 120ms. One that only started after it
-    // would fire at about 200ms (80ms sync + 120ms). The bound sits between the two, with room for
-    // Windows' coarse timers (about 15.6ms a tick) and a busy CI runner.
-    expect(Date.now() - startedAt).toBeLessThan(185);
+    // A timer started before the sync part is due at 300ms and fires as soon as the busy-wait ends
+    // (about 300ms). One that only started after it would fire at about 600ms (300ms sync + 300ms).
+    // The bound sits between the two with 180ms of room for Windows' coarse timers (about 15.6ms a
+    // tick) and a busy CI runner, which once went 73ms over a tighter version of this test.
+    expect(Date.now() - startedAt).toBeLessThan(480);
     expect(finalizer).toHaveBeenCalledTimes(1);
   });
 
