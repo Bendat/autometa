@@ -102,8 +102,8 @@ const failureOf = (
   new EnsureError({
     matcher: name,
     message: [`expect(received)${negated ? ".not" : ""}.${callOf(name, args)}`, reason ?? `Expected value ${negated ? "not " : ""}to pass ${callOf(name, args)}`].join("\n\n"),
-    actual: "actual" in shown && shown.actual !== undefined ? shown.actual : subject,
-    ...("expected" in shown && shown.expected !== undefined ? { expected: shown.expected } : {}),
+    actual: "actual" in shown ? shown.actual : subject,
+    ...("expected" in shown ? { expected: shown.expected } : {}),
     ...(label !== undefined ? { receivedLabel: label } : {}),
   });
 

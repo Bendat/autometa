@@ -72,7 +72,8 @@ export interface MatcherVerdict {
   /**
    * What the failure shows after `Received:`, instead of the whole subject. Return it when the subject is big or carries
    * what should not be printed: a matcher on an HTTP response returns the status, not the response with its request.
-   * Only read when the check fails. Without it (or when it is `undefined`) the failure shows the subject.
+   * Only read when the check fails. Without the key the failure shows the subject; a key set to `undefined` (a missing
+   * header, say) shows no `Received:` line, never the subject.
    */
   readonly actual?: unknown;
   /** What the failure shows after `Expected:`. Without it the failure has no `Expected:` line. */

@@ -503,7 +503,7 @@ const toBeOnTheMenu = defineMatcher({
 });
 ```
 
-`check` may also return `actual` and `expected`, which say what a failure shows. `Received:` is `actual` when the verdict has one, and the whole subject when it does not; `Expected:` is `expected`, and is left out when there is none. Return them when the subject is large or carries what must not be printed. Both are only read when the check fails:
+`check` may also return `actual` and `expected`, which say what a failure shows. `Received:` is `actual` when the verdict has the key, and the whole subject when it does not (an `actual` of `undefined`, such as a missing header, prints no `Received:` line and never the subject); `Expected:` is `expected`, and is left out when there is none. Return them when the subject is large or carries what must not be printed. Both are only read when the check fails:
 
 ```ts
 type Reply = { status: number; request: { headers: Record<string, string> } };

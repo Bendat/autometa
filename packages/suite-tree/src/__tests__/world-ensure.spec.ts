@@ -476,6 +476,21 @@ describe("what a verdict shows: `actual` and `expected` (D-101)", () => {
     expect(error.message).not.toContain("Bearer x");
   });
 
+  it("shows no subject when the check returns `actual: undefined`", async () => {
+    const toHaveHeader = defineMatcher({
+      check: (actual: Reply, name: string) => {
+        const value = (actual as unknown as { headers?: Record<string, string> }).headers?.[name];
+        return { pass: value !== undefined, actual: value, expected: `a "${name}" header` };
+      },
+    });
+    const error = await failure(() => inStep(({ ensure }) => ensure(reply).toHaveHeader("x-trace"), { assertions: { matchers: { toHaveHeader } } }));
+    expect(error.actual).toBeUndefined();
+    expect(error.message).not.toContain("Received");
+    expect(error.message).toMatch(/Expected: .*x-trace/u);
+    expect(error.message).not.toContain("authorization");
+    expect(error.message).not.toContain("Bearer x");
+  });
+
   it("prints the subject as before when the check returns neither", async () => {
     const error = await failure(() => inStep(({ ensure }) => ensure({ status: 500 }).toBeQuiet(), declaration));
     expect(error.actual).toEqual({ status: 500 });
