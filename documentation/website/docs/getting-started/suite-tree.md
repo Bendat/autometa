@@ -1340,6 +1340,8 @@ export const adminExtras = defineStepPack(admin, "admin-extras", ({ Given }) => 
 
 The pack has the world and the parameter types of `admin`, and it can be attached to `admin` and to every node below it. Anywhere else is a compile error, and [AM2528](../reference/error-codes.md#am2528) at run time.
 
+The pack's need is `admin`'s world without `ensure` and `is`, so a module below `admin` that adds its own matchers or facets still takes the pack. Its steps see `admin`'s matchers, as they are typed with the anchor's world.
+
 ### Keep state private to a pack
 
 A pack declares slots in `state`. They are the same `slot<T>()` and `response<T>(phrase)` that a node declares (see [Sharing state between steps](#sharing-state-between-steps)), with one difference: **they are never on the world**. Only the pack's own steps write them, and code that holds the pack can read them:

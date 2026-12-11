@@ -673,7 +673,29 @@ export const bills = api.module("bills", { use: [orderSteps] });
 | `need<T>()` | a marker | `requires.world`: what a pack's steps read from the world. Checked at the node the pack is attached to |
 | `pack.state.<slot>` | `get()`, `has()` | the pack's read-only handles; see below. `set` is on `state` in the `register` callback only |
 
-**`requires`** has two keys. `world: need<T>()` is a type: a node whose world is not assignable to `T` does not compile with the pack in `use`, and the message names the missing members (`step pack http-status needs http, statusCode, which this node does not provide`). The node's world includes what the node's own `fixtures()` declares, so a node can meet the need itself ([an example](../getting-started/suite-tree.md#a-need-the-node-provides-itself)). `parameterTypes` is a list of `defineParameterType` values the expressions of the pack use: the node or a node above it must register them. Run time checks this part only ([AM2528](./error-codes.md#am2528)); a type is gone at run time. An anchored pack has no `requires`: its needs are the anchor's.
+**`requires`** has two keys. `world: need<T>()` is a type: a node whose world is not assignable to `T` does not compile with the pack in `use`, and the message names the missing members (`step pack http-status needs http, statusCode, which this node does not provide`). The node's world includes what the node's own `fixtures()` declares, so a node can meet the need itself ([an example](../getting-started/suite-tree.md#a-need-the-node-provides-itself)). `parameterTypes` is a list of `defineParameterType` values the expressions of the pack use: the node or a node above it must register them. Run time checks this part only ([AM2528](./error-codes.md#am2528)); a type is gone at run time. An anchored pack has no `requires`: its need is the anchor's world, without `ensure` and `is`. A node below the anchor has every matcher and facet the anchor has, and may add its own, so it still takes the pack.
+
+**An anchored pack and the node's matchers.** The pack's steps are typed with the anchor's whole world, so they see the anchor's matchers and not a module's. A module below the anchor that adds a matcher of its own still takes the pack:
+
+```ts
+import { defineMatcher, defineStepPack } from "@autometa/core";
+import { admin } from "./groups/admin/node";
+
+const isUpperCase = defineMatcher({ check: (actual: string) => ({ pass: actual === actual.toUpperCase() }) });
+
+// the pack uses the built-in matchers only: its steps see the anchor's matchers, not the module's
+export const adminExtras = defineStepPack(admin, "admin-extras", ({ Then }) => {
+  Then("the reply is {string}", (text: string, { ensure }) => {
+    ensure(text).toBe(text.trim());
+  });
+});
+
+// `reports` adds a matcher; `admin-extras` still attaches, because the pack's need leaves out `ensure` and `is`
+export const reports = admin.module("reports", {
+  assertions: { matchers: { isUpperCase } },
+  use: [adminExtras],
+});
+```
 
 **`register` is synchronous.** A function that returns a promise is [AM2502](./error-codes.md#am2502) (and a type error): register every step before it returns, and do asynchronous work inside the steps.
 
