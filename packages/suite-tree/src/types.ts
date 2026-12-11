@@ -256,11 +256,12 @@ export interface FixtureKit<Sp extends Spec> {
   fixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2>;
   fixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
   packageFixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2, 'top'>;
-  packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
+  // The one that reads `assertions` is before the plain scoped one: options in a variable fit both, and the first would drop what is brought.
   packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp, const CM extends MatcherDecl = {}, const CA extends FacetDecl = {}>(
     factory: (world: FactoryWorld<Sp2, S>) => T,
     options: { scope?: S; assertions: { from: string; matchers?: CM; facets?: CA } }
   ): BringingFixtureDef<Awaited<T>, S, Sp2, Brings<CM, CA>>;
+  packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
   override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp2, 'inherit'>;
   override<S extends Scope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;
   layers<A extends FixtureDecl<InLayer<Sp, 1>>>(a: A): Layered<[A]>;

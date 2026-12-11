@@ -210,10 +210,8 @@ export function fixture(factory: unknown, options?: unknown): unknown {
 export function packageFixture<Sp extends Spec, T = unknown>(
   factory: (world: FactoryWorld<Sp, "scenario">) => T
 ): FixtureDef<Awaited<T>, "scenario", Sp, "top">;
-export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
-  factory: (world: FactoryWorld<Sp, S>) => T,
-  options?: { scope: S }
-): FixtureDef<Awaited<T>, S, Sp, "top">;
+// The signature that reads `assertions` comes before the plain scoped one: options held in a variable, with a scope and
+// assertions, are also a `{ scope }`, and the first overload that fits would drop what the fixture brings from the type.
 export function packageFixture<
   Sp extends Spec,
   S extends Scope = "scenario",
@@ -224,6 +222,10 @@ export function packageFixture<
   factory: (world: FactoryWorld<Sp, S>) => T,
   options: { scope?: S; assertions: { from: string; matchers?: CM; facets?: CA } }
 ): BringingFixtureDef<Awaited<T>, S, Sp, Brings<CM, CA>>;
+export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
+  factory: (world: FactoryWorld<Sp, S>) => T,
+  options?: { scope: S }
+): FixtureDef<Awaited<T>, S, Sp, "top">;
 export function packageFixture(factory: unknown, options?: unknown): unknown {
   const call = "packageFixture(factory, options)";
   const brings = isRecord(options) && "assertions" in options ? broughtOf(call, options["assertions"]) : undefined;

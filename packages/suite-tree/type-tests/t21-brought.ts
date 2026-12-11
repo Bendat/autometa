@@ -154,3 +154,25 @@ packageFixture(() => 1, { assertions: { matchers: tillMatchers } });
 packageFixture(() => 1, { assertions: { from: 'x', matchers: { toBeSomething: () => true } } });
 // @ts-expect-error  a facet is made with defineFacet
 packageFixture(() => 1, { assertions: { from: 'x', facets: { till: { last: () => 1 } } } });
+
+// ---- options kept in a variable bring just the same: the overload that reads `assertions` comes first, so the bringing type
+// is the one chosen, with or without a scope, and a plain options object is still the plain fixture
+const scopedOptions = { scope: 'worker' as const, assertions: { from: '@acme/till', matchers: tillMatchers, facets: { till: tillFacet } } };
+const unscopedOptions = { assertions: { from: '@acme/till', matchers: tillMatchers, facets: { till: tillFacet } } };
+const plainOptions = { scope: 'worker' as const };
+const viaVariable = packageFixture(() => new Till(), scopedOptions);
+type _viaVariable = Assert<Equal<typeof viaVariable extends BringingFixtureDef<Till, 'worker', any, any> ? true : false, true>>;
+const viaUnscoped = packageFixture(() => new Till(), unscopedOptions);
+type _viaUnscoped = Assert<Equal<typeof viaUnscoped extends BringingFixtureDef<Till, 'scenario', any, any> ? true : false, true>>;
+const viaPlain = packageFixture(() => new Till(), plainOptions);
+type _viaPlain = Assert<Equal<typeof viaPlain extends BringingFixtureDef<Till, 'worker', any, any> ? true : false, false>>;
+const scopedKit = defineSuite({ fixtures({ packageFixture: pf }) { return { scoped: pf(() => new Till(), scopedOptions) }; } });
+scopedKit.Then('the kit, options in a variable with a scope', ({ ensure }) => {
+  const ok = ensure(reply).toHaveCode(200).value;
+  type _ok = Assert<Equal<typeof ok, Ok>>;
+  ensure.till.last({ path: '/' }).toHaveCode(200);
+});
+const unscopedKit = defineSuite({ fixtures({ packageFixture: pf }) { return { unscoped: pf(() => 'u', unscopedOptions) }; } });
+unscopedKit.Then('the kit, options in a variable without one', ({ ensure }) => { ensure(reply).toHaveCode(200); ensure.till.last({ path: '/' }); });
+const moduleSuite = defineSuite({ fixtures() { return { till: packageFixture(() => new Till(), scopedOptions) }; } });
+moduleSuite.Then('the module-level function too', ({ ensure }) => { ensure(reply).toHaveCode(200); ensure.till.last({ path: '/' }); });
