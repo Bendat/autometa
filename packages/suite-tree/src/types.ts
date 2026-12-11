@@ -223,6 +223,16 @@ export type FixtureEntry<Sp extends Spec> =
   | FixtureDef<unknown, Scope, Sp, Space>
   | OverrideDef<unknown, Sp, Scope | 'inherit'>;
 export type FixtureDecl<Sp extends Spec> = Record<string, FixtureEntry<Sp>>;
+declare const fixturesPending: unique symbol;
+/**
+ * What `F` stands at until TypeScript has inferred it from a node's `fixtures` method: the fixture declaration the
+ * factories are typed from, with a brand no type a user writes can carry. The brand is required, not optional: an
+ * index-signature type is assignable to an optional symbol property, so a dictionary a method returns would pass for
+ * the default. {@link PackUse} tells the two apart by it.
+ */
+export type FixturesPending<Sp extends Spec> = FixtureDecl<Sp> & { readonly [fixturesPending]: true };
+/** What a `fixtures` method may return: `F` itself, or, while `F` is still the pending default, the declaration without the brand. */
+export type Unpending<F> = F extends { readonly [fixturesPending]: true } ? Omit<F, typeof fixturesPending> : F;
 
 // ---- layers (D-81)
 declare const LAYERED: unique symbol;
@@ -379,7 +389,13 @@ export interface EmptySpec extends Spec {
 
 /** The node's own declaration, one generic per slot (a function-valued slot cannot share one with another). */
 /** F defaults to its own constraint (an index signature) so TypeScript types the factories from it; no fixtures means that default. */
-export type Declared<F> = F extends Layered<any> ? Unlayered<F> : string extends keyof F ? {} : F;
+export type Declared<F> = F extends Layered<any> ? Unlayered<F> : F extends { readonly [fixturesPending]: true } ? {} : string extends keyof F ? NamedKeysOnly<F> : F;
+/**
+ * `F` without its index signatures. A `fixtures` method may return a dictionary type: its named keys are what the node
+ * provides, and the index signature provides nothing the checks can name. Left in, it would stand for every key, and
+ * the merge into the parent's fixtures (`Omit<..., keyof F>`) would drop everything the node inherits.
+ */
+export type NamedKeysOnly<F> = { [K in keyof F as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: F[K] };
 export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F0, U extends readonly AnyPack[], F = Declared<F0>> = {
   readonly env: MergeEnv<P['env'], CE>;
   readonly state: Flat<Omit<P['state'], keyof CS> & StateOut<CS>>;
@@ -857,25 +873,54 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
    * Write a method, `fixtures() { return {...}; }`. A function is checked after the node's env is inferred, and an
    * object literal is not: TypeScript resolves `override(...)` inside an object before it knows the env.
    */
-  readonly fixtures?: (this: void, kit: FixtureKit<Ctx<P, CE, CS>>) => F;
-  readonly use?: U & CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, []>, U>;
+  readonly fixtures?: (this: void, kit: FixtureKit<Ctx<P, CE, CS>>) => Unpending<F>;
+  /** The packs. Their needs are checked by the `use` of {@link PackAndFixtureChecks}, which is intersected with this one. */
+  readonly use?: U;
 }
+
+/**
+ * The packs of `use` against a node's spec (D-75): each pack that needs what the node lacks becomes the message naming
+ * every missing piece. The compiler reports it on the node's declaration, not the `use` line, because it does not
+ * elaborate an error into the union {@link PackAndFixtureChecks} is.
+ *
+ * It cannot always be written there. A node with a `fixtures` method is checked twice. TypeScript first checks the call
+ * without the method, which it can type only once the node's env is known, and `F` still stands at its default: the
+ * node would look as if it provided no fixtures, and the pack's need would be reported missing before `F` is inferred
+ * from the method (D-71). So while `F` is that default (the branded {@link FixturesPending}) the check says nothing, and the
+ * check that counts is the second one. A `fixtures` method that returns a dictionary type (`Record<string, ...>`) is
+ * not that default, however much its keys look like it, and its packs are checked against what it declares: nothing
+ * but the keys it names. A node with no `fixtures` at all has no second check, and is checked at once.
+ */
+export type PackUse<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F, U extends readonly AnyPack[]> =
+  F extends { readonly [fixturesPending]: true } ? U : CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, []>, U>;
+/**
+ * What a node says besides its slots, as a union of the two ways to declare fixtures: a `fixtures` method, checked
+ * after `F` is inferred from it, or none, checked at once. It is a union, and not two signatures, because TypeScript
+ * names only the last of more than three failing overloads, which would hide the message.
+ */
+export type PackAndFixtureChecks<P extends Spec, CE, CS, CP extends NamedList, CT extends NamedList, CD extends NamedList, CM, CA, F, U extends readonly AnyPack[]> =
+  | (WithFixtures & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly use?: PackUse<P, CE, CS, CP, CT, CD, CM, CA, F, U> })
+  | (WithoutFixtures & { readonly use?: CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, {}, []>, U> });
+/** A node that declares `fixtures` (a method), and so is checked once `F` is inferred from it. */
+export type WithFixtures = { readonly fixtures: object };
+/** A node that declares none. */
+export type WithoutFixtures = { readonly fixtures?: undefined };
 
 export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
   /** A node with its own env. */
   <const N extends string, CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<P, CE, CS>> | Layered<any> = FixtureDecl<Ctx<P, CE, CS>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<P, CE, CS>> | Layered<any> = FixturesPending<Ctx<P, CE, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
     /** `env`: inline `(parent) => ({...})`, or a schema value extended from the parent's (env-module-aware 3.2, 3.3). */
-    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
+    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<P, CE, CS, CP, CT, CD, CM, CA, F, U> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
   ): NodeOf<Kd, ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   /** A node that adds no env keys: it keeps every inherited one. */
   <const N extends string, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<P, {}, CS>> | Layered<any> = FixtureDecl<Ctx<P, {}, CS>>, const U extends readonly AnyPack[] = []>(
+    F extends FixtureDecl<Ctx<P, {}, CS>> | Layered<any> = FixturesPending<Ctx<P, {}, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
-    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<P, Unlayered<F>> & LayerChecks<F>
+    def?: NodeDef<P, {}, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<P, {}, CS, CP, CT, CD, CM, CA, F, U>
   ): NodeOf<Kd, ExtendSpec<P, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
 
@@ -883,13 +928,13 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
 export interface DefineSuite {
   <CE extends EnvShape, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<EmptySpec, CE, CS>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, CE, CS>>, const U extends readonly AnyPack[] = []>(
-    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F> & { readonly env: EnvSchema<CE> }
+    F extends FixtureDecl<Ctx<EmptySpec, CE, CS>> | Layered<any> = FixturesPending<Ctx<EmptySpec, CE, CS>>, const U extends readonly AnyPack[] = []>(
+    def: NodeDef<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U> & { readonly env: EnvSchema<CE> }
   ): RootNode<ExtendSpec<EmptySpec, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   <CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
     const CD extends NamedList = [], CM extends MatcherDecl = {}, CA extends FacetDecl = {},
-    F extends FixtureDecl<Ctx<EmptySpec, {}, CS>> | Layered<any> = FixtureDecl<Ctx<EmptySpec, {}, CS>>, const U extends readonly AnyPack[] = []>(
-    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & FixtureChecks<EmptySpec, Unlayered<F>> & LayerChecks<F>
+    F extends FixtureDecl<Ctx<EmptySpec, {}, CS>> | Layered<any> = FixturesPending<Ctx<EmptySpec, {}, CS>>, const U extends readonly AnyPack[] = []>(
+    def?: NodeDef<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>
   ): RootNode<ExtendSpec<EmptySpec, {}, CS, CP, CT, CD, CM, CA, F, U>>;
 }
 

@@ -1285,7 +1285,41 @@ The check is made where the pack is attached. A node that lacks something fails 
 step pack http-status needs http, statusCode, which this node does not provide
 ```
 
-An editor shows it on the `use` line. Code that is not type-checked (JavaScript, or a cast) gets the part of the check that is still possible at run time: [AM2528](../reference/error-codes.md#am2528) for a parameter type the node does not provide. A `need<T>()` is a type, and a type does not exist at run time.
+An editor shows it on the node's declaration. Code that is not type-checked (JavaScript, or a cast) gets the part of the check that is still possible at run time: [AM2528](../reference/error-codes.md#am2528) for a parameter type the node does not provide. A `need<T>()` is a type, and a type does not exist at run time.
+
+#### A need the node provides itself
+
+A node can meet a pack's need with its own `fixtures()`, in the same declaration that lists the pack. The check reads the fixtures the node declares as well as the ones it inherits, so `httpStatus` attaches to a group that builds its own `http`:
+
+```ts title="src/groups/legacy/legacy.node.ts"
+import { root } from "../../suite";
+import { httpStatus, statusCode } from "../../packs/http-status";
+
+export const legacy = root.group("legacy", {
+  parameterTypes: [statusCode],
+  fixtures({ packageFixture }) {
+    // The pack's `need<{ http: Http }>()` is met here, by this node.
+    return { http: packageFixture(() => makeHttp("https://legacy.cafe.example")) };
+  },
+  use: [httpStatus],
+});
+```
+
+A fixture declared with `fixture(...)` is on `app`, so a pack that wants it writes `need<{ app: { http: Http } }>()`; one declared with `packageFixture(...)` is at the top of the world, as in the example. A node that gives only part of what the pack asks for is told what is left:
+
+```ts
+export const half = root.group("half", {
+  fixtures({ packageFixture }) {
+    return { http: packageFixture(() => makeHttp("https://legacy.cafe.example")) };
+  },
+  // httpStatus also needs {statusCode}, and this node registers no such parameter type
+  use: [httpStatus],
+});
+```
+
+```text
+step pack http-status needs statusCode, which this node does not provide
+```
 
 A pack's `need` is checked against the node it is attached to, not the module that runs it. The example project attaches `stampCard` to its `bills` module because `bills` overrides `http`: the pack's `http` is the module's, and the pack's card lives under `/bills`.
 

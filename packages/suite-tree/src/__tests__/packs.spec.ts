@@ -347,6 +347,28 @@ describe("a pack's steps in a run", () => {
     expect(seen).toEqual(["shop http", "root http"]);
   });
 
+  it("attaches to a node whose own method-form fixtures provide what the pack needs (D-71, D-75)", async () => {
+    const seen: unknown[] = [];
+    const pack = defineStepPack("greeting", { requires: { world: need<{ app: { http: string } }>() } }, ({ When }) => {
+      When("a hello", ({ app }) => {
+        seen.push(app.http);
+      });
+    });
+    // The need is a type: nothing of it is checked at run time, so a node with fixtures of its own attaches like any other.
+    const root = defineSuite({});
+    const shop = root.group("shop", {
+      fixtures({ fixture }) {
+        return { http: fixture(() => "shop http") };
+      },
+      use: [pack],
+    });
+    const { registrations, steps } = build(shop);
+    expect(registrations.map((entry) => entry.node)).toEqual(["shop"]);
+    expect(readNode(shop)?.own.packs.map((entry) => entry.name)).toEqual(["greeting"]);
+    await steps[0]?.handler({ app: { http: "shop http" } });
+    expect(seen).toEqual(["shop http"]);
+  });
+
   it("see the parameter types of the chain, and convert with them", async () => {
     const seen: unknown[] = [];
     const pack = defineStepPack("status", { requires: { parameterTypes: [statusCode] } }, ({ Then }) => {

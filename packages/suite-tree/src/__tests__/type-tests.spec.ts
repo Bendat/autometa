@@ -334,6 +334,133 @@ describe("what the compiler says about step packs (slice 5)", () => {
   });
 });
 
+describe("a pack's need met by the node's own fixtures (D-71, D-75)", () => {
+  const header = [
+    "import { defineStepPack, defineSuite, need } from '@autometa/suite-tree';",
+    "import type { Clock, HttpClient } from './support';",
+    "declare const client: HttpClient;",
+    "declare const clock: Clock;",
+    // `fixture` puts a fixture on `app`, `packageFixture` at the top of the world: a pack asks for either by where it is.
+    "const status = defineStepPack('http-status', { requires: { world: need<{ app: { http: HttpClient } }>() } }, () => {});",
+    "const top = defineStepPack('top-http', { requires: { world: need<{ http: HttpClient }>() } }, () => {});",
+    "const both = defineStepPack('both', { requires: { world: need<{ app: { http: HttpClient; clock: Clock } }>() } }, () => {});",
+  ];
+
+  it("counts a need provided by the node's own method-form fixtures as met, at a group, a module and the root", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "const root = defineSuite({});",
+        "root.group('own', { fixtures({ fixture }) { return { http: fixture(() => client) }; }, use: [status] });",
+        "root.group('first', { use: [status], fixtures({ fixture }) { return { http: fixture(() => client) }; } })",
+        "  .module('module', { fixtures({ fixture }) { return { clock: fixture(() => clock) }; }, use: [both] });",
+        "root.group('package', { fixtures({ packageFixture }) { return { http: packageFixture(() => client) }; }, use: [top] });",
+        "root.group('layered', {",
+        "  fixtures({ layers }) { return layers({ http: () => client }, { clock: () => clock }); },",
+        "  use: [both],",
+        "});",
+        "defineSuite({ fixtures({ fixture }) { return { http: fixture(() => client) }; }, use: [status] });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  });
+
+  it("still counts fixtures returned as a plain object, and fixtures inherited from above", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "const root = defineSuite({ fixtures() { return { http: () => client }; } });",
+        "root.group('plain', { fixtures() { return { clock: () => clock }; }, use: [both] });",
+        "root.group('inherited', { use: [status] }).module('deeper', { use: [status] });",
+        "const sibling = defineSuite({ fixtures({ fixture }) { return { http: fixture(() => client), clock: fixture(() => clock) }; } });",
+        "sibling.group('inherited', { use: [both] });",
+      ].join("\n")
+    );
+    expect(messages).toEqual([]);
+  });
+
+  it("still fails where nothing provides the need, with or without a fixtures method", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "defineSuite({}).group('none', { use: [status] });",
+        "defineSuite({}).group('other', { fixtures({ fixture }) { return { clock: fixture(() => clock) }; }, use: [status] });",
+        "defineSuite({}).group('wrong-space', { fixtures({ fixture }) { return { http: fixture(() => client) }; }, use: [top] });",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(3);
+    expect(messages[0]).toContain('"step pack http-status needs app.http, which this node does not provide"');
+    expect(messages[1]).toContain('"step pack http-status needs app.http, which this node does not provide"');
+    expect(messages[2]).toContain('"step pack top-http needs http, which this node does not provide"');
+  });
+
+  it("names only the keys that are still missing when the node provides part of the need", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "defineSuite({}).group('partial', { fixtures({ fixture }) { return { http: fixture(() => client) }; }, use: [both] });",
+        "defineSuite({}).group('nothing', { use: [both] });",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('"step pack both needs app.clock, which this node does not provide"');
+    expect(messages[0]).not.toContain("app.http, ");
+    expect(messages[1]).toMatch(/step pack both needs (?=.*app\.clock)(?=.*app\.http)[a-zA-Z., ]+, which this node does not provide/);
+  });
+});
+
+describe("a pack's need against fixtures returned as a dictionary type", () => {
+  const header = [
+    "import { defineStepPack, defineSuite, need } from '@autometa/suite-tree';",
+    "import type { HttpClient } from './support';",
+    "declare const client: HttpClient;",
+    "const top = defineStepPack('top-http', { requires: { world: need<{ http: HttpClient }>() } }, () => {});",
+    "const status = defineStepPack('http-status', { requires: { world: need<{ app: { http: HttpClient } }>() } }, () => {});",
+  ];
+
+  it("reports a need the dictionary does not provide, as it does for any other fixtures", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "defineSuite({}).group('dictionary', {",
+        "  fixtures(): Record<string, () => number> { return {}; },",
+        "  use: [top],",
+        "});",
+        "defineSuite({}).group('dictionary-app', {",
+        "  fixtures(): Record<string, () => number> { return {}; },",
+        "  use: [status],",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('"step pack top-http needs http, which this node does not provide"');
+    expect(messages[1]).toContain('"step pack http-status needs app.http, which this node does not provide"');
+  });
+
+  it("passes a dictionary that names the needed key beside the index signature, or one that inherits it, and still fails one that names another", () => {
+    const messages = diagnosticsOf(
+      [
+        ...header,
+        "type Provided = { [name: string]: () => HttpClient | number; http: () => HttpClient };",
+        "defineSuite({}).group('named', {",
+        "  fixtures(): Provided { return { http: () => client }; },",
+        "  use: [status],",
+        "});",
+        "defineSuite({ fixtures({ fixture }) { return { http: fixture(() => client) }; } }).group('inherits', {",
+        "  fixtures(): Record<string, () => number> { return {}; },",
+        "  use: [status],",
+        "});",
+        "defineSuite({}).group('named-other', {",
+        "  fixtures(): Provided & { clock: () => number } { return { http: () => client, clock: () => 1 }; },",
+        "  use: [top],",
+        "});",
+      ].join("\n")
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('"step pack top-http needs http, which this node does not provide"');
+  });
+});
+
 describe("the cost of type-checking a large suite", () => {
   const generated: string[] = [];
   afterAll(() => {
@@ -394,9 +521,12 @@ describe("the cost of type-checking a large suite", () => {
     // about 31,600 for 150 more steps, the attachments about 117,900, and the whole is 1.23 times the suite without.
     // TypeScript 5.4.5 is not asserted here (this repo type-checks the tests with one compiler): by hand it counts
     // 2,402,830 against 1,305,102, 1.84 times, about 26,000 per anchored attachment. The bounds are about 1.5 to 2 times
-    // the measured numbers, so an attachment check that grew by half would fail.
+    // the measured numbers, so an attachment check that grew by half would fail. Measured again when a pack's need could
+    // be met by the node's own `fixtures` (the check became two branches): 177,740 instantiations over the control before,
+    // 181,683 after (2% more), so that bound is 200,000. Measured once more when the default of `F` became a brand (so that a dictionary
+    // a `fixtures` method returns is checked): 192,462 (6% more than 181,683), still under 200,000.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
-    expect(large.instantiations - control.instantiations).toBeLessThan(180_000);
+    expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.
     expect(large.instantiations / small.instantiations).toBeLessThan(1.15);
     expect(large.instantiations / control.instantiations).toBeLessThan(1.4);
