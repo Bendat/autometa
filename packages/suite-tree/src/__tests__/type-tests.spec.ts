@@ -545,9 +545,10 @@ describe("the cost of type-checking a large suite", () => {
     // 722,057 against 592,118 without), where the same suite measured 190,192 before that change. The steps and layers
     // measurements do not move. The bound stays at 200,000, and the ratio bound at 1.4. Measured again when a matcher could
     // narrow its subject (`Narrowing`, D-101): the packs figure stays at 129,939 over the control, the steps figure went from
-    // 31,545 to 31,785 and the layers figure from 36,431 to 36,671 (one more conditional in `NodeMatchers`, under 1%). Measured
-    // again when a package fixture could bring matchers and facets (D-101): none of the three figures moved (31,785, 36,671 and
-    // 129,939), so a node without such a fixture pays nothing for the feature.
+    // 31,545 to 31,785 and the layers figure from 36,431 to 36,671 (one more conditional in `NodeMatchers`, under 1%).
+    // Measured again when a facet's chain became one of either polarity (`FacetChain`, D-103): steps 31,785 to 31,848, layers
+    // 36,671 to 36,734, packs 129,940 over the control. No bound changed. Measured again when a package fixture could bring
+    // matchers and facets (D-101): none of the three figures moved, so a node without such a fixture pays nothing for it.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.

@@ -561,6 +561,7 @@ The narrowing is on the chain the matcher returns, and that chain is only used a
 | --- | --- |
 | `ensure(x).m()` | narrowed. On a node in soft mode and inside `ensure.all` too: there a failed check is collected, the chain ends (what is chained after it does not run), and `.value` of it throws the failure |
 | `ensure(x).not.m()` | as it was (a pass proves the opposite) |
+| `ensure(x).m()` inside a facet, and a chain a facet method returns (`ensure.<facet>.last().m()`, under `ensure.not` too) | as it was (the facet is read both ways, so its chain says neither; `ensure.always(x)` in a facet is the plain chain and narrows) |
 | `ensure.soft(x).m()` | as it was (a soft chain runs every check, and has no `.value`) |
 
 On a node in soft mode a narrowed `.value` is safe to read:
@@ -621,9 +622,11 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 
 | Context member | Type | Meaning |
 | --- | --- | --- |
-| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../getting-started/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. `ensure.always(x)` is never negated, for a precondition that must hold either way |
+| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../getting-started/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. Its chain is a `FacetChain`: it is negated or not by how the facet is read, so no matcher narrows it and `.value` is the subject as given. `ensure.always(x)` is never negated: it is the plain chain, for a precondition that must hold either way and for a value the facet reads back (`ensure.always(body).toBeDefined().value`) |
 | `isNot` | `boolean` | `false` for `ensure.<facet>`, `true` for `ensure.not.<facet>`. For a check written by hand, since `ensure` already knows |
 | `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
+
+**A method may return its chain.** `at: (path: string) => ensure(read(path))` lets a step go on: `ensure.json.at("total").toBeGreaterThan(0)`, and `ensure.not.json.at("total").toBe(0)`. The chain is the same type both ways and proves nothing either way. Annotate it as `FacetChain<T>` (exported by `@autometa/core`) if you write the return type out. To read a narrowed value in a step, assert on the value itself: `ensure(value).toBeDefined().value`.
 
 **One factory, two polarities.** `ensure.<facet>` is the factory's result with `isNot: false`, and `ensure.not.<facet>` its result with `isNot: true`. The factory runs lazily, the first time a polarity is read, and once for each world and polarity. It does not run for a step that never reads the facet. A world is one scenario's (or hook's) world for one node, so state the facet keeps in the factory's closure belongs to that scenario.
 

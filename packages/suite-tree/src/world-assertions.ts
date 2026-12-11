@@ -24,7 +24,8 @@ import type { FacetRuntime } from "./define";
  *   with the package's `EnsureError`, so a failure looks the same whoever defined the matcher.
  * - A facet the node declared (`defineFacet`) is a member of `ensure`, and again of `ensure.not`. Its factory runs the first
  *   time a polarity is read, once for this world, and is given that polarity's `ensure` (negated under `not`, in the node's
- *   mode), `isNot` and the world `ensure` belongs to.
+ *   mode), `isNot` and the world `ensure` belongs to. A chain made by that `ensure` is typed as one of either polarity
+ *   (`FacetChain`), so a facet method that returns it is typed truly under `ensure.not.<facet>` too.
  * - The node's assertion mode makes `ensure(subject)` the engine's `ensure.soft(subject)`, made in the scope the invocation
  *   collects in (`withStep` opens an `ensure.all` scope for a soft node's step or hook): a failure is collected there, and the
  *   step or hook fails with all of them when it ends, from inside the redaction that wraps it. A block the step opened

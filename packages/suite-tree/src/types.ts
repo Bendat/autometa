@@ -11,6 +11,7 @@
 //   8. what the collector reads from a node (decl), for the project model
 import type {
   EnsureChain,
+  EnsureEitherChain,
   EnsureNegatedChain,
   EnsureOptions,
   EnsureStatics,
@@ -167,10 +168,20 @@ export type NoFacetClashes<P, C> = {
     : K extends keyof P ? AssertionName<K, P, 'facet'> : C[K];
 };
 /**
- * The assertion engine's `ensure` as a facet sees it: the polarity of the facet is already in it, so under `ensure.not.<facet>`
- * `ensure(x)` is `ensure(x).not`. `always` is the other polarity's twin for what must not be inverted (a precondition).
+ * The chain a facet's `ensure(subject)` gives (D-103): negated or not, by how the facet is read. The facet is written once
+ * for both, so the type says neither: a check that passed proves nothing about the subject (under `ensure.not.<facet>` it
+ * passed because it did not hold), no matcher narrows, `.value` is the subject as it was given, and `.not` is another
+ * chain of the same kind. A method that returns it is typed truly under `ensure.<facet>` and `ensure.not.<facet>` alike.
+ * `M` is for a package that puts its matchers on the chain it returns (`ensure.http.last(...)`).
  */
-export type FacetEnsure = (<T>(subject: T, options?: EnsureOptions) => Chain<T, {}>) & {
+export type FacetChain<T, M = {}> = Chain<T, M, boolean>;
+/**
+ * The assertion engine's `ensure` as a facet sees it: the polarity of the facet is already in it, so under `ensure.not.<facet>`
+ * `ensure(x)` is `ensure(x).not`, and its chain is a {@link FacetChain}, which narrows nothing. `always` is never negated, so
+ * it is the plain chain and narrows: it is for what must hold either way (a precondition), and for a value the facet reads
+ * back (`ensure.always(body).toBeDefined().value`).
+ */
+export type FacetEnsure = (<T>(subject: T, options?: EnsureOptions) => FacetChain<T>) & {
   readonly always: <T>(subject: T, options?: EnsureOptions) => Chain<T, {}>;
 };
 /**
@@ -503,13 +514,13 @@ type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean> = string 
     ? ([N] extends [never] ? (...args: A) => Chain<T, M, Negated, Soft>
       : <const A2 extends A>(...args: A2) => Chain<Proved<N, T, A2, Negated, Soft>, M, Negated, Soft>) : never;
 };
-/** What the chain's subject is after a narrowing matcher passed: narrowed on a positive `ensure(...)` chain, also where its failure is collected (a soft node, `ensure.all`): there a failed check ends the chain and `.value` throws the failure. As it was under `.not`, and on an `ensure.soft` chain, which runs every check and so proves nothing. */
-type Proved<N extends Narrowing, T, A, Negated extends boolean, Soft extends boolean> = Soft extends true ? T : Negated extends true ? T : Narrow<N, T, A>;
+/** What the chain's subject is after a narrowing matcher passed: narrowed on a positive `ensure(...)` chain, also where its failure is collected (a soft node, `ensure.all`): there a failed check ends the chain and `.value` throws the failure. As it was under `.not`, on an `ensure.soft` chain, which runs every check and so proves nothing, and on a facet's chain (`FacetChain`, D-103), which is negated or not by how the facet is read. */
+type Proved<N extends Narrowing, T, A, Negated extends boolean, Soft extends boolean> = Soft extends true ? T : [Negated] extends [false] ? Narrow<N, T, A> : T;
 type Toggle<Negated extends boolean> = Negated extends true ? false : true;
-/** The chain of `@autometa/assertions` for a subject: hard or soft (`ensure.soft`), negated or not. */
+/** The chain of `@autometa/assertions` for a subject: hard or soft (`ensure.soft`); negated, not, or either (`boolean`: a facet's chain). */
 type EngineChain<T, Negated extends boolean, Soft extends boolean> = Soft extends true
   ? (Negated extends true ? SoftNegatedChain<T> : SoftChain<T>)
-  : (Negated extends true ? EnsureNegatedChain<T> : EnsureChain<T>);
+  : (boolean extends Negated ? EnsureEitherChain<T> : Negated extends true ? EnsureNegatedChain<T> : EnsureChain<T>);
 /**
  * The chain `world.ensure(subject)` returns: the one of `@autometa/assertions` (every built-in matcher, `.not`, `resolves`,
  * `rejects`, `.each`) with the node's matchers added to it, also after `.not`. A matcher the node declared comes first in a
@@ -525,7 +536,11 @@ export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T
   readonly soft: (<T>(subject: T, options?: EnsureOptions) => Chain<T, M, false, true>) & { readonly eventually: SoftStatics['eventually'] };
   readonly all: EnsureStatics['all'];
   readonly eventually: EnsureStatics['eventually'];
-  /** The same facets, negated: `ensure.not.response.hasStatus(404)` passes when the status is not 404. */
+  /**
+   * The same facets, negated: `ensure.not.response.hasStatus(404)` passes when the status is not 404. They have the types of
+   * the positive ones, and truly: a chain a facet's `ensure` gives says neither polarity ({@link FacetChain}), so a method
+   * that returns one proves nothing either way.
+   */
   readonly not: { readonly [K in keyof Fa]: Fa[K] };
 } & Fa;
 /** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */

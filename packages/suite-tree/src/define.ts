@@ -147,6 +147,8 @@ export function isFacet(value: unknown): value is FacetDef & FacetRuntime {
  *
  * - `ensure`: the world's, already negated under `ensure.not.<facet>`, so a facet written on it needs no negation code of
  *   its own. It follows the node's mode (a soft node collects). `ensure.always` is never negated, for a precondition.
+ *   Its chain proves nothing (`FacetChain`): no matcher narrows it, because under `not` a check passes when it does not
+ *   hold. `ensure.always` is the plain chain, and narrows: use it for a value the facet reads back.
  * - `isNot`: whether the facet is read through `ensure.not`, for a check written by hand.
  * - `world`: the world `ensure` belongs to, typed by what the facet needs. Annotate the context with it.
  *

@@ -3,7 +3,7 @@ import { clearSecrets } from "@autometa/env";
 import { runInStepScope } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineFacet, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineFacet, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -153,6 +153,49 @@ describe("ensure.<facet> and ensure.not.<facet>", () => {
     const error = await failure(() => inStep(({ ensure }) => ensure.not.guarded.value(undefined, 2), declared));
     expect(error).toBeInstanceOf(EnsureError);
     expect(error.message).not.toContain(".not.toBeDefined");
+  });
+
+  describe("a chain a facet method returns", () => {
+    type Reply = { readonly status: 200; readonly data: string[] } | { readonly status: 500; readonly error: string };
+    const failed: Reply = { status: 500, error: "boom" };
+    const ok: Reply = { status: 200, data: ["a"] };
+    const toHaveStatus = defineMatcher({ check: (actual: { readonly status: number }, expected: number) => ({ pass: actual.status === expected, actual: actual.status, expected }) });
+    const reply = defineFacet(({ ensure }) => ({
+      of: (subject: unknown) => ensure(subject),
+      defined: (subject: unknown) => ensure(subject).toBeDefined().value,
+      always: (subject: unknown) => ensure.always(subject).toBeDefined().value,
+    }));
+    const hard = { assertions: { matchers: { toHaveStatus }, facets: { reply } } };
+    const soft = { assertions: { mode: "soft" as const, matchers: { toHaveStatus }, facets: { reply } } };
+
+    it("is the negated chain under `not`: it passes when the check does not hold, and `.value` is that subject", async () => {
+      for (const declaration of [hard, soft]) {
+        let value: unknown = "unset";
+        await inStep(({ ensure }) => { value = ensure.not.reply.of(failed).toHaveStatus(200).value; }, declaration);
+        expect(value).toBe(failed);
+        // a built-in that narrows does not narrow it either: the check passed because it did not hold
+        let defined: unknown = "unset";
+        await inStep(({ ensure }) => { defined = ensure.not.reply.of(undefined).toBeDefined().value; }, declaration);
+        expect(defined).toBeUndefined();
+      }
+      const error = await failure(() => inStep(({ ensure }) => ensure.not.reply.of(ok).toHaveStatus(200), hard));
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.message).toContain(".not.toHaveStatus(200)");
+    });
+
+    it("`.not` of that chain is the positive one", async () => {
+      await inStep(({ ensure }) => ensure.not.reply.of(ok).not.toHaveStatus(200), hard);
+      const error = await failure(() => inStep(({ ensure }) => ensure.not.reply.of(failed).not.toHaveStatus(200), hard));
+      expect(error).toBeInstanceOf(EnsureError);
+      expect(error.message).not.toContain(".not.");
+    });
+
+    it("a method written on `ensure.always` is not negated under `not`", async () => {
+      let value: unknown = "unset";
+      await inStep(({ ensure }) => { value = ensure.not.reply.always(1); }, hard);
+      expect(value).toBe(1);
+      expect(await failure(() => inStep(({ ensure }) => ensure.not.reply.always(undefined), hard))).toBeInstanceOf(EnsureError);
+    });
   });
 
   it("is a member of every node below the one that declares it, and not of one above", async () => {
