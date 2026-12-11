@@ -639,6 +639,22 @@ Things to know:
 
 - Handlers cannot be cancelled: a timed-out handler may keep running in the background, but its result is ignored.
   Pass your own `AbortSignal` or client timeout when the work must actually stop. A step's `signal` is aborted when the step ends.
+- A handler that never awaits fails too when it overruns, for steps and for hooks. A synchronous loop that runs past the
+  limit and then returns (or throws) times the step or hook out, as an async handler that is still waiting does. The
+  clock is read again when the handler settles, so one that finishes within its limit passes:
+
+  ```ts
+  When("the cache is rebuilt", { timeout: "20ms" }, () => {
+    const end = Date.now() + 150;
+    while (Date.now() < end) {
+      // busy-wait: 150ms of synchronous work
+    }
+  });
+  ```
+
+  ```text
+  ExecutionTimeoutError: Step "When the cache is rebuilt" timed out after 20ms
+  ```
 - A timed-out **step** still ends its step scope: step-end work runs before the step is reported. A `ensure.eventually`
   the step was awaiting is stopped (it does not keep polling to its own budget), and soft failures collected so far
   and un-awaited assertions are reported. The `ExecutionTimeoutError` stays the step's error; anything the step-end

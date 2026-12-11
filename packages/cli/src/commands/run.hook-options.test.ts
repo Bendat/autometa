@@ -386,6 +386,7 @@ root.Given("a step", () => undefined);
     const suite = `import { defineSuite, defineStepPack } from "@autometa/core";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const spin = (ms: number) => { const end = Date.now() + ms; while (Date.now() < end) {} };
 const pack = defineStepPack("slow things", {}, ({ Given }) => {
   Given("a slow pack step", { timeout: "50ms" }, async () => { await sleep(300); });
   Given("a pack step in time", { timeout: "5s" }, async () => { await sleep(10); });
@@ -394,12 +395,15 @@ export const root = defineSuite({ use: [pack] });
 root.Given("a slow step", { timeout: "50ms" }, async () => { await sleep(300); });
 root.Given("a step in time", { timeout: "5s" }, async () => { await sleep(10); });
 root.Given("a step in milliseconds", { timeout: 50 }, async () => { await sleep(300); });
+root.Given("a synchronous step", { timeout: 50 }, () => { spin(150); });
+root.Given("a synchronous step in time", { timeout: "5s" }, () => { spin(5); });
 `;
 
     it.each([
       ["a slow step", "a slow step"],
       ["a slow pack step", "a slow pack step"],
       ["a step in milliseconds", "a step in milliseconds"],
+      ["a synchronous step", "a synchronous step"],
     ])("fails %s that overruns, naming the step and its limit in milliseconds", async (step, text) => {
       scaffold(suite, { slow: `Feature: Slow\n  Scenario: overruns\n    Given ${step}\n` });
       const { summary, messages } = await run();
@@ -408,7 +412,7 @@ root.Given("a step in milliseconds", { timeout: 50 }, async () => { await sleep(
     }, 60_000);
 
     it("lets a step finish inside its limit", async () => {
-      scaffold(suite, { quick: "Feature: Quick\n  Scenario: in time\n    Given a step in time\n    And a pack step in time\n" });
+      scaffold(suite, { quick: "Feature: Quick\n  Scenario: in time\n    Given a step in time\n    And a pack step in time\n    And a synchronous step in time\n" });
       const { summary } = await run();
       expect(summary).toMatchObject({ passed: 1, failed: 0 });
     }, 60_000);

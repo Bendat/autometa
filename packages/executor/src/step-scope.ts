@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { finishedOverLimit } from "./timeouts";
+
 /**
  * What a step finishes with, handed to every finalizer.
  */
@@ -132,8 +134,10 @@ export interface StepScopeTimeout {
  *
  * With `timeout`, a handler that outlives the limit is abandoned (it cannot be cancelled) but
  * the step still ends normally: finalizers run, so polls are aborted and collected failures
- * are reported. The step then fails with the timeout error as the primary error; an error
- * from the finalizers is attached to it as its `cause` (unless it already has one).
+ * are reported. A handler that never awaits and settles only after the limit has passed (a
+ * synchronous overrun) has timed out too. The step then fails with the timeout error as the
+ * primary error; an error from the finalizers is attached to it as its `cause` (unless it
+ * already has one).
  */
 export async function runInStepScope<T>(
   handler: () => T | Promise<T>,
@@ -177,6 +181,7 @@ export async function runInStepScope<T>(
       // The timer starts before the handler is invoked, so synchronous work at the start of
       // the handler counts towards the limit. It cannot be interrupted, but the timeout fires
       // as soon as the event loop is free.
+      const began = performance.now();
       const limit = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           timedOut = true;
@@ -184,7 +189,25 @@ export async function runInStepScope<T>(
         }, timeout.milliseconds);
       });
       limit.catch(() => undefined);
-      const running = (async () => stepScopeStorage.run(scope, handler))();
+      const running = (async (): Promise<T> => {
+        let settled: { readonly value: T } | { readonly error: unknown };
+        try {
+          settled = { value: await stepScopeStorage.run(scope, handler) };
+        } catch (error) {
+          settled = { error };
+        }
+        // The timer alone is not enough: a handler that never awaits settles in a microtask, which runs before the
+        // timer's macrotask, so the race is already won when the timer could fire. The clock is read again when the
+        // handler settles, and a handler that finishes over its limit has timed out, whatever it returned or threw.
+        if (finishedOverLimit(began, timeout.milliseconds)) {
+          timedOut = true;
+          throw timeout.createError();
+        }
+        if ("error" in settled) {
+          throw settled.error;
+        }
+        return settled.value;
+      })();
       // The abandoned handler may still reject later; that must not be an unhandled rejection.
       running.catch(() => undefined);
       result = await Promise.race([running, limit]);

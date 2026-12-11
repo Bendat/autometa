@@ -11,6 +11,14 @@ import { createExecution, runFirstScenario } from "./lifecycle-fixtures";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Blocks the event loop for `ms`, without awaiting anything. */
+const spin = (ms: number): void => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    // busy-wait
+  }
+};
+
 const capture = async (promise: Promise<unknown>): Promise<unknown> => {
   try {
     await promise;
@@ -117,6 +125,40 @@ describe("hook timeouts", () => {
     expect((error as Error).message).toMatch(/Hook beforeScenario "seed database".* timed out after 20ms/);
   });
 
+  it("fails a hook that never awaits and finishes over its limit", async () => {
+    const scopes = createScopes<unknown>();
+
+    scopes.beforeScenario("busy wait", (_ctx: HookContext<unknown>) => {
+      spin(150);
+    }, { timeout: 20 });
+
+    scopes.feature("Feature", () => {
+      scopes.scenario("Scenario", () => undefined);
+    });
+
+    const error = await capture(runFirstScenario(scopes));
+
+    expect(error).toBeInstanceOf(ExecutionTimeoutError);
+    expect((error as Error).message).toMatch(/Hook beforeScenario "busy wait".* timed out after 20ms/);
+  });
+
+  it("passes a hook that never awaits and finishes inside its limit", async () => {
+    const calls: string[] = [];
+    const scopes = createScopes<unknown>();
+
+    scopes.beforeScenario("quick spin", (_ctx: HookContext<unknown>) => {
+      spin(5);
+      calls.push("quick");
+    }, { timeout: 500 });
+
+    scopes.feature("Feature", () => {
+      scopes.scenario("Scenario", () => undefined);
+    });
+
+    await runFirstScenario(scopes);
+    expect(calls).toEqual(["quick"]);
+  });
+
   it("does not time out hooks that finish in time or have no timeout", async () => {
     const calls: string[] = [];
     const scopes = createScopes<unknown>();
@@ -208,6 +250,25 @@ describe("step timeouts", () => {
 
   it("does not time out steps without a timeout", async () => {
     expect(await runStep({}, () => sleep(30))).toBeUndefined();
+  });
+
+  it("fails a step that never awaits and finishes over its limit", async () => {
+    const error = await runStep({ timeout: 20 }, () => {
+      spin(150);
+      return Promise.resolve();
+    });
+
+    expect((error as Error).message).toBe('Step "Given a slow step" timed out after 20ms');
+    expect(((error as Error).cause as Error | undefined) ?? error).toBeInstanceOf(ExecutionTimeoutError);
+  });
+
+  it("passes a synchronous step that finishes inside its limit", async () => {
+    expect(
+      await runStep({ timeout: 500 }, () => {
+        spin(5);
+        return Promise.resolve();
+      })
+    ).toBeUndefined();
   });
 });
 

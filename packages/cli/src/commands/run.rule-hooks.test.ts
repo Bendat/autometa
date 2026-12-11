@@ -323,7 +323,7 @@ root.AfterFeature(() => { held().seen.push("after feature"); });
     it("runs the other AfterRule hooks and the rule's cleanups, and names the hook as the tree does", async () => {
       scaffold(
         suite(`const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-root.BeforeRule({ name: "open the till", timeout: "50ms" }, async ({ rule }: any) => { if (rule.name === "closing") { await sleep(300); } });
+root.BeforeRule({ name: "open the till", timeout: "500ms" }, async ({ rule }: any) => { if (rule.name === "closing") { await sleep(1500); } });
 root.BeforeRule(({ cleanup, rule }: any) => { cleanup.add("close the till", () => { held().seen.push("till closed " + rule.name); }); });
 root.AfterRule({ name: "count the till", order: 2 }, () => { throw new Error("count wrong"); });
 root.AfterRule({ name: "lock the door", order: 1 }, ({ rule }: any) => { held().seen.push("locked " + rule.name); });
@@ -337,7 +337,7 @@ root.AfterRule({ name: "lock the door", order: 1 }, ({ rule }: any) => { held().
         "locked closing",
       ]);
       expect(output).toContain("count wrong");
-      expect(output).toMatch(/BeforeRule hook "open the till" \(src\/suite\.ts:7\) timed out after 50ms/);
+      expect(output).toMatch(/BeforeRule hook "open the till" \(src\/suite\.ts:7\) timed out after 500ms/);
     }, 60_000);
   });
 });

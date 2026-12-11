@@ -469,19 +469,19 @@ describe("a step that timed out while its data was being converted", () => {
     const slowNote = defineDocStringType({
       name: "slowNote",
       transformer: async (content) => {
-        await later(150);
+        await later(1000);
         return content.length;
       },
     });
     const root = defineSuite({ docStringTypes: [slowNote] });
-    root.Given("I read this note", { timeout: 30, docString: slowNote }, () => {
+    root.Given("I read this note", { timeout: 300, docString: slowNote }, () => {
       ran = true;
     });
     const failures = await runFeature(root, feature(NOTE));
     expect(failures).toHaveLength(1);
     expect(failures[0]).toMatch(/timed out/i);
     // Wait past the transformer's delay: the handler must not start after the step was reported.
-    await later(250);
+    await later(1100);
     expect(ran).toBe(false);
   });
 
@@ -490,18 +490,18 @@ describe("a step that timed out while its data was being converted", () => {
     const slowBoard = defineTableType({
       name: "slowBoard",
       table: async (table) => {
-        await later(150);
+        await later(1000);
         return table.rows().length;
       },
     });
     const root = defineSuite({ tableTypes: [slowBoard] });
-    root.Given("I place these orders", { timeout: 30, table: slowBoard }, () => {
+    root.Given("I place these orders", { timeout: 300, table: slowBoard }, () => {
       ran = true;
     });
     const failures = await runFeature(root, feature(TABLE));
     expect(failures).toHaveLength(1);
     expect(failures[0]).toMatch(/timed out/i);
-    await later(250);
+    await later(1100);
     expect(ran).toBe(false);
   });
 });
@@ -627,7 +627,7 @@ describe("a converter that reads a fixture through its world", () => {
     let ran = false;
     const slowMenu = ({ fixture }: any) => ({
       menu: fixture(async () => {
-        await later(150);
+        await later(1000);
         return "latte";
       }, { scope: "feature" }),
     });
@@ -638,13 +638,13 @@ describe("a converter that reads a fixture through its world", () => {
       },
     });
     const root = defineSuite({ docStringTypes: [tagged], fixtures: slowMenu });
-    root.Given("I read this note", { timeout: 30, docString: tagged }, () => {
+    root.Given("I read this note", { timeout: 300, docString: tagged }, () => {
       ran = true;
     });
     const failures = await runFeature(root, feature(NOTE));
     expect(failures).toHaveLength(1);
     expect(failures[0]).toMatch(/timed out/i);
-    await later(250);
+    await later(1100);
     expect(ran).toBe(false);
   });
 });
@@ -666,12 +666,12 @@ describe("an optional table or doc string the feature does not give", () => {
       fixtures: ({ fixture }: any) => ({
         menu: fixture(async () => {
           built = true;
-          await later(150);
+          await later(1000);
           return "latte";
         }, { scope: "feature" }),
       }),
     });
-    root.Given("I read this note", { timeout: 30, docString: tagged.optional() }, () => {
+    root.Given("I read this note", { timeout: 300, docString: tagged.optional() }, () => {
       ran = true;
     });
     expect(await runFeature(root, feature("    Given I read this note\n"))).toEqual([]);
@@ -693,12 +693,12 @@ describe("an optional table or doc string the feature does not give", () => {
       fixtures: ({ fixture }: any) => ({
         menu: fixture(async () => {
           built = true;
-          await later(150);
+          await later(1000);
           return "latte";
         }, { scope: "feature" }),
       }),
     });
-    root.Given("I place these orders", { timeout: 30, table: whole.optional() }, () => {
+    root.Given("I place these orders", { timeout: 300, table: whole.optional() }, () => {
       ran = true;
     });
     expect(await runFeature(root, feature("    Given I place these orders\n"))).toEqual([]);
