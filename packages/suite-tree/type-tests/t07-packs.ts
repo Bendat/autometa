@@ -1,7 +1,7 @@
 // Claim 7: step packs (E8). `use: [pack]` on a node. A pack declares what it needs; attaching it to a node that cannot
 // provide that is a compile error whose text names the missing piece.
 import type { Assert, Equal } from './schema';
-import { defineStepPack, need, response, slot } from '@autometa/suite-tree';
+import { defineFacet, defineMatcher, defineStepPack, need, response, slot } from '@autometa/suite-tree';
 import { docStringOf, tableOf } from '@autometa/gherkin';
 import { root, statusCode } from './suite';
 import { adminApi } from './groups/admin-api/node';
@@ -177,3 +177,22 @@ type _adminChecked = Assert<Equal<ReturnType<typeof adminState.state.checked.get
 adminApi.module('has-admin-state', { use: [adminState] });
 // @ts-expect-error  an anchored pack with state is still anchored: its sibling lacks what the anchor provides
 publicApi.module('sibling-of-admin-state', { use: [adminState] });
+
+// ---- an anchored pack's need is its anchor's world without `ensure` and `is` (AnchorNeed, D-75): a module below the
+// anchor that adds a matcher and a facet still has every one the anchor has, so the anchored pack attaches to it
+const adminChecks = defineStepPack(adminApi, 'admin-checks', ({ Then }) => {
+  Then('the admin check passed', () => {});
+});
+const isBlankText = defineMatcher({ check: (actual: string) => ({ pass: actual.trim() === '' }) });
+const blankText = defineFacet(({ ensure }) => ({
+  isBlankText: (text: string): void => { ensure(text.trim()).toBe(''); },
+}));
+adminApi.module('adds-a-matcher-and-a-facet', {
+  assertions: { matchers: { isBlankText }, facets: { blankText } },
+  use: [adminChecks],
+});
+
+// a need the pack states is still checked: a pack that asks for `app.ledger` is refused where the node has no ledger
+const needsLedger = defineStepPack('needs-ledger', { requires: { world: need<{ app: { ledger: { entries: number } } }>() } }, () => {});
+// @ts-expect-error  the module has no `app.ledger`
+adminApi.module('lacks-the-ledger', { use: [needsLedger] });

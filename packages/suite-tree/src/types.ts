@@ -787,6 +787,12 @@ export type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never
 export type LastOf<U> = UnionToIntersection<U extends unknown ? () => U : never> extends () => infer R ? R : never;
 /** A union of names as one string, 'a, b, c' (the order is the compiler's), so the message names every missing piece at once. */
 export type Join<U, L = LastOf<U>> = [U] extends [never] ? '' : [Exclude<U, L>] extends [never] ? `${L & string}` : `${Join<Exclude<U, L>>}, ${L & string}`;
+/**
+ * What an anchored pack needs of a node below its anchor: the anchor's world without `ensure` and `is`. Matchers and facets
+ * are only ever added down a branch, so a node below has every one its anchor has; `ensure` and `is` are compared member
+ * by member at every attachment and cost most of the type budget. The pack's handlers still see the anchor's whole world.
+ */
+export type AnchorNeed<S extends Spec> = { [K in keyof StepWorld<S> as K extends 'ensure' | 'is' ? never : K]: StepWorld<S>[K] };
 export type CheckPack<S extends Spec, Pk> =
   Pk extends StepPack<infer N, infer W, infer PM, any>
     ? [MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>] extends [never]
