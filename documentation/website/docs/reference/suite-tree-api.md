@@ -97,6 +97,8 @@ When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => {
 
 A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
 
+Its flags are part of the step. `/^the menu$/` and `/^the menu$/i` match different text, so they are two steps with two ids. A node that defines both is not reported as a duplicate ([AM2107](./error-codes.md#am2107)). A feature step that matches both is still ambiguous on that node ([AM2102](./error-codes.md#am2102)), as any two matching definitions are. The id is derived from the flags too (see [Ids](./project-api.md#ids)), so a flagged RegExp's id is not a repeat of the flagless one's.
+
 ```ts
 import { defineSuite, type WorldOf } from "@autometa/suite-tree";
 

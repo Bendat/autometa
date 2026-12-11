@@ -1154,7 +1154,7 @@ Given("the {drnk} is hot", () => {});   // meant {drink}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
 
-**Meaning.** Two step definitions on one node have the same keyword and expression. A step that matches is ambiguous ([AM2102](#am2102)); a run takes the one registered first. A step of a step pack counts as a step of the node the pack is attached to, so a pack's step and a step the node wrote itself (or one of another pack on the same node) are twins, and the message says which one came from the pack.
+**Meaning.** Two step definitions on one node have the same keyword and expression. A RegExp's flags are part of its expression, so `/^the menu$/` and `/^the menu$/i` are not twins. A step that matches is ambiguous ([AM2102](#am2102)); a run takes the one registered first. A step of a step pack counts as a step of the node the pack is attached to, so a pack's step and a step the node wrote itself (or one of another pack on the same node) are twins, and the message says which one came from the pack.
 
 **Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`, once for each set of twins, whether or not a scenario uses them.
 
