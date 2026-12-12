@@ -4,6 +4,8 @@
 // A store is the scope: a scenario's, a feature file's, a worker's, the run's. The records a node declares are keys into
 // it. The executor decides which stores a world can reach (a worker hook reaches the worker's and the run's), and this
 // file enforces what that means: a fixture reads only fixtures of its own scope or a wider one.
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { redact } from "@autometa/env";
 
 import {
@@ -341,6 +343,25 @@ function settle(store: ScopeStore, record: FixtureRecord, group: Group, produced
 const failed = (record: FixtureRecord, cause: unknown): unknown =>
   cause instanceof SuiteTreeError ? cause : fixtureFailed(record.name, record.scope, record.node, cause);
 
+/** A factory that was called and has not finished: returned, or, when it returned a promise, settled. */
+export interface FactoryRun {
+  readonly record: FixtureRecord;
+  done: boolean;
+}
+
+/** The factory a call belongs to follows the call's async context, as an invocation does: an asynchronous factory keeps it across its awaits. */
+const factoryRuns = new AsyncLocalStorage<FactoryRun>();
+
+/**
+ * The factory this code runs in, when one is running: what `current()` and the state handles ask before they answer for
+ * the step (D-107). A factory is not a step: the step's world would let it read what its own world refuses. Once the
+ * factory is done, a callback it left behind is no longer the factory's.
+ */
+export const runningFactory = (): FactoryRun | undefined => {
+  const run = factoryRuns.getStore();
+  return run === undefined || run.done ? undefined : run;
+};
+
 /** Calls the factory with its world. A throw is the fixture's failure, kept so every later read says the same thing. */
 function produce(context: FixtureContext, record: FixtureRecord, store: ScopeStore): unknown {
   const surface = fixtureSurface(context, record.view, { label: describeRecord(record), scope: record.scope }, record.later, record);
@@ -357,10 +378,33 @@ function produce(context: FixtureContext, record: FixtureRecord, store: ScopeSto
       }
     },
   };
+  let run: FactoryRun | undefined;
   try {
     store.set(record, { state: "creating" });
-    return settle(store, record, group, record.factory(context.world(record, surface, cleanup, store.signal)));
+    const world = context.world(record, surface, cleanup, store.signal);
+    const started: FactoryRun = { record, done: false };
+    run = started;
+    // A thenable is made a promise once, here, and shared: a thenable of the user's own may do its work in `then` (a
+    // query builder does), so calling its `then` twice would do the work twice. It is made one inside the run, so
+    // that work is the factory's too and is refused what the factory is refused.
+    const produced = factoryRuns.run(started, () => {
+      const returned = record.factory(world);
+      return isThenable(returned) ? Promise.resolve(returned) : returned;
+    });
+    const finish = (): void => {
+      started.done = true;
+    };
+    if (produced instanceof Promise) {
+      // Before `settle` attaches its own: the factory is done by the time anybody who waited for it goes on.
+      produced.then(finish, finish);
+    } else {
+      finish();
+    }
+    return settle(store, record, group, produced);
   } catch (cause) {
+    if (run !== undefined) {
+      run.done = true;
+    }
     closeGroup(store, record, group);
     const error = failed(record, cause);
     if (isNotReady(cause)) {
