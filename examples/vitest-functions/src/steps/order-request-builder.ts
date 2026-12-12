@@ -16,6 +16,7 @@ import { extractErrorStatus, performRequest } from "../utils/http";
 import type { World } from "../suite";
 import { recall } from "../world";
 import type { MenuItem, Order, OrderInput } from "../../../.api/src/types/domain.js";
+import { requireResponse } from "../utils/assertions";
 
 async function postOrder(world: World, body: OrderInput): Promise<void> {
   world.state.postedOrderBody = body;
@@ -34,7 +35,7 @@ function postedBody(world: World): OrderInput {
 }
 
 function createdOrder(world: World): Order {
-  world.ensure.response.hasStatus(201);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(201);
   return world.app.client.lastResponseBody as Order;
 }
 
@@ -165,7 +166,7 @@ Then("the created order contains only the default drink", (world: World) => {
 Then(
   "the API rejects the built order with status {int} and reason {string}",
   (status: number, reason: string, world: World) => {
-    world.ensure.response.hasStatus(status);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(status);
     ensure(world.app.client.lastResponseBody, { label: "error body" }).toEqual({
       error: "VALIDATION_ERROR",
       reason,
