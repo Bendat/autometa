@@ -67,7 +67,7 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
 
 describe("listProject: features and shards", () => {
   it("lists the feature files with their scenario counts", async () => {
-    const listing = await listProject({ cwd: root, env: cleanEnv(), includeFeatures: true });
+    const { listing } = await listProject({ cwd: root, env: cleanEnv(), includeFeatures: true });
 
     expect(listing.groups).toBeUndefined();
     expect(listing.features?.map((entry) => [entry.path, entry.node, entry.scenarios])).toEqual([
@@ -79,7 +79,7 @@ describe("listProject: features and shards", () => {
   });
 
   it("narrows with the tags, so a shard never holds a feature with nothing to run", async () => {
-    const listing = await listProject({ cwd: root, env: cleanEnv(), tags: "@smoke", shards: 3 });
+    const { listing } = await listProject({ cwd: root, env: cleanEnv(), tags: "@smoke", shards: 3 });
 
     expect(listing.shards).toHaveLength(1);
     expect(listing.shards?.[0]).toMatchObject({
@@ -89,7 +89,7 @@ describe("listProject: features and shards", () => {
   });
 
   it("balances by scenarios and keeps every feature once", async () => {
-    const listing = await listProject({ cwd: root, env: cleanEnv(), shards: 2 });
+    const { listing } = await listProject({ cwd: root, env: cleanEnv(), shards: 2 });
 
     expect(listing.shards?.map((shard) => [shard.shard, shard.of, shard.scenarios, shard.features])).toEqual([
       [1, 2, 5, ["features/health.feature", "groups/orders/place.feature"]],
@@ -98,7 +98,7 @@ describe("listProject: features and shards", () => {
   });
 
   it("writes feature paths relative to the working folder, as run reads them", async () => {
-    const listing = await listProject({ cwd: join(root, "groups"), env: cleanEnv(), includeFeatures: true });
+    const { listing } = await listProject({ cwd: join(root, "groups"), env: cleanEnv(), includeFeatures: true });
 
     expect(listing.features?.map((entry) => entry.path)).toContain("orders/place.feature");
     expect(listing.features?.map((entry) => entry.path)).toContain("../features/health.feature");
@@ -184,11 +184,21 @@ describe("autometa list --by feature / --shards", () => {
   });
 
   it("exits 2 with AM1005 and no stack for an environment the config does not define", async () => {
-    await run("--json", "-e", "staging");
+    await run("-e", "staging");
 
     expect(process.exitCode).toBe(2);
     expect(err).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
     expect(out).toEqual([]);
+  });
+
+  it("prints the same error as a document under --json, and nothing on stderr", async () => {
+    await run("--json", "-e", "staging");
+
+    expect(process.exitCode).toBe(2);
+    expect(err).toEqual([]);
+    const document = JSON.parse(out.join("")) as { schema: string; ok: boolean; exitCode: number; diagnostics: { code: string }[] };
+    expect(document).toMatchObject({ schema: "autometa.list/v1", ok: false, exitCode: 2 });
+    expect(document.diagnostics.map((entry) => entry.code)).toEqual(["AM1005"]);
   });
 
   it("rejects --shards with --by group, and --by group or module outside a matrix", async () => {
@@ -198,8 +208,17 @@ describe("autometa list --by feature / --shards", () => {
 
     err.length = 0;
     process.exitCode = undefined;
-    await run("--json", "--by", "module");
+    await run("--by", "module");
     expect(process.exitCode).toBe(2);
     expect(err.join("\n")).toContain("only apply to --format github-matrix");
+
+    // Under --json the same error is a document on stdout.
+    out.length = 0;
+    err.length = 0;
+    process.exitCode = undefined;
+    await run("--json", "--by", "module");
+    expect(process.exitCode).toBe(2);
+    expect(err).toEqual([]);
+    expect(out.join("")).toContain("only apply to --format github-matrix");
   });
 });
