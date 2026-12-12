@@ -18,7 +18,7 @@ import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 import type { FacetRuntime } from "./define";
 import { mediaTypeOf } from "./media-type";
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
-import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from "./errors";
+import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, runNotWhole, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
@@ -34,6 +34,7 @@ import {
   getRegistry,
   type EnvironmentRequest,
   type EnvironmentResult,
+  type FixtureRecord,
   type HookRegistration,
   type NodeMeta,
   type StepRegistration,
@@ -754,9 +755,53 @@ const featureInfoOf = (request: EnvironmentRequest): FeatureInfo =>
 const ruleOf = (metadata: HookLifecycleMetadata | undefined): RuleInfo =>
   Object.freeze({ name: metadata?.targetScope?.name ?? "", tags: Object.freeze([...(metadata?.targetScope?.tags ?? [])]) });
 
+/** The nodes whose fixtures a feature can reach: its chain, and the chain of the owner of each step and hook it sees. */
+const nodesReaching = (request: EnvironmentRequest): ReadonlySet<NodeMeta> =>
+  new Set([...request.chain, ...request.steps.flatMap((step) => chainTo(step.owner)), ...request.hooks.flatMap((hook) => chainTo(hook.owner))]);
+
+const isRunScoped = (record: FixtureRecord): boolean => record.scope === "run";
+
+const isRunHook = (hook: HookRegistration): boolean => PROCESS_HOOKS[hook.hook]?.level === "run";
+
+/** The run-scoped fixtures in the views of the nodes the feature reaches, each once (a node's view holds the ones it inherits). */
+const runFixturesReaching = (request: EnvironmentRequest): readonly FixtureRecord[] => {
+  const records = new Set([...nodesReaching(request)].flatMap((node) => [...node.fixtures.app.values(), ...node.fixtures.top.values()]));
+  return [...records].filter(isRunScoped);
+};
+
+const describeRunFixture = (record: FixtureRecord): string => `the run-scoped fixture "${record.name}" of "${record.node}"`;
+
+/** `BeforeRun "licence" of "root" (src/suite.ts:27)`: the hook, its name when it has one, its node, and the author's line. */
+const describeRunHook = (hook: HookRegistration, fileOf: ((file: string) => string) | undefined): string => {
+  const place = placeOf(hook.source, fileOf);
+  const name = hook.options.name !== undefined ? ` "${hook.options.name}"` : "";
+  const where = place === undefined ? "" : ` (${place.file}${place.line !== undefined ? `:${place.line}` : ""})`;
+  return `${hook.hook}${name} of "${hook.node}"${where}`;
+};
+
+/**
+ * A run is everything one command runs (D-109), and a host whose process is not the whole run cannot honour it, so a
+ * feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there (AM2534). This is
+ * decided from what is declared, whatever the feature reads or its tags select, so it does not depend on what runs first.
+ */
+const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void => {
+  const { host } = request;
+  if (host === undefined || host.wholeRun) {
+    return;
+  }
+  const declared = [
+    ...runFixturesReaching(request).map(describeRunFixture),
+    ...request.hooks.filter(isRunHook).map((hook) => describeRunHook(hook, request.fileOf)),
+  ];
+  if (declared.length > 0) {
+    throw runNotWhole(host.name, request.feature.uri, declared);
+  }
+};
+
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
+  refuseTheRunOnAHostThatIsNotWhole(request);
   // The feature's own fixtures live from its first scenario to its AfterFeature hooks.
   const host: Host = { feature: featureInfoOf(request), featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {}, featureChain: chain };
   // The run and worker scopes belong to the process: a feature that can use them asks the host to end them after its last test.

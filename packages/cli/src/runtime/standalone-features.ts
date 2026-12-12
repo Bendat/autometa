@@ -276,6 +276,8 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
         // A project with features and no step files still runs, and reports every step undefined: its
         // environments are built by the suite tree's own executor, as a tree's are.
         executor: { createEnvironment: createTreeEnvironment },
+        // One process runs every feature file of the command, so it is the whole run (D-109): the run's fixtures and hooks load.
+        host: { name: "the standalone runtime", wholeRun: true },
       });
     } catch (error) {
       const failure = featureFailureOf(error, featureFile, projectRoot);

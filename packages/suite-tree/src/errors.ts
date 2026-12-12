@@ -26,11 +26,12 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2528`: a step pack is attached to a node that lacks something it needs (the run-time form of the compile error).
  * - `AM2529`: two response slots in one node chain share a phrase (Q-94, D-90).
  * - `AM2533`: a second `defineSuite()` from another file, while the registry holds a root (one root per project; exit code 3).
+ * - `AM2534`: a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches a feature on a host whose process is not the whole run (D-109).
  */
 export type SuiteTreeErrorCode =
   | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534";
 
 /** The exit code of a load error (`@autometa/project`'s `LOAD_ERROR_EXIT_CODE`), which AM2533 is. */
 const LOAD_ERROR_EXIT_CODE = 3;
@@ -299,5 +300,17 @@ export function rootFromOtherFile(first: string, second: string): SuiteTreeError
     `defineSuite() at ${second} would replace the root declared at ${first}, which is still registered in this process. ` +
       "A project has one root. A second project or profile loads in its own process, or after the host resets the registry.",
     LOAD_ERROR_EXIT_CODE
+  );
+}
+
+/** A `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches a feature on a host whose process is not the whole run (D-109). */
+export function runNotWhole(host: string, feature: string, declared: readonly string[]): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2534",
+    `The feature "${feature}" runs on ${host}, where no process is the whole run, and it is reached by ${declared.length === 1 ? "a declaration" : `${declared.length} declarations`} of the run:\n` +
+      declared.map((line) => `  - ${line}`).join("\n") +
+      `\nA run is everything one command runs, and ${host} runs each test file apart from the others, so nothing here would happen once per run. ` +
+      `Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what ${host} can keep, for one test file. ` +
+      `For something that must happen once for every file (start a service, seed a database), use ${host}'s own global setup and hand what it made to the suite through env.`
   );
 }
