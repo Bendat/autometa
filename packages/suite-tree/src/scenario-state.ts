@@ -10,9 +10,12 @@ import { stepText } from "./step-expression";
  */
 const stores = new WeakMap<object, ScenarioState>();
 
+/** True when `running` (a node's path) is `node` or a node below it. The root has every node below it. */
+export const atOrBelow = (running: string, node: NodeMeta): boolean =>
+  node.kind === "root" || running === node.path || running.startsWith(`${node.path}/`);
+
 /** True when `running` is the node that owns a slot, or a node below it: the only nodes that see the slot. */
-export const seesSlot = (running: string, owner: NodeMeta): boolean =>
-  owner.kind === "root" || running === owner.path || running.startsWith(`${owner.path}/`);
+export const seesSlot = atOrBelow;
 
 /** True when `node` or an ancestor lists `pack` in its `use`: a step or hook there can use the pack's slots (D-83). */
 export const packAttached = (node: NodeMeta | undefined, pack: PackMeta): boolean => {

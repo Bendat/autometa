@@ -490,7 +490,7 @@ The cleanup runs once, after the feature's last scenario and every `AfterFeature
 
 The same goes for a `Rule:`: a cleanup added in `BeforeRule` or `AfterRule` runs once, after the rule's last scenario and every `AfterRule` hook, before the next rule's `BeforeRule`. See [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule).
 
-`current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws. A fixture's factory is not a step: it is handed its own world, and `current()` called while a factory runs throws as well ([AM2502](../reference/error-codes.md#am2502)).
+`current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws. A fixture's factory is not a step: it is handed its own world, and `current()` called while a factory runs throws as well ([AM2502](../reference/error-codes.md#am2502)). A node's `current()` answers its own steps and hooks and those of the nodes below it, and `root.current()` answers every step. A call made after the step ended (a promise nobody awaited, a timer) throws too.
 
 ## Tables and doc strings
 

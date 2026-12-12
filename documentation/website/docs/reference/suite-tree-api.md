@@ -760,6 +760,16 @@ fixtures({ fixture }) {
 
 What a fixture returns is not its factory: a method of a page object that a step calls later runs in that step, and `current()` there is the step's world. A [facet](#definefacet) is not such a helper: it is handed its world as `ctx.world`.
 
+`current()` answers a step or a hook of its own node, or of a node below it. A step has the world of the node that declares it, whichever feature it runs in, so `shop.current()` called while a step of the root or of another group runs would hand back a world without what `shop` declares. It throws [AM2502](./error-codes.md#am2502) instead. Import `current` from the node the helper is for, or from one above every step that calls it: the root's answers them all.
+
+```ts title="src/groups/shop/till.ts"
+import { shop } from "./shop";
+
+export const openTill = () => shop.current().app.till.open();   // AM2502 in a step of the root, or of another group
+```
+
+It also throws once the step has ended: in a promise nobody awaited, in a timer, in a listener on something that was opened while the step ran. Await the work before the step ends, and give a listener what it needs when you register it. A cleanup added with `cleanup.add` in a step is given the step back, so `current()` works in it.
+
 ## State
 
 A node declares **slots** in `state`. A slot holds one value of a scenario, is empty when the scenario starts, and is dropped when it ends.
@@ -1245,7 +1255,7 @@ env: {
 
 | Code | When |
 | --- | --- |
-| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step or in a fixture's factory, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
+| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step, after its step ended, in a step of another node, or in a fixture's factory, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
 | [AM2503](./error-codes.md#am2503) | retired: a project that mixed a tree with the rc builder, which is removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
