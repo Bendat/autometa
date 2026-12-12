@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { httpAssertionsPlugin } from "../assertions/http-assertions-plugin";
+import { checkHaveStatus } from "../assertions/http-checks";
 import { HTTPBuilderError } from "../builder-errors";
 import { HTTP } from "../http";
 import type { HTTPRequest } from "../http-request";
@@ -197,38 +197,28 @@ describe("lastHttpResponse({ method, path, operationId })", () => {
 });
 
 describe("ensure.http.last(...)", () => {
-  const facetOf = (isNot = false) => httpAssertionsPlugin<object>()({ isNot } as never)({});
-
-  it("runs the response matchers over the last matching call", async () => {
+  // The facet is `lastHttpResponse(filter)` judged by the same check the HTTP matchers run; the runner's tests cover the facet itself.
+  it("judges the response of the last matching call", async () => {
     const http = clientOf([{ status: 202 }]);
     await inStep(async () => {
       await http.route("v1", "jobs").post({});
-      const ensureHttp = facetOf();
-      ensureHttp.last({ method: "POST", path: "/v1/jobs" }).toHaveStatus(202);
-      expect(() => ensureHttp.last({ method: "POST" }).toHaveStatus(200)).toThrow();
+      expect(checkHaveStatus(lastHttpResponse({ method: "POST", path: "/v1/jobs" }), 202).pass).toBe(true);
+      expect(checkHaveStatus(lastHttpResponse({ method: "POST" }), 200).pass).toBe(false);
     });
   });
 
-  it("negates with ensure.not.http.last", async () => {
+  it("passes a negated check when the status is not the one asked for", async () => {
     const http = clientOf([{ status: 202 }]);
     await inStep(async () => {
       await http.route("v1", "jobs").post({});
-      facetOf(true).last({ method: "POST" }).toHaveStatus(500);
-      expect(() => facetOf(true).last({ method: "POST" }).toHaveStatus(202)).toThrow();
-    });
-  });
-
-  it("is still callable with a response, as ensure.http(res)", async () => {
-    const http = clientOf([{ status: 200 }]);
-    await inStep(async () => {
-      const res = await http.route("v1", "jobs").get();
-      facetOf()(res).toHaveStatus(200);
+      expect(checkHaveStatus(lastHttpResponse({ method: "POST" }), 500).pass).toBe(false);
+      expect(checkHaveStatus(lastHttpResponse({ method: "POST" }), 202).pass).toBe(true);
     });
   });
 
   it("throws AM4107 when no call matches", async () => {
     await inStep(() => {
-      expect(caught(() => facetOf().last({ method: "GET" }))).toBeInstanceOf(HTTPBuilderError);
+      expect(caught(() => lastHttpResponse({ method: "GET" }))).toBeInstanceOf(HTTPBuilderError);
     });
   });
 });

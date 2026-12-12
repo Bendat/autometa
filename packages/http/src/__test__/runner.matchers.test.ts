@@ -341,7 +341,7 @@ describe("ensure.http.last(filter), brought with the client", () => {
     });
   });
 
-  it("is not callable as ensure.http(res), the way ensureHttp was", async () => {
+  it("is not callable as ensure.http(res)", async () => {
     const root = rootWith([{ status: 200 }]);
     await runOn(root, async ({ ensure, http }) => {
       const res = await http.route("v1", "jobs").get();

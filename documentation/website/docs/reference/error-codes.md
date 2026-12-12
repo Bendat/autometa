@@ -2788,7 +2788,7 @@ ensure(res).toHaveStatus("Creatd");
 AM4104: toHaveStatus(...) was given "Creatd", which is not a status, a class ("2xx"), a name or a comparison ("<500"). Did you mean "Created"?
 ```
 
-A range that `ensureHttp(res).toHaveStatus([200, 299])` took is a list of two statuses now, any of which will do; for the range write `"2xx"` or `">=200"`.
+A pair such as `[200, 299]` is a list of two statuses, any of which will do; for a range write `"2xx"` or `">=200"`.
 
 **Fix.** Write the expectation as a status (`201`), a class (`"2xx"`), a reason name (`"Created"`), a comparison (`"<500"`, `">=200"`) or a list of these.
 

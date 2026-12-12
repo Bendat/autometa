@@ -411,3 +411,19 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | A step with a `tags` option | Not in the tree: a step takes `timeout` only, and registering `tags` throws [AM2502](../reference/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.
+
+## HTTP assertions
+
+The release candidates' HTTP assertions are removed, with no alias. The HTTP matchers are on the node that has `httpClient()`, and a step asserts with `ensure(res)`. A list of two statuses now means "any of these", so the old range `[200, 299]` is written `"2xx"` or `">=200"`.
+
+| RC | 1.0 |
+|---|---|
+| `ensureHttp(res).X()`, `ensureHttp(res, { label })` | `ensure(res).X()`, `ensure(res, { label })`, on a node with `httpClient()` or `...httpMatchers` |
+| `ensureHttp(res, { negated: true })`, `ensure.not.http(res)` | `ensure(res).not` |
+| `ensure.http(res).X()`, `httpAssertionsPlugin()` | `ensure(res).X()`; nothing to register |
+| `ensure.http.last(filter)` | unchanged, on a node with `httpClient()` |
+| `toHaveStatus([200, 299])` (a range) | `toHaveStatus("2xx")`. **A list now means "any of".** |
+| `toHaveStatus({ min, max })`, `toHaveStatus((s) => ...)` | a class or comparison (`">=200"`), or assert on `res.status` |
+| `fromHttpResponse(res)`, `fromFetchResponse(res, data)` | pass the response itself |
+| `HttpEnsureChain`, `StatusExpectation` | no chain type to name; `ExpectedStatus` |
+| a matcher of your own named `toHaveStatus` (or another brought name) below a node with the client | rename it |

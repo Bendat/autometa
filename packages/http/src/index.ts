@@ -76,25 +76,12 @@ export {
 } from "./transport";
 
 export {
-	httpAssertionsPlugin,
-	type HttpAssertionsFacet,
-} from "./assertions/http-assertions-plugin";
-
-export {
-	ensureHttp,
-	type HttpEnsureChain,
+	httpChecks,
+	type HttpCheckVerdict,
 	type HttpResponseLike,
-	type StatusExpectation,
 	type HeaderExpectation,
 	type CacheControlExpectation,
-} from "./assertions/http-ensure";
-
-export { httpChecks, type HttpCheckVerdict } from "./assertions/http-checks";
-
-export {
-	fromFetchResponse,
-	fromHttpResponse,
-} from "./assertions/http-adapters";
+} from "./assertions/http-checks";
 export type {
 	HTTPAdditionalOptions,
 	HTTPMethod,
