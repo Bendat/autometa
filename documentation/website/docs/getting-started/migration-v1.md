@@ -177,9 +177,10 @@ Teardown("Stop the services", (app) => { /* once, after all tests */ });
 Before(({ app }) => app.tillClient.open());
 BeforeAll(() => { /* once per worker, before its first scenario */ });
 AfterAll(() => { /* once per worker, after its last */ });
+// a worker is one test file on Vitest and Jest, the worker process on Playwright, the whole run on standalone
 ```
 
-`BeforeRun` and `AfterRun` run once per run: everything one command runs. `Setup` and `Teardown` ran once for the whole process, so they become `BeforeRun` and `AfterRun` on the standalone runtime and `BeforeAll` and `AfterAll` on Vitest, Jest and Playwright, where each test file has a context of its own and the run's hooks are refused with [AM2534](../reference/error-codes.md#am2534). [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
+`BeforeRun` and `AfterRun` run once per run: everything one command runs. `Setup` and `Teardown` ran once for the whole process, so they become `BeforeRun` and `AfterRun` on the standalone runtime and `BeforeAll` and `AfterAll` on Vitest, Jest and Playwright, where no process is the whole run and the run's hooks are refused with [AM2534](../reference/error-codes.md#am2534). "Once per worker" there is once per test file on Vitest and Jest, and once per worker process on Playwright, which runs every feature file it is given. [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
 
 v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
 

@@ -128,6 +128,8 @@ asserts exactly how each one fails.
   `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook, and the summary line that names it in
   `autometa run --standalone`, are not part of it; `examples/cli-tags-dry-run` has them. The example declares
   no `BeforeRun` or `AfterRun`, which only the standalone runtime honours: Vitest and Jest refuse them (AM2534).
+  It does not run on Playwright either. There a worker is the worker process, not a test file, so `BeforeAll`
+  and `AfterAll` run once for every feature file the worker is given, where Vitest and Jest run them once for each file.
 
 ## Adopting it in your own suite
 

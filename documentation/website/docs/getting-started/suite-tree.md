@@ -757,7 +757,7 @@ An AM2517 is not kept as the fixture's failure. The read that failed started the
 
 ### Hooks per worker and per run
 
-`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run: everything one command runs, which only the standalone runtime is one process for (see [Which scope on which host](#which-scope-on-which-host)). They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
+`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run: everything one command runs, which only the standalone runtime is one process for. A worker is the widest thing the host keeps for a test's own state in one process: one test file on Vitest and Jest, the worker process on Playwright, the whole run on the standalone runtime (see [Which scope on which host](#which-scope-on-which-host)). They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
 
 ```ts title="src/suite.ts"
 BeforeAll(({ app }) => { /* app.db is open */ });
@@ -822,10 +822,13 @@ A teardown that has no hook of its own prints a line of the form `✗ A teardown
 
 A **run** is everything one command runs: every feature file it selected, in however many processes. `run` scope, `BeforeRun` and `AfterRun` mean once for that, on every host, with no exception. A host honours it only when one of its processes is the whole run.
 
-| Host | The run | The worker |
+| Host | The run | The worker (`worker` fixtures, `BeforeAll`, `AfterAll`) |
 | --- | --- | --- |
 | Standalone runtime (`autometa run --standalone`) | one process: `run` fixtures and `BeforeRun` / `AfterRun` happen once for the whole run | the same process, so the same once |
-| Vitest, Jest, Playwright | no process is the whole run: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load ([AM2534](../reference/error-codes.md#am2534)) | one test file (Playwright: the spec file in its worker); see [the reference](../reference/suite-tree-api.md#scopes-on-each-host) |
+| Vitest, Jest | no process is the whole run: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load ([AM2534](../reference/error-codes.md#am2534)) | one test file, which is one feature file, in every setting (`isolate: false`, `--runInBand` too) |
+| Playwright | the same: refused, AM2534 | the worker process, for as long as Playwright keeps it: every feature of every spec file it runs, until its last test or until a failed test makes Playwright start another worker |
+
+The reference has [the table with the reasons](../reference/suite-tree-api.md#scopes-on-each-host).
 
 Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so "once per run" would really have been once per file, under a name that says otherwise. A feature fails when it is loaded, before any scenario, and the error lists every declaration of the run that reaches it, so a suite that declares the run is told so on its first run, not by a service that started three times:
 
@@ -834,10 +837,10 @@ AM2534  The feature "src/features/one.feature" runs on Vitest, where no process 
   - the run-scoped fixture "seed" of "root"
   - BeforeRun of "root" (src/suite.ts:27)
   - AfterRun of "root" (src/suite.ts:28)
-A run is everything one command runs, and Vitest runs each test file apart from the others, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest can keep, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
+A run is everything one command runs, and on Vitest no one process is sure to run all of it, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest keeps, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
 ```
 
-Nothing is lost by the rename. On those hosts the worker is what the run was, so a suite that runs on several hosts writes `worker`: on the standalone runtime that is once, and on the others once per test file.
+Nothing is lost by the rename. On those hosts the worker is the widest thing the host keeps, so a suite that runs on several hosts writes `worker`: on the standalone runtime that is once, on Vitest and Jest once per test file, and on Playwright once per worker process.
 
 ```ts title="src/suite.ts"
 export const root = defineSuite({
@@ -852,6 +855,27 @@ export const root = defineSuite({
 BeforeAll(({ app }) => { /* was BeforeRun */ });
 AfterAll(({ app }) => { /* was AfterRun */ });
 ```
+
+**What a suite can count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is one build per feature file.
+
+On Playwright, with a worker fixture `pool` and two feature files (`one.feature`, `two.feature`) that read it, one worker runs both and builds `pool` once. This is a trace of `BeforeAll`, `AfterAll`, the fixture and the features' hooks (a line is written by each), for one spec file that imports both features:
+
+```text
+BeforeAll
+BeforeFeature one
+worker-fixture-built#1
+step one/first pool=1
+step one/second pool=1
+AfterFeature one
+BeforeFeature two
+step two/first pool=1
+step two/second pool=1
+AfterFeature two
+AfterAll
+worker-fixture-ended
+```
+
+The same trace comes from two spec files (`one.spec.ts` importing one feature, `two.spec.ts` the other) run by one worker. With two workers each builds its own, once. When a scenario fails, Playwright ends that worker (`AfterAll` and `worker-fixture-ended` run then) and starts another for the tests that are left, which builds its own `pool`. A plain Playwright `test` in a spec file that also imports a feature runs in a worker of its own (measured on Playwright 1.57), so it never sees the suite's worker. A failing `AfterAll` on Playwright is an error outside any test: Playwright prints it with its stack and "1 error was not a part of any test", every scenario still shows as passed, and the exit code is 1.
 
 Something that must happen once for every file, such as starting a service or seeding a database, is the host's own global setup: Vitest's `globalSetup`, Jest's `globalSetup` and `globalTeardown`, Playwright's `globalSetup`. It runs once in the host's main process, before any worker, and the values it puts in `process.env` reach every worker. [Start the services a run needs](./services-for-a-run.md) shows the standalone runtime's way.
 
