@@ -51,7 +51,7 @@ function warnDeprecatedModeTag(tag: string, origin: ModeTagOrigin | undefined): 
     `The @${tag} tag is deprecated and will be removed in a future major release. ` +
       `It reports a failing scenario as passed. First used by ${describeOrigin(origin)}. ` +
       `Exclude known failures with a tag filter such as "not @known-failure" ` +
-      `(--tags or test.tagFilter), or mark the scenario unfinished with a Pending(...) step.`,
+      `(--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.`,
     {
       type: "DeprecationWarning",
       code: `AUTOMETA_DEPRECATED_TAG_${tag.toUpperCase()}`,
