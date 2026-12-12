@@ -10,7 +10,7 @@ export interface AxiosRequestConfigLike extends Record<string, unknown> {
   data?: unknown;
   validateStatus?: (status: number) => boolean;
   signal?: AbortSignal;
-  responseType?: string;
+  responseType?: "arraybuffer" | "blob" | "document" | "json" | "text" | "stream";
 }
 
 export interface AxiosResponseLike<T = unknown> {
@@ -21,9 +21,7 @@ export interface AxiosResponseLike<T = unknown> {
 }
 
 export interface AxiosLike {
-  request<T = unknown, R = AxiosResponseLike<T>>(
-    config: AxiosRequestConfigLike
-  ): Promise<R>;
+  request(config: AxiosRequestConfigLike): Promise<AxiosResponseLike>;
 }
 
 export function createAxiosTransport(
@@ -67,13 +65,13 @@ export function createAxiosTransport(
         config.responseType = config.responseType ?? "stream";
       }
 
-      const response = await axios.request<TResponse>(config);
+      const response = await axios.request(config);
 
       return {
         status: response.status as StatusCode,
         statusText: response.statusText,
         headers: response.headers ?? {},
-        data: response.data,
+        data: response.data as TResponse,
       };
     },
   } satisfies HTTPTransport<AxiosRequestConfigLike>;
