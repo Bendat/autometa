@@ -7,7 +7,7 @@
 import axios from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createAxiosTransport } from "../src/axios-transport";
+import { createAxiosTransport } from "../src/__test__/recipes/axios-transport";
 import { HTTP } from "../src/http";
 import { sendJson, startLocalServer, type LocalServer } from "./support/local-server";
 

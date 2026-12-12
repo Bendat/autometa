@@ -63,12 +63,6 @@ export {
 	type FetchLike,
 	type FetchRequestOptions,
 } from "./fetch-transport";
-export {
-	createAxiosTransport,
-	type AxiosLike,
-	type AxiosRequestConfigLike,
-	type AxiosResponseLike,
-} from "./axios-transport";
 export { transformResponse } from "./transform-response";
 export {
 	type HTTPTransport,

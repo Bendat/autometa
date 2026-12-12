@@ -29,6 +29,7 @@
     "**/*.spec.ts",
     "**/*.test.ts",
     "**/*.test-d.ts",
+    "src/__test__/recipes/**",
     ".reference"
   ],
   "references": [
