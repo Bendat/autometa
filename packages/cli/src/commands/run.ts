@@ -22,13 +22,13 @@ import {
   toRelative,
   type ProjectDiagnostic,
 } from "@autometa/project";
-import { hasGlobMagic } from "@autometa/project/pure";
 
 import {
   createCliRuntime,
   type RuntimeOptions,
 } from "../runtime/cli-runtime";
 import { expandFilePatterns } from "../utils/glob";
+import { isGlobPattern } from "../utils/glob-pattern";
 import { registerFeatures } from "../runtime/standalone-features";
 import { loadExecutorConfig } from "../loaders/config";
 import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
@@ -293,7 +293,7 @@ export function registerRunCommand(program: Command): Command {
  * is a pattern, not a path, so a glob that matches nothing is left to the selection (AM1205, or AM1019
  * under Playwright). Paths are relative to the working folder, as the command line gives them.
  */
-const isLiteralPath = (pattern: string): boolean => pattern.trim().length > 0 && !hasGlobMagic(pattern);
+const isLiteralPath = (pattern: string): boolean => pattern.trim().length > 0 && !isGlobPattern(pattern);
 
 const doesNotExistUnder =
   (cwd: string) =>

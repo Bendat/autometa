@@ -191,6 +191,16 @@ describe("runFeatures", () => {
       expect(error.message).toContain('"features/b.feature"');
     });
 
+    it.each(["features/@smoke/missing.feature", "features/a+b.feature", "features/a,b.feature"])(
+      "stops with AM1207 for %s: `@`, `+` and `,` alone are file name characters, not glob syntax",
+      async (pattern) => {
+        const error = await failureOf(runFeatures({ cwd, mode: "standalone", patterns: [pattern] }));
+
+        expect(error.code).toBe("AM1207");
+        expect(error.message).toContain(`"${pattern}"`);
+      }
+    );
+
     it("stops before the native runner starts, so Vitest, Jest and Playwright never see the typo", async () => {
       loadExecutorConfigMock.mockResolvedValue(executorConfigFor());
 
