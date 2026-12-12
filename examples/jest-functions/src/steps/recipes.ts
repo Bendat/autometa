@@ -1,6 +1,7 @@
 import { Given, Then } from "../suite";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import type { World } from "../suite";
+import { requireResponse } from "../utils/assertions";
 
 interface RecipeDefinition {
   readonly base: string;
@@ -39,7 +40,7 @@ Given("a recipe exists named {string}", async (name: string, world: World) => {
 
   try {
     await performRequest(world, "get", `/recipes/${slug}`);
-    world.ensure.response.hasStatus(200);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
     world.app.memory.rememberRecipeSlug(name, slug);
     return;
   } catch (error) {
@@ -57,7 +58,7 @@ Given("a recipe exists named {string}", async (name: string, world: World) => {
       season: definition.season,
     },
   });
-  world.ensure.response.hasStatus(201);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(201);
   world.app.memory.rememberRecipeSlug(name, slug);
 });
 
@@ -65,7 +66,7 @@ Then(
   "the recipe {string} should not be present when I list recipes",
   async (name: string, world: World) => {
     await performRequest(world, "get", "/recipes");
-    world.ensure.response.hasStatus(200);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
 
     const body = world.app.client.lastResponseBody as { recipes?: Array<Record<string, unknown>> } | undefined;
     const recipes = body && Array.isArray(body.recipes) ? body.recipes : [];

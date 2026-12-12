@@ -12,7 +12,7 @@
  * | `world.aliases`, `world.lifecycle`    | `app.shared`, a feature-scoped fixture                         |
  * | `app(CompositionRoot)` and its client | the `app.client`, `app.memory`, `app.streamManager` fixtures   |
  * | `world.baseUrl`                       | `env.BREW_BUDDY_BASE_URL`                                      |
- * | `assertionPlugins({ response, json })`| `assertions.facets`, each made with `defineFacet`              |
+ * | `assertionPlugins({ response, json })`| `assertions.matchers` (`httpMatchers`) and `assertions.facets` (`json`) |
  * | `.parameterTypes([...])`              | `parameterTypes`                                               |
  * | `BeforeScenario`, `AfterScenario`     | `Before`, `After`                                              |
  */
@@ -21,13 +21,14 @@ import {
   defineEnv,
   defineSuite,
   e,
+  httpMatchers,
   type WorldOf,
 } from "@autometa/core";
 
 import { BrewBuddyStreamManager } from "./services/stream-manager";
 import { TagRegistryService } from "./services/tag-registry.service";
 import { brewBuddyParameterTypes } from "./support/parameter-types";
-import { json, response } from "./utils/assertions";
+import { json } from "./utils/assertions";
 import { BrewBuddyClient } from "./utils/http";
 import { BrewBuddyMemoryService } from "./utils/memory";
 import { createSharedState, scenarioSlots, type LifecycleStepRecord } from "./world";
@@ -46,9 +47,11 @@ export const root = defineSuite({
   parameterTypes: brewBuddyParameterTypes,
   state: scenarioSlots,
   assertions: {
-    // `defineFacet` makes each of these: `ensure.response.hasStatus(200)` and, negated, `ensure.not.response.hasStatus(404)`.
-    // Each needs the scenario's `client` fixture, which this node declares below, and reads it from the world it is built for.
-    facets: { response, json },
+    // The HTTP matchers: `ensure(requireResponse(app.client)).toHaveStatus(200)`, and `.not.toHaveStatus(404)` negated.
+    matchers: { ...httpMatchers },
+    // `defineFacet` makes `json`: `ensure.json.contains(...)`. It needs the scenario's `client` fixture, which this node declares
+    // below, and reads it from the world it is built for.
+    facets: { json },
   },
   fixtures({ fixture, layers }) {
     return layers(
