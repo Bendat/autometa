@@ -1,5 +1,41 @@
 # @autometa/events
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 6c0c368a1: Add the `attachment` event and `attach(data, mediaType, options)` (exported from `@autometa/executor`): a step or hook can attach text or binary data, and listeners receive it through `onAttachment` with the step or hook it belongs to. `hook.completed` now carries `status`, `durationMs` and `error` in its metadata, and `step.started` / `step.completed` carry the matched step definition's `definitionId`. All additions; existing events and payload keys are unchanged.
+- 018f686e4: `registerTestListener` now calls every handler (including `onEvent`) with the listener as `this`. Class-based listeners with private fields and instance state work without `@Bind` or manual binding.
+- 448016fa7: Listeners are isolated. A listener that throws, or rejects, no longer fails the hook or test that emitted the event, and the listeners after it still run. The first failure of each listener is reported once as a `process` warning with the code `AUTOMETA_LISTENER_FAILED` (it names the listener, the event type and the error message), and every failure is published as an `error` event with `phase: "runner"` and `metadata.source: "listener"`. A failing `onError` listener is only warned about, so it cannot loop. `registerTestListener(listener, { strict: true })` opts a listener back in to failing the run: its errors propagate as before. `registerTestListener` also takes a `name` for the warning (it defaults to the listener's constructor name). Raw `dispatcher.subscribe` subscribers are isolated the same way and take the same `strict` and `name` options as a third argument. Add `reason` (`"tag-filter" | "skip-tag" | "skip-mode"`) to `ScenarioEventMetadata`, set on scenarios the executor skips without running them.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- c5b0b06fe: A feature or process hook that throws no longer leaves the standalone run green. Before this, `autometa run --standalone` printed the error but reported every scenario as passed and exited 0, whichever hook it was.
+
+  - A failed `BeforeFeature`, `BeforeRun` or `BeforeAll` hook fails every scenario that needs it with the hook's error, and none of their own hooks or steps run (`BeforeFeature` affects only its own feature). The scenarios' `After` hooks still run, as they do after a failed `Before` hook. The run exits 1, and the Messages stream shows each scenario as a failed test case carrying the error. The executor (`@autometa/executor`) now keeps a failed feature, rule or outline Before hook on the scope, so every scenario beneath it fails with that error and the hook does not run again; under Vitest and Jest the host already did not run those scenarios, so nothing changes there.
+  - A failed `AfterFeature`, `AfterAll` or `AfterRun` hook leaves the scenarios' results as they were but fails the run: exit code 1, a line under the summary naming the hook (kind, name if it has one, `file:line`) and its error, and `success: false` with a `message` on `testRunFinished`. `@autometa/suite-tree` reports a failed `AfterAll` or `AfterRun` as an `error` event of the `hook` phase, which is how the standalone runtime knows which hook it was; `@autometa/events` gains the `beforeRun`, `afterRun`, `beforeAll` and `afterAll` hook kinds for it.
+
+  Nothing breaks for a project whose hooks pass. A project whose feature or process hook was throwing, and was reported green, now fails: that is the fix, and what `BeforeRun` and `BeforeAll` were documented to do. The public API only grows (four `HookKind` values, an optional `hookFailures` list on the standalone run result).
+
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [5b1e84a01]
+- Updated dependencies [3bcffc028]
+- Updated dependencies [018f686e4]
+- Updated dependencies [4705c95d1]
+- Updated dependencies [2c356adfd]
+- Updated dependencies [5462ca51f]
+- Updated dependencies [39a36a488]
+- Updated dependencies [b124a885e]
+- Updated dependencies [88baf72cf]
+- Updated dependencies [606deadc7]
+  - @autometa/gherkin@1.0.0-rc.3
+  - @autometa/injection@1.0.0-rc.3
+
 ## 1.0.0-rc.4
 
 ### Minor Changes

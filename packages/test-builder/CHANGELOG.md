@@ -1,5 +1,49 @@
 # @autometa/test-builder
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 465813ecc: A recorded binding of an outline step may list rows the selection skipped (`skipped`). Registering such a row is no longer AM1010 (a stale manifest): nothing is bound for it because it does not run. A row that does run anyway (the worker's selection is not the one the manifest was written for) fails with AM1018 instead of being matched.
+- 7b7a19866: A feature scope that carries recorded bindings (`ScopeNode.bindings`) is built from them: each step runs the definition the plan bound it to and nothing is matched again, so every worker agrees with the plan about which definition a step runs. A step line the bindings do not cover is AM1010 (`RecordedBindingError`, thrown while the feature is registered). A recorded definition the scenario's steps environment does not have, whose keyword is not the step's (a Given edited into a Then; And, But and \* take any), or whose expression does not match the step's text, is AM1018: the step fails with that code when the scenario reaches it, and the rest of the file runs. A scope without bindings matches as before.
+- 9b341eb21: A suite-tree step's text may be a `RegExp`, with the same options as a Cucumber expression. Its capture groups arrive as strings, then the world, and no parameter type converts them; an optional group that did not take part is `undefined`. A step with the `g` or `y` flag is refused at registration (AM2502). `autometa steps`, the project manifest and the Messages stream show a RegExp step as `/source/flags`, typed `REGULAR_EXPRESSION`; the Messages pattern for a RegExp step in a builder project is written the same way, so its source now carries the slashes and flags. A RegExp step matches with its own pattern, so two parameter types that share a group's pattern cannot refuse it. `autometa verify` checks a suite-tree RegExp step's arguments the same way: its groups stay strings and no parameter type's transformer is called on them.
+- f545199e5: Closest-step suggestions for undefined steps are now placeholder-aware. Parameters (`{string}`, `{int}`, custom parameter types, regex groups), optional text and `a/b` alternatives no longer count as differences, so typos in steps with long strings or several numbers produce suggestions instead of none. When no same-keyword definition passes the similarity threshold, the best one is still shown as "Closest step (weak match)" in both the run-time error and the `--dry-run` report. `StepResolutionIssue.suggestions` gains an optional `weakMatch` flag.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 3bcffc028: A feature written in another Gherkin dialect (`# language: pt`, `de`, `fr` and the rest) now runs. Steps whose keyword is not English, such as `Dado`, `Quando` and `Então`, failed before any step ran with `Unsupported Gherkin step keyword`. A parsed step now carries a `keywordType` (`context`, `action`, `outcome`, `conjunction` or `unknown`) taken from the Gherkin parser, and the test plan reads it to pick a `Given`, `When` or `Then` definition. A conjunction or `*` in any language takes any definition, as `And`, `But` and `*` do.
+- Updated dependencies [9cc83f46c]
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [5b1e84a01]
+- Updated dependencies [3bcffc028]
+- Updated dependencies [018f686e4]
+- Updated dependencies [4705c95d1]
+- Updated dependencies [2c356adfd]
+- Updated dependencies [5462ca51f]
+- Updated dependencies [39a36a488]
+- Updated dependencies [b124a885e]
+- Updated dependencies [88baf72cf]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [606deadc7]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [ae247cbec]
+- Updated dependencies [ac376fade]
+- Updated dependencies [1a59ea2ee]
+- Updated dependencies [0066796c6]
+- Updated dependencies [3e5950326]
+- Updated dependencies [7fbf2772e]
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/cucumber-expressions@1.0.0-rc.4
+  - @autometa/gherkin@1.0.0-rc.3
+
 ## 1.0.0-rc.4
 
 ### Minor Changes

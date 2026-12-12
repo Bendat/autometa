@@ -1,5 +1,26 @@
 # @autometa/cucumber-expressions
 
+## 1.0.0-rc.4
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+- 0454d5ee0: Remove the `autometaParameterTypes` preset and the `booleanParameterType`, `boolParameterType`, `dateParameterType`, `ordinalParameterType` and `textParameterType` definitions (D-100 item 11). They fed `CucumberRunner.builder().parameterTypes(...)`, which is gone, and no tree-shaped preset replaces them: paste the `defineParameterType` definitions you use onto the node that needs them. See the migration guide (`getting-started/migration-v1`, "If you wrote rc builder code").
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [7b863ac9b]
+- Updated dependencies [606deadc7]
+- Updated dependencies [09aae0fa0]
+  - @autometa/app@1.0.0-rc.3
+  - @autometa/asserters@1.0.0-rc.3
+  - @autometa/datetime@1.0.0-rc.4
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/overloaded@1.0.0-rc.3
+  - @autometa/types@1.0.0-rc.3
+
 ## 1.0.0-rc.3
 
 ### Minor Changes

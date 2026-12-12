@@ -1,5 +1,99 @@
 # @autometa/vitest-plugins
 
+## 1.0.0-rc.7
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+- 0454d5ee0: Remove the legacy transform and the builder from the Vitest plugin (D-67). `autometa({ legacy })` and `AUTOMETA_VITEST_LEGACY` are gone, and so is the generated code that called `CucumberRunner.setSteps`: every feature goes through the project model and the suite tree's environment. `autometa()` takes no options, and `jiti` is no longer a dependency. See the migration guide (`getting-started/migration-v1`, "If you wrote rc builder code").
+
+### Minor Changes
+
+- da5065e59: feat: share config discovery with the CLI through `@autometa/project`
+
+  - The Vitest plugin, Jest transformer and Playwright loader find the config like the CLI does: `AUTOMETA_CONFIG`, then an upward search from the runner's root for `autometa.config.<ext>` or `autometa.<name>.config.<ext>`. Before, each looked only in its own root folder and tried a different extension order.
+  - `autometa run -c <file>` now applies to these runners, because the CLI passes the file as `AUTOMETA_CONFIG`. You can also set `AUTOMETA_CONFIG` yourself.
+  - A file named by `AUTOMETA_CONFIG` that does not exist fails with `AM1001`. The Playwright loader still falls back to default step roots when it finds no config at all.
+  - The Jest transformer's cache key includes `AUTOMETA_CONFIG`, and its in-process config cache is keyed by root folder, `configPath` option and `AUTOMETA_CONFIG`.
+
+- f32957a8e: The Vitest plugin now reads the project the way every Autometa runner will: a manifest named by `AUTOMETA_MANIFEST`, or the project resolved from the config in the worker. A feature loads only the step files its node can see, through Vite's own loaders. Behaviour is unchanged for existing projects (checked against the previous transform over the conformance kit, with and without a manifest). A feature's uri is now relative to the project root rather than the Vite root. Adds the `@autometa/vitest-plugins` runtime module the generated code imports.
+- 9ac281989: The Vitest plugin now imports the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other code root) before a feature's step files, as the standalone runtime does.
+
+### Patch Changes
+
+- 969e1b997: The Vitest plugin and the Jest transformer no longer declare `@autometa/gherkin` as a peer dependency: the code they load never imports it, so a project that only needs the runner no longer has to install it, or the `@cucumber/*` packages it brings in, just to load features. The Vitest and Jest install steps now list `@autometa/runner`, which the generated feature modules import from the project.
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 0066796c6: Equal-rank step definitions now keep registration order when scoped steps are sorted. Previously the tie was broken by comparing the `step-<n>` ids as strings, so `step-10` sorted before `step-9` and the winning definition depended on how many steps had been registered before it. `@autometa/scopes` exports `orderByRankThenRegistration` for this.
+- 14ec331b9: Fix a config that sits above the Vite root, which discovery has found since PR 554. Module group roots now resolve against the config's folder instead of the Vite root, so group and module scoping and the choice of steps environment match the CLI. Step and event globs outside the Vite root are emitted relative to the feature file (`../steps/**`) instead of as `/repo/steps/**`, which Vite would have resolved against its own root and found nothing.
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [ba4f51f12]
+- Updated dependencies [357705477]
+- Updated dependencies [7fbd41886]
+- Updated dependencies [625c7537d]
+- Updated dependencies [7b863ac9b]
+- Updated dependencies [65d17ec4a]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [b2f8347fe]
+- Updated dependencies [77b6b5166]
+- Updated dependencies [ad763bd5f]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [1b8169786]
+- Updated dependencies [cb678d447]
+- Updated dependencies [974cb1bfa]
+- Updated dependencies [606deadc7]
+- Updated dependencies [4c2efd592]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [51eddd9f1]
+- Updated dependencies [8044e6ac5]
+- Updated dependencies [89b30e4d5]
+- Updated dependencies [330a1c929]
+- Updated dependencies [4d08e7ad0]
+- Updated dependencies [4bfdbb6b4]
+- Updated dependencies [fef7596ac]
+- Updated dependencies [c6c4ec13c]
+- Updated dependencies [da5065e59]
+- Updated dependencies [8b7d92250]
+- Updated dependencies [94cdc144e]
+- Updated dependencies [d4e9ca1b2]
+- Updated dependencies [a04ea04ed]
+- Updated dependencies [5fac76852]
+- Updated dependencies [43a46b6b1]
+- Updated dependencies [2d2a5b90a]
+- Updated dependencies [fbba43388]
+- Updated dependencies [4335b204b]
+- Updated dependencies [70a150f8d]
+- Updated dependencies [348cccd34]
+- Updated dependencies [a00c10cb1]
+- Updated dependencies [7d5f126a9]
+- Updated dependencies [01885b12a]
+- Updated dependencies [99bced0c2]
+- Updated dependencies [383ee2ebb]
+- Updated dependencies [3748eaa44]
+- Updated dependencies [3a2d744f7]
+- Updated dependencies [31af565a4]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [0a8b76869]
+- Updated dependencies [dd021f586]
+- Updated dependencies [9b341eb21]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [52ebafc0b]
+- Updated dependencies [98dde2613]
+- Updated dependencies [18421bcad]
+- Updated dependencies [b2c6c0824]
+- Updated dependencies [ac376fade]
+- Updated dependencies [7a3849cc2]
+- Updated dependencies [ae7acb21a]
+- Updated dependencies [46ffc2386]
+- Updated dependencies [01d1c0d5d]
+- Updated dependencies [9e97ffafa]
+- Updated dependencies [7fbf2772e]
+- Updated dependencies [09aae0fa0]
+- Updated dependencies [e7ac67526]
+  - @autometa/project@1.0.0-rc.0
+  - @autometa/runner@1.0.0-rc.7
+  - @autometa/vitest-executor@1.0.0-rc.6
+
 ## 1.0.0-rc.6
 
 ### Patch Changes
