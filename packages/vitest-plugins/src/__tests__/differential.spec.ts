@@ -77,6 +77,17 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
   return env;
 };
 
+/**
+ * What Vitest reports for an assertion: `passed`, or `skipped` when the test called `context.skip()` (a scenario
+ * that ended pending does, through the executor), and `failed` otherwise.
+ */
+const scenarioStatus = (status: string): "passed" | "failed" | "skipped" => {
+  if (status === "passed") {
+    return "passed";
+  }
+  return status === "skipped" ? "skipped" : "failed";
+};
+
 const directoryFor = (project: ConformanceProject, mode: Mode): string =>
   join(workDir, mode, project.name.replace(/\//gu, "__"));
 
@@ -136,7 +147,7 @@ const driveProject = async (
         scenarios.push({
           file: uri,
           title: assertion.title,
-          status: assertion.status === "passed" ? "passed" : "failed",
+          status: scenarioStatus(assertion.status),
         });
       }
     }

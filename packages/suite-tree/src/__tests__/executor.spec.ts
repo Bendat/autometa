@@ -1,5 +1,3 @@
-import type { AsyncLocalStorage } from "node:async_hooks";
-
 import { EnsureError, is } from "@autometa/assertions";
 import { isScenarioPendingError, runInStepScope, setStepDocstringInfo } from "@autometa/executor";
 import { createStepArgumentMatcher } from "@autometa/executor/internal";
@@ -323,8 +321,7 @@ describe("the rest of the world", () => {
       inside = root.current();
     });
     const raw = {};
-    const storage = (globalThis as Record<string, unknown>)["__AUTOMETA_EXECUTOR_WORLD_CONTEXT__"] as AsyncLocalStorage<unknown>;
-    await storage.run(raw, async () => build(root).steps[0]?.handler(raw));
+    await build(root).steps[0]?.handler(raw);
     expect(inside).toBe(world);
     expect(() => root.current()).toThrow(/outside a running step/u);
   });
@@ -415,11 +412,8 @@ describe("the world of a node", () => {
     });
     const built = build(group);
     const raw = {};
-    const storage = (globalThis as Record<string, unknown>)["__AUTOMETA_EXECUTOR_WORLD_CONTEXT__"] as AsyncLocalStorage<unknown>;
-    await storage.run(raw, async () => {
-      await built.hooks[0]?.handler({ world: raw });
-      await built.steps[0]?.handler(raw);
-    });
+    await built.hooks[0]?.handler({ world: raw });
+    await built.steps[0]?.handler(raw);
     expect(fromHook).toBeDefined();
     expect(fromHook).not.toBe(stepWorld);
     expect(fromStep).toBe(stepWorld);

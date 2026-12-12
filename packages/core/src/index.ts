@@ -267,8 +267,6 @@ export {
   clearStepMetadata,
   getStepMetadata,
   createStepRuntime,
-  tryGetWorld,
-  getWorld,
 } from "@autometa/executor";
 export type {
   HookLogEvent,

@@ -85,12 +85,16 @@ interface Message {
   readonly testRunHookFinished?: { readonly testRunHookStartedId: string; readonly result: { readonly status: string } };
 }
 
-/** One scenario per test case: passed when every step passed. */
+/**
+ * One scenario per test case: passed when every step passed, skipped when a step was skipped or pending and none
+ * failed (a step that calls `skip(reason)` ends the scenario pending), failed otherwise.
+ */
 const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
   const pickles = new Map<string, { uri: string; name: string }>();
   const pickleOfCase = new Map<string, string>();
   const caseOfStart = new Map<string, string>();
   const failed = new Set<string>();
+  const skipped = new Set<string>();
   const started: string[] = [];
   for (const line of ndjson.split("\n")) {
     if (!line.trim()) continue;
@@ -101,13 +105,24 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
       caseOfStart.set(message.testCaseStarted.id, message.testCaseStarted.testCaseId);
       started.push(message.testCaseStarted.id);
     }
-    if (message.testStepFinished && message.testStepFinished.testStepResult.status !== "PASSED") {
-      failed.add(message.testStepFinished.testCaseStartedId);
+    if (message.testStepFinished) {
+      const { testCaseStartedId, testStepResult } = message.testStepFinished;
+      if (testStepResult.status === "SKIPPED" || testStepResult.status === "PENDING") {
+        skipped.add(testCaseStartedId);
+      } else if (testStepResult.status !== "PASSED") {
+        failed.add(testCaseStartedId);
+      }
     }
   }
+  const statusOf = (id: string): "passed" | "failed" | "skipped" => {
+    if (failed.has(id)) {
+      return "failed";
+    }
+    return skipped.has(id) ? "skipped" : "passed";
+  };
   const scenarios: HostRun["scenarios"][number][] = started.map((id) => {
     const pickle = pickles.get(pickleOfCase.get(caseOfStart.get(id) as string) as string);
-    return { file: pickle?.uri ?? "?", title: pickle?.name ?? "?", status: failed.has(id) ? "failed" : "passed" } as const;
+    return { file: pickle?.uri ?? "?", title: pickle?.name ?? "?", status: statusOf(id) } as const;
   });
   return [...scenarios, ...failedFeaturesFrom(ndjson)];
 };

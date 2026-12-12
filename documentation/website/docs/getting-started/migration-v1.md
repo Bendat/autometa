@@ -391,6 +391,7 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
 | `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |
 | `createRunnerBuilder`, `createDecoratorRunner`, `createGlobalRunner`, `getGlobalRunner` and the other global-runner helpers, `getCurrentRunnerSteps`, `WORLD_TOKEN` and `App` from `@autometa/runner` | Removed with the builder. `@autometa/runner` keeps `createRunner`, the runner context and parameter registry, and `coordinateRunnerFeature`, which the executor and the runner adapters use |
+| `getWorld()` and `tryGetWorld()` from `@autometa/core` | Removed. A helper that is not handed the world imports the root and calls `root.current()`: it is typed, and it is the world the step received. See [`current()`](../reference/suite-tree-api.md#current) |
 | `@autometa/project/rc`, the collector for builder environments | Removed. `@autometa/project/tree` collects a suite tree's definitions, and `loadProject` does it for you |
 | `autometa({ legacy: true })` and `AUTOMETA_VITEST_LEGACY`, `AUTOMETA_JEST_LEGACY`, `AUTOMETA_PLAYWRIGHT_LEGACY` and `AUTOMETA_STANDALONE_LEGACY` | Removed with the code they chose. Each runner uses the project model |
 | `BeforeScenario` and `AfterScenario` | `Before` and `After` |
