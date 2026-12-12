@@ -18,6 +18,13 @@ autometa run [options] [patterns...]
 
 - `patterns`: Optional glob patterns to filter which feature files to run. If omitted, it uses the `roots.features` from your configuration.
 
+A feature file or folder given by its path is relative to the folder you run from. A path that does not exist stops the run before anything loads, with [AM1207](./error-codes.md#am1207) and exit code `2`, and every missing path is named in the one error. A glob that matches no file is not a missing path: it selects nothing, and the run reports [AM1205](./error-codes.md#am1205) (or [AM1019](./error-codes.md#am1019) under Playwright).
+
+```bash
+pnpm exec autometa run features/orders.feature   # a file that exists: runs
+pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Feature path "features/orders.featuer" does not exist. ..., then 2
+```
+
 ### Options
 
 | Option | Description |
@@ -816,6 +823,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
 | `AM1005` | error | An environment selected with `-e` or `AUTOMETA_ENVIRONMENT` that the config does not define (`default` is always defined). Every command that loads the config reports it. | 2 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
+| `AM1207` | error | A feature path typed on the command line does not exist (`autometa run`). Checked before the config loads, for every runner; a glob that matches nothing is not checked this way. | 2 |
 | `AM1013` | warning | The project manifest could not be written (see [The project manifest](#the-project-manifest)). The runner resolves the project itself. | 0 |
 | `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or a `@scope` tag names an undeclared group. That feature fails and the run goes on; `autometa steps` and `autometa verify` report it with exit code 2, and `autometa run --strict` stops with 4. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 1 for `run` (the feature fails), 2 for `steps` and `verify` |
 
@@ -881,7 +889,7 @@ The step files are imported in the CLI process, which Vitest, Jest and Playwrigh
 | --- | --- | --- |
 | `0` | The run passed. Scenarios that were skipped (by a tag filter, a node's `requires`, `skip(reason)` or `.skip`) are not failures, so a run with only passed and skipped scenarios exits `0`. | `pnpm exec autometa run; echo $?` prints `0` |
 | `1` | Scenarios failed in the standalone runtime, or an `AfterFeature`, `AfterRule`, `AfterAll` or `AfterRun` hook threw (the scenarios keep their results; the summary names the hook), or an unexpected error. A `BeforeFeature`, `BeforeRule`, `BeforeRun` or `BeforeAll` hook that threw fails the scenarios that need it. See [When a feature or process hook fails](./suite-tree-api.md#when-a-feature-or-process-hook-fails). | `pnpm exec autometa run --standalone` with a failing step prints `1` |
-| `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
+| `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
 | `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |
 
@@ -949,7 +957,7 @@ What you select with `autometa run` reaches Playwright like this:
 | You pass | What happens |
 | --- | --- |
 | nothing | Every feature the spec files import runs. |
-| feature paths, folders or globs | The CLI expands them to absolute feature files, writes them to a JSON file for the run, and sets `AUTOMETA_FEATURES` to its path (a file, because a large selection would pass the size limit of one environment variable). The CLI removes the file when Playwright exits. The loader imports every other feature as an empty module, so only the selected ones register tests. A selection that names no feature file stops the run with exit code 2 ([AM1019](error-codes.md#am1019)). A folder that exists is read literally, glob characters included. |
+| feature paths, folders or globs | The CLI expands them to absolute feature files, writes them to a JSON file for the run, and sets `AUTOMETA_FEATURES` to its path (a file, because a large selection would pass the size limit of one environment variable). The CLI removes the file when Playwright exits. The loader imports every other feature as an empty module, so only the selected ones register tests. A selection that names no feature file stops the run with exit code 2 ([AM1019](error-codes.md#am1019)); a path that does not exist is [AM1207](error-codes.md#am1207), checked before Playwright starts. A folder that exists is read literally, glob characters included. |
 | `-g`, `-m` | The features of the selected groups and modules are carried the same way. |
 | `--tags` | `AUTOMETA_TAGS`, which the loader's bridge applies as it does under any runner. |
 | `--dry-run` | `AUTOMETA_DRY_RUN=1`. |
