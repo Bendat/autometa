@@ -112,11 +112,16 @@ root.Given("a failing number {int}", (n: number) => {
     /^\s*\|\s*\^*\s*$/u.test(line) ||
     /^\s*…$/u.test(line);
 
-  /** What was printed, line by line, with durations replaced and stack frames and code excerpts left out. */
+  /** A step's `(path:line:column)` with forward slashes: the reporter prints the platform's separator (backslashes on Windows). */
+  const withPosixLocation = (line: string): string =>
+    line.replace(/\(([^()]+\.feature):(\d+):(\d+)\)/gu, (_match, path: string, row: string, column: string) => `(${path.split("\\").join("/")}:${row}:${column})`);
+
+  /** What was printed, line by line, with durations replaced, locations in one form, and stack frames and code excerpts left out. */
   const golden = (): string[] =>
     printed
       .flatMap((entry) => entry.split("\n"))
       .map((line) => line.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>").trimEnd())
+      .map(withPosixLocation)
       .filter((line) => !isStackNoise(line));
 
   it("prints each feature with its scenarios, a failing step's error block, an undefined step, outline examples and the summary", async () => {
