@@ -1047,7 +1047,7 @@ describe("current() and the state handles while a factory runs (D-107)", () => {
     expect(seen).toEqual(["string"]);
   });
 
-  it("7. a callback the factory left behind is not the factory once it is done: it answers as today (the step whose context it kept)", async () => {
+  it("7. a callback the factory left behind is not the factory once it is done: it is answered while the step that read the fixture runs", async () => {
     const seen: unknown[] = [];
     let stepWorld: unknown;
     let fired: Promise<void> = Promise.resolve();
