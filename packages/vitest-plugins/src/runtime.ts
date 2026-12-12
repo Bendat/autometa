@@ -33,7 +33,7 @@ export const loadFeature = (options: LoadFeatureOptions): Promise<FeatureEntry> 
       }
       return load();
     },
-    { cwd: options.cwd, source: options.source }
+    { cwd: options.cwd, source: options.source, host: { name: "Vitest", wholeRun: false } }
   );
 
 export type { FeatureEntry };

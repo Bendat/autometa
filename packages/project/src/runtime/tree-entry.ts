@@ -14,7 +14,7 @@ import {
 } from "../pure/core";
 import { createFeatureScopePlan, toProjectPath, withStableIds, type RunEnvironment, type RunHook, type RunSourceRef, type RunStep } from "../run";
 import { collectTreeDefinitions, type TreeHook, type TreeLive, type TreeStep } from "../tree/collect";
-import type { TreeEnvContext, TreeRegistry } from "../tree/types";
+import type { FeatureHost, TreeEnvContext, TreeRegistry } from "../tree/types";
 import { bind, type LiveStep } from "./bind";
 import type { FeatureEntry } from "./feature-entry";
 import type { ProjectHandle } from "./get-project";
@@ -42,6 +42,8 @@ export interface TreeEntryInput {
   readonly loadedFiles: readonly string[];
   readonly registry: TreeRegistry;
   readonly manifestPath?: string | undefined;
+  /** The host the feature runs on, and whether its process is the whole run (D-109). Absent: the caller's process is the run. */
+  readonly host?: FeatureHost | undefined;
 }
 
 /**
@@ -158,6 +160,7 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
     hooks: hooks.map((hook) => hook.registration),
     // A hook's failure and its events name where the author wrote it: relative to the project, as `feature.uri` is.
     fileOf: (file) => toProjectPath(root, file),
+    ...(input.host ? { host: input.host } : {}),
   });
   const environment = built.environment as unknown as RunEnvironment;
 
