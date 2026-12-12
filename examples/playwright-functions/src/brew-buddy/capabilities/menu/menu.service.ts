@@ -50,7 +50,7 @@ export class MenuService {
   async createSeasonalDrink(name: string, fields: readonly MenuFieldInput[]): Promise<MenuItem> {
     const payload = this.buildMenuPayload(name, fields);
     await this.history.track(this.menuClient.create(payload));
-    // The calling step typically asserts status via ensure.response.
+    // The calling step typically asserts status with ensure(requireResponse(world)).toHaveStatus(...).
     const created = this.parseLastMenuItem();
     this.memory.rememberLastMenuItem(created);
     this.state.createdItems.push(created.name);

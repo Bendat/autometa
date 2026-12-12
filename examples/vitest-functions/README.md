@@ -37,7 +37,7 @@ pnpm run type-check                    # tsc, including the type-level playbooks
 | `world.aliases`, `world.lifecycle` (shared by a feature's scenarios) | `app.shared`, a **feature-scoped fixture** |
 | `world.app` (client, memory service, stream manager, tag registry) | fixtures: `app.client`, `app.memory`, `app.streamManager`, `app.tags` |
 | `world.baseUrl` from `BREW_BUDDY_BASE_URL` | `env.BREW_BUDDY_BASE_URL` (`defineEnv`) |
-| `.assertionPlugins({ response, json })` | `assertions.facets`, each made with `defineFacet`: `world.ensure.response.hasStatus(200)`, and `world.ensure.not.response.hasStatus(404)` in place of a `hasStatusNot` |
+| `.assertionPlugins({ response, json })` | `assertions.matchers: { ...httpMatchers }` for the HTTP checks, so `world.ensure(requireResponse(world.app.client)).toHaveStatus(200)` and `.not.toHaveStatus(404)` in place of a `hasStatusNot`; `assertions.facets: { json }` for the body |
 | `.parameterTypes([...])` | `parameterTypes` of the root, each from `defineParameterType` |
 | `BeforeScenario`, `AfterScenario`, `AfterStep`, `BeforeFeature` | `Before`, `After`, `AfterStep`, `BeforeFeature` on the root. `AfterStep` reads `step.status` (see `src/suite.ts`), which the shared `lifecycle-hooks` feature checks |
 | `world.runtime.requireDataTable()` | the step declares `{ table: tableOf() }`, and `world.table` is that table (`tableOf` comes from `src/suite.ts`) |
@@ -202,7 +202,7 @@ stay about the scenario.
 ### Utilities
 
 - **`src/utils/json.ts`**: Provides robust JSON path resolution and value coercion, used for verifying API response structures.
-- **`src/utils/assertions.ts`**: The `response` and `json` facets (`defineFacet`, each typed with `FacetContext<ClientNeed>` for the scenario's `client` fixture), and `requireResponse`.
+- **`src/utils/assertions.ts`**: The `json` facet (`defineFacet`, typed with `FacetContext<ClientNeed>` for the scenario's `client` fixture), and `requireResponse`, which the steps pass to `ensure` so the native HTTP matchers check the last response.
 - **`src/utils/sse.ts`**: A lightweight SSE client implementation that supports waiting for events and handling stream lifecycle.
 
 ### Testing

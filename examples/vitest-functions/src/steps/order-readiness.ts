@@ -13,6 +13,7 @@ import { ensure } from "@autometa/core";
 import { performRequest } from "../utils/http";
 import type { World } from "../suite";
 import { recall, type OrderWaitState } from "../world";
+import { requireResponse } from "../utils/assertions";
 
 /** Statuses a brewing order can end in. */
 const FINAL_BREW_STATUSES: ReadonlySet<OrderStatus> = new Set(["ready", "cancelled"]);
@@ -108,7 +109,7 @@ When(
     await performRequest(world, "post", `/admin/orders/${encodeURIComponent(ticket)}/status-outage`, {
       body: { checks },
     });
-    world.ensure.response.hasStatus(204);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(204);
   }
 );
 
@@ -196,7 +197,7 @@ async function startBrewing(
   const ticket = requireTicket(world);
   await performRequest(world, "post", `/orders/${encodeURIComponent(ticket)}/brew`, { body });
   // Accepted, not finished: the final status is only visible by polling.
-  world.ensure.response.hasStatus(202);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(202);
   const order = world.app.client.lastResponseBody as Order;
   ensure(order.status, {
     label: `Expected the accepted order to be "brewing" but it was "${order.status}".`,

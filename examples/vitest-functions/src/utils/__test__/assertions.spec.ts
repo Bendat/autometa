@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { ensure, type HTTPResponse } from "@autometa/core";
-import { requireResponse, toPathExpectations, jsonAssertions, responseAssertions, type AssertionContext } from "../assertions";
+import { requireResponse, toPathExpectations, jsonAssertions, type AssertionContext } from "../assertions";
 
 describe("assertions utils", () => {
   describe("requireResponse", () => {
@@ -103,15 +103,6 @@ describe("assertions utils", () => {
       isNot: true,
       ensure: Object.assign(((value: unknown, options?: never) => ensure(value, options).not) as never, { always: ensure }) as never,
     };
-    const ok = { status: 200, headers: { "content-type": "application/json" }, data: { a: 1 } } as unknown as HTTPResponse<unknown>;
-
-    it("response.hasStatus passes for the status it is, and for a status it is not under not", () => {
-      const client = { lastResponse: ok };
-      responseAssertions(positive, client).hasStatus(200);
-      responseAssertions(negated, client).hasStatus(404);
-      expect(() => responseAssertions(positive, client).hasStatus(404)).toThrow();
-      expect(() => responseAssertions(negated, client).hasStatus(200)).toThrow();
-    });
 
     it("json.contains inverts the comparison and not the precondition", () => {
       const client = { lastResponseBody: { a: 1 } };
@@ -120,6 +111,14 @@ describe("assertions utils", () => {
       expect(() => jsonAssertions(negated, client).contains([{ path: "a", value: 1 }])).toThrow();
       // a missing body fails the precondition either way
       expect(() => jsonAssertions(negated, {}).contains([{ path: "a", value: 2 }])).toThrow();
+    });
+
+    it("json.array checks the value is an array, and returns what it found, negated or not", () => {
+      const client = { lastResponseBody: { a: [1, 2], b: 1 } };
+      expect(jsonAssertions(positive, client).array("a")).toEqual([1, 2]);
+      expect(jsonAssertions(negated, client).array("b")).toBe(1);
+      expect(() => jsonAssertions(positive, client).array("b")).toThrow();
+      expect(() => jsonAssertions(negated, client).array("a")).toThrow();
     });
   });
 });

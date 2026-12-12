@@ -34,7 +34,7 @@ Given(
     await performRequest(world, "post", "/orders", {
       body: { items: [{ name: drink, milk }] },
     });
-    world.ensure.response.hasStatus(201);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(201);
     world.app.memory.rememberOrder(world.app.client.lastResponseBody as Order);
   }
 );
