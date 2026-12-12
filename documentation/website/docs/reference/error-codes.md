@@ -1706,9 +1706,9 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 
 ### `AM2502` {#am2502}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads, `1` when it fails a step or hook.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`: the last is kept for the facet a package fixture brings), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, a package fixture's `assertions` option that is malformed or clashes with a name already on the chain (see "Also triggered by" below), an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step, hook or fixture option, or a key of a `defineParameterType` or `defineMatcher` definition, that the call does not take (the message lists the ones it does, and the nearest when the key is a typo), a hook `tags` that is not a string or `order` that is not a finite number, a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for, or `current()` called where there is no step's world to give: outside a running step or hook, or while a fixture's factory runs (in the factory or in a helper it calls) (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`: the last is kept for the facet a package fixture brings), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, a package fixture's `assertions` option that is malformed or clashes with a name already on the chain (see "Also triggered by" below), an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step, hook or fixture option, or a key of a `defineParameterType` or `defineMatcher` definition, that the call does not take (the message lists the ones it does, and the nearest when the key is a typo), a hook `tags` that is not a string or `order` that is not a finite number, a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1800,6 +1800,29 @@ AM2502  Before(...) on "root": order must be a number, not string.
 ```
 
 **Fix.** `timeout`. The options a call takes are in [the API reference](./suite-tree-api.md#hook-options). An unknown slot, key or option that already stopped a node or a step pack now also names the nearest one: `Unknown slot "fixures" in a node's declaration. Did you mean "fixtures"?`
+
+**Also triggered by.** `current()` called while a fixture's factory runs. It is the world of the running step, which can read what the fixture may not, and a factory is handed its own.
+
+```text
+AM2502  current() on "cafe" was called while the fixture "report" of "cafe" was being created. current() is the world of the running step or hook, and a factory is neither: the step's world would let the fixture read what its own world refuses (a fixture of a narrower scope, or of its own or a later layer). The factory is handed its world: use that one, and pass it to a helper that needs it.
+```
+
+```ts title="src/suite.ts"
+fixtures({ layers, fixture }) {
+  return layers(
+    { order: () => new Order() },                                  // per scenario
+    { report: fixture(() => summarise(), { scope: "worker" }) },   // AM2502 on the first read
+  );
+}
+```
+
+```ts title="src/support/summarise.ts"
+import { root } from "../suite";
+
+export const summarise = () => root.current().app.order.total();   // the running step's world: refused while the factory runs
+```
+
+**Fix.** Use the world the factory is handed, and pass it to the helper: `report: fixture((world) => summarise(world), { scope: "worker" })`. The read of `order` is then checked as any read of the fixture's is ([AM2513](#am2513)).
 
 ### `AM2503` {#am2503}
 
@@ -1955,7 +1978,7 @@ export const orders = api.module("orders", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature`, `AfterFeature`, `BeforeRule` or `AfterRule` hook (they run once per feature file or per rule), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`, which reads only: `set` is on the `state` of the register callback) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. A cleanup that a step or a scenario hook registered with `cleanup.add` runs with the node and the scenario of the registering step restored, so it reads state through `world.state` and through a handle; a callback a step or a cleanup leaves behind, once that step or cleanup is over, does not. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper.
+**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature`, `AfterFeature`, `BeforeRule` or `AfterRule` hook (they run once per feature file or per rule), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there, whether the factory reads `state` on its world or calls a handle), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`, which reads only: `set` is on the `state` of the register callback) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. A cleanup that a step or a scenario hook registered with `cleanup.add` runs with the node and the scenario of the registering step restored, so it reads state through `world.state` and through a handle; a callback a step or a cleanup leaves behind, once that step or cleanup is over, does not. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper. A handle called in the factory of a worker, run or feature fixture reads no scenario: the fixture outlives the one that happened to read it first.
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1963,6 +1986,7 @@ export const orders = api.module("orders", {
 
 ```text
 AM2510  cafe.state.order.get() was called outside a running step or hook. Call it from a step or a hook of "cafe" or a node below it.
+AM2510  cafe.state.order.get() was called while the worker-scoped fixture "report" of "cafe" was being created. State belongs to one scenario, and the fixture outlives it: read the state in a step, and hand the fixture's value what it needs.
 ```
 
 **Triggered by.**
@@ -2036,7 +2060,7 @@ export const cafe = root.group("cafe", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture, or a hook, read a fixture of a narrower scope. A fixture may read only fixtures of its own scope or a wider one: a `run` fixture reads `run`; a `worker` fixture reads `run` and `worker`; a `feature` fixture adds `feature`; a `scenario` fixture reads anything. A worker or run fixture's world has no scenario in it, and the hooks that run once per worker or run have the same world. TypeScript turns the read into an error when it can see it; this is the run-time check that covers the rest, including a fixture that hands a narrower one on unchanged, which compiles. The message names both fixtures, with the scope of each and the node that declares the narrower one.
+**Meaning.** A fixture, or a hook, read a fixture of a narrower scope. A fixture may read only fixtures of its own scope or a wider one: a `run` fixture reads `run`; a `worker` fixture reads `run` and `worker`; a `feature` fixture adds `feature`; a `scenario` fixture reads anything. A worker or run fixture's world has no scenario in it, and the hooks that run once per worker or run have the same world. TypeScript turns the read into an error when it can see it; this is the run-time check that covers the rest, including a fixture that hands a narrower one on unchanged, which compiles. The message names both fixtures, with the scope of each and the node that declares the narrower one. `current()` is not a way round it: called while a factory runs, it is refused ([AM2502](#am2502)).
 
 **Emitted by.** `@autometa/suite-tree` (`scopeViolation` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the read.
 
