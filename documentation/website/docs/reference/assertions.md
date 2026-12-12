@@ -1818,7 +1818,7 @@ accepted.data.jobId; // a string, not "a Job or a Problem"
 
 A reason name, a comparison, a `number` that is not a literal and a subject that is not an `HTTPResponse` narrow nothing. Nor does `.not`, or a soft chain, which has no `.value`. The subject may be `undefined` (a call that returned nothing): prove it first with `ensure(x).toBeDefined().value`, then check the status.
 
-**A list of two numbers means "either".** `toHaveStatus([200, 299])` is a 200 or a 299. `ensureHttp(res).toHaveStatus([200, 299])` read the pair as a range; write `"2xx"` or `">=200"` for that. The range `{ min, max }` and the predicate `(status) => ...` are gone with it; use a class or a comparison, or `ensure(res.status)`. An expectation that is none fails with [AM4104](./error-codes.md#am4104), naming `toHaveStatus(...)`.
+**A list of two numbers means "either".** `toHaveStatus([200, 299])` is a 200 or a 299, not a range: write `"2xx"` or `">=200"` for a range. The range `{ min, max }` and a predicate `(status) => ...` are not expectations any more; use a class or a comparison, or assert on `ensure(res.status)`. An expectation that is none fails with [AM4104](./error-codes.md#am4104), naming `toHaveStatus(...)`.
 
 **A failure shows the status, never the response.** A response holds its request, with its headers, and a token that is not a declared secret would land in the report. `toHaveStatus` shows the status after `Received:`, `toHaveHeader` the header's value (or `<missing>`), and `toBeCacheable` the parsed directives. Nothing else of the response is printed, not its headers, its body or its request.
 

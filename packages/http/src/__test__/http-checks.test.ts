@@ -147,3 +147,35 @@ describe("httpChecks", () => {
     expect(Object.isFrozen(httpChecks)).toBe(true);
   });
 });
+
+/**
+ * The cases the retired HTTP chain covered, now on the checks it ran: a fetch `Response` (its `Headers` read as
+ * headers), and a plain object shaped like an `HTTPResponse`. Nothing these cases asserted is lost with the chain.
+ */
+describe("the checks over a fetch Response and an HTTPResponse-shaped object", () => {
+  it("matches an exact status and a class of statuses", () => {
+    expect(checkHaveStatus(new Response(null, { status: 204, headers: { "x-correlation-id": "abc" } }), 204).pass).toBe(true);
+    expect(checkHaveStatus(new Response(null, { status: 201 }), "2xx").pass).toBe(true);
+    expect(checkHaveStatus(new Response(null, { status: 500 }), 200).pass).toBe(false);
+  });
+
+  it("checks a header's presence, and its value against a string or a RegExp", () => {
+    const json = () => new Response(null, { status: 200, headers: { "content-type": "application/json" } });
+    expect(checkHaveHeader(json(), "content-type").pass).toBe(true);
+    expect(checkHaveHeader(json(), "Content-Type", /json/).pass).toBe(true);
+    expect(checkHaveHeader(new Response(null, { status: 200, headers: { "content-type": "text/plain" } }), "content-type", "application/json").pass).toBe(false);
+    expect(checkHaveHeader(new Response(null, { status: 200 }), "x-deprecated").pass).toBe(false);
+  });
+
+  it("reads Cache-Control from an HTTPResponse-shaped object, with its directives", () => {
+    const cacheable = { status: 200, statusText: "OK", data: { ok: true }, headers: { "cache-control": "public, max-age=60, immutable" } };
+    expect(checkBeCacheable(cacheable, { maxAge: 60, cacheability: "public", immutable: true }).pass).toBe(true);
+    expect(checkBeCacheable({ status: 200, headers: { "cache-control": "public, max-age=120" } }, { maxAge: 120 }).pass).toBe(true);
+    expect(checkBeCacheable({ status: 200, headers: { "cache-control": "no-store" } }).pass).toBe(false);
+  });
+
+  it("finds a correlation id in a fetch Response", () => {
+    expect(checkHaveCorrelationId(new Response(null, { status: 200, headers: { "x-correlation-id": "corr-123" } })).pass).toBe(true);
+    expect(checkHaveCorrelationId({ status: 200, headers: {} }).pass).toBe(false);
+  });
+});
