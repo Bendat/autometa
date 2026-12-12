@@ -748,7 +748,17 @@ export const saveOrder = async (order: Order): Promise<void> => {
 };
 ```
 
-`node.current()` returns the world of the step that is running, so a helper that is not handed the world can use it. Outside a step it throws [AM2502](./error-codes.md#am2502). A [facet](#definefacet) is not such a helper: it is handed its world as `ctx.world`.
+`node.current()` returns the world of the step that is running, so a helper that is not handed the world can use it. Outside a step it throws [AM2502](./error-codes.md#am2502). So does a call made while a fixture's factory runs, in the factory or in a helper it calls. `current()` is the step's world, which can read what the fixture may not (a fixture of a narrower scope, or of its own or a later layer), and a factory is handed its own world. Use that one, and pass it to a helper that needs it:
+
+```ts title="src/suite.ts"
+fixtures({ fixture }) {
+  return {
+    db: fixture((world) => openDb(world), { scope: "worker" }),   // not () => openDb(), with root.current() inside openDb
+  };
+}
+```
+
+What a fixture returns is not its factory: a method of a page object that a step calls later runs in that step, and `current()` there is the step's world. A [facet](#definefacet) is not such a helper: it is handed its world as `ctx.world`.
 
 ## State
 
@@ -814,7 +824,7 @@ A fixture of `feature` scope or wider has no `state`, since there is no scenario
 | `state.placed.set(value)` | stores it |
 | `state.placed.has()` | whether it is set |
 
-A handle finds the running scenario itself, so a helper needs no world. It works in a step or hook of the node that declares the slot, or of a node below it. From anywhere else (no running step, a feature hook, a node that does not see the slot) it throws [AM2510](./error-codes.md#am2510).
+A handle finds the running scenario itself, so a helper needs no world. It works in a step or hook of the node that declares the slot, or of a node below it. From anywhere else (no running step, a feature hook, the factory of a worker, run or feature fixture, a node that does not see the slot) it throws [AM2510](./error-codes.md#am2510).
 
 ### Redeclaring a slot
 
@@ -1031,7 +1041,7 @@ fixtures({ layers, override }) {
 | `feature` | one feature file | `run`, `worker`, `feature` |
 | `scenario` | one scenario | all |
 
-A run-scoped fixture that starts the services a run needs is written up in [Start the services a run needs](../getting-started/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](./error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario.
+A run-scoped fixture that starts the services a run needs is written up in [Start the services a run needs](../getting-started/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](./error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](./error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](./error-codes.md#am2510).
 
 The plan also warns when a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll`), names a narrower fixture in its text ([AM2531](./error-codes.md#am2531), D-99): the warning names the node, the fixture or hook, and both scopes, and a warning is exit 4 under `verify --strict`. The run errors with [AM2513](./error-codes.md#am2513) when the read happens, so a warning that is a false alarm (a word in a string, a variable with a fixture's name) costs nothing at run time.
 
@@ -1142,7 +1152,7 @@ A `BeforeAll` or `BeforeRun` whose timeout comes while its fixtures are still be
 A read of `app.db` is synchronous, and a factory may be `async`. What Autometa promises about them is four rules.
 
 1. **Named reads are waited for.** Before a step, a hook, a declared-data converter or a fixture's factory starts, Autometa waits for every fixture that the function's own text reads as a property (`app.db`, `world.http`, `this.app.db`) or as a destructured key (`({ app: { db } })`, `({ http })`), at a scope the function may read, and for what those fixtures' factories read the same way. "Its own text" is the text of the function that was registered, as the host's compiler left it.
-2. **`await ready(name)` always works.** `world.ready(name)` creates the fixture if nothing has, waits for it, and resolves with the value the plain read gives. It does not read anybody's text. It is on every world (step, hook, factory, pack step), so a helper or a page object calls `await current().ready("db")`, and a handler behind a wrapper calls `await world.ready("db")`. It follows every rule the plain read follows: the scope rule ([AM2513](./error-codes.md#am2513)), layers ([AM2514](./error-codes.md#am2514)), a shadowed name ([AM2518](./error-codes.md#am2518)), an ended scope ([AM2516](./error-codes.md#am2516)), and a factory that failed rejects with that failure ([AM2515](./error-codes.md#am2515)). A name the world does not see is AM2514, with the names it does see; a name that is not a string is [AM2502](./error-codes.md#am2502). A synchronous fixture resolves as well, so a helper need not know which kind it has.
+2. **`await ready(name)` always works.** `world.ready(name)` creates the fixture if nothing has, waits for it, and resolves with the value the plain read gives. It does not read anybody's text. It is on every world (step, hook, factory, pack step), so a helper or a page object calls `await current().ready("db")`, and a handler behind a wrapper calls `await world.ready("db")`. In a factory, `ready` is the factory's own (`async ({ ready }) => (await ready("stub")).url`): `current()` is refused there. It follows every rule the plain read follows: the scope rule ([AM2513](./error-codes.md#am2513)), layers ([AM2514](./error-codes.md#am2514)), a shadowed name ([AM2518](./error-codes.md#am2518)), an ended scope ([AM2516](./error-codes.md#am2516)), and a factory that failed rejects with that failure ([AM2515](./error-codes.md#am2515)). A name the world does not see is AM2514, with the names it does see; a name that is not a string is [AM2502](./error-codes.md#am2502). A synchronous fixture resolves as well, so a helper need not know which kind it has.
 3. **Once ready, ready for the scope.** A fixture is created once in its scope, and a plain read anywhere in that scope returns it once it is ready. A helper must not count on another step having read the fixture first: run alone, its scenario may be the first in the worker.
 4. **Nothing else is promised.** A fixture whose name appears in the text any other way (a string, a comment, an unrelated variable or property) may be created before the function starts. Which of those are is not part of the contract: it differs between compilers, and so between hosts, and may change in a minor release. Nobody may rely on it, in either direction.
 
@@ -1233,7 +1243,7 @@ env: {
 
 | Code | When |
 | --- | --- |
-| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
+| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step or in a fixture's factory, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
 | [AM2503](./error-codes.md#am2503) | retired: a project that mixed a tree with the rc builder, which is removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
