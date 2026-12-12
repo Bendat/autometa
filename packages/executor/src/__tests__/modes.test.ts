@@ -52,7 +52,8 @@ describe("deprecated failing tags", () => {
     expect(message).toContain("future major");
     expect(message).toContain('scenario "Declined card" in feature "Payments" (features/pay.feature)');
     expect(message).toContain("not @known-failure");
-    expect(message).toContain("Pending(...)");
+    expect(message).toContain("skip(reason) from the world");
+    expect(message).not.toContain("Pending");
     expect(options.type).toBe("DeprecationWarning");
     expect(options.code).toBe(`AUTOMETA_DEPRECATED_TAG_${tag.slice(1).toUpperCase()}`);
   });
