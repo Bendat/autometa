@@ -17,7 +17,7 @@ The v0 documentation is under **Legacy (v0)** in the version dropdown. If you wr
 | Services as `@Fixture` classes, injected with `@Inject` | **Fixtures**: `fixtures() { return { till: () => new Till() } }`, read as `app.till`, with a scope and a teardown |
 | Step files found by name (`*.steps.ts`, `*.given.ts`) under `stepDefinitionsRoot` | Step files **listed in the config** under `roots.steps`, next to a `node.ts` for each group and module |
 | `Given("a foo", (app) => ...)`: the app is the last argument | `Given("a foo", (world) => ...)`: the **world** is the last argument |
-| `Before("name", cb)`, `After`, `Setup`, `Teardown` | `Before`, `After`, `BeforeAll`, `AfterAll` (and `BeforeRun`, `AfterRun`) on a node, with no name |
+| `Before("name", cb)`, `After`, `Setup`, `Teardown` | `Before`, `After`, `BeforeAll`, `AfterAll` (and `BeforeRun`, `AfterRun` on the standalone runtime) on a node, with no name |
 | `HTable` as the last argument, with the class passed after the callback | `table` on the world, a `DataTable` |
 | `autometa` package, run by Jest, config loaded from `setupFilesAfterEnv` | `@autometa/core`, run by Jest, Vitest, Playwright or the built-in runtime, with the config found by the runner |
 | `reflect-metadata` for decorators | Not needed |
@@ -179,7 +179,7 @@ BeforeAll(() => { /* once per worker, before its first scenario */ });
 AfterAll(() => { /* once per worker, after its last */ });
 ```
 
-`BeforeRun` and `AfterRun` run once per run. `Setup` and `Teardown` ran once for the whole process, which is closest to `BeforeRun` and `AfterRun` on the standalone runtime and to `BeforeAll` and `AfterAll` per worker on Jest and Vitest, where each feature file has a context of its own. [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
+`BeforeRun` and `AfterRun` run once per run: everything one command runs. `Setup` and `Teardown` ran once for the whole process, so they become `BeforeRun` and `AfterRun` on the standalone runtime and `BeforeAll` and `AfterAll` on Vitest, Jest and Playwright, where each test file has a context of its own and the run's hooks are refused with [AM2534](../reference/error-codes.md#am2534). [Hooks per worker and per run](suite-tree#hooks-per-worker-and-per-run) lists each host.
 
 v0 ran hooks in the order their files were loaded. In v1 a hook belongs to a node. `Before` hooks run lowest `order` first (default `5`), the root's before a group's on equal `order`; `After` hooks run highest `order` first, a group's before the root's on equal `order`. `order` applies across nodes, not only within one. See [Monorepos](monorepos#2-isolate-state-and-fixtures-with-group).
 

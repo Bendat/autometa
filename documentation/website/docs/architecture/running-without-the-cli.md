@@ -218,6 +218,21 @@ The two run the same code in the same order; only the file lists are read with t
 
 The `load` function you pass imports each file, so the host's own transforms and caches apply. See the [project API reference](../reference/project-api.md#registering-a-feature-featureentry) for the options.
 
+### Say whether your process is the whole run
+
+A run is everything one command runs, and `run`-scoped fixtures and `BeforeRun` / `AfterRun` hooks mean once for that. A host that runs each test file apart from the others cannot honour it, so it passes the `host` option, `{ name, wholeRun }`, and a feature that a run-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there: it fails with [AM2534](../reference/error-codes.md#am2534), before any scenario.
+
+```ts
+import { featureEntry } from "@autometa/project/runtime";
+
+// A host whose test files run apart from one another: the run's declarations are refused.
+const entry = await featureEntry("src/features/orders/refund.feature", (file) => import(file), {
+  host: { name: "my runner", wholeRun: false },
+});
+```
+
+Vitest, Jest and Playwright pass `wholeRun: false` with their names, and the standalone runtime passes `{ name: "the standalone runtime", wholeRun: true }`. **Leaving `host` out means your process is the whole run**, which is true of a program that calls `featureEntry` for every feature itself, and the run's fixtures and hooks load, as they always did. Say `wholeRun: false` only where several processes, or several isolated contexts, each run some of the features.
+
 ## Vitest
 
 The Vitest plugin (`@autometa/vitest-plugins`) is the first runner adapter on this path. For each `.feature` file it generates a small module that:

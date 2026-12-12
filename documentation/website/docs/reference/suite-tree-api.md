@@ -272,8 +272,8 @@ A step of a node outside the feature's chain (only under `"global"`) runs with i
 | `AfterFeature` | after its last | yes |
 | `BeforeRule` | before the first scenario of each `Rule:` of a feature file, after `BeforeFeature` | built |
 | `AfterRule` | after the last scenario of each `Rule:`, before `AfterFeature` | built |
-| `BeforeRun`, `AfterRun` | once per run (per process; see [Scopes on each host](#scopes-on-each-host)) | built |
-| `BeforeAll`, `AfterAll` | once per worker (per process; see [Scopes on each host](#scopes-on-each-host)) | built |
+| `BeforeRun`, `AfterRun` | once per run: everything one command runs. Standalone runtime only; on Vitest, Jest and Playwright a feature they reach does not load ([AM2534](./error-codes.md#am2534)), see [Scopes on each host](#scopes-on-each-host) | built |
+| `BeforeAll`, `AfterAll` | once per worker (see [Scopes on each host](#scopes-on-each-host)) | built |
 
 ```ts
 Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
@@ -1038,12 +1038,12 @@ A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is` a
 
 | Scope | Lives for | Reads |
 | --- | --- | --- |
-| `run` | the whole run | `run` |
+| `run` | the whole run: everything one command runs. A host where no process is the whole run refuses it ([AM2534](./error-codes.md#am2534)) | `run` |
 | `worker` | one worker | `run`, `worker` |
 | `feature` | one feature file | `run`, `worker`, `feature` |
 | `scenario` | one scenario | all |
 
-A run-scoped fixture that starts the services a run needs is written up in [Start the services a run needs](../getting-started/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](./error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](./error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](./error-codes.md#am2510).
+A run-scoped fixture that starts the services a run needs on the standalone runtime is written up in [Start the services a run needs](../getting-started/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](./error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](./error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](./error-codes.md#am2510).
 
 The plan also warns when a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll`), names a narrower fixture in its text ([AM2531](./error-codes.md#am2531), D-99): the warning names the node, the fixture or hook, and both scopes, and a warning is exit 4 under `verify --strict`. The run errors with [AM2513](./error-codes.md#am2513) when the read happens, so a warning that is a false alarm (a word in a string, a variable with a fixture's name) costs nothing at run time.
 
@@ -1089,16 +1089,22 @@ A scope's fixtures live in a store that the executor keeps for it. The stores an
 | `feature` | the feature's environment | after the feature's `AfterFeature` hooks and the cleanups they registered |
 | `worker`, `run` | the process (kept on `globalThis` under a registered symbol, so two copies of the package agree) | when the host runs its last root-level `afterAll`: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures |
 
-A run is never shared between processes, so on a host with several processes a `run` fixture is built once per process: it behaves like a worker fixture there. What each host makes of a worker:
+A run is everything one command runs (D-109), so only a host where one process is the whole run can honour `run` and `BeforeRun` / `AfterRun`. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](./error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.
 
-| Host | A worker is | `worker` and `run` fixtures last for |
-| --- | --- | --- |
-| Standalone (`autometa run --standalone`) | the one process | the whole run, across all feature files |
-| Vitest | the module context of one test file (default isolation) | that test file |
-| Jest | the module registry of one test file | that test file |
-| Playwright | the worker process, which runs the spec files given to it one after another | the worker: a root-level `afterAll` of each spec file ends the stores, and the next file starts new ones. A failed test makes Playwright start a new worker, which builds its own |
+What each host makes of a run and a worker:
 
-`BeforeRun` and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+| Host | The run | A worker is | `worker` fixtures last for |
+| --- | --- | --- | --- |
+| Standalone (`autometa run --standalone`) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
+| Vitest | no process is the whole run: refused, AM2534 | the module context of one test file (default isolation) | that test file |
+| Jest | no process is the whole run: refused, AM2534 | the module registry of one test file | that test file |
+| Playwright | no process is the whole run: refused, AM2534 | the worker process, which runs the spec files given to it one after another | the worker: a root-level `afterAll` of each spec file ends the stores, and the next file starts new ones. A failed test makes Playwright start a new worker, which builds its own |
+
+A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun }`); the three adapters pass `wholeRun: false` and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../architecture/running-without-the-cli.md)).
+
+For something that must happen once for every file on those hosts, such as starting a service or seeding a database, use the host's own global setup and hand what it made to the suite through env.
+
+`BeforeRun` (standalone only) and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
 
 #### When a feature or process hook fails
 

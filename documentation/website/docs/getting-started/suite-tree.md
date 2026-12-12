@@ -579,9 +579,9 @@ Given("a tab is open", ({ app, ensure }) => {
 | `"scenario"` (the default) | scenario | after the scenario's `After` hooks |
 | `"feature"` | feature file | after the feature's `AfterFeature` hooks |
 | `"worker"` | worker (see [the hosts](#which-scope-on-which-host)) | when the host ends the worker |
-| `"run"` | run | when the host ends the run |
+| `"run"` | run: everything one command runs | when the host ends the run. Only where one process is the whole run: the standalone runtime. On Vitest, Jest and Playwright a run-scoped fixture stops the feature from loading ([AM2534](../reference/error-codes.md#am2534)), so write `"worker"` there |
 
-A run-scoped fixture is the usual home for a service a run needs, such as a database or a stand-in API. [Start the services a run needs](./services-for-a-run.md) builds one that starts the services, waits for them, stops them on teardown, and takes their URLs from env.
+On the standalone runtime a run-scoped fixture is the usual home for a service a run needs, such as a database or a stand-in API. [Start the services a run needs](./services-for-a-run.md) builds one that starts the services, waits for them, stops them on teardown, and takes their URLs from env.
 
 ```ts title="src/suite.ts"
 export const root = defineSuite({
@@ -757,7 +757,7 @@ An AM2517 is not kept as the fixture's failure. The read that failed started the
 
 ### Hooks per worker and per run
 
-`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
+`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run: everything one command runs, which only the standalone runtime is one process for (see [Which scope on which host](#which-scope-on-which-host)). They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
 
 ```ts title="src/suite.ts"
 BeforeAll(({ app }) => { /* app.db is open */ });
@@ -820,7 +820,42 @@ A teardown that has no hook of its own prints a line of the form `✗ A teardown
 
 ### Which scope on which host
 
-A host decides what a worker and a run are. Vitest and Jest run each feature file in a context of its own, so the worker and the run fixtures of a file live for that file. The standalone runtime is one process, so both last for the whole run. Playwright keeps them for the worker process. The [reference](../reference/suite-tree-api.md#scopes-on-each-host) lists each host.
+A **run** is everything one command runs: every feature file it selected, in however many processes. `run` scope, `BeforeRun` and `AfterRun` mean once for that, on every host, with no exception. A host honours it only when one of its processes is the whole run.
+
+| Host | The run | The worker |
+| --- | --- | --- |
+| Standalone runtime (`autometa run --standalone`) | one process: `run` fixtures and `BeforeRun` / `AfterRun` happen once for the whole run | the same process, so the same once |
+| Vitest, Jest, Playwright | no process is the whole run: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load ([AM2534](../reference/error-codes.md#am2534)) | one test file (Playwright: the spec file in its worker); see [the reference](../reference/suite-tree-api.md#scopes-on-each-host) |
+
+Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so "once per run" would really have been once per file, under a name that says otherwise. A feature fails when it is loaded, before any scenario, and the error lists every declaration of the run that reaches it, so a suite that declares the run is told so on its first run, not by a service that started three times:
+
+```text
+AM2534  The feature "src/features/one.feature" runs on Vitest, where no process is the whole run, and it is reached by 3 declarations of the run:
+  - the run-scoped fixture "seed" of "root"
+  - BeforeRun of "root" (src/suite.ts:27)
+  - AfterRun of "root" (src/suite.ts:28)
+A run is everything one command runs, and Vitest runs each test file apart from the others, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest can keep, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
+```
+
+Nothing is lost by the rename. On those hosts the worker is what the run was, so a suite that runs on several hosts writes `worker`: on the standalone runtime that is once, and on the others once per test file.
+
+```ts title="src/suite.ts"
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // Not { scope: "run" }: Vitest, Jest and Playwright refuse it (AM2534).
+      seed: fixture(() => loadSeedData(), { scope: "worker" }),
+    };
+  },
+});
+
+BeforeAll(({ app }) => { /* was BeforeRun */ });
+AfterAll(({ app }) => { /* was AfterRun */ });
+```
+
+Something that must happen once for every file, such as starting a service or seeding a database, is the host's own global setup: Vitest's `globalSetup`, Jest's `globalSetup` and `globalTeardown`, Playwright's `globalSetup`. It runs once in the host's main process, before any worker, and the values it puts in `process.env` reach every worker. [Start the services a run needs](./services-for-a-run.md) shows the standalone runtime's way.
+
+A program that calls `featureEntry` for every feature itself is its own run; see [Running without the CLI](../architecture/running-without-the-cli.md).
 
 ## Environment
 

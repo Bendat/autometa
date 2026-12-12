@@ -126,7 +126,8 @@ asserts exactly how each one fails.
 
 - **The standalone runner and the process hooks.** The example runs on Vitest and Jest only. A failed
   `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook, and the summary line that names it in
-  `autometa run --standalone`, are not part of it; `examples/cli-tags-dry-run` has them.
+  `autometa run --standalone`, are not part of it; `examples/cli-tags-dry-run` has them. The example declares
+  no `BeforeRun` or `AfterRun`, which only the standalone runtime honours: Vitest and Jest refuse them (AM2534).
 
 ## Adopting it in your own suite
 
