@@ -61,7 +61,7 @@ import { root } from "../suite";
 export const logNow = (): void => root.current().log("at the till");
 ```
 
-It is for code that a step or a hook calls. A fixture's factory uses the world it is handed.
+It is for code that a step or a hook calls. A fixture's factory uses the world it is handed. A group's `current()` answers that group's steps and those of the nodes below it; the root's answers every step.
 
 ## Parameter types and matchers
 

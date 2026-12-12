@@ -280,11 +280,12 @@ describe("a secret in what attach writes", () => {
     expect(events.map(decode)).toEqual(["pin=‹PIN›", '{"pin":"‹PIN›"}', "pin=‹PIN›"]);
   });
 
-  it("is masked in the name of an attachment", async () => {
+  it("is masked in the name of an attachment, and in its file name", async () => {
     const [event] = await attachmentsOf("hunter2-pin-value", ({ env, attach }: any) => {
-      attach(`pin ${env.PIN}`, "x");
+      attach(`pin ${env.PIN}`, "x", { fileName: `pin-${env.PIN}.txt` });
     });
     expect(event?.name).toBe("pin ‹PIN›");
+    expect(event?.fileName).toBe("pin-‹PIN›.txt");
   });
 
   it("leaves bytes that are not text, and bytes without a secret, as they were", async () => {

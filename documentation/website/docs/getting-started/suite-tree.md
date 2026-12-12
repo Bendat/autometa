@@ -419,7 +419,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `ensure(value)` | the assertion library of `@autometa/assertions` (`.not`, every built-in matcher, `ensure.soft`, `ensure.all`, `ensure.eventually`, `resolves`, `rejects`), plus every matcher declared on the node or above, and every facet (`defineFacet`) as `ensure.<name>` and `ensure.not.<name>`. In a node declared `assertions: { mode: "soft" }` a failure is collected and the step fails at its end with all of them. See [Assertion plugins](assertion-plugins) |
 | `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
-| `attach(name, data)` | attaches text, bytes or JSON to the step |
+| `attach(name, data, options?)` | attaches text, bytes or JSON to the step; a name ending in `.png`, `.json` and the like sets the media type, and `options` can set it (`mediaType`) and the file name (`fileName`) |
 | `skip(reason)` | ends the scenario as pending |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)); in `BeforeRule` and `AfterRule`, after the rule's last scenario and its `AfterRule` hooks. Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
@@ -490,7 +490,7 @@ The cleanup runs once, after the feature's last scenario and every `AfterFeature
 
 The same goes for a `Rule:`: a cleanup added in `BeforeRule` or `AfterRule` runs once, after the rule's last scenario and every `AfterRule` hook, before the next rule's `BeforeRule`. See [Hooks for a rule](../architecture/hooks-lifecycle.md#hooks-for-a-rule).
 
-`current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws. A fixture's factory is not a step: it is handed its own world, and `current()` called while a factory runs throws as well ([AM2502](../reference/error-codes.md#am2502)).
+`current()` is on each node: a helper that is called from a step, and was not handed the world, reads it with `root.current()`. Called outside a step it throws. A fixture's factory is not a step: it is handed its own world, and `current()` called while a factory runs throws as well ([AM2502](../reference/error-codes.md#am2502)). A node's `current()` answers its own steps and hooks and those of the nodes below it, and `root.current()` answers every step. A call made after the step ended (a promise nobody awaited, a timer) throws too.
 
 ## Tables and doc strings
 

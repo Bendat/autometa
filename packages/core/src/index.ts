@@ -128,6 +128,7 @@ export {
 } from "./suite-tree";
 export type {
   AnyNode,
+  AttachOptions,
   DurationString,
   EnvOf,
   EnvSchema,
