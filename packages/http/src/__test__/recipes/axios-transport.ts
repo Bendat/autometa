@@ -1,6 +1,6 @@
-import type { HTTPRequest } from "./http-request";
-import type { HTTPTransport } from "./transport";
-import type { HTTPAdditionalOptions, StatusCode } from "./types";
+import type { HTTPRequest } from "../../http-request";
+import type { HTTPTransport } from "../../transport";
+import type { HTTPAdditionalOptions, StatusCode } from "../../types";
 
 export interface AxiosRequestConfigLike extends Record<string, unknown> {
   url?: string;

@@ -7,11 +7,15 @@ describe("Index Exports", () => {
     expect(index.HTTPRequest).toBeDefined();
     expect(index.HTTPResponse).toBeDefined();
     expect(index.createFetchTransport).toBeDefined();
-    expect(index.createAxiosTransport).toBeDefined();
     expect(index.createLoggingPlugin).toBeDefined();
     expect(index.MetaConfig).toBeDefined();
     expect(index.SchemaMap).toBeDefined();
     expect(index.AnySchema).toBeDefined();
     expect(index.transformResponse).toBeDefined();
+  });
+
+  it("does not export the axios transport: it is a recipe, not a shipped transport", () => {
+    expect("createAxiosTransport" in index).toBe(false);
+    expect("AxiosLike" in index).toBe(false);
   });
 });
