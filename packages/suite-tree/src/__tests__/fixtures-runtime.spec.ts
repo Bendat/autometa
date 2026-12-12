@@ -937,6 +937,26 @@ describe("current() and the state handles while a factory runs (D-107)", () => {
     expect((await failure(() => built.steps[0]?.handler({}))).message).toBe(error.message);
   });
 
+  it("a factory that returns a thenable of its own has its then called once, and is done when that settles", async () => {
+    let calls = 0;
+    let resolveWork: (value: string) => void = () => undefined;
+    // A lazy thenable: its work starts when then is called, as a query builder's does.
+    const lazy = {
+      then(onFulfilled: (value: string) => unknown, onRejected?: (cause: unknown) => unknown) {
+        calls += 1;
+        return new Promise<string>((resolve) => { resolveWork = resolve; }).then(onFulfilled, onRejected);
+      },
+    };
+    const root: any = defineSuite({ fixtures: () => ({ db: () => lazy }) } as never);
+    root.When("the db is read", ({ app }: any) => app.db);
+    const built = build(root);
+    const read = built.steps[0]?.handler({});
+    await later(undefined);
+    resolveWork("db");
+    await read;
+    expect(calls).toBe(1);
+  });
+
   it("2. a scenario fixture too: the layer rules are walked round the same way", async () => {
     const root: any = defineSuite({ fixtures: () => ({ http: () => "root http" }) } as never);
     const group: any = root.group("shop", {

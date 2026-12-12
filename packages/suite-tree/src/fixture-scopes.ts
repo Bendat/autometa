@@ -384,13 +384,16 @@ function produce(context: FixtureContext, record: FixtureRecord, store: ScopeSto
     const world = context.world(record, surface, cleanup, store.signal);
     const started: FactoryRun = { record, done: false };
     run = started;
-    const produced = factoryRuns.run(started, () => record.factory(world));
+    const returned = factoryRuns.run(started, () => record.factory(world));
     const finish = (): void => {
       started.done = true;
     };
-    if (isThenable(produced)) {
+    // A thenable is made a promise once, here, and shared: a thenable of the user's own may do its work in `then` (a
+    // query builder does), so calling its `then` twice would do the work twice.
+    const produced = isThenable(returned) ? Promise.resolve(returned) : returned;
+    if (produced instanceof Promise) {
       // Before `settle` attaches its own: the factory is done by the time anybody who waited for it goes on.
-      Promise.resolve(produced).then(finish, finish);
+      produced.then(finish, finish);
     } else {
       finish();
     }
