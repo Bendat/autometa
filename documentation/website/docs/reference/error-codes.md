@@ -2683,7 +2683,7 @@ Three things are declarations of the run, and one error names all of them that r
 - a `BeforeRun` hook among the feature's hooks, whatever its `tags`;
 - an `AfterRun` hook among the feature's hooks, whatever its `tags`.
 
-Nothing is lost by the refusal on those hosts: `worker`, `BeforeAll` and `AfterAll` are untouched and are exactly what the run's did there.
+Nothing is lost by the refusal on those hosts: `worker`, `BeforeAll` and `AfterAll` are never refused. What they last for is the host's worker: one test file on Vitest and Jest, the worker process on Playwright ([Scopes on each host](./suite-tree-api.md#scopes-on-each-host)).
 
 **Emitted by.** `@autometa/suite-tree` (`runNotWhole` in `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment` in `packages/suite-tree/src/executor.ts` before it registers anything), when a feature is loaded on a host that says `wholeRun: false` through the `host` option of `featureEntry` (`@autometa/project`). The Vitest, Jest and Playwright adapters say it; the standalone runtime says `wholeRun: true`; a caller that leaves `host` out is its own run, so nothing is refused.
 
@@ -2694,10 +2694,10 @@ AM2534  The feature "src/features/one.feature" runs on Vitest, where no process 
   - the run-scoped fixture "seed" of "root"
   - BeforeRun of "root" (src/suite.ts:27)
   - AfterRun of "root" (src/suite.ts:28)
-A run is everything one command runs, and Vitest runs each test file apart from the others, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest can keep, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
+A run is everything one command runs, and on Vitest no one process is sure to run all of it, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest keeps, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
 ```
 
-A hook that has a name shows it (`BeforeRun "licence" of "root" (src/suite.ts:27)`), and each hook shows the line where it was written.
+A hook that has a name shows it (`BeforeRun "licence" of "root" (src/suite.ts:27)`), and each hook shows the line where it was written. The last words of the second sentence are the host's own: a worker is "one test file" on Vitest and Jest and "one worker process" on Playwright (`FeatureHost.worker`, D-111), so a Playwright suite reads "on Playwright no one process is sure to run all of it" and "it is what Playwright keeps, for one worker process".
 
 **Triggered by.**
 

@@ -81,11 +81,23 @@ describe("a host whose process is not the whole run (AM2534)", () => {
     expect(error.message).toContain("use Vitest's own global setup");
   });
 
+  it("says what a worker is on a host that says, and one test file when it does not", () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ seed: fixture(() => 1, { scope: "run" }) }) } as never);
+    const silent = refusal(() => createTreeEnvironment(request(root, VITEST)));
+    expect(silent.message).toContain("on Vitest no one process is sure to run all of it, so nothing here would happen once per run");
+    expect(silent.message).toContain("it is what Vitest keeps, for one test file.");
+    const said = refusal(() => createTreeEnvironment(request(root, { ...VITEST, worker: "one test file" })));
+    expect(said.message).toContain("it is what Vitest keeps, for one test file.");
+    const playwright = refusal(() => createTreeEnvironment(request(root, { name: "Playwright", wholeRun: false, worker: "one worker process" })));
+    expect(playwright.message).toContain("it is what Playwright keeps, for one worker process.");
+    expect(playwright.message).not.toContain("one test file");
+  });
+
   it("names the host it was given", () => {
     const root = defineSuite({ fixtures: ({ fixture }: any) => ({ seed: fixture(() => 1, { scope: "run" }) }) } as never);
     const error = refusal(() => createTreeEnvironment(request(root, { name: "Playwright", wholeRun: false })));
     expect(error.message).toContain("runs on Playwright, where no process is the whole run");
-    expect(error.message).toContain("Playwright runs each test file apart from the others");
+    expect(error.message).toContain("on Playwright no one process is sure to run all of it");
     expect(error.message).toContain("use Playwright's own global setup");
   });
 

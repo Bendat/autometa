@@ -105,7 +105,7 @@ export const cafe = root.group("cafe", {
   fixtures({ fixture, override, layers }) {
     return {
       till: () => new Till(),                                     // one per scenario
-      menu: fixture(() => loadMenu(), { scope: "worker" }),       // one per worker
+      menu: fixture(() => loadMenu(), { scope: "worker" }),       // one per worker: a test file on Vitest and Jest, the worker process on Playwright
     };
   },
 });

@@ -273,7 +273,7 @@ A step of a node outside the feature's chain (only under `"global"`) runs with i
 | `BeforeRule` | before the first scenario of each `Rule:` of a feature file, after `BeforeFeature` | built |
 | `AfterRule` | after the last scenario of each `Rule:`, before `AfterFeature` | built |
 | `BeforeRun`, `AfterRun` | once per run: everything one command runs. Standalone runtime only; on Vitest, Jest and Playwright a feature they reach does not load ([AM2534](./error-codes.md#am2534)), see [Scopes on each host](#scopes-on-each-host) | built |
-| `BeforeAll`, `AfterAll` | once per worker (see [Scopes on each host](#scopes-on-each-host)) | built |
+| `BeforeAll`, `AfterAll` | once per worker: a test file on Vitest and Jest, the worker process on Playwright, the whole run on standalone (see [Scopes on each host](#scopes-on-each-host)) | built |
 
 ```ts
 Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
@@ -949,7 +949,7 @@ export const cafe = root.group("cafe", {
   fixtures({ fixture, override }) {
     return {
       till: () => new Till(),                                        // one per scenario
-      menu: fixture(() => loadMenu(), { scope: "worker" }),          // one per worker
+      menu: fixture(() => loadMenu(), { scope: "worker" }),          // one per worker: a test file on Vitest and Jest, the worker process on Playwright
       http: override(({ http }) => withBaseUrl(http, "/cafe")),      // replaces the inherited http (see below)
     };
   },
@@ -1133,24 +1133,28 @@ A scope's fixtures live in a store that the executor keeps for it. The stores an
 | --- | --- | --- |
 | `scenario` | the scenario's world | after the scenario's `After` hooks, in one order with the scenario's `cleanup.add` |
 | `feature` | the feature's environment | after the feature's `AfterFeature` hooks and the cleanups they registered |
-| `worker`, `run` | the process (kept on `globalThis` under a registered symbol, so two copies of the package agree) | when the host runs its last root-level `afterAll`: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures |
+| `worker`, `run` | the process (kept on `globalThis` under a registered symbol, so two copies of the package agree) | when the host ends the worker: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures. That is the last root-level `afterAll` of the test file on Vitest and Jest, the worker's own teardown on Playwright, and the end of the run on standalone |
 
 A run is everything one command runs (D-109), so only a host where one process is the whole run can honour `run` and `BeforeRun` / `AfterRun`. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](./error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.
 
-What each host makes of a run and a worker:
+What each host makes of a run and a worker (D-111). A worker is the widest thing a host itself keeps for a test's own state in one process, and `worker` scope, `BeforeAll` and `AfterAll` mean once for that:
 
-| Host | The run | A worker is | `worker` fixtures last for |
+| Host | The run | A worker is | `worker` fixtures, `BeforeAll` and `AfterAll` last for |
 | --- | --- | --- | --- |
 | Standalone (`autometa run --standalone`) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
-| Vitest | no process is the whole run: refused, AM2534 | the module context of one test file (default isolation) | that test file |
-| Jest | no process is the whole run: refused, AM2534 | the module registry of one test file | that test file |
-| Playwright | no process is the whole run: refused, AM2534 | the worker process, which runs the spec files given to it one after another | the worker: a root-level `afterAll` of each spec file ends the stores, and the next file starts new ones. A failed test makes Playwright start a new worker, which builds its own |
+| Vitest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
+| Jest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
+| Playwright | no process is the whole run: refused, AM2534 | the worker process, for as long as Playwright keeps it | every feature of every spec file the worker runs, until its last test, or until a failed test makes Playwright end it and start another |
 
-A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun }`); the three adapters pass `wholeRun: false` and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../architecture/running-without-the-cli.md)).
+Vitest and Jest give a test nothing wider than a file that it can end, so the file is their worker in every setting. Vitest with `isolate: false` (or one fork or thread) may reuse module state from one file to the next, but it ends a worker from outside: nothing a suite registered runs then, so a store that lived that long could never be torn down, and `AfterAll` would not run. Each file still builds its own `worker` fixtures and runs its own `BeforeAll` and `AfterAll`. Jest with `--runInBand` is one process, but gives each file its own module registry and globals, so a file is all a store can see. Playwright has a worker of its own, in the sense `{ scope: "worker" }` is borrowed from: the runtime ends the stores in the teardown of one automatic, worker-scoped fixture, so they end when Playwright ends the worker. After a failed test Playwright ends that worker (`AfterAll` and the fixtures' cleanup run then) and starts another for the tests that are left, which builds its own.
+
+**What a portable suite may count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host: on Playwright it does, on Vitest and Jest it does not. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is exactly the life `worker` had on Playwright before D-111.
+
+A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../architecture/running-without-the-cli.md)).
 
 For something that must happen once for every file on those hosts, such as starting a service or seeding a database, use the host's own global setup and hand what it made to the suite through env.
 
-`BeforeRun` (standalone only) and `BeforeAll` run once per process, before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per process, when the host ends, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+`BeforeRun` (standalone only) and `BeforeAll` run once per worker (once per process on standalone), before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per worker (the run, on standalone), when the host ends it, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
 
 #### When a feature or process hook fails
 
@@ -1161,7 +1165,7 @@ A failed set-up hook fails the scenarios that depend on it, and a failed tear-do
 | `BeforeFeature` | every scenario of that feature fails with the hook's error, and runs none of its own hooks or steps; the other features are not affected | fails (standalone: exit code 1) |
 | `BeforeRule` | every scenario of that rule fails with the hook's error, and runs none of its own hooks or steps; the feature's other scenarios and its other rules are not affected | fails (standalone: exit code 1) |
 | `BeforeRun`, `BeforeAll` | every scenario of every feature that needs the hook fails with the same error, and runs none of its own hooks or steps | fails |
-| `AfterFeature`, `AfterRule`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook |
+| `AfterFeature`, `AfterRule`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook. On Playwright it is an error outside any test: Playwright prints the hook's error with its stack, counts it as "1 error was not a part of any test", and exits with code 1, with every scenario still passed |
 
 A failed set-up hook does not stop what ends the scenario: each scenario's own `After` hooks still run, as they do when a scenario's own `Before` hook fails, and see the scenario as failed with the hook's error. The feature's `AfterFeature` hooks, and the `AfterAll` and `AfterRun` hooks it handed to the end of the process, run too.
 
@@ -1178,7 +1182,7 @@ A failed `BeforeAll` shows as failed scenarios, each with the hook's error, and 
 Environment: default | Total: 3 | Failed: 3 | Duration: 9 ms
 ```
 
-With `--format messages`, the failed scenarios are failed test cases carrying the hook's error, and `testRunFinished` has `success: false` for either kind, with a `message` naming each failed tear-down hook. Vitest and Jest report the same failures in their own way: Vitest does not run the scenarios of a feature whose set-up hook failed and fails its file; Jest fails each scenario with the hook's error.
+On Playwright, a failing `AfterAll` runs in the worker's teardown, after the last test, so it does not fail the last test of a feature as it did when each feature ended its own worker stores; Playwright reports it as an error that belongs to no test, and the run fails. With `--format messages`, the failed scenarios are failed test cases carrying the hook's error, and `testRunFinished` has `success: false` for either kind, with a `message` naming each failed tear-down hook. Vitest and Jest report the same failures in their own way: Vitest does not run the scenarios of a feature whose set-up hook failed and fails its file; Jest fails each scenario with the hook's error.
 
 The process after-hooks end in teardown order, whichever feature reports them first: a higher `order` first, then the deeper node (a module before its group, a group before the root), then the one registered last. `AfterAll` hooks end first, then the worker's fixtures, then `AfterRun` hooks, then the run's fixtures. A hook that sets no `order` ends after those that do.
 
@@ -1186,7 +1190,7 @@ A feature that a host runs again in the same module (Playwright's `--repeat-each
 
 #### `onHostEnd` of `@autometa/executor`
 
-The worker and run scopes end through `onHostEnd(handler)`, which a library can use for work of its own that has to wait for the end of what the host runs. A feature that can use those scopes calls it with the function that ends them; the executor adds one root-level `afterAll` for each feature, which runs every registered handler after the host's last test (60 second timeout, handlers in the order they were added, failures reported together).
+The worker and run scopes end through `onHostEnd(handler)`, which a library can use for work of its own that has to wait for the end of what the host runs. A feature that can use those scopes calls it with the function that ends them; the executor hands the end to the runtime once for each feature, which runs every registered handler after the host's last test (60 second timeout, handlers in the order they were added, failures reported together). A runtime that has `afterWorker(handler, timeout?)` gets it there (Playwright: the teardown of its worker fixture); one that has not gets a root-level `afterAll` of the test file, which is the end of a worker on Vitest and Jest.
 
 ```ts
 import { onHostEnd } from "@autometa/executor";

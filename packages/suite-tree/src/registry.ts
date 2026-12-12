@@ -316,6 +316,11 @@ export interface FeatureHost {
   readonly name: string;
   /** Whether one process of the host is the whole run. */
   readonly wholeRun: boolean;
+  /**
+   * The words for what a worker is on this host (D-111), which AM2534 uses to say what the suite can keep instead of the
+   * run: "one test file" on Vitest and Jest, "one worker process" on Playwright. Left out: "one test file".
+   */
+  readonly worker?: string | undefined;
 }
 
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */
