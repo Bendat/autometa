@@ -957,6 +957,25 @@ describe("current() and the state handles while a factory runs (D-107)", () => {
     expect(calls).toBe(1);
   });
 
+  it("a thenable's own then runs inside its factory: current() there is AM2502 too", async () => {
+    // The then of a lazy thenable does the factory's work, so it is refused what the factory is refused.
+    const lazy = {
+      then(onFulfilled: (value: unknown) => unknown, onRejected?: (cause: unknown) => unknown) {
+        return Promise.resolve()
+          .then(() => ({ kept: root.current().app.basket }))
+          .then(onFulfilled, onRejected);
+      },
+    };
+    const root: any = defineSuite({
+      fixtures: ({ fixture, layers }: any) =>
+        layers({ basket: () => ({}) }, { report: fixture(() => lazy, { scope: "worker" }) }),
+    } as never);
+    root.When("the report is read", ({ app }: any) => app.report);
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(error.code).toBe("AM2502");
+  });
+
   it("2. a scenario fixture too: the layer rules are walked round the same way", async () => {
     const root: any = defineSuite({ fixtures: () => ({ http: () => "root http" }) } as never);
     const group: any = root.group("shop", {
