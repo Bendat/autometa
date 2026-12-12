@@ -165,6 +165,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2531`](#am2531) | warning | `@autometa/project` | emitted |
 | [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
 | [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
+| [`AM2534`](#am2534) | error | `@autometa/suite-tree` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
@@ -2645,6 +2646,65 @@ export const shopRoot = defineSuite({});
 ```
 
 **Fix.** Keep one `defineSuite()` per project, in the file the config's `roots.steps` lists first, and declare the rest of the tree from it with `root.group(...)` and `group.module(...)`. A second project, or a second profile of one project, loads in its own process. When one process must load both, have the host call `resetRegistry()` from `@autometa/suite-tree` before each load, as the project loader does.
+
+### `AM2534` {#am2534}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (the host reports the feature file as failed: "Failed Suites" on Vitest, "Test suite failed to run" on Jest, a load error on Playwright; no scenario of it runs).
+
+**Meaning.** A feature reached a declaration of the run on a host where no process is the whole run. A run is everything one command runs: every feature file it selected, in however many processes. `run` scope and `BeforeRun` / `AfterRun` mean once for that, so only a host where one process is the whole run can honour them, and today that is the standalone runtime (`autometa run --standalone`). Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so they would have run the fixture or the hook once per file under a name that says once per run. The feature fails when it is loaded, before any scenario, rather than when the declaration is first read or run, so the error does not depend on which step ran first.
+
+Three things are declarations of the run, and one error names all of them that reach the feature:
+
+- a `run`-scoped fixture in the view of a node on the feature's chain, or of a node that owns a step or hook the feature sees, declared with `fixture(..., { scope: "run" })`, `override(..., { scope: "run" })` or `packageFixture(..., { scope: "run" })`;
+- a `BeforeRun` hook among the feature's hooks, whatever its `tags`;
+- an `AfterRun` hook among the feature's hooks, whatever its `tags`.
+
+Nothing is lost by the refusal on those hosts: `worker`, `BeforeAll` and `AfterAll` are untouched and are exactly what the run's did there.
+
+**Emitted by.** `@autometa/suite-tree` (`runNotWhole` in `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment` in `packages/suite-tree/src/executor.ts` before it registers anything), when a feature is loaded on a host that says `wholeRun: false` through the `host` option of `featureEntry` (`@autometa/project`). The Vitest, Jest and Playwright adapters say it; the standalone runtime says `wholeRun: true`; a caller that leaves `host` out is its own run, so nothing is refused.
+
+**Message.**
+
+```text
+AM2534  The feature "src/features/one.feature" runs on Vitest, where no process is the whole run, and it is reached by 3 declarations of the run:
+  - the run-scoped fixture "seed" of "root"
+  - BeforeRun of "root" (src/suite.ts:27)
+  - AfterRun of "root" (src/suite.ts:28)
+A run is everything one command runs, and Vitest runs each test file apart from the others, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest can keep, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
+```
+
+A hook that has a name shows it (`BeforeRun "licence" of "root" (src/suite.ts:27)`), and each hook shows the line where it was written.
+
+**Triggered by.**
+
+```ts
+// src/suite.ts, run with Vitest, Jest or Playwright
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return { seed: fixture(() => loadSeedData(), { scope: "run" }) };   // AM2534
+  },
+});
+export const { BeforeRun, AfterRun } = root;
+
+BeforeRun(() => startServices());                                        // AM2534
+AfterRun(() => stopServices());                                          // AM2534
+```
+
+**Fix.** Use the worker, which is what the run was on these hosts: `{ scope: "worker" }`, `BeforeAll` and `AfterAll`. On the standalone runtime that is still once, and on the others once per test file.
+
+```ts
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return { seed: fixture(() => loadSeedData(), { scope: "worker" }) };
+  },
+});
+export const { BeforeAll, AfterAll } = root;
+
+BeforeAll(() => startServices());
+AfterAll(() => stopServices());
+```
+
+For something that must happen once for every file (starting a service, seeding a database), use the host's own global setup: Vitest's `globalSetup`, Jest's `globalSetup` and `globalTeardown`, Playwright's `globalSetup`. It runs once in the host's main process, before any worker, and its teardown runs after the last one, also when a scenario failed. Set what the suite needs (a URL, an id, a token) in `process.env` there: env set in the global setup reaches every worker, while a module variable or `globalThis` does not. [Start the services a run needs](../getting-started/services-for-a-run.md) builds a fixture that reads its URLs from env and starts nothing when they are set.
 
 ## AM31xx: events and listeners
 

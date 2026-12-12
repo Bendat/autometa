@@ -790,10 +790,11 @@ Under `stepScoping: "scoped"` a feature imports only the root's step files and i
 
 `featureEntrySync` is `featureEntry` for a host that cannot wait. Its `load` must return the module's exports (pass `require`). A loader that returns a promise throws [AM1015](./error-codes.md#am1015), naming the file.
 
-Two options serve a host that does part of the work itself, as the CLI's standalone runtime does:
+Three options serve a host that does part of the work itself, as the CLI's standalone runtime does:
 
 - `project` is a project you already read with `getProject`, so each feature does not look it up again (a manifest is read from disk on every lookup).
 - `executor` is what builds a feature's environment when the imported files made no suite tree and the process has no suite-tree executor either (no file imported `@autometa/core`). A project with features and no step files can then still report undefined steps. Without it that feature stops with [AM2506](./error-codes.md#am2506), a `ProjectError` with `code` and the feature's `uri`: a host can fail that feature alone and run the rest, as all four runners do. The CLI's standalone runtime passes the suite tree's own (`createTreeEnvironment`).
+- `host` is `{ name, wholeRun }`: the host the feature runs on, and whether one of its processes is the whole run (D-109). A run is everything one command runs, so a host whose test files run apart from one another (Vitest, Jest and Playwright pass `wholeRun: false` with their names) refuses a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches: it fails with [AM2534](./error-codes.md#am2534) when it loads, before any scenario. The standalone runtime passes `{ name: "the standalone runtime", wholeRun: true }`. Leaving it out means the caller's process is the whole run, which is true of a program that calls `featureEntry` for every feature itself. The type is exported as `FeatureHost`.
 
 ```ts
 import { featureEntry, getProject } from "@autometa/project/runtime";

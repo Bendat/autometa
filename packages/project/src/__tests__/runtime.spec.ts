@@ -229,11 +229,11 @@ describe("featureEntry", () => {
     expect(refill?.source?.file).toBe(toPosix(join(dir, "groups", "orders", "orders.steps.ts")));
     expect(refill?.source?.line).toBe(4);
     const hooks = [...entry.plan.hooksById.values()].filter((hook) => hook.source?.file === toPosix(join(dir, "suite.ts")));
-    // The process hooks (BeforeRun, BeforeAll, AfterAll, AfterRun) register as feature hooks, so each of those joins the
-    // BeforeFeature and AfterFeature of the file.
+    // The process hooks (BeforeAll, AfterAll) register as feature hooks, so each of those joins the BeforeFeature and
+    // AfterFeature of the file.
     expect(hooks.map((hook) => hook.type).sort()).toEqual([
-      "afterFeature", "afterFeature", "afterFeature", "afterScenario",
-      "beforeFeature", "beforeFeature", "beforeFeature", "beforeScenario",
+      "afterFeature", "afterFeature", "afterScenario",
+      "beforeFeature", "beforeFeature", "beforeScenario",
     ]);
     for (const step of entry.visibleSteps) {
       expect(step.source?.file?.startsWith(toPosix(dir))).toBe(true);
@@ -355,6 +355,29 @@ describe("featureEntry options for a host that has already done some of the work
       const empty = await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, executor });
       expect(empty.environment).toBe(environment);
       expect(empty.visibleSteps).toEqual([]);
+    });
+
+    it("hands the host the caller names to the executor, and nothing when the caller names none (D-109)", async () => {
+      const dir = materialize("resolution/named-config");
+      const environment = {
+        getPlan: () => ({ root: { children: [] }, stepsById: new Map(), hooksById: new Map(), scopesById: new Map() }),
+      };
+      const seen: unknown[] = [];
+      const executor = {
+        createEnvironment: (request: { host?: unknown }) => {
+          seen.push(request.host);
+          return { environment, steps: [], hooks: [] };
+        },
+      } as never;
+      await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, executor });
+      await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, executor, host: { name: "Vitest", wholeRun: false } });
+      await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, executor, host: { name: "the standalone runtime", wholeRun: true } });
+      expect(seen).toEqual([undefined, { name: "Vitest", wholeRun: false }, { name: "the standalone runtime", wholeRun: true }]);
+      // The request has no `host` key at all when the caller names none: an older suite-tree sees the request it always did.
+      const keys: string[][] = [];
+      const inspecting = { createEnvironment: (request: object) => (keys.push(Object.keys(request)), { environment, steps: [], hooks: [] }) } as never;
+      await featureEntry("features/named.feature", () => ({}), { cwd: dir, env: {}, executor: inspecting });
+      expect(keys[0]).not.toContain("host");
     });
 
     it("stops with AM2506 naming the feature when nothing in the process can build an environment", async () => {

@@ -22,7 +22,7 @@ A fixture declared with `scope: "run"` fits this job for three reasons.
 
 - **It is lazy.** The factory runs on the first read in the run. A run whose features never read `app.services` starts nothing, and a feature that needs the services starts them once.
 - **Its teardown belongs to the fixture.** The factory registers `cleanup.add(...)`, and the teardown runs when the run's scope ends. That is after every feature that read the fixture has finished, so a failed scenario does not leave containers behind.
-- **Where "the run" ends depends on the host.** The standalone runtime is one process, so the run is the whole run. Vitest and Jest keep run-scoped fixtures for the module context of one test file, and Playwright keeps them for the worker process. The [scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host) table lists each one. A single start across every Vitest file is a Vitest `globalSetup` job, which sits outside the suite tree and is not covered here.
+- **A run is everything one command runs, and only the standalone runtime is one process.** A run-scoped fixture is built once for the whole run there. Vitest, Jest and Playwright run each test file apart from the others, so no process of theirs is the whole run, and a feature that a run-scoped fixture reaches does not load there ([AM2534](../reference/error-codes.md#am2534)). The [scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host) table lists each one. A single start across every Vitest, Jest or Playwright file is the host's own `globalSetup` job, which sits outside the suite tree and is not covered here.
 
 A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-hook-instead) shows it. It starts them for every run, whether or not a feature reads them, and a failure in it fails every feature.
 
@@ -379,7 +379,7 @@ Without `-e`, `.env.ci` is not read at all. A process-environment value works in
 
 ## A BeforeRun hook instead
 
-A `BeforeRun` hook starts the services once per run, before any feature, and `AfterRun` stops them. Use it when services must be up for every feature whether or not a step reads them. Weigh the trade-offs first: it always starts, a failure in it fails every feature, and steps read the URL through a module variable instead of `app`.
+A `BeforeRun` hook starts the services once per run, before any feature, and `AfterRun` stops them. Like the run-scoped fixture, it is the standalone runtime's: on Vitest, Jest and Playwright a feature that reaches `BeforeRun` or `AfterRun` does not load ([AM2534](../reference/error-codes.md#am2534)). Use it when services must be up for every feature whether or not a step reads them. Weigh the trade-offs first: it always starts, a failure in it fails every feature, and steps read the URL through a module variable instead of `app`.
 
 ```ts title="src/suite-before-run.ts"
 import { defineSuite } from "@autometa/core";
@@ -411,5 +411,5 @@ The fixture version is the better default. It starts the services only when a fe
 
 - **A `@autometa/services` package.** There is none yet, and this page does not depend on one. It may come after 1.0.
 - **Other readiness checks.** The helper covers HTTP and TCP. A service that needs a protocol-level handshake, such as a message broker's admin API, needs its own check passed to `waitFor`.
-- **One start across every file.** On Vitest, Jest and Playwright a run-scoped fixture lasts for a file, a context or a worker, as [the hosts table](../reference/suite-tree-api.md#scopes-on-each-host) shows. A start shared across every file is a job for the runner's own global setup, which is outside Autometa's API.
+- **One start across every file on Vitest, Jest and Playwright.** A run-scoped fixture and `BeforeRun` are refused there ([AM2534](../reference/error-codes.md#am2534)), as [the hosts table](../reference/suite-tree-api.md#scopes-on-each-host) shows. A start shared across every file is a job for the runner's own global setup, which is outside Autometa's API.
 - **Credentials in a compose file.** The example writes a throwaway password into the file. For a real service, keep the password in env and mark it `.secret()`, as [the environment section](./suite-tree.md#secrets) explains.

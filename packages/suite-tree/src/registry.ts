@@ -306,6 +306,18 @@ export function record(registration: Registration): void {
   getRegistry().registrations.push(registration);
 }
 
+/**
+ * The host a feature runs on (D-109). A run is everything one command runs, so a host whose process is not the whole run
+ * (`wholeRun: false`: Vitest, Jest and Playwright run each test file apart from the others) refuses the declarations of
+ * the run, AM2534. The standalone runtime is the whole run.
+ */
+export interface FeatureHost {
+  /** How the host is named in a message: "Vitest", "Jest", "Playwright". */
+  readonly name: string;
+  /** Whether one process of the host is the whole run. */
+  readonly wholeRun: boolean;
+}
+
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */
 export interface EnvironmentRequest {
   /**
@@ -327,6 +339,10 @@ export interface EnvironmentRequest {
    * the call site gave it, with `/` for `\`.
    */
   readonly fileOf?: (file: string) => string;
+  /**
+   * The host the feature runs on, and whether its process is the whole run (D-109). Absent: the caller's process is the run.
+   */
+  readonly host?: FeatureHost | undefined;
 }
 
 /** The environment, and the plan's definition made for each registration, in the request's order. */

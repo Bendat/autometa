@@ -272,6 +272,21 @@ describe("vitest and the manifest: failures name their code", () => {
     expect(outcome.output).toContain("ORDERS_API_URL is not set");
     expect(outcome.scenarios.some((scenario) => scenario.status === "passed")).toBe(false);
   }, 120_000);
+
+  it("a feature that declares the run stops with AM2534, and nothing of the run is built (D-109)", async () => {
+    const declared = conformanceProjects.find((project) => project.name === "behaviour/tree-run-scope") as ConformanceProject;
+    const outcome = await driveProject(declared, "no-manifest", { directory: join(workDir, "run-scope") });
+    expect(outcome.output).toContain("AM2534");
+    expect(outcome.output).toContain("Vitest runs each test file apart from the others");
+    expect(outcome.output).toContain('the run-scoped fixture "licence" of "root"');
+    expect(outcome.output).toContain('BeforeRun of "root"');
+    expect(outcome.output).toContain('AfterRun of "root"');
+    expect(sorted(outcome).scenarios).toEqual([
+      { file: "features/one.feature", title: "features/one.feature", status: "failed" },
+      { file: "features/two.feature", title: "features/two.feature", status: "failed" },
+    ]);
+    expect(outcome.trace).toEqual([]);
+  }, 120_000);
 });
 
 describe("vitest runs the bindings the manifest records", () => {
