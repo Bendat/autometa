@@ -196,6 +196,16 @@ export interface CurrentState {
   readonly node: string;
   /** `undefined` in a hook that runs once per feature file: no scenario holds state there. */
   readonly state: ScenarioState | undefined;
+  /** Set when the asker is the factory of a fixture wider than a scenario, which has no scenario (D-107). */
+  readonly factory?: CurrentFactory;
+}
+
+/** The fixture whose factory is running in this async context (D-107). */
+export interface CurrentFactory {
+  readonly name: string;
+  readonly scope: string;
+  /** The path of the node that declares the fixture. */
+  readonly node: string;
 }
 
 export type StepKeyword = "Given" | "When" | "Then";
@@ -247,6 +257,8 @@ export interface SuiteTreeRegistry {
   stepDataProblems?: (registration: StepRegistration, presence: { readonly hasTable: boolean; readonly hasDocString: boolean }) => readonly { readonly code: string; readonly message: string }[];
   /** The tree world of the step or hook that is running now, or `undefined` outside one. `node.current()` reads it. */
   currentWorld?: () => unknown;
+  /** The fixture whose factory is running now, or `undefined` outside one. `node.current()` asks it first (D-107). */
+  currentFactory?: () => CurrentFactory | undefined;
   /** Where env is resolved from (see {@link EnvContext}). `@autometa/project` sets it when it builds a feature's entry. */
   envContext?: EnvContext;
   /** The state of the step or hook that is running now, or `undefined` outside one. `node.state.x.get()` reads it. */

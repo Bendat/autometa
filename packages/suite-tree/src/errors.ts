@@ -3,7 +3,7 @@ import { AutomationError } from "@autometa/errors";
 /**
  * Codes of the `AM25xx` family, "suite tree". See the error-code reference for each.
  *
- * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind).
+ * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind), or `current()` is called where there is no step's world: outside a step or hook, or while a fixture's factory runs.
  * - `AM2504`: the project collector's (`@autometa/project`): a node the config lacks.
  * - `AM2507`: a state slot is read in a scenario before anything set it.
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
@@ -92,6 +92,24 @@ export function stateConflict(slot: string, node: string, owner: string, was: st
 
 /** The hooks that run for a feature file or a rule, where no scenario holds state: how the messages about them say so. */
 export const FEATURE_LEVEL_HOOKS = "BeforeFeature, AfterFeature, BeforeRule or AfterRule";
+
+/** `current()` was called while a fixture's factory runs (D-107). */
+export function currentInFactory(path: string, fixture: string, owner: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2502",
+    `current() on "${path}" was called while the fixture "${fixture}" of "${owner}" was being created. ` +
+      `current() is the world of the running step or hook, and a factory is neither: the step's world would let the fixture read what its own world refuses ` +
+      `(a fixture of a narrower scope, or of its own or a later layer). The factory is handed its world: use that one, and pass it to a helper that needs it.`
+  );
+}
+
+/** A state handle was called in the factory of a fixture wider than a scenario (D-107): the fixture has no scenario, and outlives the one that read it first. */
+export function stateInFactory(label: string, factory: { readonly name: string; readonly scope: string; readonly node: string }): SuiteTreeError {
+  return stateUnavailable(
+    `${label} was called while the ${factory.scope}-scoped fixture "${factory.name}" of "${factory.node}" was being created. ` +
+      "State belongs to one scenario, and the fixture outlives it: read the state in a step, and hand the fixture's value what it needs."
+  );
+}
 
 /** State was reached where no scenario holds it. */
 export function stateUnavailable(message: string): SuiteTreeError {
