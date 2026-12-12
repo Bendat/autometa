@@ -59,6 +59,8 @@ import { root } from "../suite";
 export const logNow = (): void => root.current().log("at the till");
 ```
 
+It is for code that a step or a hook calls. A fixture's factory uses the world it is handed.
+
 ## Parameter types and matchers
 
 ```ts

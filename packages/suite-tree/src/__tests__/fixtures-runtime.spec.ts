@@ -2,7 +2,7 @@ import { runInStepScope } from "@autometa/executor";
 import { registerTestListener, resetEventBus, type HookDescriptor } from "@autometa/events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry, slot } from "../index";
+import { SuiteTreeError, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, slot } from "../index";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
 import { endCurrentEpoch, endEpoch, epochOf } from "../fixture-runtime";
@@ -48,7 +48,7 @@ const outcome = async (run: () => unknown): Promise<string> => {
     return error instanceof SuiteTreeError ? error.code : `threw ${(error as Error).message}`;
   }
 };
-const later = <T>(value: T): Promise<T> => new Promise((resolve) => setTimeout(() => resolve(value), 5));
+const later = <T>(value: T, ms = 5): Promise<T> => new Promise((resolve) => setTimeout(() => resolve(value), ms));
 
 const failure = async (run: () => unknown): Promise<SuiteTreeError> => {
   try {
@@ -919,5 +919,299 @@ describe("what a plain read does not wait for", () => {
     const built = build(root);
     expect(await outcome(() => built.steps[0]?.handler({}))).toBe("AM2517");
     expect(await outcome(() => built.steps[1]?.handler({}))).toBe("passed");
+  });
+});
+
+describe("current() and the state handles while a factory runs (D-107)", () => {
+  it("1. a worker fixture that asks current() is AM2502, naming the fixture and its node; nothing of the scenario is kept", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture, layers }: any) =>
+        layers({ basket: () => ({}) }, { report: fixture(() => ({ kept: root.current().app.basket }), { scope: "worker" }) }),
+    } as never);
+    root.When("the report is read", ({ app }: any) => app.report);
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain('current() on "root" was called while the fixture "report" of "root" was being created');
+    // The failure is the fixture's, kept for its scope like any other: the next scenario says the same thing.
+    expect((await failure(() => built.steps[0]?.handler({}))).message).toBe(error.message);
+  });
+
+  it("a factory that returns a thenable of its own has its then called once, and is done when that settles", async () => {
+    let calls = 0;
+    let resolveWork: (value: string) => void = () => undefined;
+    // A lazy thenable: its work starts when then is called, as a query builder's does.
+    const lazy = {
+      then(onFulfilled: (value: string) => unknown, onRejected?: (cause: unknown) => unknown) {
+        calls += 1;
+        return new Promise<string>((resolve) => { resolveWork = resolve; }).then(onFulfilled, onRejected);
+      },
+    };
+    const root: any = defineSuite({ fixtures: () => ({ db: () => lazy }) } as never);
+    root.When("the db is read", ({ app }: any) => app.db);
+    const built = build(root);
+    const read = built.steps[0]?.handler({});
+    await later(undefined);
+    resolveWork("db");
+    await read;
+    expect(calls).toBe(1);
+  });
+
+  it("a thenable's own then runs inside its factory: current() there is AM2502 too", async () => {
+    // The then of a lazy thenable does the factory's work, so it is refused what the factory is refused.
+    const lazy = {
+      then(onFulfilled: (value: unknown) => unknown, onRejected?: (cause: unknown) => unknown) {
+        return Promise.resolve()
+          .then(() => ({ kept: root.current().app.basket }))
+          .then(onFulfilled, onRejected);
+      },
+    };
+    const root: any = defineSuite({
+      fixtures: ({ fixture, layers }: any) =>
+        layers({ basket: () => ({}) }, { report: fixture(() => lazy, { scope: "worker" }) }),
+    } as never);
+    root.When("the report is read", ({ app }: any) => app.report);
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(error.code).toBe("AM2502");
+  });
+
+  it("2. a scenario fixture too: the layer rules are walked round the same way", async () => {
+    const root: any = defineSuite({ fixtures: () => ({ http: () => "root http" }) } as never);
+    const group: any = root.group("shop", {
+      fixtures: ({ layers }: any) => layers({ early: () => `early sees ${group.current().app.late}` }, { late: () => "late" }),
+    } as never);
+    group.When("early", ({ app }: any) => app.early);
+    const built = build(group);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain('current() on "shop" was called while the fixture "early" of "shop" was being created');
+  });
+
+  it("3. an asynchronous factory is refused after its awaits as well, and through a helper", async () => {
+    const root: any = defineSuite({
+      fixtures: () => ({ feed: async () => { await later(undefined); return helper(); } }),
+    } as never);
+    const helper = (): unknown => root.current().env;
+    root.When("the feed is read", ({ app }: any) => app.feed);
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("AM2502");
+  });
+
+  it("4. the step that read the fixture still has its own world, before and after the read, synchronous or not", async () => {
+    const root: any = defineSuite({
+      fixtures: () => ({ till: () => "till", db: async () => later("db") }),
+    } as never);
+    const seen: unknown[] = [];
+    let stepWorld: unknown;
+    root.When("both are read", function (this: unknown, { app }: any) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      stepWorld = this;
+      seen.push(root.current() === this, app.till, app.db, root.current() === this);
+    });
+    root.Before(() => { seen.push(typeof root.current().log); });
+    const built = build(root);
+    const raw = {};
+    await built.hooks[0]?.handler({ world: raw });
+    expect(await outcome(() => built.steps[0]?.handler(raw))).toBe("passed");
+    expect(seen).toEqual(["function", true, "till", "db", true]);
+    expect(stepWorld).toBeDefined();
+  });
+
+  it("5. a factory that reads another fixture is still the one running when that read returns", async () => {
+    const order: string[] = [];
+    const root: any = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers(
+          { inner: () => { order.push("inner"); return "inner"; } },
+          { outer: ({ app }: any) => { void app.inner; order.push("outer"); return root.current(); } }
+        ),
+    } as never);
+    root.When("outer", ({ app }: any) => app.outer);
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(order).toEqual(["inner", "outer"]);
+    expect(error.message).toContain('the fixture "outer"');
+  });
+
+  it("6. what a fixture returns is not the factory: a method a step calls later sees the step's world", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        page: fixture(async () => { await later(undefined); return { title: () => root.current().step.text }; }, { scope: "worker" }),
+      }),
+    } as never);
+    const seen: unknown[] = [];
+    root.When("the page is read", ({ app }: any) => { seen.push(typeof app.page.title()); });
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("passed");
+    expect(seen).toEqual(["string"]);
+  });
+
+  it("7. a callback the factory left behind is not the factory once it is done: it answers as today (the step whose context it kept)", async () => {
+    const seen: unknown[] = [];
+    let stepWorld: unknown;
+    let fired: Promise<void> = Promise.resolve();
+    const root: any = defineSuite({
+      fixtures: () => ({
+        poller: () => {
+          fired = new Promise((resolve) => setTimeout(() => { seen.push(root.current() === stepWorld); resolve(); }, 10));
+          return {};
+        },
+      }),
+    } as never);
+    root.When("the poller is read", async function (this: unknown, { app }: any) {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      stepWorld = this;
+      void app.poller;
+      await fired;
+    });
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("passed");
+    expect(seen).toEqual([true]);
+  });
+
+  it("8. the factory's own world is what it uses: cleanup and signal belong to the fixture's scope", async () => {
+    const trace: string[] = [];
+    let signal: AbortSignal | undefined;
+    const openDb = (world: any): object => {
+      signal = world.signal;
+      world.cleanup.add("close the db", () => trace.push("db closed"));
+      return { open: true };
+    };
+    const root: any = defineSuite({ fixtures: ({ fixture }: any) => ({ db: fixture((world: any) => openDb(world), { scope: "worker" }) }) } as never);
+    root.When("the db is read", ({ app }: any) => app.db);
+    const built = build(root);
+    const a = {};
+    await built.steps[0]?.handler(a);
+    await endScenario(built).handler({ world: a });
+    expect(signal?.aborted).toBe(false);
+    expect(trace).toEqual([]);
+    await endEpoch(epochOf());
+    expect(signal?.aborted).toBe(true);
+    expect(trace).toEqual(["db closed"]);
+  });
+
+  it("9. a process hook that reads such a fixture fails the same way, and current() in the hook itself still works", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture }: any) => ({ db: fixture(() => root.current(), { scope: "worker" }), fine: fixture(() => "fine", { scope: "worker" }) }),
+    } as never);
+    const seen: unknown[] = [];
+    root.BeforeAll(({ app }: any) => { seen.push(typeof root.current().log, app.fine); });
+    root.BeforeAll(({ app }: any) => app.db);
+    const built = build(root);
+    expect(await outcome(() => built.hooks[0]?.handler({ world: {} }))).toBe("passed");
+    expect(seen).toEqual(["function", "fine"]);
+    // The first BeforeAll ran once for the worker; the second one's fixture is refused.
+    const error = await failure(() => built.hooks[1]?.handler({ world: {} }));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain('the fixture "db" of "root"');
+  });
+
+  it("10. a node's handle in a worker fixture's factory is AM2510, as the factory's own `state` is; in a scenario fixture it reads the scenario", async () => {
+    const root: any = defineSuite({
+      state: { order: slot<string>() },
+      fixtures: ({ fixture }: any) => ({
+        wide: fixture(() => ({ kept: root.state.order.get() }), { scope: "worker" }),
+        perFeature: fixture(() => ({ kept: root.state.order.has() }), { scope: "feature" }),
+        narrow: () => ({ kept: root.state.order.get() }),
+      }),
+    } as never);
+    const seen: unknown[] = [];
+    root.Given("an order", ({ state }: any) => { state.order = "A-1"; });
+    root.When("wide", ({ app }: any) => app.wide);
+    root.When("per feature", ({ app }: any) => app.perFeature);
+    root.When("narrow", ({ app }: any) => { seen.push(app.narrow.kept); });
+    const built = build(root);
+    const a = {};
+    await built.steps[0]?.handler(a);
+    const error = await failure(() => built.steps[1]?.handler(a));
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain('root.state.order.get() was called while the worker-scoped fixture "wide" of "root" was being created');
+    expect((await failure(() => built.steps[2]?.handler(a))).code).toBe("AM2510");
+    expect(await outcome(() => built.steps[3]?.handler(a))).toBe("passed");
+    expect(seen).toEqual(["A-1"]);
+  });
+
+  it("11. a step pack's handle follows the same rule", async () => {
+    const tally = defineStepPack("tally", { state: { count: slot<number>() } }, () => undefined) as any;
+    const root: any = defineSuite({
+      use: [tally],
+      fixtures: ({ fixture }: any) => ({
+        wide: fixture(() => ({ kept: tally.state.count.has() }), { scope: "worker" }),
+        narrow: () => ({ kept: tally.state.count.has() }),
+      }),
+    } as never);
+    root.When("wide", ({ app }: any) => app.wide);
+    root.When("narrow", ({ app }: any) => app.narrow);
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain('the worker-scoped fixture "wide" of "root"');
+    expect(await outcome(() => built.steps[1]?.handler({}))).toBe("passed");
+  });
+
+  it("12. a cleanup the factory registered runs when the scope ends, not in the factory: current() there is not refused as a factory's", async () => {
+    const seen: string[] = [];
+    const ask = (): string => {
+      try {
+        return typeof root.current().log;
+      } catch (error) {
+        return /outside a running step/u.test((error as Error).message) ? "outside a step" : (error as Error).message;
+      }
+    };
+    const root: any = defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        till: ({ cleanup }: any) => { cleanup.add("close the till", () => seen.push(`till: ${ask()}`)); return "till"; },
+        db: fixture(({ cleanup }: any) => { cleanup.add("close the db", () => seen.push(`db: ${ask()}`)); return "db"; }, { scope: "worker" }),
+      }),
+    } as never);
+    root.When("both are read", ({ app }: any) => [app.till, app.db]);
+    const built = build(root);
+    const a = {};
+    await built.steps[0]?.handler(a);
+    await endScenario(built).handler({ world: a });
+    await endEpoch(epochOf());
+    expect(seen).toEqual(["till: outside a step", "db: outside a step"]);
+  });
+
+  it("R1. current().ready(name) in a factory is refused where current() is: AM2502, before ready is reached", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture, layers }: any) =>
+        layers({ basket: () => ({}) }, { report: fixture(async () => ({ kept: await root.current().ready("basket") }), { scope: "worker" }) }),
+    } as never);
+    root.When("the report is read", ({ app }: any) => app.report);
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain('the fixture "report"');
+  });
+
+  it("R2. the factory's own ready follows the scope rule: AM2513", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture, layers }: any) =>
+        layers({ basket: () => ({}) }, { report: fixture(async ({ ready }: any) => ({ kept: await ready("basket") }), { scope: "worker" }) }),
+    } as never);
+    root.When("the report is read", ({ app }: any) => app.report);
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("AM2513");
+  });
+
+
+  it("R4. a factory that awaited its own ready is still the factory afterwards, and the fixture it waited for was not", async () => {
+    const order: string[] = [];
+    const root: any = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers(
+          { stub: async () => { await later(undefined); order.push("stub"); return { url: "http://stub" }; } },
+          { client: async ({ ready }: any) => { const { url } = await ready("stub"); order.push("client"); root.current(); return url; } }
+        ),
+    } as never);
+    const helper = async (): Promise<unknown> => root.current().ready("client");
+    root.When("the client is read", () => helper());
+    const built = build(root);
+    const error = await failure(() => built.steps[0]?.handler({}));
+    expect(order).toEqual(["stub", "client"]);
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain('the fixture "client"');
   });
 });

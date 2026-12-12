@@ -4,7 +4,7 @@ import { docStringOf, tableOf } from "@autometa/gherkin";
 import { captureCallSite } from "@autometa/scopes";
 import type { SourceRef } from "@autometa/scopes";
 
-import { FEATURE_LEVEL_HOOKS, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
+import { FEATURE_LEVEL_HOOKS, currentInFactory, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateInFactory, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { checkHookOptions, checkStepOptions } from "./options";
 import { didYouMean } from "./unknown-keys";
@@ -629,6 +629,10 @@ function hookFunction(meta: NodeMeta, hook: HookKind) {
 /** E4: the running step's world, for helpers. The executor says what it is; outside a step or a hook there is none. */
 function currentFunction(path: string) {
   return function current(): unknown {
+    const factory = getRegistry().currentFactory?.();
+    if (factory !== undefined) {
+      throw currentInFactory(path, factory.name, factory.node);
+    }
     const world = getRegistry().currentWorld?.();
     if (world === undefined) {
       throw invalid(`current() on "${path}" was called outside a running step. Call it from a step or a hook.`);
@@ -654,6 +658,9 @@ function stateHandles(meta: NodeMeta): Readonly<Record<string, StateHandle<unkno
       const current = getRegistry().currentState?.();
       if (current === undefined) {
         throw stateUnavailable(`${label} was called outside a running step or hook. Call it from a step or a hook of "${slot.owner.path}" or a node below it.`);
+      }
+      if (current.factory !== undefined) {
+        throw stateInFactory(label, current.factory);
       }
       if (current.state === undefined) {
         throw stateUnavailable(`${label} was called in a ${FEATURE_LEVEL_HOOKS} hook. State belongs to one scenario: use Before and After.`);
