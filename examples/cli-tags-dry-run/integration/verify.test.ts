@@ -124,7 +124,9 @@ describe("autometa verify", () => {
 
       expect(exitCode).toBe(3);
       expect(report.diagnostics[0]).toMatchObject({ code: "AM1002", stage: "parse" });
-      expect(report.diagnostics[0]?.message).toContain("configs/autometa.throws.config.ts");
+      // Paths in the report are relative to the project root, the config's folder (`configs/`), wherever verify runs from.
+      expect(report.diagnostics[0]?.location?.file).toBe("autometa.throws.config.ts");
+      expect(report.diagnostics[0]?.message).toContain('"autometa.throws.config.ts"');
       expect(report.diagnostics[0]?.message).not.toContain(process.cwd());
     });
 
