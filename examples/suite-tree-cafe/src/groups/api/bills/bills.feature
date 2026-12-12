@@ -21,3 +21,10 @@ Feature: The bills module talks to its own service
 
   Scenario: The pack's state starts empty in every scenario
     Then no card has been started
+
+  Scenario: A status check narrows the response to the status it proved
+    Then the bills service issues a card at "/bills/stamps"
+
+  Scenario: The last call is asserted on without passing its response around
+    Given a new stamp card
+    Then the last call to the bills service was accepted as JSON

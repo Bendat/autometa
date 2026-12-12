@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { HTTP, HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPTransportError, httpClient } from "../index";
+import { HTTP, HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPTransportError, httpClient, httpMatchers } from "../index";
+import * as http from "../http";
 
 describe("the HTTP classes through @autometa/core", () => {
   it("exports the error classes as values, so `instanceof` and `toThrow(HTTPError)` work with an import from core alone", () => {
@@ -17,5 +18,12 @@ describe("the HTTP classes through @autometa/core", () => {
     expect(client).toBeInstanceOf(HTTP);
     await expect(client.route("probe").get()).rejects.toBeInstanceOf(HTTPError);
     await expect(client.route("probe").get()).rejects.toBeInstanceOf(HTTPTransportError);
+  });
+});
+
+describe("the HTTP matchers through @autometa/core", () => {
+  it("exports httpMatchers beside httpClient, for a tree that opts in with ...httpMatchers", () => {
+    expect(Object.keys(httpMatchers)).toEqual(["toHaveStatus", "toHaveHeader", "toBeCacheable", "toHaveCorrelationId"]);
+    expect(http.httpMatchers).toBe(httpMatchers);
   });
 });

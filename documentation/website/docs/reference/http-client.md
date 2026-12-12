@@ -327,6 +327,17 @@ AM4103: GET https://api.example.com/v1/jobs/j_1 responded 404 (Not Found); expec
 
 The error is an `HTTPError`: `error.response` holds the response, `error.expected` what was expected, `error.status` what arrived. The URL in the message is masked the way the request on the error is, so a token in a URL is not printed. An expectation that is not one (`"Creatd"`, `"6xx"`, `[]`) fails with [`AM4104`](./error-codes.md#am4104) and suggests the nearest name: `Did you mean "Created"?`.
 
+**`toHaveStatus(...)` is the same grammar, as an assertion.** In a suite tree, `httpClient()` brings the HTTP matchers to `ensure` (below), and `toHaveStatus` takes exactly what `res.expect(...)` takes: a status, a class, a reason name, a comparison, or a list of these, any of which will do. Use `res.expect(...)` for a precondition that stops the step and returns the response with the exchange in the failure; use `ensure(res).toHaveStatus(...)` for an assertion, which can be negated, collected on a soft node and combined with the other matchers.
+
+```ts
+ensure(res).toHaveStatus("2xx");
+ensure(res).toHaveStatus([200, 404]); // a 200 or a 404
+ensure(res).not.toHaveStatus(">=500");
+const created = ensure(res).toHaveStatus(202).value; // narrowed, as res.expect(202) is
+```
+
+A list of two numbers means "either": `[200, 299]` is a 200 or a 299. `ensureHttp(res).toHaveStatus([200, 299])` read it as the range 200 to 299; write `"2xx"` or `">=200"` for that. The range `{ min, max }` and the predicate `(status) => ...` that `ensureHttp` took are gone: use a class or a comparison, or assert on `res.status`. A bad expectation fails with [`AM4104`](./error-codes.md#am4104) naming `toHaveStatus(...)`.
+
 ### When no response arrives: `HTTPTransportError`
 
 When a request gets no response, the call throws an `HTTPTransportError` whose message names the method, the URL and the reason, so a log line or a failed step says where the request went and why it failed:
@@ -871,7 +882,19 @@ When nothing matches, the error is [`AM4107`](./error-codes.md#am4107) and lists
 AM4107: no HTTP exchange in this scenario matches { method DELETE, path /v1/jobs }. The scenario made these 2 exchanges: POST /v1/jobs -> 202; GET /v1/jobs/{jobId} -> 200.
 ```
 
-The same lookup without the matchers is `lastHttpResponse(filter)`, which returns the `HTTPResponse` (or throws `AM4107`). It reads the ledger, so the client must have the ledger plugin: `httpClient()` installs it, and a client of your own needs `ledgerPlugin()`. `ensure.http` is the [HTTP facet](./assertions.md#facets-and-negation) that `httpAssertionsPlugin` from `@autometa/http` provides to `ensure`; the examples above assume it is installed. Putting it on the suite tree's own `ensure` is a separate change.
+The same lookup without the matchers is `lastHttpResponse(filter)`, which returns the `HTTPResponse` (or throws `AM4107`). It reads the ledger, so the client must have the ledger plugin: `httpClient()` installs it, and a client of your own needs `ledgerPlugin()`.
+
+**Where the matchers come from.** `httpClient()` brings the four HTTP matchers (`toHaveStatus`, `toHaveHeader`, `toBeCacheable`, `toHaveCorrelationId`) and the `http` facet (`ensure.http.last(...)`) to the node that declares it and to every node below, as [a package fixture that brings assertions](./suite-tree-api.md#a-package-fixture-that-brings-assertions): a node with the client writes nothing. A tree with no client opts in to the matchers by declaring them, and has no `ensure.http`, since there is no ledger:
+
+```ts
+import { defineSuite, httpMatchers } from "@autometa/core";
+
+export const root = defineSuite({ assertions: { matchers: { ...httpMatchers } } });
+// ensure(res).toHaveStatus(200) works on any response with a numeric `status` and `headers`:
+// an HTTPResponse, a fetch Response, an axios response.
+```
+
+`ensure.http.last(...)` is read both ways (`ensure.http` and `ensure.not.http`), so its chain proves nothing about the reply: `.value` is the reply as recorded, and `toHaveStatus` does not narrow it. `toHaveStatus` narrows a response you hold: `ensure(state.createJob).toHaveStatus(202).value.data`. A failed HTTP matcher prints the status, the header's value or the parsed `Cache-Control` directives, and never the response, which holds its request.
 
 **Checking the schema in your own tests.** There are two JSON Schemas. `HTTP_EXCHANGE_SCHEMA` is for **readers**: it accepts fields it does not know, so records from a newer version still parse (in a zod or Standard Schema reader, use a loose object, never a strict one). `HTTP_EXCHANGE_STRICT_SCHEMA` is the same schema with `additionalProperties: false` on every object; this package's own tests validate with it, so a field the record does not declare (a header value, a URL) fails the test. `@autometa/messages/testing` checks records against either (see [Testing a record you own](./messages.md#testing-a-record-you-own)):
 
@@ -919,6 +942,8 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted. Off by default |
 
 What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../getting-started/suite-tree.md#asynchronous-fixtures).
+
+The fixture also brings the HTTP matchers and `ensure.http.last(...)` to its node and the nodes below (see [where the matchers come from](#the-exchange-ledger)). Its type says so (`BringingFixtureDef`), and `HttpBrings` names what it brings.
 
 `capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
 

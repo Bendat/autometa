@@ -1557,6 +1557,10 @@ Matcher: eventually.toMatchObject
 
 The error is an `EventuallyError` (an `EnsureError`) with `attempts`, `elapsedMs`, `reason` (`"timeout"` or
 `"attempts"`), `lastValue`, `lastError` and `lastFailure`, for reporters and for code that wants the facts.
+`Last value:` and the error's `actual` are what the failed matcher showed of the last value: the value itself for the
+built-in matchers, and a custom matcher's verdict `actual` for one that chose less (an HTTP matcher shows a response's
+status or the header asked about, never the response, which holds its request's headers). `lastValue` holds the value as
+it was, for code; it is not enumerable, so a reporter that prints the error does not print it.
 
 #### Options
 
@@ -1784,17 +1788,39 @@ await ensure
 
 ## HTTP Assertions
 
-`@autometa/assertions` keeps the base `ensure(value)` chain domain-agnostic. For HTTP assertions, use `@autometa/http`:
+`@autometa/assertions` keeps the base `ensure(value)` chain domain-agnostic. The HTTP matchers are `defineMatcher` values that `@autometa/http` exports, and a suite tree has them where its client is: `httpClient()` brings them to the node that declares it and every node below (see [a package fixture that brings assertions](./suite-tree-api.md#a-package-fixture-that-brings-assertions)), so a step writes nothing to get them:
 
 ```ts
-import { ensureHttp } from "@autometa/http";
-
-ensureHttp(response).toHaveStatus(200);
-ensureHttp(response).toHaveStatus("2xx");
-ensureHttp(response).toHaveHeader("content-type", /json/);
-ensureHttp(response).toBeCacheable();
-ensureHttp(response).toHaveCorrelationId();
+ensure(response).toHaveStatus(200);
+ensure(response).toHaveStatus("2xx");
+ensure(response).toHaveHeader("content-type", /json/);
+ensure(response).toBeCacheable({ maxAge: { min: 60 } });
+ensure(response).toHaveCorrelationId();
+ensure(response).not.toHaveStatus(404);
 ```
+
+A tree with no `httpClient()` (an app's own client, say) opts in by declaring them: `defineSuite({ assertions: { matchers: { ...httpMatchers } } })`, with `httpMatchers` from `@autometa/core`. The subject is any object with a numeric `status` and `headers` (a record or a `Headers`): an `HTTPResponse`, a fetch `Response` and an axios response fit with no adapter. They are matchers of the node like any other: on `.not`, `is`, `ensure.soft`, `ensure.all` and the rest of the engine's chains at run time. A node with neither has no `toHaveStatus`: the call is a compile error, and "is not a function" in JavaScript (add `httpClient()` or `...httpMatchers`).
+
+| Matcher | Passes when |
+| --- | --- |
+| `toHaveStatus(expected)` | the status is `expected`: a status (`202`), a class (`"2xx"`), a reason name (`"Created"`), a comparison (`"<500"`), or a list of these, any of which will do. The grammar of [`res.expect(...)`](./http-client.md#expecting-a-status-with-resexpect) |
+| `toHaveHeader(name, expected?)` | the header is present, and when `expected` is given, its value is that text, matches that `RegExp`, holds every value of that list (a comma list), or satisfies that predicate |
+| `toBeCacheable(expected?)` | `Cache-Control` is present, has neither `no-store` nor `no-cache`, and has the directives asked for (`cacheability`, `maxAge`, `sMaxAge`, `revalidate`, `immutable`) |
+| `toHaveCorrelationId(headerName?)` | the header (`x-correlation-id` unless named) is present and not blank |
+
+**`toHaveStatus` narrows.** On a response union typed by `.returns({ ... })`, a status, a class or a list of them narrows the chain's subject on a hard, positive chain, as `res.expect(...)` narrows its result: `.value` is the members that can have that status.
+
+```ts
+const response = await http.route("v1", "jobs").returns({ 202: Job, "4xx": Problem }).post();
+const accepted = ensure(response).toHaveStatus(202).value; // HTTPResponse<Job, 202>
+accepted.data.jobId; // a string, not "a Job or a Problem"
+```
+
+A reason name, a comparison, a `number` that is not a literal and a subject that is not an `HTTPResponse` narrow nothing. Nor does `.not`, or a soft chain, which has no `.value`. The subject may be `undefined` (a call that returned nothing): prove it first with `ensure(x).toBeDefined().value`, then check the status.
+
+**A list of two numbers means "either".** `toHaveStatus([200, 299])` is a 200 or a 299. `ensureHttp(res).toHaveStatus([200, 299])` read the pair as a range; write `"2xx"` or `">=200"` for that. The range `{ min, max }` and the predicate `(status) => ...` are gone with it; use a class or a comparison, or `ensure(res.status)`. An expectation that is none fails with [AM4104](./error-codes.md#am4104), naming `toHaveStatus(...)`.
+
+**A failure shows the status, never the response.** A response holds its request, with its headers, and a token that is not a declared secret would land in the report. `toHaveStatus` shows the status after `Received:`, `toHaveHeader` the header's value (or `<missing>`), and `toBeCacheable` the parsed directives. Nothing else of the response is printed, not its headers, its body or its request.
 
 ## Negation
 
@@ -1809,7 +1835,7 @@ ensure(array).not.toHaveLength(0);
 
 A facet declared on a suite-tree node (`assertions: { facets: { till } }`, with `till` made by `defineFacet`) is on the world's `ensure` as `ensure.till.isClosed(till)`, and again, negated, as `ensure.not.till.isClosed(till)`. The factory is given an `ensure` that is already negated under `not` (`ensure(x)` is `ensure(x).not`), so a facet written on it negates with no code of its own, and an `isNot` flag for a check written by hand. A chain made by the facet's `ensure` is negated or not by how the facet is read, so it never narrows its subject; `ensure.always(x)` is never negated and does. See [Assertion plugins](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions) and [`defineFacet`](./suite-tree-api.md#definefacet). `ensure(value).not...` on the chain works as shown above.
 
-The HTTP facet that `httpAssertionsPlugin` from `@autometa/http` provides (`ensure.http(response)`, `ensure.not.http(response)`) also reads the [exchange ledger](./http-client.md#the-exchange-ledger): `ensure.http.last({ method, path, operationId })` runs the same matchers over the response of the last call of the running scenario that matches the filter, so a step can assert on a call another step made. Putting `ensure.http` on the suite tree's own `ensure` is a separate change.
+The HTTP facet that `httpClient()` brings (`ensure.http`) reads the [exchange ledger](./http-client.md#the-exchange-ledger): `ensure.http.last({ method, path, operationId })` runs the HTTP matchers over the response of the last call of the running scenario that matches the filter, so a step can assert on a call another step made. It exists on the nodes that have the client, and `ensure.not.http.last(...)` negates it. Like any facet it is read both ways, so its chain does not narrow: `.value` is the reply as recorded.
 
 ```ts
 ensure.http.last({ method: "POST", path: "/v1/jobs" }).toHaveStatus(202);

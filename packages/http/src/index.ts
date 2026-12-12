@@ -89,6 +89,8 @@ export {
 	type CacheControlExpectation,
 } from "./assertions/http-ensure";
 
+export { httpChecks, type HttpCheckVerdict } from "./assertions/http-checks";
+
 export {
 	fromFetchResponse,
 	fromHttpResponse,
