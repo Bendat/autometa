@@ -299,45 +299,17 @@ pnpm exec autometa verify --json -g counter
 {
   "schema": "autometa.verify/v1",
   "autometaVersion": "1.0.0-rc.8",
-  "rev": "c633869432ab",
   "ok": false,
   "exitCode": 4,
+  "profile": "default",
+  "tags": null,
   "selection": {
-    "profile": "default",
-    "tags": null,
     "groups": [
       "counter"
     ],
     "modules": [],
     "paths": [],
     "changed": null
-  },
-  "stages": [
-    {
-      "name": "parse",
-      "ok": true,
-      "ms": 166
-    },
-    {
-      "name": "resolve",
-      "ok": false,
-      "ms": 9,
-      "diagnostics": 1
-    },
-    {
-      "name": "bind",
-      "skipped": "blocked-by:resolve"
-    }
-  ],
-  "summary": {
-    "features": 1,
-    "scenarios": 1,
-    "steps": {
-      "resolved": 2,
-      "undefined": 0,
-      "ambiguous": 1,
-      "outOfScope": 0
-    }
   },
   "diagnostics": [
     {
@@ -381,6 +353,34 @@ pnpm exec autometa verify --json -g counter
       "fixes": []
     }
   ],
+  "rev": "c633869432ab",
+  "stages": [
+    {
+      "name": "parse",
+      "ok": true,
+      "ms": 166
+    },
+    {
+      "name": "resolve",
+      "ok": false,
+      "ms": 9,
+      "diagnostics": 1
+    },
+    {
+      "name": "bind",
+      "skipped": "blocked-by:resolve"
+    }
+  ],
+  "counts": {
+    "features": 1,
+    "scenarios": 1,
+    "steps": 3,
+    "resolved": 2,
+    "undefined": 0,
+    "ambiguous": 1,
+    "outOfScope": 0,
+    "stepData": 0
+  },
   "next": [
     {
       "do": "rerun",
@@ -396,9 +396,10 @@ pnpm exec autometa verify --json -g counter
 }
 ```
 
-- `ok` and `exitCode` repeat the process exit code, so a script that only has the document can decide.
+- The first eight fields are the head every command's JSON document starts with (`steps` and `list` print it too): `schema`, `autometaVersion`, `ok`, `exitCode`, `profile`, `tags`, `selection` and `diagnostics`. `ok` and `exitCode` repeat the process exit code, so a script that only has the document can decide. `profile` and `tags` are what was in effect, and `selection` is what was typed.
 - `rev` is the project's revision, for the selection typed on the command line (`--changed` does not change it). It is `null` when the project could not be loaded.
 - `stages` lists the stages that exist, each `{ name, ok, ms }` (with `diagnostics`, the number of findings, when there are any, and `notes` for what the stage could not check), or `{ name, skipped: "blocked-by:<stage>" }`.
+- `counts` is what was checked and found: `features`, `scenarios`, `steps` and `resolved` come from the plan, and `undefined`, `ambiguous`, `outOfScope` and `stepData` are the number of diagnostics of those kinds in this document. [`autometa steps`](../reference/cli.md#autometa-steps) prints the same keys, in the same order.
 - `diagnostics` are the findings of every stage, sorted by stage, then file and line, with ids `d1`, `d2`, ... that are stable within the report. `code` is an [error code](../reference/error-codes.md), `location.file` is relative to the project root with forward slashes, and `details` holds what a tool needs without parsing the message (`step`, `candidates`). `fixes` is always empty for now.
 - `next` is what to do next: `rerun` with the command as an `argv` array (never a shell string). It is empty when `ok` is true.
 

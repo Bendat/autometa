@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   LISTING_SCHEMA,
+  listDocument,
   buildListing,
   buildMatrix,
   commandFor,
@@ -48,11 +49,12 @@ const listingFor = (selection = {}, include = both, baseArgs: string[] = []) =>
   buildListing(resolveProject(input, selection), { include, baseArgs });
 
 describe("buildListing", () => {
-  it("lists groups and modules sorted by name, with a schema version", () => {
+  it("lists groups and modules sorted by name, and its document has a schema version", () => {
     const listing = listingFor();
 
-    expect(listing.schema).toBe(LISTING_SCHEMA);
-    expect(listing.schema).toBe("autometa.list/v1");
+    expect(listing).not.toHaveProperty("schema");
+    expect(LISTING_SCHEMA).toBe("autometa.list/v1");
+    expect(listDocument(listing, { version: "1.0.0", selection: { groups: [], modules: [] } }).schema).toBe(LISTING_SCHEMA);
     expect(listing.groups?.map((group) => group.name)).toEqual(["admin-api", "api", "web"]);
     expect(listing.modules?.map((module) => module.id)).toEqual([
       "api/cities",
@@ -143,7 +145,40 @@ describe("buildListing", () => {
     const second = JSON.stringify(listingFor({ tags: "@slow" }));
 
     expect(second).toBe(first);
-    expect(Object.keys(JSON.parse(first))).toEqual(["schema", "profile", "tags", "groups", "modules", "root"]);
+    expect(Object.keys(JSON.parse(first))).toEqual(["profile", "tags", "groups", "modules", "root"]);
+    const document = listDocument(listingFor({ tags: "@slow" }), { version: "1.0.0", selection: { groups: [], modules: [] } });
+    expect(Object.keys(document)).toEqual([
+      "schema",
+      "autometaVersion",
+      "ok",
+      "exitCode",
+      "profile",
+      "tags",
+      "selection",
+      "diagnostics",
+      "groups",
+      "modules",
+      "root",
+    ]);
+    expect(document).toMatchObject({ ok: true, exitCode: 0, tags: "@slow", selection: { groups: [], modules: [], paths: [] }, diagnostics: [] });
+  });
+
+  it("numbers the warnings it was given in the document, sorted by file and line", () => {
+    const document = listDocument(listingFor(), {
+      version: "1.0.0",
+      selection: { groups: ["api"], modules: [] },
+      diagnostics: [
+        { code: "AM2532", severity: "warning", message: "later", location: { file: "b.feature", line: 2 } },
+        { code: "AM2532", severity: "warning", message: "earlier", location: { file: "a.feature", line: 9 } },
+      ],
+    });
+
+    expect(document.diagnostics.map((entry) => [entry.id, entry.message])).toEqual([
+      ["d1", "earlier"],
+      ["d2", "later"],
+    ]);
+    // A warning is not a failure: a listing that was printed is a success.
+    expect(document).toMatchObject({ ok: true, exitCode: 0, selection: { groups: ["api"], modules: [], paths: [] } });
   });
 
   it("reports the profile and a null tags value when no expression applies", () => {

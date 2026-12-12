@@ -1,6 +1,8 @@
 import { exitCodeOfDiagnostics, type ProjectDiagnostic } from "@autometa/project";
 
-import { plural } from "../steps/report";
+import { compareDiagnostics, documentHead } from "../report/document";
+import { stepCounts } from "../steps/diagnostics";
+import { plural } from "../steps/plural";
 
 import {
   DIAGNOSTICS_EXIT_CODE,
@@ -13,7 +15,6 @@ import {
   type VerifyDiagnostic,
   type VerifyReport,
   type VerifyState,
-  type VerifySummary,
 } from "./types";
 
 /** What one stage left behind for the report. */
@@ -27,23 +28,6 @@ export interface StageRecord {
   };
   readonly blockedBy?: StageName;
 }
-
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-/** The summary of the verified set: what the plan covers, counted by what each step resolved to. */
-export const summarize = (state: VerifyState): VerifySummary => {
-  const scenarios = state.plan?.scenarios ?? [];
-  const steps = { resolved: 0, undefined: 0, ambiguous: 0, outOfScope: 0 };
-  for (const scenario of scenarios) {
-    for (const step of scenario.steps) {
-      if (step.status === "bound") steps.resolved += 1;
-      else if (step.status === "undefined") steps.undefined += 1;
-      else if (step.status === "ambiguous") steps.ambiguous += 1;
-      else if (step.status === "out-of-scope") steps.outOfScope += 1;
-    }
-  }
-  return { features: new Set(scenarios.map((scenario) => scenario.uri)).size, scenarios: scenarios.length, steps };
-};
 
 /**
  * The exit code. A project that did not load, or whose selection is wrong, is the code `steps` gives it:
@@ -99,7 +83,7 @@ export interface BuildInput {
   readonly modules: readonly string[];
 }
 
-/** The `autometa.verify/v1` document. Findings are sorted by stage, file, line and code, then numbered. */
+/** The `autometa.verify/v1` document: the head, then `rev`, `stages`, `counts` and `next`. Findings are sorted by stage, file, line and code, then numbered. */
 export const buildReport = (input: BuildInput): VerifyReport => {
   const { records, state } = input;
   const stages: StageReport[] = STAGE_NAMES.flatMap((name): StageReport[] => {
@@ -121,13 +105,7 @@ export const buildReport = (input: BuildInput): VerifyReport => {
   const ordered = STAGE_NAMES.flatMap((name) =>
     (records.find((record) => record.name === name)?.ran?.diagnostics ?? [])
       .map((entry) => ({ name, entry }))
-      .sort(
-        (a, b) =>
-          compare(a.entry.location?.file ?? "", b.entry.location?.file ?? "") ||
-          (a.entry.location?.line ?? 0) - (b.entry.location?.line ?? 0) ||
-          compare(a.entry.code, b.entry.code) ||
-          compare(a.entry.message, b.entry.message)
-      )
+      .sort((a, b) => compareDiagnostics(a.entry, b.entry))
   );
   const diagnostics: VerifyDiagnostic[] = ordered.map(({ name, entry }, position) => ({
     id: `d${position + 1}`,
@@ -139,22 +117,23 @@ export const buildReport = (input: BuildInput): VerifyReport => {
   const exitCode = exitCodeOf(records, input.strict);
   const changed: VerifyChanged | null = state.changed ?? null;
   return {
-    schema: VERIFY_SCHEMA,
-    autometaVersion: input.version,
-    rev: state.model?.rev ?? null,
-    ok: exitCode === 0,
-    exitCode,
-    selection: {
+    ...documentHead({
+      schema: VERIFY_SCHEMA,
+      version: input.version,
+      exitCode,
       profile: state.profile ?? null,
       tags: state.tags ?? null,
-      groups: input.groups,
-      modules: input.modules,
-      paths: state.model?.selection.paths ?? [],
-      changed,
-    },
+      selection: {
+        groups: input.groups,
+        modules: input.modules,
+        paths: state.model?.selection.paths ?? [],
+        changed,
+      },
+      diagnostics,
+    }),
+    rev: state.model?.rev ?? null,
     stages,
-    summary: summarize(state),
-    diagnostics,
+    counts: stepCounts(state.plan ?? { scenarios: [] }, diagnostics),
     next: exitCode === 0 ? [] : [{ do: "rerun", argv: input.argv }],
   };
 };
@@ -167,7 +146,7 @@ const pad = (text: string, width: number): string => text.padEnd(width, " ");
  */
 export const formatVerifyText = (report: VerifyReport, records: readonly StageRecord[], state: VerifyState): string => {
   const lines: string[] = [];
-  lines.push(`Profile: ${report.selection.profile ?? "unknown"}${report.selection.tags !== null ? `, tags: ${report.selection.tags}` : ""}`);
+  lines.push(`Profile: ${report.profile ?? "unknown"}${report.tags !== null ? `, tags: ${report.tags}` : ""}`);
   const { changed } = report.selection;
   if (changed) {
     lines.push(
@@ -194,10 +173,9 @@ export const formatVerifyText = (report: VerifyReport, records: readonly StageRe
     lines.push("", "Notes", ...notes);
   }
 
-  const { summary } = report;
+  const { counts } = report;
   if (state.plan || state.empty) {
-    const steps = summary.steps.resolved + summary.steps.undefined + summary.steps.ambiguous + summary.steps.outOfScope;
-    lines.push("", `Checked ${plural(steps, "step")} in ${plural(summary.scenarios, "scenario")} across ${plural(summary.features, "feature")}.`);
+    lines.push("", `Checked ${plural(counts.steps, "step")} in ${plural(counts.scenarios, "scenario")} across ${plural(counts.features, "feature")}.`);
   }
   lines.push(report.ok ? "ok: nothing to fix." : `Not ok (exit ${report.exitCode}).`);
   for (const next of report.next) {
