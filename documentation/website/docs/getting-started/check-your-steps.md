@@ -227,25 +227,30 @@ pnpm exec autometa steps -m back-office/stock-take
 
 ## In CI
 
-Without `--strict`, `autometa steps` exits `0` whatever it finds, as `git status` does: it reports. Add `--strict` to make it a check:
+`autometa steps` exits `4` when it finds an error: an undefined, ambiguous or out-of-scope step, or a table or doc string that does not fit its definition. That is the rule [`autometa verify`](./verify-your-project.md) uses, so a CI step that runs the command fails on the thing it was added to catch. Warnings, such as a step file that connected to a service while it was imported, fail it only under `--strict`:
 
 ```bash
-pnpm exec autometa steps --strict
-echo $?   # 4
+pnpm exec autometa steps
+echo $?   # 4: the project above has an undefined step
+```
+
+```yaml
+- name: Check steps
+  run: pnpm exec autometa steps --strict
 ```
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | the report was printed, and under `--strict` there was nothing but information |
+| `0` | the report was printed, and there was no error (and, under `--strict`, no warning) |
 | `2` | a usage or config error: an unknown group or module, a tag expression that does not parse ([AM1206](../reference/error-codes.md#am1206)), no config |
 | `3` | a step or support file threw while it loaded ([AM1109](../reference/error-codes.md#am1109)) |
-| `4` | under `--strict`: an undefined, ambiguous or out-of-scope step, or a warning |
+| `4` | an undefined, ambiguous or out-of-scope step, or a table or doc string that does not fit its definition; under `--strict`, a warning too |
 
 Unused definitions are information, so they never fail `--strict`; read `counts.unused` in the JSON if you want to fail on them yourself.
 
 ## JSON for tools
 
-`--json` prints the same report as one JSON document, with the schema `autometa.steps/v1`:
+`--json` prints the same report as one JSON document, with the schema `autometa.steps/v1`. It starts with the same eight fields as the JSON of [`autometa verify`](./verify-your-project.md#json-for-agents-and-ci) and `autometa list`, so a script reads `ok` and then `diagnostics` whichever command it ran:
 
 ```bash
 pnpm exec autometa steps --json src/groups/counter/tabs
@@ -254,6 +259,9 @@ pnpm exec autometa steps --json src/groups/counter/tabs
 ```json
 {
   "schema": "autometa.steps/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": false,
+  "exitCode": 4,
   "profile": "default",
   "tags": null,
   "selection": {
@@ -263,54 +271,60 @@ pnpm exec autometa steps --json src/groups/counter/tabs
       "src/groups/counter/tabs"
     ]
   },
+  "diagnostics": [
+    {
+      "id": "d1",
+      "code": "AM2102",
+      "severity": "error",
+      "message": "\"And a barista arrives\" matches 2 definitions on one node; a run takes the first.",
+      "location": {
+        "file": "src/groups/counter/tabs/tabs.feature",
+        "line": 7
+      },
+      "scope": "counter/tabs",
+      "details": {
+        "step": "And a barista arrives",
+        "candidates": [
+          {
+            "id": "8c814f863a5a",
+            "keyword": "Given",
+            "expression": {
+              "kind": "cucumber",
+              "source": "a barista arrives"
+            },
+            "node": "counter",
+            "file": "src/groups/counter/counter.steps.ts",
+            "line": 3
+          },
+          {
+            "id": "cfbddd7419b5",
+            "keyword": "Given",
+            "expression": {
+              "kind": "cucumber",
+              "source": "a {word} arrives"
+            },
+            "node": "counter",
+            "file": "src/groups/counter/counter.steps.ts",
+            "line": 4
+          }
+        ]
+      }
+    }
+  ],
   "wholeProject": false,
   "counts": {
+    "features": 1,
     "scenarios": 1,
     "steps": 3,
-    "definitions": 8,
+    "resolved": 2,
     "undefined": 0,
     "ambiguous": 1,
     "outOfScope": 0,
     "stepData": 0,
+    "definitions": 8,
     "unused": 1,
     "warnings": 0
   },
-  "undefined": [],
-  "ambiguous": [
-    {
-      "code": "AM2102",
-      "feature": "src/groups/counter/tabs/tabs.feature",
-      "line": 7,
-      "step": "And a barista arrives",
-      "node": "counter/tabs",
-      "candidates": [
-        {
-          "id": "8c814f863a5a",
-          "keyword": "Given",
-          "expression": {
-            "kind": "cucumber",
-            "source": "a barista arrives"
-          },
-          "node": "counter",
-          "file": "src/groups/counter/counter.steps.ts",
-          "line": 3
-        },
-        {
-          "id": "cfbddd7419b5",
-          "keyword": "Given",
-          "expression": {
-            "kind": "cucumber",
-            "source": "a {word} arrives"
-          },
-          "node": "counter",
-          "file": "src/groups/counter/counter.steps.ts",
-          "line": 4
-        }
-      ]
-    }
-  ],
-  "outOfScope": [],
-  "stepData": [],
   "unused": [
     {
       "id": "b0b229bea395",
@@ -324,18 +338,27 @@ pnpm exec autometa steps --json src/groups/counter/tabs
       "line": 4
     }
   ],
-  "warnings": [],
   "limits": [],
   "unchecked": []
 }
 ```
 
-Fields are stable and no absolute path appears, so the output can be diffed or cached. Read `counts` for the totals, and `undefined`, `ambiguous` and `outOfScope` for the findings (each with `feature`, `line`, `step`, `node`, and for the last two the `candidates`), `stepData` for a table or doc string that does not fit the definition its step binds to (a suite tree: `AM2302`, `AM2309`, `AM2301`; each with a `message`), `unused` for the definitions, `warnings` for the rest, and `limits` for anything the check could not know. The [CLI reference](../reference/cli.md#autometa-steps) lists every field.
+Fields are stable and no absolute path appears, so the output can be diffed or cached. `ok` is `exitCode === 0`, and `exitCode` is what the process exits with. Every finding is in `diagnostics`, in one shape: `code`, `severity` (`error` or `warning`), a one-line `message`, the `location` (`file` and `line`, relative to the project root), the `scope` (the node the feature runs on) and `details` (`step`, and for an ambiguous or out-of-scope step the `candidates`; a table or doc string that does not fit names its definition). `counts` has the totals: `features`, `scenarios`, `steps` and `resolved` that were checked, `undefined`, `ambiguous`, `outOfScope` and `stepData`, which are the number of diagnostics of those kinds in the same document, and `definitions`, `unused` and `warnings`. `unused` lists the definitions no scenario uses, and `limits` anything the check could not know. The [CLI reference](../reference/cli.md#autometa-steps) lists every field.
+
+When the command is stopped by a config, selection or load error, it still prints a document on standard output, with the error in `diagnostics` and none of the fields above:
+
+```bash
+pnpm exec autometa steps --json -g nope | jq -c '{ok, exitCode, codes: [.diagnostics[].code]}'
+# {"ok":false,"exitCode":2,"codes":["AM1201"]}
+```
 
 A one-line summary in a CI log, with `jq`:
 
 ```bash
 pnpm exec autometa steps --json | jq -r '.counts | "undefined \(.undefined), ambiguous \(.ambiguous), out of scope \(.outOfScope), unused \(.unused)"'
+
+# every undefined step, as file:line
+pnpm exec autometa steps --json | jq -r '.diagnostics[] | select(.code == "AM2101") | "\(.location.file):\(.location.line) \(.details.step)"'
 ```
 
 ## What it does not check
