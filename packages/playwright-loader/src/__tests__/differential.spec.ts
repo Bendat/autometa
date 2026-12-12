@@ -579,10 +579,14 @@ export default defineConfig({
     expect(outcome.scenarios.filter((scenario) => scenario.status === "failed")).toHaveLength(1);
     expect(outcome.scenarios.filter((scenario) => scenario.status === "passed")).toHaveLength(3);
     // The process that ran the failed scenario ended its worker (its AfterAll and the fixture's cleanup ran), and the next
-    // process built its own, which the rest of the scenarios share.
+    // process built its own, which the rest of the scenarios share. Playwright does not promise which feature of the file
+    // runs first, so the failed one may come after others in its worker: it is that worker's last scenario.
     expect(outcome.pids).toHaveLength(2);
-    const [first, second] = outcome.pids as [string, string];
-    for (const pid of [first, second]) {
+    const stepsOf = (pid: string): string[] => outcome.of(pid).filter((line) => line.startsWith("step "));
+    const failedStep = "step one/first pool=1";
+    const failedWorker = outcome.pids.find((pid) => stepsOf(pid).includes(failedStep)) as string;
+    const nextWorker = outcome.pids.find((pid) => pid !== failedWorker) as string;
+    for (const pid of [failedWorker, nextWorker]) {
       const lines = outcome.of(pid);
       expect(count(lines, /^worker-fixture-built#/u), `process ${pid}: ${lines.join(", ")}`).toBe(1);
       expect(count(lines, "BeforeAll")).toBe(1);
@@ -590,8 +594,13 @@ export default defineConfig({
       expect(count(lines, "worker-fixture-ended")).toBe(1);
       expect(indexOf(lines, "AfterAll")).toBeGreaterThan(indexOf(lines, "BeforeAll"));
     }
-    expect(outcome.of(first).filter((line) => line.startsWith("step "))).toEqual(["step one/first pool=1"]);
-    expect(outcome.of(second).filter((line) => line.startsWith("step "))).toHaveLength(3);
+    expect(stepsOf(failedWorker).at(-1)).toBe(failedStep);
+    expect(stepsOf(nextWorker)).not.toContain(failedStep);
+    expect(stepsOf(failedWorker).length + stepsOf(nextWorker).length).toBe(4);
+    // Each worker has its own pool: the one the failure ended is not reused.
+    for (const line of [...stepsOf(failedWorker), ...stepsOf(nextWorker)]) {
+      expect(line).toMatch(/ pool=1$/u);
+    }
   }, 180_000);
 
   it("an AfterAll that throws is an error outside any test: exit code 1, its message in the output, every scenario passed", async () => {
