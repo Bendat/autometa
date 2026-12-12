@@ -10,6 +10,7 @@ import {
 
 import { dropUnverifiable } from "../preflight";
 import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
+import { stoppedRoot } from "../report/document";
 import { StepLoadError } from "../runtime/step-load-error";
 import { stepErrors, warningDiagnostic } from "../steps/diagnostics";
 import { introspectionBlocks, uncheckedLines } from "../steps/introspection-text";
@@ -141,7 +142,7 @@ const parse: StageDef = {
       const stop = thrownDiagnostics(error);
       if (stop) {
         state.unusable = true;
-        return { ran: failed(stop.diagnostics, state.loaded?.root ?? input.cwd) };
+        return { ran: failed(stop.diagnostics, state.loaded?.root ?? stoppedRoot(input.cwd, input.configPath, input.env)) };
       }
       if (state.loaded === undefined) {
         // The loader failed on something it does not code (a step file it could not run at all): AM1109, as `steps` reports it.

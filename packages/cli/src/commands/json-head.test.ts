@@ -268,6 +268,22 @@ describe("the head of every command's JSON document", () => {
     expect(Object.keys((await run(root, "list", "--json", "-g", "nope")).document())).toEqual(HEAD_KEYS);
   });
 
+  it("gives a stopped document's locations relative to the project root, wherever the command runs from", async () => {
+    // The project sits two folders below where the command runs, and its config throws while it loads.
+    const outer = write("outer-root");
+    const shop = join(outer, "apps", "shop");
+    mkdirSync(shop, { recursive: true });
+    writeFileSync(join(shop, "autometa.config.ts"), 'throw new Error("the config is broken");\n', "utf8");
+    for (const command of ["steps", "list", "verify"] as const) {
+      const document = (await run(outer, command, "--json", "-c", "apps/shop/autometa.config.ts")).document();
+      const located = document.diagnostics.filter((entry) => entry.location !== undefined);
+      expect(located.length, command).toBeGreaterThan(0);
+      for (const entry of located) {
+        expect(entry.location, command).toMatchObject({ file: "autometa.config.ts" });
+      }
+    }
+  });
+
   it("prints the head for a usage error of list, and still prints nothing on stdout for a matrix", async () => {
     const root = write("usage");
     const usage = await run(root, "list", "--json", "--shards", "0");

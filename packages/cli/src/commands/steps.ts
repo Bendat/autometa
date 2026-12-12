@@ -4,7 +4,7 @@ import type { Command } from "commander";
 import { ProjectError, loadProject, planProject, resolveLoadedProject } from "@autometa/project";
 
 import { dropUnverifiable } from "../preflight";
-import { stoppedDocument } from "../report/document";
+import { stoppedDocument, stoppedRoot } from "../report/document";
 import { StepLoadError } from "../runtime/step-load-error";
 import { formatStopErrors } from "../steps/introspection-text";
 import {
@@ -158,7 +158,7 @@ export function registerStepsCommand(program: Command): Command {
           process.exitCode = exitCodeFor(report, flags.strict === true);
         } catch (error) {
           // Under --json, a config, selection or load error is a document too: the head, with the error in `diagnostics`.
-          const stopped = flags.json ? stoppedDocument(STEPS_SCHEMA, cliVersion, error, process.cwd()) : undefined;
+          const stopped = flags.json ? stoppedDocument(STEPS_SCHEMA, cliVersion, error, stoppedRoot(process.cwd(), flags.config)) : undefined;
           if (stopped !== undefined) {
             // eslint-disable-next-line no-console -- the command's output
             console.log(JSON.stringify(stopped, null, 2));

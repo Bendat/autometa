@@ -1,4 +1,5 @@
 import type { ProjectDiagnostic } from "@autometa/project";
+import { findConfig } from "@autometa/project";
 
 import { fromProjectDiagnostic, thrownDiagnostics } from "./diagnostics";
 
@@ -103,6 +104,19 @@ export const stoppedDiagnostics = (
   }
   const findings = stop.diagnostics.filter((entry: ProjectDiagnostic) => entry.severity !== "info");
   return { diagnostics: numberDiagnostics(findings.map((entry) => fromProjectDiagnostic(entry, root))), exitCode: stop.exitCode };
+};
+
+/**
+ * The project root a stopped command's diagnostics are relative to: the folder of the config file when it can be found
+ * (from `-c`, `AUTOMETA_CONFIG` or the search up from `cwd`), even though loading it failed; the working folder when
+ * there is no config to find.
+ */
+export const stoppedRoot = (cwd: string, configPath?: string, env?: NodeJS.ProcessEnv): string => {
+  try {
+    return findConfig({ cwd, ...(configPath !== undefined && configPath.trim() !== "" ? { configPath } : {}), ...(env ? { env } : {}) })?.dir ?? cwd;
+  } catch {
+    return cwd;
+  }
 };
 
 /**
