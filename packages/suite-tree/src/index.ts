@@ -36,4 +36,4 @@ export { defineStepPack, need, readPack } from "./packs";
 
 import "./executor";
 export { createTreeEnvironment } from "./executor";
-export type { EnvironmentRequest, EnvironmentResult, TreeExecutor } from "./registry";
+export type { EnvironmentRequest, EnvironmentResult, FeatureHost, TreeExecutor } from "./registry";
