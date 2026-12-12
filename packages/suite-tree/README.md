@@ -46,7 +46,8 @@ their scope), and **the executor that runs a tree**. A project written this way 
 Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
 `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, and `table` and `docString` when the step declares them); the hooks are `Before`,
 `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule`, and, per process, `BeforeRun`, `BeforeAll`,
-`AfterAll` and `AfterRun`. The worker and run scopes end through `onHostEnd` of `@autometa/executor`, which a feature
+`AfterAll` and `AfterRun` (a run is everything one command runs, so `BeforeRun`, `AfterRun` and `run` fixtures load only on the
+standalone runtime; Vitest, Jest and Playwright refuse a feature that reaches them with `AM2534`). The worker and run scopes end through `onHostEnd` of `@autometa/executor`, which a feature
 registers when it can use them.
 
 **Tables and doc strings** (`{ table: tableOf(...), transpose, docString: docStringOf(...) }` in a step's options, and

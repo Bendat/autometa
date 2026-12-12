@@ -10,8 +10,8 @@ A hook is a function you register on a node of the suite tree, to run at a fixed
 
 | Hook | Runs | Its world |
 | --- | --- | --- |
-| `BeforeRun`, `AfterRun` | once per run (per process; see [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host)) | the run world |
-| `BeforeAll`, `AfterAll` | once per worker (per process) | the worker world |
+| `BeforeRun`, `AfterRun` | once per run: everything one command runs. Standalone runtime only; on Vitest, Jest and Playwright a feature they reach does not load ([AM2534](../reference/error-codes.md#am2534)) | the run world |
+| `BeforeAll`, `AfterAll` | once per worker (see [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host)) | the worker world |
 | `BeforeFeature`, `AfterFeature` | before the first scenario and after the last of a feature file | the feature world |
 | `BeforeRule`, `AfterRule` | before the first scenario and after the last of each `Rule:` in a feature file | the feature world, plus `rule` |
 | `Before`, `After` | before and after each scenario | the scenario world |
@@ -104,7 +104,7 @@ Feature: Till
     Given the till is open
 ```
 
-After `pnpm exec autometa run`, `lifecycle.log` reads:
+After `pnpm exec autometa run --standalone`, `lifecycle.log` reads (`BeforeRun` and `AfterRun` are the run's, and only the standalone runtime is one process for the whole run; on Vitest, Jest and Playwright write `BeforeAll` and `AfterAll`, or see [AM2534](../reference/error-codes.md#am2534)):
 
 ```text
 BeforeRun
@@ -125,7 +125,7 @@ AfterAll
 AfterRun
 ```
 
-`BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun` belong to the host's process, not to a feature: they run once however many feature files there are. [Run-wide and worker-wide hooks](#run-wide-and-worker-wide-hooks) says what a "process" is on each host.
+`BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun` belong to the host's process, not to a feature: they run once however many feature files there are, for the worker (`BeforeAll`, `AfterAll`) and for the whole run (`BeforeRun`, `AfterRun`, standalone runtime only). [Run-wide and worker-wide hooks](#run-wide-and-worker-wide-hooks) says what each is on each host.
 
 ### Hooks for a rule
 
@@ -698,7 +698,7 @@ BeforeAll(({ log }) => log("the worker has started"));
 AfterAll(({ log }) => log("the worker is ending"));
 ```
 
-What a "run" and a "worker" are depends on the host (the standalone runtime is one process; Vitest and Jest give each test file its own; Playwright has worker processes). The table is in the suite tree reference, [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host). A node whose `requires` the profile does not meet does not run these hooks either.
+A run is everything one command runs, so `BeforeRun`, `AfterRun` and `run`-scoped fixtures load only where one process is the whole run: the standalone runtime. On Vitest, Jest and Playwright a feature that one of them reaches does not load ([AM2534](../reference/error-codes.md#am2534)); declare `BeforeAll`, `AfterAll` and `worker` fixtures there, which is what the run's were on those hosts. What a "worker" is depends on the host (the standalone runtime is one process; Vitest and Jest give each test file its own; Playwright has worker processes). The table is in the suite tree reference, [Scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host). A node whose `requires` the profile does not meet does not run these hooks either.
 
 For side-effect imports that must happen before any steps register, put the module in `roots.support` (it loads before `roots.steps`, for every feature, under every runner):
 
