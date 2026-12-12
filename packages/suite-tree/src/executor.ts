@@ -19,7 +19,7 @@ import type { FacetRuntime } from "./define";
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
-import { ScopeStore, fixtureSurface, prepare, resolveFixture, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
+import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
@@ -1110,8 +1110,19 @@ export const installExecutor = (): void => {
     stepDataProblems({ keyword: registration.keyword, expression: registration.expression }, registration.options, presence);
   // The world of the step or hook whose async context this is: it works in every hook, not only where the runner opens its own world context.
   registry.currentWorld = () => invocations.getStore()?.world;
+  // The fixture whose factory this async context belongs to, while that factory runs: `current()` refuses there (D-107).
+  registry.currentFactory = () => {
+    const run = runningFactory();
+    return run === undefined ? undefined : { name: run.record.name, scope: run.record.scope, node: run.record.node };
+  };
   // The state of the scenario the running step or hook belongs to; a feature-scoped hook has none.
   registry.currentState = () => {
+    // A factory wider than a scenario has no scenario, whichever step happened to read the fixture first (D-107).
+    const building = runningFactory();
+    if (building !== undefined && building.record.scope !== "scenario") {
+      const { name, scope, node } = building.record;
+      return { node, state: undefined, factory: { name, scope, node } };
+    }
     const running = invocations.getStore();
     // A callback a step left behind keeps that step's context after the step ended: it reaches no scenario.
     return running === undefined || running.ended
