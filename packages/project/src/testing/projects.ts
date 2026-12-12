@@ -769,7 +769,7 @@ const treeWorld: ConformanceProject = {
   group: "behaviour",
   env: { AUTOMETA_ENVIRONMENT: "alt", CAFE_ROAST: "light" },
   summary:
-    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's and a run's when the host ends) with the BeforeRun, BeforeAll, AfterAll and AfterRun hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, step packs (one attached at the root with private state that its own steps share and a hand-written step reads through the pack's handle, never on the world; one attached at a group, whose steps convert with that group's types), a step of another group converting with that group's parameter types under global scoping, and a typed env resolved once from the layered .env files, the profile and the process, with a secret that reads by name and never lists, under a requirement set named in the config.",
+    "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope a host can keep (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's when the host ends) with the BeforeAll and AfterAll hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, step packs (one attached at the root with private state that its own steps share and a hand-written step reads through the pack's handle, never on the world; one attached at a group, whose steps convert with that group's types), a step of another group converting with that group's parameter types under global scoping, and a typed env resolved once from the layered .env files, the profile and the process, with a secret that reads by name and never lists, under a requirement set named in the config.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -823,26 +823,20 @@ export const root = defineSuite({
         cleanup.add("close the menu", () => trace("fixture-down:menu"));
         return "menu";
       }, { scope: "feature" }),
-      // One per worker and one per run: a host ends them after its last test.
+      // One per worker: a host ends it after its last test. The run's fixtures and hooks are in behaviour/tree-run-scope,
+      // because a host whose process is not the whole run refuses them (D-109).
       db: fixture(({ cleanup }) => {
         trace("fixture:db");
         cleanup.add("close the db", () => trace("fixture-down:db"));
         return "db";
       }, { scope: "worker" }),
-      licence: fixture(({ cleanup }) => {
-        trace("fixture:licence");
-        cleanup.add("return the licence", () => trace("fixture-down:licence"));
-        return "licence";
-      }, { scope: "run" }),
     };
   },
 });
-export const { Given, When, Then, Before, After, BeforeFeature, AfterFeature, BeforeRun, AfterRun, BeforeAll, AfterAll, current } = root;
+export const { Given, When, Then, Before, After, BeforeFeature, AfterFeature, BeforeAll, AfterAll, current } = root;
 
-BeforeRun(({ app }) => trace(\`before-run:\${app.licence}\`));
 BeforeAll(({ app }) => trace(\`before-all:\${app.db}\`));
 AfterAll(({ app }) => trace(\`after-all:\${app.db}\`));
-AfterRun(({ app }) => trace(\`after-run:\${app.licence}\`));
 
 Before(() => trace("before"));
 After(() => trace("after"));
@@ -1013,9 +1007,7 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       { file: "features/world.feature", title: "a worker fixture is the one the hooks opened", status: "passed" },
     ],
     trace: [
-      // The run's and the worker's set-up come first, with the fixtures they read.
-      "fixture:licence",
-      "before-run:licence",
+      // The worker's set-up comes first, with the fixture it reads.
       "fixture:db",
       "before-all:db",
       "before-feature",
@@ -1082,13 +1074,85 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
       "feature-cleanup:till",
       "feature-cleanup:shop",
       "fixture-down:menu",
-      // The host ends the worker, then the run, after its last test.
+      // The host ends the worker after its last test.
       "after-all:db",
       "fixture-down:db",
+    ],
+    ordered: true,
+  },
+};
+
+/**
+ * A run is everything one command runs (D-109). The standalone runtime is one process and runs a `run`-scoped fixture
+ * and `BeforeRun` / `AfterRun` once for every feature file. Vitest, Jest and Playwright run each test file apart from the
+ * others, so a feature that declares the run does not load there: it fails with AM2534, as one failed "scenario" titled
+ * by its uri. The adapters' differentials also assert the code.
+ */
+const treeRunScope: ConformanceProject = {
+  name: "behaviour/tree-run-scope",
+  group: "behaviour",
+  summary:
+    "a run-scoped fixture with the BeforeRun and AfterRun hooks that read it, over two feature files: the standalone runtime builds the fixture once for the whole run and runs each hook once, however many files it runs; Vitest, Jest and Playwright refuse both features when they load (AM2534), because no process of theirs is the whole run.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // One for the whole run: every feature file reads the same one, and the host ends it after its last test.
+      licence: fixture(({ cleanup }) => {
+        trace("fixture:licence");
+        cleanup.add("return the licence", () => trace("fixture-down:licence"));
+        return "licence";
+      }, { scope: "run" }),
+    };
+  },
+});
+export const { Given, BeforeRun, AfterRun } = root;
+
+BeforeRun(({ app }) => trace(\`before-run:\${app.licence}\`));
+AfterRun(({ app }) => trace(\`after-run:\${app.licence}\`));
+
+Given("the licence is read", ({ app }) => {
+  trace(\`read:\${app.licence}\`);
+});
+`,
+    "features/one.feature": feature("Feature: One", [["the first file reads the licence", ["Given the licence is read"]]]),
+    "features/two.feature": feature("Feature: Two", [["the second file reads the licence", ["Given the licence is read"]]]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/one.feature": { node: "root", origin: "root" },
+        "features/two.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/one.feature", title: "the first file reads the licence", status: "passed" },
+      { file: "features/two.feature", title: "the second file reads the licence", status: "passed" },
+    ],
+    // One of each, however many files: the fixture is built once, before-run reads it, and the run ends last.
+    trace: [
+      "fixture:licence",
+      "before-run:licence",
+      "read:licence",
+      "read:licence",
       "after-run:licence",
       "fixture-down:licence",
     ],
-    ordered: true,
+  },
+  known: {
+    vitest: "Vitest runs each test file apart from the others, so no process is the whole run: both features fail with AM2534 (D-109)",
+    jest: "Jest runs each test file apart from the others, so no process is the whole run: both features fail with AM2534 (D-109)",
+    playwright: "Playwright runs each spec file apart from the others, so no process is the whole run: both features fail with AM2534 (D-109)",
   },
 };
 
@@ -1183,5 +1247,6 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   globalScopingHooks,
   teardownUnwindsSetup,
   treeWorld,
+  treeRunScope,
   skipAndRequires,
 ];
