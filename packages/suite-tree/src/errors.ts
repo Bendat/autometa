@@ -3,7 +3,7 @@ import { AutomationError } from "@autometa/errors";
 /**
  * Codes of the `AM25xx` family, "suite tree". See the error-code reference for each.
  *
- * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind), or `current()` is called where there is no step's world: outside a step or hook, or while a fixture's factory runs.
+ * - `AM2502`: the declaration is not valid (a name, a slot, a value of the wrong kind), or `current()` is called where there is no step's world: outside a step or hook, while a fixture's factory runs, after its step ended, or in a step of a node that is not its own or below it.
  * - `AM2504`: the project collector's (`@autometa/project`): a node the config lacks.
  * - `AM2507`: a state slot is read in a scenario before anything set it.
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
@@ -100,6 +100,26 @@ export function currentInFactory(path: string, fixture: string, owner: string): 
     `current() on "${path}" was called while the fixture "${fixture}" of "${owner}" was being created. ` +
       `current() is the world of the running step or hook, and a factory is neither: the step's world would let the fixture read what its own world refuses ` +
       `(a fixture of a narrower scope, or of its own or a later layer). The factory is handed its world: use that one, and pass it to a helper that needs it.`
+  );
+}
+
+/** `current()` was called by something that outlived its step or hook (D-108). */
+export function currentAfterStep(path: string, node: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2502",
+    `current() on "${path}" was called after the step or hook of "${node}" that the call belongs to had ended: by a callback the step left behind ` +
+      `(a promise nobody awaited, a timer), or by a listener on something that was opened while it ran. current() is the world of the running step, ` +
+      `and from here there is no telling which step that is. Await the work before the step ends, and give a listener what it needs when you register it.`
+  );
+}
+
+/** `current()` of one node was called while a step or hook of a node that is not it, or below it, runs (E4, D-108). */
+export function currentOfOtherNode(path: string, node: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2502",
+    `current() on "${path}" was called while a step or hook of "${node}" was running. It is typed as the world of "${path}", and the running step has the world of "${node}", ` +
+      `which is not "${path}" or a node below it: what "${path}" declares (its fixtures, its overrides, its state) is not in that world. ` +
+      `A step or hook has the world of the node that declares it, whichever feature it runs in. Call the current() of that node or of one above it: the root's serves every step.`
   );
 }
 
