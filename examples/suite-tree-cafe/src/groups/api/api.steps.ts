@@ -2,6 +2,7 @@ import { journal, ruleJournal } from "../../journal";
 import { scenarioExchanges } from "@autometa/core";
 import type { MenuReply } from "../../suite";
 import { After, AfterRule, Before, BeforeRule, Given, Then, When } from "#groups/api";
+import { stubAddress } from "./stub-address";
 
 // Same hook kind as the root's, and one level down: it runs after the root's.
 Before(() => {
@@ -65,4 +66,9 @@ Then("the ledger lists the cafe call and then the loyalty call", ({ ensure, env 
 
 Then("the card is Maya's, with 4 stamps", ({ state, ensure }) => {
   ensure(state.customer).toBe("Maya with 4 stamps");
+});
+
+// The text names neither `stub` nor `http`: the helper awaits the stub itself.
+Then("the stand-in cafe has an address", async ({ ensure }) => {
+  ensure(await stubAddress()).toMatch(/^[a-z]+:\/\/127\.0\.0\.1:\d+$/);
 });
