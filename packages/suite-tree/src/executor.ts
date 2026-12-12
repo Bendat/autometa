@@ -16,6 +16,7 @@ import { StepDataCancelledError } from "@autometa/gherkin";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import type { FacetRuntime } from "./define";
+import { mediaTypeOf } from "./media-type";
 import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
@@ -38,7 +39,7 @@ import {
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
-import type { ExampleInfo, FeatureInfo, Outcome, ParameterType, RuleInfo, ScenarioInfo, StepInfo } from "./types";
+import type { AttachOptions, ExampleInfo, FeatureInfo, Outcome, ParameterType, RuleInfo, ScenarioInfo, StepInfo } from "./types";
 
 /**
  * Runs a tree. The collector hands over, for one feature, the steps it can see and the hooks of its nodes; this
@@ -262,13 +263,14 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     }
   };
   defineFor(ofScenario, "attach", {
-    value: (name: string, data: unknown) => {
+    value: (name: string, data: unknown, options: AttachOptions = {}) => {
       const plain = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
       // Bytes are searched for a secret as the text it is written in, and stay bytes; any other byte is written as it was.
       const text = typeof plain === "string" ? redact(plain) : plain instanceof Uint8Array ? redactBytes(plain) : plain;
-      const mediaType =
-        data instanceof Uint8Array ? "application/octet-stream" : typeof data === "string" ? "text/plain" : "application/json";
-      invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name: redact(name) }).catch(() => undefined));
+      const mediaType = mediaTypeOf(name, data, options);
+      // A file name is masked as a name is: it is shown to a reader the same way.
+      const fileName = options.fileName === undefined ? {} : { fileName: redact(options.fileName) };
+      invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name: redact(name), ...fileName }).catch(() => undefined));
     },
   });
   defineFor(ofScenario, "skip", {
@@ -1120,8 +1122,12 @@ export const installExecutor = (): void => {
   registry.executor = executor;
   registry.stepDataProblems = (registration, presence) =>
     stepDataProblems({ keyword: registration.keyword, expression: registration.expression }, registration.options, presence);
-  // The world of the step or hook whose async context this is: it works in every hook, not only where the runner opens its own world context.
-  registry.currentWorld = () => invocations.getStore()?.world;
+  // The step or hook whose async context this is, with its world, its node and whether it has ended: it works in every hook,
+  // not only where the runner opens its own world context, and `current()` refuses what a step left behind (D-108).
+  registry.currentStep = () => {
+    const running = invocations.getStore();
+    return running === undefined ? undefined : { world: running.world, node: running.node, ended: running.ended };
+  };
   // The fixture whose factory this async context belongs to, while that factory runs: `current()` refuses there (D-107).
   registry.currentFactory = () => {
     const run = runningFactory();

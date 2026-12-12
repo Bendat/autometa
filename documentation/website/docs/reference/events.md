@@ -155,7 +155,7 @@ registerTestListener({
 ```
 
 `attach` records nothing outside a step or hook, or when events are off. Await it, so every listener has seen the
-attachment before the step goes on.
+attachment before the step goes on. In a suite tree, a step's `attach` is the world's, `attach(name, data, options?)`, which calls this function (see [Media types](./suite-tree-api.md#media-types)).
 
 ### Scenario events
 
