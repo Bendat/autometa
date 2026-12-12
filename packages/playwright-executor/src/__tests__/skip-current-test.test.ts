@@ -14,6 +14,8 @@ vi.mock("@playwright/test", () => {
     info: vi.fn(() => ({ title: "t" })),
     setTimeout: vi.fn(),
   });
+  // `extend` hands back a test that is the same mock, so the runtime's calls land on the functions above.
+  Object.assign(test, { extend: vi.fn(() => test) });
   return { test, expect: vi.fn() };
 });
 

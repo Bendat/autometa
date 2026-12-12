@@ -10,9 +10,30 @@ import type { ScopeExecutionAdapter } from "@autometa/scopes";
 import type { TestPlan } from "@autometa/test-builder";
 import type { ExecutorRuntime, SuiteFn, TestFn } from "@autometa/executor";
 import { registerFeaturePlan } from "@autometa/executor";
-import { test } from "@playwright/test";
+import { test as base } from "@playwright/test";
 
-// Re-export for convenience
+/** What a worker gets for the end-of-worker work (see `afterWorker`): closing a pool of connections can take a while. */
+const WORKER_END_TIMEOUT_MS = 60_000;
+
+// What ends with the worker (D-111). Playwright tears a worker-scoped fixture down when it ends the worker process: after
+// the last test it ran, or after a failed one, when it starts another worker. One automatic fixture carries the end of
+// everything the suite tree keeps for a worker, so every test of this runtime declares it and every worker ends it.
+const workerEnd = new Set<() => unknown>();
+const test = base.extend<object, { autometaWorkerEnd: void }>({
+  autometaWorkerEnd: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      await use();
+      for (const handler of [...workerEnd]) {
+        await handler();
+      }
+    },
+    { scope: "worker", auto: true, timeout: WORKER_END_TIMEOUT_MS },
+  ],
+});
+
+// Re-export Playwright's own `test` and `expect`, unchanged: the worker fixture above belongs to the tests this runtime
+// declares, and a spec file's own `test` keeps the fixtures it had.
 export { test, expect } from "@playwright/test";
 
 /**
@@ -153,6 +174,11 @@ function createPlaywrightRuntime(): ExecutorRuntime {
         }
         await handler();
       });
+    },
+    // The end of the Playwright worker process, not of a spec file or a feature: see `workerEnd`. A handler given again
+    // (every feature of the worker registers the same one) runs once.
+    afterWorker: (handler) => {
+      workerEnd.add(handler);
     },
     afterEach: (handler, timeout) => {
       test.afterEach(async () => {
