@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { clearSecrets, registerSecrets } from "@autometa/env";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createAxiosTransport } from "../axios-transport";
+import { createAxiosTransport } from "./recipes/axios-transport";
 import { createFetchTransport } from "../fetch-transport";
 import { HTTP, HTTPTransportError } from "../http";
 import type { HTTPRequest } from "../http-request";

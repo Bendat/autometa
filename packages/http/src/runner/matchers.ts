@@ -44,8 +44,8 @@ export interface StatusNarrowing extends Narrowing {
 
 /**
  * The matchers `httpClient(...)` brings, and the ones a tree with no client declares to opt in. The subject is any object with
- * a numeric `status` and `headers` (a record or a `Headers`): an `HTTPResponse`, a fetch `Response` and an axios response
- * all fit with no adapter.
+ * a numeric `status` and `headers` (a record or a `Headers`): an `HTTPResponse`, a fetch `Response` and any other response
+ * object of that shape all fit with no adapter.
  *
  * - `toHaveStatus(expected)`: a status (`202`), a class (`"2xx"`), a reason name (`"Created"`), a comparison (`"<500"`), or a
  *   list of these, any of which will do. On a hard, positive chain it narrows a response union to the matching members.

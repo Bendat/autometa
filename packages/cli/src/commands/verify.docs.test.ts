@@ -101,6 +101,8 @@ const git = (cwd: string, ...args: string[]): void => {
   });
 };
 
+// Each case runs `verify` on a real project (and git, for `--changed`): CI runs from the repository root, whose
+// default timeout of 5 s is too short on the Windows runner.
 describe("the verify guide's examples are the real thing", () => {
   it("prints what the guide shows for the project with three mistakes, and for --json -g counter", async () => {
     const root = materialise(join(base, "broken"), filesIn(steps));
@@ -110,7 +112,7 @@ describe("the verify guide's examples are the real thing", () => {
 
     const json = await verifyProject({ cwd: root, env: cleanEnv(), groups: ["counter"], json: true });
     expect(normalise(`${JSON.stringify(json.report, null, 2)}\n`)).toBe(normalise(outputAfter("pnpm exec autometa verify --json -g counter")));
-  });
+  }, 60_000);
 
   it("prints what the guide shows once the three mistakes are fixed, and for --changed after an edit", async () => {
     const root = materialise(join(base, "fixed"), filesIn(steps));
@@ -129,7 +131,7 @@ describe("the verify guide's examples are the real thing", () => {
     materialise(repo, filesIn(section("Verify only what you changed")));
     const changed = await verifyProject({ cwd: repo, env: cleanEnv(), changed: true });
     expect(normalise(changed.text)).toBe(normalise(outputAfter("pnpm exec autometa verify --changed")));
-  });
+  }, 60_000);
 
   it("prints what the guide shows for a parameter type that throws on a row, which `bind` finds in a suite tree", async () => {
     // The section shows the suite and the feature; the config and `package.json` are the project's, from the steps guide.
@@ -140,7 +142,7 @@ describe("the verify guide's examples are the real thing", () => {
     expect(run.report.stages.map((stage) => stage.name)).toEqual(["parse", "resolve", "bind"]);
     expect(run.report.diagnostics.map((entry) => entry.code)).toEqual(["AM2110"]);
     expect(run.report.exitCode).toBe(4);
-  });
+  }, 60_000);
 
   it("prints what the guide shows for a table the step does not declare, which `resolve` finds in a suite tree", async () => {
     const projectFiles = filesIn(steps).filter(([path]) => path === "package.json" || path === "autometa.config.ts");
@@ -149,7 +151,7 @@ describe("the verify guide's examples are the real thing", () => {
     expect(normalise(run.text)).toBe(normalise(outputAfter("pnpm exec autometa verify", 3)));
     expect(run.report.diagnostics.map((entry) => entry.code)).toEqual(["AM2302"]);
     expect(run.report.exitCode).toBe(4);
-  });
+  }, 60_000);
 
   it("keeps the command lines in the guide", () => {
     for (const line of [

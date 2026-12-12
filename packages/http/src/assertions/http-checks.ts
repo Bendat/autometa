@@ -20,7 +20,7 @@ type HeaderSource = HeadersLike | Record<string, unknown>;
 
 /**
  * What the HTTP matchers read of a response: a numeric `status` and `headers` (a record or a `Headers`). An
- * {@link HTTPResponse}, a fetch `Response` and an axios response all fit with no adapter.
+ * {@link HTTPResponse}, a fetch `Response` and any other response object of that shape all fit with no adapter.
  */
 export type HttpResponseLike = {
   status: number;

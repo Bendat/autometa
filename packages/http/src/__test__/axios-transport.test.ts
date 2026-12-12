@@ -1,6 +1,6 @@
 import { HTTP } from "../http";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { createAxiosTransport } from "../axios-transport";
+import { createAxiosTransport } from "./recipes/axios-transport";
 import { HTTPRequest, HTTPRequestBuilder } from "../http-request";
 
 describe("createAxiosTransport", () => {
