@@ -1,6 +1,8 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { DiagnosticError } from "@autometa/errors";
+
 /**
  * The variable `autometa run` sets to the path of a JSON file that lists the feature files it selected,
  * as absolute paths. Playwright cannot be handed feature files (it only knows the project's spec files,
@@ -52,7 +54,11 @@ function readList(path: string): string[] {
     text = readFileSync(path, "utf8");
   } catch (error) {
     const reason = (error as NodeJS.ErrnoException).code ?? String(error);
-    throw new Error(`${AM1020} error: The feature selection at "${toPosix(path)}" cannot be used: the file cannot be read (${reason}). It was named by ${FEATURES_ENV_VAR}, which \`autometa run\` sets to a file it writes for the run and removes afterwards.`);
+    throw new DiagnosticError(
+      AM1020,
+      `The feature selection at "${toPosix(path)}" cannot be used: the file cannot be read (${reason}). It was named by ${FEATURES_ENV_VAR}, which \`autometa run\` sets to a file it writes for the run and removes afterwards.`,
+      { exitCode: 2, cause: error }
+    );
   }
   let parsed: unknown;
   try {
@@ -61,7 +67,11 @@ function readList(path: string): string[] {
     parsed = undefined;
   }
   if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== "string")) {
-    throw new Error(`${AM1020} error: The feature selection at "${toPosix(path)}" cannot be used: it is not a JSON list of feature file paths. It was named by ${FEATURES_ENV_VAR}, which \`autometa run\` sets to a file it writes for the run.`);
+    throw new DiagnosticError(
+      AM1020,
+      `The feature selection at "${toPosix(path)}" cannot be used: it is not a JSON list of feature file paths. It was named by ${FEATURES_ENV_VAR}, which \`autometa run\` sets to a file it writes for the run.`,
+      { exitCode: 2 }
+    );
   }
   return parsed as string[];
 }
