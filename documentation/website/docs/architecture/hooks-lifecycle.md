@@ -4,7 +4,7 @@ sidebar_position: 2
 
 # Hooks & Lifecycle
 
-A hook is a function you register on a node of the suite tree, to run at a fixed point of a run. A node's hooks run for the features of that node and the nodes below it. This page lists the hooks, the order they run in, the world each one receives, and what happens when one fails.
+A hook is a function you register on a node of the suite tree, to run at a fixed point of a run. A node's hooks run for the features of that node and the nodes below it (under `stepScoping: "global"`, for every feature: see [Hooks and step scoping](#hooks-and-step-scoping)). This page lists the hooks, the order they run in, the world each one receives, and what happens when one fails.
 
 ## The hooks
 
@@ -285,6 +285,29 @@ After `pnpm exec autometa run`, `audit.log` reads:
 | `after root` | teardown | root |
 
 The module's `After` runs first and the root's last, so a group's teardown can still use a resource the root opened. The order is decided by the project plan, not by the host, so the same lines come out under `autometa run --standalone` and under Vitest. It holds for `BeforeStep`/`AfterStep` and `BeforeFeature`/`AfterFeature` too. A hook belongs to the node it was registered on, whichever file the call is in.
+
+### Hooks and step scoping
+
+Hooks follow the same rule as steps. Under `modules.stepScoping: "scoped"` a hook reaches the features of the node it is registered on and the nodes below it, so a group's hook never runs for a root feature. Under `"global"` a step of any node is visible to every feature, and so is every hook: a root feature that says `Given a shop step` runs the `shop` group's `Before` and `After` hooks along with the root's, in the order above (the root's first, the group's after it, and the teardown the other way round). A hook that a step relies on, such as one that opens the till the shop step reads, then runs wherever the step does.
+
+```ts title="src/groups/shop/node.ts"
+import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+```
+
+```ts title="src/groups/shop/shop.steps.ts"
+import { shop } from "./node";
+
+shop.Before(({ state }) => {
+  state.till = "open";
+});
+shop.Given("a shop step runs", () => {
+  // under "global", a root feature that uses this step has had the Before above run first
+});
+```
+
+A tag expression on a hook still narrows it under either setting: `Before({ tags: "@checkout" }, ...)` runs only for scenarios that carry the tag, whichever node the feature is on.
 
 ### Setting an explicit order
 
