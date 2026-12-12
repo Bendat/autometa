@@ -6,7 +6,7 @@ import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { setStepMetadata, type HookLifecycleMetadata, type StepRuntimeMetadata } from "@autometa/executor";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { defineSuite, fixture, getRegistry, readNode, resetRegistry } from "../index";
+import { SuiteTreeError, defineSuite, fixture, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
 import { endEpoch, epochOf } from "../fixture-runtime";
 import type { EnvContext, EnvironmentRequest, HookRegistration, NodeMeta, StepRegistration } from "../registry";
@@ -331,5 +331,78 @@ describe("the error of a step or a scenario", () => {
     // What leaves the hook goes through the redactor.
     expect(error.message).not.toContain(SECRET);
     expect(error.stack ?? "").not.toContain(SECRET);
+  });
+});
+
+describe("which members a world has (D-108)", () => {
+  const members = ["state", "scenario", "step", "attach", "skip", "table", "docString", "feature", "log", "ready", "cleanup", "signal"] as const;
+  const has = (world: any): string => members.filter((name) => name in world).join(" ");
+  /** The hooks of the built environment, as the plan has them: `beforeFeature` and the like, with their handlers. */
+  const planHooks = (built: Built): { type: string; handler: (context: unknown) => unknown }[] =>
+    Array.from((built.environment["getPlan"]() as { hooksById: Map<string, { type: string; handler: (context: unknown) => unknown }> }).hooksById.values());
+  /** The error code a call throws, or what it threw, when it does not throw a tree error. */
+  const say = (run: () => unknown): unknown => {
+    try {
+      return run();
+    } catch (error) {
+      return error instanceof SuiteTreeError ? error.code : `threw ${(error as Error).name}`;
+    }
+  };
+
+  it("a worker-scoped fixture's world has no scenario, step, attach, skip, table or docString, and no feature; state is AM2510", async () => {
+    const seen: unknown[] = [];
+    const root: any = defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        report: fixture((world: any) => ({ has: has(world), state: say(() => world.state), keys: Object.keys(world).sort().join(" ") }), { scope: "worker" }),
+        wide: fixture((world: any) => has(world), { scope: "run" }),
+        perFeature: fixture((world: any) => has(world), { scope: "feature" }),
+      }),
+    } as never);
+    root.When("they are read", ({ app }: any) => { seen.push(app.report.has, app.report.state, app.report.keys, app.wide, app.perFeature); });
+    const built = build(root);
+    await built.steps[0]?.handler({});
+    expect(seen).toEqual([
+      "state log ready cleanup signal",
+      "AM2510",
+      "cleanup ensure is log ready signal state",
+      "state log ready cleanup signal",
+      "state feature log ready cleanup signal",
+    ]);
+  });
+
+  it("a scenario-scoped fixture's world has scenario, attach and skip, and no step, table or docString", async () => {
+    const seen: unknown[] = [];
+    const root: any = defineSuite({ fixtures: () => ({ note: (world: any) => ({ has: has(world), name: typeof world.scenario.name }) }) } as never);
+    root.When("the note is read", ({ app }: any) => { seen.push(app.note.has, app.note.name); });
+    const built = build(root);
+    await built.steps[0]?.handler({});
+    expect(seen).toEqual(["state scenario attach skip feature log ready cleanup signal", "string"]);
+  });
+
+  it("a BeforeAll hook's and a BeforeFeature hook's worlds have the members of their scope", async () => {
+    const seen: unknown[] = [];
+    const root: any = defineSuite({});
+    root.BeforeAll((world: any) => { seen.push(`BeforeAll: ${has(world)}`); });
+    root.BeforeFeature((world: any) => { seen.push(`BeforeFeature: ${has(world)}`); });
+    const built = build(root);
+    for (const hook of planHooks(built).filter((entry) => entry.type === "beforeFeature")) {
+      await hook.handler({ world: {} });
+    }
+    expect(seen).toEqual(["BeforeAll: state log ready cleanup signal", "BeforeFeature: state feature log ready cleanup signal"]);
+  });
+
+  it("a step's world is unchanged, and a Before hook's is the step's object (so it has step, table and docString, which its type leaves off)", async () => {
+    const seen: unknown[] = [];
+    const worlds: unknown[] = [];
+    const root: any = defineSuite({});
+    root.Before(function (this: unknown, world: any) { worlds.push(this); seen.push(has(world), world.step.text); });
+    root.When("a step", function (this: unknown, world: any) { worlds.push(this); seen.push(has(world)); });
+    const built = build(root);
+    const raw = {};
+    await hookNamed(built, 0).handler({ world: raw });
+    await built.steps[0]?.handler(raw);
+    const all = "state scenario step attach skip table docString feature log ready cleanup signal";
+    expect(seen).toEqual([all, "", all]);
+    expect(worlds[0]).toBe(worlds[1]);
   });
 });

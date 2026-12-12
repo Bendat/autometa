@@ -163,7 +163,10 @@ const treeWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: 
 interface FactoryParts {
   readonly surface?: FixtureSurface;
   readonly cleanup?: { add(label: string, fn: () => unknown): void };
-  /** A factory's world belongs to no step: its `log` and `attach` go to the step that is running when it is built. */
+  /**
+   * A factory's world belongs to no step: its `log` and `attach` go to the step that is running when it is built, and it
+   * has no `step`, `table` or `docString` (D-108).
+   */
   readonly shared?: true;
   /** A factory's `signal` is its scope's: it aborts when the scope ends, not when the step that read the fixture ends. */
   readonly signal?: AbortSignal;
@@ -249,7 +252,16 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       invocation().attachments.push(attachToStep(redact(String(message)), "text/x.cucumber.log+plain").catch(() => undefined));
     },
   });
-  define("attach", {
+  // A world has a member where its type has it (D-108): what belongs to one scenario is on a scenario's worlds only, and
+  // what belongs to one step is not on a fixture's world, which is built once and outlives the step that read it first.
+  const ofScenario = level === "scenario";
+  const ofStep = ofScenario && parts.shared !== true;
+  const defineFor = (present: boolean, name: string, descriptor: PropertyDescriptor): void => {
+    if (present) {
+      define(name, descriptor);
+    }
+  };
+  defineFor(ofScenario, "attach", {
     value: (name: string, data: unknown) => {
       const plain = typeof data === "string" || data instanceof Uint8Array ? data : JSON.stringify(data);
       // Bytes are searched for a secret as the text it is written in, and stay bytes; any other byte is written as it was.
@@ -259,7 +271,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       invocation().attachments.push(attachToStep(text ?? "null", mediaType, { name: redact(name) }).catch(() => undefined));
     },
   });
-  define("skip", {
+  defineFor(ofScenario, "skip", {
     value: (reason: string): never => markScenarioPending(reason),
   });
   define("signal", { get: () => parts.signal ?? invocation().controller.signal });
@@ -296,7 +308,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   if (parts.rule !== undefined) {
     define("rule", { value: parts.rule });
   }
-  define("scenario", {
+  defineFor(ofScenario, "scenario", {
     get: () => {
       const running = invocation();
       const pickle = tryGetAttachmentContext()?.pickle;
@@ -319,7 +331,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       return Object.freeze(info) as unknown as ScenarioInfo;
     },
   });
-  define("step", {
+  defineFor(ofStep, "step", {
     get: () => {
       const running = invocation();
       const known = running.meta?.step;
@@ -343,8 +355,8 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   });
   // The step's declared table and doc string, typed and converted, which are there while its handler runs. A step that
   // declares none has none (data-tables DT4): `undefined`, and the feature that gave it one failed before the handler.
-  define("table", { get: () => declaredData.get(raw)?.table });
-  define("docString", { get: () => declaredData.get(raw)?.docString });
+  defineFor(ofStep, "table", { get: () => declaredData.get(raw)?.table });
+  defineFor(ofStep, "docString", { get: () => declaredData.get(raw)?.docString });
 
   // The fixtures: `app` for the node's own, and the package fixtures at the top of the world. None is built until it is read.
   const context: FixtureContext = {
