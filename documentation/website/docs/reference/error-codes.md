@@ -1031,11 +1031,11 @@ echo $?   # 2
 
 ### `AM1207` {#am1207}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 2 from `autometa run`.
+**Status:** emitted. **Severity:** error. **Exit code:** 2 from `autometa run`, `autometa steps` and `autometa verify`.
 
 **Meaning.** A feature path given on the command line does not exist. Paths are relative to the folder the command runs from. A glob is not checked this way: a glob that matches no file keeps [AM1205](#am1205) (or [AM1019](#am1019) under the Playwright runner).
 
-**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/run.ts`, `missingFeaturePaths`), as a `ProjectError` from `@autometa/project`. It is checked before the config loads, so every runner gets the same answer: the standalone runtime, Vitest, Jest and Playwright. One error names every missing path.
+**Emitted by.** `@autometa/cli` (`packages/cli/src/utils/project-manifest.ts`, `missingFeaturePaths`), as a `ProjectError` from `@autometa/project` under `autometa run` and `autometa steps`, and as an error of the `parse` stage under `autometa verify`. It is checked before the config loads, so every runner gets the same answer: the standalone runtime, Vitest, Jest and Playwright. The three commands answer the same way. One error names every missing path. Under `--json`, `steps` and `verify` print it in `diagnostics`; `run` prints it on standard error.
 
 **Message.**
 

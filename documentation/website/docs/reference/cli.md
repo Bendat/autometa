@@ -11,12 +11,12 @@ The `@autometa/cli` package provides the `autometa` command-line tool for runnin
 Executes your feature files.
 
 ```bash
-autometa run [options] [patterns...]
+autometa run [options] [paths...]
 ```
 
 ### Arguments
 
-- `patterns`: Optional glob patterns to filter which feature files to run. If omitted, it uses the `roots.features` from your configuration.
+- `paths`: Feature files, folders or glob patterns to run. If omitted, the whole project runs: the `roots.features` from your configuration.
 
 A feature file or folder given by its path is relative to the folder you run from. A path that does not exist stops the run before anything loads, with [AM1207](./error-codes.md#am1207) and exit code `2`, and every missing path is named in the one error. A glob that matches no file is not a missing path: it selects nothing, and the run reports [AM1205](./error-codes.md#am1205) (or [AM1019](./error-codes.md#am1019) under Playwright).
 
@@ -823,7 +823,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | `AM1004` | warning | An unknown config key with no close match, without `--strict`. | 0 |
 | `AM1005` | error | An environment selected with `-e` or `AUTOMETA_ENVIRONMENT` that the config does not define (`default` is always defined). Every command that loads the config reports it. | 2 |
 | `AM1006` | warning | A config path resolves differently against the project root than against the working folder, and exists at the old place. Temporary. | 0 |
-| `AM1207` | error | A feature path typed on the command line does not exist (`autometa run`). Checked before the config loads, for every runner; a glob that matches nothing is not checked this way. | 2 |
+| `AM1207` | error | A feature path typed on the command line does not exist (`autometa run`, `autometa steps`, `autometa verify`). Checked before the config loads, for every runner; a glob that matches nothing is not checked this way. | 2 |
 | `AM1013` | warning | The project manifest could not be written (see [The project manifest](#the-project-manifest)). The runner resolves the project itself. | 0 |
 | `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or a `@scope` tag names an undeclared group. That feature fails and the run goes on; `autometa steps` and `autometa verify` report it with exit code 2, and `autometa run --strict` stops with 4. See [How Autometa decides what runs](../architecture/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 1 for `run` (the feature fails), 2 for `steps` and `verify` |
 
@@ -1032,6 +1032,8 @@ All of them work with the standalone runtime and when you invoke Vitest, Jest or
 ## JSON documents
 
 `autometa verify`, `autometa steps` and `autometa list` can print a JSON document. All three start it the same way. A script reads `ok`, then `diagnostics`, and only then the fields the command adds.
+
+`autometa run` prints no document: it has no `--json`, and its `--format messages[:path]` writes a report file, not a document on standard output. A feature path that does not exist is [AM1207](./error-codes.md#am1207) for `run`, `steps` and `verify` alike, with exit code `2`. `steps` and `verify` print it in `diagnostics` under `--json`; `run` prints it on standard error.
 
 A command that prints a document prints one on standard output for **every** exit code the command itself sets, including `2` and `3`. Under `--json` (or `--format json` on `list`) nothing is written to standard error for a config, selection or load error: the error is in `diagnostics`. Two errors stay text on standard error: an error of the argument parser (an unknown option, a missing argument), which stops the command before it starts, and an unexpected error (a bug, exit code `1`).
 
@@ -1600,7 +1602,7 @@ When the command is stopped by a config, selection or load error, it prints the 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | The report was printed, and it holds no error. A warning does not change it, unless `--strict` is given. |
-| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression, an unknown profile. Under `--json` the error is in `diagnostics`. |
+| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression, a feature path that does not exist ([AM1207](./error-codes.md#am1207)), an unknown profile. Under `--json` the error is in `diagnostics`. |
 | `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)) or called an API that needs a running scenario ([AM1108](./error-codes.md#am1108)), or the config threw ([AM1002](./error-codes.md#am1002)). The message names the file. |
 | `4` | The report holds an error: an undefined, ambiguous or out-of-scope step, or a table or doc string that does not fit its definition ([AM2101](./error-codes.md#am2101) to [AM2104](./error-codes.md#am2104), [AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)). Under `--strict`, a warning too ([AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105) and the model's own). Unused definitions are information ([AM2109](./error-codes.md#am2109)) and never fail it. |
 
@@ -1728,7 +1730,7 @@ The stage table comes first, then the findings of each stage in the block style 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | every stage that ran passed (a warning does not fail, unless `--strict`). |
-| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature that does not parse ([AM2111](./error-codes.md#am2111)), a `--changed` git cannot answer ([AM1017](./error-codes.md#am1017)). |
+| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a feature that does not parse ([AM2111](./error-codes.md#am2111)), a `--changed` git cannot answer ([AM1017](./error-codes.md#am1017)). |
 | `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)) or called an API that needs a running scenario ([AM1108](./error-codes.md#am1108)), or the config threw ([AM1002](./error-codes.md#am1002)). 3 outranks 2. |
 | `4` | `resolve` or `bind` found an error (an undefined, ambiguous or out-of-scope step, a conversion that throws), or `--strict` met a warning. [`autometa steps`](#autometa-steps) exits the same way for the errors it finds: a finding fails the command without `--strict`, because the commands exist to say whether the project is right. |
 
