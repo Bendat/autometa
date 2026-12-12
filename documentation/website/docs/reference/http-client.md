@@ -336,7 +336,7 @@ ensure(res).not.toHaveStatus(">=500");
 const created = ensure(res).toHaveStatus(202).value; // narrowed, as res.expect(202) is
 ```
 
-A list of two numbers means "either": `[200, 299]` is a 200 or a 299. `ensureHttp(res).toHaveStatus([200, 299])` read it as the range 200 to 299; write `"2xx"` or `">=200"` for that. The range `{ min, max }` and the predicate `(status) => ...` that `ensureHttp` took are gone: use a class or a comparison, or assert on `res.status`. A bad expectation fails with [`AM4104`](./error-codes.md#am4104) naming `toHaveStatus(...)`.
+A list of two numbers means "either": `[200, 299]` is a 200 or a 299. For a range, write `"2xx"` or `">=200"`. The range `{ min, max }` and a predicate `(status) => ...` are not expectations any more: use a class or a comparison, or assert on `res.status`. A bad expectation fails with [`AM4104`](./error-codes.md#am4104) naming `toHaveStatus(...)`.
 
 ### When no response arrives: `HTTPTransportError`
 
