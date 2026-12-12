@@ -4,6 +4,7 @@ import { Then, When, docStringOf, tableOf, type World } from "../../suite";
 import { toPathExpectations } from "../../brew-buddy/domain/ensure/facets";
 import type { HttpMethodInput } from "../../brew-buddy/domain/clients/client";
 import type { MenuItem } from "../../../../.api/src/types/domain.js";
+import { requireResponse } from "../../brew-buddy/domain/ensure/facets";
 
 When(
   "I send a {httpMethod} request to {string}",
@@ -30,17 +31,17 @@ When(
 );
 
 Then("the response status should be {int}", (status: number, world: World) => {
-  world.ensure.response.hasStatus(status);
+  world.ensure(requireResponse(world)).toHaveStatus(status);
 });
 
 Then("the response status should not be {int}", (status: number, world: World) => {
-  world.ensure.not.response.hasStatus(status);
+  world.ensure(requireResponse(world)).not.toHaveStatus(status);
 });
 
 Then(
   "the response header {string} should start with {string}",
   (header: string, prefix: string, world: World) => {
-    world.ensure.response.hasHeader(header, (value: string) => value.startsWith(prefix));
+    world.ensure(requireResponse(world)).toHaveHeader(header, (value: string) => value.startsWith(prefix));
   }
 );
 
@@ -48,14 +49,14 @@ Then(
 Then(
   /^the response header "([^"]+)" should not equal "([^"]+)"$/,
   (header: string, unexpected: string, world: World) => {
-    world.ensure.not.response.hasHeader(header, (value: string) => value === unexpected);
+    world.ensure(requireResponse(world)).not.toHaveHeader(header, (value: string) => value === unexpected);
   }
 );
 
 Then(
   /^the response header "([^"]+)" should equal "([^"]+)"$/,
   (header: string, expected: string, world: World) => {
-    world.ensure.response.hasHeader(header, (value: string) => value === expected);
+    world.ensure(requireResponse(world)).toHaveHeader(header, (value: string) => value === expected);
   }
 );
 
@@ -78,7 +79,7 @@ Then(
 Then(
   "the response json should match the default menu snapshot",
   (world: World) => {
-    world.ensure.response.hasStatus(200);
+    world.ensure(requireResponse(world)).toHaveStatus(200);
     const body = world.app.client.history.lastResponseBody as
       | { items?: unknown[] }
       | unknown[];

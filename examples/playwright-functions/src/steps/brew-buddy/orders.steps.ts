@@ -1,4 +1,5 @@
 import { Then, When, tableOf, type World } from "../../suite";
+import { requireResponse } from "../../brew-buddy/domain/ensure/facets";
 
 // Order details are a vertical table: the keys are in its first column, and `transpose: true` makes them the headers.
 const ORDER_DETAILS = { table: tableOf(), transpose: true } as const;
@@ -51,7 +52,7 @@ Then(
 Then(
   "the order should be rejected with status {int}",
   (status: number, world: World) => {
-    world.ensure.response.hasStatus(status);
+    world.ensure(requireResponse(world)).toHaveStatus(status);
     world.app.client.ordering.assertRejectedStatus(status);
   }
 );

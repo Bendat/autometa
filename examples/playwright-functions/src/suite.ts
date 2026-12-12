@@ -14,15 +14,15 @@
  * | `.app(App.compositionRoot(BrewBuddyClient, ...))`| the fixtures below, one for each service, and `app.client`          |
  * | `registerClass(Service, { inject: { world } })`  | a fixture whose factory passes the service what it reads (`state`)  |
  * | `HTTP_CLIENT` token and `registerFactory`        | the `http` fixture                                                  |
- * | `assertionPlugins({ response, json, ... })`      | `assertions.facets`, each made with `defineFacet`                   |
- * | `hasStatusNot(...)` and the other `...Not`       | `ensure.not.response.hasStatus(...)`, with no method of its own     |
+ * | `assertionPlugins({ response, json, ... })`      | `assertions.matchers` (`httpMatchers`) and `assertions.facets`      |
+ * | `hasStatusNot(...)` and the other `...Not`       | `ensure(requireResponse(world)).not.toHaveStatus(...)`, the native matchers |
  * | a plugin that read `world` in `(world) => ...`   | `ctx.world`, typed by `FacetContext<Need>`                          |
  * | `runtimeAssertionsPlugin` (`ensure.runtime.*`)   | not needed: a step declares the table it reads                      |
  * | `.parameterTypes([...])` and `roots.parameterTypes` | `parameterTypes`, with no entry in the config                    |
  * | `BeforeScenario`, `AfterScenario`                | `Before`, and a fixture's `cleanup.add` for the stream manager      |
  * | `And`, `But` exported from the environment       | not exported: the feature keeps them, a step is `Given`, `When` or `Then` |
  */
-import { HTTP, defineEnv, defineSuite, e, type WorldOf } from "@autometa/core";
+import { HTTP, defineEnv, defineSuite, e, httpMatchers, type WorldOf } from "@autometa/core";
 
 import { BrewBuddyClient } from "./brew-buddy/domain/clients/client";
 import { AdminClient } from "./brew-buddy/domain/clients/admin-client";
@@ -31,7 +31,7 @@ import { LoyaltyClient } from "./brew-buddy/domain/clients/loyalty-client";
 import { MenuClient } from "./brew-buddy/domain/clients/menu-client";
 import { OrderClient } from "./brew-buddy/domain/clients/order-client";
 import { RecipeClient } from "./brew-buddy/domain/clients/recipe-client";
-import { json, recipes, response } from "./brew-buddy/domain/ensure/facets";
+import { json, recipes } from "./brew-buddy/domain/ensure/facets";
 import { order } from "./brew-buddy/domain/ensure/order.facet";
 import { MenuService } from "./brew-buddy/capabilities/menu/menu.service";
 import { OrdersService } from "./brew-buddy/capabilities/orders/orders.service";
@@ -62,9 +62,11 @@ export const root = defineSuite({
   parameterTypes: brewBuddyParameterTypes,
   state: scenarioSlots,
   assertions: {
-    // `defineFacet` makes each of these: `ensure.response.hasStatus(200)` and, negated, `ensure.not.response.hasStatus(404)`.
-    // Each reads the scenario's `client` and `state`, which this node declares, from the world it is built for.
-    facets: { response, json, recipes, order },
+    // The HTTP matchers: `ensure(requireResponse(world)).toHaveStatus(200)`, and `.not.toHaveStatus(404)` negated.
+    matchers: { ...httpMatchers },
+    // `defineFacet` makes each of these. Each reads the scenario's `client` and `state`, which this node declares, from the
+    // world it is built for.
+    facets: { json, recipes, order },
   },
   fixtures({ fixture, layers }) {
     return layers(

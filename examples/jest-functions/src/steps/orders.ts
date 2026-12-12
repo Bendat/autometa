@@ -12,6 +12,7 @@ import type {
   OrderItem,
   PaymentDetails,
 } from "../../../.api/src/types/domain.js";
+import { requireResponse } from "../utils/assertions";
 
 const ORDER_ITEM_FIELDS = ["size", "shots", "milk", "sweetener"] as const;
 
@@ -115,7 +116,7 @@ Then("the loyalty account should earn 10 points", async (world: World) => {
   const baseline = loyalty.points;
 
   await performRequest(world, "get", `/loyalty/${encodeURIComponent(loyalty.email)}`);
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
 
   const updated = parseLoyalty(world.app.client.lastResponseBody);
   if (updated.points !== baseline + 10) {
@@ -127,7 +128,7 @@ Then("the loyalty account should earn 10 points", async (world: World) => {
 
 Then("the order should be rejected with status {int}", (status: number, world: World) => {
   const error = requireOrderError(world);
-  world.ensure.response.hasStatus(status);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(status);
   if (error.status !== status) {
     throw new Error(`Expected rejection status ${status} but received ${error.status ?? "unknown"}.`);
   }
@@ -152,7 +153,7 @@ Given("a loyalty account exists for {string}", async (email: string, world: Worl
   await performRequest(world, "patch", `/loyalty/${encodeURIComponent(email)}`, {
     body: { points: 0 },
   });
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
 
   const account = parseLoyalty(world.app.client.lastResponseBody);
   world.app.memory.rememberLoyalty(account);
@@ -162,7 +163,7 @@ Given("the inventory for {string} is set to {int} drinks", async (item: string, 
   await performRequest(world, "patch", `/inventory/${encodeURIComponent(item)}`, {
     body: { quantity },
   });
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
 
   const inventory = parseInventory(world.app.client.lastResponseBody);
   world.app.memory.rememberInventory(inventory);
@@ -173,7 +174,7 @@ Then("the inventory for {string} is restored to {int} drinks", async (item: stri
   await performRequest(world, "patch", `/inventory/${encodeURIComponent(item)}`, {
     body: { quantity },
   });
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
 });
 
 function readOrderOverrides(table: { hashes(): Record<string, string>[] }): Record<string, unknown> {
@@ -226,7 +227,7 @@ async function submitOrder(
 
   try {
     await performRequest(world, "post", "/orders", { body: payload });
-    world.ensure.response.hasStatus(201);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(201);
   } catch (error) {
     const status = extractErrorStatus(world);
     world.state.lastOrderError = { status, body: world.app.client.lastResponseBody } satisfies OrderErrorState;
@@ -360,7 +361,7 @@ function requireRecordedOrder(world: World): Order {
 
 async function fetchOrder(world: World, ticket: string): Promise<Order> {
   await performRequest(world, "get", `/orders/${encodeURIComponent(ticket)}`);
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
   const order = parseOrder(world.app.client.lastResponseBody);
   recordOrder(world, order);
   return order;

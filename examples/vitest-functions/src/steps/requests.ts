@@ -4,6 +4,7 @@ import { toPathExpectations } from "../utils/assertions";
 import type { World } from "../suite";
 import type { HttpMethodInput } from "../utils/http";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
+import { requireResponse } from "../utils/assertions";
 
 When(
   "I send a {httpMethod} request to {string}",
@@ -26,35 +27,35 @@ When(
 Then(
   "the response status should be {int}",
   (status: number, world: World) => {
-    world.ensure.response.hasStatus(status);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(status);
   }
 );
 
 Then(
   "the response status should not be {int}",
   (status: number, world: World) => {
-    world.ensure.not.response.hasStatus(status);
+    world.ensure(requireResponse(world.app.client)).not.toHaveStatus(status);
   }
 );
 
 Then(
   "the response header {string} should start with {string}",
   (header: string, prefix: string, world: World) => {
-    world.ensure.response.hasHeader(header, (value) => value.startsWith(prefix));
+    world.ensure(requireResponse(world.app.client)).toHaveHeader(header, (value) => value.startsWith(prefix));
   }
 );
 
 Then(
   "the response header {string} should not equal {string}",
   (header: string, unexpected: string, world: World) => {
-    world.ensure.not.response.hasHeader(header, (value) => value === unexpected);
+    world.ensure(requireResponse(world.app.client)).not.toHaveHeader(header, (value) => value === unexpected);
   }
 );
 
 Then(
   "the response header {string} should equal {string}",
   (header: string, expected: string, world: World) => {
-    world.ensure.response.hasHeader(header, (value) => value === expected);
+    world.ensure(requireResponse(world.app.client)).toHaveHeader(header, (value) => value === expected);
   }
 );
 
@@ -77,7 +78,7 @@ Then(
 Then(
   "the response json should match the default menu snapshot",
   (world: World) => {
-    world.ensure.response.hasStatus(200);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
     const body = world.app.client.lastResponseBody as { items?: unknown[] } | unknown[];
 
     const items = Array.isArray(body) ? body : body?.items;

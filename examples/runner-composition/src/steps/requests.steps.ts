@@ -1,4 +1,4 @@
-import { HTTPError, ensureHttp, type StepHandlerWorld } from "@autometa/core";
+import { HTTPError, type HTTPResponse, type StepHandlerWorld } from "@autometa/core";
 
 import type { HttpMethodInput } from "../composition/http-app";
 import { Then, When, docStringOf, tableOf, type World } from "../suite";
@@ -28,30 +28,22 @@ When(
 );
 
 Then("the response status should be {int}", (status: number, { app, ensure }) => {
-  const response = app.api.lastResponse;
-  ensure(response, { label: "http response" }).toBeDefined();
-  ensureHttp(response!, { label: "response status" }).toHaveStatus(status);
+  ensure(requireResponse(app.api), { label: "response status" }).toHaveStatus(status);
 });
 
 Then("the response status should not be {int}", (status: number, { app, ensure }) => {
-  const response = app.api.lastResponse;
-  ensure(response, { label: "http response" }).toBeDefined();
-  ensureHttp(response!, { label: "response status" }).not.toHaveStatus(status);
+  ensure(requireResponse(app.api), { label: "response status" }).not.toHaveStatus(status);
 });
 
 Then(
   /^the response header "([^"]+)" should not equal "([^"]+)"$/,
   (header: string, unexpected: string, { app, ensure }: World) => {
-    const response = app.api.lastResponse;
-    ensure(response, { label: "http response" }).toBeDefined();
-    ensureHttp(response!, { label: `header ${header}` }).not.toHaveHeader(header, (value) => value === unexpected);
+    ensure(requireResponse(app.api), { label: `header ${header}` }).not.toHaveHeader(header, (value) => value === unexpected);
   }
 );
 
 Then("the response header {string} should start with {string}", (header: string, prefix: string, { app, ensure }) => {
-  const response = app.api.lastResponse;
-  ensure(response, { label: "http response" }).toBeDefined();
-  ensureHttp(response!, { label: `header ${header}` }).toHaveHeader(header, (value) => value.startsWith(prefix));
+  ensure(requireResponse(app.api), { label: `header ${header}` }).toHaveHeader(header, (value) => value.startsWith(prefix));
 });
 
 Then(
@@ -69,9 +61,7 @@ Then(
 );
 
 Then("the response json should match the default menu snapshot", ({ app, ensure }) => {
-  const response = app.api.lastResponse;
-  ensure(response, { label: "http response" }).toBeDefined();
-  ensureHttp(response!, { label: "response status" }).toHaveStatus(200);
+  ensure(requireResponse(app.api), { label: "response status" }).toHaveStatus(200);
 
   const body = app.api.lastResponseBody as { items?: unknown[] } | unknown[];
   const items = Array.isArray(body) ? body : body?.items;
@@ -86,6 +76,14 @@ Then("the response json should match the default menu snapshot", ({ app, ensure 
     throw new Error("Expected menu to contain items");
   }
 });
+
+/** The last response the API recorded: the matchers read it, and it throws when no request has completed. */
+function requireResponse(api: { readonly lastResponse?: HTTPResponse<unknown> | undefined }): HTTPResponse<unknown> {
+  if (!api.lastResponse) {
+    throw new Error("No HTTP response recorded for the current scenario.");
+  }
+  return api.lastResponse;
+}
 
 function toPathExpectations(
   records: ReadonlyArray<{ readonly path: string; readonly value: string }>

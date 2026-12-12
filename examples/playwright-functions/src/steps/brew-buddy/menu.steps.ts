@@ -5,6 +5,7 @@ import type { MenuItem } from "../../../../.api/src/types/domain.js";
 import type { MenuFieldInput, MenuPriceUpdate } from "../../brew-buddy/capabilities/menu/menu.service";
 import { recall } from "../../world";
 import type { MenuExpectation } from "../../utils/regions";
+import { requireResponse } from "../../brew-buddy/domain/ensure/facets";
 
 /** The default menu, one row per drink: the price is a number, converted before the step runs. */
 const menuExpectations = tableOf({ name: "string", price: "float", size: "string" });
@@ -48,7 +49,7 @@ Given(
     }));
 
     await world.app.client.menu.createSeasonalDrink(name, inputs);
-    world.ensure.response.hasStatus(201);
+    world.ensure(requireResponse(world)).toHaveStatus(201);
   }
 );
 
@@ -94,13 +95,13 @@ Given(
       season: string;
     };
     await world.app.client.history.track(world.app.client.menuClient.create(payload));
-    world.ensure.response.hasStatus(201);
+    world.ensure(requireResponse(world)).toHaveStatus(201);
   }
 );
 
 When("I retire the drink named {string}", async (name, world) => {
   await world.app.client.menu.retireDrink(name);
-  world.ensure.response.hasStatus(204);
+  world.ensure(requireResponse(world)).toHaveStatus(204);
 });
 
 Then("the menu should not include {string}", async (name, world) => {
@@ -122,7 +123,7 @@ Given(
 When("I apply the bulk price update", async (world) => {
   const updates = recall(world.state, "priceUpdates") ?? [];
   await world.app.client.menu.applyBulkPriceUpdate(updates as MenuPriceUpdate[]);
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world)).toHaveStatus(200);
 });
 
 Then("each price change should be reflected in the latest menu", (world) => {

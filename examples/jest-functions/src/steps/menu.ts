@@ -5,6 +5,7 @@ import type { World } from "../suite";
 import { recall } from "../world";
 import { performRequest } from "../utils/http";
 import { normalizeRegion, type MenuExpectation as MenuExpectationValue } from "../utils/regions";
+import { requireResponse } from "../utils/assertions";
 
 /** The default menu, one row per drink: the price is a number, converted before the step runs. */
 const menuExpectations = tableOf({ name: "string", price: "float", size: "string" });
@@ -50,7 +51,7 @@ Given("I create a seasonal drink named {string}", { table: menuFields }, async (
   const fields = world.table.hashes();
   const payload = buildMenuPayload(name, fields);
   await performRequest(world, "post", "/menu", { body: payload });
-  world.ensure.response.hasStatus(201);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(201);
   const created = parseMenuItem(world);
   world.app.memory.rememberLastMenuItem(created);
   world.state.createdItems.push(created.name);
@@ -96,13 +97,13 @@ Given(
       season: string;
     };
     await performRequest(world, "post", "/menu", { body: payload });
-    world.ensure.response.hasStatus(201);
+    world.ensure(requireResponse(world.app.client)).toHaveStatus(201);
   }
 );
 
 When("I retire the drink named {string}", async (name, world) => {
   await performRequest(world, "delete", `/menu/${encodeURIComponent(name)}`);
-  world.ensure.response.hasStatus(204);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(204);
 });
 
 Then("the menu should not include {string}", async (name, world) => {
@@ -121,7 +122,7 @@ Given("the following menu price changes are pending", { table: priceChanges }, (
 When("I apply the bulk price update", async (world) => {
   const updates = recall(world.state, "priceUpdates") ?? [];
   await performRequest(world, "patch", "/menu/prices", { body: { updates } });
-  world.ensure.response.hasStatus(200);
+  world.ensure(requireResponse(world.app.client)).toHaveStatus(200);
   const updated = extractMenuItems(world);
   world.app.memory.rememberMenuSnapshot(updated);
 });
