@@ -102,6 +102,19 @@ export interface TreeHookRegistration {
   readonly readsNarrower?: readonly TreeNarrowerRead[] | undefined;
 }
 
+/**
+ * The host a feature runs on (D-109): its name, and whether one of its processes is the whole run. Vitest, Jest and
+ * Playwright run each test file apart from the others, so they say `wholeRun: false` and a feature that declares the
+ * run (a `run`-scoped fixture, `BeforeRun`, `AfterRun`) does not load there (AM2534). The standalone runtime says
+ * `wholeRun: true`. `@autometa/suite-tree`'s `FeatureHost`.
+ */
+export interface FeatureHost {
+  /** How the host is named in a message: "Vitest", "Jest", "Playwright". */
+  readonly name: string;
+  /** Whether one process of the host is the whole run. */
+  readonly wholeRun: boolean;
+}
+
 /** What an executor builds one feature's environment from (`@autometa/suite-tree`'s `EnvironmentRequest`). */
 export interface TreeEnvironmentRequest {
   /**
@@ -115,6 +128,8 @@ export interface TreeEnvironmentRequest {
   readonly hooks: readonly TreeHookRegistration[];
   /** How a source file is shown to people: relative to the project root, forward slashes. A hook's failure names the author's line with it. Absent in an older suite-tree. */
   readonly fileOf?: (file: string) => string;
+  /** The host the feature runs on, and whether its process is the whole run (D-109). Absent: the caller's process is the run. */
+  readonly host?: FeatureHost | undefined;
 }
 
 /** The environment, and the plan's definition made for each registration, in the request's order. */
