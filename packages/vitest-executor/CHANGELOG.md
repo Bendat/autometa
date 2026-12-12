@@ -1,5 +1,76 @@
 # @autometa/vitest-executor
 
+## 1.0.0-rc.6
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Minor Changes
+
+- 65d17ec4a: A scenario that ends pending (a `requires` its environment does not meet, or a pending step) is reported as skipped on Vitest and Playwright, with the reason, where it showed as passed. `ExecutorRuntime` gains an optional `skipCurrentTest`, which the executor calls once the scenario's events are out. Jest has no way to skip a running test and still shows the scenario as passed; the scenario events report it as skipped.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- Updated dependencies [9cc83f46c]
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [357705477]
+- Updated dependencies [7fbd41886]
+- Updated dependencies [8b7d92250]
+- Updated dependencies [72786509d]
+- Updated dependencies [af8918108]
+- Updated dependencies [f89d6e706]
+- Updated dependencies [6c0c368a1]
+- Updated dependencies [92575f131]
+- Updated dependencies [53fa9cae8]
+- Updated dependencies [5b1e84a01]
+- Updated dependencies [db39610bf]
+- Updated dependencies [98d48189e]
+- Updated dependencies [018f686e4]
+- Updated dependencies [0ec77ab44]
+- Updated dependencies [0e8b4e84f]
+- Updated dependencies [b21db10d2]
+- Updated dependencies [8b7d92250]
+- Updated dependencies [65d17ec4a]
+- Updated dependencies [9cecf3a62]
+- Updated dependencies [18421bcad]
+- Updated dependencies [b745c6a63]
+- Updated dependencies [3a2d744f7]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [936a7b32b]
+- Updated dependencies [3bcffc028]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [606deadc7]
+- Updated dependencies [4402c7a3b]
+- Updated dependencies [4c2efd592]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [465813ecc]
+- Updated dependencies [da5065e59]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [e6b5f88c7]
+- Updated dependencies [9b341eb21]
+- Updated dependencies [7c36d9be7]
+- Updated dependencies [52ebafc0b]
+- Updated dependencies [ae247cbec]
+- Updated dependencies [ac376fade]
+- Updated dependencies [1a59ea2ee]
+- Updated dependencies [c5b0b06fe]
+- Updated dependencies [f545199e5]
+- Updated dependencies [444d3d531]
+- Updated dependencies [0066796c6]
+- Updated dependencies [6eec473b8]
+- Updated dependencies [3e5950326]
+- Updated dependencies [6dab5d9ba]
+- Updated dependencies [7fbf2772e]
+- Updated dependencies [96e00ad0a]
+- Updated dependencies [e7ac67526]
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/config@1.0.0-rc.5
+  - @autometa/executor@1.0.0-rc.6
+  - @autometa/test-builder@1.0.0-rc.5
+
 ## 1.0.0-rc.5
 
 ### Patch Changes

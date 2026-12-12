@@ -1,5 +1,104 @@
 # @autometa/jest-transformer
 
+## 1.0.0-rc.9
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+- 0454d5ee0: Remove the legacy transformer and the builder from the Jest transformer (D-67). The `legacy` transformer option, `JestTransformerOptions.legacy` and `AUTOMETA_JEST_LEGACY` are gone, and so is the generated code that called `CucumberRunner.setSteps`: every feature goes through the project model and the suite tree's environment. `jiti` is no longer a dependency. See the migration guide (`getting-started/migration-v1`, "If you wrote rc builder code").
+
+### Minor Changes
+
+- 3748eaa44: The Jest transformer now reads the project the way every Autometa runner will: a manifest named by `AUTOMETA_MANIFEST`, or the project resolved from the config in the test's own process. A feature loads only the step files its node can see, through Jest's own `require`, and nothing about the project is written into the generated module, so a cached transform never goes stale. Behaviour changes: `roots.steps` entries are expanded as the CLI and Vitest expand them (the earlier transformer required each entry as written, skipping globs and failing on folders without an index file); `stepScoping: "scoped"` now scopes, and each feature runs in its group's steps environment; a feature's uri is relative to the project root rather than Jest's `rootDir`; the config is read when the feature loads rather than when it is transformed.
+- 9ac281989: The Jest transformer now requires the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other code root) between the events and a feature's step files, as the standalone runtime does.
+- da5065e59: feat: share config discovery with the CLI through `@autometa/project`
+
+  - The Vitest plugin, Jest transformer and Playwright loader find the config like the CLI does: `AUTOMETA_CONFIG`, then an upward search from the runner's root for `autometa.config.<ext>` or `autometa.<name>.config.<ext>`. Before, each looked only in its own root folder and tried a different extension order.
+  - `autometa run -c <file>` now applies to these runners, because the CLI passes the file as `AUTOMETA_CONFIG`. You can also set `AUTOMETA_CONFIG` yourself.
+  - A file named by `AUTOMETA_CONFIG` that does not exist fails with `AM1001`. The Playwright loader still falls back to default step roots when it finds no config at all.
+  - The Jest transformer's cache key includes `AUTOMETA_CONFIG`, and its in-process config cache is keyed by root folder, `configPath` option and `AUTOMETA_CONFIG`.
+
+### Patch Changes
+
+- 969e1b997: The Vitest plugin and the Jest transformer no longer declare `@autometa/gherkin` as a peer dependency: the code they load never imports it, so a project that only needs the runner no longer has to install it, or the `@cucumber/*` packages it brings in, just to load features. The Vitest and Jest install steps now list `@autometa/runner`, which the generated feature modules import from the project.
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- f89d6e706: feat(cli): pass `-e/--environment` through to spawned native runners
+
+  - The CLI forwards the selected environment to Vitest, Jest and Playwright as `AUTOMETA_ENVIRONMENT`, the same way `--tags` and `--dry-run` are forwarded. Previously the runner rediscovered the config and fell back to the default profile.
+  - `@autometa/config` reads `AUTOMETA_ENVIRONMENT` in `Config.resolve()` (new `ENVIRONMENT_ENV_VAR` and `resolveEnvironmentOverride` exports), so the Vitest plugin, Jest transformer and Playwright loader all honour it.
+  - Precedence: explicit `environment` resolve option, then `AUTOMETA_ENVIRONMENT`, then the config's `environment(selector)` detectors, then `default`.
+  - The Jest transformer cache key now includes `AUTOMETA_ENVIRONMENT`.
+  - `-c/--config` is not forwarded yet; runners still discover the config themselves.
+
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [ba4f51f12]
+- Updated dependencies [357705477]
+- Updated dependencies [7fbd41886]
+- Updated dependencies [625c7537d]
+- Updated dependencies [7b863ac9b]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [b2f8347fe]
+- Updated dependencies [77b6b5166]
+- Updated dependencies [ad763bd5f]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [f5f9ee923]
+- Updated dependencies [1b8169786]
+- Updated dependencies [cb678d447]
+- Updated dependencies [974cb1bfa]
+- Updated dependencies [606deadc7]
+- Updated dependencies [4c2efd592]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [51eddd9f1]
+- Updated dependencies [8044e6ac5]
+- Updated dependencies [89b30e4d5]
+- Updated dependencies [330a1c929]
+- Updated dependencies [4d08e7ad0]
+- Updated dependencies [4bfdbb6b4]
+- Updated dependencies [fef7596ac]
+- Updated dependencies [c6c4ec13c]
+- Updated dependencies [da5065e59]
+- Updated dependencies [8b7d92250]
+- Updated dependencies [94cdc144e]
+- Updated dependencies [d4e9ca1b2]
+- Updated dependencies [a04ea04ed]
+- Updated dependencies [5fac76852]
+- Updated dependencies [43a46b6b1]
+- Updated dependencies [2d2a5b90a]
+- Updated dependencies [fbba43388]
+- Updated dependencies [4335b204b]
+- Updated dependencies [70a150f8d]
+- Updated dependencies [348cccd34]
+- Updated dependencies [a00c10cb1]
+- Updated dependencies [7d5f126a9]
+- Updated dependencies [01885b12a]
+- Updated dependencies [99bced0c2]
+- Updated dependencies [383ee2ebb]
+- Updated dependencies [3748eaa44]
+- Updated dependencies [3a2d744f7]
+- Updated dependencies [31af565a4]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [0a8b76869]
+- Updated dependencies [dd021f586]
+- Updated dependencies [9b341eb21]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [52ebafc0b]
+- Updated dependencies [98dde2613]
+- Updated dependencies [18421bcad]
+- Updated dependencies [b2c6c0824]
+- Updated dependencies [ac376fade]
+- Updated dependencies [7a3849cc2]
+- Updated dependencies [ae7acb21a]
+- Updated dependencies [46ffc2386]
+- Updated dependencies [01d1c0d5d]
+- Updated dependencies [9e97ffafa]
+- Updated dependencies [7fbf2772e]
+- Updated dependencies [09aae0fa0]
+- Updated dependencies [e7ac67526]
+  - @autometa/jest-executor@1.0.0-rc.8
+  - @autometa/project@1.0.0-rc.0
+  - @autometa/runner@1.0.0-rc.7
+
 ## 1.0.0-rc.8
 
 ### Patch Changes

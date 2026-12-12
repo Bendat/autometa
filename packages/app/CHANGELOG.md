@@ -1,5 +1,20 @@
 # @autometa/app
 
+## 1.0.0-rc.3
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/core` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [606deadc7]
+- Updated dependencies [09aae0fa0]
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/injection@1.0.0-rc.3
+
 ## 1.0.0-rc.2
 
 ### Patch Changes

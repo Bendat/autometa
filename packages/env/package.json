@@ -1,6 +1,6 @@
 {
   "name": "@autometa/env",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "description": "Typed, module-aware environment variables for Autometa: schemas that inherit through the suite tree, layered .env files, requirements and secret redaction.",
   "repository": {
     "type": "git",
