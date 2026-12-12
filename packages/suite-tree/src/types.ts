@@ -586,6 +586,15 @@ export type BaseWorld<S extends Spec, Sc extends Scope> = {
    */
   readonly ready: <K extends keyof (FxValues<S['app'], Sc> & FxValues<S['top'], Sc>) & string>(name: K) => Promise<(FxValues<S['app'], Sc> & FxValues<S['top'], Sc>)[K]>;
 } & FxValues<S['top'], Sc>;
+/**
+ * The options of the world's `attach(name, data, options?)`. `mediaType` is the media type the attachment is stored as;
+ * when it is not given, a text or bytes attachment takes the one its name's extension gives (`shot.png` is `image/png`), and
+ * `fileName` is the name a reporter saves the attachment under.
+ */
+export interface AttachOptions {
+  readonly mediaType?: string;
+  readonly fileName?: string;
+}
 /** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */
 export type FeatureMembers = { readonly feature: FeatureInfo };
 /** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
@@ -593,7 +602,7 @@ export type RuleMembers = { readonly rule: RuleInfo };
 export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = {
   readonly state: StateOf<S['state']>;
   readonly scenario: Sc;
-  readonly attach: (name: string, data: unknown) => void;
+  readonly attach: (name: string, data: unknown, options?: AttachOptions) => void;
   readonly skip: (reason: string) => never;
 };
 /**
@@ -852,7 +861,7 @@ export type PackBuiltIns = {
   readonly is: Is<{}>;
   readonly feature: FeatureInfo;
   readonly scenario: ScenarioInfo;
-  readonly attach: (name: string, data: unknown) => void;
+  readonly attach: (name: string, data: unknown, options?: AttachOptions) => void;
   readonly skip: (reason: string) => never;
   readonly step: StepInfo;
 };
