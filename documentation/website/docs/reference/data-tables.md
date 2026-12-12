@@ -142,6 +142,24 @@ When("I submit this order", { docString: docStringOf.json(OrderSchema) }, ({ doc
 type, `docStringTypes: [orderJson]`. A step that declares no doc string has none, and a feature that gives it one fails
 it ([AM2309](./error-codes.md#am2309)).
 
+### Unknown keys
+
+A definition that names a key it does not take throws a `StepDataDefinitionError` (a `TypeError`; `error.code` is [`AM2313`](./error-codes.md#am2313)) when its file loads, naming the nearest key it may have meant and the keys it does take. Each call below refuses its own keys this way:
+
+- `tableOf(columns, options)` takes `extraColumns`, and `tableOf(...)` with `{ extraColumn: "ignore" }` fails with:
+  `AM2313: tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'.`
+- `tableOf.schema(schema, options)` takes `headers`, and `{ header: {...} }` fails with:
+  `AM2313: tableOf.schema(schema, options): unknown option 'header' (did you mean 'headers'?). The only option is 'headers'.`
+- `defineTableType({ name, ... })` takes `name`, `columns`, `extraColumns`, `entry`, `row` and `table`, and a
+  `colums` key fails with:
+  `AM2313: defineTableType('orderLine'): unknown key 'colums' (did you mean 'columns'?). The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'.`
+- `defineDocStringType({ name, ... })` takes `name`, `contentType`, `transformer` and `schema`, and a `contenttype`
+  key fails with:
+  `AM2313: defineDocStringType('orderJson'): unknown key 'contenttype' (did you mean 'contentType'?). The keys are 'name', 'contentType', 'transformer' and 'schema'.`
+
+A key with no near miss is listed as unknown with the keys the call takes, and several unknown keys are listed in the
+order they are written. The other mistakes in a definition (no name, neither or both of `transformer` and `schema`, a schema that is not a Standard Schema) carry the same code.
+
 ### Error codes
 
 A `DataTable` accessor that is used wrongly throws a `StepDataError` (`@autometa/gherkin`, `error.code`) with a stable

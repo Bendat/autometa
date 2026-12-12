@@ -1,5 +1,6 @@
 import {
   describeError,
+  StepDataDefinitionError,
   type CancellationSignal,
   rethrowIfCancelled,
   StepDataError,
@@ -14,6 +15,7 @@ import {
   type StandardSchemaV1,
 } from "./standard-schema";
 import type { NoValue } from "./table-spec";
+import { refuseUnknownKeys } from "./suggest";
 
 /**
  * A step's doc string as the step receives it: its text, and the content type written after the
@@ -114,10 +116,10 @@ export function isDocStringSpec(value: unknown): value is AnyDocStringSpec {
   return typeof value === "object" && value !== null && DOC_STRING_SPEC in value;
 }
 
-/** The internals of a doc-string spec; throws a `TypeError` for anything else. */
+/** The internals of a doc-string spec; throws a `StepDataDefinitionError` (AM2313) for anything else. */
 export function getDocStringSpec(spec: unknown): DocStringSpecInternals {
   if (!isDocStringSpec(spec)) {
-    throw new TypeError(
+    throw new StepDataDefinitionError(
       "A step's docString option must come from docStringOf(...), docStringOf.json(...) or defineDocStringType(...)."
     );
   }
@@ -152,7 +154,7 @@ export const docStringOf: DocStringOf = Object.assign(
   {
     json(schema?: StandardSchemaV1) {
       if (schema !== undefined && !isStandardSchema(schema)) {
-        throw new TypeError("docStringOf.json(...) needs a Standard Schema.");
+        throw new StepDataDefinitionError("docStringOf.json(...) needs a Standard Schema.");
       }
       return createSpec({ ...baseInternals(), kind: "json", contentType: "json", schema });
     },
@@ -178,17 +180,23 @@ export const defineDocStringType: DefineDocStringType = ((definition: {
   readonly schema?: StandardSchemaV1;
 }) => {
   if (typeof definition.name !== "string" || definition.name.trim() === "") {
-    throw new TypeError("defineDocStringType needs a non-empty name.");
+    throw new StepDataDefinitionError("defineDocStringType needs a non-empty name.");
   }
   const { name } = definition;
+  refuseUnknownKeys(`defineDocStringType('${name}')`, "key", definition, [
+    "name",
+    "contentType",
+    "transformer",
+    "schema",
+  ]);
   if ((definition.transformer === undefined) === (definition.schema === undefined)) {
-    throw new TypeError(
+    throw new StepDataDefinitionError(
       `defineDocStringType('${name}') needs exactly one of transformer or schema.`
     );
   }
   if (definition.schema !== undefined) {
     if (!isStandardSchema(definition.schema)) {
-      throw new TypeError(`defineDocStringType('${name}'): schema must be a Standard Schema.`);
+      throw new StepDataDefinitionError(`defineDocStringType('${name}'): schema must be a Standard Schema.`);
     }
     return createSpec({
       ...baseInternals(),
