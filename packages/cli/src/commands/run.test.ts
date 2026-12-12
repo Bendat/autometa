@@ -47,9 +47,14 @@ vi.mock("@autometa/http", () => ({
   createLoggingPlugin: (...args: unknown[]) => createLoggingPluginMock(...args),
 }));
 
-vi.mock("../utils/project-manifest", () => ({
-  prepareRunManifest: (...args: unknown[]) => prepareRunManifestMock(...args),
-}));
+vi.mock("../utils/project-manifest", async () => {
+  // The AM1207 check is real (the file-system check the tests exercise); only the manifest is replaced.
+  const actual = await vi.importActual<typeof import("../utils/project-manifest")>("../utils/project-manifest");
+  return {
+    ...actual,
+    prepareRunManifest: (...args: unknown[]) => prepareRunManifestMock(...args),
+  };
+});
 
 vi.mock("../preflight", async () => {
   const policy = await vi.importActual<typeof import("../preflight/policy")>("../preflight/policy");
