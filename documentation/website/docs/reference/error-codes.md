@@ -60,7 +60,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -108,6 +108,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1204`](#am1204) | warning | `@autometa/project` | emitted |
 | [`AM1205`](#am1205) | warning | `@autometa/project` | emitted |
 | [`AM1206`](#am1206) | error | `@autometa/project`, `@autometa/executor` | emitted |
+| [`AM1207`](#am1207) | error | `@autometa/cli` | emitted |
 | [`AM2101`](#am2101) | error | `@autometa/project` | emitted |
 | [`AM2102`](#am2102) | error | `@autometa/project` | emitted |
 | [`AM2103`](#am2103) | error | `@autometa/project` | emitted |
@@ -984,7 +985,7 @@ resolveProject(input, { groups: ["admin-api"], paths: ["features/public"] });
 
 **Status:** emitted. **Severity:** warning. **Exit code:** 0.
 
-**Meaning.** A selection (groups, modules, paths or tags) was given and matches no scenarios.
+**Meaning.** A selection (groups, modules, paths or tags) was given and matches no scenarios. A glob that matches no feature file also lands here: a glob is a pattern, so it is not checked as a path. A literal path that does not exist is [AM1207](#am1207) instead.
 
 **Emitted by.** `@autometa/project` (`packages/project/src/pure/resolve.ts:316`).
 
@@ -1026,6 +1027,29 @@ echo $?   # 2
 ```
 
 **Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`. Quote the expression so your shell passes it as one argument. The message says which of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config to edit.
+
+### `AM1207` {#am1207}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 from `autometa run`.
+
+**Meaning.** A feature path given on the command line does not exist. Paths are relative to the folder the command runs from. A glob is not checked this way: a glob that matches no file keeps [AM1205](#am1205) (or [AM1019](#am1019) under the Playwright runner).
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/run.ts`, `missingFeaturePaths`), as a `ProjectError` from `@autometa/project`. It is checked before the config loads, so every runner gets the same answer: the standalone runtime, Vitest, Jest and Playwright. One error names every missing path.
+
+**Message.**
+
+```text
+AM1207 error: Feature path "features/nope.feature" does not exist. Check the spelling; paths are relative to the folder you run from.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --standalone features/nope.feature
+echo $?   # 2
+```
+
+**Fix.** Check the spelling, and the folder the command runs from: a path is relative to it, not to the config file. Give a feature file or folder that exists, or a glob, for example `features/**/*.feature`. Before this code, the same typo printed [AM1205](#am1205) as a warning and exited `1`, so it read as a failed test.
 
 ## AM2xxx: discovery, steps and plan-time checks
 

@@ -28,6 +28,7 @@
  * - `AM1204`: an explicit path falls entirely outside the selected groups or modules.
  * - `AM1205`: the selection matches no scenarios.
  * - `AM1206`: a tag expression does not parse. Thrown as `TagExpressionError` (`./tag-expression-error`).
+ * - `AM1207`: a feature path given on the command line does not exist. The CLI reports it before a run starts.
  *
  * AM2: discovery and plan-time checks
  * - `AM2101`: a step in a scenario has no definition (undefined step).
@@ -70,6 +71,7 @@ export const AM1202 = "AM1202";
 export const AM1203 = "AM1203";
 export const AM1204 = "AM1204";
 export const AM1205 = "AM1205";
+export const AM1207 = "AM1207";
 export const AM2101 = "AM2101";
 export const AM2102 = "AM2102";
 export const AM2103 = "AM2103";
@@ -111,6 +113,7 @@ export type ProjectDiagnosticCode =
   | typeof AM1203
   | typeof AM1204
   | typeof AM1205
+  | typeof AM1207
   | typeof AM2101
   | typeof AM2102
   | typeof AM2103

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 
 import { Command } from "commander";
@@ -6,6 +7,7 @@ import type { LoggingConfig } from "@autometa/config";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
   AM1002,
+  AM1207,
   FEATURE_FALLBACK_GLOB,
   ProjectError,
   checkUnknownKeys,
@@ -18,6 +20,7 @@ import {
   resolveProjectRoot,
   toGlobPatterns,
   toRelative,
+  type ProjectDiagnostic,
 } from "@autometa/project";
 
 import {
@@ -25,6 +28,7 @@ import {
   type RuntimeOptions,
 } from "../runtime/cli-runtime";
 import { expandFilePatterns } from "../utils/glob";
+import { isGlobPattern } from "../utils/glob-pattern";
 import { registerFeatures } from "../runtime/standalone-features";
 import { loadExecutorConfig } from "../loaders/config";
 import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
@@ -283,10 +287,41 @@ export function registerRunCommand(program: Command): Command {
     });
 }
 
+/**
+ * AM1207: a feature path typed on the command line that does not exist. It is checked before anything
+ * loads, so every runner gets the same answer and a typo is an error, not a run with no tests. A glob
+ * is a pattern, not a path, so a glob that matches nothing is left to the selection (AM1205, or AM1019
+ * under Playwright). Paths are relative to the working folder, as the command line gives them.
+ */
+const isLiteralPath = (pattern: string): boolean => pattern.trim().length > 0 && !isGlobPattern(pattern);
+
+const doesNotExistUnder =
+  (cwd: string) =>
+  (pattern: string): boolean =>
+    !existsSync(resolvePath(cwd, pattern));
+
+const missingPathDiagnostic = (pattern: string): ProjectDiagnostic => ({
+  code: AM1207,
+  severity: "error",
+  message:
+    `Feature path "${pattern.split("\\").join("/")}" does not exist. ` +
+    "Check the spelling; paths are relative to the folder you run from.",
+});
+
+const missingFeaturePaths = (cwd: string, patterns: readonly string[]): ProjectDiagnostic[] =>
+  patterns.filter(isLiteralPath).filter(doesNotExistUnder(cwd)).map(missingPathDiagnostic);
+
 export async function runFeatures(options: RunCommandOptions = {}): Promise<RunCommandResult> {
   // Whatever --format is, secret-looking process variables are masked from the first line this run prints (D-96 item 1).
   registerEnvironmentSecrets();
   const cwd = options.cwd ?? process.cwd();
+
+  // AM1207: a path that does not exist stops the run here, with exit code 2, whatever runner follows.
+  const missingPaths = missingFeaturePaths(cwd, options.patterns ?? []);
+  if (missingPaths.length > 0) {
+    throw new ProjectError(missingPaths);
+  }
+
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
   // Without an explicit --cache-dir the config loader picks the cache from the config's folder.
   const { resolved, config, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {

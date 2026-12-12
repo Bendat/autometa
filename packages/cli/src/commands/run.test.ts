@@ -1,8 +1,9 @@
 import { promises as fs } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 import type { ExecutorConfig } from "@autometa/config";
+import { ProjectError } from "@autometa/project";
 import type { LoadedExecutorConfig } from "../loaders/config";
 import type { RuntimeSummary } from "../runtime/types";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -63,6 +64,12 @@ vi.mock("../orchestrator", () => ({
   orchestrate: (...args: unknown[]) => orchestrateMock(...args),
   isNativeRunnerAvailable: () => true,
 }));
+
+/** A feature file on disk, so a path typed on the command line exists (AM1207 stops a run that names a missing one). */
+const writeFeature = async (root: string, relative: string): Promise<void> => {
+  await fs.mkdir(dirname(join(root, relative)), { recursive: true });
+  await fs.writeFile(join(root, relative), "Feature: Example\n");
+};
 
 describe("runFeatures", () => {
   let cwd: string;
@@ -130,6 +137,103 @@ describe("runFeatures", () => {
 
     expect(loadExecutorConfigMock).toHaveBeenCalledWith(cwd, {});
     expect(registerSharedPluginMock).not.toHaveBeenCalled();
+  });
+
+  describe("feature paths typed on the command line (AM1207)", () => {
+    const executorConfigFor = (): LoadedExecutorConfig => ({
+      filePath: join(cwd, "autometa.config.ts"),
+      config: {} as never,
+      resolved: {
+        environment: "default",
+        config: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } },
+      },
+    });
+
+    const failureOf = async (promise: Promise<unknown>): Promise<ProjectError> => {
+      try {
+        await promise;
+      } catch (error) {
+        return error as ProjectError;
+      }
+      throw new Error("expected the run to fail");
+    };
+
+    it("stops with AM1207 and exit code 2 when a feature file does not exist, before the config loads", async () => {
+      const error = await failureOf(
+        runFeatures({ cwd, mode: "standalone", patterns: ["features/nope.feature"] })
+      );
+
+      expect(error).toBeInstanceOf(ProjectError);
+      expect(error.code).toBe("AM1207");
+      expect(error.exitCode).toBe(2);
+      expect(error.message).toBe(
+        'AM1207 error: Feature path "features/nope.feature" does not exist. Check the spelling; paths are relative to the folder you run from.'
+      );
+      expect(loadExecutorConfigMock).not.toHaveBeenCalled();
+      expect(registerFeaturesMock).not.toHaveBeenCalled();
+    });
+
+    it("stops with AM1207 when a folder does not exist", async () => {
+      const error = await failureOf(runFeatures({ cwd, mode: "standalone", patterns: ["features/missing"] }));
+
+      expect(error.code).toBe("AM1207");
+      expect(error.exitCode).toBe(2);
+      expect(error.message).toContain('"features/missing"');
+    });
+
+    it("names every missing path in one error", async () => {
+      const error = await failureOf(
+        runFeatures({ cwd, mode: "standalone", patterns: ["features/a.feature", "features/b.feature"] })
+      );
+
+      expect(error.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM1207", "AM1207"]);
+      expect(error.message).toContain('"features/a.feature"');
+      expect(error.message).toContain('"features/b.feature"');
+    });
+
+    it.each(["features/@smoke/missing.feature", "features/a+b.feature", "features/a,b.feature"])(
+      "stops with AM1207 for %s: `@`, `+` and `,` alone are file name characters, not glob syntax",
+      async (pattern) => {
+        const error = await failureOf(runFeatures({ cwd, mode: "standalone", patterns: [pattern] }));
+
+        expect(error.code).toBe("AM1207");
+        expect(error.message).toContain(`"${pattern}"`);
+      }
+    );
+
+    it("stops before the native runner starts, so Vitest, Jest and Playwright never see the typo", async () => {
+      loadExecutorConfigMock.mockResolvedValue(executorConfigFor());
+
+      const error = await failureOf(runFeatures({ cwd, patterns: ["features/nope.feature"] }));
+
+      expect(error.code).toBe("AM1207");
+      expect(orchestrateMock).not.toHaveBeenCalled();
+      expect(prepareRunManifestMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the message for a glob that matches no file: a glob is a pattern, not a path", async () => {
+      loadExecutorConfigMock.mockResolvedValue(executorConfigFor());
+      expandFilePatternsMock.mockResolvedValue([]);
+
+      const error = await failureOf(
+        runFeatures({ cwd, mode: "standalone", patterns: ["features/missing-*.feature"] })
+      );
+
+      expect(error).not.toBeInstanceOf(ProjectError);
+      expect(error.message).toBe('No feature files found for patterns: "features/missing-*.feature"');
+    });
+
+    it("lets an existing feature file through to the run", async () => {
+      await fs.mkdir(join(cwd, "features"), { recursive: true });
+      await fs.writeFile(join(cwd, "features", "orders.feature"), "Feature: Orders\n");
+      loadExecutorConfigMock.mockResolvedValue(executorConfigFor());
+      expandFilePatternsMock.mockResolvedValue([join(cwd, "features", "orders.feature")]);
+
+      await expect(
+        runFeatures({ cwd, mode: "standalone", patterns: ["features/orders.feature"] })
+      ).resolves.toMatchObject({ success: true });
+      expect(loadExecutorConfigMock).toHaveBeenCalled();
+    });
   });
 
   it("forwards an explicit --cache-dir to the config loader", async () => {
@@ -262,6 +366,7 @@ describe("runFeatures", () => {
     };
 
     it("runs before the orchestrator starts a runner, with what this run resolved", async () => {
+      await writeFeature(cwd, "features/a.feature");
       const order: string[] = [];
       runPreflightMock.mockImplementation(async () => {
         order.push("preflight");
@@ -370,6 +475,7 @@ describe("runFeatures", () => {
     };
 
     it("is prepared for the orchestrator with what this run resolved", async () => {
+      await writeFeature(cwd, "features/a.feature");
       prepareRunManifestMock.mockResolvedValue({ status: "written", path: "/cache/manifests/abc.json" });
       await prepare({
         environment: "ci",
@@ -538,6 +644,7 @@ describe("runFeatures", () => {
     expandFilePatternsMock.mockResolvedValue([]);
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await writeFeature(cwd, "src/features/example.feature");
 
     await expect(
       runFeatures({
@@ -556,6 +663,7 @@ describe("runFeatures", () => {
   });
 
   it("forwards runnerArgs to the native orchestrator", async () => {
+    await writeFeature(cwd, "features/example.feature");
     const executorConfig: ExecutorConfig = {
       runner: "jest",
       roots: {
