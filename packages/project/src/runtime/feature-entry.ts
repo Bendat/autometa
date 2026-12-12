@@ -19,7 +19,7 @@ import {
 } from "../pure/core";
 import { toProjectPath, type RunEnvironment, type RunPlan, type RunStep } from "../run";
 import { readTreeRegistry, type TreeLive } from "../tree/collect";
-import type { TreeExecutorLike, TreeRegistry } from "../tree/types";
+import type { FeatureHost, TreeExecutorLike, TreeRegistry } from "../tree/types";
 import { getProject, getProjectSync, type GetProjectOptions, type ProjectHandle } from "./get-project";
 import { finishTreeEntry } from "./tree-entry";
 
@@ -47,6 +47,13 @@ export interface FeatureEntryOptions extends GetProjectOptions {
    * step undefined. Without it that project's feature stops with AM2506.
    */
   readonly executor?: TreeExecutorLike | undefined;
+  /**
+   * The host the feature runs on, and whether its process is the whole run (D-109). A host whose process is not the
+   * whole run (`wholeRun: false`) refuses a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook
+   * reaches, with AM2534. Absent: the caller's process is the run (a program that calls `featureEntry` for every
+   * feature itself), and the run's fixtures and hooks run.
+   */
+  readonly host?: FeatureHost | undefined;
 }
 
 /** Everything a host needs to register one feature file. */
@@ -181,6 +188,7 @@ const finishEntry = (project: ProjectHandle, placement: Placement, options: Feat
     diagnostics: placement.diagnostics,
     loadedFiles,
     registry: registryFor(uri, options),
+    ...(options.host ? { host: options.host } : {}),
     ...(project.manifestPath ? { manifestPath: toPosix(project.manifestPath) } : {}),
   });
 };
