@@ -175,7 +175,9 @@ interface FactoryParts {
 const fixtureInfo = new WeakMap<object, { readonly context: FixtureContext; readonly view: NodeMeta["fixtures"]; readonly reader: Reader }>();
 
 /**
- * Runs a handler after the asynchronous fixtures its text names are ready, so its synchronous reads find them. When
+ * Runs a handler after the asynchronous fixtures its own text reads (`app.db`, `world.http`, a destructured key) are ready,
+ * so its synchronous reads find them. Nothing else is waited for (D-106): a fixture named any other way (a string, a
+ * comment) may or may not be created early, and one read from a helper is reached with `ready(name)`. When
  * the step ended while it waited (its timeout came first), the handler is not started, because it would run after the
  * report, against a scenario that moved on, and the call fails with AM2520: for a process hook that failure is what every
  * later feature sees, instead of a set-up that quietly never ran.
@@ -367,6 +369,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   const surface = parts.surface ?? fixtureSurface(context, view, reader);
   // Not enumerable: spreading or printing a world must not build every fixture it can reach.
   Object.defineProperty(world, "app", { enumerable: false, configurable: false, value: surface.app });
+  define("ready", { value: surface.ready });
   for (const name of Object.getOwnPropertyNames(surface.top)) {
     Object.defineProperty(world, name, { enumerable: false, configurable: false, get: () => (surface.top as Record<string, unknown>)[name] });
   }

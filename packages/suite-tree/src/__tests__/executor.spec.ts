@@ -79,14 +79,14 @@ describe("steps", () => {
     expect(steps[0]).toMatchObject({ options: { timeout: 5000, tags: [] } });
   });
 
-  it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table` and `docString`", async () => {
+  it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `feature`, `scenario`, `step`, `table` and `docString`", async () => {
     const root = defineSuite({});
     let names: string[] = [];
     root.Given("a world", function (this: object) {
       names = Object.keys(this);
     });
     await build(root).steps[0]?.handler({});
-    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "feature", "is", "log", "scenario", "signal", "skip", "state", "step", "table"]);
+    expect(names.sort()).toEqual(["attach", "cleanup", "docString", "ensure", "feature", "is", "log", "ready", "scenario", "signal", "skip", "state", "step", "table"]);
   });
 });
 
