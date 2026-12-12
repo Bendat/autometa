@@ -459,6 +459,58 @@ Given("an invoice is due", () => trace("step:invoice-due"));
   },
 };
 
+const globalScopingHooks: ConformanceProject = {
+  name: "hooks/global-scoping",
+  group: "hooks",
+  summary:
+    "Hooks follow the steps' rule (D-46 item 7): under stepScoping global every hook applies to every feature, so a root feature that uses a group's step also gets the group's Before and After hooks, nested inside the root's. Under scoped (hooks/order and scope/scoped-groups) a group's hooks stay with its own features.",
+  files: {
+    "support/trace.ts": TRACE,
+    "suite.ts": SUITE,
+    "steps/root-hooks.ts": `import { root } from "../suite";
+import { trace } from "../support/trace";
+
+const { Before, After } = root;
+
+Before(() => trace("Before:root"));
+After(() => trace("After:root"));
+`,
+    "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+`,
+    "groups/shop/shop.steps.ts": `import { shop } from "./node";
+import { trace } from "../../support/trace";
+
+const { Given, Before, After } = shop;
+
+Before(() => trace("Before:shop"));
+After(() => trace("After:shop"));
+Given("a shop step runs", () => trace("step:shop"));
+`,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["features"],
+      steps: ["groups/shop/node.ts", "groups/shop/shop.steps.ts", "steps/root-hooks.ts", "suite.ts"],
+    },
+    modules: {
+      stepScoping: "global",
+      groups: { shop: { root: "groups/shop" } },
+    },
+  },
+}`),
+    "features/till.feature": feature("Feature: Till", [["a root feature using a group's step", ["Given a shop step runs"]]]),
+  },
+  expect: {
+    model: { features: { "features/till.feature": { node: "root", origin: "root" } } },
+    scenarios: [{ file: "features/till.feature", title: "a root feature using a group's step", status: "passed" }],
+    ordered: true,
+    trace: ["Before:root", "Before:shop", "step:shop", "After:shop", "After:root"],
+  },
+};
+
 const teardownUnwindsSetup: ConformanceProject = {
   name: "hooks/teardown-unwinds-setup",
   group: "hooks",
@@ -1052,6 +1104,7 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   singleEnvironment,
   equalRankTie,
   hookOrder,
+  globalScopingHooks,
   teardownUnwindsSetup,
   treeWorld,
 ];
