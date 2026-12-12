@@ -1,7 +1,9 @@
 /**
- * The error for a tag expression that does not parse (AM1206). This file imports nothing, so the
- * pure core, the executor and the runner plugins share one message.
+ * The error for a tag expression that does not parse (AM1206). This file imports only the error base, from
+ * `@autometa/errors` (which imports nothing), so the pure core, the executor and the runner plugins share one message.
  */
+
+import { DiagnosticError } from "@autometa/errors";
 
 /** The diagnostic code for a tag expression that does not parse. See the error-code registry. */
 export const AM1206 = "AM1206";
@@ -63,9 +65,8 @@ const reasonOf = (cause: unknown): string => {
  * Thrown when a tag expression does not parse. It names the expression and where it came from and
  * carries the stable code `AM1206` and the CLI exit code (2).
  */
-export class TagExpressionError extends Error {
+export class TagExpressionError extends DiagnosticError {
   readonly code = AM1206;
-  readonly cause?: unknown;
   readonly exitCode = TAG_EXPRESSION_EXIT_CODE;
   readonly expression: string;
   readonly source: TagExpressionSource;
@@ -76,13 +77,12 @@ export class TagExpressionError extends Error {
     const reason = reasonOf(cause);
     const hint = hintFor(reason);
     super(
-      `${AM1206} error: Invalid tag expression "${expression}" (from ${source}): ${reason}.` +
+      AM1206,
+      `Invalid tag expression "${expression}" (from ${source}): ${reason}.` +
         (hint ? ` ${hint}` : "") +
         ` Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".`,
+      { exitCode: TAG_EXPRESSION_EXIT_CODE, ...(cause !== undefined ? { cause } : {}) }
     );
-    if (cause !== undefined) {
-      Object.defineProperty(this, "cause", { configurable: true, enumerable: false, writable: false, value: cause });
-    }
     this.name = "TagExpressionError";
     this.expression = expression;
     this.source = source;

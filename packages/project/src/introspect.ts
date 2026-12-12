@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
+
 import {
   INTROSPECTION_STATE_KEY,
   type IntrospectionGuardError,
@@ -94,12 +96,10 @@ const CODE_OF: Readonly<Record<Operation, string>> = {
 };
 
 /** An error a detector throws in place of the call it blocked. It carries the code; match on that. */
-class DetectorError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(message);
+class DetectorError extends DiagnosticError {
+  constructor(code: string, detail: string) {
+    super(code, detail);
     this.name = "IntrospectionDetectorError";
-    this.code = code;
   }
 }
 
@@ -530,7 +530,7 @@ const load = async (
           code: known ? code : AM1109,
           severity: known && code !== AM1109 && code !== AM1108 ? (options.detectors === "error" ? "error" : "warning") : "error",
           file,
-          detail: known ? (reason instanceof Error ? reason.message : String(reason)) : `${readableStack(stack, root)}${resolutionHint(stack)}`,
+          detail: known ? (reason instanceof Error ? (isDiagnosticError(reason) && typeof reason.detail === "string" ? reason.detail : reason.message) : String(reason)) : `${readableStack(stack, root)}${resolutionHint(stack)}`,
         });
       }
       const leaked = tracker.leaked();
@@ -556,7 +556,7 @@ const load = async (
           code: AM2533,
           severity: "error",
           file,
-          detail: failure.message.replace(/^AM2533\s+/u, ""),
+          detail: failure.message.replace(/^AM2533:?\s+/u, ""),
         });
       } else if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);

@@ -1,7 +1,12 @@
 /**
- * The diagnostic shape and the codes the project model reports. This file imports nothing, so the
- * pure core can use it anywhere. `ProjectError`, which throws diagnostics, lives one folder up.
+ * The diagnostic shape and the codes the project model reports. This file imports only the shape the lists
+ * of findings share, from `@autometa/errors` (which imports nothing), so the pure core can use it anywhere.
+ * `ProjectError`, which throws diagnostics, lives one folder up.
  */
+
+import { formatDiagnostic, type Diagnostic, type DiagnosticSeverity } from "@autometa/errors";
+
+export { formatDiagnostic, type DiagnosticSeverity };
 
 /**
  * Codes the model reports, as listed in the error-code registry.
@@ -134,14 +139,9 @@ export type ProjectDiagnosticCode =
   | typeof AM2532
   | typeof AM2533;
 
-/** `info` is a finding that never fails a command (AM2109). */
-export type DiagnosticSeverity = "error" | "warning" | "info";
-
 /** One finding about the project. Errors stop the command; warnings are printed. */
-export interface ProjectDiagnostic {
+export interface ProjectDiagnostic extends Diagnostic {
   readonly code: ProjectDiagnosticCode;
-  readonly severity: DiagnosticSeverity;
-  readonly message: string;
   /** The config file the finding is about, when known. */
   readonly configPath?: string;
   /** For AM1004: the key's full path, for example `default.modules.stepScopping`. */
@@ -167,10 +167,6 @@ export interface ProjectDiagnostic {
   /** For AM2102, AM2103 and AM2104: the ids of the definitions involved, in the order they are tried. */
   readonly candidates?: readonly string[];
 }
-
-/** `AM1004 error: ...`, the one-line form the CLI prints. */
-export const formatDiagnostic = (diagnostic: ProjectDiagnostic): string =>
-  `${diagnostic.code} ${diagnostic.severity}: ${diagnostic.message}`;
 
 /**
  * What each introspection finding means and how to fix it, in words a person can act on. The CLI
