@@ -1,14 +1,4 @@
-import {
-  defineFacet,
-  ensureHttp,
-  type FacetContext,
-  type HTTPResponse,
-  type HttpEnsureChain,
-  type HttpResponseLike,
-  type HeaderExpectation,
-  type CacheControlExpectation,
-  type StatusExpectation,
-} from "@autometa/core";
+import { defineFacet, type FacetContext, type HTTPResponse } from "@autometa/core";
 import type { TableRecord } from "@autometa/core/gherkin";
 
 import { normalizeValue, resolveJsonPath } from "../../../utils/json";
@@ -50,49 +40,10 @@ export function requireResponse(world: ClientNeed): HTTPResponse<unknown> {
   return lastResponse;
 }
 
-interface ResponseAssertions {
-  readonly ensure: () => HttpEnsureChain<HttpResponseLike>;
-  hasStatus(expectation: StatusExpectation): void;
-  hasHeader(name: string, expectation?: HeaderExpectation): void;
-  isCacheable(expectation?: CacheControlExpectation): void;
-  hasCorrelationId(headerName?: string): void;
-}
-
 interface JsonAssertions {
   contains(expectations: Iterable<PathExpectation>): void;
-  array(path: string): unknown[];
+  array(path: string): unknown;
 }
-
-/**
- * `ensure.response.hasStatus(200)` and, with no method of its own for it, `ensure.not.response.hasStatus(404)`. The HTTP
- * chain has its own negation, so the facet hands it `isNot` (a check written by hand).
- */
-export const response = defineFacet(
-  ({ isNot, world }: FacetContext<ClientNeed>): ResponseAssertions => {
-    const label = "http response";
-    const chain = (detail?: string): HttpEnsureChain<HttpResponseLike> =>
-      ensureHttp(requireResponse(world), {
-        label: detail ? `${label} (${detail})` : label,
-        negated: isNot,
-      });
-
-    return {
-      ensure: chain,
-      hasStatus(expectation: StatusExpectation) {
-        chain(`status ${expectation}`).toHaveStatus(expectation);
-      },
-      hasHeader(name: string, expectation?: HeaderExpectation) {
-        chain(`header ${name}`).toHaveHeader(name, expectation);
-      },
-      isCacheable(expectation?: CacheControlExpectation) {
-        chain("cacheability").toBeCacheable(expectation);
-      },
-      hasCorrelationId(headerName?: string) {
-        chain(`correlation id${headerName ? ` (${headerName})` : ""}`).toHaveCorrelationId(headerName);
-      },
-    };
-  }
-);
 
 /** `ensure.json.contains(...)`: the facet's `ensure` is negated under `ensure.not.json`, so it needs no code for that. */
 export const json = defineFacet(
@@ -125,7 +76,10 @@ export const json = defineFacet(
         const body = ensureBody();
         const label = `json path ${path}`;
         const resolved = resolveJsonPath(body, path);
-        return ensure(resolved, { label }).toBeInstanceOf(Array).value as unknown[];
+        // The check is the assertion. The value is returned as it is, typed unknown: a negated check
+        // (`ensure.not.json.array`) passes for a value that is not an array.
+        ensure(resolved, { label }).toBeInstanceOf(Array);
+        return resolved;
       },
     };
   }

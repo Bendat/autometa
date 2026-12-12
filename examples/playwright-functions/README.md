@@ -23,7 +23,7 @@ playwright-functions/
 │   │   └── parameter-types.ts   # defineParameterType values: httpMethod, menuRegion, menuSelection, menuSeasonal
 │   ├── brew-buddy/          # Domain harness (API facade + scenario services + capabilities)
 │   │   ├── domain/clients/  #   BrewBuddyClient facade (`app.client`) and the HTTP client of each resource
-│   │   ├── domain/ensure/   #   Assertion facets: response, json, recipes, order (defineFacet)
+│   │   ├── domain/ensure/   #   Assertion facets: json, recipes, order (defineFacet); HTTP matchers in suite.ts
 │   │   ├── capabilities/    #   Intent-focused services (MenuService, OrdersService)
 │   │   ├── recipes/         #   Recipe catalogue and arranger
 │   │   ├── http/            #   HTTP history (the last response, kept for the assertions)
@@ -51,8 +51,8 @@ playwright-functions/
 | `world.app` (the `BrewBuddyClient` facade) | `app.client`, a fixture built from the others: `world.app.client.history`, `.menu`, `.ordering`, `.admin`, ... |
 | `world.baseUrl` from `process.env.BREW_BUDDY_BASE_URL` (read while the project loads) | `env.BREW_BUDDY_BASE_URL` (`defineEnv`), read when a scenario needs it |
 | `AfterScenario(({ world }) => world.app.streamManager.dispose())` | the `streamManager` fixture registers `cleanup.add(...)` when it is built |
-| `.assertionPlugins({ response, json, recipes, order })`, each `({ ensure, isNot }) => (world) => facet` | `assertions: { facets: { response, json, recipes, order } }`, each made with `defineFacet`, typed with `FacetContext<Need>`; the world is `ctx.world` |
-| `hasStatusNot(...)`, `hasHeaderNot(...)` | no method of their own: `world.ensure.not.response.hasStatus(404)` |
+| `.assertionPlugins({ response, json, recipes, order })`, each `({ ensure, isNot }) => (world) => facet` | `assertions: { matchers: { ...httpMatchers }, facets: { json, recipes, order } }`; facets are made with `defineFacet`, typed with `FacetContext<Need>`; the world is `ctx.world` |
+| `hasStatusNot(...)`, `hasHeaderNot(...)` | no method of their own: `world.ensure(requireResponse(world)).not.toHaveStatus(404)` |
 | `runtimeAssertionsPlugin` (`ensure.runtime.hasTable(...)`) | not needed: a step that reads a table declares it, and a feature that gives none fails the step (AM2301) |
 | `ensure` re-exported from the environment, cast to the plugins' type | `world.ensure` for the facets; `ensure` from `@autometa/core` for plain value checks |
 | `.parameterTypes([...])` and `roots.parameterTypes` in the config | `parameterTypes` of the root, each from `defineParameterType`; nothing in the config |
