@@ -1799,7 +1799,7 @@ ensure(response).toHaveCorrelationId();
 ensure(response).not.toHaveStatus(404);
 ```
 
-A tree with no `httpClient()` (an app's own client, say) opts in by declaring them: `defineSuite({ assertions: { matchers: { ...httpMatchers } } })`, with `httpMatchers` from `@autometa/core`. The subject is any object with a numeric `status` and `headers` (a record or a `Headers`): an `HTTPResponse`, a fetch `Response` and an axios response fit with no adapter. They are matchers of the node like any other: on `.not`, `is`, `ensure.soft`, `ensure.all` and the rest of the engine's chains at run time. A node with neither has no `toHaveStatus`: the call is a compile error, and "is not a function" in JavaScript (add `httpClient()` or `...httpMatchers`).
+A tree with no `httpClient()` (an app's own client, say) opts in by declaring them: `defineSuite({ assertions: { matchers: { ...httpMatchers } } })`, with `httpMatchers` from `@autometa/http/runner`. The subject is any object with a numeric `status` and `headers` (a record or a `Headers`): an `HTTPResponse`, a fetch `Response` and an axios response fit with no adapter. They are matchers of the node like any other: on `.not`, `is`, `ensure.soft`, `ensure.all` and the rest of the engine's chains at run time. A node with neither has no `toHaveStatus`: the call is a compile error, and "is not a function" in JavaScript (add `httpClient()` or `...httpMatchers`).
 
 | Matcher | Passes when |
 | --- | --- |

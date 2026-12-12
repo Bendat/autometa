@@ -1,4 +1,4 @@
-import type { HttpClient } from "@autometa/core";
+import type { HttpClient } from "@autometa/http/runner";
 
 /** The client of the bills service, built from the HTTP client of the module that owns it. */
 export class BillsClient {

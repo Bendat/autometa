@@ -42,66 +42,6 @@ export type {
   RuntimeAssertions,
 } from "@autometa/assertions";
 
-// HTTP
-export {
-  HTTP,
-  HTTPRequest,
-  HTTPResponse,
-  SchemaMap,
-  scenarioExchanges,
-  HTTPError,
-  HTTPTransportError,
-  HTTPSchemaValidationError,
-  HTTPPollTimeoutError,
-  createFetchTransport,
-  createAxiosTransport,
-  transformResponse,
-} from "@autometa/http";
-// The HTTP client as a fixture of the suite tree. It is the same function as `@autometa/http/runner`'s; imported from
-// here, a project that has core needs nothing else installed for it.
-export { httpClient, httpMatchers, capturePlugin } from "@autometa/http/runner";
-export type {
-  HttpClient,
-  HttpClientOptions,
-  HttpBrings,
-  HttpMatchers,
-  NarrowByStatus,
-  StatusNarrowing,
-  CaptureOptions,
-} from "@autometa/http/runner";
-export type {
-  HTTPCreateOptions,
-  HeaderPrimitive,
-  HeaderFactory,
-  ParamValue,
-  ParamDictionary,
-  RequestConfigBasic,
-  HTTPRequestContext,
-  HTTPResponseContext,
-  HTTPErrorContext,
-  HTTPLogEvent,
-  HTTPLogSink,
-  HTTPTransport,
-  HTTPTransportResponse,
-  HttpResponseLike,
-  HeaderExpectation,
-  CacheControlExpectation,
-  FetchLike,
-  FetchRequestOptions,
-  AxiosLike,
-  AxiosRequestConfigLike,
-  AxiosResponseLike,
-  HTTPAdditionalOptions,
-  HTTPMethod,
-  SchemaParser,
-  RequestHook,
-  ResponseHook,
-  StatusCode,
-  HTTPRetryOptions,
-  HTTPRetryPredicate,
-  HTTPRetryContext,
-} from "@autometa/http";
-
 // Config
 export { Config, defineConfig, EnvironmentSelector } from "@autometa/config";
 export {
