@@ -4,7 +4,7 @@ import { docStringOf, tableOf } from "@autometa/gherkin";
 import { captureCallSite } from "@autometa/scopes";
 import type { SourceRef } from "@autometa/scopes";
 
-import { FEATURE_LEVEL_HOOKS, currentInFactory, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateInFactory, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
+import { FEATURE_LEVEL_HOOKS, currentAfterStep, currentInFactory, currentOfOtherNode, invalid, requiresInvalid, responsePhraseTaken, rootFromOtherFile, stateConflict, stateInFactory, stateNameReserved, stateUnavailable, stepTagsRefused } from "./errors";
 import { narrowerReads, readFixtures } from "./fixtures";
 import { checkHookOptions, checkStepOptions } from "./options";
 import { didYouMean } from "./unknown-keys";
@@ -14,7 +14,7 @@ import { readPacks } from "./packs";
 import { checkStepData } from "./step-data";
 import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { getPackAttachHook, type PackAttachContext } from "./internal";
-import { seesSlot, slotsSeenBy } from "./scenario-state";
+import { atOrBelow, seesSlot, slotsSeenBy } from "./scenario-state";
 import { isFacet } from "./define";
 import { ENSURE_MEMBERS, ENSURE_OWN_MEMBERS } from "./world-assertions";
 import type {
@@ -626,18 +626,29 @@ function hookFunction(meta: NodeMeta, hook: HookKind) {
   };
 }
 
-/** E4: the running step's world, for helpers. The executor says what it is; outside a step or a hook there is none. */
-function currentFunction(path: string) {
+/**
+ * E4: the running step's world, for helpers. The executor says what it is; outside a step or a hook there is none.
+ * It answers a step or hook of this node or of a node below it, while that step runs (D-108): a step has the world of
+ * the node that declares it, so another node's step would hand back a world without what this node declares.
+ */
+function currentFunction(meta: NodeMeta) {
+  const { path } = meta;
   return function current(): unknown {
     const factory = getRegistry().currentFactory?.();
     if (factory !== undefined) {
       throw currentInFactory(path, factory.name, factory.node);
     }
-    const world = getRegistry().currentWorld?.();
-    if (world === undefined) {
+    const running = getRegistry().currentStep?.();
+    if (running === undefined) {
       throw invalid(`current() on "${path}" was called outside a running step. Call it from a step or a hook.`);
     }
-    return world;
+    if (running.ended) {
+      throw currentAfterStep(path, running.node);
+    }
+    if (!atOrBelow(running.node, meta)) {
+      throw currentOfOtherNode(path, running.node);
+    }
+    return running.world;
   };
 }
 
@@ -723,7 +734,7 @@ function createNode(kind: NodeKind, name: string, parent: NodeMeta | undefined, 
   // The builders are the gherkin package's: what a node adds is the types, which name its parameter types (data-tables DT5).
   node["tableOf"] = tableOf;
   node["docStringOf"] = docStringOf;
-  node["current"] = currentFunction(path);
+  node["current"] = currentFunction(meta);
   node["state"] = stateHandles(meta);
   Object.defineProperty(node, META, { value: meta, enumerable: false });
   if (kind === "root") {

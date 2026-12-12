@@ -239,6 +239,16 @@ export interface HookRegistration {
 export type Registration = StepRegistration | HookRegistration;
 
 /**
+ * What `node.current()` is told about the step or hook a call belongs to: its world, the node that declared it, and
+ * whether it has ended (a callback it left behind keeps its async context).
+ */
+export interface CurrentStep {
+  readonly world: unknown;
+  readonly node: string;
+  readonly ended: boolean;
+}
+
+/**
  * Everything the tree has declared in this process. It lives on `globalThis` under a registered symbol, so two
  * copies of this package (an ESM and a CJS build, say) share one registry, the way the rc collector reads its
  * markers.
@@ -255,8 +265,8 @@ export interface SuiteTreeRegistry {
    * so the plan can check a bound step before a run without importing this package.
    */
   stepDataProblems?: (registration: StepRegistration, presence: { readonly hasTable: boolean; readonly hasDocString: boolean }) => readonly { readonly code: string; readonly message: string }[];
-  /** The tree world of the step or hook that is running now, or `undefined` outside one. `node.current()` reads it. */
-  currentWorld?: () => unknown;
+  /** The step or hook whose async context this is, or `undefined` outside one. `node.current()` reads it (D-108). */
+  currentStep?: () => CurrentStep | undefined;
   /** The fixture whose factory is running now, or `undefined` outside one. `node.current()` asks it first (D-107). */
   currentFactory?: () => CurrentFactory | undefined;
   /** Where env is resolved from (see {@link EnvContext}). `@autometa/project` sets it when it builds a feature's entry. */

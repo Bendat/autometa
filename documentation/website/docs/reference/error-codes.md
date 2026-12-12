@@ -1685,7 +1685,7 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads, `1` when it fails a step or hook.
 
-**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for, or `current()` called where there is no step's world to give: outside a running step or hook, or while a fixture's factory runs (in the factory or in a helper it calls) (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`: the last is kept for the facet a package fixture brings), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, a package fixture's `assertions` option that is malformed or clashes with a name already on the chain (see "Also triggered by" below), an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step, hook or fixture option, or a key of a `defineParameterType` or `defineMatcher` definition, that the call does not take (the message lists the ones it does, and the nearest when the key is a typo), a hook `tags` that is not a string or `order` that is not a finite number, a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
+**Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for, or `current()` called where there is no step's world to give: outside a running step or hook, after the step or hook the call belongs to ended, while the running step belongs to a node that is not the node's own or below it, or while a fixture's factory runs (in the factory or in a helper it calls) (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`: the last is kept for the facet a package fixture brings), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, a package fixture's `assertions` option that is malformed or clashes with a name already on the chain (see "Also triggered by" below), an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step, hook or fixture option, or a key of a `defineParameterType` or `defineMatcher` definition, that the call does not take (the message lists the ones it does, and the nearest when the key is a typo), a hook `tags` that is not a string or `order` that is not a finite number, a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
 **Emitted by.** `@autometa/suite-tree` (`invalid` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1798,6 +1798,41 @@ import { root } from "../suite";
 
 export const summarise = () => root.current().app.order.total();   // the running step's world: refused while the factory runs
 ```
+
+**Also triggered by.** `current()` of a node, called while a step or hook of another node runs. A step has the world of the node that declares it.
+
+```text
+AM2502  current() on "shop" was called while a step or hook of "bar" was running. It is typed as the world of "shop", and the running step has the world of "bar", which is not "shop" or a node below it: what "shop" declares (its fixtures, its overrides, its state) is not in that world. A step or hook has the world of the node that declares it, whichever feature it runs in. Call the current() of that node or of one above it: the root's serves every step.
+```
+
+```ts title="src/groups/shop/till.ts"
+import { shop } from "./shop";
+
+export const openTill = () => shop.current().app.till.open();
+```
+
+```ts title="src/suite.ts"
+Given("the till is open", () => openTill());   // AM2502 in a feature of shop too: this step is the root's
+```
+
+**Fix.** Declare the step on `shop`, or have the helper take what it needs: `openTill(till)`. A helper for every node's steps imports the root's `current()`.
+
+**Also triggered by.** `current()` called after its step ended.
+
+```text
+AM2502  current() on "root" was called after the step or hook of "root" that the call belongs to had ended: by a callback the step left behind (a promise nobody awaited, a timer), or by a listener on something that was opened while it ran. current() is the world of the running step, and from here there is no telling which step that is. Await the work before the step ends, and give a listener what it needs when you register it.
+```
+
+```ts title="src/steps/orders.ts"
+When("I save the order", () => { saveOrder(); });   // AM2502 later: nobody awaited saveOrder()
+
+const saveOrder = async (): Promise<void> => {
+  await db.connect();
+  await root.current().app.orders.save();   // the step has ended by now
+};
+```
+
+**Fix.** `await saveOrder()`. A listener (`server.on("request", ...)`) runs where the thing it listens to was opened, not in your step: hand it what it needs (`const { log } = world`) when you register it.
 
 **Fix.** Use the world the factory is handed, and pass it to the helper: `report: fixture((world) => summarise(world), { scope: "worker" })`. The read of `order` is then checked as any read of the fixture's is ([AM2513](#am2513)).
 

@@ -380,7 +380,7 @@ A step handler and a hook handler receive the same world.
 | `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `ready(name)` | `(name) => Promise<fixture>` | the fixture, awaited: creates it if nothing has, waits for an asynchronous factory, resolves with what `app.name` reads. On every world, a factory's included. See [Asynchronous factories](#asynchronous-factories). `ready` is a name of the world, so a fixture cannot be called `ready` ([AM2511](./error-codes.md#am2511)) |
 | `log(text)` | `(string) => void` | a line in the step's report |
-| `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON. On a scenario's worlds: a step's, a scenario hook's, a scenario-scoped fixture's |
+| `attach(name, data, options?)` | `(string, string \| Uint8Array \| unknown, AttachOptions?) => void` | text, bytes or JSON; `options` is `{ mediaType?, fileName? }`, see [Media types](#media-types). On a scenario's worlds: a step's, a scenario hook's, a scenario-scoped fixture's |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending. On a scenario's worlds: a step's, a scenario hook's, a scenario-scoped fixture's |
 | `signal` | `{ aborted: boolean }` | aborted when the step ends |
 | `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order; added in `BeforeRule` or `AfterRule`, it runs after the rule's last scenario and its `AfterRule` hooks. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
@@ -391,6 +391,42 @@ A step handler and a hook handler receive the same world.
 | `table` | what the step's `table` option declares | the step's table, typed by its declaration: a typed table, `undefined` when declared `.optional()` and the feature gives none, and a message type (not a table) when the step declares none. See [A step's table and doc string](#a-steps-table-and-doc-string) |
 | `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
+
+### Media types
+
+`attach(name, data, options?)` stores the attachment with a media type, and a reporter shows it by that type. The media type is the first of these that applies:
+
+1. `options.mediaType`, when given;
+2. for text and bytes, the one the name's extension gives, from this table (the extension is read without regard to case, from the last segment of the name);
+3. otherwise what the data is: text is `text/plain`, bytes are `application/octet-stream`;
+4. anything else (an object, a number, `null`) is `application/json`, whatever the name says.
+
+| Extension | Media type | Extension | Media type |
+| --- | --- | --- | --- |
+| `.png` | `image/png` | `.html` | `text/html` |
+| `.jpg`, `.jpeg` | `image/jpeg` | `.xml` | `application/xml` |
+| `.gif` | `image/gif` | `.csv` | `text/csv` |
+| `.webp` | `image/webp` | `.txt`, `.log` | `text/plain` |
+| `.svg` | `image/svg+xml` | `.zip` | `application/zip` |
+| `.pdf` | `application/pdf` | `.json` | `application/json` |
+
+`fileName` is the name a reporter saves the attachment under. Like `name`, it is masked by the redactor ([Secrets](#secrets)). A screenshot taken on a failed step, with its media type and file name written out:
+
+```ts title="src/suite.ts"
+import { AfterStep } from "./suite";
+
+AfterStep(async ({ step, attach, app }) => {
+  if (step.status === "failed") {
+    // `.png` in the name is enough; the options say it outright here.
+    attach(`failure-${step.line}`, await app.browser.screenshot(), {
+      mediaType: "image/png",
+      fileName: `failure-${step.line}.png`,
+    });
+  }
+});
+```
+
+An attachment whose name ends in `.png` before this change was stored as `application/octet-stream`; it is `image/png` now.
 
 ### Where a world is, and how things went
 
@@ -759,6 +795,16 @@ fixtures({ fixture }) {
 ```
 
 What a fixture returns is not its factory: a method of a page object that a step calls later runs in that step, and `current()` there is the step's world. A [facet](#definefacet) is not such a helper: it is handed its world as `ctx.world`.
+
+`current()` answers a step or a hook of its own node, or of a node below it. A step has the world of the node that declares it, whichever feature it runs in, so `shop.current()` called while a step of the root or of another group runs would hand back a world without what `shop` declares. It throws [AM2502](./error-codes.md#am2502) instead. Import `current` from the node the helper is for, or from one above every step that calls it: the root's answers them all.
+
+```ts title="src/groups/shop/till.ts"
+import { shop } from "./shop";
+
+export const openTill = () => shop.current().app.till.open();   // AM2502 in a step of the root, or of another group
+```
+
+It also throws once the step has ended: in a promise nobody awaited, in a timer, in a listener on something that was opened while the step ran. Await the work before the step ends, and give a listener what it needs when you register it. A cleanup added with `cleanup.add` in a step is given the step back, so `current()` works in it.
 
 ## State
 
@@ -1251,7 +1297,7 @@ env: {
 
 | Code | When |
 | --- | --- |
-| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step or in a fixture's factory, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
+| [AM2502](./error-codes.md#am2502) | an invalid declaration (a `state` entry that is not a slot, a `use` or a pack that is not valid, and a `packageFixture` `assertions` option that is not valid or clashes with another, included), `current()` outside a step, after its step ended, in a step of another node, or in a fixture's factory, an asynchronous matcher inside `toEqual`, `state.has(name)` with an unknown name |
 | [AM2503](./error-codes.md#am2503) | retired: a project that mixed a tree with the rc builder, which is removed |
 | [AM2504](./error-codes.md#am2504) | a node the config does not declare |
 | [AM2506](./error-codes.md#am2506) | a feature on a tree that has no executor in the process |
