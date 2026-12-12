@@ -98,6 +98,17 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
   return env;
 };
 
+/**
+ * What Playwright reports for a spec: `passed` when every test met its expectation, `skipped` when every test was
+ * skipped (a scenario that ended pending calls `test.skip()` at run time), and `failed` otherwise.
+ */
+const specStatus = (spec: JsonSpec): "passed" | "failed" | "skipped" => {
+  if (spec.tests.length > 0 && spec.tests.every((test) => test.status === "expected")) {
+    return "passed";
+  }
+  return spec.tests.length > 0 && spec.tests.every((test) => test.status === "skipped") ? "skipped" : "failed";
+};
+
 const directoryFor = (project: ConformanceProject, mode: Mode): string =>
   join(workDir, mode, project.name.replace(/\//gu, "__"));
 
@@ -201,8 +212,7 @@ const driveProject = async (
       const visit = (suite: JsonSuite): void => {
         for (const spec of suite.specs ?? []) {
           found += 1;
-          const passed = spec.tests.length > 0 && spec.tests.every((test) => test.status === "expected");
-          scenarios.push({ file: feature, title: spec.title, status: passed ? "passed" : "failed" });
+          scenarios.push({ file: feature, title: spec.title, status: specStatus(spec) });
         }
         for (const child of suite.suites ?? []) visit(child);
       };

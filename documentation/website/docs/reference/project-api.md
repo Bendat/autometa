@@ -871,4 +871,11 @@ console.log(renderParityTable(cells));
 
 `checkPlan(project, model, plan)` is the model-level counterpart for the plan: each project states, in `expect.model.plan`, which steps must come out undefined, ambiguous or out of scope, which definitions must be unused and which codes the plan must report. The `scope/scoped-groups` project, for instance, expects the two out-of-scope steps its failing scenarios use, and `scope/equal-rank-tie` expects the two ties and their twins.
 
+Each expected scenario has a `status` of `passed`, `failed` or `skipped`. A scenario is `skipped` when a step calls `skip(reason)` and ends it pending, or when its node's `requires` is not met, so the profile skips it before any step runs. `behaviour/skip-and-requires` covers both, with the steps after the `skip` expected not to trace, beside an ordinary scenario that passes:
+
+```ts
+const skipped = conformanceProjects.find((project) => project.name === "behaviour/skip-and-requires");
+// expect.scenarios includes { file: "features/skip.feature", title: "a scenario that is not finished", status: "skipped" }
+```
+
 A host is known to disagree with a project when the project's `known` lists it with a reason; the cell then reads `known` and does not fail CI. A known case that starts passing fails, so the entry is removed in the change that fixes it.
