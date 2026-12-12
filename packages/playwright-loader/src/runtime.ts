@@ -81,6 +81,7 @@ export const loadFeature = async (options: LoadFeatureOptions): Promise<FeatureE
     cwd: options.cwd,
     project,
     source: options.source,
+    host: { name: "Playwright", wholeRun: false },
   });
 };
 
