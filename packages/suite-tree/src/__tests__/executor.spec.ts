@@ -1,7 +1,8 @@
 import { EnsureError, is } from "@autometa/assertions";
-import { isScenarioPendingError, runInStepScope, setStepDocstringInfo } from "@autometa/executor";
+import { registerTestListener, resetEventBus, type AttachmentEvent } from "@autometa/events";
+import { isScenarioPendingError, runInStepScope, runWithAttachmentContext, setStepDocstringInfo } from "@autometa/executor";
 import { createStepArgumentMatcher } from "@autometa/executor/internal";
-import { docStringOf } from "@autometa/gherkin";
+import { docStringOf, type SimplePickle } from "@autometa/gherkin";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineFacet, defineMatcher, defineParameterType, defineStepPack, defineSuite, getRegistry, readNode, resetRegistry, response } from "../index";
@@ -298,6 +299,29 @@ describe("the rest of the world", () => {
       attach("data", { a: 1 });
     });
     await expect(build(root).steps[0]?.handler({})).resolves.toBeUndefined();
+  });
+
+  it("`attach` takes a media type and a file name: a known extension sets the media type, and both reach the event", async () => {
+    const pickle = { feature: { name: "F" }, scenario: { name: "S" } } as unknown as SimplePickle;
+    const seen: AttachmentEvent[] = [];
+    resetEventBus();
+    registerTestListener({ onAttachment: ({ event }) => void seen.push(event) });
+    const root = defineSuite({});
+    root.Given("a screenshot", ({ attach }: any) => {
+      attach("shot.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+      attach("report", "# Done", { mediaType: "text/markdown", fileName: "report.md" });
+      attach("order", { id: 7 });
+    });
+    await runWithAttachmentContext({ pickle }, async () => {
+      await build(root).steps[0]?.handler({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    resetEventBus();
+    expect(seen.map((event) => [event.name, event.mediaType, event.fileName])).toEqual([
+      ["shot.png", "image/png", undefined],
+      ["report", "text/markdown", "report.md"],
+      ["order", "application/json", undefined],
+    ]);
   });
 
   it("`signal` is aborted once the step has ended", async () => {

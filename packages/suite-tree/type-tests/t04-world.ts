@@ -110,3 +110,11 @@ Given('a step reads table and docString directly', { table: tableOf(), docString
   const text = docString.content.trim();
   void [rows, text];
 });
+
+// ---- attach(name, data, options?): the options are optional, and a wrong key is an error (D-113 item 2)
+Given('an attachment is written', ({ attach }) => {
+  attach('shot.png', new Uint8Array());
+  attach('report', 'text', { mediaType: 'text/markdown', fileName: 'report.md' });
+  // @ts-expect-error  the options are mediaType and fileName: a media type under another key is not one of them
+  attach('report', 'text', { mediaTyp: 'text/markdown' });
+});
