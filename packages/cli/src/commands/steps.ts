@@ -15,7 +15,7 @@ import {
   stepsDocument,
   type StepsReport,
 } from "../steps/report";
-import { selectionPaths } from "../utils/project-manifest";
+import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 import { cliVersion } from "../version";
 
@@ -50,7 +50,8 @@ const nonEmpty = (value: string | undefined): value is string => typeof value ==
  * `run` preflight, so importing a step file cannot start a service. What a file did that it should not
  * have is a warning (AM1101 to AM1105) in the report.
  *
- * Config, selection and tag errors are thrown as `ProjectError` (AM1xxx, AM2108; exit code 2). A step
+ * Config, selection and tag errors are thrown as `ProjectError` (AM1xxx, AM2108; exit code 2), and a feature path
+ * typed on the command line that does not exist is AM1207, also exit code 2. A step
  * or support file that throws while it loads, or that calls something Autometa refuses during a load
  * (AM1108), is an error naming the file (AM1109, AM1108; exit code 3). Findings about steps are not
  * errors here: they are the report (the exit code is 4 when one is an error, as for `verify`).
@@ -58,6 +59,12 @@ const nonEmpty = (value: string | undefined): value is string => typeof value ==
 export async function stepsProject(options: StepsOptions = {}): Promise<StepsReport> {
   const cwd = resolvePath(options.cwd ?? process.cwd());
   const env = options.env ?? process.env;
+
+  // AM1207: a feature path typed on the command line that does not exist stops the check before the config loads, as `run` does.
+  const missingPaths = missingFeaturePaths(cwd, options.paths ?? []);
+  if (missingPaths.length > 0) {
+    throw new ProjectError(missingPaths);
+  }
 
   let loaded: Awaited<ReturnType<typeof loadProject>>;
   try {

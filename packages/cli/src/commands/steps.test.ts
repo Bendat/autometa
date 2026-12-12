@@ -349,6 +349,49 @@ describe("a glob that matches nothing", () => {
   });
 });
 
+describe("a feature path that does not exist (AM1207)", () => {
+  it("is a selection error with exit code 2 that names the missing file", async () => {
+    const root = write("missing-file");
+    await expect(
+      stepsProject({ cwd: root, env: cleanEnv(), paths: ["groups/shop/cart/nope.feature"] })
+    ).rejects.toMatchObject({
+      code: "AM1207",
+      exitCode: 2,
+      message: 'AM1207 error: Feature path "groups/shop/cart/nope.feature" does not exist. Check the spelling; paths are relative to the folder you run from.',
+      diagnostics: [expect.objectContaining({ code: "AM1207", severity: "error" })],
+    });
+  });
+
+  it("is AM1207 for a folder that does not exist, as for a file", async () => {
+    const root = write("missing-folder");
+    await expect(stepsProject({ cwd: root, env: cleanEnv(), paths: ["groups/missing"] })).rejects.toMatchObject({
+      code: "AM1207",
+      exitCode: 2,
+      diagnostics: [expect.objectContaining({ code: "AM1207", message: expect.stringContaining('"groups/missing"') })],
+    });
+  });
+
+  it("names every missing path in one error", async () => {
+    const root = write("missing-two");
+    await expect(
+      stepsProject({ cwd: root, env: cleanEnv(), paths: ["groups/shop/cart/nope.feature", "groups/missing"] })
+    ).rejects.toMatchObject({
+      diagnostics: [
+        expect.objectContaining({ code: "AM1207", message: expect.stringContaining("groups/shop/cart/nope.feature") }),
+        expect.objectContaining({ code: "AM1207", message: expect.stringContaining("groups/missing") }),
+      ],
+    });
+  });
+
+  it("keeps AM1205 for a glob that matches no file: a glob is a pattern, not a path", async () => {
+    const root = write("missing-glob");
+    const report = await stepsProject({ cwd: root, env: cleanEnv(), paths: ["groups/**/missing-*.feature"] });
+    expect(report.warnings.map((warning) => warning.code)).toEqual(["AM1205"]);
+    expect(report.counts.scenarios).toBe(0);
+  });
+
+});
+
 describe("warnings without a location in the message", () => {
   it("print the definition's file and line", () => {
     const report = {
@@ -458,6 +501,30 @@ describe("autometa steps (the command)", () => {
     expect(parsed.selection.groups).toEqual(["shop"]);
     // The shop group has an ambiguous step, which is an error.
     expect(process.exitCode).toBe(4);
+  });
+
+  it("prints a stopped document under --json for a path that does not exist: AM1207, exit 2, nothing on stderr", async () => {
+    const root = write("missing-json");
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+    await run("--json", "groups/shop/cart/nope.feature");
+
+    const parsed = JSON.parse(out) as { exitCode: number; ok: boolean; diagnostics: Array<{ code: string; message: string }> };
+    expect(parsed.exitCode).toBe(2);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.diagnostics.map((entry) => entry.code)).toEqual(["AM1207"]);
+    expect(parsed.diagnostics[0]?.message).toContain('"groups/shop/cart/nope.feature"');
+    expect(process.exitCode).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
+  it("prints AM1207 on standard error in text mode, with exit code 2 and no stdout", async () => {
+    const root = write("missing-text");
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+    await run("groups/missing");
+
+    expect(process.exitCode).toBe(2);
+    expect(out).toBe("");
+    expect(errors.join("\n")).toContain('AM1207 error: Feature path "groups/missing" does not exist.');
   });
 
   it("exits 2 for a selection error and 3 for a step file that throws, printing no stack", async () => {

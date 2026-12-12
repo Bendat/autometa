@@ -1,17 +1,21 @@
+import { existsSync } from "node:fs";
 import { relative, resolve as resolvePath, sep } from "node:path";
 
 import type { Config } from "@autometa/config";
 import {
+  AM1207,
   MANIFEST_ENV_VAR,
   loadProject,
   resolveLoadedProject,
   writeManifest,
+  type ProjectDiagnostic,
   type ProjectModel,
   type SelectionInput,
 } from "@autometa/project";
 import { hasGlobMagic } from "@autometa/project/pure";
 
 import { expandFilePatterns } from "./glob";
+import { isGlobPattern } from "./glob-pattern";
 
 /** The diagnostic code for a manifest the CLI could not write. See the error-code registry. */
 export const AM1013 = "AM1013";
@@ -115,6 +119,32 @@ export const selectionPaths = async (options: {
   }
   return Array.from(new Set(paths));
 };
+
+/**
+ * AM1207: a feature path typed on the command line that does not exist. `run`, `steps` and `verify` check
+ * it before anything loads, so every runner gets the same answer and a typo is an error, not a run or a
+ * check with no tests in it. A glob is a pattern, not a path, so a glob that matches nothing is left to the
+ * selection (AM1205, or AM1019 under Playwright). Paths are relative to the working folder, as the command
+ * line gives them.
+ */
+const isLiteralPath = (pattern: string): boolean => pattern.trim().length > 0 && !isGlobPattern(pattern);
+
+const doesNotExistUnder =
+  (cwd: string) =>
+  (pattern: string): boolean =>
+    !existsSync(resolvePath(cwd, pattern));
+
+const missingPathDiagnostic = (pattern: string): ProjectDiagnostic => ({
+  code: AM1207,
+  severity: "error",
+  message:
+    `Feature path "${pattern.split("\\").join("/")}" does not exist. ` +
+    "Check the spelling; paths are relative to the folder you run from.",
+});
+
+/** The AM1207 diagnostics for the literal paths in `patterns` that `cwd` does not hold, one per path, in order. */
+export const missingFeaturePaths = (cwd: string, patterns: readonly string[]): ProjectDiagnostic[] =>
+  patterns.filter(isLiteralPath).filter(doesNotExistUnder(cwd)).map(missingPathDiagnostic);
 
 /**
  * The step `autometa run` takes before it starts a Vitest, Jest or Playwright process: write the

@@ -15,7 +15,7 @@ import { StepLoadError } from "../runtime/step-load-error";
 import { stepErrors, warningDiagnostic } from "../steps/diagnostics";
 import { introspectionBlocks, uncheckedLines } from "../steps/introspection-text";
 import { buildStepsReport, formatStepFindings, plural, type ReportWarning } from "../steps/report";
-import { selectionPaths } from "../utils/project-manifest";
+import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 
 import { AM2110, checkArguments } from "./bind";
@@ -111,6 +111,13 @@ const selectionOf = async (state: VerifyState, input: StageInput): Promise<Selec
 const parse: StageDef = {
   name: "parse",
   async run(state, input) {
+    // AM1207: a feature path typed on the command line that does not exist is a finding of this stage, checked
+    // before the config loads (as `run` and `steps` check it). The stage stops here, so the later stages are blocked.
+    const missing = missingFeaturePaths(input.cwd, input.paths ?? []);
+    if (missing.length > 0) {
+      state.unusable = true;
+      return { ran: failed(missing, input.cwd) };
+    }
     try {
       state.loaded = await loadProject({
         cwd: input.cwd,

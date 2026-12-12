@@ -181,6 +181,44 @@ describe("verify: the parse stage", () => {
     expect(report.diagnostics[0]).toMatchObject({ stage: "parse", code: "AM1201", severity: "error", fixes: [] });
   });
 
+  it("reports a feature file that does not exist as AM1207 in parse, exit 2, and blocks the later stages", async () => {
+    const root = write("parse-missing-file", CLEAN);
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv(), paths: ["groups/shop/cart/nope.feature"], allStages: true });
+
+    expect(codes(report)).toEqual(["AM1207"]);
+    expect(report.exitCode).toBe(2);
+    expect(report.ok).toBe(false);
+    expect(stageStates(report)).toEqual({ parse: "failed", resolve: "blocked-by:parse", bind: "blocked-by:parse" });
+    expect(report.diagnostics[0]).toMatchObject({
+      stage: "parse",
+      code: "AM1207",
+      severity: "error",
+      message: 'Feature path "groups/shop/cart/nope.feature" does not exist. Check the spelling; paths are relative to the folder you run from.',
+      fixes: [],
+    });
+  });
+
+  it("reports a folder that does not exist as AM1207, and names every missing path in one run", async () => {
+    const root = write("parse-missing-folder", CLEAN);
+    const { report, text } = await verifyProject({ cwd: root, env: cleanEnv(), paths: ["groups/missing", "groups/shop/cart/nope.feature"] });
+
+    expect(report.diagnostics.map((entry) => [entry.code, entry.message.includes("groups/missing")])).toEqual([
+      ["AM1207", true],
+      ["AM1207", false],
+    ]);
+    expect(report.exitCode).toBe(2);
+    expect(text).toContain("AM1207 error: Feature path \"groups/missing\" does not exist.");
+  });
+
+  it("keeps AM1205, a warning, for a glob that matches no file: a glob is a pattern, not a path", async () => {
+    const root = write("parse-missing-glob", CLEAN);
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv(), paths: ["groups/**/missing-*.feature"] });
+
+    expect(codes(report)).toEqual(["AM1205"]);
+    expect(report.diagnostics[0]?.severity).toBe("warning");
+    expect(report.exitCode).toBe(0);
+  });
+
   it("reports an invalid tag expression as AM1206, exit 2", async () => {
     const root = write("parse-tags", CLEAN);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), tags: "@a and" });
@@ -988,6 +1026,16 @@ describe("registerVerifyCommand", () => {
     const selection = await run(write("command-selection", CLEAN), ["-g", "nope", "--json"]);
     expect(selection.exitCode).toBe(2);
     expect((JSON.parse(selection.stdout) as VerifyReport).diagnostics[0]?.code).toBe("AM1201");
+  });
+
+  it("prints AM1207 in the JSON document for a feature path that does not exist, exit 2", async () => {
+    const root = write("command-missing-path", CLEAN);
+    const { stdout, exitCode } = await run(root, ["--json", "groups/shop/cart/nope.feature"]);
+
+    const report = JSON.parse(stdout) as VerifyReport;
+    expect(exitCode).toBe(2);
+    expect(report.diagnostics.map((entry) => entry.code)).toEqual(["AM1207"]);
+    expect(report.stages[0]).toMatchObject({ name: "parse", ok: false });
   });
 
   it("exits 2 with AM1005 and no stack for an environment the config does not define", async () => {
