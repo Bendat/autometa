@@ -755,7 +755,7 @@ An AM2517 is not kept as the fixture's failure. The read that failed started the
 
 ### Hooks per worker and per run
 
-`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running.
+`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run. They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/error-codes.md#am2513), and `state` is [AM2510](../reference/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
 
 ```ts title="src/suite.ts"
 BeforeAll(({ app }) => { /* app.db is open */ });
