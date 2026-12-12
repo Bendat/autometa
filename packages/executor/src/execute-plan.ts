@@ -377,9 +377,14 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     featureTimeout.milliseconds
   );
 
-  // Work that outlives a feature (see `onHostEnd`) waits for the host's own end: a root-level afterAll.
+  // Work that outlives a feature (see `onHostEnd`) waits for the end of the host's worker (D-111): the worker's own
+  // teardown where the runtime has one (Playwright), a root-level afterAll of the test file where it has not (Vitest, Jest).
   if (!dryRun && hasHostEnd()) {
-    runtime.afterAll(runHostEnd, HOST_END_TIMEOUT_MS);
+    if (runtime.afterWorker) {
+      runtime.afterWorker(runHostEnd, HOST_END_TIMEOUT_MS);
+    } else {
+      runtime.afterAll(runHostEnd, HOST_END_TIMEOUT_MS);
+    }
   }
 
   // When no scenario runs, the host runner never runs the feature's beforeAll and afterAll, so

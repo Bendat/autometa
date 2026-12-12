@@ -35,6 +35,13 @@ export interface ExecutorRuntime {
   afterAll(handler: HookHandler, timeout?: number): void;
   beforeEach(handler: HookHandler, timeout?: number): void;
   afterEach(handler: HookHandler, timeout?: number): void;
+  /**
+   * Registers work for the end of what the host keeps for a worker (D-111): the worker fixtures and `AfterAll` hooks of the
+   * suite tree end there. Optional: absent, the executor asks for a root-level `afterAll` of the test file being registered,
+   * which is the end of a worker where a worker is one test file (Vitest, Jest). Registering the same handler again, as every
+   * feature of a worker does, must not run it twice.
+   */
+  afterWorker?(handler: HookHandler, timeout?: number): void;
   currentTestName(): string | undefined;
   /**
    * Report the running test as skipped, with `reason`, once its body has finished. Optional: the executor calls it at the
