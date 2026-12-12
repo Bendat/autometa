@@ -281,7 +281,7 @@ describe("vitest and the manifest: failures name their code", () => {
     expect(outcome.output).toContain('the run-scoped fixture "licence" of "root"');
     expect(outcome.output).toContain('BeforeRun of "root"');
     expect(outcome.output).toContain('AfterRun of "root"');
-    expect(outcome.scenarios).toEqual([
+    expect(sorted(outcome).scenarios).toEqual([
       { file: "features/one.feature", title: "features/one.feature", status: "failed" },
       { file: "features/two.feature", title: "features/two.feature", status: "failed" },
     ]);
