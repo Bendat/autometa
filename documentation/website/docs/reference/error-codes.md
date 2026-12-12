@@ -3599,7 +3599,7 @@ extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
 **Message.**
 
 ```text
-(node:1234) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or mark the scenario unfinished with a Pending(...) step.
+(node:1234) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
 ```
 
 **Triggered by.**
@@ -3610,7 +3610,7 @@ Scenario: Checkout
   Given a full cart
 ```
 
-**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or mark the scenario with a `Pending(...)` step.
+**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)).
 
 ### `AUTOMETA_INVALID_DURATION` {#autometa_invalid_duration}
 
