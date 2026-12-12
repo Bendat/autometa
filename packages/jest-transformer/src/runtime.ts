@@ -27,7 +27,7 @@ export const loadFeature = (options: LoadFeatureOptions): FeatureEntry =>
     cwd: options.cwd,
     ...(options.config ? { config: options.config } : {}),
     source: options.source,
-    host: { name: "Jest", wholeRun: false },
+    host: { name: "Jest", wholeRun: false, worker: "one test file" },
   });
 
 export type { FeatureEntry };

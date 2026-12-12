@@ -277,7 +277,8 @@ describe("vitest and the manifest: failures name their code", () => {
     const declared = conformanceProjects.find((project) => project.name === "behaviour/tree-run-scope") as ConformanceProject;
     const outcome = await driveProject(declared, "no-manifest", { directory: join(workDir, "run-scope") });
     expect(outcome.output).toContain("AM2534");
-    expect(outcome.output).toContain("Vitest runs each test file apart from the others");
+    expect(outcome.output).toContain("on Vitest no one process is sure to run all of it");
+    expect(outcome.output).toContain("it is what Vitest keeps, for one test file.");
     expect(outcome.output).toContain('the run-scoped fixture "licence" of "root"');
     expect(outcome.output).toContain('BeforeRun of "root"');
     expect(outcome.output).toContain('AfterRun of "root"');
