@@ -16,7 +16,7 @@ interface Report {
   exitCode: number;
   rev: string | null;
   stages: Array<{ name: string; ok?: boolean; skipped?: string }>;
-  summary: { features: number; scenarios: number; steps: { resolved: number; undefined: number; ambiguous: number; outOfScope: number } };
+  counts: { features: number; scenarios: number; steps: number; resolved: number; undefined: number; ambiguous: number; outOfScope: number; stepData: number };
   diagnostics: Array<{ id: string; stage: string; code: string; severity: string; message: string; location?: { file: string; line?: number } }>;
   next: Array<{ do: string; argv: string[] }>;
 }
@@ -55,7 +55,7 @@ describe("autometa verify", () => {
     expect(run.journal).toEqual([]);
   });
 
-  it("--json is a versioned document: stages, summary, numbered diagnostics and the rerun command", async () => {
+  it("--json is a versioned document: stages, counts, numbered diagnostics and the rerun command", async () => {
     const { report, exitCode } = await json("-t", "@wip");
 
     expect(exitCode).toBe(4);
@@ -64,7 +64,7 @@ describe("autometa verify", () => {
     expect(report.exitCode).toBe(4);
     expect(report.rev).toMatch(/^[0-9a-f]+$/u);
     expect(states(report)).toEqual({ parse: "ok", resolve: "failed", bind: "blocked-by:resolve" });
-    expect(report.summary).toMatchObject({ features: 1, scenarios: 3, steps: { undefined: 2, ambiguous: 1 } });
+    expect(report.counts).toMatchObject({ features: 1, scenarios: 3, undefined: 2, ambiguous: 1 });
     expect(report.diagnostics.map((entry) => [entry.id, entry.code, entry.location])).toEqual([
       ["d1", "AM2101", { file: "features/menu-wip.feature", line: 8 }],
       ["d2", "AM2101", { file: "features/menu-wip.feature", line: 14 }],
@@ -83,7 +83,7 @@ describe("autometa verify", () => {
     const { report } = await json("-t", "@wip and @typo");
 
     expect(report.diagnostics.map((entry) => entry.code)).toEqual(["AM2101"]);
-    expect(report.summary.scenarios).toBe(1);
+    expect(report.counts.scenarios).toBe(1);
   });
 
   it("reports the same project the same way on every run, rev included", async () => {

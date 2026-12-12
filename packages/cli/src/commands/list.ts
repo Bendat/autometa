@@ -8,16 +8,22 @@ import {
   formatDiagnostic,
   loadProject,
   resolveLoadedProject,
+  type ProjectDiagnostic,
 } from "@autometa/project";
 
 import { effectiveTags } from "../utils/tag-filter";
 import {
+  LISTING_SCHEMA,
   buildListing,
   buildMatrix,
   formatListingText,
+  listDocument,
   type Listing,
   type MatrixGranularity,
 } from "../listing/listing";
+import { fromProjectDiagnostic } from "../report/diagnostics";
+import { stoppedDocument } from "../report/document";
+import { cliVersion } from "../version";
 
 export type ListFormat = "text" | "json" | "github-matrix";
 
@@ -45,12 +51,22 @@ export interface ListOptions {
 
 const nonEmpty = (value: string | undefined): value is string => typeof value === "string" && value.trim().length > 0;
 
+/** What `listProject` hands back: the listing, and what the command should say about it. */
+export interface ListResult {
+  readonly listing: Listing;
+  /** The warnings the project's selection raised, left for the command to print (text, matrix: stderr) or to put in the document (JSON). */
+  readonly warnings: readonly ProjectDiagnostic[];
+  /** The project root, which locations in the warnings are relative to. */
+  readonly root: string;
+}
+
 /**
  * Loads the project the way `autometa run` does and lists its groups and modules. `-g`, `-m` and
  * the tags narrow the listing with the same rules as a run; an unknown group or module is an error
- * (AM1201, AM1202, AM1203) and an invalid tag expression is AM1206, both exit code 2.
+ * (AM1201, AM1202, AM1203) and an invalid tag expression is AM1206, both exit code 2. Warnings are
+ * returned, not printed.
  */
-export async function listProject(options: ListOptions = {}): Promise<Listing> {
+export async function listProject(options: ListOptions = {}): Promise<ListResult> {
   const cwd = resolvePath(options.cwd ?? process.cwd());
   const env = options.env ?? process.env;
   const loaded = await loadProject({
@@ -75,13 +91,8 @@ export async function listProject(options: ListOptions = {}): Promise<Listing> {
   if (errors.length > 0) {
     throw new ProjectError(errors);
   }
-  for (const warning of model.diagnostics) {
-    // An empty selection is a normal answer for a listing, so AM1204 and AM1205 stay quiet.
-    if (warning.code !== AM1204 && warning.code !== AM1205) {
-      // eslint-disable-next-line no-console -- CLI warning, on stderr so stdout stays parseable
-      console.warn(formatDiagnostic(warning));
-    }
-  }
+  // An empty selection is a normal answer for a listing, so AM1204 and AM1205 stay quiet.
+  const warnings = model.diagnostics.filter((warning) => warning.code !== AM1204 && warning.code !== AM1205);
 
   // The flags a job must repeat to reproduce this listing. Environment variables are not repeated:
   // the job has its own.
@@ -99,7 +110,7 @@ export async function listProject(options: ListOptions = {}): Promise<Listing> {
   const wantsAny =
     options.includeGroups === true || options.includeModules === true || options.includeFeatures === true;
   const wantsShards = options.shards !== undefined;
-  return buildListing(model, {
+  const listing = buildListing(model, {
     include: {
       groups: wantsAny ? options.includeGroups === true : !wantsShards,
       modules: wantsAny ? options.includeModules === true : !wantsShards,
@@ -110,6 +121,7 @@ export async function listProject(options: ListOptions = {}): Promise<Listing> {
     featurePath: (uri) => relative(cwd, resolvePath(loaded.root, uri)).split("\\").join("/"),
     baseArgs,
   });
+  return { listing, warnings, root: loaded.root };
 }
 
 function collectRepeatedString(value: string, previous: string[]): string[] {
@@ -173,7 +185,7 @@ export function registerListCommand(program: Command): Command {
 
           // A matrix is built from one granularity, whatever --groups/--modules said.
           const features = by === "feature";
-          const listing = await listProject({
+          const { listing, warnings, root } = await listProject({
             cwd: process.cwd(),
             ...(flags.config ? { configPath: flags.config } : {}),
             ...(flags.environment ? { environment: flags.environment } : {}),
@@ -187,15 +199,35 @@ export function registerListCommand(program: Command): Command {
           });
 
           if (format === "json") {
+            // The warnings are in the document, so stderr stays empty.
+            const document = listDocument(listing, {
+              version: cliVersion,
+              selection: { groups: flags.group ?? [], modules: flags.module ?? [] },
+              diagnostics: warnings.map((warning) => fromProjectDiagnostic(warning, root)),
+            });
             // eslint-disable-next-line no-console -- the command's output
-            console.log(JSON.stringify(listing, null, 2));
-          } else if (matrix) {
+            console.log(JSON.stringify(document, null, 2));
+            return;
+          }
+          for (const warning of warnings) {
+            // eslint-disable-next-line no-console -- CLI warning, on stderr so stdout stays parseable
+            console.warn(formatDiagnostic(warning));
+          }
+          if (matrix) {
             // eslint-disable-next-line no-console -- the command's output
             console.log(JSON.stringify(buildMatrix(listing, by)));
           } else {
             process.stdout.write(formatListingText(listing));
           }
         } catch (error) {
+          // Under --json (or --format json), a config, selection or usage error is a document too: the head, with the error in `diagnostics`.
+          const stopped = flags.json || flags.format === "json" ? stoppedDocument(LISTING_SCHEMA, cliVersion, error, process.cwd()) : undefined;
+          if (stopped !== undefined) {
+            // eslint-disable-next-line no-console -- the command's output
+            console.log(JSON.stringify(stopped, null, 2));
+            process.exitCode = stopped.exitCode;
+            return;
+          }
           if (ProjectError.isProjectError(error)) {
             // eslint-disable-next-line no-console -- CLI error reporting
             console.error(error.message);

@@ -31,7 +31,7 @@ export async function createCliProgram(): Promise<Command> {
 }
 
 export { runFeatures, StepLoadError, LOAD_ERROR_EXIT_CODE } from "./commands/run";
-export { listProject, type ListOptions } from "./commands/list";
+export { listProject, type ListOptions, type ListResult } from "./commands/list";
 export {
   generateOpenapi,
   type GenerateOpenapiOptions,
@@ -52,16 +52,29 @@ export {
   type VerifyChanged,
   type VerifyDiagnostic,
   type VerifyReport,
-  type VerifySummary,
+  type VerifySelection,
 } from "./verify/types";
+export type { CommandDocumentHead, Diagnostic, DocumentSelection } from "./report/document";
+export type { StepCounts } from "./steps/diagnostics";
 export {
   STEPS_SCHEMA,
   buildStepsReport,
   exitCodeFor,
   formatStepsText,
+  stepsDocument,
   type DefinitionRef,
   type ReportWarning,
   type StepFinding,
+  type StepsCounts,
+  type StepsDocument,
   type StepsReport,
 } from "./steps/report";
-export { LISTING_SCHEMA, buildListing, buildMatrix, type Listing, type GithubMatrix } from "./listing/listing";
+export {
+  LISTING_SCHEMA,
+  buildListing,
+  buildMatrix,
+  listDocument,
+  type GithubMatrix,
+  type ListDocument,
+  type Listing,
+} from "./listing/listing";

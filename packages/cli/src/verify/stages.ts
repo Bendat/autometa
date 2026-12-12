@@ -1,8 +1,5 @@
-import { relative } from "node:path";
-
 import {
   INTROSPECTION_CODES,
-  ProjectError,
   formatDiagnostic,
   loadProject,
   planProject,
@@ -10,12 +7,13 @@ import {
   type ProjectDiagnostic,
   type SelectionInput,
 } from "@autometa/project";
-import { toPosix } from "@autometa/project/pure";
 
 import { dropUnverifiable } from "../preflight";
+import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
 import { StepLoadError } from "../runtime/step-load-error";
+import { stepErrors, warningDiagnostic } from "../steps/diagnostics";
 import { introspectionBlocks, uncheckedLines } from "../steps/introspection-text";
-import { buildStepsReport, formatStepFindings, plural, type ReportWarning, type StepDataFinding, type StepFinding } from "../steps/report";
+import { buildStepsReport, formatStepFindings, plural, type ReportWarning } from "../steps/report";
 import { selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 
@@ -60,54 +58,6 @@ const withoutLocation = (message: string): string => {
   return inside.length > 0 && /^[\d:,\s]+$/u.test(inside) ? message.slice(close + 3) : message;
 };
 
-const firstLine = (text: string): { readonly line: string; readonly rest: string } => {
-  const [line = "", ...rest] = text.split("\n");
-  return { line: line.trim(), rest: rest.join("\n").trim() };
-};
-
-/** A path for a person: relative to the project root, forward slashes. An absolute path outside the root is kept. */
-const projectPath = (root: string | undefined, file: string): string => {
-  if (root === undefined) {
-    return toPosix(file);
-  }
-  const path = relative(root, file);
-  return path.length > 0 && !path.startsWith("..") ? toPosix(path) : toPosix(file);
-};
-
-/** Text without the project's absolute folder, so a report names the same files on every machine (best effort: stack frames included). */
-const scrub = (text: string, root: string | undefined): string => {
-  if (root === undefined) {
-    return text;
-  }
-  let result = text;
-  for (const form of new Set([root, toPosix(root)])) {
-    result = result.split(`${form}/`).join("").split(`${form}\\`).join("");
-  }
-  return result;
-};
-
-const fromProjectDiagnostic = (diagnostic: ProjectDiagnostic, root: string | undefined): RawDiagnostic => {
-  const { line, rest } = firstLine(scrub(diagnostic.message, root));
-  const file = diagnostic.file ?? diagnostic.uri ?? (diagnostic.configPath !== undefined ? projectPath(root, diagnostic.configPath) : undefined);
-  const detail = diagnostic.detail !== undefined ? scrub(diagnostic.detail, root) : rest.length > 0 ? rest : undefined;
-  return {
-    code: diagnostic.code,
-    severity: diagnostic.severity === "error" ? "error" : "warning",
-    message: line,
-    ...(file !== undefined ? { location: { file, ...(diagnostic.line !== undefined ? { line: diagnostic.line } : {}) } } : {}),
-    ...(diagnostic.node !== undefined ? { scope: diagnostic.node } : {}),
-    ...(detail !== undefined || diagnostic.key !== undefined || diagnostic.suggestion !== undefined
-      ? {
-          details: {
-            ...(detail !== undefined ? { detail } : {}),
-            ...(diagnostic.key !== undefined ? { key: diagnostic.key } : {}),
-            ...(diagnostic.suggestion !== undefined ? { suggestion: diagnostic.suggestion } : {}),
-          },
-        }
-      : {}),
-  };
-};
-
 /** Text for findings the introspection blocks do not cover: one `CODE severity: message` line each. */
 const projectLines = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
   const introspection = diagnostics.filter((diagnostic) => INTROSPECTION.has(diagnostic.code));
@@ -123,23 +73,6 @@ const projectLines = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
     }
   }
   return lines;
-};
-
-/** The findings a thrown error stands for, when it is one a command reports (a project, config, selection or load error). */
-const thrownDiagnostics = (error: unknown): { readonly diagnostics: ProjectDiagnostic[] } | undefined => {
-  if (ProjectError.isProjectError(error)) {
-    return { diagnostics: [...error.diagnostics] };
-  }
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  const exitCode = (error as { exitCode?: unknown } | null | undefined)?.exitCode;
-  if (error instanceof Error && typeof code === "string" && typeof exitCode === "number") {
-    // `AM1206 error: ...` and `AM1005 ...` prefixes are the CLI's own; the code is carried separately.
-    const prefixes = [`${code} error: `, `${code} `];
-    const prefix = prefixes.find((candidate) => error.message.startsWith(candidate));
-    const message = prefix === undefined ? error.message : error.message.slice(prefix.length);
-    return { diagnostics: [{ code: code as ProjectDiagnostic["code"], severity: "error", message }] };
-  }
-  return undefined;
 };
 
 const failed = (diagnostics: readonly ProjectDiagnostic[], root: string | undefined): StageResult => ({
@@ -255,52 +188,6 @@ const parse: StageDef = {
   },
 };
 
-const stepFinding = (finding: StepFinding): RawDiagnostic => {
-  const where = finding.node === "root" ? "the root" : `"${finding.node}"`;
-  const message =
-    finding.code === "AM2101"
-      ? `No step definition matches "${finding.step}"; the feature runs on ${where}.`
-      : finding.code === "AM2102"
-        ? `"${finding.step}" matches ${plural(finding.candidates?.length ?? 0, "definition")} on one node; a run takes the first.`
-        : `"${finding.step}" is defined, but not where the feature runs (${where}).`;
-  return {
-    code: finding.code,
-    severity: "error",
-    message,
-    location: { file: finding.feature, line: finding.line },
-    scope: finding.node,
-    details: { step: finding.step, ...(finding.candidates ? { candidates: finding.candidates } : {}) },
-  };
-};
-
-/** A table or doc string that does not fit the definition its step binds to (AM2301, AM2302, AM2309), with the definition named. */
-const stepDataDiagnostic = (finding: StepDataFinding): RawDiagnostic => {
-  const definition = finding.candidates?.[0];
-  return {
-    code: finding.code,
-    severity: "error",
-    message: finding.message.split("\n")[0] ?? finding.message,
-    location: { file: finding.feature, line: finding.line },
-    scope: finding.node,
-    details: {
-      step: finding.step,
-      ...(definition?.file !== undefined ? { definition: { file: definition.file, ...(definition.line !== undefined ? { line: definition.line } : {}) } } : {}),
-    },
-  };
-};
-
-const warningDiagnostic = (warning: ReportWarning): RawDiagnostic => {
-  const { line, rest } = firstLine(warning.message);
-  return {
-    code: warning.code,
-    severity: "warning",
-    message: line,
-    ...(warning.file !== undefined ? { location: { file: warning.file, ...(warning.line !== undefined ? { line: warning.line } : {}) } } : {}),
-    ...(warning.node !== undefined ? { scope: warning.node } : {}),
-    ...(rest.length > 0 ? { details: { detail: rest } } : {}),
-  };
-};
-
 /**
  * `resolve`: every step of the verified scenarios binds to exactly one definition its feature's node can
  * see: undefined (AM2101), ambiguous (AM2102) and out-of-scope (AM2103, AM2104) steps are errors; a step
@@ -370,8 +257,7 @@ const resolve: StageDef = {
     return {
       ran: {
         diagnostics: [
-          ...[...report.undefined, ...report.ambiguous, ...report.outOfScope].map(stepFinding),
-          ...report.stepData.map(stepDataDiagnostic),
+          ...stepErrors(report),
           ...warnings.map(warningDiagnostic),
         ],
         lines,

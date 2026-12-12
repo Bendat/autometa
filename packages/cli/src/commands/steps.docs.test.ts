@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { exitCodeFor, formatStepsText } from "../steps/report";
+import { exitCodeFor, formatStepsText, stepsDocument } from "../steps/report";
+import { cliVersion } from "../version";
 
 import { stepsProject } from "./steps";
 
@@ -26,6 +27,9 @@ const outputAfter = (marker: string): string => {
   const from = start + open.index + open[0].length;
   return guide.slice(from, guide.indexOf("\n```", from) + 1);
 };
+
+/** The version changes with every release; the guide's document shows whichever one it was written with. */
+const normalise = (text: string): string => text.replace(/"autometaVersion": "[^"]+"/gu, '"autometaVersion": "<version>"');
 
 const scratch = join(packageDir, ".conformance", "steps-docs");
 let root: string;
@@ -56,7 +60,8 @@ describe("the steps guide's example is the real thing", () => {
   it("prints what the guide shows for the whole project, and fails under --strict", async () => {
     const report = await stepsProject({ cwd: root, env: cleanEnv() });
     expect(formatStepsText(report)).toBe(`${outputAfter("pnpm exec autometa steps\n```")}`);
-    expect(exitCodeFor(report, false)).toBe(0);
+    // An undefined step is an error: the exit code is 4 with or without --strict.
+    expect(exitCodeFor(report, false)).toBe(4);
     expect(exitCodeFor(report, true)).toBe(4);
   });
 
@@ -67,7 +72,8 @@ describe("the steps guide's example is the real thing", () => {
 
   it("prints the JSON the guide shows for a folder", async () => {
     const report = await stepsProject({ cwd: root, env: cleanEnv(), paths: ["src/groups/counter/tabs"] });
-    expect(`${JSON.stringify(report, null, 2)}\n`).toBe(`${outputAfter("pnpm exec autometa steps --json src/groups/counter/tabs\n```")}`);
+    const document = `${JSON.stringify(stepsDocument(report, { strict: false, version: cliVersion }), null, 2)}\n`;
+    expect(normalise(document)).toBe(normalise(outputAfter("pnpm exec autometa steps --json src/groups/counter/tabs\n```")));
   });
 
   it("runs the other commands the guide lists", async () => {

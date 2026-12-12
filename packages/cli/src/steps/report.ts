@@ -1,14 +1,19 @@
 import { AM2301, AM2302, AM2309, INTROSPECTION_CODES } from "@autometa/project";
 import type { ExpressionSpec, ProjectDiagnostic, ProjectModel, ProjectPlan, StepDef } from "@autometa/project/pure";
 
+import { documentHead, numberDiagnostics, type CommandDocumentHead } from "../report/document";
+
+import { stepCounts, stepDiagnostics, type StepCounts } from "./diagnostics";
 import { introspectionBlocks, uncheckedLines, type Unchecked } from "./introspection-text";
+import { plural } from "./plural";
 
 export type { Unchecked };
+export { plural };
 
-/** The `schema` value of the JSON report. It changes only when a field is removed or changes meaning. */
+/** The `schema` value of the JSON document. It changes only when a field is removed or changes meaning. */
 export const STEPS_SCHEMA = "autometa.steps/v1";
 
-/** Exit code under `--strict` when the report holds a finding that is not just information. */
+/** Exit code when the report holds an error finding, or, under `--strict`, a warning (D-33, D-113). */
 export const STRICT_EXIT_CODE = 4;
 
 /** A step definition, as the report names it. `file` is relative to the project root. */
@@ -57,8 +62,11 @@ export interface ReportWarning {
   readonly detail?: string;
 }
 
+/**
+ * What `formatStepsText`, the run's preflight and the stages of `autometa verify` read. The JSON document is
+ * `stepsDocument(report)`: the findings below are its diagnostics there.
+ */
 export interface StepsReport {
-  readonly schema: typeof STEPS_SCHEMA;
   /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`). */
   readonly profile: string;
   /** The tag expression that narrowed the scenarios, or `null`. */
@@ -70,21 +78,7 @@ export interface StepsReport {
   };
   /** False when `-g`, `-m`, `-t` or a path narrowed the project: the counts then cover the selection, and `unused` the selected nodes. */
   readonly wholeProject: boolean;
-  readonly counts: {
-    /** Selected scenarios checked. */
-    readonly scenarios: number;
-    /** Steps checked: every step of every selected scenario (a Background step counts once per scenario). */
-    readonly steps: number;
-    /** Step definitions in the project. */
-    readonly definitions: number;
-    readonly undefined: number;
-    readonly ambiguous: number;
-    readonly outOfScope: number;
-    /** Steps whose table or doc string does not fit their definition. */
-    readonly stepData: number;
-    readonly unused: number;
-    readonly warnings: number;
-  };
+  readonly counts: StepsCounts;
   readonly undefined: readonly StepFinding[];
   readonly ambiguous: readonly StepFinding[];
   readonly outOfScope: readonly StepFinding[];
@@ -96,6 +90,14 @@ export interface StepsReport {
   readonly limits: readonly string[];
   /** Files that did not finish loading, with the undefined-step findings left out because of them. */
   readonly unchecked: readonly Unchecked[];
+}
+
+/** The counts of a steps report: the ones `verify` prints too, then what only `steps` knows. */
+export interface StepsCounts extends StepCounts {
+  /** Step definitions in the project. */
+  readonly definitions: number;
+  readonly unused: number;
+  readonly warnings: number;
 }
 
 const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
@@ -166,8 +168,9 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
       ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
     }));
 
+  // The counts of findings are the number of diagnostics of each kind, so a count never disagrees with its list.
+  const diagnostics = stepDiagnostics({ undefined: undefinedSteps, ambiguous, outOfScope, stepData, warnings });
   return {
-    schema: STEPS_SCHEMA,
     profile: model.profile?.name ?? "default",
     tags: model.selection.tags ?? null,
     selection: {
@@ -177,13 +180,8 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
     },
     wholeProject: plan.wholeProject,
     counts: {
-      scenarios: plan.scenarios.length,
-      steps: plan.scenarios.reduce((total, scenario) => total + scenario.steps.length, 0),
+      ...stepCounts(plan, diagnostics),
       definitions: Object.keys(model.steps).length,
-      undefined: undefinedSteps.length,
-      ambiguous: ambiguous.length,
-      outOfScope: outOfScope.length,
-      stepData: stepData.length,
       unused: unused.length,
       warnings: warnings.length,
     },
@@ -199,17 +197,49 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
 };
 
 /**
- * The exit code for a report. Findings are what the command is for, so without `--strict` the exit
- * code is 0 whatever it found. Under `--strict` an undefined, ambiguous or out-of-scope step, or a
- * warning, is exit 4 (D-33: diagnostics under `--strict`); an unused definition is information
- * (AM2109) and never fails.
+ * The exit code for a report, by the rule `autometa verify` uses: an error finding is exit 4, and so is a
+ * warning under `--strict`. An undefined, ambiguous or out-of-scope step and a table or doc string that does not
+ * fit are errors; the loading-contract findings (AM1101 to AM1105) and the model's warnings are warnings; an
+ * unused definition is information (AM2109) and never fails.
  */
 export const exitCodeFor = (report: StepsReport, strict: boolean): number => {
   const { undefined: missing, ambiguous, outOfScope, stepData, warnings } = report.counts;
-  return strict && missing + ambiguous + outOfScope + stepData + warnings > 0 ? STRICT_EXIT_CODE : 0;
+  const errors = missing + ambiguous + outOfScope + stepData;
+  return errors > 0 || (strict && warnings > 0) ? STRICT_EXIT_CODE : 0;
 };
 
-export const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+/** The `autometa.steps/v1` document: the head, then what only `steps` knows. */
+export interface StepsDocument extends CommandDocumentHead {
+  /** False when `-g`, `-m`, `-t` or a path narrowed the project: the counts then cover the selection, and `unused` the selected nodes. */
+  readonly wholeProject: boolean;
+  readonly counts: StepsCounts;
+  readonly unused: readonly DefinitionRef[];
+  /** What the plan could not know, in sentences. */
+  readonly limits: readonly string[];
+  /** Files that did not finish loading, with the undefined-step findings left out because of them. */
+  readonly unchecked: readonly Unchecked[];
+}
+
+/**
+ * The JSON document of a report. Every finding is a diagnostic; `ok` and `exitCode` follow `exitCodeFor`, so a
+ * document that says `ok: true` has no error in it.
+ */
+export const stepsDocument = (report: StepsReport, options: { readonly strict: boolean; readonly version: string }): StepsDocument => ({
+  ...documentHead({
+    schema: STEPS_SCHEMA,
+    version: options.version,
+    exitCode: exitCodeFor(report, options.strict),
+    profile: report.profile,
+    tags: report.tags,
+    selection: report.selection,
+    diagnostics: numberDiagnostics(stepDiagnostics(report)),
+  }),
+  wholeProject: report.wholeProject,
+  counts: report.counts,
+  unused: report.unused,
+  limits: report.limits,
+  unchecked: report.unchecked,
+});
 
 const expressionText = (expression: ExpressionSpec): string =>
   expression.kind === "regexp" ? `/${expression.source}/${expression.flags}` : `"${expression.source}"`;
