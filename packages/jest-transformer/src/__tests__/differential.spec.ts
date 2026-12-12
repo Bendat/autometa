@@ -98,6 +98,18 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
   return env;
 };
 
+/**
+ * What Jest reports for an assertion: `passed`, or `skipped` for a test it marks `pending` (`test.skip`). Jest cannot
+ * skip a test that is already running, so a scenario that calls `skip(reason)` is reported `passed`; the project's
+ * `known` entry for Jest records that.
+ */
+const scenarioStatus = (status: string): "passed" | "failed" | "skipped" => {
+  if (status === "passed") {
+    return "passed";
+  }
+  return status === "pending" || status === "skipped" ? "skipped" : "failed";
+};
+
 const directoryFor = (project: ConformanceProject, mode: Mode): string =>
   join(workDir, mode, project.name.replace(/\//gu, "__"));
 
@@ -163,7 +175,7 @@ const driveProject = async (
         scenarios.push({
           file: uri,
           title: assertion.title,
-          status: assertion.status === "passed" ? "passed" : "failed",
+          status: scenarioStatus(assertion.status),
         });
       }
     }

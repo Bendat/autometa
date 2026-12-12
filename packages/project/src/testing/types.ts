@@ -8,12 +8,13 @@ export type HostName = "vitest" | "jest" | "playwright" | "standalone";
 
 /**
  * One scenario's expected outcome. `file` is the feature's uri, relative to the project root. A feature
- * that fails before any scenario is registered is one failed scenario whose `title` is its uri.
+ * that fails before any scenario is registered is one failed scenario whose `title` is its uri. `skipped` is
+ * a scenario that ended pending (a step called `skip(reason)`) or whose node's `requires` was not met.
  */
 export interface ExpectedScenario {
   readonly file: string;
   readonly title: string;
-  readonly status: "passed" | "failed";
+  readonly status: "passed" | "failed" | "skipped";
 }
 
 /** What `planProject` must say about a project loaded with definitions. */

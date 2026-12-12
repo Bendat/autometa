@@ -90,7 +90,6 @@ export {
   detachDeclaredStepData,
 } from "./runtime/declared-step-data";
 export type { DeclaredStepData } from "./runtime/declared-step-data";
-export { tryGetWorld, getWorld } from "./async-context";
 export {
 	runInStepScope,
 	tryGetStepScope,
