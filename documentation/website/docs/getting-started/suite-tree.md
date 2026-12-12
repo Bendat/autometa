@@ -420,7 +420,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data)` | attaches text, bytes or JSON to the step |
-| `skip(reason)` | ends the scenario as pending |
+| `skip(reason)` | ends the scenario unfinished: `pending` to hooks and in events, skipped with the reason in the report (Jest shows it as passed). See [Mode tags](./authoring.md#mode-tags-and-the-deprecated-failing-and-fails) |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)); in `BeforeRule` and `AfterRule`, after the rule's last scenario and its `AfterRule` hooks. Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
 | `feature` | the feature file: `name`, its own `tags` and its `uri` (relative to the project root, `/` between folders). Not on a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` world |
