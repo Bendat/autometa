@@ -22,7 +22,11 @@ export class EventuallyError extends EnsureError {
   public readonly attempts: number;
   public readonly elapsedMs: number;
   public readonly reason: "timeout" | "attempts";
-  /** The last value the producer returned, when its last attempt returned one. */
+  /**
+   * The last value the producer returned, when its last attempt returned one, as it was. It is not enumerable and is never
+   * printed: a matcher chooses what of a failing value is shown (`actual`), and that may be less than the value (an HTTP
+   * response holds its request's headers).
+   */
   public readonly lastValue?: unknown;
   /** What the producer threw on its last attempt, when it threw. */
   public readonly lastError?: unknown;
@@ -49,8 +53,10 @@ export class EventuallyError extends EnsureError {
     this.elapsedMs = details.elapsedMs;
     this.reason = details.reason;
     if (details.last.kind === "value") {
-      this.lastValue = details.last.value;
-      (this as { actual?: unknown }).actual = details.last.value;
+      Object.defineProperty(this, "lastValue", { value: details.last.value, enumerable: false, configurable: true });
+      // What the matcher showed of the last value: the value itself for the built-in matchers, and what a custom matcher's
+      // verdict chose for one (its `actual`), never more than the matcher would print.
+      (this as { actual?: unknown }).actual = shownOf(details.last);
       if (details.last.failure) {
         this.lastFailure = details.last.failure;
       }
@@ -58,6 +64,11 @@ export class EventuallyError extends EnsureError {
       this.lastError = details.last.error;
     }
   }
+}
+
+/** What of the last value a failure may show: the matcher's own `actual` when it failed on it, else the value. */
+function shownOf(last: { readonly value: unknown; readonly failure?: EnsureError }): unknown {
+  return last.failure !== undefined ? last.failure.actual : last.value;
 }
 
 type LastAttempt =
@@ -107,7 +118,10 @@ function formatMessage(details: {
   ];
   const { last } = details;
   if (last.kind === "value") {
-    lines.push(`Last value: ${inspect(last.value, { depth: 4, maxArrayLength: 10, breakLength: 60, sorted: true })}`);
+    const shown = shownOf(last);
+    if (shown !== undefined) {
+      lines.push(`Last value: ${inspect(shown, { depth: 4, maxArrayLength: 10, breakLength: 60, sorted: true })}`);
+    }
     if (last.failure) {
       lines.push("", "The matcher failed on it with:", indent(last.failure.message));
     }

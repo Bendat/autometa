@@ -2732,9 +2732,9 @@ res.expect(200);
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** `res.expect(...)` was given something that is not an expectation: a number that is not a status, a class that does not exist (`"6xx"`), a name that is not a reason phrase, a comparison that does not parse, or an empty list. A name that is nearly a reason phrase suggests it.
+**Meaning.** `res.expect(...)`, or the `toHaveStatus(...)` matcher, was given something that is not an expectation: a number that is not a status, a class that does not exist (`"6xx"`), a name that is not a reason phrase, a comparison that does not parse, an empty list, or a value of another kind (a range `{ min, max }` or a predicate, which `toHaveStatus` no longer takes). A name that is nearly a reason phrase suggests it. The message begins with the call that was given it, so it says which one to look at.
 
-**Emitted by.** `@autometa/http` (`parseExpectation` in `packages/http/src/status-expectation.ts`).
+**Emitted by.** `@autometa/http` (`parseExpectation` in `packages/http/src/status-expectation.ts`, which `res.expect(...)` and the `toHaveStatus` check call with their own names).
 
 **Message.**
 
@@ -2747,6 +2747,18 @@ AM4104: res.expect(...) was given "Creatd", which is not a status, a class ("2xx
 ```ts
 res.expect("Creatd");
 ```
+
+**Also triggered by.** `toHaveStatus(...)` on a chain, which takes the same expectations as `res.expect(...)`. It is a usage error, not a failed check: a soft node throws it at once and does not collect it with the failures of the step.
+
+```ts
+ensure(res).toHaveStatus("Creatd");
+```
+
+```text
+AM4104: toHaveStatus(...) was given "Creatd", which is not a status, a class ("2xx"), a name or a comparison ("<500"). Did you mean "Created"?
+```
+
+A range that `ensureHttp(res).toHaveStatus([200, 299])` took is a list of two statuses now, any of which will do; for the range write `"2xx"` or `">=200"`.
 
 **Fix.** Write the expectation as a status (`201`), a class (`"2xx"`), a reason name (`"Created"`), a comparison (`"<500"`, `">=200"`) or a list of these.
 

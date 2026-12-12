@@ -5,7 +5,7 @@ import { parseExpectation } from "./status-expectation";
 import type { StatusCode } from "./types";
 
 /** The statuses an `expect(...)` argument that narrows stands for: a code, a class, or a list of them. */
-type ExpectedStatuses<E> = E extends number
+export type ExpectedStatuses<E> = E extends number
   ? E
   : E extends StatusClass
     ? StatusesOf<E>
@@ -14,7 +14,7 @@ type ExpectedStatuses<E> = E extends number
       : never;
 
 /** The members of a response union that can have one of `Statuses`, each narrowed to those statuses. */
-type Narrowed<R, Statuses extends number> =
+export type Narrowed<R, Statuses extends number> =
   R extends HTTPResponse<infer Body, infer Status>
     ? [Extract<Status, Statuses>] extends [never]
       ? never
