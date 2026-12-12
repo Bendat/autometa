@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { STEPS_SCHEMA, exitCodeFor, formatStepsText } from "../steps/report";
+import { exitCodeFor, formatStepsText } from "../steps/report";
 
 import { registerStepsCommand, stepsProject } from "./steps";
 
@@ -140,8 +140,7 @@ describe("stepsProject", () => {
     const root = write("findings");
     const report = await stepsProject({ cwd: root, env: cleanEnv() });
 
-    expect(report.schema).toBe(STEPS_SCHEMA);
-    expect(report.counts).toMatchObject({ scenarios: 2, steps: 8, definitions: 8, undefined: 1, ambiguous: 1, outOfScope: 1 });
+    expect(report.counts).toMatchObject({ features: 2, scenarios: 2, steps: 8, resolved: 5, definitions: 8, undefined: 1, ambiguous: 1, outOfScope: 1 });
     expect(report.wholeProject).toBe(true);
 
     expect(report.undefined).toEqual([
@@ -283,8 +282,6 @@ describe("introspection mode", () => {
     expect(text).toContain("AM1102  A project file read an environment variable");
     expect(text).toContain(`${cartFile}:`);
     expect(text).toContain("SHOP_BASE_URL");
-    expect(exitCodeFor(report, false)).toBe(0);
-    expect(exitCodeFor(report, true)).toBe(4);
   });
 
   it("blocks a connect during import and does not report the steps that file may define as undefined", async () => {
@@ -355,12 +352,11 @@ describe("a glob that matches nothing", () => {
 describe("warnings without a location in the message", () => {
   it("print the definition's file and line", () => {
     const report = {
-      schema: STEPS_SCHEMA,
       profile: "default",
       tags: null,
       selection: { groups: [], modules: [], paths: [] },
       wholeProject: true,
-      counts: { scenarios: 0, steps: 0, definitions: 1, undefined: 0, ambiguous: 0, outOfScope: 0, stepData: 0, unused: 0, warnings: 1 },
+      counts: { features: 0, scenarios: 0, steps: 0, resolved: 0, definitions: 1, undefined: 0, ambiguous: 0, outOfScope: 0, stepData: 0, unused: 0, warnings: 1 },
       undefined: [],
       ambiguous: [],
       outOfScope: [],
@@ -434,11 +430,11 @@ describe("autometa steps (the command)", () => {
     await program.parseAsync(["node", "autometa", "steps", ...args]);
   };
 
-  it("exits 0 with findings, and 4 under --strict", async () => {
+  it("exits 4 when a step is undefined, ambiguous or out of scope, with or without --strict", async () => {
     const root = write("exit");
     const config = join(root, "autometa.config.ts");
     await run("-c", config);
-    expect(process.exitCode).toBe(0);
+    expect(process.exitCode).toBe(4);
     expect(out).toContain("Undefined steps (1)");
 
     out = "";
@@ -460,7 +456,8 @@ describe("autometa steps (the command)", () => {
     expect(parsed.schema).toBe("autometa.steps/v1");
     expect(parsed.counts.scenarios).toBe(1);
     expect(parsed.selection.groups).toEqual(["shop"]);
-    expect(process.exitCode).toBe(0);
+    // The shop group has an ambiguous step, which is an error.
+    expect(process.exitCode).toBe(4);
   });
 
   it("exits 2 for a selection error and 3 for a step file that throws, printing no stack", async () => {

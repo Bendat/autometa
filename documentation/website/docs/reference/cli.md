@@ -1021,6 +1021,89 @@ All of them work with the standalone runtime and when you invoke Vitest, Jest or
 
 ---
 
+## JSON documents
+
+`autometa verify`, `autometa steps` and `autometa list` can print a JSON document. All three start it the same way. A script reads `ok`, then `diagnostics`, and only then the fields the command adds.
+
+A command that prints a document prints one on standard output for **every** exit code the command itself sets, including `2` and `3`. Under `--json` (or `--format json` on `list`) nothing is written to standard error for a config, selection or load error: the error is in `diagnostics`. Two errors stay text on standard error: an error of the argument parser (an unknown option, a missing argument), which stops the command before it starts, and an unexpected error (a bug, exit code `1`).
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | string | `autometa.<command>/v1`. It changes only when a field is removed or changes meaning. 1.0 has not shipped, so the three documents' fields can still change within `v1` until it does; from 1.0 a field is only removed in a new version. |
+| `autometaVersion` | string | The version of `@autometa/cli` that printed it. |
+| `ok` | boolean | `exitCode === 0`. |
+| `exitCode` | number | The code the process exits with. |
+| `profile` | string or `null` | The profile in effect. `null` when the project did not load. |
+| `tags` | string or `null` | The tag expression in effect (`-t`, the environment variables or `test.tagFilter`), or `null`. |
+| `selection` | object | What was asked for, as typed: `{ groups, modules, paths }`, with paths relative to the project root. `verify` adds `changed`. `list` takes no paths, so its `paths` is always `[]`. |
+| `diagnostics` | array | Every error and warning, in one shape, sorted by file, line, code and message (`verify`: by stage first) and numbered. |
+
+A diagnostic is:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `d1`, `d2`, ... Stable within one document. |
+| `code` | An [error code](./error-codes.md), `AM####`. |
+| `severity` | `"error"` or `"warning"`. Information is never in `diagnostics`. |
+| `message` | One line. |
+| `location` | `{ file, line?, column? }`, relative to the project root with forward slashes. Absent when the finding is about no file. |
+| `scope` | The node the finding is about, for example `admin-api/contract-repair`. |
+| `details` | What a tool needs without parsing the message: `step`, `candidates` (definitions), `detail`, `key`, `suggestion`, `reason`. |
+
+`verify` adds `stage` and `fixes` to each diagnostic. After the head come the command's own fields: `rev`, `stages`, `counts` and `next` for `verify`; `wholeProject`, `counts`, `unused`, `limits` and `unchecked` for `steps`; the groups, modules, features and shards for `list`. They are present when the command produced its result. A command that was stopped by a config, selection or load error (exit code `2` or `3`) prints the head with the error in `diagnostics` and none of its own fields, with `profile` and `tags` `null` and an empty `selection`. `verify` is the one exception: it always has `stages`, because a project that does not load is its `parse` stage failing.
+
+```bash
+autometa steps --json -g nope
+```
+
+```json
+{
+  "schema": "autometa.steps/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": false,
+  "exitCode": 2,
+  "profile": null,
+  "tags": null,
+  "selection": {
+    "groups": [],
+    "modules": [],
+    "paths": []
+  },
+  "diagnostics": [
+    {
+      "id": "d1",
+      "code": "AM1201",
+      "severity": "error",
+      "message": "Unknown group \"nope\" in -g. Available groups: admin-api, shop.",
+      "scope": "nope"
+    }
+  ]
+}
+```
+
+### `counts`
+
+`verify` and `steps` print `counts` with the same keys, in the same order, and the same meaning: `features`, `scenarios`, `steps` and `resolved` come from the plan, and `undefined`, `ambiguous`, `outOfScope` and `stepData` are the number of diagnostics of those kinds in the same document ([AM2101](./error-codes.md#am2101); [AM2102](./error-codes.md#am2102); [AM2103](./error-codes.md#am2103) and [AM2104](./error-codes.md#am2104); [AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302) and [AM2309](./error-codes.md#am2309)). A count can never disagree with the list it counts. `steps` adds `definitions`, `unused` and `warnings`.
+
+### Reading the three the same way
+
+```bash
+# did it pass?
+autometa steps --json | jq '.ok'
+
+# every error, as file:line, code and message, whichever command printed it
+autometa verify --json | jq -r '.diagnostics[] | select(.severity == "error") | "\(.location.file):\(.location.line // 0) \(.code) \(.message)"'
+
+# the undefined steps (the `undefined[]` list of an earlier release)
+autometa steps --json | jq -r '.diagnostics[] | select(.code == "AM2101") | "\(.location.file):\(.location.line) \(.details.step)"'
+```
+
+`rev` is not in the head. `verify` hashes every file for it and `steps` and `list` do not, so one name would carry two values for the same project. It can join the head when the three load the same way.
+
+`--format github-matrix` on `list` is not an Autometa document: it prints a matrix on standard output, or nothing, with the error on standard error.
+
+---
+
 ## `autometa list`
 
 Lists the groups and modules of a project, as text for people or as JSON for CI. The config is the single source of truth for how a suite splits into parallel jobs: a CI pipeline reads this listing, so adding a group to `autometa.config.ts` adds a job without editing the workflow.
@@ -1037,7 +1120,7 @@ autometa list [options]
 | --- | --- |
 | `--groups` | List groups. |
 | `--modules` | List modules, submodules included. With neither `--groups` nor `--modules`, both are listed. |
-| `--json` | Print JSON ([schema `autometa.list/v1`](#the-json-listing)). The same as `--format json`. |
+| `--json` | Print JSON ([schema `autometa.list/v1`](#the-json-listing), with the [head](#json-documents) every command's document has). The same as `--format json`. |
 | `--format <format>` | `text` (default), `json`, or `github-matrix` (see [Job matrices](#job-matrices)). |
 | `--features` | List feature files, each with the scenarios it would run. |
 | `--shards <count>` | Split the feature files into this many [shards](#shards) of about the same number of scenarios. Implies `--features`. |
@@ -1080,8 +1163,13 @@ autometa list --groups --modules --json
 ```json
 {
   "schema": "autometa.list/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": true,
+  "exitCode": 0,
   "profile": "default",
   "tags": null,
+  "selection": { "groups": [], "modules": [], "paths": [] },
+  "diagnostics": [],
   "groups": [
     {
       "name": "api",
@@ -1113,9 +1201,11 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 
 | Field | Meaning |
 | --- | --- |
-| `schema` | `autometa.list/v1`. It changes only when a field is removed or changes meaning; new fields can be added without a new version, so read what you need and ignore the rest. |
+| `schema`, `autometaVersion`, `ok`, `exitCode` | The [head](#json-documents). A listing that was printed is `ok: true` with exit code `0`. |
 | `profile` | The profile in effect: `-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`. |
 | `tags` | The tag expression the counts use, or `null` when none applies. |
+| `selection` | `{ groups, modules, paths }`: the `-g` and `-m` you typed. `paths` is always `[]`, because `list` takes no paths. |
+| `diagnostics` | The warnings the listing met (the model's own). Under `--json` they are here and not on standard error; for `text` and `github-matrix` they stay on standard error. An empty selection ([AM1204](./error-codes.md#am1204), [AM1205](./error-codes.md#am1205)) is a normal answer for a listing and is not reported. |
 | `groups` | Present unless the listing was asked for modules only (`--modules` without `--groups`). Sorted by `name`. |
 | `groups[].name` | The group, as `-g` takes it. |
 | `groups[].modules` | The group's modules as paths inside it (`orders`, `orders/cancellations`), sorted. |
@@ -1199,8 +1289,13 @@ autometa list --json --shards 2
 ```json
 {
   "schema": "autometa.list/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": true,
+  "exitCode": 0,
   "profile": "default",
   "tags": null,
+  "selection": { "groups": [], "modules": [], "paths": [] },
+  "diagnostics": [],
   "features": [
     { "path": "features/health.feature", "node": "root", "scenarios": 1, "weight": 1, "args": ["features/health.feature"], "command": "autometa run features/health.feature" }
   ],
@@ -1365,11 +1460,14 @@ pnpm exec autometa list --groups --json \
 | The listing was printed (even when every count is zero) | `0` |
 | An unknown group in `-g` ([AM1201](./error-codes.md#am1201)), an unknown module in `-m` ([AM1202](./error-codes.md#am1202)), an ambiguous module suffix ([AM1203](./error-codes.md#am1203)), an invalid tag expression ([AM1206](./error-codes.md#am1206)), a missing config ([AM1001](./error-codes.md#am1001)), an unknown config key ([AM1004](./error-codes.md#am1004)), or an option that cannot be used, such as an unknown `--format` or a bad `--shards` ([AM1016](./error-codes.md#am1016)) | `2` |
 
-Errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. A selection that matches nothing is not an error for `list`: it prints empty counts.
+For `text` and `github-matrix`, errors are printed to stderr and nothing is written to stdout, so `$(autometa list ...)` never captures half a document. Warnings also go to stderr. Under `--json` (or `--format json`) the error is a [document](#json-documents) on stdout instead, with the error in `diagnostics` and the exit code in `exitCode`, and nothing on stderr; the warnings are in `diagnostics` too. A selection that matches nothing is not an error for `list`: it prints empty counts.
 
 ```bash
 autometa list -g billing
 # AM1201 error: Unknown group "billing" in -g. Available groups: web, admin-api, api.
+
+autometa list --json -g billing
+# {"schema": "autometa.list/v1", "ok": false, "exitCode": 2, "diagnostics": [{"code": "AM1201", ...}], ...}
 ```
 
 ### Known limitations
@@ -1394,8 +1492,8 @@ autometa steps [paths...] [options]
 | Option | Description |
 | --- | --- |
 | `[paths...]` | Feature files, folders or glob patterns to check, relative to the working folder, as `autometa run` takes them. Default: the whole project. |
-| `--json` | Print JSON ([schema `autometa.steps/v1`](#the-json-report)). |
-| `--strict` | Exit `4` when the report holds an undefined, ambiguous or out-of-scope step, or a warning. Also makes an unknown config key an error ([AM1004](./error-codes.md#am1004)), as for `run`. |
+| `--json` | Print JSON ([schema `autometa.steps/v1`](#the-json-report), with the [head](#json-documents) every command's document has). |
+| `--strict` | A warning fails too (exit `4`). An undefined, ambiguous or out-of-scope step is exit `4` without it. Also makes an unknown config key an error ([AM1004](./error-codes.md#am1004)), as for `run`. |
 | `-c, --config <path>` | The config file, as for `run`. |
 | `-e, --environment <name>` | The profile, as for `run`. |
 | `-t, --tags <expression>` | A tag expression: only matching scenarios are checked. Without it the check uses `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`, as a run does. |
@@ -1459,31 +1557,46 @@ No undefined, ambiguous or out-of-scope steps, and no unused definitions.
 
 ### The JSON report
 
-`--json` prints one JSON document. The same project prints the same bytes: findings are sorted by file and line, definitions by node and file, keys are always in this order, and no absolute path appears. A full example is in [Check your steps](../getting-started/check-your-steps.md#json-for-tools).
+`--json` prints one JSON document. The same project prints the same bytes: diagnostics are sorted by file and line, definitions by node and file, keys are always in this order, and no absolute path appears. A full example is in [Check your steps](../getting-started/check-your-steps.md#json-for-tools).
 
 | Field | Meaning |
 | --- | --- |
-| `schema` | `autometa.steps/v1`. It changes only when a field is removed or changes meaning; new fields can be added without a new version, so read what you need and ignore the rest. |
-| `profile`, `tags` | The profile in effect, and the tag expression that narrowed the scenarios (`null` when none applies). |
-| `selection` | `{ groups, modules, paths }` as given. Paths are relative to the project root. |
+| `schema`, `autometaVersion`, `ok`, `exitCode`, `profile`, `tags`, `selection`, `diagnostics` | The [head](#json-documents). `schema` is `autometa.steps/v1`. `ok` is `exitCode === 0`, so a document with an undefined step in it is `ok: false` with exit code `4`. |
 | `wholeProject` | `false` when `-g`, `-m`, `-t` or a path narrowed the project. |
-| `counts` | `scenarios` and `steps` checked (a Background step counts once for each scenario it runs in), `definitions` in the project, and the number of `undefined`, `ambiguous`, `outOfScope`, `stepData`, `unused` and `warnings`. |
-| `undefined`, `ambiguous`, `outOfScope` | Findings: `{ code, feature, line, step, node, candidates? }`. `feature` is relative to the project root; `step` is the step as written (for an outline, the example text that failed); `node` is the node the feature runs on. `candidates` (ambiguous and out of scope) are definitions, in the order a run tries them. |
-| `stepData` | Steps whose table or doc string does not fit the definition they bind to (suite tree: [AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)): `{ code, feature, line, step, node, message, candidates }`, where `candidates` is the one definition and `message` names the feature step and the definition. |
+| `counts` | The [counts](#counts) `verify` prints, `features`, `scenarios`, `steps`, `resolved`, `undefined`, `ambiguous`, `outOfScope` and `stepData` (a Background step counts once for each scenario it runs in), then `definitions` in the project, `unused` and `warnings`. |
 | `unused` | Definitions no scenario uses. |
-| `warnings` | `{ code, message, file?, line?, node? }`. |
 | `limits` | What the check could not know, as sentences. Empty when it checked everything it can. |
+| `unchecked` | Files that did not finish loading, `{ file, skipped }`: the undefined-step findings left out because of them. |
 
-A definition is `{ id, keyword, expression: { kind, source, flags? }, node, file?, line? }`. `id` is the model's step id, the same one a manifest uses.
+Every finding is a diagnostic, in the shape of the [head](#json-documents):
+
+| Finding | `code` | `severity` | `location` | `scope` | `details` |
+| --- | --- | --- | --- | --- | --- |
+| Undefined | AM2101 | `error` | the feature and the step's line | the node the feature runs on | `step`: the step as written (for an outline, the example text that failed) |
+| Ambiguous, out of scope | AM2102, AM2103, AM2104 | `error` | as above | as above | `step`, and `candidates`: the definitions, in the order a run tries them |
+| A table or doc string that does not fit | AM2301, AM2302, AM2309 (suite tree) | `error` | as above | as above | `step`, and `definition` (the file and line of the one definition) |
+| Warning | AM1101 to AM1105, AM2105 to AM2107, the model's own | `warning` | the file and line of the definition, or the feature | the node, when there is one | `detail`: what the file did, for example `127.0.0.1:5432` or `BASE_URL` |
+
+A definition is `{ id, keyword, expression: { kind, source, flags? }, node, pack?, file?, line? }`. `id` is the model's step id, the same one a manifest uses.
+
+The earlier `undefined[]`, `ambiguous[]`, `outOfScope[]`, `stepData[]` and `warnings[]` lists are gone: they were the same findings a second time. To read one kind, select on `code`:
+
+```bash
+pnpm exec autometa steps --json | jq '[.diagnostics[] | select(.code == "AM2101") | {file: .location.file, line: .location.line, step: .details.step}]'
+```
+
+When the command is stopped by a config, selection or load error, it prints the head with the error in `diagnostics` and none of the fields above, and nothing on standard error.
 
 ### Exit codes
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | The report was printed. Findings do not change it, unless `--strict` is given. |
-| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression, an unknown profile. |
+| `0` | The report was printed, and it holds no error. A warning does not change it, unless `--strict` is given. |
+| `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression, an unknown profile. Under `--json` the error is in `diagnostics`. |
 | `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)) or called an API that needs a running scenario ([AM1108](./error-codes.md#am1108)), or the config threw ([AM1002](./error-codes.md#am1002)). The message names the file. |
-| `4` | Under `--strict`: an undefined, ambiguous or out-of-scope step, or a warning. Unused definitions are information ([AM2109](./error-codes.md#am2109)) and never fail it. |
+| `4` | The report holds an error: an undefined, ambiguous or out-of-scope step, or a table or doc string that does not fit its definition ([AM2101](./error-codes.md#am2101) to [AM2104](./error-codes.md#am2104), [AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)). Under `--strict`, a warning too ([AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105) and the model's own). Unused definitions are information ([AM2109](./error-codes.md#am2109)) and never fail it. |
+
+This is the rule [`autometa verify`](#autometa-verify) uses. Before this change `steps` exited `0` whatever it found unless `--strict` was given; a CI step that ran `autometa steps` without the flag passed on the thing it was added to catch. [`autometa run`](#the-preflight) is unchanged: its preflight reports a step finding and the run goes on, because the run is the gate.
 
 ### In CI
 
@@ -1492,7 +1605,7 @@ A definition is `{ id, keyword, expression: { kind, source, flags? }, node, file
   run: pnpm exec autometa steps --strict
 ```
 
-A pull request that adds a feature step nothing defines, or a definition in the wrong group, fails here with the file and line, before any service is started. To fail on unused definitions too, read `counts.unused` from `--json`.
+A pull request that adds a feature step nothing defines, or a definition in the wrong group, fails here with the file and line, before any service is started, with or without `--strict`; `--strict` also fails on a warning. To fail on unused definitions too, read `counts.unused` from `--json`.
 
 A feature glob that matches no file selects nothing (the report says so, [AM1205](./error-codes.md#am1205)); it no longer falls back to the whole project.
 
@@ -1537,7 +1650,7 @@ Not in this release: the `types`, `lint`, `guard` and `run` stages, machine-read
 | Option | Description |
 | --- | --- |
 | `[paths...]` | Feature files, folders or glob patterns to verify, relative to the working folder, as `autometa run` takes them. Default: the whole project. |
-| `--json` | Print JSON ([schema `autometa.verify/v1`](#the-verify-json-report)). |
+| `--json` | Print JSON ([schema `autometa.verify/v1`](#the-verify-json-report), with the [head](#json-documents) every command's document has). |
 | `--strict` | A warning fails too (exit `4`). Also makes an unknown config key an error ([AM1004](./error-codes.md#am1004)), as for `run`. |
 | `--changed` | Verify only the features reached by the files git reports as changed against `HEAD`, plus untracked files that are not ignored. |
 | `--since <ref>` | As `--changed`, against a branch, tag or commit. The comparison is with the merge base of `<ref>` and `HEAD`, so `--since origin/main` is what changed on this branch. Implies `--changed`. |
@@ -1588,17 +1701,18 @@ The stage table comes first, then the findings of each stage in the block style 
 
 ### The verify JSON report
 
-`--json` prints one JSON document on standard output for every exit code, including `2` and `3`: a project that could not load is a failed `parse` stage with its findings. Fields are only added within `v1`.
+`--json` prints one JSON document on standard output for every exit code, including `2` and `3`: a project that could not load is a failed `parse` stage with its findings. It starts with the [head](#json-documents) `steps` and `list` print too (`schema`, `autometaVersion`, `ok`, `exitCode`, `profile`, `tags`, `selection` and `diagnostics`), then `rev`, `stages`, `counts` and `next`.
 
 | Field | Meaning |
 | --- | --- |
 | `schema`, `autometaVersion` | `autometa.verify/v1`, and the CLI version. |
-| `rev` | The project model's revision: a hash of the config file, the profile, the selection typed on the command line, every feature file and every step, support and event file. It changes when any of them does, so a tool can tell that what it read is stale. `--changed` does not change it. `null` when the project could not be loaded. |
 | `ok`, `exitCode` | `ok` is `exitCode === 0`. |
-| `selection` | `{ profile, tags, groups, modules, paths, changed }`. `changed` is `null`, or `{ since, files, features, notes }`: the git ref, the changed files under the project root, the features they reach, and why more or fewer were verified. All paths are relative to the project root. |
+| `profile`, `tags` | The profile and the tag expression in effect. `profile` is `null` when the project did not load. |
+| `selection` | `{ groups, modules, paths, changed }`: what was typed. `changed` is `null`, or `{ since, files, features, notes }`: the git ref, the changed files under the project root, the features they reach, and why more or fewer were verified. All paths are relative to the project root. |
+| `diagnostics` | Findings of every stage, sorted by stage, file and line, each `{ id, stage, code, severity, message, location?, scope?, details?, fixes }`: the [head's diagnostic](#json-documents) with the `stage` that found it and `fixes`, which is always `[]` for now. `details` holds what a tool needs without parsing the message: `step`, `candidates` (definitions, as in the [steps report](#the-json-report)), `reason`, `detail`, `key`, `suggestion`. |
+| `rev` | The project model's revision: a hash of the config file, the profile, the selection typed on the command line, every feature file and every step, support and event file. It changes when any of them does, so a tool can tell that what it read is stale. `--changed` does not change it. `null` when the project could not be loaded. |
 | `stages` | One entry per stage that exists: `{ name, ok, ms }` with `diagnostics` (the number of findings, warnings included) when there are any and `notes` (sentences about what the stage could not check) when there are any, or `{ name, skipped: "blocked-by:<stage>" }`. |
-| `summary` | `{ features, scenarios, steps: { resolved, undefined, ambiguous, outOfScope } }` for the verified set. |
-| `diagnostics` | Findings of every stage, sorted by stage, file and line, each `{ id, stage, code, severity, message, location?, scope?, details?, fixes }`. `id` is `d1`, `d2`, ... stable within the report. `message` is one line. `location` is `{ file, line?, column? }` relative to the project root with forward slashes. `scope` is the node. `details` holds what a tool needs without parsing the message: `step`, `candidates` (definitions, as in the [steps report](#the-json-report)), `reason`, `detail`, `key`, `suggestion`. `fixes` is always `[]` for now. |
+| `counts` | The [counts](#counts) of the verified set: `{ features, scenarios, steps, resolved, undefined, ambiguous, outOfScope, stepData }`. `undefined`, `ambiguous`, `outOfScope` and `stepData` are the number of diagnostics of those kinds in this document. |
 | `next` | `[]` when `ok`, else `[{ "do": "rerun", "argv": [...] }]`: the command that repeats the run with the options as typed, as an argument array, never a shell string. |
 
 ### Exit codes
@@ -1608,7 +1722,7 @@ The stage table comes first, then the findings of each stage in the block style 
 | `0` | every stage that ran passed (a warning does not fail, unless `--strict`). |
 | `2` | A usage or config error: no config ([AM1001](./error-codes.md#am1001)), an unknown config key under `--strict`, an unknown group or module, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature that does not parse ([AM2111](./error-codes.md#am2111)), a `--changed` git cannot answer ([AM1017](./error-codes.md#am1017)). |
 | `3` | A step, support or event file threw while it loaded ([AM1109](./error-codes.md#am1109)) or called an API that needs a running scenario ([AM1108](./error-codes.md#am1108)), or the config threw ([AM1002](./error-codes.md#am1002)). 3 outranks 2. |
-| `4` | `resolve` or `bind` found an error (an undefined, ambiguous or out-of-scope step, a conversion that throws), or `--strict` met a warning. Unlike [`steps`](#autometa-steps), a finding fails the command without `--strict`: the command exists to say whether the project is right. |
+| `4` | `resolve` or `bind` found an error (an undefined, ambiguous or out-of-scope step, a conversion that throws), or `--strict` met a warning. [`autometa steps`](#autometa-steps) exits the same way for the errors it finds: a finding fails the command without `--strict`, because the commands exist to say whether the project is right. |
 
 ### In CI
 

@@ -30,8 +30,9 @@ interface Report {
     readonly ok?: boolean;
     readonly skipped?: string;
   }>;
-  readonly summary: {
-    readonly steps: { readonly resolved: number; readonly undefined: number };
+  readonly counts: {
+    readonly resolved: number;
+    readonly undefined: number;
   };
   readonly diagnostics: readonly Diagnostic[];
 }
@@ -156,7 +157,7 @@ describe("removed v0 types, checked with autometa verify", () => {
     const { report } = await verifyJson(PROJECT);
 
     // 17 lines in all: 16 undefined and one control, `Given I am 1st in the queue`, which matches.
-    expect(report.summary.steps).toMatchObject({ resolved: 1, undefined: 16 });
+    expect(report.counts).toMatchObject({ resolved: 1, undefined: 16 });
     const control = lineIn(
       "integration/fixtures/not-matched.feature",
       "Given I am 1st in the queue"
@@ -187,6 +188,6 @@ describe("removed v0 types, checked with autometa verify", () => {
 
     expect(exitCode, JSON.stringify(report.diagnostics)).toBe(0);
     expect(report.ok).toBe(true);
-    expect(report.summary.steps.undefined).toBe(0);
+    expect(report.counts.undefined).toBe(0);
   });
 });

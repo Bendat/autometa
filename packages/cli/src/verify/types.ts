@@ -1,6 +1,8 @@
 import type { LoadedProject, SelectionInput } from "@autometa/project";
 import type { ProjectModel, ProjectPlan } from "@autometa/project/pure";
 
+import type { CommandDocumentHead, Diagnostic, DiagnosticSeverity, DocumentSelection, RawDiagnostic } from "../report/document";
+import type { StepCounts } from "../steps/diagnostics";
 import type { StepsReport } from "../steps/report";
 
 import type { GitChanges } from "./changed";
@@ -18,23 +20,17 @@ export type StageName = (typeof STAGE_NAMES)[number];
 /** Exit code when a stage found an error, or `--strict` met a warning (project-model D-33). */
 export const DIAGNOSTICS_EXIT_CODE = 4;
 
-export type VerifySeverity = "error" | "warning";
+export type VerifySeverity = DiagnosticSeverity;
 
-/** The A2 diagnostic, minus fixes: `fixes` is always empty until the machine-readable fixes exist. */
-export interface VerifyDiagnostic {
-  /** `d1`, `d2`, ... stable within one report: findings are sorted by stage, file, line and code. */
-  readonly id: string;
+export type { RawDiagnostic };
+
+/**
+ * The document's diagnostic, with the stage that found it and `fixes`, which is always empty until the
+ * machine-readable fixes exist. `id`: `d1`, `d2`, ... stable within one report: findings are sorted by stage,
+ * file, line and code.
+ */
+export interface VerifyDiagnostic extends Diagnostic {
   readonly stage: StageName;
-  readonly code: string;
-  readonly severity: VerifySeverity;
-  /** One line. The text report adds the detail. */
-  readonly message: string;
-  /** Where the finding is, relative to the project root with forward slashes. */
-  readonly location?: { readonly file: string; readonly line?: number; readonly column?: number };
-  /** The node the finding is about, for example `admin-api/contract-repair`. */
-  readonly scope?: string;
-  /** Structured facts: `step`, `candidates`, `detail`, `key`, `suggestion`. */
-  readonly details?: { readonly [key: string]: unknown };
   readonly fixes: readonly never[];
 }
 
@@ -54,18 +50,6 @@ export type StageReport =
       readonly skipped: string;
     };
 
-export interface VerifySummary {
-  /** Features with at least one scenario in the verified set. */
-  readonly features: number;
-  readonly scenarios: number;
-  readonly steps: {
-    readonly resolved: number;
-    readonly undefined: number;
-    readonly ambiguous: number;
-    readonly outOfScope: number;
-  };
-}
-
 export interface VerifyChanged {
   /** `HEAD`, or the ref given to `--since`. */
   readonly since: string;
@@ -77,29 +61,22 @@ export interface VerifyChanged {
   readonly notes: readonly string[];
 }
 
-export interface VerifyReport {
-  readonly schema: typeof VERIFY_SCHEMA;
-  readonly autometaVersion: string;
-  /** The project model's `rev` for the selection given on the command line, or `null` when the project could not be loaded. */
-  readonly rev: string | null;
-  readonly ok: boolean;
-  readonly exitCode: number;
-  readonly selection: {
-    readonly profile: string | null;
-    readonly tags: string | null;
-    readonly groups: readonly string[];
-    readonly modules: readonly string[];
-    readonly paths: readonly string[];
-    readonly changed: VerifyChanged | null;
-  };
-  readonly stages: readonly StageReport[];
-  readonly summary: VerifySummary;
-  readonly diagnostics: readonly VerifyDiagnostic[];
-  readonly next: readonly { readonly do: "rerun"; readonly argv: readonly string[] }[];
+/** What was asked for, as typed, and what `--changed` made of it. */
+export interface VerifySelection extends DocumentSelection {
+  readonly changed: VerifyChanged | null;
 }
 
-/** A finding before it gets its id and stage. */
-export type RawDiagnostic = Omit<VerifyDiagnostic, "id" | "stage" | "fixes">;
+/**
+ * The `autometa.verify/v1` document: the head every command's document starts with, then `rev`, the stages, the
+ * counts and the command that repeats the run.
+ */
+export interface VerifyReport extends CommandDocumentHead<VerifySelection, VerifyDiagnostic> {
+  /** The project model's `rev` for the selection given on the command line, or `null` when the project could not be loaded. */
+  readonly rev: string | null;
+  readonly stages: readonly StageReport[];
+  readonly counts: StepCounts;
+  readonly next: readonly { readonly do: "rerun"; readonly argv: readonly string[] }[];
+}
 
 /** What a stage that ran hands back. */
 export interface StageResult {

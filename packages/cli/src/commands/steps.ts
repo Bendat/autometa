@@ -4,6 +4,7 @@ import type { Command } from "commander";
 import { ProjectError, loadProject, planProject, resolveLoadedProject } from "@autometa/project";
 
 import { dropUnverifiable } from "../preflight";
+import { stoppedDocument } from "../report/document";
 import { StepLoadError } from "../runtime/step-load-error";
 import { formatStopErrors } from "../steps/introspection-text";
 import {
@@ -11,10 +12,12 @@ import {
   buildStepsReport,
   exitCodeFor,
   formatStepsText,
+  stepsDocument,
   type StepsReport,
 } from "../steps/report";
 import { selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
+import { cliVersion } from "../version";
 
 export interface StepsOptions {
   readonly cwd?: string;
@@ -50,7 +53,7 @@ const nonEmpty = (value: string | undefined): value is string => typeof value ==
  * Config, selection and tag errors are thrown as `ProjectError` (AM1xxx, AM2108; exit code 2). A step
  * or support file that throws while it loads, or that calls something Autometa refuses during a load
  * (AM1108), is an error naming the file (AM1109, AM1108; exit code 3). Findings about steps are not
- * errors here: they are the report.
+ * errors here: they are the report (the exit code is 4 when one is an error, as for `verify`).
  */
 export async function stepsProject(options: StepsOptions = {}): Promise<StepsReport> {
   const cwd = resolvePath(options.cwd ?? process.cwd());
@@ -116,7 +119,7 @@ export function registerStepsCommand(program: Command): Command {
     .description("Report undefined, ambiguous, out-of-scope and unused steps across the project, without running anything")
     .argument("[paths...]", "Feature files, folders or glob patterns to check (default: the whole project)")
     .option("--json", `Print JSON (schema ${STEPS_SCHEMA})`)
-    .option("--strict", "Exit with code 4 when there is an undefined, ambiguous or out-of-scope step, or a warning; unknown config keys become errors")
+    .option("--strict", "Warnings fail too (exit code 4), and unknown config keys become errors. An undefined, ambiguous or out-of-scope step is exit code 4 without it")
     .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
     .option("-e, --environment <environment>", "Select config environment")
     .option("-t, --tags <expression>", "Tag expression; only matching scenarios are checked")
@@ -148,12 +151,20 @@ export function registerStepsCommand(program: Command): Command {
           });
           if (flags.json) {
             // eslint-disable-next-line no-console -- the command's output
-            console.log(JSON.stringify(report, null, 2));
+            console.log(JSON.stringify(stepsDocument(report, { strict: flags.strict === true, version: cliVersion }), null, 2));
           } else {
             process.stdout.write(formatStepsText(report));
           }
           process.exitCode = exitCodeFor(report, flags.strict === true);
         } catch (error) {
+          // Under --json, a config, selection or load error is a document too: the head, with the error in `diagnostics`.
+          const stopped = flags.json ? stoppedDocument(STEPS_SCHEMA, cliVersion, error, process.cwd()) : undefined;
+          if (stopped !== undefined) {
+            // eslint-disable-next-line no-console -- the command's output
+            console.log(JSON.stringify(stopped, null, 2));
+            process.exitCode = stopped.exitCode;
+            return;
+          }
           if (ProjectError.isProjectError(error)) {
             // eslint-disable-next-line no-console -- CLI error reporting
             console.error(formatStopErrors(error.diagnostics));

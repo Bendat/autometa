@@ -225,7 +225,7 @@ describe("verify: the parse stage", () => {
     expect(report.exitCode).toBe(2);
     // The two good features were still resolved and bound.
     expect(stageStates(report)).toEqual({ parse: "failed", resolve: "ok", bind: "ok" });
-    expect(report.summary.features).toBe(2);
+    expect(report.counts.features).toBe(2);
     expect(text).toContain("Features that do not parse (2)");
   });
 
@@ -275,10 +275,15 @@ describe("verify: the resolve stage", () => {
     const ambiguous = report.diagnostics.find((entry) => entry.code === "AM2102");
     expect(ambiguous?.scope).toBe("shop/cart");
     expect((ambiguous?.details?.candidates as unknown[]).length).toBe(2);
-    expect(report.summary).toEqual({
+    expect(report.counts).toEqual({
       features: 2,
       scenarios: 2,
-      steps: { resolved: 5, undefined: 1, ambiguous: 1, outOfScope: 1 },
+      steps: 8,
+      resolved: 5,
+      undefined: 1,
+      ambiguous: 1,
+      outOfScope: 1,
+      stepData: 0,
     });
     expect(report.stages[1]).toMatchObject({ name: "resolve", ok: false, diagnostics: 3 });
     // The same block style `steps` prints.
@@ -300,18 +305,18 @@ describe("verify: the resolve stage", () => {
   it("narrows with -g, -m, -t and paths as steps does", async () => {
     const root = write("resolve-narrow", BROKEN);
     const shop = await verifyProject({ cwd: root, env: cleanEnv(), groups: ["shop"] });
-    expect(shop.report.summary.scenarios).toBe(1);
+    expect(shop.report.counts.scenarios).toBe(1);
     expect(codes(shop.report)).toEqual(["AM2102"]);
 
     const module = await verifyProject({ cwd: root, env: cleanEnv(), modules: ["admin-api/contract-repair"] });
     expect(codes(module.report).sort()).toEqual(["AM2101", "AM2103"]);
 
     const tagged = await verifyProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
-    expect(tagged.report.summary.scenarios).toBe(1);
-    expect(tagged.report.selection.tags).toBe("@smoke");
+    expect(tagged.report.counts.scenarios).toBe(1);
+    expect(tagged.report.tags).toBe("@smoke");
 
     const byPath = await verifyProject({ cwd: root, env: cleanEnv(), paths: ["groups/shop"] });
-    expect(byPath.report.summary.scenarios).toBe(1);
+    expect(byPath.report.counts.scenarios).toBe(1);
     expect(byPath.report.selection.paths).toEqual(["groups/shop"]);
   });
 
@@ -690,7 +695,7 @@ describe("verify: --changed", () => {
 
     expect(report.ok).toBe(true);
     expect(report.selection.changed).toEqual({ since: "HEAD", files: [], features: [], notes: [] });
-    expect(report.summary).toEqual({ features: 0, scenarios: 0, steps: { resolved: 0, undefined: 0, ambiguous: 0, outOfScope: 0 } });
+    expect(report.counts).toEqual({ features: 0, scenarios: 0, steps: 0, resolved: 0, undefined: 0, ambiguous: 0, outOfScope: 0, stepData: 0 });
     expect(report.next).toEqual([]);
     expect(text).toContain("Changed since HEAD: 0 files, reaching 0 features.");
   });
@@ -703,8 +708,8 @@ describe("verify: --changed", () => {
 
     expect(report.selection.changed?.files).toEqual(["groups/shop/cart/cart.feature", "groups/shop/cart/new.feature"]);
     expect(report.selection.changed?.features).toEqual(["groups/shop/cart/cart.feature", "groups/shop/cart/new.feature"]);
-    expect(report.summary.features).toBe(2);
-    expect(report.summary.scenarios).toBe(3);
+    expect(report.counts.features).toBe(2);
+    expect(report.counts.scenarios).toBe(3);
     expect(report.ok).toBe(true);
     // The rev is the project's, not the narrowed set's: it matches a plain run.
     const whole = await verifyProject({ cwd: root, env: cleanEnv() });
@@ -718,7 +723,7 @@ describe("verify: --changed", () => {
 
     // The admin-api file defines steps the repair feature uses; the shop feature uses none of them.
     expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
-    expect(report.summary.features).toBe(1);
+    expect(report.counts.features).toBe(1);
   });
 
   it("verifies the features a node feeds that use a broader definition, since a removed override leaves no id behind", async () => {
@@ -849,14 +854,29 @@ describe("verify: --changed", () => {
 describe("verify: the JSON report", () => {
   /** Hand-written, so a field that is added, renamed or retyped fails here, not in someone's parser. */
   const expectShape = (report: VerifyReport): void => {
-    expect(Object.keys(report)).toEqual(["schema", "autometaVersion", "rev", "ok", "exitCode", "selection", "stages", "summary", "diagnostics", "next"]);
+    expect(Object.keys(report)).toEqual([
+      "schema",
+      "autometaVersion",
+      "ok",
+      "exitCode",
+      "profile",
+      "tags",
+      "selection",
+      "diagnostics",
+      "rev",
+      "stages",
+      "counts",
+      "next",
+    ]);
+    expect(report.profile === null || typeof report.profile === "string").toBe(true);
+    expect(report.tags === null || typeof report.tags === "string").toBe(true);
     expect(report.schema).toBe(VERIFY_SCHEMA);
     expect(report.schema).toBe("autometa.verify/v1");
     expect(typeof report.autometaVersion).toBe("string");
     expect(report.rev === null || typeof report.rev === "string").toBe(true);
     expect(typeof report.ok).toBe("boolean");
     expect(Number.isInteger(report.exitCode)).toBe(true);
-    expect(Object.keys(report.selection)).toEqual(["profile", "tags", "groups", "modules", "paths", "changed"]);
+    expect(Object.keys(report.selection)).toEqual(["groups", "modules", "paths", "changed"]);
     for (const stage of report.stages) {
       if ("skipped" in stage) {
         expect(Object.keys(stage)).toEqual(["name", "skipped"]);
@@ -867,8 +887,7 @@ describe("verify: the JSON report", () => {
         expect(Number.isInteger(stage.ms)).toBe(true);
       }
     }
-    expect(Object.keys(report.summary)).toEqual(["features", "scenarios", "steps"]);
-    expect(Object.keys(report.summary.steps)).toEqual(["resolved", "undefined", "ambiguous", "outOfScope"]);
+    expect(Object.keys(report.counts)).toEqual(["features", "scenarios", "steps", "resolved", "undefined", "ambiguous", "outOfScope", "stepData"]);
     report.diagnostics.forEach((entry, position) => {
       expect(entry.id).toBe(`d${position + 1}`);
       expect(["parse", "resolve", "bind"]).toContain(entry.stage);

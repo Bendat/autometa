@@ -62,7 +62,7 @@ One table for every command. It documents the intent. The last column says what 
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
-| `4` | Diagnostics under `--strict` | Yes: for [`autometa steps --strict`](./cli.md#autometa-steps) and for the [preflight](./cli.md#the-preflight) of `autometa run --strict`, when it finds an undefined, ambiguous or out-of-scope step, or a warning. [`autometa verify`](./cli.md#autometa-verify) also exits `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a parameter type that throws on a feature's argument), and for a warning under `--strict`. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
+| `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
 | `7` | Env check partial | No |
@@ -1031,7 +1031,7 @@ echo $?   # 2
 
 ### `AM2101` {#am2101}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` and `autometa verify` exit `4`, with or without `--strict`.
 
 **Meaning.** A step in a scenario has no step definition that matches it, on the node its feature runs on or anywhere else in the project (an undefined step).
 
@@ -1053,7 +1053,7 @@ When the admin repairs the contract
 
 ### `AM2102` {#am2102}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` and `autometa verify` exit `4`, with or without `--strict`.
 
 **Meaning.** A step matches two or more step definitions on the same node (an ambiguous step). A definition on a more specific node (a module over its group, a group over the root) wins over a broader one on purpose and is not ambiguous; the tie is between definitions of equal rank. A run takes the first one registered (D-49), so the scenario still runs. A definition registered with `And` or `But` is not a tie for a `Given`, `When` or `Then` step, which only a definition of that same keyword can run.
 
@@ -1073,7 +1073,7 @@ AM2102 error: "Given a tied step" (features/ties.feature:4) matches 2 definition
 
 ### `AM2103` {#am2103}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` and `autometa verify` exit `4`, with or without `--strict`.
 
 **Meaning.** A step has no definition the feature's node can see, but one exists on a node it cannot (with `stepScoping: scoped`). A feature sees the steps of its own node and the nodes above it: a module sees its group's and the root's, a group sees the root's, and no node sees a sibling's.
 
@@ -1093,7 +1093,7 @@ Move the definition up to a node this feature's node is under, or put the featur
 
 ### `AM2104` {#am2104}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` exits `0`, or `4` under `--strict`.
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa steps` and `autometa verify` exit `4`, with or without `--strict`.
 
 **Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module under the same parent as the feature's module (a group, or a module at any depth). The fix is to move the step up, which the message says.
 
