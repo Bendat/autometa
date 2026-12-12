@@ -152,7 +152,7 @@ A few tags change how a scenario is registered with the test runner rather than 
 The warning is a Node `DeprecationWarning`, emitted once per tag per process (not once per scenario), with the code `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`:
 
 ```text
-(node:4242) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Declined card" in feature "Payments" (features/payments.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or mark the scenario unfinished with a Pending(...) step.
+(node:4242) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Declined card" in feature "Payments" (features/payments.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
 ```
 
 Pick the replacement that matches why the scenario fails today.
